@@ -17,6 +17,7 @@ mod chats;
 pub use chats::Organization;
 mod controls;
 mod layout;
+pub mod recent;
 use layout::Layout;
 pub use layout::Panes;
 #[cfg(test)]
@@ -259,13 +260,19 @@ impl Draft {
 
 #[derive(Default, PartialEq)]
 struct Batch {
+    sequence: u64,
     edits: BTreeMap<String, Draft>,
     skipped: usize,
     layout: Option<Layout>,
 }
 impl Batch {
     fn collect(project: &Project) -> Self {
+        // Order snapshots at capture time. A scheduled worker can acquire
+        // the store lock after a newer, synchronous save in the UI.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         let mut batch = Self {
+            sequence: NEXT.fetch_add(1, Ordering::Relaxed),
             layout: Layout::collect(project),
             ..Self::default()
         };
@@ -345,6 +352,7 @@ struct Store {
     layout: Option<(Layout, u64)>,
     expired_layout: Option<Layout>,
     layout_enabled: bool,
+    latest_batch: u64,
     path: PathBuf,
     directory: File,
     #[cfg(windows)]
@@ -374,8 +382,19 @@ impl Store {
     }
 
     fn lock_at(data: &Path, root: &Path, location: Location) -> io::Result<Self> {
+        let mut dir = location.path(data, root);
+        dir.pop();
+        Self::acquire(data, Some(root), location, dir)
+    }
+
+    fn acquire(
+        data: &Path,
+        root: Option<&Path>,
+        location: Location,
+        dir: PathBuf,
+    ) -> io::Result<Self> {
         if !data.is_absolute()
-            || !root.is_absolute()
+            || root.is_some_and(|r| !r.is_absolute())
             || data
                 .components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -389,11 +408,10 @@ impl Store {
         let resolved = nearest
             .canonicalize()?
             .join(data.strip_prefix(nearest).map_err(|_| reject())?);
-        if resolved.starts_with(root) || root.starts_with(resolved.join("desktop")) {
+        if root.is_some_and(|r| resolved.starts_with(r) || r.starts_with(resolved.join("desktop")))
+        {
             return Err(reject());
         }
-        let mut dir = location.path(data, root);
-        dir.pop();
         for p in [data, &data.join("desktop"), &data.join(location.0), &dir] {
             if !p.try_exists()? {
                 let mut b = fs::DirBuilder::new();
@@ -402,9 +420,10 @@ impl Store {
                 b.recursive(p == data).create(p)?;
             }
             let meta = p.symlink_metadata()?;
+            let canonical = p.canonicalize()?;
             if !meta.is_dir()
                 || !private(&meta, if p == data { 0o022 } else { 0o077 })
-                || p.canonicalize()?.starts_with(root)
+                || root.is_some_and(|r| canonical.starts_with(r))
             {
                 return Err(reject());
             }
@@ -426,6 +445,7 @@ impl Store {
             layout: None,
             expired_layout: None,
             layout_enabled: false,
+            latest_batch: 0,
             entries: BTreeMap::new(),
             expired: BTreeMap::new(),
             closed: false,
@@ -629,9 +649,15 @@ impl Store {
     }
     // A worker may hold a snapshot from before a change to the user's consent.
     fn accepts(&self, batch: &Batch) -> bool {
-        self.layout_enabled == batch.layout.is_some()
+        !self.closed
+            && batch.sequence > self.latest_batch
+            && self.layout_enabled == batch.layout.is_some()
     }
     fn update(&mut self, batch: Batch, now: u64) -> io::Result<usize> {
+        if batch.sequence <= self.latest_batch {
+            return Err(reject());
+        }
+        self.latest_batch = batch.sequence;
         self.unchanged()?;
         let mut skipped = batch.skipped;
         let mut entries = BTreeMap::new();

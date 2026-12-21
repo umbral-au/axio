@@ -4,6 +4,34 @@ use crate::project::fixture;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 #[test]
+fn recent_projects_are_explicit_bounded_removable_and_expire() {
+    let base = fixture();
+    let roots: Vec<_> = (0..9).map(|_| fixture()).collect();
+    let path = |i: usize| roots[i].canonicalize().unwrap();
+    assert!(recent::load(&base, 20).unwrap().is_empty());
+    assert!(!base.join("desktop").exists());
+    for i in 0..9 {
+        recent::remember(&base, &path(i), None, 20 + i as u64).unwrap();
+    }
+    let paths = recent::load(&base, 29).unwrap();
+    assert_eq!(paths.len(), 8);
+    assert_eq!(paths[0].path, path(8));
+    assert!(!paths.iter().any(|e| e.path == path(0)));
+    recent::remember(&base, &path(1), None, 30).unwrap();
+    assert_eq!(recent::load(&base, 30).unwrap()[0].path, path(1));
+    recent::forget(&base, &path(7), 31).unwrap();
+    assert!(
+        !recent::load(&base, 31)
+            .unwrap()
+            .iter()
+            .any(|e| e.path == path(7))
+    );
+    assert!(recent::load(&base, 31 + TTL).unwrap().is_empty());
+    assert!(recent::remember(&base, &base.canonicalize().unwrap(), None, 40 + TTL).is_err());
+    assert!(recent::remember(&base, Path::new("relative"), None, 40 + TTL).is_err());
+}
+
+#[test]
 fn opt_in_only_and_exclusive() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
@@ -34,6 +62,8 @@ fn opt_in_only_and_exclusive() {
 fn recover_after_process_loss() {
     if let Some(dir) = std::env::var_os("AXIO_TEST_RECOVERY_CHILD") {
         let mut p = Project::open(&Path::new(&dir).join("project")).unwrap();
+        p.chat_mut().note = "queue only".into();
+        p.chat_mut().queue().unwrap();
         p.chat_mut().note = "山 🌤️".into();
         p.chat_mut().agent.session = Some("private-session".into());
         p.new_chat();
@@ -42,6 +72,13 @@ fn recover_after_process_loss() {
         p.edit("my changes".into());
         let mut s = Store::open(&Path::new(&dir).join("data"), &p.root, 10).unwrap();
         assert_eq!(s.save(&p, 10).unwrap(), 0);
+        recent::remember(
+            &Path::new(&dir).join("data"),
+            &p.root,
+            Some("private-session"),
+            10,
+        )
+        .unwrap();
         std::process::exit(0);
     }
     let home = fixture();
@@ -57,6 +94,12 @@ fn recover_after_process_loss() {
     let mut p = Project::open(&root).unwrap();
     let mut s = Store::open(&home.join("data"), &p.root, 11).unwrap();
     let bytes = stored(&s.path);
+    assert!(!bytes.contains("queue only"));
+    let recent = recent::load(&home.join("data"), 11).unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].path, p.root);
+    let shortcut = stored(&home.join("data/desktop/recent/index/projects.json"));
+    assert!(!shortcut.contains("private-session") && !shortcut.contains("queue only"));
     assert!(!bytes.contains("original-only") && !bytes.contains("private-session"));
     p.chat_mut().note = "existing".into();
     assert_eq!(s.restore(&mut p).unwrap(), 3);
@@ -405,6 +448,44 @@ fn malformed_layout_never_opens_paths_or_suppresses_valid_prompts() {
     );
     assert!(q.tabs.is_empty());
     assert_eq!(q.chat().note, "keep me");
+}
+
+#[test]
+fn pending_worker_cannot_restore_an_older_draft_after_flush_or_a_layout_round_trip() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&data, false, None).unwrap();
+    p.chat_mut().note = "old".into();
+    let delayed = Batch::collect(&p);
+    p.chat_mut().note = "new".into();
+    assert_eq!(p.flush_recovery(false).unwrap(), 0);
+    let accepts = |p: &Project, batch: &Batch| {
+        p.drafts
+            .as_ref()
+            .unwrap()
+            .store
+            .lock()
+            .unwrap()
+            .accepts(batch)
+    };
+    assert!(
+        !accepts(&p, &delayed),
+        "a late worker could undo the final save"
+    );
+    {
+        let mut store = p.drafts.as_ref().unwrap().store.lock().unwrap();
+        assert!(store.update(delayed, now()).is_err());
+        assert_eq!(store.entries["p:0"].0.text, "new");
+    }
+    let before = Batch::collect(&p);
+    p.set_layout(Some(Panes::default())).unwrap();
+    p.chat_mut().note.clear();
+    p.set_layout(None).unwrap();
+    assert!(
+        !accepts(&p, &before),
+        "a late worker could bring back cleared text"
+    );
+    assert!(accepts(&p, &Batch::collect(&p)));
 }
 
 #[test]

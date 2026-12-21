@@ -57,7 +57,42 @@ int main(void) {
         [window.contentView addSubview:(__bridge NSView *)chat];
         [window.contentView addSubview:(__bridge NSView *)file];
         [window.contentView addSubview:(__bridge NSView *)field];
+        load(file, "🪸 let a", 1, "highlight.rs");
+        textView(file).selectedRange=NSMakeRange(3,3);
+        AxioColorRun token={3,3,1};
+        axio_highlight(file,&token,1);
+        axio_wrap(file,false);
+        expect(textView(file).horizontallyResizable &&
+            [textView(file).layoutManager temporaryAttribute:NSForegroundColorAttributeName atCharacterIndex:3 effectiveRange:NULL] != nil, "source colour and horizontal scrolling");
+        axio_wrap(file,true);
+        expect(!textView(file).horizontallyResizable && NSEqualRanges(textView(file).selectedRange,NSMakeRange(3,3)) && !textView(file).undoManager.canUndo, "display preferences preserve selection and undo");
+        NSString *source=[@"word " stringByPaddingToLength:180 withString:@"word " startingAtIndex:0];
+        load(file,source.UTF8String,1,"wrap.rs");
+        double sourceLine=0;
+        double narrow=axio_text_height(file,&sourceLine);
+        axio_wrap(file,false);
+        expect(axio_text_height(file,&sourceLine)<narrow, "unwrapped source still breaks across rows");
+        axio_wrap(file,true);
+        expect(axio_text_height(file,&sourceLine)==narrow, "wrapping did not restore the original source width");
+        load(file, "🪸 é", 1, "selection");
+        textView(file).selectedRange=NSMakeRange(0,3);
+        size_t start=0, end=0;
+        expect(axio_location(file,&start,&end) && start==0 && end==3, "capture the exact file range");
+        expect(axio_restore_location(file,5,5), "go to end of file");
+        expect(!axio_restore_location(file,1,3) && !axio_restore_location(file,4,5) &&
+               !axio_restore_location(file,3,6) && !axio_restore_location(file,3,0) &&
+               axio_cursor(file)==5, "reject split characters and stale offsets without moving");
+        expect(axio_restore_location(file,start,end), "return to a selected range");
+        load(file, "next", 1, "another");
+        load(file, "🪸 é", 1, "selection");
+        expect(NSEqualRanges(textView(file).selectedRange, NSMakeRange(0,3)),
+               "returning to an unchanged tab should restore the selection");
+        load(file, "next", 1, "another");
+        load(file, "changed", 1, "selection");
+        expect(textView(file).selectedRange.length==0, "a selection cannot follow replaced text");
         load(chat, "", 3, "chat one");
+        expect(!axio_location(chat,&start,&end) && !axio_restore_location(chat,0,0),
+               "file navigation cannot target the composer");
         load(file, "source", 1, "file a");
         load(field, "", 14, "");
         expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"New file path"],
@@ -68,6 +103,9 @@ int main(void) {
         load(field, "wave.txt:2", 16, "");
         expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"Search changed lines"],
                "changed line search must have a distinct accessible field");
+        load(field, "3:2", 17, "");
+        expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"Line and optional column"],
+               "go to line must identify the optional column");
         load(field, "", 4, "");
 
         load(chat, "", 3, "recover");

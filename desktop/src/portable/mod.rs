@@ -199,6 +199,33 @@ impl Editor {
     pub fn cursor(&self) -> usize {
         self.raw.borrow().cursor()
     }
+    pub fn location(&self) -> Option<crate::project::Selection> {
+        let d = self.raw.borrow();
+        (d.mode == 1 && d.marked.is_none()).then_some(crate::project::Selection {
+            anchor: d.anchor,
+            caret: d.caret,
+        })
+    }
+    pub fn restore_location(&self, at: crate::project::Selection) -> bool {
+        let mut d = self.raw.borrow_mut();
+        if d.mode != 1
+            || d.marked.is_some()
+            || !d.text.is_char_boundary(at.anchor)
+            || !d.text.is_char_boundary(at.caret)
+        {
+            return false;
+        }
+        d.select(at.anchor, at.caret);
+        true
+    }
+    pub fn wrap(&self, wrap: bool) {
+        let mut d = self.raw.borrow_mut();
+        if d.unwrapped == wrap {
+            d.unwrapped = !wrap;
+            d.left = 0.;
+            d.reveal = true;
+        }
+    }
     pub fn review(&self, review: crate::project::Review, cx: &mut App) {
         self.set(&review.text, 2, 0, "", cx);
         self.raw.borrow_mut().review_marks = review.marks;

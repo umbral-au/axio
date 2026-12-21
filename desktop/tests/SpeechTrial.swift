@@ -55,6 +55,15 @@ import Foundation
 }
 
 @MainActor func checkOnset() {
+  var clear = VoiceOnset()
+  var detected = false
+  for n in 0..<320 {
+    let vowel = Float(0.1 * sin(Double(n) * 2 * Double.pi * 200 / 8000))
+    if clear.push(vowel) { detected = true }
+    if n < 319 && detected { print("One frame cannot pause playback."); exit(1) }
+  }
+  guard detected else { print("No pause after 40 ms of clear voiced input."); exit(1) }
+  print("Clear voiced input requested a reversible pause in 40 ms.")
   var onset = VoiceOnset()
   var seed: UInt32 = 811
   for i in 0..<16000 {

@@ -3,11 +3,12 @@
 
 extern void axio_text_changed(void *context, bool edited);
 
-// The undo stack and scroll position of one buffer while another is shown.
+// The undo stack and reading position of one buffer while another is shown.
 @interface AxioHistory : NSObject
 @property(nonatomic) NSUndoManager *manager;
 @property(nonatomic, copy) NSString *text;
 @property(nonatomic) NSPoint scroll;
+@property(nonatomic) NSRange selection;
 @end
 @implementation AxioHistory
 @end
@@ -62,6 +63,8 @@ extern void axio_text_changed(void *context, bool edited);
         AxioHistory *saved=_histories[_key];
         saved.text=self.string;
         saved.scroll=self.enclosingScrollView.contentView.bounds.origin;
+        saved.selection=(!self.draft && self.editable && !self.hasMarkedText && self.selectedRanges.count==1)
+            ?self.selectedRange:NSMakeRange(0,0);
     }
     _key=nil;
     _history=[[NSUndoManager alloc] init];
@@ -89,7 +92,10 @@ extern void axio_text_changed(void *context, bool edited);
         [_histories removeObjectForKey:_recent.firstObject];
         [_recent removeObjectAtIndex:0];
     }
-    if (same) [self scrollPoint:saved.scroll];
+    if (same) {
+        if (!self.draft && self.editable && saved.selection.length) self.selectedRange=saved.selection;
+        [self scrollPoint:saved.scroll];
+    }
     return same;
 }
 - (void)forget:(NSString *)key {
@@ -464,6 +470,24 @@ void axio_text_history(bool redo) {
         [target tryToPerform:redo ? @selector(redo:) : @selector(undo:) with:nil];
 }
 size_t axio_cursor(void *view) {return textView(view).selectedRange.location;}
+bool axio_location(void *view, size_t *start, size_t *end) {
+    AxioTextView *text=textView(view);
+    if (text.draft || !text.editable || text.hasMarkedText || text.selectedRanges.count!=1) return false;
+    NSRange range=text.selectedRange;
+    *start=range.location;
+    *end=NSMaxRange(range);
+    return true;
+}
+bool axio_restore_location(void *view, size_t start, size_t end) {
+    AxioTextView *text=textView(view);
+    NSString *s=text.string;
+    if (text.draft || !text.editable || text.hasMarkedText || start>end || end>s.length) return false;
+    if ((start<s.length && [s rangeOfComposedCharacterSequenceAtIndex:start].location!=start) ||
+        (end<s.length && [s rangeOfComposedCharacterSequenceAtIndex:end].location!=end)) return false;
+    text.selectedRange=NSMakeRange(start,end-start);
+    [text scrollRangeToVisible:text.selectedRange];
+    return true;
+}
 size_t axio_current_line(void *view) {
     return lineAt(textView(view).lineStarts,axio_cursor(view));
 }
@@ -579,7 +603,7 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor
     text.textContainerInset=text.field?NSMakeSize(4,7):NSMakeSize(11,12);
     text.draft=mode==0||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
-    text.accessibilityLabel=mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
+    text.accessibilityLabel=mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
     NSColor *bg=text.draft?[NSColor colorWithSRGBRed:27/255. green:29/255. blue:35/255. alpha:1]:
         [NSColor colorWithSRGBRed:18/255. green:20/255. blue:26/255. alpha:1];
     text.backgroundColor=bg;
@@ -663,4 +687,41 @@ void axio_focus_query(void *view) {
     axio_text_focus(view);
     // GPUI may attach the field just after this frame callback.
     if (!text.hasMarkedText) text.selectedRange=NSMakeRange(0,text.string.length);
+}
+
+typedef struct { size_t start, length; uint8_t ink; } AxioColorRun;
+
+void axio_highlight(void *view, const AxioColorRun *runs, size_t count) {
+    AxioTextView *text=textView(view);
+    if (text.hasMarkedText) return;
+    NSLayoutManager *layout=text.layoutManager;
+    NSUInteger length=text.string.length;
+    [layout removeTemporaryAttribute:NSForegroundColorAttributeName forCharacterRange:NSMakeRange(0,length)];
+    if (!count) return;
+    NSColor *colors[]={
+        [NSColor colorWithSRGBRed:.60 green:.76 blue:1 alpha:1],
+        [NSColor colorWithSRGBRed:.58 green:.86 blue:.69 alpha:1],
+        [NSColor colorWithSRGBRed:.62 green:.66 blue:.72 alpha:1],
+        [NSColor colorWithSRGBRed:1 green:.78 blue:.52 alpha:1]
+    };
+    for (size_t i=0;i<count;i++) {
+        AxioColorRun r=runs[i];
+        if (r.start>length || r.length>length-r.start || r.ink<1 || r.ink>4) return;
+        [layout addTemporaryAttribute:NSForegroundColorAttributeName value:colors[r.ink-1]
+            forCharacterRange:NSMakeRange(r.start,r.length)];
+    }
+}
+
+void axio_wrap(void *view, bool wrap) {
+    AxioTextView *text=textView(view);
+    NSScrollView *pane=text.enclosingScrollView;
+    if (wrap==text.textContainer.widthTracksTextView) return;
+    pane.hasHorizontalScroller=!wrap;
+    text.horizontallyResizable=!wrap;
+    text.autoresizingMask=wrap?NSViewWidthSizable:NSViewNotSizable;
+    text.textContainer.widthTracksTextView=wrap;
+    if (wrap) [text setFrameSize:NSMakeSize(pane.contentSize.width,text.frame.size.height)];
+    else text.textContainer.containerSize=NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
+    [text sizeToFit];
+    [text scrollRangeToVisible:text.selectedRange];
 }

@@ -1,4 +1,6 @@
-use super::{Document, State, model};
+use super::{Document, Span, State, model};
+use crate::syntax;
+const KEYWORD_INK: u8 = 128;
 use crate::{markdown::*, theme::*};
 use gpui::{prelude::*, *};
 use std::{cell::RefCell, ops::Range, rc::Rc};
@@ -319,7 +321,7 @@ impl Pane {
             if bits & ITALIC != 0 {
                 font.style = FontStyle::Italic;
             }
-            let color = if style.is_some_and(|s| s.link.is_some()) {
+            let color = if bits == KEYWORD_INK || style.is_some_and(|s| s.link.is_some()) {
                 STATUS_INFO_FG
             } else if bits & MUTED != 0 {
                 TEXT_MUTED
@@ -358,7 +360,7 @@ impl Pane {
                 string.into(),
                 self.line_height * (14. / BASE_LINE),
                 &runs,
-                Some(self.width),
+                (!(d.mode == 1 && d.unwrapped)).then_some(self.width),
                 None,
             )
             .ok()?
@@ -401,6 +403,26 @@ impl Pane {
             }
         }
         self.top = b.top();
+        if d.revision != self.painted_revision {
+            if d.mode == 1 {
+                *self.state.spans.borrow_mut() = syntax::spans(&d.key, &d.text)
+                    .into_iter()
+                    .map(|(range, ink)| Span {
+                        range,
+                        prompt: false,
+                        link: None,
+                        style: match ink {
+                            syntax::KEYWORD => KEYWORD_INK,
+                            syntax::STRING => SUCCESS,
+                            syntax::COMMENT => MUTED,
+                            _ => WARNING,
+                        },
+                    })
+                    .collect();
+            } else if d.mode == 2 {
+                self.state.spans.borrow_mut().clear();
+            }
+        }
         self.painted_revision = d.revision;
         let ruler = matches!(d.mode, 1 | 2);
         let gutter = if ruler { px(56.) * scale } else { px(6.) };
@@ -430,8 +452,12 @@ impl Pane {
                 anchor = None;
             }
             if d.reveal && r.start <= caret && caret <= r.end {
-                let top =
-                    y + f32::from(caret_point(&line, caret - r.start, self.line_height).y) as usize;
+                let point = caret_point(&line, caret - r.start, self.line_height);
+                if d.unwrapped && d.mode == 1 {
+                    let x = f32::from(point.x);
+                    d.left = d.left.min(x).max(x - f32::from(self.width) + 3.);
+                }
+                let top = y + f32::from(point.y) as usize;
                 d.scroll = d
                     .scroll
                     .min(top)
@@ -456,6 +482,17 @@ impl Pane {
             }
         }
         d.scroll = d.scroll.min(max);
+        if d.unwrapped && d.mode == 1 {
+            let extent = rows
+                .iter()
+                .map(|(_, _, _, line)| {
+                    f32::from(line.size(self.line_height).width - self.width) + 3.
+                })
+                .fold(0.0_f32, f32::max);
+            d.left = d.left.clamp(0., extent);
+        } else {
+            d.left = 0.;
+        }
         if d.mode == 13 {
             self.state
                 .following
@@ -467,7 +504,7 @@ impl Pane {
         }
         self.rows.clear();
         for (index, range, offset, line) in rows {
-            let origin = b.origin + point(gutter, px(offset as f32 - d.scroll as f32));
+            let origin = b.origin + point(gutter - px(d.left), px(offset as f32 - d.scroll as f32));
             if origin.y >= b.bottom() {
                 break;
             }
@@ -520,8 +557,17 @@ impl Pane {
                     cx,
                 );
             }
-            let _ = line.paint_background(origin, self.line_height, TextAlign::Left, None, w, cx);
-            let _ = line.paint(origin, self.line_height, TextAlign::Left, None, w, cx);
+            let mask = (d.mode == 1 && d.unwrapped).then_some(ContentMask {
+                bounds: Bounds::new(
+                    b.origin + point(gutter, px(0.)),
+                    size(self.width, b.size.height),
+                ),
+            });
+            w.with_content_mask(mask, |w| {
+                let _ =
+                    line.paint_background(origin, self.line_height, TextAlign::Left, None, w, cx);
+                let _ = line.paint(origin, self.line_height, TextAlign::Left, None, w, cx);
+            });
             self.rows.push(Row {
                 range,
                 origin,
@@ -532,6 +578,7 @@ impl Pane {
             && selection.is_empty()
             && self.focus.is_focused(w)
             && let Some(origin) = self.position(caret)
+            && origin.x >= b.left() + gutter
         {
             w.paint_quad(fill(
                 Bounds::new(origin, size(px(1.5), self.line_height)),
@@ -569,6 +616,9 @@ impl Render for Pane {
             14 => "New file path",
             15 => "Search settings",
             16 => "Search changed lines",
+            19 => "Search queued follow-ups",
+            18 => "Search keyboard shortcuts",
+            17 => "Line and optional column",
             _ => "Conversation",
         };
         div()
@@ -646,6 +696,9 @@ impl Render for Pane {
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                 let mut d = this.raw.borrow_mut();
                 d.reveal = false;
+                if d.mode == 1 && d.unwrapped {
+                    d.left -= f32::from(e.delta.pixel_delta(this.line_height).x);
+                }
                 d.scroll = d.scroll.saturating_add_signed(-f32::from(
                     e.delta.pixel_delta(this.line_height).y,
                 ) as isize);

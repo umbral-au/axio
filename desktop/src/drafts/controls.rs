@@ -102,6 +102,7 @@ impl Project {
         if let Some(store) = &inactive {
             store.preflight_erase()?;
         }
+        recent::forget(data, &self.root, now())?;
         self.forget(data)?;
         if let Some(active) = &mut self.organization {
             active.erase()?;
@@ -250,6 +251,7 @@ impl Axio {
             self.fail("Project kept. Finish active tasks and check the recovery folder.");
             return;
         }
+        self.recent = recent::load(data, now()).unwrap_or_default();
         self.index = self
             .projects
             .iter()

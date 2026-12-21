@@ -15,6 +15,27 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Expand multiple folders in Desktop](desktop/README.md#browse-files).
+  Navigate with the arrow keys, start a file in the focused folder
+  and reveal the active file when you return to Files. Use Quick Open
+  to switch back to the previous tab. Keep your selection when a scan
+  finishes. [Resume a project search](desktop/README.md#find-in-project)
+  or use F4 and Shift+F4 to visit matching lines across files.
+  Jump to a line or column from the editor and use Back and Forward
+  to return to previous selections. Tabs distinguish files with the
+  same name by their parent folders. Search selected text in a file
+  or review with ⌘E or Ctrl+E. Desktop refreshes clean files after
+  external changes and preserves unsaved edits on conflict. File
+  actions fit narrow panes at larger text sizes.
+  [Resume remembered projects](desktop/README.md#resume-a-project),
+  save all edited files, combine separate edits, close saved tabs and
+  toggle line wrapping. The editor highlights common source tokens.
+  Keep older background saves from replacing newer draft recovery copies.
+  Search keyboard shortcuts, choose the next queued follow-up in each
+  chat and open tracked changes after an agent writes a file. The voice
+  trial explains local setup, pauses on clear speech and lets you choose
+  shorter spoken replies or wait for playback before listening again.
+  ([#216](https://github.com/umbral-au/axio/pull/216))
 - [Review Desktop agent actions](desktop/README.md#ask-about-a-project)
   one at a time. Inspect each proposed edit or command, approve it once
   or decline it. Run two read-only turns in separate chats. Use Activity

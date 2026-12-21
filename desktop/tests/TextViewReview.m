@@ -34,6 +34,12 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         void *file = axio_text_create(NULL);
+        load(file, "🪸 café", 12);
+        axio_focus_query(file);
+        expect(NSEqualRanges(textView(file).selectedRange,NSMakeRange(0,textView(file).string.length)),
+            "reopened project query must be ready to replace before attachment");
+        [textView(file) insertText:@"tide" replacementRange:NSMakeRange(NSNotFound,0)];
+        expect([textView(file).string isEqualToString:@"tide"], "typing must replace the project query");
         load(file, "🐚 tide\r\nsea\n", 1);
         size_t from=0,to=0;
         expect(!axio_selection(file,&from,&to),"empty selection");
@@ -145,6 +151,13 @@ int main(void) {
             expect(text.selectedRange.length==5, "a combining mark was left behind");
             axio_find(file,query,strlen(query),1,&index);
             expect(index==2 && text.selectedRange.length==4,"next did not reach uppercase match");
+            size_t start=0,end=0;
+            expect(axio_selection(file,&start,&end), "Find needs a selection in edit and review modes");
+            const char *source=text.string.UTF8String;
+            NSRange chosen=text.selectedRange;
+            expect(end-start==strlen("CAFÉ") && axio_find(file,source+start,end-start,2,&index)==2 &&
+                   index==2 && NSEqualRanges(text.selectedRange,chosen),
+                   "searching selected text must keep the current Unicode occurrence");
             axio_find(file,query,strlen(query),1,&index);
             expect(index==1, "next did not wrap");
             axio_find(file,query,strlen(query),-1,&index);

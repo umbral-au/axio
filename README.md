@@ -20,8 +20,10 @@ Start with [your first task](docs/guides/first-task.md) or
 [troubleshooting](docs/guides/troubleshooting.md).
 
 On macOS, Linux and Windows, you can also [build Axio Desktop](desktop/README.md)
-to create files, search a project, jump from a Git patch to the editor
-and add a patch or selection to a draft. Run two read-only turns in
+to [browse folders](desktop/README.md#browse-files), create files,
+[step through search results across files](desktop/README.md#find-in-project),
+jump from a Git patch to a line and return to your previous selection.
+Add a patch or selection to a draft. Run two read-only turns in
 separate chats or [review individual edits and commands](desktop/README.md#ask-about-a-project)
 in one chat. Try the [sample project](desktop/README.md#try-it-without-a-provider)
 without signing in.
@@ -29,8 +31,12 @@ without signing in.
 [Find](desktop/README.md#find-in-a-file-review-or-conversation) can reach
 earlier questions and replies across pages of a long chat. You can opt
 into [draft and layout recovery](desktop/README.md#opt-in-to-project-recovery)
-per project and [remember pins, custom names and archived chats](desktop/README.md#return-to-a-chat)
-separately.
+per project, [resume a remembered project](desktop/README.md#resume-a-project)
+and [remember pins, custom names and archived chats](desktop/README.md#return-to-a-chat)
+separately. [Save all edited files](desktop/README.md#save-all-files-and-resolve-conflicts)
+or [search and reorder follow-ups](desktop/README.md#queue-follow-ups)
+before sending. Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
+in Settings.
 [Local dictation and spoken replies](desktop/README.md#try-the-voice-demo-offline)
 require a separate trial build. The alpha archives contain only the CLI.
 

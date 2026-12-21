@@ -726,7 +726,17 @@ permission modes keep working names until the first terminal release.
   Speech cannot start a provider turn or confirm an action. An explicit
   launch opt-in allows manual submission of an idle draft through the
   same confirmation as the regular app. [Shortcut tests](../../desktop/src/keys.rs)
-  separate this action from holding a voice control.
+  separate this action from holding a voice control. Voice setup reports
+  local prerequisites without opening the microphone. The spoken rendering
+  abbreviates long answers and directs the listener to the chat for code
+  and tables. It leaves the transcript and follow-up context intact.
+  [Playback tests](../../desktop/src/conversation.rs) exercise short and
+  standard output. [Session tests](../../desktop/src/voice.rs) check that
+  waiting for playback persists across turns without disabling later
+  sessions when the preference changes. The
+  [voice window trial](../../desktop/tests/window/trial.rs) checks mute,
+  reply length and hiding unsupported interruption controls with generated
+  input and no active audio device.
 - **Scope.** Separate desktop development builds with fixed text or local
   recognition. The latter defaults to generated speech. Using a microphone
   requires an explicit opt-in and a visible hold or an explicitly
@@ -776,6 +786,9 @@ permission modes keep working names until the first terminal release.
   separately per platform.
   On macOS run `./desktop/check.sh --speech` to measure the response to generated
   speech on silent playback, including batched input and false starts.
+  [Setup tests](../../desktop/src/speech.rs) check launch modes and polling
+  cadence. [Speaker tests](../../desktop/src/conversation.rs) cover link
+  labels, fenced code, Unicode and truncation.
   These cover 1–4 where installed assets allow. Check 5 separately with
   an authorised microphone before release.
 - **Stage.** 14 · **Status.** In progress · **Docs.** [Offline demo](../../desktop/README.md#try-the-voice-demo-offline)
@@ -833,25 +846,32 @@ permission modes keep working names until the first terminal release.
   3. Run, resize and interrupt a separate manual terminal in each project.
   4. Find and reopen saved sessions in the window after restart.
   5. Find next and previous matches in a file, review or conversation
-     without losing the reading position to a streaming reply.
+     without losing the reading position to a streaming reply. Start
+     Find from selected text in the editor or review.
   6. Search commands and open project files by name and line. Recall a
      question in its own chat without replacing an edited draft. Search
      loaded prompts and jump back to the latest reply.
-  7. Switch, close and reopen files, flag external edits and replace
-     matches as one undoable edit. Save and recover a draft copy on
+  7. Switch, close and reopen files. Refresh clean files after external
+     changes and keep unsaved text on conflict. Replace matches as
+     one undoable edit. Save and recover a draft copy on
      request without sending or overwriting a working file.
   8. Resize the terminal, select output and search a stable copy of
      retained rows without typing into the shell.
   9. Show the latest agent turn per open chat, elapsed time and
      unread results. Opening activity never sends or stops a turn.
-  10. Find text across visible files and unsaved edits. Open a matching
-      line and step through matches. Show logical line numbers, indent
+  10. Find text across visible files and unsaved edits. Step across
+      matching lines, resume the search per project and refresh stale
+      results before switching files. Quick Open revisits recent tabs
+      and preserves a keyboard selection through the background scan.
+      Show logical line numbers, indent
       selected lines and continue the current indentation on Return.
   11. Ask before keeping local recovery copies for one project. Restore
       prompts without sending and file edits without saving. Respect
       external changes and let the user remove copies or close a project.
-  12. Navigate to a one-based line and column from Quick Open or a file
-      link. Count composed characters. In the Rust editor, move and
+  12. Navigate to a one-based line and column from the editor, Quick
+      Open or a file link. Count composed characters. Return to earlier
+      selections across tabs within a project. Reject stale locations
+      without switching files. In the Rust editor, move and
       select across wrapped rows, group consecutive typing and deletion,
       and keep paste and dictation separate in the undo history.
   13. For an explicitly reviewed turn, show the exact command or full
@@ -874,6 +894,8 @@ permission modes keep working names until the first terminal release.
       recover the size when restoring a saved layout.
   20. Browse projects, chats and files with one Tab stop per list.
       Move focus without opening an item and use Return to open it.
+      Expand sibling folders in place. Reveal the active file and
+      refresh the tree without replacing drafts or stealing focus.
       Expose the visible terminal text to accessibility clients.
   21. Page through this folder's saved chats and prompt search results.
       Reveal earlier messages and jump to the matching question even
@@ -887,7 +909,37 @@ permission modes keep working names until the first terminal release.
   23. Let a project remember pinned chats, archive choices and names
       independently of drafts. Require an explicit history request
       before displaying saved chats and preserve session logs.
-- **Verification.** For 23, the [restart trial](../../desktop/tests/window/history.rs)
+  24. Offer per-folder shortcuts only by request. Resume a project and
+      its selected saved chat without starting work or replacing a draft.
+      Allow forgetting a shortcut separately from deleting recovery data.
+  25. Check edited files for conflicts before saving the batch. Combine
+      separate edits in memory and preserve undo. Keep unsaved tabs during
+      bulk cleanup. Let users switch wrapping and colour common source tokens.
+  26. Queue follow-ups within a chat, leave them unsent after a turn
+      finishes and require the usual review before sending a loaded draft.
+      Filter Activity by queue presence. Search and reorder only within
+      the current queue, reject stale choices and protect nonempty drafts.
+  27. Show a searchable, read-only list of keyboard shortcuts from this
+      build. Preserve Settings focus and filtering when switching wrapping.
+  28. Offer a fresh tracked comparison after the latest turn writes a file.
+      Ignore links for old turns, pending writes or other chats.
+- **Verification.** For 24–28, [window trials](../../desktop/tests/window/trial.rs)
+  start without a project, resume both kinds of shortcut, keep file focus
+  during delayed history loading, reject forgotten entries and hold a
+  follow-up through a scripted review. They also exercise shortcut lookup,
+  Settings focus and queue selection. [Picker tests](../../desktop/src/picker.rs)
+  check coverage of the active keymap and exclusion of unsent words from
+  Activity. [Transcript tests](../../desktop/src/transcript.rs) gate the
+  tracked comparison link on a successful write and the editor trial
+  checks the resulting Git view. [Recovery tests](../../desktop/src/drafts/tests.rs)
+  cover process loss, retention, queue exclusion and delayed writes after
+  a newer save or a change of recovery mode.
+  [Editor trials](../../desktop/tests/window/editor.rs) exercise wrapping,
+  bulk save, reopening and undoing combined edits. [Project tests](../../desktop/src/project.rs)
+  cover preflight failure, overlap and queue bounds. [Syntax tests](../../desktop/src/syntax.rs)
+  check offsets in Unicode source. [AppKit tests](../../desktop/tests/TextViewUndo.m)
+  check that temporary styling and wrapping preserve selection and undo.
+  For 23, the [restart trial](../../desktop/tests/window/history.rs)
   checks a pinned name beyond page one, resetting the name, leaving
   the archive during a restore, reopening a chat and deleting the
   settings. [Storage tests](../../desktop/src/drafts/tests.rs) cover
@@ -911,7 +963,10 @@ permission modes keep working names until the first terminal release.
   fragments inert and reject stale links.
   For 19–20, the [window trial](../../desktop/tests/window/trial.rs)
   exercises zoom, selection, undo, picker focus, layout recovery,
-  long lists and nested folders. Unix runs check the actual shell grid.
+  long lists, nested folders, pointer activation and folder-aware file
+  creation. [File tree tests](../../desktop/src/project/tree.rs) check
+  listing limits, folder removal, links and collapsed edits. Unix window
+  runs check the actual shell grid and a delayed file creation.
   macOS runs inspect the fixture’s accessibility tree for Send, row
   position and terminal contents. [Editor tests](../../desktop/tests/TextViewUndo.m)
   and [reply tests](../../desktop/tests/TranscriptView.m) cover native text sizing.
@@ -952,17 +1007,29 @@ permission modes keep working names until the first terminal release.
   It also checks undo after prompt reuse, recall and growth as text wraps.
   For 7, the editor and native tests check tab order, dirty buffers,
   missing files, recovery limits, stale edits, Unicode replacement
-  and undo. For 8, PTY, layout and native tests check selection,
+  and undo. For 5 and 7, the [editor trial](../../desktop/tests/window/editor.rs)
+  checks selection search, concurrent typing, conflict review, a tab
+  closed over a changed file and a delayed shell write on Unix.
+  For 8, PTY, layout and native tests check selection,
   wrapped rows, scrollback and read-only output. For 9, picker and
   agent tests check ordering, exact chat targeting and elapsed time.
   For 10, [project search tests](../../desktop/src/picker/search.rs)
   and the native undo test cover edited text, Unicode, file boundaries,
-  indentation, rendering and undo. For 11, [recovery tests](../../desktop/src/drafts/tests.rs)
+  indentation, rendering and undo. The [window trial](../../desktop/tests/window/trial.rs)
+  steps through results across tabs, checks stale clicks and deleted
+  files, switches projects and exercises Quick Open during a scan.
+  [Picker tests](../../desktop/src/picker.rs) check late matches beyond
+  the display limit. For 11, [recovery tests](../../desktop/src/drafts/tests.rs)
   cover reopening after process exit, conflicting edits, expiry, unsafe
   stores, late writes and project removal. For 12, run
   `./desktop/check.sh --window` in a graphical session. The
-  [window test](../../desktop/tests/window/trial.rs) drives the Rust
-  editor with a disposable project. The
+  [window test](../../desktop/tests/window/editor.rs) drives the Rust
+  editor with a disposable project, including Back, Forward and the
+  line and column control at 150% text size.
+  [Location tests](../../desktop/src/project/navigation.rs) check the
+  history limit, closed tabs and changed or missing files. The
+  [native undo test](../../desktop/tests/TextViewUndo.m) checks selection
+  restoration and rejects invalid text boundaries. The
   [native editor test](../../desktop/tests/TextViewReview.m) and
   [Rust model tests](../../desktop/src/portable/model.rs) verify Unicode
   positions and out-of-range jumps. The scripted agent tests

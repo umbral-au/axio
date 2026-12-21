@@ -8,7 +8,16 @@ use std::{
     task::{Poll, Waker},
 };
 
+#[repr(C)]
+struct ColorRun {
+    start: usize,
+    length: usize,
+    ink: u8,
+}
+
 unsafe extern "C" {
+    fn axio_wrap(view: *mut c_void, wrap: bool);
+    fn axio_highlight(view: *mut c_void, runs: *const ColorRun, count: usize);
     fn axio_text_create(context: *mut c_void) -> *mut c_void;
     fn axio_text_scale(view: *mut c_void, scale: f64);
     fn axio_text_release(view: *mut c_void);
@@ -23,6 +32,7 @@ unsafe extern "C" {
     );
     fn axio_text_forget(view: *mut c_void, key: *const c_char);
     fn axio_text_focus(view: *mut c_void);
+    fn axio_focus_query(view: *mut c_void);
     fn axio_text_height(view: *mut c_void, line: *mut f64) -> f64;
     fn axio_revision(view: *mut c_void) -> u64;
     fn axio_recover(view: *mut c_void, revision: u64, text: *const c_char, length: usize) -> bool;
@@ -40,6 +50,8 @@ unsafe extern "C" {
     fn axio_jump_line(view: *mut c_void, line: usize) -> bool;
     fn axio_jump_to(view: *mut c_void, line: usize, column: usize) -> bool;
     fn axio_cursor(view: *mut c_void) -> usize;
+    fn axio_location(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
+    fn axio_restore_location(view: *mut c_void, start: usize, end: usize) -> bool;
     fn axio_text_get(view: *mut c_void, length: *mut usize) -> *const c_char;
 }
 
@@ -120,6 +132,10 @@ impl Editor {
         // The scroll view stays attached while the editor owns it.
         unsafe { axio_text_focus(self.raw.as_ptr()) }
     }
+    pub fn select_all(&self) {
+        // SAFETY: this main-thread field owns its text, including before attachment.
+        unsafe { axio_focus_query(self.raw.as_ptr()) }
+    }
     pub fn set_prompts(&self, prompts: &[&str]) {
         let recent = &prompts[prompts.len().saturating_sub(64)..];
         let bytes = serde_json::to_vec(recent).expect("prompt strings serialize");
@@ -189,6 +205,16 @@ impl Editor {
     pub fn cursor(&self) -> usize {
         unsafe { axio_cursor(self.raw.as_ptr()) }
     }
+    pub fn location(&self) -> Option<crate::project::Selection> {
+        let (mut anchor, mut caret) = (0, 0);
+        // SAFETY: the main-thread editor writes two offsets synchronously.
+        unsafe { axio_location(self.raw.as_ptr(), &mut anchor, &mut caret) }
+            .then_some(crate::project::Selection { anchor, caret })
+    }
+    pub fn restore_location(&self, at: crate::project::Selection) -> bool {
+        // SAFETY: the editor validates both offsets against its current text.
+        unsafe { axio_restore_location(self.raw.as_ptr(), at.anchor, at.caret) }
+    }
     // `key` names the buffer whose undo history this text continues. An
     // empty key starts a history that is dropped when the text is replaced.
     pub fn review(&self, review: crate::project::Review, cx: &mut App) {
@@ -196,8 +222,28 @@ impl Editor {
         // SAFETY: The native view copies the tag bytes on the main thread.
         unsafe { axio_review_lines(self.raw.as_ptr(), review.marks.as_ptr(), review.marks.len()) }
     }
+    pub fn wrap(&self, wrap: bool) {
+        // SAFETY: this native view is owned by the editor on the window thread.
+        unsafe { axio_wrap(self.raw.as_ptr(), wrap) }
+    }
+    pub fn highlight(&self, key: &str, text: &str) {
+        let mut byte = 0;
+        let mut units = 0;
+        let runs: Vec<_> = crate::syntax::spans(key, text)
+            .into_iter()
+            .map(|(r, ink)| {
+                let start = units + text[byte..r.start].encode_utf16().count();
+                let length = text[r.clone()].encode_utf16().count();
+                units = start + length;
+                byte = r.end;
+                ColorRun { start, length, ink }
+            })
+            .collect();
+        // SAFETY: layout manager copies each temporary attribute before return.
+        unsafe { axio_highlight(self.raw.as_ptr(), runs.as_ptr(), runs.len()) }
+    }
     pub fn set(&self, text: &str, mode: i32, cursor: usize, key: &str, cx: &mut App) {
-        let key = history_key(key);
+        let history = history_key(key);
         self.view.set_background(
             if mode == 0 || (mode >= 3 && mode != 9) {
                 theme::SURFACE_INPUT
@@ -215,8 +261,15 @@ impl Editor {
                 text.len(),
                 mode,
                 cursor,
-                key.as_ptr(),
+                history.as_ptr(),
             )
+        }
+        if mode == 1 {
+            self.highlight(key, text);
+        }
+        if mode == 2 {
+            self.wrap(true);
+            self.highlight("", "");
         }
     }
     // Drop a buffer's undo history, for example after reloading it from disk.

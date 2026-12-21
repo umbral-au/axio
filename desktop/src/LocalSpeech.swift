@@ -48,6 +48,7 @@ struct VoiceOnset {
   private var samples = [Float](repeating: 0, count: 160)
   private var index = 0
   private var recent: UInt8 = 0
+  private var strongFrame = false
   private var armed = true
   private var quiet = 0
 
@@ -56,23 +57,28 @@ struct VoiceOnset {
     index += 1
     guard index == samples.count else { return false }
     index = 0
-    let voiced = periodic()
+    let score = periodic()
+    let voiced = score > 0.62
+    let strong = score > 0.86
+    let clearPair = strong && strongFrame
+    strongFrame = strong
     recent = ((recent << 1) | (voiced ? 1 : 0)) & 31
     quiet = voiced ? 0 : min(20, quiet + 1)
     if quiet == 20 { armed = true }
-    guard armed && recent.nonzeroBitCount >= 3 else { return false }
+    guard armed && (clearPair || recent.nonzeroBitCount >= 3) else { return false }
     armed = false
     return true
   }
 
-  private mutating func periodic() -> Bool {
+  private mutating func periodic() -> Float {
     let mean = samples.reduce(0, +) / Float(samples.count)
     var energy: Float = 0
     for i in samples.indices {
       samples[i] -= mean
       energy += samples[i] * samples[i]
     }
-    guard energy > 0.007 * 0.007 * Float(samples.count) else { return false }
+    guard energy > 0.007 * 0.007 * Float(samples.count) else { return 0 }
+    var best: Float = 0
     // Require repeated structure in the voice pitch range, rather than
     // treating a loud click or a puff of air as the start of a word.
     for lag in 19...105 {
@@ -84,9 +90,12 @@ struct VoiceOnset {
         cross += a * b
         power += a * a + b * b
       }
-      if power > 0.4 * energy && 2 * cross > 0.62 * power { return true }
+      if power > 0.4 * energy {
+        best = max(best, 2 * cross / power)
+        if best > 0.86 { break }
+      }
     }
-    return false
+    return best
   }
 
   mutating func detect(_ pcm: AVAudioPCMBuffer) -> Bool {

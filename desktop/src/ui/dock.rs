@@ -23,6 +23,7 @@ impl Axio {
     pub(super) fn dock(
         &self,
         width: Option<gpui::Pixels>,
+        space: gpui::Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -45,6 +46,37 @@ impl Axio {
                 ))
             });
         if dock == Dock::Editor {
+            for (forward, label, glyph, command) in [
+                (
+                    false,
+                    "Go back in editor",
+                    Icon::Back,
+                    Command::LocationBack,
+                ),
+                (
+                    true,
+                    "Go forward in editor",
+                    Icon::Forward,
+                    Command::LocationForward,
+                ),
+            ] {
+                title = if p.navigation.can_go(forward) {
+                    title.child(
+                        button(label, "", glyph, command, cx)
+                            .aria_label(label)
+                            .px(px(4.)),
+                    )
+                } else {
+                    title.child(
+                        row()
+                            .w(px(30.))
+                            .flex_shrink_0()
+                            .justify_center()
+                            .opacity(0.35)
+                            .child(icon(glyph)),
+                    )
+                };
+            }
             title = title
                 .child(
                     button("browse", "Files", Icon::Folder, Command::Files, cx)
@@ -128,7 +160,7 @@ impl Axio {
                 ),
             )
             .child(match dock {
-                Dock::Editor => self.file(window, cx),
+                Dock::Editor => self.file(width.unwrap_or(space), window, cx),
                 Dock::Changes => self.changes(cx),
                 Dock::Files => self.files(window, cx),
             })
@@ -138,55 +170,66 @@ impl Axio {
         let p = self.project();
         let mut items = browse::Rows::default();
         let list = column()
-            .id(format!("files-{}-{}", self.index, p.folder.display()))
+            .id(("files", self.index))
             .flex_1()
             .overflow_y_scroll()
             .p(px(10.))
             .gap(px(2.));
-        for (key, b) in &p.buffers {
-            if b.dirty() && !p.entries.iter().any(|v| v.0 == *key) {
-                let selected = p.active.as_ref() == Some(key);
-                items.push(
-                    button(
-                        format!("edited-{key}"),
-                        key.clone(),
-                        Icon::File,
-                        Command::File(key.clone()),
-                        cx,
-                    )
-                    .aria_label(format!("{key} · edited"))
-                    .aria_selected(selected)
-                    .when(selected, |s| s.bg(SURFACE_SELECTED))
-                    .child(dot(STATUS_INFO_FG)),
-                    selected,
-                );
-            }
-        }
-        if let Some(parent) = p.folder.parent() {
+        for (key, b) in p.detached_files() {
+            let selected = p.active.as_ref() == Some(key);
             items.push(
                 button(
-                    // The folder and its way back share one focus handle.
-                    format!("file-{}", project::relative_name(&p.folder)),
-                    format!("Up from {}", name(&p.folder)),
-                    Icon::Up,
-                    Command::Folder(parent.to_owned()),
+                    format!("file-{key}"),
+                    key.clone(),
+                    Icon::File,
+                    Command::File(key.clone()),
                     cx,
-                ),
-                false,
+                )
+                .aria_label(if b.dirty() {
+                    format!("{key} · edited")
+                } else {
+                    key.clone()
+                })
+                .aria_selected(selected)
+                .when(selected, |s| s.bg(SURFACE_SELECTED))
+                .when(b.dirty(), |s| s.child(dot(STATUS_INFO_FG))),
+                selected,
             );
         }
-        for (path, folder) in &p.entries {
+        let tree = &p.files;
+        for (i, (path, folder)) in tree.entries.iter().enumerate() {
+            let expanded = tree.expanded(path);
             let (glyph, cmd) = if *folder {
-                (Icon::Folder, Command::Folder(path.into()))
+                (
+                    if expanded { Icon::Down } else { Icon::Right },
+                    Command::Folder(path.clone()),
+                )
             } else {
                 (Icon::File, Command::File(path.clone()))
             };
-            let selected = p.active.as_ref() == Some(path);
-            let dirty = p.buffers.get(path).is_some_and(project::Buffer::dirty);
-            let label = name(Path::new(path));
-            let mut heard = label.clone();
+            let row_id = |path: &str, folder: bool| {
+                if folder {
+                    format!("folder-{path}")
+                } else {
+                    format!("file-{path}")
+                }
+            };
+            let parent = path
+                .rsplit_once('/')
+                .map(|(parent, _)| row_id(parent, true));
+            let child = tree.first_child(i).map(|(path, dir)| row_id(path, *dir));
+            let empty = expanded && child.is_none() && !tree.partial(path);
+            let depth = path.matches('/').count();
+            let selected = !*folder && p.active.as_ref() == Some(path);
+            let dirty = !*folder && p.buffers.get(path).is_some_and(project::Buffer::dirty);
+            let mut heard = path.clone();
             if *folder {
                 heard.push_str(" · folder");
+            }
+            if tree.partial(path) {
+                heard.push_str(" · partial list");
+            } else if empty {
+                heard.push_str(" · no visible files");
             }
             if dirty {
                 heard.push_str(" · edited");
@@ -194,20 +237,49 @@ impl Axio {
             if selected {
                 heard.push_str(" · selected");
             }
+            let folder_key = folder.then(|| path.clone());
             items.push(
-                button(format!("file-{path}"), label, glyph, cmd, cx)
+                button(row_id(path, *folder), name(Path::new(path)), glyph, cmd, cx)
                     .aria_label(heard)
+                    .aria_level(depth + 1)
                     .aria_selected(selected)
+                    .when(*folder, |s| {
+                        s.aria_expanded(expanded).font_weight(FontWeight::MEDIUM)
+                    })
+                    .pl(px(7. + depth.min(10) as f32 * 14.))
                     .when(selected, |s| s.bg(SURFACE_SELECTED))
-                    .when(dirty, |s| s.child(dot(STATUS_INFO_FG))),
+                    .when(dirty, |s| s.child(dot(STATUS_INFO_FG)))
+                    .when(empty, |s| s.child(muted("No visible files")))
+                    .when(tree.partial(path), |s| s.child(muted("Partial list")))
+                    .on_key_down(cx.listener(
+                        move |app, event: &gpui::KeyDownEvent, window, cx| {
+                            let key = &event.keystroke;
+                            if key.modifiers != Default::default() {
+                                return;
+                            }
+                            let right = match key.key.as_str() {
+                                "left" => false,
+                                "right" => true,
+                                _ => return,
+                            };
+                            if let Some(folder) = &folder_key
+                                && expanded != right
+                            {
+                                app.act(Command::Folder(folder.clone()), window, cx);
+                            } else if let Some(target) = if right { &child } else { &parent } {
+                                app.file_browser.focus_row(target.clone());
+                                cx.notify();
+                            }
+                            cx.stop_propagation();
+                        },
+                    )),
                 selected,
             );
         }
-        if p.entries.is_empty() {
+        if tree.partial("") {
+            items.info(muted("Partial list · refresh or use Quick Open").ml(px(10.)));
+        } else if tree.entries.is_empty() {
             items.info(muted("No visible files").ml(px(10.)));
-        }
-        if p.truncated {
-            items.info(muted("Showing 500 items").ml(px(10.)));
         }
         items
             .render(list, &self.file_browser, window, cx)
@@ -224,7 +296,18 @@ impl Axio {
         let mut drafts = p.buffers.iter().filter(|(_, b)| b.dirty()).peekable();
         let has_drafts = drafts.peek().is_some();
         if has_drafts {
-            list = list.child(muted("Unsaved edits").font_weight(FontWeight::SEMIBOLD));
+            list = list.child(
+                row()
+                    .justify_between()
+                    .child(muted("Unsaved edits").font_weight(FontWeight::SEMIBOLD))
+                    .child(button(
+                        "save-all",
+                        "Save all",
+                        Icon::Save,
+                        Command::SaveAll,
+                        cx,
+                    )),
+            );
             for (path, _) in drafts {
                 list = list.child(
                     button(

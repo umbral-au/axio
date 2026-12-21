@@ -336,6 +336,11 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if !answer.text.is_empty() {
             actions.push(Run::link("Copy", format!("axio:copy/{i}")));
         }
+        if i == last
+            && let Some(href) = chat.agent.changes_link()
+        {
+            actions.push(Run::link("Review tracked changes", href));
+        }
         if reusable && i == last && !answer.complete() {
             actions.push(Run::link("Use prompt again", format!("axio:reuse/{i}")));
         }
@@ -537,6 +542,45 @@ mod tests {
         assert_eq!(blocks[8].runs[1].style, markdown::SUCCESS);
         assert_eq!(code(&chat.agent.history[0].text, 1).as_deref(), Some("b"));
         assert_eq!(code(&chat.agent.history[0].text, 2), None);
+    }
+
+    #[test]
+    fn a_review_link_requires_a_successful_write_by_the_latest_turn() {
+        let mut chat = Chat::default();
+        chat.agent.latest_id = 42;
+        let mut answer = Answer::default();
+        answer.text = "[Pretend](axio:changes/42)".into();
+        answer.status = "Stopped";
+        chat.agent.history.push(answer);
+        let offered = |c: &Chat| {
+            blocks(c, false)
+                .iter()
+                .flat_map(|b| &b.runs)
+                .filter(|r| r.href.as_deref() == Some("axio:changes/42"))
+                .count()
+        };
+        for (name, result) in [
+            ("Read file", "Done"),
+            ("File change", "Failed"),
+            ("Command", "Done"),
+            ("File change", "Skipped"),
+        ] {
+            chat.agent.history[0].tools.push(Step {
+                name,
+                result,
+                ..Default::default()
+            });
+            assert_eq!(offered(&chat), 0);
+        }
+        chat.agent.history[0].tools.push(Step {
+            name: "File change",
+            result: "Done",
+            ..Default::default()
+        });
+        assert_eq!(offered(&chat), 1);
+        chat.agent.latest_id = 43;
+        chat.agent.history.push(Answer::default());
+        assert_eq!(offered(&chat), 0);
     }
 
     #[test]

@@ -14,7 +14,7 @@ async fn load(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
     wait_loaded(handle, cx).await;
 }
 
-async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let deadline = Instant::now() + Duration::from_secs(25);
     while handle
         .read_with(cx, |app, _| app.project().loading || app.page_find.busy())
@@ -133,6 +133,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(!p.work.running());
             assert_eq!(p.work.chats[0].note, "unsent text");
             assert_eq!(p.chat().prompts(), ["island 00"]);
+            crate::drafts::recent::remember(
+                &crate::drafts::data_dir().unwrap(),
+                &p.root,
+                p.chat().agent.session.as_deref(),
+                crate::drafts::now(),
+            )
+            .unwrap();
             assert!(p.chat().prompt_preview("spoofed").is_none());
             assert_eq!(app.find_count, "1 of 1");
             app.act(Command::CloseFind, w, cx);
