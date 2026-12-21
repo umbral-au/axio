@@ -34,6 +34,8 @@ pub struct Session {
     #[cfg(feature = "voice-local")]
     conversational: bool,
     #[cfg(feature = "voice-local")]
+    pub wait_for_playback: bool,
+    #[cfg(feature = "voice-local")]
     pub hands_free: Option<HandsFree>,
     next: u64,
     pub active: Option<Hold>,
@@ -88,7 +90,7 @@ impl Session {
         self.hands_free = Some(HandsFree {
             id,
             turn: 1,
-            can_interrupt: true,
+            can_interrupt: !self.wait_for_playback,
             target,
         });
         Some(id)
@@ -593,6 +595,24 @@ mod hands_free {
         turn: Some(5),
         project_turn: Some(5),
     };
+
+    #[test]
+    fn waiting_for_playback_is_a_window_preference_not_a_device_failure() {
+        let mut s = Session::conversational();
+        s.wait_for_playback = true;
+        for _ in 0..2 {
+            let first = s.start_conversation(HERE).unwrap();
+            assert!(!s.hands_free.unwrap().can_interrupt);
+            s.release(Mode::Conversation, HERE, false);
+            assert_eq!(s.event(first, 1, true, HERE, "Hi"), Effect::Talk("Hi"));
+            let next = s.resume_conversation(first, HERE).unwrap();
+            assert!(!s.accepts_interruption(next, HERE));
+            s.cancel();
+        }
+        s.wait_for_playback = false;
+        let id = s.start_conversation(HERE).unwrap();
+        assert!(s.accepts_interruption(id, HERE));
+    }
 
     #[test]
     fn interrupting_a_reply_keeps_the_same_input_until_the_speaker_finishes() {

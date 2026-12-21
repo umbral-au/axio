@@ -14,6 +14,52 @@ unsafe extern "C" {
     fn axio_speech_poll(id: u64, bytes: *mut u8, capacity: usize, playing: bool) -> i32;
 }
 
+fn poll_interval(overlap: bool) -> Duration {
+    Duration::from_millis(if overlap { 8 } else { 24 })
+}
+
+fn guidance(mic: bool, allowed: bool, interrupt: bool) -> &'static str {
+    if !mic {
+        "Generated input. The microphone is off. Launch with AXIO_VOICE_SOURCE=microphone to enable foreground controls."
+    } else if !allowed {
+        "Microphone input unavailable. Check the requirements below. This app does not change permissions or download models."
+    } else if interrupt {
+        "Start conversation, then wait for Listening. When Speak to interrupt appears, talk over the reply. Esc ends the conversation."
+    } else {
+        "Start conversation, then wait for Listening. Use Speak now to interrupt playback. Esc ends the conversation."
+    }
+}
+
+impl Axio {
+    pub fn voice_setup(&self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(axio_apple_voice)]
+        let requirements="On this Mac, use an existing microphone grant, installed English speech recognition and an installed system voice. Local conversations also need Apple Intelligence. Availability is checked when you start.".to_owned();
+        #[cfg(not(axio_apple_voice))]
+        let requirements = crate::local::setup();
+        let status = guidance(
+            microphone(),
+            allowed(),
+            has_echo_control() && !self.voice.wait_for_playback,
+        );
+        let message = format!(
+            "{status}\n\n{requirements}\n\nHold to dictate edits the draft. Hold to ask starts a single question. Spoken replies are {}. Length is {}. These settings last until the window closes.",
+            if self.replies.muted { "muted" } else { "on" },
+            if self.replies.short {
+                "short"
+            } else {
+                "standard"
+            }
+        );
+        let _response = window.prompt(
+            PromptLevel::Info,
+            "Local voice setup",
+            Some(&message),
+            &[PromptButton::cancel("Done")],
+            cx,
+        );
+    }
+}
+
 pub fn microphone() -> bool {
     std::env::var("AXIO_VOICE_SOURCE").as_deref() == Ok("microphone")
 }
@@ -40,10 +86,12 @@ pub fn has_echo_control() -> bool {
     }
 }
 
+pub fn interruption_available() -> bool {
+    (microphone() || (cfg!(axio_apple_voice) && interruption_sample())) && has_echo_control()
+}
+
 pub fn overlap_enabled(session: voice::HandsFree) -> bool {
-    has_echo_control()
-        && session.can_interrupt
-        && (microphone() || (cfg!(axio_apple_voice) && interruption_sample() && session.turn == 1))
+    session.can_interrupt && interruption_available() && (microphone() || session.turn == 1)
 }
 
 pub fn allowed() -> bool {
@@ -236,9 +284,10 @@ impl Axio {
             #[cfg(axio_apple_voice)]
             let batch = false;
             let mut buffer = vec![0u8; 65_536];
+            let mut overlap=false;
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(24))
+                    .timer(poll_interval(overlap))
                     .await;
                 let more = this.update_in(cx, |app, window, cx| {
                     let Some(hold) = app.voice.active.filter(|h| h.id == id) else {
@@ -255,6 +304,7 @@ impl Axio {
                         finalizing.get_or_insert_with(Instant::now);
                     }
                     let playing = app.replies.speaking || app.replies.queued.is_some();
+                    overlap=playing && app.voice.hands_free.is_some();
                     if playing {
                         listening = Instant::now();
                     }
@@ -380,4 +430,17 @@ mod tests {
         assert!(expired(s(59), s(59), Some(s(45)), true));
         assert!(expired(s(90), s(5), Some(s(2)), true));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn setup_explains_the_active_route_and_interruption_costs() {
+    let sample = guidance(false, false, false);
+    assert!(sample.contains("Generated") && sample.contains("AXIO_VOICE_SOURCE=microphone"));
+    let off = guidance(true, false, false);
+    assert!(off.contains("unavailable") && !off.contains("Start conversation"));
+    assert!(guidance(true, true, false).contains("Speak now"));
+    assert!(guidance(true, true, true).contains("Speak to interrupt"));
+    assert!(poll_interval(true) < Duration::from_millis(10));
+    assert_eq!(poll_interval(false), Duration::from_millis(24));
 }

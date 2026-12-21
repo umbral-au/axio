@@ -62,6 +62,39 @@ pub fn uses_batch_recognition() -> bool {
     batch::requested()
 }
 
+pub fn setup() -> String {
+    let mut names = vec![
+        "AXIO_SDL2",
+        "AXIO_ESPEAK_NG",
+        "AXIO_LOCAL_GGUF",
+        "AXIO_LLAMA_COMPLETION",
+    ];
+    if batch::requested() {
+        names.extend(["AXIO_WHISPER_CLI", "AXIO_WHISPER_MODEL"]);
+    } else {
+        names.extend(["AXIO_VOSK", "AXIO_VOSK_MODEL"]);
+    }
+    names.retain(|&name| {
+        if name == "AXIO_VOSK_MODEL" {
+            model_dir().is_none()
+        } else {
+            config(name).is_none()
+        }
+    });
+    let mut requirements = if names.is_empty() {
+        "Local component paths found. Components and devices are checked when you start.".into()
+    } else {
+        format!(
+            "For full local conversation, set trusted absolute paths outside projects and relaunch. Missing or unavailable settings include {}.",
+            names.join(", ")
+        )
+    };
+    if config("AXIO_SPEEXDSP").is_none() {
+        requirements.push_str(" AXIO_SPEEXDSP is optional for voice interruption.");
+    }
+    requirements
+}
+
 pub fn available() -> bool {
     config("AXIO_SDL2").is_some()
         && if batch::requested() {

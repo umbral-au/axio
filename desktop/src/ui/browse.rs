@@ -19,6 +19,12 @@ impl Browser {
         }
     }
 
+    pub fn focused_index(&self, window: &Window, cx: &App) -> Option<usize> {
+        self.revealed
+            .get()
+            .filter(|_| self.focus.contains_focused(window, cx))
+    }
+
     pub fn focus_row(&self, key: impl Into<gpui::ElementId>) {
         self.requested.set(Some(key.into()));
     }
@@ -70,10 +76,17 @@ impl Rows {
                 stops.push((index, focus.read(cx).clone()));
             }
         }
-        if browser.focus.is_focused(window)
-            && let Some((_, selected)) = stops.get(self.selected)
+        // If a refresh removed the focused row, keep keyboard navigation
+        // inside this list. A refresh must never pull focus from a sibling.
+        if browser.focus.contains_focused(window, cx)
+            && !stops.iter().any(|(_, h)| h.is_focused(window))
         {
-            window.focus(selected, cx);
+            let fallback = browser
+                .revealed
+                .get()
+                .and_then(|i| stops.iter().rev().find(|(row, _)| *row <= i));
+            let target = fallback.or_else(|| stops.get(self.selected));
+            window.focus(target.map_or(&browser.focus, |(_, h)| h), cx);
         }
         let current = stops.iter().position(|(_, h)| h.is_focused(window));
         // Tab can return to the selection after someone browsed to the

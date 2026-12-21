@@ -106,6 +106,7 @@ struct Saved {
     stamp: String,
     history: History,
     scroll: usize,
+    selection: Option<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -125,6 +126,8 @@ pub struct Document {
     run: Option<(Run, Instant)>,
     recorded: bool,
     saved: VecDeque<Saved>,
+    pub unwrapped: bool,
+    pub left: f32,
     pub scroll: usize,
     pub reveal: bool,
 }
@@ -134,7 +137,7 @@ impl Document {
         !matches!(self.mode, 2 | 9 | 13)
     }
     pub fn field(&self) -> bool {
-        matches!(self.mode,4..=8|10..=12|14..=16)
+        matches!(self.mode,4..=8|10..=12|14..=19)
     }
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
@@ -167,11 +170,14 @@ impl Document {
                 stamp: crate::drafts::fingerprint(self.text.as_bytes()),
                 history: std::mem::take(&mut self.history),
                 scroll: self.scroll,
+                selection: (self.mode == 1 && self.marked.is_none() && self.anchor != self.caret)
+                    .then_some((self.anchor, self.caret)),
             });
         }
         self.key = key.into();
         self.review_marks.clear();
         self.mode = mode;
+        self.left = 0.;
         self.text = text.into();
         self.history = History::default();
         self.recorded = false;
@@ -186,6 +192,11 @@ impl Document {
             if entry.stamp == crate::drafts::fingerprint(text.as_bytes()) {
                 self.history = entry.history;
                 self.scroll = entry.scroll;
+                if mode == 1
+                    && let Some((anchor, caret)) = entry.selection
+                {
+                    self.select(anchor, caret);
+                }
                 self.reveal = false;
             }
         }
@@ -537,6 +548,24 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tab_switch_restores_only_a_selection_on_the_same_file_text() {
+        let mut d = Document::default();
+        d.load("a", 1, "🪸 tide", 0);
+        d.select(5, 0);
+        d.load("b", 1, "shore", 0);
+        d.load("a", 1, "🪸 tide", 0);
+        assert_eq!((d.anchor, d.caret), (5, 0));
+        d.load("b", 1, "shore", 0);
+        d.load("a", 1, "changed", 1);
+        assert_eq!((d.anchor, d.caret), (1, 1));
+        d.load("chat", 3, "a draft", 0);
+        d.select(5, 0);
+        d.load("other", 3, "", 0);
+        d.load("chat", 3, "a draft", 4);
+        assert_eq!((d.anchor, d.caret), (4, 4));
+    }
+
     #[test]
     fn typing_stops_at_pauses_selection_changes_and_atomic_edits() {
         let mut d = Document::default();

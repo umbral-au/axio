@@ -82,8 +82,17 @@ the same new turns are visible below each page. Changing pages reads
 the destination with the same snapshot. A changed query, different
 chat, new review or cancelled search cannot navigate on a late result.
 The [workspace](../desktop/src/workspace.rs) keeps background results
-with their original project and discards obsolete searches. The read-only
-[change inspector](../desktop/src/changes.rs) compares stored Git blobs
+with their original project and discards obsolete searches.
+
+The [file tree](../desktop/src/project/tree.rs) lists names in the
+project root and expanded folders. It stores paths relative to that
+project. A background refresh walks the same folders from the root,
+so a removed folder drops out with its children. A new refresh,
+a folder toggle or removing the project cancels delivery of the old
+listing. The tree owns no editor text. A buffer stays accessible even
+if its path no longer appears in the listing.
+
+The read-only [change inspector](../desktop/src/changes.rs) compares stored Git blobs
 from HEAD or the index with each other or with files on disk. It sizes
 index objects before fetching them and leaves Git filters disabled.
 The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
@@ -102,6 +111,42 @@ markers separately to both editors. Copy and Find operate on the text.
 
 [Project search](../desktop/src/picker/search.rs) includes open edits.
 It runs locally and bounds both the directory walk and the text it reads.
+Opening a result keeps one query and up to 80 locations with content
+fingerprints per project in memory. The picker drops its previews on
+close and accepts clicks only from the current scan. Stepping across
+files checks the selected buffer or the freshly read disk text before
+changing tabs. A stale result reopens the search without moving the
+editor. Quick Open orders open files by recent visits separately from
+the tab strip. The background walk preserves manual selection by entry
+identity when it appends more candidates. Neither list is saved.
+
+[Editor navigation](../desktop/src/project/navigation.rs) keeps up to
+64 locations per project in memory. A jump records the path, a content
+fingerprint and the selection in the editor's own offsets (UTF-16 for
+AppKit, UTF-8 for Rust). Back and Forward verify the unsaved buffer or
+freshly read file before changing tabs. Closing a file drops its history.
+Go to Line works directly on the current buffer without a directory scan.
+
+[Visible file checks](../desktop/src/workspace.rs) read the active path
+off the UI thread. A newer check, a save or a file switch cancels pending
+delivery. On return, the window verifies the project and path and reads
+the editor directly in case a keystroke is ahead of its notification.
+Only an unchanged editable buffer with a stable selection or caret can
+take new disk text automatically. A draft keeps its text and undo stack.
+In review the new disk text becomes the comparison baseline. Save still
+checks the file synchronously before replacing it.
+
+[File commands](../desktop/src/project.rs) preflight all edited files in
+the selected project for Save All. Each replacement repeats the single-file
+checks. The batch reports partial success if a later replacement fails.
+Combining changes compares contiguous line intervals against the original
+text. A shared boundary, overlapping edits or missing original prevents
+combining. The combined draft uses the usual undoable recovery edit and the
+new disk baseline. Only a later save writes it. The
+[syntax scanner](../desktop/src/syntax.rs) returns bounded ordered UTF-8
+ranges. AppKit converts to UTF-16 temporary attributes. The portable pane
+colours text runs on a revision change. Wrapping is a window preference.
+
 [Draft recovery](../desktop/src/drafts.rs) is off by default. When enabled,
 it stores unsent prompts and unsaved file edits separately from CLI sessions.
 Restoring a copy opens an unsent draft or an unsaved buffer. Optional
@@ -111,13 +156,50 @@ relative paths, positions, pane dimensions and text size. Restoring
 a layout cannot start a command. Restoring clean
 tabs rechecks them against the open project. See the
 [recovery guide](../desktop/README.md#opt-in-to-project-recovery) for retention,
-storage protections and deletion.
+storage protections and deletion. A sequence number assigned at capture
+keeps a delayed worker from replacing a newer recovery snapshot, even
+when the layout preference has changed back to its previous value.
+
+[Recent projects](../desktop/src/drafts/recent.rs) keeps at most eight
+explicitly requested paths and optional saved session hashes for seven
+days. This separate index uses the same protected store under
+`desktop/recent/index`. Listing reads only the index. Selecting a shortcut
+rechecks membership, expiry and the canonical path before opening the
+folder. Existing recovery keeps its scope. History loads through the
+bounded saved-session protocol. A delayed result cannot replace a draft,
+take focus from a file or start an agent.
+
+Each open chat can hold eight follow-ups of up to 64 KiB each in memory.
+The [queue picker](../desktop/src/picker.rs) searches only the open chat’s
+entries. Each mutation replaces a shared identity token. Loading or
+reordering checks that token and the visible result before changing the
+chat. Loading also requires an empty draft. Activity can filter on queue
+presence without indexing pending messages. No worker consumes the queue
+and the recovery snapshot excludes it. A nonempty queue triggers a warning
+on close.
+
+The latest finished agent turn can link to tracked project changes after
+a successful write. The conversation rechecks its run ID and opens the
+existing project comparison on request, including other saved edits.
+The [shortcut guide](../desktop/src/picker/shortcuts.rs) renders the active
+build’s GPUI bindings. The picker provides no executable choice in this
+view.
 
 The [terminal](../desktop/src/terminal.rs) runs a user-controlled shell in
 each project. macOS and Linux use a pseudoterminal with zsh and Bash
 respectively. [Windows](../desktop/src/terminal/windows.rs) uses ConPTY
 with cmd.exe. All three use vt100 for the screen. Terminal output and
 unsaved buffers stay out of agent prompts unless the user adds them.
+
+Local voice setup reads existing configuration and grants without opening
+an input. The speaker uses [rendered dialogue](../desktop/src/conversation.rs)
+with a bounded length, skips fenced source and keeps link labels. The
+underlying conversation stays intact. Short playback and the preference
+to wait for a reply to finish are window-local. Each hands-free session
+captures the latter setting. A device failure can still disable overlap
+during that session. While playback overlaps recognition
+the foreground poll interval drops from 24 to 8 ms. Reversible pausing
+and final transcript acceptance remain separate decisions.
 
 The optional [voice trial](../desktop/src/voice.rs) separates dictation
 from questions. A final transcript can edit the original draft only

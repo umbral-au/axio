@@ -154,9 +154,13 @@ pub struct Replies {
     pub speaking: bool,
     pub paused: bool,
     pub muted: bool,
+    pub short: bool,
 }
 
 impl Replies {
+    fn render(&self, source: &str) -> String {
+        spoken(source, if self.short { 180 } else { 580 })
+    }
     pub fn busy(&self) -> bool {
         self.pending.is_some() || self.queued.is_some() || self.speaking
     }
@@ -169,6 +173,44 @@ impl Replies {
             backend::silence()
         }
     }
+}
+
+// Only the speaker gets this rendering. Keep the full answer in the
+// transcript and the local model's dialogue history.
+fn spoken(source: &str, limit: usize) -> String {
+    let mut words = String::new();
+    for block in markdown::parse(source) {
+        let text = match block.kind {
+            markdown::Kind::Code => "See the code in the chat.".into(),
+            markdown::Kind::Table => "See the table in the chat.".into(),
+            markdown::Kind::Rule => continue,
+            _ => block.text(),
+        };
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        if !words.is_empty() {
+            words.push(' ');
+        }
+        words.push_str(&text);
+        if !text.ends_with(['.', '?', '!', '…', ':', '。', '！', '？']) {
+            words.push('.');
+        }
+        if let Some((i, _)) = words.char_indices().nth(limit) {
+            let prefix = &words[..i];
+            let end = prefix
+                .rmatch_indices(['.', '!', '?', '。', '！', '？'])
+                .next()
+                .map(|(i, c)| i + c.len())
+                .or_else(|| prefix.rfind(' '))
+                .unwrap_or(i);
+            words.truncate(end);
+            words.push_str(" More in the chat.");
+            break;
+        }
+    }
+    words
 }
 
 impl Axio {
@@ -188,6 +230,10 @@ impl Axio {
 
     pub fn read_aloud(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.replies.muted || !self.voice_allowed(window) || self.voice.active.is_some() {
+            return;
+        }
+        let text = self.replies.render(text);
+        if text.is_empty() {
             return;
         }
         let Ok(words) = CString::new(text) else {
@@ -420,3 +466,36 @@ mod tests {
 #[cfg(all(test, feature = "audio-fixtures"))]
 #[path = "local/model_trial.rs"]
 mod model_trial;
+
+#[cfg(test)]
+#[test]
+fn short_spoken_replies_keep_the_text_and_finish_a_sentence() {
+    let mut replies = Replies::default();
+    let long = format!("Meet **Topaz**. {}", "🪸".repeat(280));
+    assert!(replies.render(&long).contains('🪸'));
+    replies.short = true;
+    assert_eq!(replies.render(&long), "Meet Topaz. More in the chat.");
+    assert_eq!(
+        replies.render("Two quick sentences. Ready?"),
+        "Two quick sentences. Ready?"
+    );
+    assert!(replies.render(&"🪸".repeat(230)).chars().count() <= 200);
+    assert!(long.ends_with('🪸'));
+}
+
+#[cfg(test)]
+#[test]
+fn speech_reads_the_answer_without_markdown_or_spelling_out_code() {
+    let spoken = |s: &str| Replies::default().render(s);
+    let answer = "## A plan\n\nOpen **Settings** or [help](https://example.invalid).\n\n\u{60}\u{60}\u{60}rs\nlet x=123;\n\u{60}\u{60}\u{60}\n\nDone!";
+    assert_eq!(
+        spoken(answer),
+        "A plan. Open Settings or help. See the code in the chat. Done!"
+    );
+    assert_eq!(spoken("Hi!\n\n🪸 **reef**?"), "Hi! 🪸 reef?");
+    assert_eq!(spoken("Some \u{60}inline\u{60} code."), "Some inline code.");
+    let long = format!("Here is the answer. {}", "🪸".repeat(1900));
+    assert!(spoken(&long).chars().count() <= 600);
+    assert!(spoken(&long).starts_with("Here is the answer."));
+    assert!(spoken(&long).ends_with("More in the chat."));
+}

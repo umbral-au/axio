@@ -7,11 +7,11 @@ impl Axio {
         cx: &mut Context<Self>,
     ) -> Div {
         let count = match picker.total {
-            _ if picker.creating.is_some() => String::new(),
+            _ if picker.creating.is_some() || picker.go_to.is_some() => String::new(),
             _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
             _ if picker.project_search && self.field.text().is_empty() => String::new(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
-            n if n > picker.matches.len() => format!("First {} of {n}", picker.matches.len()),
+            n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
             n => format!("{} of {n}", picker.selected + 1),
         };
@@ -24,12 +24,20 @@ impl Axio {
             .py(px(6.));
         if picker.matches.is_empty() && picker.loading.is_none() {
             results = results.child(
-                muted(if picker.creating.is_some() {
+                muted(if picker.go_to.is_some() {
+                    if crate::picker::line_column(&self.field.text()).is_some() {
+                        "That line or column is outside this file."
+                    } else {
+                        "Enter a line or a line and column, such as 42 or 42:8."
+                    }
+                } else if picker.creating.is_some() {
                     "Enter a file name or a project path in an existing folder."
                 } else if picker.project_search && self.field.text().is_empty() {
                     "Search visible files and unsaved edits in this project."
                 } else if picker.project_search {
                     "Try another phrase on one line, up to 1 KiB."
+                } else if picker.queue && picker.entries.is_empty() {
+                    "No queued follow-ups in this chat."
                 } else if picker.activity.is_some() && picker.entries.is_empty() {
                     "No agent turns in this window yet."
                 } else if let Some(filter) = picker.activity
@@ -37,6 +45,7 @@ impl Axio {
                 {
                     use crate::picker::Filter;
                     match filter {
+                        Filter::Queued => "No chats with queued follow-ups.",
                         Filter::All => "No agent turns in this window yet.",
                         Filter::Unread => "All replies have been read.",
                         Filter::Running => "No agents are running.",
@@ -58,21 +67,36 @@ impl Axio {
         for (n, i) in picker.matches.iter().enumerate() {
             let e = &picker.entries[*i];
             let (dir, title) = if let Command::OpenHit(hit) = &e.command {
-                (hit.path.as_str(), hit.preview.as_str())
+                (hit.at.path.as_str(), hit.preview.as_str())
+            } else if let Command::Resume(entry) = &e.command
+                && picker.recent
+            {
+                (
+                    entry.path.parent().and_then(|p| p.to_str()).unwrap_or(""),
+                    entry
+                        .path
+                        .file_name()
+                        .and_then(|p| p.to_str())
+                        .unwrap_or(&e.label),
+                )
             } else if picker.files {
                 e.label.rsplit_once('/').unwrap_or(("", e.label.as_str()))
             } else {
                 ("", e.label.as_str())
             };
             let hint = if let Command::OpenHit(hit) = &e.command {
-                format!("Line {}", hit.line)
+                format!("Line {}", hit.at.line)
             } else if let Command::Chat(i, n) = e.command {
                 let chat = &self.projects[i].work.chats[n];
-                format!(
+                let mut hint = format!(
                     "{}{}",
                     if chat.unread { "New · " } else { "" },
                     chat.agent.activity()
-                )
+                );
+                if !chat.follow_ups.is_empty() {
+                    hint.push_str(&format!(" · {} queued", chat.follow_ups.len()));
+                }
+                hint
             } else {
                 e.hint.to_owned()
             };
@@ -88,7 +112,12 @@ impl Axio {
                 | Command::File(_)
                 | Command::OpenHit(_)
                 | Command::FocusFile => Icon::File,
-                Command::Files | Command::Pick => Icon::Folder,
+                Command::RecentProjects
+                | Command::Files
+                | Command::Pick
+                | Command::Resume(_)
+                | Command::RememberProject(_) => Icon::Folder,
+                Command::ForgetRecent(_) => Icon::Close,
                 Command::Terminal => Icon::Terminal,
                 Command::NewChat => Icon::Note,
                 Command::Chat(..) | Command::NextUnread => Icon::Chat,
@@ -103,6 +132,9 @@ impl Axio {
                 Command::Sidebar => Icon::Sidebar,
                 Command::Draft => Icon::Chat,
                 Command::Latest => Icon::Down,
+                Command::GoToLine | Command::JumpTo(..) => Icon::Location,
+                Command::LocationBack => Icon::Back,
+                Command::LocationForward => Icon::Forward,
                 Command::Rename => Icon::Pen,
                 Command::Changes | Command::ChangedLines | Command::OpenChange(..) => Icon::Diff,
                 Command::Archived | Command::ChatOrganization => Icon::Archive,
@@ -117,11 +149,13 @@ impl Axio {
                     .px(px(10.))
                     .flex_shrink_0()
                     .rounded(px(7.))
-                    .role(Role::Button)
-                    .cursor_pointer()
+                    .role(if picker.shortcuts {
+                        Role::Label
+                    } else {
+                        Role::Button
+                    })
                     .aria_label(format!("{} {}", e.label, hint))
                     .aria_selected(selected)
-                    .hover(|s| s.bg(SURFACE_HOVER))
                     .when(selected, |s| s.bg(SURFACE_SELECTED))
                     .child(icon(glyph))
                     .child(
@@ -136,17 +170,29 @@ impl Axio {
                     })
                     .child(div().flex_1())
                     .child(muted(hint).flex_shrink_0())
-                    .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
                     .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-                    .on_click(
-                        cx.listener(move |app, _, w, cx| app.select_entry(cmd.clone(), w, cx)),
-                    ),
+                    .when(!picker.shortcuts, |s| {
+                        s.cursor_pointer()
+                            .hover(|s| s.bg(SURFACE_HOVER))
+                            .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.select_entry(cmd.clone(), w, cx)
+                            }))
+                    }),
             );
         }
-        let title = if picker.creating.is_some() {
+        let title = if picker.go_to.is_some() {
+            "Go to line and column"
+        } else if picker.creating.is_some() {
             "New file"
         } else if picker.changed_lines {
             "Jump to changed line"
+        } else if picker.recent {
+            "Recent projects"
+        } else if picker.queue {
+            "Queued follow-ups"
+        } else if picker.shortcuts {
+            "Keyboard shortcuts"
         } else if picker.settings {
             "Settings"
         } else if picker.project_search {
@@ -218,10 +264,27 @@ impl Axio {
                                     .flex_1()
                                     .min_w_0()
                                     .h(px(32.))
-                                    .key_context("Picker")
+                                    .key_context(if picker.queue {
+                                        "Picker FollowUps"
+                                    } else {
+                                        "Picker"
+                                    })
                                     .child(self.field.view.clone()),
                             ),
                     )
+                    .when(picker.queue, |s| {
+                        s.child(muted(if self.project().chat().note.is_empty() {
+                            "This chat only · Load a draft to edit it before sending."
+                        } else {
+                            "Finish or queue the current draft before loading another."
+                        }))
+                    })
+                    .when(picker.outdated, |s| {
+                        s.child(
+                            muted("That result changed. Choose a line from the new search.")
+                                .text_color(STATUS_WARNING_FG),
+                        )
+                    })
                     .when_some(picker.activity, |s, active| {
                         use crate::picker::Filter;
                         let mut filters = row().gap(px(4.)).flex_shrink_0().flex_wrap();
@@ -230,6 +293,7 @@ impl Axio {
                             (Filter::Running, "Running", Icon::Chat),
                             (Filter::Review, "Needs review", Icon::Diff),
                             (Filter::Unread, "Unread", Icon::Down),
+                            (Filter::Queued, "Queued", Icon::History),
                         ] {
                             let selected = active == filter;
                             filters = filters.child(
@@ -259,9 +323,27 @@ impl Axio {
                                     .border_t_1()
                                     .border_color(BORDER_DEFAULT)
                                     .child(muted("↑ ↓  Select"))
-                                    .child(muted("↵  Open"))
-                                    .child(muted("Esc  Cancel"))
+                                    .when(!picker.shortcuts, |s| {
+                                        s.child(muted(if picker.go_to.is_some() {
+                                            "↵  Go"
+                                        } else if picker.queue {
+                                            "↵  Load draft"
+                                        } else {
+                                            "↵  Open"
+                                        }))
+                                    })
+                                    .child(muted(if picker.shortcuts {
+                                        "Esc  Close"
+                                    } else {
+                                        "Esc  Cancel"
+                                    }))
                                     .child(div().flex_1())
+                                    .when_some(picker.prioritize(), |s, cmd| {
+                                        s.child(
+                                            button("make-next", "Make next", Icon::Up, cmd, cx)
+                                                .child(muted(keys::hint("⇧↵", "Shift+Enter"))),
+                                        )
+                                    })
                                     .when(picker.partial, |s| {
                                         s.child(muted("Partial list").text_color(STATUS_WARNING_FG))
                                     }),

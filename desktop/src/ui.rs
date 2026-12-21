@@ -196,6 +196,10 @@ enum Icon {
     Stop,
     Expand,
     Down,
+    Right,
+    Back,
+    Forward,
+    Location,
 }
 fn icon(which: Icon) -> impl IntoElement {
     canvas(
@@ -316,6 +320,15 @@ fn icon(which: Icon) -> impl IntoElement {
                     &[(2, 11), (2, 15), (7, 15)],
                     &[(11, 15), (16, 15), (16, 11)],
                 ],
+                Icon::Location => &[
+                    &[(7, 3), (5, 15)],
+                    &[(13, 3), (11, 15)],
+                    &[(3, 7), (16, 7)],
+                    &[(2, 11), (15, 11)],
+                ],
+                Icon::Back => &[&[(8, 4), (3, 9), (8, 14)], &[(3, 9), (15, 9)]],
+                Icon::Forward => &[&[(10, 4), (15, 9), (10, 14)], &[(3, 9), (15, 9)]],
+                Icon::Right => &[&[(7, 4), (12, 9), (7, 14)]],
                 Icon::Down => &[&[(4, 7), (9, 12), (14, 7)]],
                 Icon::Folder => &[
                     &[(2, 14), (2, 3), (7, 3), (9, 5), (15, 5), (15, 7)],
@@ -410,7 +423,7 @@ fn icon(which: Icon) -> impl IntoElement {
 fn button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
-    glyph: Icon,
+    glyph: impl Into<Option<Icon>>,
     cmd: Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
@@ -445,7 +458,7 @@ fn button(
                 SURFACE_ACTIVE
             })
         })
-        .child(icon(glyph))
+        .when_some(glyph.into(), |s, glyph| s.child(icon(glyph)))
         .when(!label.is_empty(), |d| {
             d.child(div().min_w_0().truncate().child(label))
         })
@@ -472,6 +485,57 @@ fn name(p: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
+fn tab_titles(tabs: &[String]) -> Vec<String> {
+    // Project paths always use '/'. Count component suffixes once for the
+    // entire strip, including the case of a root file with the same name.
+    let mut counts = std::collections::HashMap::new();
+    for path in tabs {
+        for (i, _) in path.match_indices('/') {
+            *counts.entry(&path[i + 1..]).or_insert(0) += 1;
+        }
+        *counts.entry(path.as_str()).or_insert(0) += 1;
+    }
+    tabs.iter()
+        .map(|path| {
+            path.rmatch_indices('/')
+                .map(|(i, _)| &path[i + 1..])
+                .find(|s| counts[s] == 1)
+                .unwrap_or(path)
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn only_matching_filenames_need_their_distinguishing_parent_folders() {
+    let mut tabs = [
+        "readme",
+        "α/src/main.rs",
+        "β/src/main.rs",
+        "lib/main.rs",
+        "main.rs",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(
+        tab_titles(&tabs),
+        [
+            "readme",
+            "α/src/main.rs",
+            "β/src/main.rs",
+            "lib/main.rs",
+            "main.rs"
+        ]
+    );
+    tabs.remove(1);
+    assert_eq!(
+        tab_titles(&tabs),
+        ["readme", "src/main.rs", "lib/main.rs", "main.rs"]
+    );
+    tabs.truncate(2);
+    assert_eq!(tab_titles(&tabs), ["readme", "main.rs"]);
+}
+
 // Show enough of a checkout path to distinguish same-named projects.
 pub(super) fn project_label(projects: &[Project], index: usize) -> String {
     let root = &projects[index].root;
@@ -570,9 +634,51 @@ impl Axio {
             .child(
                 row()
                     .mt(px(14.))
-                    .gap(px(12.))
-                    .h(px(32.))
+                    .gap(px(8.))
+                    .max_w_full()
+                    .flex_wrap()
+                    .justify_center()
                     .text_color(TEXT_SECONDARY)
+                    .when(self.index == 0 && p.chat().note.is_empty(), |s| {
+                        s.when_some(self.recent.first(), |s, e| {
+                            let suffix = e
+                                .path
+                                .ancestors()
+                                .skip(1)
+                                .filter_map(|parent| e.path.strip_prefix(parent).ok())
+                                .find(|suffix| {
+                                    !self
+                                        .recent
+                                        .iter()
+                                        .skip(1)
+                                        .any(|other| other.path.ends_with(suffix))
+                                })
+                                .unwrap_or(&e.path);
+                            let label = format!("Resume {}", suffix.display());
+                            s.child(
+                                button(
+                                    "resume-project",
+                                    label,
+                                    Icon::History,
+                                    Command::Resume(e.clone()),
+                                    cx,
+                                )
+                                .min_w_0()
+                                .max_w(px(252.))
+                                .bg(SURFACE_TINT)
+                                .aria_label(format!("Resume {}", e.path.display())),
+                            )
+                            .when(self.recent.len() > 1, |s| {
+                                s.child(button(
+                                    "all-recent",
+                                    "All recent…",
+                                    Icon::Folder,
+                                    Command::RecentProjects,
+                                    cx,
+                                ))
+                            })
+                        })
+                    })
                     .when(self.index == 0 && self.sample.is_some(), |s| {
                         s.child(button(
                             "try",
@@ -597,10 +703,9 @@ impl Axio {
             .overflow_x_scroll()
             .track_scroll(&self.tabs_scroll)
             .gap(px(3.));
-        for (i, path) in p.tabs.iter().enumerate() {
+        for (i, (path, title)) in p.tabs.iter().zip(tab_titles(&p.tabs)).enumerate() {
             let current = Some(path) == p.active.as_ref();
             let dirty = p.buffers[path].dirty();
-            let title = name(Path::new(path));
             let label = if dirty {
                 format!("{path}, unsaved")
             } else {
@@ -646,8 +751,21 @@ impl Axio {
             )
     }
 
-    fn file(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn file(&self, width: gpui::Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let b = self.project().current().unwrap();
+        let status = row();
+        #[cfg(feature = "window-trial")]
+        let status = status.on_children_prepainted(window_trial::editor::measure_status);
+        let actions = row();
+        #[cfg(feature = "window-trial")]
+        let actions = actions.on_children_prepainted(window_trial::editor::measure_file_actions);
+        // Leave room for the labels first. At higher zoom even the widest
+        // button must fit without squeezing Save outside the pane.
+        let show_icons = width >= px(184. + 210. * self.text_size.factor());
+        let action = |id: &'static str, label: &'static str, glyph, cmd, cx: &mut Context<Self>| {
+            button(id, label, show_icons.then_some(glyph), cmd, cx)
+                .when(!show_icons, |s| s.px(px(4.)))
+        };
         let info = if self.project().review {
             if b.dirty() {
                 "Reviewing edits"
@@ -681,36 +799,112 @@ impl Axio {
                             project::Conflict::Changed(_) => {
                                 "Changed on disk. Review, save a copy or reload."
                             }
-                        }),
+                        })
+                        .when(
+                            !self.project().review
+                                && b.dirty()
+                                && b.recovered_base.is_none()
+                                && matches!(state, project::Conflict::Changed(_)),
+                            |s| {
+                                s.child(
+                                    button(
+                                        "combine",
+                                        "Combine separate edits",
+                                        Icon::Diff,
+                                        Command::CombineEdits(
+                                            self.index,
+                                            self.project().active.clone().unwrap(),
+                                        ),
+                                        cx,
+                                    )
+                                    .bg(SURFACE_INPUT)
+                                    .aria_label(
+                                        "Combine separate edits in the editor without saving",
+                                    ),
+                                )
+                            },
+                        ),
                 )
             })
             .when(self.project().tabs.len() > 1, |d| {
                 d.child(self.file_tabs(cx))
             })
+            .when_some(
+                self.project().results.as_ref().filter(|r| {
+                    self.find == Some(find::Surface::Document)
+                        && !self.project().review
+                        && self.project().active.as_deref() == Some(r.path())
+                        && self.find_box.text() == r.query
+                }),
+                |d, results| {
+                    d.child(
+                        row()
+                            .px(px(7.))
+                            .gap(px(4.))
+                            .h(px(36.))
+                            .flex_shrink_0()
+                            .bg(SURFACE_RAISED)
+                            .child(
+                                button(
+                                    "show-results",
+                                    format!("Project results · {}", results.label()),
+                                    Icon::Search,
+                                    Command::ProjectSearch,
+                                    cx,
+                                )
+                                .min_w_0()
+                                .flex_shrink(1.),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                button(
+                                    "previous-result",
+                                    "",
+                                    Icon::Up,
+                                    Command::PreviousResult,
+                                    cx,
+                                )
+                                .aria_label("Previous project result, Shift F4"),
+                            )
+                            .child(
+                                button("next-result", "F4", Icon::Down, Command::NextResult, cx)
+                                    .aria_label("Next project result, F4"),
+                            ),
+                    )
+                },
+            )
             .child(
-                row()
-                    .h(px(48.))
+                actions
+                    .flex_wrap()
+                    .min_h(px(48.))
+                    .py(px(6.))
                     .px(px(7.))
                     .gap(px(3.))
                     .flex_shrink_0()
                     .border_b_1()
                     .border_color(BORDER_DEFAULT)
                     .child(if self.project().review {
-                        button("edit", "Edit", Icon::Pen, Command::Review, cx)
+                        action("edit", "Edit", Icon::Pen, Command::Review, cx)
                     } else {
-                        button("review", "Review", Icon::Diff, Command::Review, cx)
+                        action("review", "Review", Icon::Diff, Command::Review, cx)
                     })
                     .child(div().flex_1())
-                    .child(button(
+                    .child(action(
                         "reload-file",
                         "Reload",
                         Icon::Reload,
                         Command::Reload,
                         cx,
                     ))
-                    .child(button("copy", "Copy…", Icon::Copy, Command::CopyTo, cx))
+                    .child(action(
+                        "copy",
+                        "Save copy…",
+                        Icon::Copy,
+                        Command::CopyTo,
+                        cx,
+                    ))
                     .when(b.dirty() && b.conflict.is_none(), |s| {
-                        s.child(primary(button(
+                        s.child(primary(action(
                             "save",
                             "Save",
                             Icon::Save,
@@ -726,13 +920,17 @@ impl Axio {
                     .w_full()
                     // Tab indents a file being edited. A review is read-only,
                     // so there it moves focus like anywhere else.
-                    .when(!self.project().review, |s| {
-                        s.key_context(if self.find == Some(find::Surface::Document) {
-                            "FileEditor DocumentFind"
-                        } else {
-                            "FileEditor"
-                        })
-                    })
+                    .key_context(
+                        match (
+                            self.project().review,
+                            self.find == Some(find::Surface::Document),
+                        ) {
+                            (false, false) => "FileEditor",
+                            (false, true) => "FileEditor DocumentFind",
+                            (true, false) => "FileReview",
+                            (true, true) => "FileReview DocumentFind",
+                        },
+                    )
                     .border_2()
                     .border_color(if self.document.focused(window, cx) {
                         FOCUS_RING
@@ -742,13 +940,14 @@ impl Axio {
                     .child(self.document.view.clone()),
             )
             .child(
-                row()
+                status
                     .flex_shrink_0()
                     .h(px(36.))
                     .border_t_1()
                     .border_color(BORDER_DEFAULT)
                     .px(px(18.))
                     .gap(px(8.))
+                    .when(!show_icons, |s| s.px(px(8.)).gap(px(4.)))
                     .child(dot(if b.dirty() {
                         STATUS_INFO_FG
                     } else {
@@ -774,11 +973,31 @@ impl Axio {
                         |s| s.child(muted(info).truncate()),
                     )
                     .child(div().flex_1())
-                    .child(muted(format!(
-                        "Ln {}, Col {}   ·   UTF-8",
-                        self.document.line(),
-                        self.document.column()
-                    ))),
+                    .child({
+                        let (line, column) = (self.document.line(), self.document.column());
+                        let at = format!("Ln {line}, Col {column}");
+                        let label = if show_icons {
+                            at.clone()
+                        } else {
+                            format!("{line}:{column}")
+                        };
+                        if self.project().review {
+                            muted(label).into_any_element()
+                        } else {
+                            button(
+                                "go-to-line",
+                                label,
+                                show_icons.then_some(Icon::Location),
+                                Command::GoToLine,
+                                cx,
+                            )
+                            .aria_label(format!("Go to line and column, {at}"))
+                            .text_size(type_size(12.))
+                            .px(px(3.))
+                            .into_any_element()
+                        }
+                    })
+                    .child(muted("UTF-8")),
             )
             .into_any_element()
     }
@@ -983,7 +1202,7 @@ impl Render for Axio {
             })
             .when(split, |s| s.child(dock::divider(cx)))
             .when(p.dock.is_some(), |s| {
-                s.child(self.dock(dock_size, window, cx))
+                s.child(self.dock(dock_size, space, window, cx))
             });
         let page = column()
             .flex_1()
@@ -1193,8 +1412,11 @@ impl Render for Axio {
             }))
             .on_action(handle!(QuickOpen, QuickOpen))
             .on_action(handle!(ProjectSearch, ProjectSearch))
+            .on_action(handle!(NextResult, NextResult))
+            .on_action(handle!(PreviousResult, PreviousResult))
             .on_action(handle!(Commands, Commands))
             .on_action(handle!(Settings, Settings))
+            .on_action(handle!(Shortcuts, Shortcuts))
             .on_action(handle!(NewFile, NewFile))
             .on_action(handle!(NextReview, NextReview))
             .on_action(handle!(NextUnread, NextUnread))
@@ -1209,7 +1431,18 @@ impl Render for Axio {
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
                 app.choose(window, cx);
             }))
+            .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
+                app.update_picker(0, cx);
+                if let Some(cmd) = app
+                    .picker
+                    .as_ref()
+                    .and_then(crate::picker::Picker::prioritize)
+                {
+                    app.act(cmd, window, cx);
+                }
+            }))
             .on_action(handle!(ShowFind, ShowFind))
+            .on_action(handle!(FindSelection, FindSelection))
             .on_action(handle!(ShowReplace, ShowReplace))
             .on_action(handle!(ReplaceOne, ReplaceOne))
             .on_action(handle!(FindNext, FindNext))
@@ -1221,6 +1454,8 @@ impl Render for Axio {
             .on_action(handle!(StopAgent, Stop))
             .on_action(handle!(Open, Pick))
             .on_action(handle!(Save, Save))
+            .on_action(handle!(SaveAll, SaveAll))
+            .on_action(handle!(CloseOtherSaved, CloseOtherSaved))
             .on_action(handle!(CopyTo, CopyTo))
             .on_action(handle!(ActivityList, ActivityList))
             .on_action(handle!(DraftRecovery, DraftRecovery))
@@ -1228,6 +1463,9 @@ impl Render for Axio {
             .on_action(handle!(SaveDraft, SaveDraft))
             .on_action(handle!(RecoverDraft, RecoverDraft))
             .on_action(handle!(Recover, Recover))
+            .on_action(handle!(GoToLine, GoToLine))
+            .on_action(handle!(LocationBack, LocationBack))
+            .on_action(handle!(LocationForward, LocationForward))
             .on_action(handle!(NextFile, NextFile))
             .on_action(handle!(PreviousFile, PreviousFile))
             .on_action(handle!(CloseFile, CloseFile))
@@ -1834,7 +2072,7 @@ impl Axio {
                     } else if self.replies.muted {
                         "Start a hands-free conversation. Replies are muted."
                     } else {
-                        if speech::has_echo_control() {
+                        if speech::has_echo_control() && !self.voice.wait_for_playback {
                             "Talk hands-free or type a question. You can interrupt by speaking."
                         } else {
                             "Talk hands-free. Listening resumes after each reply."
@@ -2053,16 +2291,53 @@ impl Axio {
             .flex_shrink_0()
             .w_full()
             .child(prompt)
-            .when(work.running() && !p.chat().note.is_empty(), |s| {
-                s.child(
-                    muted(if p.allows_turn(agent::Mode::ReadOnly) {
-                        "Another chat is running · read only available"
+            .when(
+                !p.chat().follow_ups.is_empty() || (work.running() && !p.chat().note.is_empty()),
+                |s| {
+                    let count = p.chat().follow_ups.len();
+                    let empty = p.chat().note.is_empty();
+                    let summary = if p.allows_turn(agent::Mode::ReadOnly) {
+                        "Read only available"
                     } else {
-                        "Draft kept · wait for an active turn to finish"
-                    })
-                    .ml(px(8.)),
-                )
-            })
+                        "Draft kept"
+                    };
+                    s.child(
+                        row()
+                            .pl(px(8.))
+                            .justify_between()
+                            .when(count == 0, |s| s.child(muted(summary)))
+                            .when(count > 0, |s| {
+                                s.child(
+                                    button(
+                                        "review-queue",
+                                        format!("{count} queued"),
+                                        Icon::History,
+                                        Command::FollowUps,
+                                        cx,
+                                    )
+                                    .aria_label(format!(
+                                        "Review {count} queued follow-ups in this window"
+                                    )),
+                                )
+                            })
+                            .child(if empty {
+                                button(
+                                    "load-next",
+                                    "Load next",
+                                    Icon::History,
+                                    Command::NextFollowUp,
+                                    cx,
+                                )
+                                .aria_label("Load next follow-up into the draft for review")
+                            } else {
+                                button("queue", "Queue", Icon::Chat, Command::QueueFollowUp, cx)
+                                    .aria_label(
+                                        "Keep this follow-up in this window for manual sending",
+                                    )
+                            }),
+                    )
+                },
+            )
             .child(self.composer_actions(window, cx));
         // The conversation spans the pane so its scroller sits at the edge.
         // It keeps its own text in the same column as the composer.

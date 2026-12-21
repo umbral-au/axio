@@ -58,6 +58,11 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!(terminal "f"), ShowFind, Some("TerminalGrid")),
         bind("escape", CloseFind, Some("TerminalReader")),
         bind(shortcut!("f"), ShowFind, Some("!Terminal")),
+        bind(
+            shortcut!("e"),
+            FindSelection,
+            Some("FileEditor || FileReview"),
+        ),
         bind(shortcut!("g"), FindNext, Some("!Terminal")),
         bind(shortcut!("shift-g"), FindPrevious, Some("!Terminal")),
         bind("enter", FindNext, Some("FindBar")),
@@ -65,6 +70,9 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("escape", CloseFind, Some("FindBar || DocumentFind")),
         bind(shortcut!("p"), QuickOpen, None),
         bind(shortcut!("shift-f"), ProjectSearch, None),
+        bind(shortcut!("shift-o"), GoToLine, Some("!Terminal && !Picker")),
+        bind("f4", NextResult, Some("!Terminal && !Picker")),
+        bind("shift-f4", PreviousResult, Some("!Terminal && !Picker")),
         bind(shortcut!("shift-p"), Commands, None),
         bind(shortcut!(","), Settings, None),
         bind(shortcut!("="), LargerText, Some("Axio")),
@@ -77,6 +85,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("alt-u"), NextUnread, None),
         bind("up", PickPrevious, Some("Picker")),
         bind("down", PickNext, Some("Picker")),
+        bind("shift-enter", PrioritizeFollowUp, Some("FollowUps")),
         bind("enter", PickSelected, Some("Picker")),
         bind(shortcut!("enter"), PickSelected, Some("Picker")),
         bind("tab", PickNext, Some("Picker")),
@@ -110,8 +119,19 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("."), StopAgent, None),
         bind(shortcut!("shift-r"), Reload, None),
         bind(shortcut!("s"), Save, None),
+        bind(shortcut!("alt-s"), SaveAll, None),
         bind(shortcut!("shift-s"), CopyTo, None),
         bind(shortcut!("shift-a"), ActivityList, None),
+        bind(
+            hint("cmd-[", "alt-left"),
+            LocationBack,
+            Some("!Terminal && !Picker"),
+        ),
+        bind(
+            hint("cmd-]", "alt-right"),
+            LocationForward,
+            Some("!Terminal && !Picker"),
+        ),
         bind(shortcut!("shift-]"), NextFile, None),
         bind(shortcut!("shift-["), PreviousFile, None),
         bind(shortcut!("alt-w"), CloseFile, None),
@@ -246,6 +266,60 @@ mod tests {
     }
 
     #[test]
+    fn find_selection_belongs_to_editor_and_review_only() {
+        for area in ["FileEditor", "FileEditor DocumentFind", "FileReview"] {
+            assert_eq!(bound("cmd-e", &["Axio", area]), action("FindSelection"));
+        }
+        for area in [
+            "Terminal TerminalGrid",
+            "Picker",
+            "AgentDraft",
+            "FindBar",
+            "Transcript",
+        ] {
+            assert_eq!(bound("cmd-e", &["Axio", area]), None);
+        }
+    }
+
+    #[test]
+    fn location_keys_leave_tabs_the_terminal_and_pickers_alone() {
+        for (key, action_name) in [
+            ("cmd-shift-o", "GoToLine"),
+            (hint("cmd-[", "alt-left"), "LocationBack"),
+            (hint("cmd-]", "alt-right"), "LocationForward"),
+        ] {
+            for area in [
+                "FileEditor",
+                "FileEditor DocumentFind",
+                "Transcript",
+                "FindBar",
+            ] {
+                assert_eq!(bound(key, &["Axio", area]), action(action_name));
+            }
+            for area in ["Terminal TerminalGrid", "Picker"] {
+                assert_eq!(bound(key, &["Axio", area]), None);
+            }
+        }
+    }
+
+    #[test]
+    fn project_result_keys_leave_the_shell_and_picker_alone() {
+        for (key, action_name) in [("f4", "NextResult"), ("shift-f4", "PreviousResult")] {
+            for area in [
+                "FileEditor",
+                "FileEditor DocumentFind",
+                "FindBar",
+                "Transcript",
+            ] {
+                assert_eq!(bound(key, &["Axio", area]), action(action_name));
+            }
+            for area in ["Terminal TerminalGrid", "Picker"] {
+                assert_eq!(bound(key, &["Axio", area]), None);
+            }
+        }
+    }
+
+    #[test]
     fn file_navigation_works_from_native_editors() {
         assert_eq!(
             bound("escape", &["Axio", "FileEditor DocumentFind"]),
@@ -256,6 +330,7 @@ mod tests {
             ("cmd-shift-]", "NextFile"),
             ("cmd-shift-[", "PreviousFile"),
             ("cmd-shift-t", "ReopenFile"),
+            ("cmd-alt-s", "SaveAll"),
             ("cmd-alt-w", "CloseFile"),
         ] {
             assert_eq!(bound(key, &["Axio", "FileEditor"]), action(action_name));

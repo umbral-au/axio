@@ -30,6 +30,7 @@ impl Axio {
         let reusable = !chat.agent.running() && chat.note.is_empty();
         let mut state = std::collections::hash_map::DefaultHasher::new();
         (self.index, self.project().selected, reusable).hash(&mut state);
+        (chat.agent.latest_id, chat.agent.running()).hash(&mut state);
         chat.transcript.as_ref().map(Vec::len).hash(&mut state);
         chat.saved_start().hash(&mut state);
         chat.saved_cursor.hash(&mut state);
@@ -71,6 +72,12 @@ impl Axio {
             let mut parts = action.split('/');
             let (name, a, b) = (parts.next(), number(parts.next()), number(parts.next()));
             let chat = self.project().chat();
+            if name == Some("changes") {
+                if self.index != 0 && chat.agent.changes_link().as_deref() == Some(href) {
+                    self.act(Command::CompareScope(changes::Scope::Tracked), window, cx);
+                }
+                return;
+            }
             if name == Some("history") {
                 if let Some(target) = chat.saved_cursor.as_ref().and_then(|c| c.target(href)) {
                     self.read_saved_page(target, None, window, cx);
@@ -220,6 +227,123 @@ impl Axio {
             self.remember_current(self.project().selected);
         }
         self.cancel_field(window, cx);
+    }
+
+    pub fn refresh_visible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.index;
+        let p = self.project_mut();
+        if !p.editing() {
+            self.refresh_files(false, window, cx);
+            return;
+        }
+        let root = p.root.clone();
+        let name = p.active.clone().unwrap();
+        let read = cx.background_executor().spawn(async move {
+            let data = project::regular(&root, &name).and_then(|path| project::read_text(&path));
+            (name, data)
+        });
+        // A later check, save, reload or removal cancels delivery of this read.
+        p.editor_scan = Some(cx.spawn_in(window, async move |this, cx| {
+            let (name, data) = read.await;
+            let _ = this.update_in(cx, move |app, _, cx| {
+                let p = &mut app.projects[index];
+                p.editor_scan = None;
+                if index != app.index || !p.editing() || p.active.as_ref() != Some(&name) {
+                    return;
+                }
+                app.apply_disk_read(&name, data, cx);
+            });
+        }));
+    }
+
+    fn apply_disk_read(
+        &mut self,
+        name: &str,
+        data: std::io::Result<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let p = &mut self.projects[self.index];
+        let b = p.buffers.get_mut(name).unwrap();
+        // A native keystroke can precede its change notification.
+        if !p.review {
+            b.text = self.document.text();
+        }
+        let changed = b.observe_disk(data);
+        p.stale |= changed;
+        if p.review {
+            if !changed {
+                return;
+            }
+            self.document
+                .review(project::diff(b.baseline(), &b.text), cx);
+        } else if !b.dirty()
+            && let Some(location) = self.document.location()
+            && let Some(project::Conflict::Changed(next)) = &b.conflict
+        {
+            let line = self.document.line();
+            let column = self.document.column();
+            let selection = self.document.selection().and_then(|range| {
+                project::Selection::surviving(
+                    &b.text,
+                    next,
+                    range,
+                    location.anchor > location.caret,
+                )
+            });
+            b.text.clone_from(next);
+            b.original.clone_from(next);
+            b.conflict = None;
+            p.stale = true;
+            let key = self.file_key();
+            let text = &self.project().current().unwrap().text;
+            self.document.set(text, 1, text.len(), &key, cx);
+            if !selection.is_some_and(|at| self.document.restore_location(at))
+                && !self.document.jump_to(line, column)
+            {
+                self.document.jump(line);
+            }
+            let at = self.document.location();
+            self.project_mut().remember_selection(at);
+            self.capture_layout();
+            self.tell(format!("Reloaded {name} after a change on disk."));
+        } else if !changed {
+            return;
+        }
+        if self.find == Some(find::Surface::Document) {
+            self.update_find(2);
+        }
+        cx.notify();
+    }
+
+    // Replacing the task cancels delivery of the previous listing. A folder
+    // toggle or project removal also drops the task, so a late disk read
+    // cannot reopen a collapsed branch or replace another project's list.
+    pub fn refresh_files(&mut self, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.project().dock != Some(Dock::Files) {
+            return;
+        }
+        let index = self.index;
+        let p = self.project_mut();
+        let mut scan = p.files.scan(&p.root);
+        if reveal && let Some(dir) = p.active.as_deref().and_then(|f| Path::new(f).parent()) {
+            scan.reveal(dir);
+        }
+        let read = cx.background_executor().spawn(async move { scan.read() });
+        p.file_scan = Some(cx.spawn_in(window, async move |this, cx| {
+            let listing = read.await;
+            let _ = this.update_in(cx, move |app, _, cx| {
+                let p = &mut app.projects[index];
+                p.file_scan = None;
+                match listing {
+                    Ok(tree) => p.files = tree,
+                    Err(_) if index == app.index && p.dock == Some(Dock::Files) => {
+                        app.fail("Could not refresh Files. Check the project folder.");
+                    }
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        }));
     }
 
     pub fn compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {

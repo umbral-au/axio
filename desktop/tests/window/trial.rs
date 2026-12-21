@@ -1,3 +1,4 @@
+pub mod editor;
 pub mod history;
 // Dispatch only to the fixture window. No desktop input injection, clipboard
 // access, live provider or microphone is needed.
@@ -7,7 +8,186 @@ use gpui::{
     MouseDownEvent, MouseUpEvent, PlatformInput, WindowHandle, px,
 };
 
-pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+// An assertion after a timer resumes on the native event loop. Catch it
+// inside the poll so we can quit normally without reporting completion.
+async fn checked(script: impl Future<Output = ()>) -> bool {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    let mut script = std::pin::pin!(script);
+    std::future::poll_fn(
+        |cx| match catch_unwind(AssertUnwindSafe(|| script.as_mut().poll(cx))) {
+            Ok(state) => state.map(|()| true),
+            Err(_) => std::task::Poll::Ready(false),
+        },
+    )
+    .await
+}
+
+#[test]
+fn a_late_assertion_fails_the_trial_without_unwinding_into_the_event_loop() {
+    use std::task::{Context, Poll, Waker};
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut script = std::pin::pin!(checked(std::future::poll_fn({
+        let mut started = false;
+        move |_| {
+            assert!(!started, "script failed after resuming");
+            started = true;
+            Poll::Pending
+        }
+    })));
+    assert!(script.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(script.as_mut().poll(&mut cx), Poll::Ready(false));
+    assert_eq!(
+        std::pin::pin!(checked(async {})).poll(&mut cx),
+        Poll::Ready(true)
+    );
+}
+
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> bool {
+    checked(async {
+        let option = std::env::args_os().nth(3).unwrap();
+        #[cfg(feature = "voice-local")]
+        if option == "--test-voice-settings" {
+            voice_settings(handle, cx);
+            eprintln!("Window script completed.");
+            return;
+        }
+        if option == "--test-resume" || option == "--test-resume-chat" {
+            handle
+                .update(cx, |app, w, cx| {
+                    assert_eq!(app.index, 0);
+                    assert_eq!(app.recent.len(), 1);
+                    let entry = app.recent[0].clone();
+                    assert!(app.project().root.as_os_str().is_empty());
+                    app.act(Command::RecentProjects, w, cx);
+                    let list = app.picker.as_ref().unwrap();
+                    assert_eq!(list.matches.len(), 1);
+                    assert!(matches!(
+                        list.entries[list.matches[0]].command,
+                        Command::Resume(_)
+                    ));
+                    app.choose(w, cx);
+                    assert_eq!(app.project().root, entry.path);
+                    if option == "--test-resume" {
+                        assert_eq!(app.project().tabs, ["wave.txt", "New Notes.md"]);
+                        assert_eq!(app.document.text(), "qa");
+                        assert_eq!(app.editor.text(), "keep my draft");
+                        assert_eq!(app.text_size.percent(), 110);
+                        assert!(!app.work().busy());
+                    } else {
+                        // A delayed history response must coexist with a newly focused file.
+                        app.act(Command::File("resume.rs".into()), w, cx);
+                        app.document.raw.borrow_mut().insert("let answer = 42;");
+                        assert!(app.document.focused(w, cx));
+                    }
+                })
+                .unwrap();
+            if option == "--test-resume-chat" {
+                history::wait_loaded(handle, cx).await;
+                handle
+                    .update(cx, |app, w, cx| {
+                        assert!(app.document.focused(w, cx));
+                        assert_eq!(app.document.text(), "let answer = 42;");
+                    })
+                    .unwrap();
+                handle
+                    .read_with(cx, |app, _| {
+                        assert_eq!(
+                            app.project().chat().agent.session.as_deref(),
+                            Some("day-00")
+                        );
+                        assert_eq!(app.project().chat().prompts(), ["island 00"]);
+                        assert!(!app.work().busy());
+                    })
+                    .unwrap();
+            }
+            handle
+                .update(cx, |app, w, cx| {
+                    let entry = app.recent[0].clone();
+                    app.act(Command::ForgetRecent(entry.clone()), w, cx);
+                    assert!(app.recent.is_empty());
+                    app.act(Command::Project(0), w, cx);
+                    app.act(Command::Resume(entry), w, cx);
+                    assert_eq!(app.index, 0, "a stale click reopened a forgotten project");
+                })
+                .unwrap();
+            eprintln!("Recent project passed.");
+        } else if option == "--test-history" {
+            history::run(handle, cx).await;
+        } else {
+            workspace(handle, cx);
+            if option == "--test-reopen" {
+                refresh_files(handle, cx).await;
+            }
+        }
+        eprintln!("Window script completed.");
+    })
+    .await
+}
+
+#[cfg(feature = "voice-local")]
+fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    assert!(crate::speech::conversation_sample() && !crate::speech::microphone());
+    assert!(
+        crate::speech::has_echo_control(),
+        "the fixture must exercise configured paths"
+    );
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    handle
+        .update(cx, |app, w, cx| {
+            let settings = app.picker.as_ref().unwrap();
+            assert!(settings.settings && app.field.focused(w, cx));
+            assert!(
+                !settings
+                    .entries
+                    .iter()
+                    .any(|e| matches!(e.command, Command::ToggleInterruption)),
+                "a generated conversation has no interruption input"
+            );
+        })
+        .unwrap();
+    for (query, enabled, disabled) in [
+        ("Spoken reply length", "Short", "Standard"),
+        ("Spoken replies", "Muted", "On"),
+    ] {
+        handle
+            .update(cx, |app, _, cx| {
+                app.field.set(query, 15, query.len(), "", cx);
+                app.update_picker(0, cx);
+                assert_eq!(app.picker.as_ref().unwrap().total, 1);
+            })
+            .unwrap();
+        for (on, expected) in [(true, enabled), (false, disabled)] {
+            list_key(handle, cx, "enter");
+            handle
+                .update(cx, |app, w, cx| {
+                    let list = app.picker.as_ref().unwrap();
+                    assert!(app.field.focused(w, cx));
+                    assert_eq!(app.field.text(), query);
+                    assert_eq!(list.entries[list.matches[list.selected]].hint, expected);
+                    assert_eq!(
+                        if query == "Spoken replies" {
+                            app.replies.muted
+                        } else {
+                            app.replies.short
+                        },
+                        on
+                    );
+                    assert!(!app.recording && !app.replies.busy() && app.voice.active.is_none());
+                    assert!(app.voice.hands_free.is_none() && app.editor.text().is_empty());
+                })
+                .unwrap();
+        }
+    }
+    list_key(handle, cx, "escape");
+    handle
+        .read_with(cx, |app, _| assert!(app.picker.is_none()))
+        .unwrap();
+    eprintln!(
+        "Voice settings passed. Playback preferences changed without starting input or a reply."
+    );
+}
+
+fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap())
         .canonicalize()
         .unwrap();
@@ -395,7 +575,53 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.terminal_height = Some(px(170.));
         })
         .unwrap();
+    handle
+        .update(cx, |app, _, cx| {
+            app.field.set("Wrap editor", 15, 11, "", cx);
+            app.update_picker(0, cx);
+        })
+        .unwrap();
+    for off in [true, false] {
+        key(cx, "enter");
+        handle
+            .update(cx, |app, w, cx| {
+                assert_eq!(app.unwrapped, off);
+                assert!(app.field.focused(w, cx));
+                assert_eq!(app.field.text(), "Wrap editor");
+                let picker = app.picker.as_ref().unwrap();
+                assert_eq!(
+                    picker.entries[picker.matches[picker.selected]].hint,
+                    if off { "Off" } else { "On" }
+                );
+            })
+            .unwrap();
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.field.set("Keyboard shortcuts", 15, 18, "", cx);
+            app.update_picker(0, cx);
+        })
+        .unwrap();
+    key(cx, "enter");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.picker.as_ref().unwrap().shortcuts && app.field.focused(w, cx));
+            app.field.set("close window", 18, 12, "", cx);
+            app.update_picker(0, cx);
+            assert_eq!(app.picker.as_ref().unwrap().total, 1);
+        })
+        .unwrap();
+    key(cx, "enter");
+    handle
+        .read_with(cx, |app, _| assert!(app.picker.as_ref().unwrap().shortcuts))
+        .unwrap();
     key(cx, "escape");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.picker.is_none() && app.editor.focused(w, cx))
+        })
+        .unwrap();
+    eprintln!("Shortcuts passed. Enter in Help ran no action and Escape returned to the prompt.");
     let act = |cx: &mut AsyncApp, cmd| {
         handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
@@ -465,6 +691,81 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (run, request) = handle
         .update(cx, |app, _, _| start_review(app.project_mut()))
         .unwrap();
+    handle
+        .update(cx, |app, _, _| {
+            app.editor.raw.borrow_mut().insert("follow-up 🪸");
+        })
+        .unwrap();
+    act(cx, Command::QueueFollowUp);
+    assert!(draft(cx).is_empty());
+    handle
+        .read_with(cx, |app, _| {
+            let chat = app.project().chat();
+            assert_eq!(chat.follow_ups.front().unwrap(), "follow-up 🪸");
+            assert_eq!(chat.agent.target(), Some(run));
+            assert!(chat.agent.pending_review().is_some());
+        })
+        .unwrap();
+    handle
+        .update(cx, |app, _, _| {
+            app.editor.raw.borrow_mut().insert("second 🌊")
+        })
+        .unwrap();
+    act(cx, Command::QueueFollowUp);
+    act(cx, Command::FollowUps);
+    key(cx, "down");
+    let stale = handle
+        .read_with(cx, |app, _| {
+            let list = app.picker.as_ref().unwrap();
+            assert_eq!(list.selected, 1);
+            list.entries[0].command.clone()
+        })
+        .unwrap();
+    key(cx, "shift-enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.picker.is_none());
+            assert_eq!(
+                app.project().chat().follow_ups.front().unwrap(),
+                "second 🌊"
+            );
+        })
+        .unwrap();
+    act(cx, Command::FollowUps);
+    act(cx, stale);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.picker.is_some() && app.field.focused(w, cx));
+            app.field.set("SECOND", 19, 6, "", cx);
+            app.update_picker(0, cx);
+            assert_eq!(app.picker.as_ref().unwrap().total, 1);
+        })
+        .unwrap();
+    key(cx, "enter");
+    assert_eq!(draft(cx), "second 🌊");
+    act(cx, Command::FollowUps);
+    key(cx, "enter");
+    assert_eq!(draft(cx), "second 🌊");
+    handle
+        .update(cx, |app, _, _| {
+            let chat = app.project().chat();
+            assert_eq!(chat.follow_ups.len(), 1);
+            assert_eq!(chat.agent.target(), Some(run));
+            assert!(chat.agent.pending_review().is_some());
+            app.editor.select_all();
+            app.editor.raw.borrow_mut().insert("");
+        })
+        .unwrap();
+    act(cx, Command::ActivityFilter(super::picker::Filter::Queued));
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.picker.as_ref().unwrap().total, 1)
+        })
+        .unwrap();
+    act(cx, Command::CancelField);
+    eprintln!(
+        "Queue selection passed. Moved and filtered a follow-up while preserving approval, draft and stale targets."
+    );
     act(cx, Command::ResetLayout);
     handle
         .read_with(cx, |app, _| {
@@ -558,6 +859,19 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(!a.decide(run, request, true));
         })
         .unwrap();
+    assert!(draft(cx).is_empty());
+    act(cx, Command::NextFollowUp);
+    assert_eq!(draft(cx), "follow-up 🪸");
+    handle
+        .update(cx, |app, _, _| {
+            assert!(!app.project().chat().agent.running());
+            app.editor.select_all();
+            app.editor.raw.borrow_mut().insert("");
+        })
+        .unwrap();
+    eprintln!(
+        "Queue passed. A scripted review stayed pending and the follow-up waited for recall."
+    );
     act(cx, Command::NextReview);
     act(cx, Command::DecideAction(other_run, other_request, false));
     handle
@@ -718,6 +1032,8 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().drafts.is_some());
             app.capture();
             assert_eq!(app.project().flush_recovery(true).unwrap(), 0);
+            crate::drafts::recent::remember(&data, &app.project().root, None, crate::drafts::now())
+                .unwrap();
         })
         .unwrap();
     eprintln!(
@@ -831,7 +1147,7 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.project().selected, 98);
-            assert!(app.project().entries.len() >= 102);
+            assert!(app.project().files.entries.len() >= 102);
         })
         .unwrap();
     let files = super::keys::hint("cmd-1", "ctrl-1");
@@ -840,7 +1156,7 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let check_focus = |cx: &mut AsyncApp, path: &str| {
         handle
             .update(cx, |app, w, cx| {
-                assert_eq!(app.project().folder, std::path::Path::new(path));
+                assert_eq!(app.project().files.folder, std::path::Path::new(path));
                 assert!(
                     app.file_browser.focus.contains_focused(w, cx),
                     "Files lost focus in {path:?}"
@@ -851,10 +1167,68 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     check_focus(cx, "");
     key(cx, "home");
+    key(cx, super::keys::hint("cmd-alt-n", "ctrl-alt-n"));
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(
+                app.field.text(),
+                "docs/",
+                "create inside the focused folder"
+            );
+        })
+        .unwrap();
+    key(cx, "escape");
     key(cx, "enter");
     check_focus(cx, "docs");
+    #[cfg(target_os = "macos")]
+    {
+        let folder = accessible(handle, cx, "docs · folder");
+        assert_eq!(folder["level"], 1);
+        assert_eq!(folder["expanded"], true);
+        let file = accessible(handle, cx, "docs/tide.md");
+        assert_eq!(file["level"], 2);
+    }
+    handle
+        .read_with(cx, |app, _| {
+            let p = app.project();
+            assert!(
+                p.files.entries.iter().any(|e| e.0 == "wave.txt"),
+                "expanding docs hid root files"
+            );
+            assert!(p.files.entries.iter().any(|e| e.0 == "docs/tide.md"));
+        })
+        .unwrap();
     key(cx, "enter");
     check_focus(cx, "");
+    for path in ["docs", ""] {
+        let position = handle
+            .read_with(cx, |app, _| {
+                app.file_browser.scroll.bounds_for_item(0).unwrap().center()
+            })
+            .unwrap();
+        window
+            .update(cx, |_, w, cx| {
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.draw(cx).clear(cx);
+            })
+            .unwrap();
+        check_focus(cx, path);
+    }
     key(cx, "end");
     handle
         .update(cx, |app, w, cx| {
@@ -890,7 +1264,23 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, "home");
     key(cx, "enter");
     check_focus(cx, "docs");
+    // End reaches the last visible row, even with a folder open.
     key(cx, "end");
+    key(cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().active.as_deref(), Some("wave.txt"));
+        })
+        .unwrap();
+    key(cx, files);
+    key(cx, "home");
+    key(cx, "right");
+    key(cx, "left");
+    key(cx, "left");
+    check_focus(cx, "");
+    key(cx, "right");
+    check_focus(cx, "docs");
+    key(cx, "right");
     key(cx, "enter");
     handle
         .read_with(cx, |app, _| {
@@ -900,6 +1290,355 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     eprintln!(
         "Browsed 100 chats and over 100 files, visited a folder and opened its file by keyboard."
+    );
+}
+
+async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+    async fn wait_for(handle: WindowHandle<Axio>, cx: &mut AsyncApp, path: &str, visible: bool) {
+        let until = Instant::now() + Duration::from_secs(4);
+        while handle
+            .read_with(cx, |app, _| {
+                app.project().files.entries.iter().any(|e| e.0 == path)
+            })
+            .unwrap()
+            != visible
+        {
+            assert!(Instant::now() < until, "Files missed a change to {path}");
+            cx.background_executor()
+                .timer(Duration::from_millis(15))
+                .await;
+        }
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+    }
+    let root = handle
+        .read_with(cx, |app, _| app.project().root.clone())
+        .unwrap();
+    let fresh = "docs/after.md";
+    fs::write(root.join(fresh), "from outside").unwrap();
+    list_key(handle, cx, super::keys::hint("cmd-1", "ctrl-1"));
+    wait_for(handle, cx, fresh, true).await;
+    list_key(handle, cx, "home");
+    list_key(handle, cx, "right");
+    fs::remove_file(root.join(fresh)).unwrap();
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Refresh, w, cx))
+        .unwrap();
+    wait_for(handle, cx, fresh, false).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                app.file_browser.focus.contains_focused(w, cx),
+                "refresh lost keyboard focus"
+            );
+            assert_eq!(app.project().buffers["New Notes.md"].text, "qa");
+        })
+        .unwrap();
+    #[cfg(unix)]
+    {
+        handle
+            .update(cx, |app, w, cx| {
+                let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
+                app.work_mut().shell =
+                    Some(super::terminal::Terminal::launch(&root, &data, 16, 80).unwrap());
+                app.show_terminal(w, cx);
+                app.send_keys(b"sleep 0.4 && printf moon > docs/late.md\r", w, cx);
+            })
+            .unwrap();
+        wait_for(handle, cx, "docs/late.md", true).await;
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.terminal_focus.is_focused(w));
+                assert_eq!(
+                    fs::read_to_string(root.join("docs/late.md")).unwrap(),
+                    "moon"
+                );
+                app.toggle_terminal(w, cx);
+                app.work_mut().shell = None;
+            })
+            .unwrap();
+    }
+    let nested = "docs/maps/lagoon.md";
+    fs::create_dir(root.join("docs/maps")).unwrap();
+    fs::write(root.join(nested), "coral").unwrap();
+    list_key(handle, cx, super::keys::hint("cmd-p", "ctrl-p"));
+    let until = Instant::now() + Duration::from_secs(4);
+    while !handle
+        .read_with(cx, |app, _| {
+            app.picker
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.label == nested)
+        })
+        .unwrap()
+    {
+        assert!(Instant::now() < until, "Quick Open missed {nested}");
+        cx.background_executor()
+            .timer(Duration::from_millis(15))
+            .await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set(nested, 7, nested.len(), "", cx);
+            app.choose(w, cx);
+            assert_eq!(app.document.text(), "coral");
+        })
+        .unwrap();
+    list_key(handle, cx, super::keys::hint("cmd-1", "ctrl-1"));
+    wait_for(handle, cx, nested, true).await;
+    list_key(handle, cx, "left");
+    list_key(handle, cx, "left");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                !app.project().files.expanded("docs/maps"),
+                "Left twice returns to the parent and collapses it"
+            );
+            assert!(app.project().files.expanded("docs"));
+            app.act(Command::Refresh, w, cx);
+            app.act(Command::Folder("docs".into()), w, cx);
+        })
+        .unwrap();
+    cx.background_executor()
+        .timer(Duration::from_millis(100))
+        .await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(
+                !app.project().files.expanded("docs"),
+                "late refresh reopened docs"
+            );
+            assert_eq!(app.project().buffers["New Notes.md"].text, "qa");
+        })
+        .unwrap();
+    eprintln!("Files refresh passed. Revealed a Quick Open hit and preserved focus and drafts.");
+    project_results(handle, cx, &root).await;
+    editor::run(handle, cx, &root).await;
+}
+
+async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path::Path) {
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+    async fn results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize, selected: usize) {
+        let until = Instant::now() + Duration::from_secs(4);
+        while !handle
+            .read_with(cx, |app, _| {
+                let picker = app
+                    .picker
+                    .as_ref()
+                    .expect("project results should be visible");
+                assert_eq!(app.field.text(), "qa", "lost the project search");
+                picker.current_search("qa")
+            })
+            .unwrap()
+        {
+            assert!(Instant::now() < until, "project search timed out");
+            cx.background_executor()
+                .timer(Duration::from_millis(15))
+                .await;
+        }
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        handle
+            .read_with(cx, |app, _| {
+                let p = app.picker.as_ref().unwrap();
+                assert_eq!((p.total, p.selected), (count, selected));
+            })
+            .unwrap();
+    }
+    let key = |cx: &mut AsyncApp, name| list_key(handle, cx, name);
+    let search = super::keys::hint("cmd-shift-f", "ctrl-shift-f");
+    let check = |cx: &AsyncApp, path: &str, line: usize| {
+        handle
+            .read_with(cx, |app, _| {
+                assert_eq!(app.project().active.as_deref(), Some(path));
+                assert_eq!(app.document.line(), line);
+                let text = app.document.text();
+                assert_eq!(text[app.document.selection().unwrap()].to_lowercase(), "qa");
+                assert_eq!(app.project().buffers["New Notes.md"].text, "qa");
+            })
+            .unwrap();
+    };
+    fs::write(root.join("docs/surf.md"), "qa again\r\nnext QA").unwrap();
+    fs::write(root.join("docs/tide.md"), "low tide\n🪸 qa").unwrap();
+    key(cx, search);
+    handle
+        .update(cx, |app, _, cx| {
+            app.field.set("qa", 12, 2, "", cx);
+            app.update_picker(0, cx);
+        })
+        .unwrap();
+    results(handle, cx, 4, 0).await;
+    key(cx, "down");
+    key(cx, "enter");
+    check(cx, "docs/surf.md", 1);
+    key(cx, search);
+    results(handle, cx, 4, 1).await;
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.field.selection(), Some(0..2)))
+        .unwrap();
+    key(cx, "escape");
+    key(cx, "f4");
+    check(cx, "docs/surf.md", 2);
+    key(cx, "f4");
+    check(cx, "docs/tide.md", 2);
+    key(cx, "f4");
+    check(cx, "New Notes.md", 1);
+    key(cx, "shift-f4");
+    check(cx, "docs/tide.md", 2);
+    // Reopening runs a fresh search. Keep the same line when an earlier result appears.
+    fs::write(root.join("aaa.txt"), "qa").unwrap();
+    key(cx, search);
+    results(handle, cx, 5, 4).await;
+    key(cx, "enter");
+    fs::remove_file(root.join("docs/surf.md")).unwrap();
+    key(cx, "shift-f4");
+    results(handle, cx, 3, 2).await;
+    check(cx, "docs/tide.md", 2);
+    key(cx, "enter");
+    key(cx, "shift-f4");
+    check(cx, "aaa.txt", 1);
+    key(cx, search);
+    results(handle, cx, 3, 1).await;
+    let (old, position) = handle
+        .read_with(cx, |app, _| {
+            let picker = app.picker.as_ref().unwrap();
+            (
+                picker.entries[1].command.clone(),
+                picker.scroll.bounds_for_item(2).unwrap().center(),
+            )
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+    check(cx, "docs/tide.md", 2);
+    #[cfg(target_os = "macos")]
+    {
+        accessible(handle, cx, "Project results · 3 of 3");
+        accessible(handle, cx, "Next project result, F4");
+        accessible(handle, cx, "Previous project result, Shift F4");
+    }
+    key(cx, search);
+    results(handle, cx, 3, 2).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.select_entry(old, w, cx);
+            assert!(
+                app.picker.is_some(),
+                "a click from an old search was accepted"
+            );
+            app.act(Command::CancelField, w, cx);
+            app.capture();
+            assert!(app.open(&root.parent().unwrap().join("other")));
+            app.display(w, cx);
+        })
+        .unwrap();
+    key(cx, "f4");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.picker.as_ref().unwrap().project_search);
+            assert!(
+                app.field.text().is_empty(),
+                "a different project inherited the search"
+            );
+            app.act(Command::Project(1), w, cx);
+        })
+        .unwrap();
+    key(cx, "f4");
+    check(cx, "New Notes.md", 1);
+    key(cx, search);
+    results(handle, cx, 3, 0).await;
+    key(cx, "backspace");
+    key(cx, "escape");
+    key(cx, search);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.field.text().is_empty(), "cleared query reappeared");
+            assert!(app.project().results.is_none());
+        })
+        .unwrap();
+    key(cx, "escape");
+    eprintln!(
+        "Project results passed. Reopened a search, wrapped across files and refreshed stale hits."
+    );
+    quick_switch(handle, cx).await;
+}
+
+async fn quick_switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use std::time::{Duration, Instant};
+    let tabs = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::File("docs/tide.md".into()), w, cx);
+            app.act(Command::File("New Notes.md".into()), w, cx);
+            app.act(Command::QuickOpen, w, cx);
+            app.update_picker(1, cx);
+            assert_eq!(app.picker.as_ref().unwrap().selected, 1);
+            app.project().tabs.clone()
+        })
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(4);
+    while handle
+        .read_with(cx, |app, _| app.picker.as_ref().unwrap().loading.is_some())
+        .unwrap()
+    {
+        assert!(Instant::now() < until, "Quick Open timed out");
+        cx.background_executor()
+            .timer(Duration::from_millis(15))
+            .await;
+    }
+    handle
+        .read_with(cx, |app, _| {
+            let picker = app.picker.as_ref().unwrap();
+            assert_eq!(picker.selected, 1, "late scan reset the user's selection");
+            assert_eq!(
+                picker.entries[picker.matches[0]].label, "docs/tide.md",
+                "previous tab should be first"
+            );
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    for expected in ["docs/tide.md", "New Notes.md"] {
+        list_key(handle, cx, super::keys::hint("cmd-p", "ctrl-p"));
+        list_key(handle, cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                assert_eq!(app.project().active.as_deref(), Some(expected));
+                assert_eq!(app.project().buffers["New Notes.md"].text, "qa");
+                assert_eq!(app.project().tabs, tabs);
+            })
+            .unwrap();
+    }
+    eprintln!(
+        "Quick switch passed. Kept the selection during a scan and switched back to an edited tab."
     );
 }
 

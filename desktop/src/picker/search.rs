@@ -18,15 +18,67 @@ unsafe extern "C" {
 
 #[derive(Clone)]
 pub struct Hit {
+    pub at: Arc<Location>,
+    pub preview: String,
+}
+
+pub struct Location {
     root: PathBuf,
     pub path: String,
     pub line: usize,
-    pub preview: String,
     stamp: String,
 }
-impl Hit {
-    fn valid(&self, root: &Path, text: &str) -> bool {
-        self.root == root && self.stamp == drafts::fingerprint(text.as_bytes())
+
+// Keep one bounded list per project. Snippets belong only to the open picker.
+pub struct Results {
+    pub query: String,
+    lines: Vec<Arc<Location>>,
+    selected: usize,
+    partial: bool,
+}
+
+impl Results {
+    fn picked(picker: &Picker, query: String, target: &Hit) -> Option<Self> {
+        if !picker.current_search(&query) {
+            return None;
+        }
+        let lines: Vec<_> = picker
+            .entries
+            .iter()
+            .filter_map(|e| match &e.command {
+                Command::OpenHit(hit) => Some(hit.at.clone()),
+                _ => None,
+            })
+            .collect();
+        // A click can arrive from a previous paint, including a previous
+        // scan of the same query. Only accept a row from this exact scan.
+        let selected = lines.iter().position(|at| Arc::ptr_eq(at, &target.at))?;
+        Some(Self {
+            query,
+            lines,
+            selected,
+            partial: picker.partial,
+        })
+    }
+
+    fn resume(&self, hits: &[Hit]) -> usize {
+        let at = &self.lines[self.selected];
+        hits.iter()
+            .position(|h| h.at.path == at.path && h.at.line == at.line)
+            .unwrap_or(0)
+    }
+
+    pub fn path(&self) -> &str {
+        &self.lines[self.selected].path
+    }
+
+    pub fn label(&self) -> String {
+        format!(
+            "{} of {}{}",
+            self.selected + 1,
+            self.lines.len(),
+            if self.partial { "+" } else { "" }
+        )
     }
 }
 
@@ -170,11 +222,13 @@ impl Scan {
                     .collect();
                 let preview = format!("{}{}", if first > start { "…" } else { "" }, snippet.trim());
                 hits.push(Hit {
-                    root: self.root.clone(),
-                    path: name.clone(),
-                    line,
+                    at: Arc::new(Location {
+                        root: self.root.clone(),
+                        path: name.clone(),
+                        line,
+                        stamp: stamp.clone(),
+                    }),
                     preview,
-                    stamp: stamp.clone(),
                 });
             }
         }
@@ -193,6 +247,7 @@ impl Axio {
         if picker.query.as_ref() == Some(&query) {
             return;
         }
+        picker.outdated = false;
         picker.entries.clear();
         picker.matches.clear();
         picker.selected = 0;
@@ -229,11 +284,17 @@ impl Axio {
                 let Some(picker) = &mut app.picker else {
                     return;
                 };
+                if let Some(results) = &app.projects[app.index].results
+                    && picker.query.as_ref() == Some(&results.query)
+                {
+                    picker.selected = results.resume(&hits);
+                    picker.scroll.scroll_to_item(picker.selected);
+                }
                 picker.entries = hits
                     .into_iter()
                     .map(|hit| {
                         Entry::new(
-                            format!("{}:{} · {}", hit.path, hit.line, hit.preview),
+                            format!("{}:{} · {}", hit.at.path, hit.at.line, hit.preview),
                             "",
                             Command::OpenHit(hit),
                         )
@@ -249,25 +310,50 @@ impl Axio {
         .detach();
     }
 
-    pub fn open_hit(&mut self, hit: Hit, query: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.project().root != hit.root {
-            return;
+    pub fn remember_hit(&mut self, hit: &Hit) -> bool {
+        let Some(picker) = &self.picker else {
+            return false;
+        };
+        if hit.at.root != self.project().root {
+            return false;
         }
-        if let Err(error) = self.project_mut().select(&hit.path) {
-            self.fail(error.to_string());
+        let Some(results) = Results::picked(picker, self.field.text(), hit) else {
+            return false;
+        };
+        self.project_mut().results = Some(results);
+        true
+    }
+
+    pub fn open_result(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(results) = &self.project().results else {
+            self.open_picker(Command::ProjectSearch, window, cx);
+            return;
+        };
+        let i = (results.selected as i32 + step).rem_euclid(results.lines.len() as i32) as usize;
+        let at = results.lines[i].clone();
+        if self
+            .project_mut()
+            .select_checked(&at.path, Some(&at.stamp))
+            .is_err()
+        {
+            self.open_picker(Command::ProjectSearch, window, cx);
+            if let Some(picker) = &mut self.picker {
+                picker.outdated = true;
+            }
             return;
         }
         self.work_mut().expanded = false;
         self.project_mut().dock = Some(Dock::Editor);
         self.project_mut().review = false;
         self.display(window, cx);
-        let buffer = self.project().current().unwrap();
-        if !hit.valid(&self.project().root, &buffer.text) || !self.document.jump(hit.line) {
-            self.tell("The file changed. Search again to update matches.");
+        if !self.document.jump(at.line) {
+            self.tell("Could not locate the matching line.");
             return;
         }
+        let results = self.projects[self.index].results.as_mut().unwrap();
+        results.selected = i;
         self.find = Some(find::Surface::Document);
-        self.find_box.set(query, 6, 0, "", cx);
+        self.find_box.set(&results.query, 6, 0, "", cx);
         self.update_find(1);
     }
 }
@@ -292,14 +378,43 @@ mod tests {
         let (rows, partial) = Scan::new(&p).run("café", || false);
         assert!(!partial);
         assert_eq!(rows.len(), 3);
-        assert_eq!((&*rows[0].path, rows[0].line), ("README.md", 1));
+        assert_eq!((&*rows[0].at.path, rows[0].at.line), ("README.md", 1));
         assert!(rows[0].preview.contains("edited"));
-        assert_eq!((rows[1].line, rows[2].line), (3, 4));
-        assert!(rows[1].valid(&p.root, "🍃\r\nNo\rCafe\u{301}\u{2028}CAFÉ café"));
-        assert!(!rows[1].valid(&p.root, "changed"));
+        assert_eq!((rows[1].at.line, rows[2].at.line), (3, 4));
+        assert_eq!(rows[1].at.root, p.root);
+        assert_eq!(
+            rows[1].at.stamp,
+            drafts::fingerprint("🍃\r\nNo\rCafe\u{301}\u{2028}CAFÉ café".as_bytes())
+        );
+        assert_ne!(rows[1].at.stamp, drafts::fingerprint(b"changed"));
         p.edit("unsaved".into());
         assert_eq!(Scan::new(&p).run("café", || false).0.len(), 2);
         assert!(Scan::new(&p).run("🍃", || true).0.is_empty());
+    }
+
+    #[test]
+    fn a_result_rechecks_dirty_and_disk_text_before_changing_tabs() {
+        let root = fixture();
+        let mut p = Project::open(&root).unwrap();
+        let path = "README.md";
+        let stamp = drafts::fingerprint(b"read me");
+        p.select(path).unwrap();
+        p.select("src/clock.rs").unwrap();
+        fs::write(root.join(path), "updated").unwrap();
+        assert!(p.select_checked(path, Some(&stamp)).is_err());
+        assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
+        assert_eq!(p.buffers[path].text, "read me");
+        p.select(path).unwrap();
+        p.edit("a local edit".into());
+        p.select("src/clock.rs").unwrap();
+        fs::write(root.join(path), "read me").unwrap();
+        assert!(p.select_checked(path, Some(&stamp)).is_err());
+        assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
+        let edit = drafts::fingerprint(b"a local edit");
+        p.select_checked(path, Some(&edit)).unwrap();
+        let b = p.current().unwrap();
+        assert_eq!(b.text, "a local edit");
+        assert!(b.dirty() && b.conflict.is_some());
     }
 
     #[test]
@@ -322,6 +437,6 @@ mod tests {
         let (rows, partial) = Scan::new(&p).run("needle", || false);
         assert_eq!(rows.len(), 80);
         assert!(partial);
-        assert_eq!(rows.last().unwrap().line, 80);
+        assert_eq!(rows.last().unwrap().at.line, 80);
     }
 }

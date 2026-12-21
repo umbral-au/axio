@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ $# -gt 1 || ( -n ${1:-} && ${1:-} != --voice-local && ${1:-} != --speech && ${1:-} != --models && ${1:-} != --window ) ]]; then
-    echo "Usage: $0 [--voice-local | --speech | --models | --window]" >&2
+if [[ $# -gt 1 || ( -n ${1:-} && ${1:-} != --voice-local && ${1:-} != --speech && ${1:-} != --models && ${1:-} != --window && ${1:-} != --voice-window ) ]]; then
+    echo "Usage: $0 [--voice-local | --speech | --models | --window | --voice-window]" >&2
     exit 2
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/axio-desktop-check.XXXXXXXX")
@@ -11,19 +11,24 @@ export RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$scratch/target}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 unset RUSTUP_TOOLCHAIN
-if [[ ${1:-} == --window ]]; then
+if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
     if [[ $(uname -s) == MINGW* || $(uname -s) == MSYS* ]]; then
         export CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
     fi
-    cargo clippy --locked --offline --all-targets --features window-trial --no-deps -- -D warnings
-    cargo build --locked --offline --features window-trial
-    (
-        export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
-        engine_target="$(cd "$CARGO_TARGET_DIR" && pwd -P)/engine"
-        cd ..
-        cargo build --locked --offline --target-dir "$engine_target" -p axio
-    )
-    python3 - "$scratch" <<'PY'
+    if [[ $1 == --voice-window ]]; then
+        cargo clippy --locked --offline --all-targets --features window-trial,voice-local --no-deps -- -D warnings
+        cargo build --locked --offline --features window-trial,voice-local
+    else
+        cargo clippy --locked --offline --all-targets --features window-trial --no-deps -- -D warnings
+        cargo build --locked --offline --features window-trial
+        (
+            export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
+            engine_target="$(cd "$CARGO_TARGET_DIR" && pwd -P)/engine"
+            cd ..
+            cargo build --locked --offline --target-dir "$engine_target" -p axio
+        )
+    fi
+    python3 - "$scratch" "$1" <<'PY'
 import json
 import os
 import shutil
@@ -31,7 +36,30 @@ from pathlib import Path
 import subprocess
 import sys
 
+def verify(run):
+    sys.stdout.buffer.write(run.stdout)
+    run.check_returncode()
+    # The native event loop can exit successfully even after a failed assertion.
+    if b"Window script completed." not in run.stdout.splitlines():
+        sys.exit("The window script stopped before completing all assertions.")
+
 root = Path(sys.argv[1]).resolve()
+app = Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / ("axio-desktop.exe" if os.name == "nt" else "axio-desktop")
+if sys.argv[2:] == ["--voice-window"]:
+    # Only the path checks need to pass. No component should be loaded.
+    empty = root / "empty"
+    empty.touch()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AXIO_")}
+    for key in ["AXIO_SDL2", "AXIO_ESPEAK_NG", "AXIO_SPEEXDSP", "AXIO_VOSK"]:
+        env[key] = str(empty)
+    env.update(AXIO_DIR=str(root), AXIO_VOSK_MODEL=str(root), AXIO_VOICE_SOURCE="sample-conversation")
+    run = subprocess.run([app.resolve(), "--window-trial", "-", "--test-voice-settings"],
+                         cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    if b"Voice settings passed." not in run.stdout:
+        sys.exit("The voice settings trial did not finish.")
+    sys.exit(0)
+
 project = root / "project"
 project.mkdir()
 source = project / "wave.txt"
@@ -53,19 +81,56 @@ calls = [
 ]
 (state / "review.json").write_text(json.dumps({"replies": [calls, [{"text": "Finished."}]]}))
 engine = Path(os.environ["CARGO_TARGET_DIR"]) / "engine/debug" / ("axio.exe" if os.name == "nt" else "axio")
-app = Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / ("axio-desktop.exe" if os.name == "nt" else "axio-desktop")
 for option, marker in [("--test-save", b"Window trial passed."),
                        ("--test-reopen", b"Reopen trial passed.")]:
     if option == "--test-reopen":
         (project / "docs").mkdir()
         (project / "docs" / "tide.md").write_bytes(b"low tide")
+        subprocess.run(["git", "add", "--", "docs/tide.md"], cwd=project,
+                       env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+                       check=True, timeout=10)
         for n in range(100):
             (project / f"note-{n}.txt").touch()
     run = subprocess.run([app.resolve(), "--window-trial", project, option], cwd=root,
                          env=dict(os.environ, AXIO_DIR=str(state), AXIO_TEST_ENGINE=str(engine.resolve())),
                          timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    sys.stdout.buffer.write(run.stdout)
-    run.check_returncode()
+    verify(run)
+    if option == "--test-save":
+        resume = subprocess.run([app.resolve(), "--window-trial", "-", "--test-resume"], cwd=root,
+            env=dict(os.environ, AXIO_DIR=str(state), AXIO_TEST_ENGINE=str(engine.resolve())),
+            timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        verify(resume)
+        if b"Recent project passed." not in resume.stdout:
+            sys.exit("Missing recent workspace recovery.")
+    if option == "--test-reopen" and b"Files refresh passed." not in run.stdout:
+        sys.exit("The file tree refresh trial did not finish.")
+    if option == "--test-reopen" and b"Project results passed." not in run.stdout:
+        sys.exit("The project results trial did not finish.")
+    if option == "--test-reopen" and b"Quick switch passed." not in run.stdout:
+        sys.exit("The Quick Open trial did not finish.")
+    if option == "--test-reopen" and b"Editor locations passed." not in run.stdout:
+        sys.exit("The editor navigation trial did not finish.")
+    if option == "--test-reopen" and b"Go to line passed." not in run.stdout:
+        sys.exit("The go to line trial did not finish.")
+    if option == "--test-reopen" and b"Location button passed." not in run.stdout:
+        sys.exit("The location button trial did not finish.")
+    if option == "--test-reopen" and b"Editor refresh passed." not in run.stdout:
+        sys.exit("The external editor change trial did not finish.")
+    if option == "--test-reopen" and os.name == "posix" and b"Terminal refresh passed." not in run.stdout:
+        sys.exit("The shell write trial did not finish.")
+    if option == "--test-reopen" and b"Selection Find passed." not in run.stdout:
+        sys.exit("The selected text search trial did not finish.")
+    if option == "--test-reopen" and b"Turn review passed." not in run.stdout:
+        sys.exit("The tracked changes shortcut trial did not finish.")
+    if option == "--test-reopen" and b"Bulk edit passed." not in run.stdout:
+        sys.exit("Bulk editing and conflict resolution did not finish.")
+    if option == "--test-save" and b"Shortcuts passed." not in run.stdout:
+        sys.exit("The keyboard shortcut trial did not finish.")
+    if option == "--test-save" and b"Queue selection passed." not in run.stdout:
+        sys.exit("The follow-up selection trial did not finish.")
+    if option == "--test-save" and b"Queue passed." not in run.stdout:
+        sys.exit("The follow-up queue trial did not finish.")
     if (marker not in run.stdout or source.read_bytes() != original
             or (other / "wave.txt").read_bytes() != original
             or (project / "New Notes.md").read_bytes() != b""):
@@ -109,8 +174,7 @@ for n in range(53):
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-sys.stdout.buffer.write(run.stdout)
-run.check_returncode()
+verify(run)
 if (b"History trial passed." not in run.stdout
         or before != {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}):
     sys.exit("The history trial did not finish or changed saved chats.")
@@ -119,13 +183,18 @@ if len(settings) != 1:
     sys.exit("Missing chat organization after exit.")
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history", "--restart"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-sys.stdout.buffer.write(run.stdout)
-run.check_returncode()
+verify(run)
 if (b"Conversation Find passed." not in run.stdout
         or b"Organization trial passed." not in run.stdout
         or b"Transcript pages passed." not in run.stdout or settings[0].exists()
         or before != {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}):
     sys.exit("The restart trial did not finish, left settings or changed saved chats.")
+(history / "resume.rs").touch()
+resume = subprocess.run([bin_dir / app.name, "--window-trial", "-", "--test-resume-chat"],
+                     cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(resume)
+if b"Recent project passed." not in resume.stdout or before != {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}:
+    sys.exit("Resuming a saved chat failed or changed a session.")
 
 PY
     exit 0

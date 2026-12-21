@@ -528,6 +528,18 @@ fn elapsed(seconds: u64) -> String {
 }
 
 impl Agent {
+    pub fn changes_link(&self) -> Option<String> {
+        if self.latest_id == 0 || self.running() {
+            return None;
+        }
+        self.history
+            .last()?
+            .tools
+            .iter()
+            .any(|step| step.name == "File change" && step.result == "Done")
+            .then(|| format!("axio:changes/{}", self.latest_id))
+    }
+
     pub fn elapsed(&self) -> String {
         elapsed(self.elapsed_seconds)
     }

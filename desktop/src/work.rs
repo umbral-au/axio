@@ -44,6 +44,7 @@ pub struct Work {
     pub chats: Vec<Chat>,
     pub shell: Option<Terminal>,
     pub panel: bool,
+    submitted: Option<std::time::Instant>,
     pub expanded: bool,
 }
 impl Default for Work {
@@ -52,6 +53,7 @@ impl Default for Work {
             chats: vec![Chat::default()],
             shell: None,
             panel: false,
+            submitted: None,
             expanded: false,
         }
     }
@@ -199,6 +201,7 @@ impl Axio {
                     let mut busy = false;
                     let mut redraw = false;
                     let mut unsaved = false;
+                    let mut refresh = false;
                     for (i, p) in app.projects.iter_mut().enumerate() {
                         let mut ended = false;
                         let mut assigned = Vec::new();
@@ -243,13 +246,28 @@ impl Axio {
                         {
                             redraw = true;
                         }
+                        if let Some(since) = work.submitted {
+                            // Give the foreground job time to start. Unix can also
+                            // wait for the shell to regain its process group.
+                            let ready = since.elapsed() >= Duration::from_millis(300);
+                            #[cfg(unix)]
+                            let ready = ready
+                                && work.shell.as_ref().is_none_or(|s| !s.running() || s.idle());
+                            if ready || !work.busy() {
+                                work.submitted = None;
+                                refresh |= i == app.index;
+                            }
+                        }
                         busy |= work.busy();
                         for n in assigned {
                             unsaved |= !matches!(p.remember_chat(n, drafts::now()), Ok(false));
                         }
                         if ended {
-                            p.check_disk();
+                            refresh |= i == app.index;
                         }
+                    }
+                    if refresh {
+                        app.refresh_visible(window, cx);
                     }
                     if unsaved {
                         app.fail("Some chat settings could not be saved. Check project settings.");
@@ -314,12 +332,16 @@ impl Axio {
         }
     }
     pub fn send_keys(&mut self, input: &[u8], window: &mut Window, cx: &mut Context<Self>) {
-        self.project_mut().stale |= outdates(Activity::Typed(input));
+        let submitted = outdates(Activity::Typed(input));
+        self.project_mut().stale |= submitted;
         if let Some(shell) = self.work_mut().shell.as_mut() {
             if let Err(e) = shell.send(input) {
                 self.fail(e.to_string())
             } else {
                 shell.pump();
+                if submitted && matches!(self.project().dock, Some(Dock::Files | Dock::Editor)) {
+                    self.work_mut().submitted = Some(std::time::Instant::now());
+                }
                 self.notice.settle();
             }
             window.focus(&self.terminal_focus, cx);

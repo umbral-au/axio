@@ -15,7 +15,6 @@ unsafe extern "C" {
         all: bool,
     ) -> isize;
     fn axio_select_output(view: *mut c_void);
-    fn axio_focus_query(view: *mut c_void);
     fn axio_find(
         view: *mut c_void,
         query: *const c_char,
@@ -202,7 +201,32 @@ impl Axio {
             return;
         }
         let replace = matches!(cmd, Command::ShowReplace);
-        let opening = replace || matches!(cmd, Command::ShowFind | Command::FindOutput);
+        let use_selection = matches!(cmd, Command::FindSelection);
+        if use_selection {
+            if !self.project().editing()
+                || self.work().expanded
+                || !self.document.focused(window, cx)
+            {
+                self.tell("Select text in the file or its review first.");
+                return;
+            }
+            let text = self.document.text();
+            let Some(query) = self
+                .document
+                .selection()
+                .and_then(|range| text.get(range))
+                .filter(|s| {
+                    s.len() <= 4096 && !s.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
+                })
+            else {
+                self.tell("Select up to 4 KiB of text on one line to find it.");
+                return;
+            };
+            self.find_box
+                .set(query, 6, query.encode_utf16().count(), "", cx);
+        }
+        let opening =
+            replace || use_selection || matches!(cmd, Command::ShowFind | Command::FindOutput);
         let select = matches!(cmd, Command::SelectOutput);
         let refresh = select || matches!(cmd, Command::FindOutput);
         let grid =
@@ -312,8 +336,7 @@ impl Axio {
                         unsafe { axio_select_output(reader.raw.as_ptr()) };
                     } else if app.find.is_some() && app.find_box.focused(window, cx) {
                         if opening && revision == app.find_box.revision() {
-                            // SAFETY: the field stays attached for this main-thread call.
-                            unsafe { axio_focus_query(app.find_box.raw.as_ptr()) };
+                            app.find_box.select_all();
                         } else {
                             app.find_box.focus_text();
                         }

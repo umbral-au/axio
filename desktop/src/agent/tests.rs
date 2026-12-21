@@ -545,6 +545,7 @@ fn review_binds_each_decision_to_a_run_and_shows_real_command_results() {
     assert!(a.decide(run, first, true));
     assert!(!a.decide(run, first, true));
     let (_, second) = wait_review(&mut a);
+    assert!(a.changes_link().is_none());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "verified\n");
     assert_eq!(a.pending_review().unwrap().1.preview, line);
     assert!(!a.decide(run, first, true));
@@ -555,6 +556,7 @@ fn review_binds_each_decision_to_a_run_and_shows_real_command_results() {
     let step = &a.last().tools[1];
     assert_eq!(step.result, "Done");
     assert!(step.output.contains("verified"));
+    assert_eq!(a.changes_link(), Some(format!("axio:changes/{run}")));
 }
 
 #[test]
