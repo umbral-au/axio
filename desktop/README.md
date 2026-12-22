@@ -1088,7 +1088,9 @@ A light ring marks it. Tab indents in a file you are editing and goes to
 the shell in the terminal, so use ⌃Tab to leave either. The regions are
 the sidebar, chat, side pane and terminal. ⌘W closes the terminal when
 it has the keyboard, then the side pane, then a terminal that is still
-open, and only then the window. With no file open, ⇧⌘E opens **Files**.
+open, and only then the window. When the side pane fills a narrow
+workspace, hiding the terminal returns keyboard focus to that pane.
+With no file open, ⇧⌘E opens **Files**.
 
 Errors stay in a red strip below the workspace, above any open
 terminal, until you choose **Dismiss**. VoiceOver announces them. A confirmation clears at your

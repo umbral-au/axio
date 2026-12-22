@@ -2317,7 +2317,7 @@ fn main() -> std::process::ExitCode {
                 Ok(_window) => {
                     #[cfg(feature = "window-trial")]
                     if trial {
-                        let passed = window_trial::run(_window, cx).await;
+                        let passed = window_trial::run(_window, bounds.size, cx).await;
                         cx.update(|cx| cx.quit());
                         if !passed {
                             return;

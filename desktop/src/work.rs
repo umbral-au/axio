@@ -326,7 +326,19 @@ impl Axio {
         if self.work().panel {
             self.work_mut().panel = false;
             self.work_mut().expanded = false;
-            self.focus_editor(window, cx);
+            if let Some(dock) = self.project().dock
+                && self.compact(window)
+            {
+                // The composer is hidden. Use a persistent target, since the
+                // controls in the dock can be replaced on the next draw.
+                match dock {
+                    Dock::Files => window.focus(&self.file_browser.focus, cx),
+                    Dock::Editor => self.focus_surface(window, cx),
+                    Dock::Changes => window.focus(&self.dock_focus, cx),
+                }
+            } else {
+                self.focus_editor(window, cx);
+            }
         } else {
             self.show_terminal(window, cx)
         }

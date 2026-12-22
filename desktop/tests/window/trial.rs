@@ -5,7 +5,7 @@ pub mod history;
 use super::{Axio, Command};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, ClipboardItem, EntityInputHandler, Keystroke,
-    MouseDownEvent, MouseUpEvent, PlatformInput, WindowHandle, px,
+    MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Size, WindowHandle, px,
 };
 
 // An assertion after a timer resumes on the native event loop. Catch it
@@ -42,8 +42,46 @@ fn a_late_assertion_fails_the_trial_without_unwinding_into_the_event_loop() {
     );
 }
 
-pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> bool {
+// A hidden Windows window defers its initial placement until shown. Size
+// the client area explicitly before testing wrapping and keyboard movement.
+async fn prepare_viewport(window: AnyWindowHandle, target: Size<Pixels>, cx: &mut AsyncApp) {
+    use std::time::{Duration, Instant};
+    let fits = |actual: Size<Pixels>| {
+        (actual.width - target.width).abs() <= px(1.)
+            && (actual.height - target.height).abs() <= px(1.)
+    };
+    let initial = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
+    if !fits(initial) {
+        window.update(cx, |_, w, _| w.resize(target)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(15))
+                .await;
+            let actual = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
+            if fits(actual) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Requested {target:?}, got {actual:?} from {initial:?}"
+            );
+        }
+    }
+    window
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            eprintln!(
+                "Window viewport {:?}, initially {initial:?}",
+                w.viewport_size()
+            );
+        })
+        .unwrap();
+}
+
+pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> bool {
     checked(async {
+        prepare_viewport(handle.into(), target, cx).await;
         let option = std::env::args_os().nth(3).unwrap();
         #[cfg(feature = "voice-local")]
         if option == "--test-voice-settings" {
@@ -385,6 +423,16 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     key(cx, "up");
+    handle
+        .read_with(cx, |app, _| {
+            let (height, line) = app.editor.prompt_height();
+            assert_eq!(
+                height,
+                line * 3.,
+                "Three short lines must fit without wrapping"
+            );
+        })
+        .unwrap();
     assert_eq!(
         handle.read_with(cx, |app, _| app.editor.cursor()).unwrap(),
         7
@@ -1454,13 +1502,17 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     #[cfg(unix)]
     {
-        handle
+        let sidebar = handle
             .update(cx, |app, w, cx| {
+                let sidebar = app.sidebar_width;
+                app.sidebar_width = px(420.);
+                assert!(app.compact(w));
                 let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
                 app.work_mut().shell =
                     Some(super::terminal::Terminal::launch(&root, &data, 16, 80).unwrap());
                 app.show_terminal(w, cx);
                 app.send_keys(b"sleep 0.4 && printf moon > docs/late.md\r", w, cx);
+                sidebar
             })
             .unwrap();
         wait_for(handle, cx, "docs/late.md", true).await;
@@ -1473,19 +1525,35 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 );
                 app.toggle_terminal(w, cx);
                 app.work_mut().shell = None;
+                assert!(
+                    app.dock_focus.contains_focused(w, cx),
+                    "Closing the terminal must leave focus in the visible dock"
+                );
+                app.sidebar_width = sidebar;
             })
             .unwrap();
     }
     let nested = "docs/maps/lagoon.md";
     fs::create_dir(root.join("docs/maps")).unwrap();
     fs::write(root.join(nested), "coral").unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                app.file_browser.focus.contains_focused(w, cx),
+                "Files lost focus on redraw"
+            );
+        })
+        .unwrap();
     list_key(handle, cx, super::keys::hint("cmd-p", "ctrl-p"));
     let until = Instant::now() + Duration::from_secs(4);
     while !handle
         .read_with(cx, |app, _| {
             app.picker
                 .as_ref()
-                .unwrap()
+                .expect("Quick Open must still work from Files")
                 .entries
                 .iter()
                 .any(|e| e.label == nested)

@@ -180,6 +180,8 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   ([#217](https://github.com/umbral-au/axio/pull/217))
 - Preserve composed text and modified keys in terminal programs, reject
   stale input after refocusing and bound the wait for a shell to exit on Unix.
+  Keep keyboard focus in the visible pane when hiding the terminal in a
+  narrow window.
   ([#217](https://github.com/umbral-au/axio/pull/217))
 - Reduce local speech delays after a pause and discard an early
   transcription if the speaker continues.
