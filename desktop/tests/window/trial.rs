@@ -19,7 +19,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             interaction::close_tab(handle, cx).await;
             interaction::close_after_deletion(handle, cx).await;
             interaction::scrolling(handle, cx);
-            interaction::short_layout(handle, cx).await;
+            interaction::short_layout(handle, target.width, cx).await;
             eprintln!("Window script completed.");
             return;
         }

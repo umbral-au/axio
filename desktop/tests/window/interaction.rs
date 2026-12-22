@@ -388,7 +388,33 @@ pub fn measure_composer(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     COMPOSER.set(items);
 }
 
-pub async fn short_layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+// The initial client width is already capped by the display. A 1024px
+// desktop can still show the composer beside the editor without the sidebar.
+fn short_cases(available: Pixels) -> impl Iterator<Item = (Pixels, bool, bool)> {
+    [
+        (px(1180.), true, true),
+        (px(1024.), true, false),
+        (px(1024.), false, true),
+        (px(730.), true, false),
+    ]
+    .into_iter()
+    .filter(move |(width, _, _)| *width <= available)
+}
+
+#[test]
+fn short_trial_on_a_1024_display_keeps_split_and_compact_coverage() {
+    assert_eq!(
+        short_cases(px(1024.)).collect::<Vec<_>>(),
+        [
+            (px(1024.), true, false),
+            (px(1024.), false, true),
+            (px(730.), true, false)
+        ]
+    );
+    assert_eq!(short_cases(px(1180.)).next(), Some((px(1180.), true, true)));
+}
+
+pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.editor.raw.borrow_mut().insert("a follow-up");
@@ -405,12 +431,14 @@ pub async fn short_layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.work_mut().panel = true;
         })
         .unwrap();
-    for width in [1180., 730.] {
-        let viewport = gpui::size(px(width), px(470.));
+    let mut saw_split = false;
+    for (width, sidebar, split) in short_cases(available) {
+        let viewport = gpui::size(width, px(470.));
         super::prepare_viewport(handle.into(), viewport, cx).await;
         for scale in [85, 100, 150] {
             handle
                 .update(cx, |app, _, cx| {
+                    app.sidebar = sidebar;
                     app.set_text_size(crate::theme::TextSize::read(scale).unwrap());
                     cx.notify();
                 })
@@ -429,7 +457,8 @@ pub async fn short_layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             }
             // Header, search, replace, chat options, workspace, error, terminal.
             assert!(page[6].size.height >= px(102.));
-            if width > 1000. {
+            if split {
+                saw_split = true;
                 assert_eq!(composer.len(), 3);
                 for r in composer {
                     assert!(
@@ -439,9 +468,12 @@ pub async fn short_layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                         "clipped composer at {scale}% {r:?}"
                     );
                 }
+            } else {
+                assert!(composer.is_empty(), "expected the editor to fill the pane");
             }
         }
     }
+    assert!(saw_split, "the display must fit a split workspace");
     long_question(handle, cx);
     eprintln!(
         "Short-window controls fit with Find, Replace, chat options, a queue, notifications and a terminal."
