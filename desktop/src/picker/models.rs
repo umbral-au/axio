@@ -122,44 +122,129 @@ impl Picker {
 
 type Listed = Result<Catalogue, &'static str>;
 
+const CHECKING: &str = "Checking the model…";
+const REPLACED: &str = "Checking the model… Your earlier send was cancelled. Nothing was sent.";
+
+#[derive(PartialEq)]
+enum Purpose {
+    Send(String),
+    Choose(List),
+}
+
+/// One request that waits for the models that apply in a chat.
+pub struct Check {
+    // Unique to the chat until its queue changes.
+    owner: Arc<()>,
+    choice: Choice,
+    purpose: Purpose,
+}
+
+impl Check {
+    fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
+        Self {
+            owner: chat.queue_version.clone(),
+            choice: chat.agent.choice.clone(),
+            purpose,
+        }
+    }
+
+    fn sends(&self) -> bool {
+        matches!(self.purpose, Purpose::Send(_))
+    }
+
+    fn repeats(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.owner, &other.owner)
+            && self.choice == other.choice
+            && self.purpose == other.purpose
+    }
+
+    // Why the open chat can no longer take the answer. It names no chat,
+    // since another one may be on screen.
+    fn left(&self, chat: &crate::project::Chat) -> Option<&'static str> {
+        if !Arc::ptr_eq(&chat.queue_version, &self.owner) {
+            Some("The open chat or its queue changed during the model check.")
+        } else if chat.agent.choice != self.choice {
+            Some("The model choice changed during the model check.")
+        } else if chat.agent.running() {
+            Some("A turn started in this chat during the model check.")
+        } else {
+            None
+        }
+    }
+}
+
 impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
+    // Stop and approvals stay available, since the CLI can take seconds.
     fn list_models(
         &mut self,
+        purpose: Purpose,
         window: &mut Window,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, Listed, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        let check = Check::new(self.project().chat(), purpose);
+        // Holding the shortcut must not start a pair of processes each time.
+        if self.checking.as_ref().is_some_and(|c| c.repeats(&check)) {
+            self.tell(CHECKING);
+            return;
+        }
+        let replaced = self.checking.as_ref().is_some_and(|c| c.sends());
+        self.tell(if replaced { REPLACED } else { CHECKING });
+        let check = Arc::new(check);
+        self.checking = Some(check.clone());
         let root = self.project().root.clone();
-        let chat = self.project().chat();
-        // Unique to the chat until its queue changes.
-        let owner = chat.queue_version.clone();
-        let choice = chat.agent.choice.clone();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
             Catalogue::load(&exe, &root)
         });
-        self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let list = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
+                let newest = app.checking.as_ref();
+                // The check that replaced this one has already said so.
+                if !newest.is_some_and(|c| Arc::ptr_eq(c, &check)) {
+                    return;
+                }
+                app.checking = None;
+                if app.notice.text.starts_with(CHECKING) {
+                    app.notice.settle();
+                }
                 cx.notify();
-                let chat = app.project().chat();
-                if !Arc::ptr_eq(&chat.queue_version, &owner)
-                    || chat.agent.choice != choice
-                    || chat.agent.running()
-                    || app.picker.is_some()
-                    || app.input.is_some()
-                    || window.has_active_prompt()
-                {
+                if let Some(reason) = app.superseded(&check, window) {
+                    if check.sends() {
+                        app.tell(format!("Nothing sent. {reason}"));
+                    }
                     return;
                 }
                 done(app, list, window, cx);
             });
         })
         .detach();
+    }
+
+    fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
+        if let Some(reason) = check.left(self.project().chat()) {
+            return Some(reason);
+        }
+        #[cfg(feature = "voice-local")]
+        if self.recording
+            || self.voice.active.is_some()
+            || self.voice.hands_free.is_some()
+            || self.replies.busy()
+        {
+            return Some("Local voice started during the model check.");
+        }
+        if self.confirming || self.closing || window.has_active_prompt() {
+            Some("Another prompt opened during the model check.")
+        } else if self.picker.is_some() || self.input.is_some() {
+            Some("Something else opened during the model check.")
+        } else if check.sends() && self.work().expanded {
+            Some("The terminal covered the chat during the model check.")
+        } else {
+            None
+        }
     }
 
     /// Resolves the model and level this turn will use, then asks. The
@@ -173,7 +258,8 @@ impl Axio {
             return;
         }
         let note = self.project().chat().note.clone();
-        self.list_models(window, cx, move |app, list, window, cx| {
+        let purpose = Purpose::Send(note.clone());
+        self.list_models(purpose, window, cx, move |app, list, window, cx| {
             app.capture();
             if app.project().chat().note != note {
                 app.tell("Draft kept. It changed during the model check, so send it again.");
@@ -224,7 +310,8 @@ impl Axio {
         if self.confirming || self.project().chat().agent.running() || work::scripted() {
             return;
         }
-        self.list_models(window, cx, move |app, list, window, cx| {
+        let purpose = Purpose::Choose(kind);
+        self.list_models(purpose, window, cx, move |app, list, window, cx| {
             let choice = app.project().chat().agent.choice.clone();
             let list = match list {
                 Ok(list) => list,
@@ -289,4 +376,30 @@ fn a_typed_model_id_is_offered_last_and_follows_the_query() {
     ));
     picker.search("elsewhere:reef");
     assert!(picker.matches.is_empty());
+}
+
+#[test]
+fn a_model_check_belongs_to_one_chat_choice_and_draft() {
+    use crate::project::Chat;
+    let mut chat = Chat::default();
+    let other = Chat::default();
+    let send = |chat: &Chat, note: &str| Check::new(chat, Purpose::Send(note.into()));
+    let check = send(&chat, "reef");
+    assert!(check.sends() && check.repeats(&send(&chat, "reef")));
+    assert!(!check.repeats(&send(&chat, "lagoon")));
+    assert!(!check.repeats(&send(&other, "reef")));
+    let models = Check::new(&chat, Purpose::Choose(List::Models));
+    assert!(!models.sends() && !check.repeats(&models));
+    assert!(!models.repeats(&Check::new(&chat, Purpose::Choose(List::Levels))));
+
+    assert_eq!(check.left(&chat), None);
+    assert!(check.left(&other).unwrap().contains("open chat"));
+    chat.agent.choice.reasoning = Some("low");
+    assert!(check.left(&chat).unwrap().contains("model choice"));
+    assert!(!check.repeats(&send(&chat, "reef")));
+    chat.agent.choice.reasoning = None;
+    assert_eq!(check.left(&chat), None);
+    chat.note = "reef".into();
+    chat.queue().unwrap();
+    assert!(check.left(&chat).is_some());
 }

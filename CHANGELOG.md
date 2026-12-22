@@ -15,6 +15,12 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Remove a queued follow-up](desktop/README.md#queue-follow-ups) after
+  confirmation, queue a draft before retrying a turn, and refresh a
+  restored chat. Find files by word initials in Quick Open. Interrupt a
+  hands-free reply from the keyboard. Save or discard edits when closing
+  a tab.
+  ([#218](https://github.com/umbral-au/axio/pull/218))
 - [Close and resume Desktop projects](desktop/README.md#resume-a-project)
   while keeping recovery copies. Save presentation preferences for new
   windows and opt into [follow-up recovery](desktop/README.md#queue-follow-ups)
@@ -170,6 +176,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- Keep Stop and Decline available during Desktop model checks. Warn about
+  actions with missing results and protect open copies of deleted files.
+  Keep the words captured at the dictation limit and explain interruptions.
+  Accept CRLF in bracketed terminal paste. Preserve a failed first
+  question alongside a new draft. Keep Find open on save and let Undo
+  reverse Replace all immediately. Check unsaved work on macOS system Quit.
+  ([#218](https://github.com/umbral-au/axio/pull/218))
 - Keep the last eligible edits on Desktop quit, explain skipped recovery
   items and handle nested Windows paths. Handle incomplete UTF-16 in the
   Mac editor without modifying the document or its undo history.

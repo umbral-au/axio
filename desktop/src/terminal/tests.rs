@@ -122,11 +122,84 @@ fn terminal_key_translation_respects_modes_and_does_not_swallow_app_shortcuts() 
             assert_eq!(typed(key, reader), None, "{key} for {reader:?}");
         }
     }
-    assert_eq!(
-        paste_bytes("one\ntwo", term.screen()).unwrap(),
-        b"\x1b[200~one\ntwo\x1b[201~"
-    );
-    assert!(paste_bytes("a\x1b[201~\r", term.screen()).is_none());
+}
+
+#[test]
+fn bracketed_paste_normalizes_crlf_and_refuses_lone_returns_and_controls() {
+    let mut term = vt100::Parser::default();
+    term.process(b"\x1b[?2004h");
+    let paste = |text: &str| paste_bytes(text, false, term.screen());
+    for (text, sent) in [
+        ("one\ntwo", "one\ntwo"),
+        ("one\r\ntwo\r\n", "one\ntwo\n"),
+        ("one\ntwo\r\n\tthree", "one\ntwo\n\tthree"),
+        ("λ 東京🪸\r\n", "λ 東京🪸\n"),
+    ] {
+        assert_eq!(
+            paste(text),
+            Ok(format!("\x1b[200~{sent}\x1b[201~").into_bytes()),
+            "{text:?}"
+        );
+    }
+    for text in [
+        "\r",
+        "one\rtwo",
+        "one\r\ntwo\r",
+        "one\r\r\n",
+        "one\n\rtwo",
+        "a\x1b[201~\r",
+        "a\r\n\x1b[201~b\r\n",
+        "a\u{9b}201~",
+        "a\0",
+        "a\x03",
+        "a\x7f",
+    ] {
+        assert!(
+            paste(text).unwrap_err().contains("control characters"),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn paste_limit_counts_clipboard_bytes_before_line_breaks_are_normalized() {
+    let mut term = vt100::Parser::default();
+    term.process(b"\x1b[?2004h");
+    let paste = |text: String| paste_bytes(&text, false, term.screen());
+    assert_eq!(paste("x".repeat(65520)).unwrap().len(), 65532);
+    assert_eq!(paste("\r\n".repeat(32760)).unwrap().len(), 32772);
+    for text in ["x".repeat(65521), "\r\n".repeat(32761)] {
+        assert!(paste(text).unwrap_err().contains("64 KiB"));
+    }
+}
+
+#[test]
+fn paste_without_brackets_sends_one_line_and_says_why_it_refuses_more() {
+    let term = vt100::Parser::default();
+    let paste = |text: &str| paste_bytes(text, false, term.screen());
+    assert_eq!(paste("echo λ"), Ok("echo λ".into()));
+    for text in ["one\ntwo", "one\r\ntwo", "one\n", "one\r\n", "one\ttwo"] {
+        assert!(paste(text).unwrap_err().contains("one line"), "{text:?}");
+    }
+    for text in ["one\r", "one\rtwo", "\x1b[201~"] {
+        assert!(
+            paste(text).unwrap_err().contains("control characters"),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn paste_never_overtakes_text_an_input_method_has_yet_to_commit() {
+    let mut term = vt100::Parser::default();
+    for mode in [b"\x1b[?2004l", b"\x1b[?2004h"] {
+        term.process(mode);
+        assert!(
+            paste_bytes("one", true, term.screen())
+                .unwrap_err()
+                .contains("composing")
+        );
+    }
 }
 
 // The encodings in crates/axio-term/tests/fixtures/keys/legacy.tape.

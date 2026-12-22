@@ -134,6 +134,8 @@ for option, marker in [("--test-save", b"Window trial passed."),
         sys.exit("The tracked changes shortcut trial did not finish.")
     if option == "--test-reopen" and b"Bulk edit passed." not in run.stdout:
         sys.exit("Bulk editing and conflict resolution did not finish.")
+    if option == "--test-reopen" and b"Replace and close passed." not in run.stdout:
+        sys.exit("Replace, undo and closing edited files did not finish.")
     if option == "--test-save" and b"Shortcuts passed." not in run.stdout:
         sys.exit("The keyboard shortcut trial did not finish.")
     if option == "--test-save" and b"Queue selection passed." not in run.stdout:
@@ -277,6 +279,8 @@ if [[ $(uname -s) != Darwin ]]; then
 fi
 xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TextViewUndo.m -o "$scratch/TextViewUndo"
 "$scratch/TextViewUndo"
+xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/Quit.m -o "$scratch/Quit"
+"$scratch/Quit" | grep -F 'System Quit passed.'
 xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TextViewReview.m -o "$scratch/TextViewReview"
 "$scratch/TextViewReview"
 xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TranscriptView.m -o "$scratch/TranscriptView"

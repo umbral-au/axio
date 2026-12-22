@@ -121,6 +121,7 @@ pub fn end(id: u64, release: bool) {
     }
 }
 
+const HOLD_LONGER: &str = "Hold the button until recording starts.";
 pub(crate) const BATCH_TIMEOUT: Duration = Duration::from_secs(45);
 
 fn expired(total: Duration, listening: Duration, finishing: Option<Duration>, batch: bool) -> bool {
@@ -128,10 +129,8 @@ fn expired(total: Duration, listening: Duration, finishing: Option<Duration>, ba
     total >= Duration::from_secs(90)
         || match finishing {
             Some(elapsed) if batch => elapsed >= BATCH_TIMEOUT,
-            _ => {
-                listening >= Duration::from_secs(30)
-                    || finishing.is_some_and(|elapsed| elapsed >= Duration::from_secs(8))
-            }
+            Some(elapsed) => elapsed >= Duration::from_secs(8),
+            None => listening >= Duration::from_secs(30),
         }
 }
 
@@ -173,7 +172,7 @@ impl Axio {
                     };
                     let target = app.target();
                     if !app.voice_allowed(window) || !session.matches(target) {
-                        app.cancel_voice();
+                        app.drop_voice();
                         app.interrupt_reply();
                         cx.notify();
                         return false;
@@ -204,6 +203,7 @@ impl Axio {
     }
 
     pub fn listen(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice.settle();
         let source = if let Some(session) = self.voice.hands_free {
             if session.can_interrupt && self.replies.queued.is_some() && microphone() {
                 8
@@ -245,10 +245,17 @@ impl Axio {
                 };
                 if !app.voice_allowed(window)
                     || !app.voice.valid(app.target())
-                    || (matches!(source, 0 | 5 | 8) && hold.released)
+                    || (matches!(source, 5 | 8) && hold.released)
                 {
+                    app.drop_voice();
+                    app.interrupt_reply();
+                    cx.notify();
+                    return;
+                }
+                if source == 0 && hold.released {
                     app.cancel_voice();
                     app.interrupt_reply();
+                    app.voice_message(HOLD_LONGER.into());
                     cx.notify();
                     return;
                 }
@@ -282,6 +289,7 @@ impl Axio {
             let start = Instant::now();
             let mut listening = start;
             let mut finalizing = None;
+            let mut limited = false;
             #[cfg(not(axio_apple_voice))]
             let batch = crate::local::uses_batch_recognition();
             #[cfg(axio_apple_voice)]
@@ -298,7 +306,7 @@ impl Axio {
                     };
                     let now = app.target();
                     if !app.voice_allowed(window) || !app.voice.valid(now) {
-                        app.cancel_voice();
+                        app.drop_voice();
                         app.interrupt_reply();
                         cx.notify();
                         return false;
@@ -310,6 +318,17 @@ impl Axio {
                     overlap=playing && app.voice.hands_free.is_some();
                     if playing {
                         listening = Instant::now();
+                    }
+                    // Leave headroom for the last audio buffer under the decoder's 30 s cap.
+                    if app.recording && listening.elapsed() >= Duration::from_secs(29)
+                        && app.voice.finish_dictation(id, now)
+                    {
+                        end(id, true);
+                        app.recording = false;
+                        limited = true;
+                        finalizing = Some(Instant::now());
+                        cx.notify();
+                        return true;
                     }
                     let timed_out = expired(start.elapsed(), listening.elapsed(), finalizing.map(|t| t.elapsed()), batch);
                     // SAFETY: Swift copies at most capacity bytes during the call.
@@ -385,7 +404,7 @@ impl Axio {
                         let effect = app.voice.event(id, 1, true, now, words);
                         end(id, false);
                         app.recording = false;
-                        app.apply_voice(effect, false, window, cx);
+                        app.apply_voice(effect, false, limited, window, cx);
                         if app.voice.hands_free.is_some_and(|s| s.id == id) {
                             app.wait_for_reply(id, window, cx);
                         }
@@ -393,20 +412,22 @@ impl Axio {
                         let hands_free = app.voice.hands_free.is_some();
                         app.cancel_voice();
                         app.interrupt_reply();
-                        app.voice_message(
-                            match result {
-                                #[cfg(not(axio_apple_voice))]
-                                -2 => "Local recognition unavailable. Check the speech libraries and model.",
-                                #[cfg(axio_apple_voice)]
-                                -2 => "On-device English recognition unavailable. No audio sent.",
-                                -3 => "Hold the button until recording starts.",
-                                -4 => "Microphone unavailable. Check local speech setup and permissions.",
-                                -5 if hands_free => "Conversation timed out. Mic off.",
-                                -5 => "Time limit reached. Try a shorter phrase.",
-                                _ => "Could not transcribe locally. No changes made.",
-                            }
-                            .to_string(),
-                        );
+                        let reason = match result {
+                            #[cfg(not(axio_apple_voice))]
+                            -2 => "Local recognition unavailable. Check the speech libraries and model.",
+                            #[cfg(axio_apple_voice)]
+                            -2 => "On-device English recognition unavailable. No audio sent.",
+                            -3 => HOLD_LONGER,
+                            -4 => "Microphone unavailable. Check local speech setup and permissions.",
+                            -5 if hands_free => "Conversation timed out. Mic off.",
+                            -5 => "Time limit reached. Try a shorter phrase.",
+                            _ => "Could not transcribe locally. No changes made.",
+                        };
+                        app.voice_message(if hands_free && result != -5 {
+                            format!("Conversation ended. Mic off. {reason}")
+                        } else {
+                            reason.into()
+                        });
                     }
                     cx.notify();
                     false
@@ -425,8 +446,17 @@ impl Axio {
 mod tests {
     use super::*;
     #[test]
+    fn partial_dictation_reports_the_cutoff_and_undo() {
+        assert!(!crate::voice::insert_feedback(false).contains("limit"));
+        let limited = crate::voice::insert_feedback(true);
+        assert!(limited.contains("limit") && limited.contains("Undo"));
+    }
+
+    #[test]
     fn batch_decoding_can_finish_after_input_closes_without_extending_capture() {
         let s = Duration::from_secs;
+        assert!(!expired(s(31), s(31), Some(s(2)), false));
+        assert!(expired(s(30), s(30), None, false));
         assert!(!expired(s(38), s(38), Some(s(10)), true));
         assert!(expired(s(38), s(38), None, true));
         assert!(expired(s(19), s(19), Some(s(8)), false));

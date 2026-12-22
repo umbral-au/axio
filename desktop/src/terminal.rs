@@ -415,20 +415,38 @@ impl Terminal {
     }
 }
 
-pub fn paste_bytes(text: &str, screen: &vt100::Screen) -> Option<Vec<u8>> {
-    if text.len() > 65520
-        || text
-            .chars()
-            .any(|c| c.is_control() && c != '\n' && c != '\t')
+/// The bytes that paste `text`, or what to tell the user when it is refused.
+pub fn paste_bytes(
+    text: &str,
+    composing: bool,
+    screen: &vt100::Screen,
+) -> Result<Vec<u8>, &'static str> {
+    if composing {
+        // Input methods keep composing through a paste, so the text they
+        // commit later would land after it, out of order.
+        return Err("Finish composing or press Escape, then paste again.");
+    }
+    if text.len() > 65520 {
+        return Err("The clipboard text is too long. Paste less than 64 KiB at a time.");
+    }
+    // GPUI does this for the Windows and Wayland clipboards only.
+    let text = text.replace("\r\n", "\n");
+    if text
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
     {
-        return None;
+        return Err(
+            "The clipboard text has control characters, such as escape codes or lone carriage returns. Remove them, then paste again.",
+        );
     }
     if screen.bracketed_paste() {
-        Some(format!("\x1b[200~{text}\x1b[201~").into_bytes())
+        Ok(format!("\x1b[200~{text}\x1b[201~").into_bytes())
     } else if text.contains(['\n', '\t']) {
-        None
+        Err(
+            "This program accepts only one line per paste. Copy one line without tabs or its line break.",
+        )
     } else {
-        Some(text.as_bytes().to_vec())
+        Ok(text.into_bytes())
     }
 }
 // Read each retained row once, even when the user is partway up the grid.

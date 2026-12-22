@@ -258,7 +258,19 @@ impl Axio {
                             )
                             .child(muted(count))
                             .child(div().flex_1())
-                            .when(self.index != 0, |s| {
+                            .when_some(picker.selected_follow_up(), |s, item| {
+                                s.child(
+                                    button(
+                                        "remove-follow-up",
+                                        "Remove…",
+                                        None,
+                                        Command::RemoveFollowUp(item),
+                                        cx,
+                                    )
+                                    .child(muted(keys::hint("⇧⌘⌫", "Ctrl+Shift+Del"))),
+                                )
+                            })
+                            .when(self.index != 0 && !picker.queue, |s| {
                                 s.child(
                                     button("mode", other, Icon::Search, cmd, cx)
                                         .child(muted(shortcut)),

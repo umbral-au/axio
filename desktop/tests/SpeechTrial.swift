@@ -17,6 +17,17 @@ import Foundation
     precondition(LocalSpeech.permitted(.authorized, held: true))
     var pause = SpeechPause()
     let now = ContinuousClock.now
+    var release = SpeechRelease()
+    precondition(release.poll(at: now, foreground: true, held: true) == .record)
+    precondition(release.poll(at: now, foreground: true, held: false) == .stop)
+    precondition(release.accepts(at: now + .milliseconds(120), foreground: true))
+    precondition(!release.accepts(at: now + .milliseconds(120), foreground: false))
+    // Another press must never reopen a stopped stream.
+    precondition(release.poll(at: now + .milliseconds(120), foreground: true, held: true) == .wait)
+    precondition(!release.accepts(at: now + .milliseconds(250), foreground: true))
+    precondition(release.poll(at: now + .milliseconds(251), foreground: true, held: false) == .cancel)
+    var inactive = SpeechRelease()
+    precondition(inactive.poll(at: now, foreground: false, held: true) == .cancel)
     precondition(!pause.ready(at: now + .seconds(20)))
     pause.heard(final: false, at: now)
     precondition(!pause.ready(at: now + .seconds(1)))

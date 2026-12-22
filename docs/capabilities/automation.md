@@ -735,8 +735,12 @@ permission modes keep working names until the first terminal release.
   waiting for playback persists across turns without disabling later
   sessions when the preference changes. The
   [voice window trial](../../desktop/tests/window/trial.rs) checks mute,
-  reply length and hiding unsupported interruption controls with generated
+  reply length, cancellation feedback and hiding unsupported interruption controls with generated
   input and no active audio device.
+  [Session tests](../../desktop/src/voice.rs) cover keyboard interruption
+  and a time limit that finalizes dictation once without acting on a
+  partial question. The [speech trial](../../desktop/tests/SpeechTrial.swift)
+  exercises the interval between a physical release and the window event.
 - **Scope.** The optional [integrated build](../../desktop/README.md#local-voice-in-the-regular-app)
   starts in agent mode. Showing the voice controls never starts capture.
   Separate trials use fixed text or generated speech by default. Using a
@@ -940,6 +944,30 @@ permission modes keep working names until the first terminal release.
       declines, blocks, errors and stops. Show reported usage and cost.
   32. Route composed input to the focused shell once. Verify the local
       archive against its build and open an unpacked app with its own CLI.
+  33. Keep drafts while retrying, confirm removal of a selected follow-up
+      and refresh a saved transcript without replacing live turns. Keep
+      reviews usable during model checks and identify missing tool results.
+      Protect open copies of missing files. Rank abbreviated filenames
+      and handle CRLF in bracketed paste.
+  34. Save or explicitly discard an edited tab on close. Reject stale
+      decisions. Keep Find open on save, replace only a selected match
+      and return focus to the file for Undo after Replace all. Protect
+      unsent questions when a turn fails to start.
+- **Verification for 34.** The [editor trial](../../desktop/tests/window/editor.rs)
+  switches focus, undoes a bulk replacement, changes a file during a
+  close decision and repeats save and discard. [Draft tests](../../desktop/src/drafts/tests.rs)
+  recover a failed question and a newer draft separately. The
+  [macOS Quit test](../../desktop/tests/Quit.m) routes system quit
+  requests through a window that can refuse to close.
+- **Verification for 33.** [Window trials](../../desktop/tests/window/trial.rs)
+  check stale queue removal and retry while keeping a draft. The
+  [history trial](../../desktop/tests/window/history.rs) checks refresh,
+  switching chats and declining an action during a local model check.
+  [Agent tests](../../desktop/src/agent/tests.rs) cover lost results after
+  the visible step limit. [Recovery tests](../../desktop/src/drafts/tests.rs),
+  [filename tests](../../desktop/src/picker/quick.rs) and
+  [terminal tests](../../desktop/src/terminal/tests.rs) cover the file,
+  ranking and paste cases.
 - **Verification.** For 29–32, [queue recovery tests](../../desktop/src/drafts/queues/tests.rs)
   check restart, conflicts, expiry and deletion. [Preference tests](../../desktop/src/drafts/preferences.rs)
   cover the separate settings file. [File tests](../../desktop/src/project/manage.rs)

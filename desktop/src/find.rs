@@ -134,7 +134,7 @@ impl Axio {
         }
     }
 
-    fn replace_matches(&mut self, all: bool, window: &mut Window) {
+    fn replace_matches(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(field) = &self.replacement else {
             return;
         };
@@ -170,6 +170,7 @@ impl Axio {
                 self.update_find(if all { 2 } else { 1 });
                 window.set_window_edited(self.projects.iter().any(Project::dirty));
                 if all {
+                    self.focus_surface(window, cx);
                     self.tell(format!(
                         "Replaced {n} matches. {} to undo.",
                         keys::hint("⌘Z", "Ctrl+Z")
@@ -197,7 +198,7 @@ impl Axio {
             return;
         }
         if matches!(cmd, Command::ReplaceOne | Command::ReplaceAll) {
-            self.replace_matches(matches!(cmd, Command::ReplaceAll), window);
+            self.replace_matches(matches!(cmd, Command::ReplaceAll), window, cx);
             return;
         }
         let replace = matches!(cmd, Command::ShowReplace);

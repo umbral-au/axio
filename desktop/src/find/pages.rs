@@ -238,7 +238,9 @@ impl Axio {
                 if let Some(history) = data {
                     let chat = app.project_mut().chat_mut();
                     if history.recall != chat.saved_recall {
-                        app.fail("The saved chat changed. Reopen it to read the current history.");
+                        app.fail(
+                            "Saved chat changed. Use Refresh saved chat or reopen the project.",
+                        );
                         return;
                     }
                     chat.transcript = Some(history.parts);

@@ -192,8 +192,7 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
     blocks
 }
 
-/// Everything a chat shows, oldest first. `reusable` offers a failed or
-/// stopped prompt back while the draft is empty.
+/// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     // The approval view contains no provider-authored links or message blocks.
     if let Some(review) = chat
@@ -341,8 +340,16 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         {
             actions.push(Run::link("Review tracked changes", href));
         }
-        if reusable && i == last && !answer.complete() {
-            actions.push(Run::link("Use prompt again", format!("axio:reuse/{i}")));
+        if reusable && i == last && !answer.complete() && chat.agent.latest_id != 0 {
+            let (label, action) = if chat.note.is_empty() {
+                ("Use prompt again", "reuse")
+            } else {
+                ("Queue draft and reuse prompt", "queue-reuse")
+            };
+            actions.push(Run::link(
+                label,
+                format!("axio:{action}/{}", chat.agent.latest_id),
+            ));
         }
         let style = if answer.complete() {
             markdown::SUCCESS
@@ -519,6 +526,7 @@ mod tests {
         let mut second = Answer::default();
         second.prompt = "Again".into();
         second.status = "Stopped";
+        chat.agent.latest_id = 34;
         chat.agent.history.extend([first, second]);
         let blocks = blocks(&chat, true);
         let kinds: Vec<_> = blocks.iter().map(|b| b.kind).collect();
@@ -537,7 +545,11 @@ mod tests {
             |b: &Block| -> Vec<String> { b.runs.iter().filter_map(|r| r.href.clone()).collect() };
         assert_eq!(actions(&blocks[8]), ["axio:copy/0"]);
         // Only the last, unfinished turn offers its prompt back.
-        assert_eq!(actions(&blocks[14]), ["axio:reuse/1"]);
+        assert_eq!(actions(&blocks[14]), ["axio:reuse/34"]);
+        chat.note = "don't replace this".into();
+        let with_draft = super::blocks(&chat, true);
+        assert_eq!(actions(&with_draft[14]), ["axio:queue-reuse/34"]);
+        assert!(with_draft[14].text().contains("Queue draft"));
         assert!(
             super::blocks(&chat, false)[14]
                 .runs

@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::Arc;
 pub mod models;
+mod quick;
 pub mod search;
 mod shortcuts;
 
@@ -479,18 +480,23 @@ impl Picker {
             .filter_map(|(i, e)| {
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
-                if exact {
-                    exact_title(e).then_some((0, i))
+                let score = if exact {
+                    exact_title(e).then_some(quick::Score::default())
                 } else if self.shortcuts || self.choosing.is_some() {
                     search
                         .split_whitespace()
                         .all(|word| e.searchable.contains(word))
-                        .then_some((0, i))
+                        .then_some(quick::Score::default())
                 } else if self.activity.is_some() || self.changed_lines || self.queue {
-                    e.searchable.contains(search).then_some((0, i))
+                    e.searchable
+                        .contains(search)
+                        .then_some(quick::Score::default())
+                } else if self.files {
+                    quick::score(&e.label, &e.searchable, search)
                 } else {
-                    rank(&e.searchable, search).map(|score| (score, i))
-                }
+                    rank(&e.searchable, search).map(|rank| (rank, 0, false, 0))
+                };
+                score.map(|score| (score, i))
             })
             .collect();
         hits.sort_unstable();
@@ -550,15 +556,17 @@ impl Picker {
                 .is_some_and(|q| *q == query.trim().to_lowercase())
     }
 
-    pub fn prioritize(&self) -> Option<Command> {
-        if self.queue
-            && let Command::LoadFollowUp(item) = self.choice()?
-            && item.index > 0
-        {
-            Some(Command::MakeNext(item))
-        } else {
-            None
+    pub fn selected_follow_up(&self) -> Option<project::Queued> {
+        match self.choice()? {
+            Command::LoadFollowUp(item) if self.queue => Some(item),
+            _ => None,
         }
+    }
+
+    pub fn prioritize(&self) -> Option<Command> {
+        self.selected_follow_up()
+            .filter(|item| item.index > 0)
+            .map(Command::MakeNext)
     }
 
     fn choice(&self) -> Option<Command> {
@@ -962,6 +970,13 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            if self.project().chat().can_refresh() && !self.project().loading {
+                picker.entries.push(Entry::new(
+                    "Refresh saved chat".into(),
+                    "Latest messages",
+                    Command::RefreshChat,
+                ));
+            }
             if !self.recent.is_empty() {
                 picker.entries.push(Entry::new(
                     "Resume recent project…".into(),
@@ -1097,6 +1112,83 @@ impl Axio {
             self.dismiss_picker(window, cx);
         }
         self.act(command, window, cx);
+    }
+
+    fn removal_current(&self, item: &project::Queued) -> bool {
+        self.project().chat().contains_queued(item)
+            && self.picker.as_ref().is_some_and(|picker| {
+                picker.shows_queued(item.index, &self.field.text())
+                    && picker.matches.get(picker.selected) == Some(&item.index)
+            })
+    }
+
+    pub fn confirm_removal(
+        &mut self,
+        item: project::Queued,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.confirming || window.has_active_prompt() || !self.removal_current(&item) {
+            return;
+        }
+        let detail = if self.project().queues.is_some() {
+            "This removes the selected message and any queue recovery copy. Your current draft stays as it is."
+        } else {
+            "This removes the selected message from this window. Your current draft stays as it is."
+        };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Remove follow-up {} from this chat?", item.index + 1),
+            Some(detail),
+            &[PromptButton::cancel("Cancel"), PromptButton::new("Remove")],
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let accepted = answer.await == Ok(1);
+            let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                app.finish_removal(&item, accepted, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn finish_removal(
+        &mut self,
+        item: &project::Queued,
+        accepted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.removal_current(item) {
+            if accepted {
+                self.tell("The queue or selection changed. Nothing removed.");
+            }
+            return;
+        }
+        if accepted {
+            if let Err(reason) = self.project_mut().remove_follow_up(item) {
+                self.dismiss_picker(window, cx);
+                self.fail(reason);
+                return;
+            }
+            self.tell("Follow-up removed. Draft unchanged.");
+            let mut next = Picker::follow_ups(self.project().chat());
+            next.search(&self.field.text());
+            if next.matches.is_empty() {
+                self.dismiss_picker(window, cx);
+                return;
+            }
+            let old = self.picker.take().unwrap();
+            next.restore = old.restore;
+            next.selected = old.selected.min(next.matches.len() - 1);
+            next.scroll.scroll_to_item(next.selected);
+            self.picker = Some(next);
+        }
+        window.focus(&self.field.view.focus_handle(cx), cx);
+        self.field.focus_text();
     }
 
     pub fn refresh_settings(&mut self) {
@@ -1408,6 +1500,77 @@ mod tests {
             picker.step(true);
             picker.finish_files("file-41");
             assert!(matches!(picker.choice(), Some(Command::File(s)) if s == "file-41/sea"));
+        }
+    }
+
+    #[test]
+    fn quick_open_ranks_abbreviations_and_keeps_locations_and_recent_order() {
+        let entry = |path: &str| Entry::new(path.into(), "", Command::File(path.into()));
+        let mut picker = Picker {
+            files: true,
+            entries: vec![entry("src/svc.rs"), entry("docs/README.md")],
+            ..Default::default()
+        };
+        // An empty query offers the previous tab, listed first.
+        picker.search("");
+        assert_eq!(picker.matches, [0, 1]);
+        for path in ["README.md", "src/speech/voice_controller.rs"] {
+            picker.entries.push(entry(path));
+        }
+        picker.finish_files("");
+        assert_eq!(picker.matches, [0, 1, 2, 3]);
+        for (query, path, position) in [
+            ("vc", "src/speech/voice_controller.rs", None),
+            (
+                "VCtrl:42:8",
+                "src/speech/voice_controller.rs",
+                Some((42, 8)),
+            ),
+            (
+                r"speech\vc:7",
+                "src/speech/voice_controller.rs",
+                Some((7, 1)),
+            ),
+            ("./readme.md", "README.md", None),
+            ("svc", "src/svc.rs", None),
+        ] {
+            picker.search(query);
+            assert!(
+                matches!(picker.choice(), Some(Command::File(s)) if s == path),
+                "{query}"
+            );
+            assert_eq!(picker.position, position, "{query}");
+        }
+    }
+
+    #[test]
+    fn a_better_match_from_the_scan_leaves_a_moved_selection_alone() {
+        let entry = |path: &str| Entry::new(path.into(), "", Command::File(path.into()));
+        for moved in [true, false] {
+            let mut picker = Picker {
+                files: true,
+                entries: vec![entry("src/svc.rs"), entry("src/mvc.rs")],
+                ..Default::default()
+            };
+            picker.search("vc");
+            if moved {
+                picker.step(true);
+            }
+            // Enough better matches to push the open tabs past the limit.
+            for n in 0..ROW_LIMIT {
+                picker
+                    .entries
+                    .push(entry(&format!("{n}/voice_controller.rs")));
+            }
+            picker.finish_files("vc");
+            assert_eq!(picker.matches.len(), ROW_LIMIT);
+            assert_eq!(picker.total, ROW_LIMIT + 2);
+            let expected = if moved {
+                "src/mvc.rs"
+            } else {
+                "0/voice_controller.rs"
+            };
+            assert!(matches!(picker.choice(), Some(Command::File(s)) if s == expected));
         }
     }
 

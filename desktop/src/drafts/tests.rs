@@ -214,6 +214,35 @@ fn unsafe_and_unreadable_stores_are_never_overwritten() {
 }
 
 #[test]
+fn a_new_draft_does_not_evict_a_prompt_that_never_started() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, false, None).unwrap();
+    let chat = p.chat_mut();
+    chat.agent.history.push(Default::default());
+    let failed = chat.agent.history.last_mut().unwrap();
+    failed.prompt = "unfinished question".into();
+    failed.status = "Could not start";
+    p.flush_recovery(false).unwrap();
+    p.chat_mut().note = "another question".into();
+    p.flush_recovery(true).unwrap();
+    drop(p);
+
+    let mut restored = Project::open(&root).unwrap();
+    restored.enable_recovery(&base, true, None).unwrap();
+    let mut notes: Vec<_> = restored
+        .work
+        .chats
+        .iter()
+        .map(|chat| chat.note.as_str())
+        .filter(|note| !note.is_empty())
+        .collect();
+    notes.sort_unstable();
+    assert_eq!(notes, ["another question", "unfinished question"]);
+    assert!(!restored.work.busy());
+}
+
+#[test]
 fn clean_close_keeps_the_drafts_only_choice_without_paths_or_draft_text() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
@@ -954,4 +983,102 @@ fn organization_capacity_is_atomic_and_sessionless_choices_wait_for_an_id() {
     p.remember_chat(0, 14).unwrap();
     p.remember_chat(i, 15).unwrap();
     assert_eq!(p.organized_keys().len(), MAX_COUNT);
+}
+
+#[test]
+fn recovery_keeps_an_open_buffer_that_is_the_last_copy_of_a_missing_file() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, false, None).unwrap();
+    p.select("README.md").unwrap();
+    p.edit("draft".into());
+    p.flush_recovery(true).unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    p.select("README.md").unwrap();
+    p.select("src/clock.rs").unwrap();
+    fs::remove_file(root.join("README.md")).unwrap();
+    // Nothing has looked at the disk since, so the buffer still seems clean.
+    assert!(!p.dirty());
+    assert!(p.enable_recovery(&base, true, None).is_err());
+    assert_eq!(p.buffers["README.md"].text, "read me");
+    assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
+    assert!(p.drafts.is_none());
+    p.select("README.md").unwrap();
+    assert!(p.close_file().is_err());
+    p.discard_unavailable().unwrap();
+    assert_eq!(p.enable_recovery(&base, true, None).unwrap(), 1);
+    assert_eq!(p.buffers["README.md"].text, "draft");
+}
+
+#[test]
+fn a_draft_already_saved_to_disk_recovers_without_a_conflict() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, false, None).unwrap();
+    p.select("README.md").unwrap();
+    p.edit("mine".into());
+    p.flush_recovery(false).unwrap();
+    // The process ends after a save and before the next recovery check.
+    p.save().unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    assert_eq!(p.enable_recovery(&base, true, None).unwrap(), 1);
+    let b = p.current().unwrap();
+    assert!(b.text == "mine" && b.conflict.is_none() && !b.dirty());
+    p.edit("mine, continued".into());
+    p.save().unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("README.md")).unwrap(),
+        "mine, continued"
+    );
+    assert_eq!(p.flush_recovery(false).unwrap(), 0);
+    assert!(!Store::available(&base, &p.root));
+}
+
+#[test]
+fn a_cursor_past_the_file_limit_does_not_discard_the_saved_layout() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, false, Some(Panes::default()))
+        .unwrap();
+    p.select("src/clock.rs").unwrap();
+    p.select("README.md").unwrap();
+    p.edit("n".repeat(1024 * 1024 + 1));
+    p.positions.insert("README.md".into(), 1024 * 1024 + 1);
+    p.panes.as_mut().unwrap().dock = 555;
+    assert_eq!(p.flush_recovery(true).unwrap(), 1);
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, true, Some(Panes::default()))
+        .unwrap();
+    assert_eq!(p.tabs, ["src/clock.rs", "README.md"]);
+    assert_eq!(p.active.as_deref(), Some("README.md"));
+    assert_eq!(p.positions["README.md"], "read me".len());
+    assert_eq!(p.panes.unwrap().dock, 555);
+}
+
+#[test]
+fn a_recovered_draft_brings_back_its_own_cursor_and_leaves_other_tabs_alone() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, false, Some(Panes::default()))
+        .unwrap();
+    p.select("src/clock.rs").unwrap();
+    p.positions.insert("src/clock.rs".into(), 5);
+    p.select("README.md").unwrap();
+    p.edit("a longer draft".into());
+    p.positions.insert("README.md".into(), 12);
+    p.flush_recovery(true).unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    for (name, at) in [("src/clock.rs", 3), ("README.md", 2)] {
+        p.select(name).unwrap();
+        p.positions.insert(name.into(), at);
+    }
+    p.enable_recovery(&base, true, Some(Panes::default()))
+        .unwrap();
+    assert_eq!(p.current().unwrap().text, "a longer draft");
+    assert_eq!(p.positions["README.md"], 12);
+    assert_eq!(p.positions["src/clock.rs"], 3);
 }

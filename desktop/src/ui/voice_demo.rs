@@ -92,16 +92,41 @@ fn hold(
 }
 
 impl Axio {
-    pub(super) fn prompt_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn compact_prompt(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
         let sidebar = if self.sidebar {
             sidebar_width(self.sidebar_width, width)
         } else {
             px(0.)
         };
-        let compact = self.project().dock.is_some()
+        self.project().dock.is_some()
             || width - sidebar < px(720.) * self.text_size.factor()
-            || work::scripted();
+            || work::scripted()
+    }
+
+    // The row keeps its height, since a hold ends if its button moves from
+    // under the pointer. Two lines of text fit at the default size.
+    pub(super) fn voice_feedback(&self, text: &str) -> Div {
+        row().h(px(33.)).flex_shrink_0().child(
+            muted(text.to_owned())
+                .id("voice-feedback")
+                .role(Role::Status)
+                .aria_label(text.to_owned())
+                .flex_1()
+                .min_w_0()
+                .map(|s| {
+                    if self.text_size.factor() > 1. {
+                        s.truncate()
+                    } else {
+                        s.line_height(px(16.)).line_clamp(2).text_ellipsis()
+                    }
+                })
+                .when(text.starts_with("●"), |s| s.text_color(STATUS_DANGER_FG)),
+        )
+    }
+
+    pub(super) fn prompt_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let compact = self.compact_prompt(window);
         let typed = !self.project().chat().note.trim().is_empty();
         let controls = row().h(px(35.)).gap(px(3.)).text_size(type_size(12.));
         #[cfg(feature = "voice-local")]
@@ -163,7 +188,19 @@ impl Axio {
                     .when(self.replies.busy(), |s| {
                         s.child(
                             button("speak-now", "Speak now", Icon::Wave, Command::SpeakNow, cx)
-                                .on_mouse_down(Left, |_, window, _| window.prevent_default()),
+                                .on_mouse_down(Left, |_, window, _| window.prevent_default())
+                                .when(!compact, |s| {
+                                    s.child(div().child(keys::question_hint(
+                                        "⇧⌘U",
+                                        "Ctrl+Shift+U",
+                                        "Ctrl+Shift+Y",
+                                    )))
+                                })
+                                .aria_label(keys::question_hint(
+                                    "Speak now · Command Shift U",
+                                    "Speak now · Control Shift U",
+                                    "Speak now · Control Shift Y",
+                                )),
                         )
                     })
                     .child(mute);
@@ -236,6 +273,7 @@ impl Axio {
                         Command::Voice(Input::Cancel),
                         cx,
                     )
+                    .on_mouse_down(Left, |_, window, _| window.prevent_default())
                     .aria_label("Stop reply"),
                 )
             })

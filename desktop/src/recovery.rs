@@ -8,12 +8,82 @@ struct Destination {
     revision: u64,
 }
 
-fn resolution_target(project: &Project, confirming: bool) -> Option<(String, String)> {
+pub(super) struct Resolution {
+    file: String,
+    buffer: project::Buffer,
+    owner: usize,
+    revision: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FileAction {
+    Keep,
+    Save,
+    Discard,
+    Recreate,
+    Review,
+}
+
+impl FileAction {
+    fn button(self) -> PromptButton {
+        match self {
+            Self::Keep => PromptButton::cancel("Keep open"),
+            Self::Review => PromptButton::new("Review changes"),
+            Self::Save => PromptButton::new("Save and close"),
+            Self::Discard => PromptButton::new("Discard and close"),
+            Self::Recreate => PromptButton::new("Recreate file"),
+        }
+    }
+}
+
+// On macOS Return uses the first button, Space the last non-cancel button.
+fn actions(conflict: Option<&project::Conflict>) -> [FileAction; 3] {
+    use FileAction::*;
+    let primary = match conflict {
+        None => Save,
+        Some(project::Conflict::Changed(_)) => Review,
+        Some(project::Conflict::Unavailable) => Recreate,
+    };
+    [Keep, Discard, primary]
+}
+
+#[test]
+fn discard_is_neither_the_default_nor_the_initial_space_action() {
+    for conflict in [
+        None,
+        Some(project::Conflict::Changed("disk".into())),
+        Some(project::Conflict::Unavailable),
+    ] {
+        let choices = actions(conflict.as_ref());
+        assert_eq!(choices[0], FileAction::Keep);
+        assert!(choices.contains(&FileAction::Discard));
+        assert_ne!(choices.last(), Some(&FileAction::Discard));
+    }
+}
+
+fn resolution_target(project: &Project, confirming: bool) -> Option<(String, project::Buffer)> {
     let buffer = project.current()?;
-    if confirming || buffer.conflict != Some(project::Conflict::Unavailable) {
+    if confirming || (!buffer.dirty() && buffer.conflict != Some(project::Conflict::Unavailable)) {
         return None;
     }
-    Some((project.active.clone()?, buffer.text.clone()))
+    Some((project.active.clone()?, buffer.clone()))
+}
+
+#[test]
+fn edited_tabs_offer_a_close_decision_even_when_the_disk_has_changed() {
+    let root = project::fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.select("README.md").unwrap();
+    p.edit("unsaved 🪸".into());
+    assert!(p.close_file().is_err());
+    assert!(
+        resolution_target(&p, false).is_some(),
+        "missing close decision"
+    );
+    assert!(resolution_target(&p, true).is_none());
+    std::fs::write(root.join("README.md"), "external edits").unwrap();
+    assert!(p.close_file().is_err());
+    assert!(resolution_target(&p, false).is_some());
 }
 
 #[test]
@@ -29,71 +99,124 @@ fn unavailable_files_wait_for_the_current_confirmation_to_finish() {
 }
 
 impl Axio {
-    pub fn resolve_unavailable(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((file, draft)) = resolution_target(
+    pub(super) fn file_resolution(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Resolution> {
+        let (file, buffer) = resolution_target(
             self.project(),
             self.confirming || window.has_active_prompt(),
-        ) else {
+        )?;
+        // Closing Find may have detached the focused field. Give the
+        // native prompt a live responder to return to on cancellation.
+        self.focus_surface(window, cx);
+        Some(Resolution {
+            file,
+            buffer,
+            owner: self.index,
+            revision: self.document.revision(),
+        })
+    }
+
+    pub fn resolve_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self.file_resolution(window, cx) else {
             return;
         };
-        let index = self.index;
-        let revision = self.document.revision();
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &format!("Resolve unavailable file “{file}”?"),
-            Some("Recreate writes the editor text only if the path is still empty. Discard closes this tab and loses its edits. Choose Keep to save a copy elsewhere."),
-            &[
-                PromptButton::cancel("Keep"),
-                PromptButton::new("Recreate file"),
-                PromptButton::new("Discard and close"),
-            ], cx,
-        );
+        let file = &target.file;
+        let buttons = actions(target.buffer.conflict.as_ref()).map(FileAction::button);
+        let (title, detail) = match target.buffer.conflict {
+            Some(project::Conflict::Unavailable) => (
+                format!("Resolve unavailable file “{file}”?"),
+                "Recreate writes the editor text only if the path is still empty. Discard closes this tab and loses its edits. Keep it open to save a copy elsewhere.",
+            ),
+            Some(project::Conflict::Changed(_)) => (
+                format!("Discard edits to “{file}”?"),
+                "The file changed on disk. Discard closes this tab and keeps the disk version. Keep it open to review or save a copy.",
+            ),
+            None => (
+                format!("Save changes to “{file}”?"),
+                "Discard closes this tab and loses its unsaved edits.",
+            ),
+        };
+        let answer = window.prompt(PromptLevel::Warning, &title, Some(detail), &buttons, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let choice = answer.await;
+            let choice = answer.await.ok();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
-                let Ok(choice @ (1 | 2)) = choice else {
-                    return;
-                };
-                app.capture();
-                if app.index != index
-                    || app.document.revision() != revision
-                    || app.project().active.as_ref() != Some(&file)
-                    || app.project().current().is_none_or(|b| b.text != draft)
-                {
-                    app.fail("The editor changed. Resolution cancelled.");
-                    cx.notify();
-                    return;
-                }
-                let key = app.file_key();
-                let result = if choice == 1 {
-                    app.project_mut().recreate_file()
-                } else {
-                    app.project_mut().discard_unavailable()
-                };
-                match result {
-                    Err(error) => {
-                        app.project_mut().check_disk();
-                        app.fail(format!("Buffer kept. {error}"));
-                    }
-                    Ok(()) => {
-                        if choice == 2 {
-                            app.document.forget(&key);
-                        }
-                        app.project_mut().review = false;
-                        app.display(window, cx);
-                        app.tell(if choice == 1 {
-                            "File recreated"
-                        } else {
-                            "Buffer discarded"
-                        });
-                    }
-                }
-                cx.notify()
+                app.finish_file_resolution(target, choice, window, cx);
+                cx.notify();
             });
         })
         .detach();
+    }
+
+    pub(super) fn finish_file_resolution(
+        &mut self,
+        target: Resolution,
+        choice: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(action) = choice
+            .and_then(|i| actions(target.buffer.conflict.as_ref()).get(i).copied())
+            .filter(|a| *a != FileAction::Keep)
+        else {
+            return;
+        };
+        self.capture();
+        if self.index != target.owner
+            || self.document.revision() != target.revision
+            || !self.project().editing()
+            || self.project().active.as_ref() != Some(&target.file)
+            || self.project().current() != Some(&target.buffer)
+        {
+            self.fail("The editor changed. Resolution cancelled.");
+            return;
+        }
+        if action == FileAction::Review {
+            self.project_mut().check_disk();
+            self.project_mut().review = true;
+            self.display(window, cx);
+            return;
+        }
+        let key = self.file_key();
+        let recreate = action == FileAction::Recreate;
+        let save = action == FileAction::Save;
+        let result = if recreate {
+            self.project_mut().recreate_file()
+        } else if target.buffer.conflict == Some(project::Conflict::Unavailable) {
+            self.project_mut().discard_unavailable()
+        } else {
+            self.project_mut()
+                .close_edited(&target.file, &target.buffer, save)
+        };
+        match result {
+            Err(error) => {
+                self.project_mut().check_disk();
+                self.fail(format!("Buffer kept. {error}"));
+            }
+            Ok(()) => {
+                if !recreate {
+                    self.document.forget(&key);
+                }
+                self.project_mut().review = false;
+                self.display(window, cx);
+                if !self.project().editing() {
+                    self.file_browser.clear_hover();
+                }
+                self.refresh_visible(window, cx);
+                window.set_window_edited(self.projects.iter().any(Project::dirty));
+                self.tell(if recreate {
+                    "File recreated"
+                } else if save {
+                    "Saved and closed"
+                } else {
+                    "Buffer discarded"
+                });
+            }
+        }
     }
 
     fn destination(&self, file: bool) -> Result<Destination, &'static str> {

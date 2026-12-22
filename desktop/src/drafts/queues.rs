@@ -340,6 +340,19 @@ impl Project {
         }
     }
 
+    pub fn remove_follow_up(&mut self, item: &project::Queued) -> Result<(), &'static str> {
+        if !self.chat().contains_queued(item) {
+            return Err("The queue changed. Review it again.");
+        }
+        let removed = self.chat_mut().follow_ups.remove(item.index).unwrap();
+        if self.save_queues(now()).is_err() {
+            self.chat_mut().follow_ups.insert(item.index, removed);
+            return Err("Follow-up kept. Could not update the queue recovery copy.");
+        }
+        self.chat_mut().queue_version = Arc::default();
+        Ok(())
+    }
+
     // Call before discarding chats. Later saves are refused, so an emptied
     // window cannot delete the copies.
     pub fn close_queues(&mut self, now: u64) -> io::Result<usize> {

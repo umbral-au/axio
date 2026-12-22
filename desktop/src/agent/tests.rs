@@ -3,6 +3,19 @@ use crate::project::fixture;
 use std::time::{Duration, Instant};
 
 #[test]
+fn an_unsent_first_turn_keeps_the_workspace_dirty_until_it_has_a_session() {
+    let mut p = crate::project::Project::default();
+    p.chat_mut().agent.history.push(Answer {
+        prompt: "work I cannot recover from a session".into(),
+        status: "Could not start",
+        ..Default::default()
+    });
+    assert!(p.dirty());
+    p.chat_mut().agent.history[0].session = Some("lagoon".into());
+    assert!(!p.dirty());
+}
+
+#[test]
 fn activity_clock_advances_during_quiet_turns_then_freezes() {
     let dir = fixture();
     let mut a = Agent::default();
@@ -1384,4 +1397,209 @@ fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(agent.last().status, "Stopped");
+}
+
+/// Starts `script` in a shell that takes review decisions on standard input,
+/// with `events` in a file and `late` in another.
+#[cfg(unix)]
+fn reviewed(events: &[Value], late: &[Value], script: &str) -> (Agent, crate::project::Fixture) {
+    let dir = fixture();
+    for (name, events) in [("events", events), ("late", late)] {
+        let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
+        std::fs::write(dir.join(name), lines).unwrap();
+    }
+    let mut cmd = Command::new("/bin/sh");
+    cmd.env_clear()
+        .current_dir(&*dir)
+        .args(["-c", script, "sh", "--desktop-review"])
+        .env("PATH", "/usr/bin:/bin");
+    let mut agent = Agent::default();
+    agent.start(cmd, "check").unwrap();
+    (agent, dir)
+}
+
+#[cfg(unix)]
+fn until(agent: &mut Agent, ready: impl Fn(&Agent) -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !ready(agent) {
+        assert!(
+            agent.running() && Instant::now() < end,
+            "{}",
+            agent.last().status
+        );
+        agent.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(unix)]
+const PARTLY: &str = "may have partly run";
+
+#[test]
+#[cfg(unix)]
+fn a_step_without_a_result_ends_as_unknown_when_the_engine_dies() {
+    let mut events = Vec::from(call(1, "read_file", serde_json::json!({"path":"a.rs"})));
+    events.push(serde_json::json!({"type":"item.completed","id":2,"stop":null,"item":{"type":"tool_result","call_id":"c1","status":"done","output":""}}));
+    events.extend(call(3, "shell", serde_json::json!({"command":"make"})));
+    let agent = turn(events, "", 1);
+    let answer = agent.last();
+    assert_eq!(answer.status, "Incomplete reply");
+    let steps: Vec<_> = answer.tools.iter().map(|s| (s.name, s.result)).collect();
+    assert_eq!(
+        steps,
+        [
+            ("Read file", "Done"),
+            ("Shell requested", "Outcome unknown")
+        ]
+    );
+    assert!(answer.notice.contains(PARTLY), "{}", answer.notice);
+
+    // Reading changes nothing, so an unknown read needs no warning.
+    let read = call(1, "read_file", serde_json::json!({"path":"a.rs"}));
+    let agent = turn(read, "", 1);
+    assert_eq!(agent.last().tools[0].result, "Outcome unknown");
+    assert_eq!(agent.last().notice, "");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_step_the_model_never_finished_asking_for_did_not_run() {
+    let [started, _] = call(1, "shell", serde_json::json!({"command":"make"}));
+    let mut events = vec![started.clone()];
+    events.extend(ended(
+        "failed",
+        "provider".into(),
+        serde_json::json!({"error":"Provider failed."}),
+    ));
+    let agent = turn(events, "", 1);
+    let answer = agent.last();
+    assert_eq!(
+        (answer.status, answer.tools[0].result),
+        ("Turn failed", "Not run")
+    );
+    assert_eq!(answer.notice, "");
+    // Without the engine's own account the rest of its events may be lost.
+    let agent = turn([started], "", 1);
+    assert_eq!(agent.last().tools[0].result, "Outcome unknown");
+}
+
+#[test]
+#[cfg(unix)]
+fn an_approved_action_past_the_visible_step_limit_still_warns_on_lost_results() {
+    let mut events =
+        vec![serde_json::json!({"type":"turn.started","session":"local-one","version":1})];
+    let done = |id| serde_json::json!({"type":"item.completed","item":{"type":"tool_result","call_id":format!("c{id}"),"status":"done"}});
+    for id in 1..=128 {
+        events.extend(call(
+            id,
+            "read_file",
+            serde_json::json!({"path":"example.txt"}),
+        ));
+        events.push(done(id));
+    }
+    events.extend(call(129, "shell", serde_json::json!({"command":"make"})));
+    events.push(serde_json::json!({"type":"desktop.review","request":1,"call_id":"c129","tool":"shell","path":"","preview":"make"}));
+    for late in [vec![], vec![done(129)]] {
+        let (mut agent, _dir) = reviewed(
+            &events,
+            &late,
+            "cat events; read -r prompt; read -r decision; cat late; exit 3",
+        );
+        until(&mut agent, |a| a.pending_review().is_some());
+        let run = agent.target().unwrap();
+        agent.show_review(run, 1, true);
+        assert!(agent.decide(run, 1, true));
+        finish(&mut agent);
+        assert_eq!(agent.last().tools.len(), 128);
+        assert_eq!(agent.last().notice.contains(PARTLY), late.is_empty());
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn only_an_approved_action_may_have_partly_run() {
+    let mut events =
+        vec![serde_json::json!({"type":"turn.started","session":"local-one","version":1})];
+    events.extend(call(1, "shell", serde_json::json!({"command":"make"})));
+    events.push(serde_json::json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}));
+    for approve in [true, false] {
+        // The prompt is the first line and the decision the second.
+        let script = "cat events; read -r prompt; read -r decision; exit 3";
+        let (mut agent, _dir) = reviewed(&events, &[], script);
+        until(&mut agent, |a| a.pending_review().is_some());
+        let run = agent.target().unwrap();
+        if approve {
+            agent.show_review(run, 1, true);
+            assert!(agent.decide(run, 1, true));
+        } else {
+            assert!(agent.stop_target(run));
+        }
+        finish(&mut agent);
+        let answer = agent.last();
+        assert_eq!(
+            (answer.status, answer.tools[0].result),
+            if approve {
+                ("Incomplete reply", "Outcome unknown")
+            } else {
+                ("Stopped", "Not run")
+            }
+        );
+        assert_eq!(answer.notice.contains(PARTLY), approve);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
+    let start = [
+        serde_json::json!({"type":"turn.started","session":"local-one","version":1}),
+        opened(1, "message"),
+        completed(1, "All done."),
+    ];
+    let none = serde_json::json!({});
+    let complete = ended("completed", Value::Null, none.clone());
+    let closed = serde_json::json!({"error":"Could not read stdin."});
+    for (late, code, status) in [
+        (&complete[..], 0, "Complete"),
+        // Only a result the engine then exits on counts as confirmed.
+        (&complete[..], 3, "Stopped"),
+        (&complete[..1], 0, "Stopped"),
+        (&[], 0, "Stopped"),
+        (
+            &ended("interrupted", "cancelled".into(), none),
+            130,
+            "Stopped",
+        ),
+        // Stop closes the reply pipe, which the engine can report first.
+        (&ended("failed", "input".into(), closed), 1, "Stopped"),
+    ] {
+        let script = format!(
+            "trap 'cat late; exit {code}' INT; cat events; while :; do /bin/sleep 0.02; done"
+        );
+        let (mut agent, _dir) = reviewed(&start, late, &script);
+        until(&mut agent, |a| !a.last().text.is_empty());
+        let run = agent.target().unwrap();
+        assert!(agent.stop_target(run));
+        assert_eq!(agent.last().status, "Stopping");
+        finish(&mut agent);
+        let answer = agent.last();
+        assert_eq!(answer.status, status, "exit {code} after {late:?}");
+        assert_eq!(answer.complete(), status == "Complete");
+        assert_eq!((answer.cause, answer.text.as_str()), ("", "All done."));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_chat_open_elsewhere_says_so_instead_of_blaming_the_engine() {
+    let locked =
+        "Could not open the session: the session is open for writing in another process.\n";
+    let agent = scripted(&[], locked, 1);
+    let answer = agent.last();
+    assert_eq!(answer.status, "Could not start");
+    assert_eq!(
+        answer.cause,
+        "Another Axio process has this chat open. Finish or close it there, then try again."
+    );
+    assert_eq!(answer.diagnostic, locked.trim_end());
 }

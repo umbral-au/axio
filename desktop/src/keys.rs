@@ -46,12 +46,30 @@ fn bind(key: &'static str, action: impl gpui::Action, context: Option<&str>) -> 
 pub const fn hint(mac: &'static str, pc: &'static str) -> &'static str {
     if cfg!(target_os = "macos") { mac } else { pc }
 }
+// Leave Ctrl+Shift+U to input methods that use it for Unicode entry.
+#[cfg(feature = "voice-demo")]
+pub const fn question_hint(
+    mac: &'static str,
+    windows: &'static str,
+    linux: &'static str,
+) -> &'static str {
+    if cfg!(target_os = "linux") {
+        linux
+    } else {
+        hint(mac, windows)
+    }
+}
+
 pub fn bindings() -> Vec<KeyBinding> {
     vec![
         #[cfg(feature = "voice-demo")]
         bind(shortcut!("shift-i"), DemoDictate, Some("VoicePrompt")),
         #[cfg(feature = "voice-demo")]
-        bind(shortcut!("shift-u"), DemoQuestion, Some("VoicePrompt")),
+        bind(
+            question_hint("cmd-shift-u", "ctrl-shift-u", "ctrl-shift-y"),
+            DemoQuestion,
+            Some("VoicePrompt"),
+        ),
         #[cfg(feature = "voice-demo")]
         bind("escape", DemoCancel, Some("VoicePrompt && Holding")),
         bind(
@@ -98,6 +116,11 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("up", PickPrevious, Some("Picker")),
         bind("down", PickNext, Some("Picker")),
         bind("shift-enter", PrioritizeFollowUp, Some("FollowUps")),
+        bind(
+            hint("cmd-shift-backspace", "ctrl-shift-delete"),
+            RemoveFollowUp,
+            Some("FollowUps"),
+        ),
         bind("enter", PickSelected, Some("Picker")),
         bind(shortcut!("enter"), PickSelected, Some("Picker")),
         bind("tab", PickNext, Some("Picker")),
@@ -472,6 +495,17 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_follow_up_is_scoped_to_the_queue_and_leaves_typing_alone() {
+        let key = hint("cmd-shift-backspace", "ctrl-shift-delete");
+        let queue = &["Axio", "Picker FollowUps"];
+        assert_eq!(bound(key, queue), action("RemoveFollowUp"));
+        assert_eq!(bound(key, &["Axio", "Picker"]), None);
+        for key in ["backspace", "delete"] {
+            assert_eq!(bound(key, queue), None);
+        }
+    }
+
+    #[test]
     fn find_shortcuts_belong_to_content_and_return_stays_local() {
         for area in ["FileEditor", "Transcript", "Axio"] {
             assert_eq!(bound("cmd-f", &[area]), action("ShowFind"));
@@ -579,12 +613,19 @@ mod tests {
             bound("cmd-shift-i", &["Axio", "VoicePrompt"]),
             action("DemoDictate")
         );
-        assert_eq!(
-            bound("cmd-shift-u", &["Axio", "VoicePrompt"]),
-            action("DemoQuestion")
-        );
+        let question = if cfg!(target_os = "linux") {
+            "ctrl-shift-y"
+        } else {
+            "cmd-shift-u"
+        };
+        for context in ["VoicePrompt", "VoicePrompt Holding"] {
+            assert_eq!(bound(question, &["Axio", context]), action("DemoQuestion"));
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(bound("ctrl-shift-u", &["Axio", "VoicePrompt"]), None);
         assert_eq!(bound("cmd-shift-i", &["Axio", "FileEditor"]), None);
         assert_eq!(bound("cmd-shift-u", &["Axio", "Terminal"]), None);
+        assert_eq!(bound(question, &["Axio", "Terminal"]), None);
         assert_eq!(bound("escape", &["Axio", "VoicePrompt"]), None);
         assert_eq!(
             bound("escape", &["Axio", "VoicePrompt Holding"]),

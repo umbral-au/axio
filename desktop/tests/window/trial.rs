@@ -226,6 +226,39 @@ fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.load_preferences();
             assert!(!app.replies.short && app.voice.active.is_none() && !app.recording);
             app.act(Command::ClearPreferences, window, cx);
+
+            // Another action ends a hold. It reports the loss once, and the
+            // next action clears it.
+            let here = crate::voice::Target {
+                project: app.index,
+                chat: 0,
+                stamp: 1,
+                turn: None,
+                project_turn: None,
+            };
+            app.voice
+                .begin(crate::voice::Mode::Dictate, here, false)
+                .unwrap();
+            app.act(Command::Sidebar, window, cx);
+            assert!(app.voice.active.is_none() && !app.recording);
+            assert!(matches!(
+                &app.voice_message,
+                Some(super::VoiceMessage::Text(text)) if text.starts_with("Dictation cancelled.")
+            ));
+            app.act(Command::Sidebar, window, cx);
+            assert!(app.voice_message.is_none());
+            app.voice.start_conversation(here).unwrap();
+            app.act(
+                Command::Voice(crate::voice::Input::Toggle(crate::voice::Mode::Dictate)),
+                window,
+                cx,
+            );
+            assert!(app.notice.text.contains("End the conversation"));
+            app.drop_voice();
+            assert!(
+                app.notice.text.is_empty(),
+                "stale instructions after mic closed"
+            );
         })
         .unwrap();
     assert!(
@@ -823,6 +856,37 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     act(cx, Command::QueueFollowUp);
+    handle
+        .update(cx, |app, _, _| {
+            app.editor.raw.borrow_mut().insert("second (obsolete)");
+        })
+        .unwrap();
+    act(cx, Command::QueueFollowUp);
+    act(cx, Command::FollowUps);
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set("second", 19, 6, "", cx);
+            app.update_picker(1, cx);
+            let item = app.picker.as_ref().unwrap().selected_follow_up().unwrap();
+            assert_eq!(item.index, 2);
+            app.finish_removal(&item, false, w, cx);
+            assert_eq!(app.project().chat().follow_ups.len(), 3);
+            app.update_picker(-1, cx);
+            app.finish_removal(&item, true, w, cx);
+            assert!(app.notice.text.ends_with("Nothing removed."));
+            assert_eq!(app.project().chat().follow_ups.len(), 3);
+            app.update_picker(1, cx);
+            app.finish_removal(&item, true, w, cx);
+            assert_eq!(app.field.text(), "second");
+            assert!(app.field.focused(w, cx));
+            let list = app.picker.as_ref().unwrap();
+            assert_eq!((list.total, list.selected), (1, 0));
+            assert_eq!(list.selected_follow_up().unwrap().index, 1);
+            assert_eq!(app.project().chat().follow_ups.len(), 2);
+            assert!(app.project().chat().agent.pending_review().is_some());
+        })
+        .unwrap();
+    key(cx, "escape");
     act(cx, Command::FollowUps);
     key(cx, "down");
     let stale = handle
@@ -970,6 +1034,20 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(draft(cx).is_empty());
     act(cx, Command::NextFollowUp);
     assert_eq!(draft(cx), "follow-up 🪸");
+    handle
+        .update(cx, |app, w, cx| {
+            app.follow(&format!("axio:reuse/{run}"), w, cx);
+            assert_eq!(app.editor.text(), "follow-up 🪸");
+            app.follow(&format!("axio:queue-reuse/{other_run}"), w, cx);
+            assert_eq!(app.editor.text(), "follow-up 🪸");
+            app.follow(&format!("axio:queue-reuse/{run}"), w, cx);
+            assert_eq!(app.editor.text(), "Check the proposed edit");
+            let chat = app.project().chat();
+            assert_eq!(chat.follow_ups.len(), 1);
+            assert_eq!(&*chat.follow_ups[0].text, "follow-up 🪸");
+            assert!(!chat.agent.running());
+        })
+        .unwrap();
     handle
         .update(cx, |app, _, _| {
             assert!(!app.project().chat().agent.running());

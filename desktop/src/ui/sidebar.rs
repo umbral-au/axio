@@ -230,6 +230,12 @@ impl Axio {
             }
             found = true;
             let collapsed = p.collapsed && query.is_empty() && !self.archived;
+            // An expanded project's chats show their own.
+            let states = if collapsed {
+                project_states(&p.work.chats)
+            } else {
+                Vec::new()
+            };
             items.push(
                 button(
                     format!("project-{i}"),
@@ -239,19 +245,17 @@ impl Axio {
                     cx,
                 )
                 .aria_label(format!(
-                    "{} · {}",
+                    "{} · {}{}",
                     project_label(&self.projects, i),
-                    if collapsed { "collapsed" } else { "expanded" }
+                    if collapsed { "collapsed" } else { "expanded" },
+                    spoken(&states)
                 ))
                 .aria_expanded(!collapsed)
                 .mt(px(3.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(div().flex_1())
-                .when(collapsed && p.work.running(), |r| {
-                    r.child(
-                        muted(format!("{} running", p.work.active_count()))
-                            .text_color(STATUS_SUCCESS_FG),
-                    )
+                .when_some(states.into_iter().next(), |r, (label, color)| {
+                    r.child(muted(label).text_color(color).flex_shrink_0())
                 })
                 .when(p.buffers.values().any(project::Buffer::dirty), |s| {
                     s.child(dot(STATUS_INFO_FG))
@@ -296,24 +300,9 @@ impl Axio {
             let names = chat_names(&p.work.chats);
             for n in rows {
                 let c = &p.work.chats[n];
-                let state = if c.agent.pending_review().is_some() {
-                    Some(("Review", STATUS_WARNING_FG))
-                } else if c.agent.running() {
-                    Some(("Running", STATUS_SUCCESS_FG))
-                } else if !c.note.is_empty() {
-                    Some(("Draft", STATUS_INFO_FG))
-                } else {
-                    c.agent.history.last().map(|answer| {
-                        let label = answer.label();
-                        let color = match label {
-                            "Done" => STATUS_SUCCESS_FG,
-                            "Errors" | "Blocked" => STATUS_WARNING_FG,
-                            "Stopped" | "Declined" => TEXT_MUTED,
-                            _ => STATUS_DANGER_FG,
-                        };
-                        (label, color)
-                    })
-                };
+                let mut states = chat_states(c);
+                // Archived chats only say whether they finished.
+                states.retain(|(label, _)| !self.archived || label == "Done");
                 let title = c.label();
                 let preview = c.prompt_preview(&query);
                 let selected = i == self.index && n == p.selected;
@@ -323,12 +312,7 @@ impl Axio {
                     "{} {}{}{}",
                     if self.archived { "Restore" } else { "Open" },
                     names[n],
-                    match state {
-                        Some(("Done", _)) => " · completed".into(),
-                        Some((label, _)) if !self.archived =>
-                            format!(" · {}", label.to_lowercase()),
-                        _ => String::new(),
-                    },
+                    spoken(&states),
                     if selected { " · selected" } else { "" }
                 );
                 if c.unread {
@@ -375,7 +359,7 @@ impl Axio {
                 }
                 if self.archived {
                     r = r.child(muted("Restore"));
-                } else if let Some((label, color)) = state {
+                } else if let Some((label, color)) = states.into_iter().next() {
                     r = if label == "Done" {
                         r.child(icon(Icon::Check))
                     } else {
@@ -576,6 +560,68 @@ impl Axio {
     }
 }
 
+// What a chat's row says about it, most urgent first. The row has room for
+// one at the narrowest width, and its accessible name lists them all. Drafts
+// and follow-ups are private, so neither shows any of its text.
+fn chat_states(chat: &project::Chat) -> Vec<(String, gpui::Rgba)> {
+    let mut states = Vec::new();
+    let mut ended = None;
+    if chat.agent.pending_review().is_some() {
+        states.push(("Review".into(), STATUS_WARNING_FG));
+    } else if chat.agent.running() {
+        states.push(("Running".into(), STATUS_SUCCESS_FG));
+    } else if let Some(answer) = chat.agent.history.last() {
+        let label = answer.label();
+        match label {
+            "Done" => ended = Some((label.into(), STATUS_SUCCESS_FG)),
+            "Stopped" | "Declined" => ended = Some((label.into(), TEXT_MUTED)),
+            "Errors" | "Blocked" => states.push((label.into(), STATUS_WARNING_FG)),
+            _ => states.push((label.into(), STATUS_DANGER_FG)),
+        }
+    }
+    if !chat.note.is_empty() {
+        states.push(("Draft".into(), STATUS_INFO_FG));
+    }
+    if !chat.follow_ups.is_empty() {
+        states.push((format!("{} queued", chat.follow_ups.len()), STATUS_INFO_FG));
+    }
+    states.extend(ended);
+    states
+}
+
+// The same for a collapsed project. A chat waiting for review is still
+// running, but counts once.
+fn project_states(chats: &[project::Chat]) -> Vec<(String, gpui::Rgba)> {
+    let (mut waiting, mut running, mut queued) = (0, 0, 0);
+    for chat in chats.iter().filter(|c| !c.archived) {
+        if chat.agent.pending_review().is_some() {
+            waiting += 1;
+        } else if chat.agent.running() {
+            running += 1;
+        }
+        queued += chat.follow_ups.len();
+    }
+    [
+        (waiting, "to review", STATUS_WARNING_FG),
+        (running, "running", STATUS_SUCCESS_FG),
+        (queued, "queued", STATUS_INFO_FG),
+    ]
+    .into_iter()
+    .filter(|(count, ..)| *count > 0)
+    .map(|(count, what, color)| (format!("{count} {what}"), color))
+    .collect()
+}
+
+fn spoken(states: &[(String, gpui::Rgba)]) -> String {
+    states
+        .iter()
+        .map(|(label, _)| match label.as_str() {
+            "Done" => " · completed".into(),
+            label => format!(" · {}", label.to_lowercase()),
+        })
+        .collect()
+}
+
 // Chats can share a title, so a number tells them apart when read aloud.
 fn chat_names(chats: &[project::Chat]) -> Vec<String> {
     let names: Vec<_> = chats.iter().map(project::Chat::label).collect();
@@ -606,4 +652,86 @@ fn chats_with_the_same_title_get_distinct_names() {
     let chats = [chat(""), chat("Tide"), chat(""), chat("Notes")];
     let names = chat_names(&chats);
     assert_eq!(names, ["New chat 1", "Tide", "New chat 2", "Notes"]);
+}
+
+#[cfg(test)]
+fn labels(states: Vec<(String, gpui::Rgba)>) -> Vec<String> {
+    states.into_iter().map(|(label, _)| label).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn a_chat_shows_a_problem_before_its_draft_and_never_the_queued_words() {
+    let mut chat = project::Chat::default();
+    assert!(chat_states(&chat).is_empty());
+    chat.note = "private follow-up".into();
+    chat.queue().unwrap();
+    assert_eq!(labels(chat_states(&chat)), ["1 queued"]);
+    chat.note = "private draft".into();
+    assert_eq!(labels(chat_states(&chat)), ["Draft", "1 queued"]);
+    for (status, shown) in [
+        ("Incomplete reply", ["Failed", "Draft", "1 queued"]),
+        ("Finished with errors", ["Errors", "Draft", "1 queued"]),
+        ("Tool refused", ["Blocked", "Draft", "1 queued"]),
+        ("Stopped", ["Draft", "1 queued", "Stopped"]),
+        ("Complete", ["Draft", "1 queued", "Done"]),
+    ] {
+        let mut answer = agent::Answer::default();
+        answer.status = status;
+        chat.agent.history = vec![answer];
+        assert_eq!(labels(chat_states(&chat)), shown);
+    }
+    assert_eq!(
+        spoken(&chat_states(&chat)),
+        " · draft · 1 queued · completed"
+    );
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_collapsed_project_counts_reviews_first_then_running_and_queued() {
+    let folder = project::fixture();
+    // Each stands in for an engine until its input closes.
+    let agent = |events: &str| {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.env_clear().current_dir(&*folder).args([
+            "-c",
+            "printf %s \"$1\"; exec /bin/cat >/dev/null",
+            "sh",
+            events,
+            "--desktop-review",
+        ]);
+        let mut agent = agent::Agent::default();
+        agent.start(cmd, "check").unwrap();
+        agent
+    };
+    let review = "{\"type\":\"turn.started\",\"session\":\"one\",\"version\":1}\n\
+        {\"type\":\"desktop.review\",\"request\":1,\"tool\":\"shell\",\"path\":\"\",\"preview\":\"ls\"}\n";
+    let mut chats = [
+        project::Chat {
+            agent: agent(""),
+            ..Default::default()
+        },
+        project::Chat::default(),
+    ];
+    assert_eq!(labels(project_states(&chats)), ["1 running"]);
+    for text in ["one", "two"] {
+        chats[1].note = text.into();
+        chats[1].queue().unwrap();
+    }
+    assert_eq!(labels(project_states(&chats)), ["1 running", "2 queued"]);
+    chats[1].agent = agent(review);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while chats[1].agent.pending_review().is_none() {
+        assert!(std::time::Instant::now() < end, "no review arrived");
+        chats[1].agent.pump();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        labels(project_states(&chats)),
+        ["1 to review", "1 running", "2 queued"]
+    );
+    assert_eq!(labels(chat_states(&chats[1])), ["Review", "2 queued"]);
+    chats[1].archived = true;
+    assert_eq!(labels(project_states(&chats)), ["1 running"]);
 }

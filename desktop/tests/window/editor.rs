@@ -80,8 +80,124 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
         })
         .unwrap();
     review_changes(handle, cx, root).await;
+    replace_and_close(handle, cx, root);
     eprintln!(
         "Bulk edit passed. Toggled wrap, saved two Unicode files by shortcut and reopened a closed tab."
+    );
+}
+
+fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path::Path) {
+    use crate::keys::hint;
+    use gpui::Focusable;
+    let folder = root.join("editing");
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("island.txt");
+    let text = "sea one\nsea two\nsea three";
+    std::fs::write(&path, text).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.capture();
+            assert!(app.open(&folder));
+            app.display(w, cx);
+            app.act(Command::File("island.txt".into()), w, cx);
+            app.act(Command::ShowReplace, w, cx);
+            app.find_box.set("sea", 6, 3, "", cx);
+            app.replacement.as_ref().unwrap().set("bay", 11, 3, "", cx);
+            app.document.raw.borrow_mut().select(7, 7);
+            app.act(Command::ReplaceOne, w, cx);
+            assert_eq!(app.document.text(), text);
+            assert_eq!(app.document.selection(), Some(0..3));
+            w.focus(&app.replacement.as_ref().unwrap().view.focus_handle(cx), cx);
+        })
+        .unwrap();
+    let key = |cx: &mut AsyncApp, name| list_key(handle, cx, name);
+    key(cx, "enter");
+    key(cx, hint("cmd-s", "ctrl-s"));
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                "bay one\nsea two\nsea three"
+            );
+            assert!(
+                app.replacement
+                    .as_ref()
+                    .is_some_and(|f| f.focused(w, cx) && f.text() == "bay"),
+                "saving lost Replace focus"
+            );
+            app.act(Command::ReplaceAll, w, cx);
+            assert_eq!(app.document.text(), "bay one\nbay two\nbay three");
+            assert!(app.document.focused(w, cx), "Replace all lost Undo");
+        })
+        .unwrap();
+    key(cx, hint("cmd-z", "ctrl-z"));
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.document.text(), "bay one\nsea two\nsea three");
+            app.act(Command::CloseFind, w, cx);
+            app.act(Command::ShowFind, w, cx);
+        })
+        .unwrap();
+    for chord in [hint("cmd-alt-s", "ctrl-alt-s"), hint("cmd-b", "ctrl-b")] {
+        key(cx, chord);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.find.is_some() && app.find_box.focused(w, cx));
+            })
+            .unwrap();
+    }
+    key(cx, "escape");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.document.focused(w, cx));
+            app.editor.raw.borrow_mut().insert("unrelated draft");
+            app.document.select_all();
+            app.document.raw.borrow_mut().insert("my edit");
+            app.act(Command::ShowFind, w, cx);
+            assert!(app.find_box.focused(w, cx));
+            app.prepare(&Command::CloseFile);
+            let target = app.file_resolution(w, cx).unwrap();
+            app.finish_file_resolution(target, Some(0), w, cx);
+            assert!(app.document.focused(w, cx), "Keep open lost focus");
+            assert_eq!(app.document.text(), "my edit");
+            let target = app.file_resolution(w, cx).unwrap();
+            app.document.raw.borrow_mut().insert(" 🪸");
+            app.finish_file_resolution(target, Some(1), w, cx);
+            assert_eq!(app.project().current().unwrap().text, "my edit 🪸");
+            let target = app.file_resolution(w, cx).unwrap();
+            std::fs::write(&path, "external change").unwrap();
+            app.finish_file_resolution(target, Some(2), w, cx);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "external change");
+            assert_eq!(app.project().current().unwrap().text, "my edit 🪸");
+            let target = app.file_resolution(w, cx).unwrap();
+            app.finish_file_resolution(target, Some(2), w, cx);
+            assert!(app.project().review);
+            assert_eq!(app.project().current().unwrap().text, "my edit 🪸");
+            app.act(Command::Review, w, cx);
+            let target = app.file_resolution(w, cx).unwrap();
+            app.finish_file_resolution(target, Some(1), w, cx);
+            assert!(app.project().tabs.is_empty());
+            app.act(Command::ReopenFile, w, cx);
+            assert_eq!(app.document.text(), "external change");
+            for n in 0..36 {
+                let edit = format!("new version {n} 🌊");
+                app.document.select_all();
+                app.document.raw.borrow_mut().insert(&edit);
+                app.capture();
+                let target = app.file_resolution(w, cx).unwrap();
+                let before = std::fs::read_to_string(&path).unwrap();
+                let save = n % 2 == 0;
+                app.finish_file_resolution(target, Some(if save { 2 } else { 1 }), w, cx);
+                assert!(app.project().tabs.is_empty());
+                assert_eq!(app.editor.text(), "unrelated draft");
+                app.act(Command::ReopenFile, w, cx);
+                assert_eq!(app.document.text(), if save { edit } else { before });
+                assert_eq!(app.project().tabs, ["island.txt"]);
+            }
+        })
+        .unwrap();
+    eprintln!(
+        "Replace and close passed. Kept Find focus, undid Replace all and checked 36 save or discard cycles."
     );
 }
 
