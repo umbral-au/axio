@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 DESKTOP = Path(__file__).resolve().parents[1]
@@ -138,6 +139,30 @@ class PackageTests(unittest.TestCase):
         archive = self.make("windows")
         with zipfile.ZipFile(archive, "a") as bundle:
             bundle.writestr(f"{package.FOLDER}/extra", b"")
+        with self.assertRaisesRegex(SystemExit, "differs"):
+            package.verify(archive, self.build, "windows", "0" * 40)
+
+    @POSIX
+    def test_portable_zip_extraction_keeps_only_programs_executable(self):
+        for system in ("macos", "windows"):
+            with self.subTest(system=system), patch.object(sys, "platform", "linux"):
+                self.built(system)
+                archive = self.root / f"{system}.zip"
+                files = package.contents(self.build, system, "0" * 40)
+                package.write(archive, files)
+                folder = self.root / system
+                package.unpack(archive, folder)
+                for name, (_, mode) in files.items():
+                    self.assertEqual((folder / name).stat().st_mode & 0o111, mode & 0o111, name)
+                package.verify(archive, self.build, system, "0" * 40)
+
+    def test_zip_verification_rejects_changed_permissions_even_with_identical_bytes(self):
+        self.built("windows")
+        archive = self.root / "changed.zip"
+        files = package.contents(self.build, "windows", "0" * 40)
+        name = f"{package.FOLDER}/app/axio.exe"
+        files[name] = (files[name][0], 0o775)
+        package.write(archive, files)
         with self.assertRaisesRegex(SystemExit, "differs"):
             package.verify(archive, self.build, "windows", "0" * 40)
 

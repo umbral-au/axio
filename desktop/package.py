@@ -140,7 +140,13 @@ def unpack(archive, folder):
         subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(folder)], check=True)
     else:
         with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(folder)
+            for entry in bundle.infolist():
+                path = Path(bundle.extract(entry, folder))
+                # Python's ZIP extractor drops Unix modes. Restore only the
+                # execution bits recorded for regular files on Unix hosts.
+                mode = entry.external_attr >> 16
+                if os.name == "posix" and entry.create_system == 3 and stat.S_ISREG(mode):
+                    path.chmod(path.stat().st_mode | (mode & 0o111))
 
 
 def digests(files):
@@ -150,6 +156,14 @@ def digests(files):
 def verify(archive, build, system, commit, **options):
     """Unpack the archive and compare every file with the build."""
     files = contents(build, system, commit, **options)
+    if archive.name.endswith(".zip"):
+        # Check stored permissions even where the filesystem cannot express them.
+        with zipfile.ZipFile(archive) as bundle:
+            entries = bundle.infolist()
+            modes = {e.filename: (e.create_system, e.external_attr >> 16) for e in entries}
+            expected = {name: (3, stat.S_IFREG | mode) for name, (_, mode) in files.items()}
+            if len(entries) != len(files) or modes != expected:
+                raise SystemExit(f"{archive.name} differs from the build.")
     with tempfile.TemporaryDirectory(prefix="axio-package.") as temp:
         folder = Path(temp) / "unpacked"
         unpack(archive, folder)
