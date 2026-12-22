@@ -79,6 +79,56 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("--window-trial", gate)
         self.assertIn("Window trial passed.", gate)
 
+    def test_every_desktop_host_drives_a_real_window_or_fails(self):
+        ci = jobs(workflow("ci.yml"))
+        windows = step(ci["desktop"], "Drive the app in a real window")
+        self.assertEqual(windows.count("./desktop/check.sh --window"), 2)
+        self.assertIn("Win32_VideoController", windows)
+        macos = step(ci["macos"], "Drive the app in a real window")
+        self.assertIn("./desktop/check.sh --window", macos)
+        for text in (windows, macos):
+            # A host without graphics must fail, never pass by skipping.
+            self.assertIn("steps.desktop.outputs.changed == 'true'", text)
+            self.assertRegex(text, r"\n        timeout-minutes: \d+\n")
+            self.assertNotRegex(text, r"check\.sh --window *(\|\||&&|;)")
+            self.assertNotIn("exit 0", text)
+
+    def test_integrated_voice_controls_run_in_the_window_without_a_mic(self):
+        ci = jobs(workflow("ci.yml"))
+        trial = "./desktop/check.sh --voice-window"
+        for name, count in (("macos", 1), ("desktop", 2)):
+            window = step(ci[name], "Drive the app in a real window")
+            self.assertEqual(window.count(trial), count)
+            self.assertNotIn("AXIO_VOICE_SOURCE=microphone", window)
+        self.assertIn("xvfb-run -a " + trial, ci["desktop"])
+        script = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
+        self.assertIn("--features window-trial,voice-integrated", script)
+        self.assertIn('AXIO_VOICE_SOURCE="sample-conversation"', script)
+
+    def test_desktop_packages_are_checked_on_every_host_and_never_uploaded(self):
+        text = workflow("ci.yml")
+        ci = jobs(text)
+        for name in ("desktop", "macos"):
+            job = ci[name]
+            tests = "python3 -B -m unittest discover -s desktop/tests"
+            self.assertLess(job.index(tests), job.index("./desktop/fetch.sh"))
+            check = step(job, "Package the development app and open it")
+            self.assertIn("./desktop/package.sh --check-launch", check)
+            self.assertLess(job.index("./desktop/check.sh --window"),
+                            job.index("./desktop/package.sh"))
+        self.assertIn("xvfb-run -a ./desktop/package.sh --check-launch", ci["desktop"])
+        self.assertNotIn("upload-artifact", text)
+        self.assertNotIn("--release", text)
+
+    def test_unclear_desktop_changes_still_run_the_checks(self):
+        ci = jobs(workflow("ci.yml"))
+        for name in ("desktop", "macos"):
+            scope = step(ci[name], "Look for desktop changes")
+            # `git diff` fails when it cannot compare, which must count as changed.
+            self.assertIn("if ! git diff --quiet HEAD^1 HEAD -- "
+                          "desktop/ .github/workflows/ci.yml; then", scope)
+            self.assertIn("changed=true", scope)
+
     def test_linux_audio_checks_use_generated_speech_without_a_microphone(self):
         job = jobs(workflow("ci.yml"))["desktop"]
         for arg in ["libspeexdsp1", "espeak-ng", "AXIO_SPEEXDSP", "AXIO_ESPEAK_NG", "libsdl2-2.0-0", "AXIO_SDL2"]:
