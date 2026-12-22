@@ -144,7 +144,9 @@ impl Project {
             self.positions.insert(to.into(), cursor);
         }
         let names = self.tabs.iter_mut();
-        let names = names.chain(&mut self.closed).chain(&mut self.recent);
+        let names = names
+            .chain(self.closed.iter_mut().map(|tab| &mut tab.path))
+            .chain(&mut self.recent);
         for name in names.chain(&mut self.active) {
             if *name == from {
                 *name = to.into();
@@ -158,7 +160,7 @@ impl Project {
 
     fn forget_path(&mut self, name: &str) {
         self.positions.remove(name);
-        self.closed.retain(|path| path != name);
+        self.closed.retain(|tab| tab.path != name);
         self.recent.retain(|path| path != name);
         self.navigation.forget(name);
     }

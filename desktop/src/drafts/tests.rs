@@ -4,6 +4,63 @@ use crate::project::fixture;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 #[test]
+fn move_draft_keeps_one_recovery_copy_with_the_same_age_and_limit_priority() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.chat_mut().note = "keep this one".into();
+    for n in 1..=MAX_COUNT {
+        p.new_chat();
+        p.chat_mut().note = format!("prompt {n}");
+    }
+    p.new_chat();
+    let target = p.selected;
+    p.choose_chat(0);
+    let mut store = Store::open(&data, &root, 100).unwrap();
+    assert_eq!(store.save(&p, 100).unwrap(), 1);
+    let before = fs::read(&store.path).unwrap();
+    assert!(p.move_draft(target));
+    assert_eq!(store.save(&p, 110).unwrap(), 1);
+    assert_eq!(fs::read(&store.path).unwrap(), before);
+    assert_eq!(store.entries["p:0"].0.text, "keep this one");
+    assert_eq!(store.entries["p:0"].1, 100);
+    assert_eq!(store.save(&p, 100 + TTL).unwrap(), MAX_COUNT + 1);
+    assert!(store.entries.is_empty());
+    assert!(p.move_draft(0));
+    store.save(&p, 101 + TTL).unwrap();
+    assert!(
+        store.entries.is_empty(),
+        "moving a draft renewed an expired copy"
+    );
+}
+
+#[test]
+fn move_draft_recovers_once_and_never_attaches_to_a_saved_session() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&data, false, None).unwrap();
+    p.chat_mut().note = "first".into();
+    p.new_chat();
+    p.chat_mut().agent.session = Some("other".into());
+    p.choose_chat(0);
+    assert!(p.move_draft(1));
+    p.choose_chat(0);
+    p.chat_mut().note = "second".into();
+    p.finish_recovery();
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.enable_recovery(&data, true, None).unwrap(), 2);
+    let notes: Vec<_> = reopened
+        .work
+        .chats
+        .iter()
+        .map(|chat| {
+            assert!(chat.agent.session.is_none() && !chat.agent.running());
+            chat.note.as_str()
+        })
+        .collect();
+    assert_eq!(notes, ["", "first", "second"]);
+}
+
+#[test]
 fn recent_projects_are_explicit_bounded_removable_and_expire() {
     let base = fixture();
     let roots: Vec<_> = (0..9).map(|_| fixture()).collect();

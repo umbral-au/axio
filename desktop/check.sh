@@ -19,6 +19,11 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
         cargo clippy --locked --offline --all-targets --features window-trial,voice-integrated --no-deps -- -D warnings
         cargo build --locked --offline --features window-trial,voice-integrated
     else
+        if [[ $(uname -s) == Darwin ]]; then
+            cargo clippy --locked --offline --all-targets --features navigation-trial --no-deps -- -D warnings
+            cargo build --locked --offline --features navigation-trial
+            cp "$CARGO_TARGET_DIR/debug/axio-desktop" "$scratch/appkit-trial"
+        fi
         cargo clippy --locked --offline --all-targets --features window-trial --no-deps -- -D warnings
         cargo build --locked --offline --features window-trial
         (
@@ -74,7 +79,32 @@ other.mkdir()
 (other / "wave.txt").write_bytes(original)
 shutdown = root / "shutdown"
 shutdown.mkdir(mode=0o700)
-for mode in ["--test-quit", "--test-after-quit"]:
+for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
+    if backend == "appkit" and sys.platform != "darwin":
+        continue
+    folder = root / backend
+    folder.mkdir()
+    (folder / "wave.txt").write_bytes(original)
+    (folder / "domain.rs").write_bytes(b"ocean")
+    (folder / "main.rs").write_bytes(b"one\nfind me\nthree")
+    (folder / "island").mkdir()
+    (folder / "island/other.txt").write_bytes(b"three")
+    run = subprocess.run([binary.resolve(), "--window-trial", folder, "--test-navigation"], cwd=root,
+        env=dict(os.environ, AXIO_DIR=str(shutdown)), timeout=45,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    if (b"Picker pages passed." not in run.stdout or b"Conversation reading passed." not in run.stdout
+            or b"Insert path passed." not in run.stdout
+            or b"Move draft passed." not in run.stdout
+            or b"Precise Find passed." not in run.stdout
+            or b"Line commands passed." not in run.stdout
+            or b"Filtered project search passed." not in run.stdout
+            or b"Separate edits passed." not in run.stdout
+            or b"Terminal excerpt passed." not in run.stdout
+            or b"Terminal location passed." not in run.stdout
+            or (folder / "wave.txt").read_bytes() != original):
+        sys.exit(f"The {backend} navigation trial did not finish or saved an edit.")
+for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
     run = subprocess.run([app.resolve(), "--window-trial", other, mode], cwd=root,
         env=dict(os.environ, AXIO_DIR=str(shutdown)), timeout=45,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -201,6 +231,17 @@ if (b"Conversation Find passed." not in run.stdout
         or before != {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}):
     sys.exit("The restart trial did not finish, left settings or changed saved chats.")
 (history / "resume.rs").touch()
+second = root / "second-project"
+second.mkdir()
+subprocess.run([engine.resolve(), "ask", "--new-session", "second", "second project"],
+    cwd=second, env=dict(env, AXIO_DEV_SCRIPT=str(script)), stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL, check=True, timeout=15)
+before["second.jsonl"] = (data / "sessions/second.jsonl").read_bytes()
+resume = subprocess.run([bin_dir / app.name, "--window-trial", "-", "--test-resume-all"],
+                     cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(resume)
+if b"Resume all passed." not in resume.stdout or before != {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}:
+    sys.exit("Resuming multiple projects failed or changed a session.")
 resume = subprocess.run([bin_dir / app.name, "--window-trial", "-", "--test-resume-chat"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 verify(resume)

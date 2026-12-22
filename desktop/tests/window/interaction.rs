@@ -1,0 +1,579 @@
+// These trials dispatch only to the disposable workspace.
+use super::list_key;
+use crate::{Axio, Command, terminal};
+use gpui::{
+    AnyWindowHandle, AsyncApp, Bounds, Pixels, PlatformInput, PromptButton, PromptLevel,
+    ScrollDelta, ScrollEvent, WindowHandle, point, px,
+};
+
+fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+}
+
+pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let detail = "Check this proposed local edit.\n".repeat(200);
+    let alternatives: &[(&[&str], usize)] = &[
+        (&["escape"], 0),
+        (&["enter"], 0),
+        (&["space"], 0),
+        (&["tab", "enter"], 1),
+        (&["shift-tab", "space"], 2),
+        (&["tab", "tab", "tab", "enter"], 0),
+        (&["tab", "shift-tab", "space"], 0),
+        (&["tab", "pagedown", "escape"], 0),
+    ];
+    for &(keys, expected) in alternatives {
+        let mut answer = handle
+            .update(cx, |app, w, cx| {
+                app.focus_editor(w, cx);
+                w.prompt(
+                    PromptLevel::Warning,
+                    "Review proposed action?",
+                    Some(&detail),
+                    &[
+                        PromptButton::cancel("Cancel"),
+                        PromptButton::new("Review"),
+                        PromptButton::new("Continue once"),
+                    ],
+                    cx,
+                )
+            })
+            .unwrap();
+        draw(handle, cx);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(
+                    !app.may_close(w, cx),
+                    "a close attempt bypassed a pending decision"
+                );
+                assert!(w.has_active_prompt());
+                // A late load may try to focus the editor behind this decision.
+                app.focus_editor(w, cx);
+            })
+            .unwrap();
+        draw(handle, cx);
+        list_key(handle, cx, "x");
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!app.editor.focused(w, cx), "prompt lost keyboard focus");
+            })
+            .unwrap();
+        for &key in keys {
+            list_key(handle, cx, key);
+        }
+        assert_eq!(answer.try_recv().unwrap(), Some(expected), "keys {keys:?}");
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!w.has_active_prompt());
+                assert!(app.editor.focused(w, cx));
+                assert!(app.editor.text().is_empty());
+            })
+            .unwrap();
+    }
+    eprintln!("Keyboard decisions passed.");
+}
+
+pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
+    handle
+        .update(cx, |app, w, cx| {
+            let shell = terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
+            app.work_mut().shell = Some(shell);
+            app.work_mut().panel = true;
+            w.focus(&app.terminal_focus, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    let position = handle
+        .update(cx, |app, _, _| {
+            let term = app.work_mut().shell.as_mut().unwrap();
+            for i in 0..120 {
+                term.parser.process(format!("row{i}\r\n").as_bytes());
+            }
+            app.grid_origin.get() + point(px(5.), px(4.))
+        })
+        .unwrap();
+    draw(handle, cx);
+    click(handle, cx, position, 2);
+    let selected = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, _, _| {
+                let term = app.work_mut().shell.as_mut().unwrap();
+                term.selected.copy(term.parser.screen_mut()).unwrap()
+            })
+            .unwrap()
+    };
+    let initial = selected(cx);
+    assert!(
+        initial.starts_with("row") && !initial.contains('\n'),
+        "{initial:?}"
+    );
+    let roll = |cx: &mut AsyncApp, delta| {
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                w.dispatch_event(
+                    PlatformInput::Scroll(ScrollEvent {
+                        position,
+                        delta,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.draw(cx).clear(cx);
+            })
+            .unwrap();
+    };
+    let offset = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| {
+                app.work()
+                    .shell
+                    .as_ref()
+                    .unwrap()
+                    .parser
+                    .screen()
+                    .scrollback()
+            })
+            .unwrap()
+    };
+    let line = handle
+        .read_with(cx, |app, cx| {
+            crate::ui::terminal_cell(cx, app.text_size.factor()).height
+        })
+        .unwrap();
+    let tiny = ScrollDelta::Pixels(point(px(0.), line * 0.125));
+    roll(cx, tiny);
+    assert_eq!(offset(cx), 0);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(
+                app.work()
+                    .shell
+                    .as_ref()
+                    .unwrap()
+                    .selected
+                    .range()
+                    .is_some(),
+                "a sub-row movement cleared the selection"
+            )
+        })
+        .unwrap();
+    for _ in 0..7 {
+        roll(cx, tiny);
+    }
+    assert_eq!(offset(cx), 1, "slow pixel events must accumulate");
+    roll(cx, ScrollDelta::Lines(point(0., 2.)));
+    assert_eq!(offset(cx), 3);
+    roll(cx, ScrollDelta::Lines(point(0., -1.)));
+    assert_eq!(offset(cx), 2);
+    assert_eq!(selected(cx), initial);
+    let pixels = |fraction: f32| ScrollDelta::Pixels(point(px(0.), line * fraction));
+    roll(cx, pixels(0.75));
+    roll(cx, pixels(-0.5));
+    roll(cx, pixels(-0.5));
+    assert_eq!(offset(cx), 1, "reversing should clear unfinished motion");
+    roll(cx, pixels(-1.75));
+    assert_eq!(offset(cx), 0);
+    roll(cx, pixels(1.));
+    assert_eq!(offset(cx), 1);
+    roll(cx, pixels(0.75));
+    list_key(handle, cx, "shift-pageup");
+    let page = offset(cx);
+    assert!(page > 1);
+    roll(cx, pixels(0.5));
+    assert_eq!(offset(cx), page, "Page Up should clear unfinished motion");
+    assert_eq!(selected(cx), initial);
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Terminal, w, cx);
+            app.work_mut().shell = None;
+        })
+        .unwrap();
+    eprintln!("Precise terminal scrolling passed.");
+}
+
+pub async fn wait_for_answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use std::time::{Duration, Instant};
+    let end = Instant::now() + Duration::from_secs(3);
+    while handle
+        .read_with(cx, |app, _| app.confirming || app.closing)
+        .unwrap()
+    {
+        assert!(Instant::now() < end, "the decision did not finish");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
+pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let root = handle
+        .read_with(cx, |app, _| app.project().root.clone())
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            // A platform sheet need not appear as an in-window prompt.
+            app.closing = true;
+            app.act(Command::CloseProject, w, cx);
+            assert!(
+                !w.has_active_prompt() && !app.confirming,
+                "second sheet during workspace close"
+            );
+            app.closing = false;
+        })
+        .unwrap();
+    for name in ["first.txt", "last.txt"] {
+        std::fs::write(root.join(name), name).unwrap();
+        handle
+            .update(cx, |app, w, cx| app.act(Command::File(name.into()), w, cx))
+            .unwrap();
+    }
+    for (i, action) in [
+        Some(Command::CloseProject),
+        Some(Command::RemoveProject),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // A warning about the first tab must not cover a second, newly missing tab.
+        if i == 1 {
+            std::fs::remove_file(root.join("first.txt")).unwrap();
+        }
+        if i == 2 {
+            handle
+                .update(cx, |app, w, cx| {
+                    app.act(Command::File("first.txt".into()), w, cx)
+                })
+                .unwrap();
+        }
+        handle
+            .update(cx, |app, w, cx| {
+                if let Some(action) = action {
+                    app.act(action, w, cx);
+                    assert!(app.confirming);
+                } else {
+                    assert!(!app.may_close(w, cx));
+                    assert!(app.closing);
+                }
+                assert!(w.has_active_prompt());
+            })
+            .unwrap();
+        draw(handle, cx);
+        std::fs::remove_file(root.join("last.txt")).unwrap();
+        list_key(handle, cx, "tab");
+        list_key(handle, cx, "enter");
+        wait_for_answer(handle, cx).await;
+        handle
+            .update(cx, |app, w, cx| {
+                assert_eq!(
+                    app.project().root,
+                    root,
+                    "lost the project during confirmation"
+                );
+                assert_eq!(app.project().buffers["last.txt"].text, "last.txt");
+                assert_eq!(
+                    app.document.text(),
+                    if i == 2 { "first.txt" } else { "last.txt" }
+                );
+                assert!(
+                    app.notice
+                        .problem
+                        .as_deref()
+                        .unwrap()
+                        .contains("unavailable")
+                );
+                app.act(Command::Dismiss, w, cx);
+            })
+            .unwrap();
+        std::fs::write(root.join("last.txt"), "last.txt").unwrap();
+    }
+    std::fs::write(root.join("first.txt"), "first.txt").unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::CloseFile, w, cx);
+            app.act(Command::CloseFile, w, cx);
+        })
+        .unwrap();
+    for (name, action) in [
+        ("closing", Command::CloseProject),
+        ("removing", Command::RemoveProject),
+    ] {
+        let folder = root.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("known.txt");
+        std::fs::write(&path, "known").unwrap();
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.open(&folder));
+                app.display(w, cx);
+                app.act(Command::File("known.txt".into()), w, cx);
+                std::fs::remove_file(path).unwrap();
+                app.act(action, w, cx);
+                assert!(w.has_active_prompt());
+            })
+            .unwrap();
+        draw(handle, cx);
+        list_key(handle, cx, "tab");
+        list_key(handle, cx, "enter");
+        wait_for_answer(handle, cx).await;
+        handle
+            .read_with(cx, |app, _| assert_eq!(app.project().root, root))
+            .unwrap();
+    }
+    eprintln!(
+        "Kept newly missing files during project close, removal and workspace close. Accepted an unchanged warning."
+    );
+}
+
+pub async fn close_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let path = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::File("wave.txt".into()), w, cx);
+            app.document.raw.borrow_mut().insert("edit ");
+            app.project().root.join("wave.txt")
+        })
+        .unwrap();
+    let original = std::fs::read(&path).unwrap();
+    for (command, cancel) in [
+        (Command::Reload, true),
+        (Command::CloseFile, true),
+        (Command::CloseFile, false),
+    ] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(command, w, cx);
+                assert!(app.confirming && w.has_active_prompt());
+                assert!(!app.may_close(w, cx));
+            })
+            .unwrap();
+        draw(handle, cx);
+        list_key(handle, cx, "tab");
+        list_key(handle, cx, if cancel { "escape" } else { "enter" });
+        wait_for_answer(handle, cx).await;
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!w.has_active_prompt());
+                assert_eq!(app.project().editing(), cancel);
+                if cancel {
+                    assert!(app.document.focused(w, cx));
+                    assert!(app.document.text().contains("edit "));
+                    assert!(app.project().current().unwrap().dirty());
+                }
+            })
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+    eprintln!(
+        "Kept an unsaved edit on Escape, then explicitly discarded it without writing the file."
+    );
+}
+
+type Rects = Vec<Bounds<Pixels>>;
+thread_local! {
+    static BUTTONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static SCROLL: std::cell::Cell<(Pixels,Pixels)> = const { std::cell::Cell::new((px(0.),px(0.))) };
+    static DECISION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn measure_page(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    PAGE.set(items);
+}
+
+pub fn measure_composer(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    COMPOSER.set(items);
+}
+
+// The initial client width is already capped by the display. A 1024px
+// desktop can still show the composer beside the editor without the sidebar.
+fn short_cases(available: Pixels) -> impl Iterator<Item = (Pixels, bool, bool)> {
+    [
+        (px(1180.), true, true),
+        (px(1024.), true, false),
+        (px(1024.), false, true),
+        (px(730.), true, false),
+    ]
+    .into_iter()
+    .filter(move |(width, _, _)| *width <= available)
+}
+
+#[test]
+fn short_trial_on_a_1024_display_keeps_split_and_compact_coverage() {
+    assert_eq!(
+        short_cases(px(1024.)).collect::<Vec<_>>(),
+        [
+            (px(1024.), true, false),
+            (px(1024.), false, true),
+            (px(730.), true, false)
+        ]
+    );
+    assert_eq!(short_cases(px(1180.)).next(), Some((px(1180.), true, true)));
+}
+
+pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.editor.raw.borrow_mut().insert("a follow-up");
+            app.act(Command::QueueFollowUp, w, cx);
+            app.act(Command::File("wave.txt".into()), w, cx);
+            app.act(Command::ShowReplace, w, cx);
+            assert!(app.find.is_some() && app.replacement.is_some());
+            app.manage = true;
+            app.fail("Long file error. ".repeat(80));
+            app.tell("Edits kept. ".repeat(30));
+            let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
+            app.work_mut().shell =
+                Some(terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap());
+            app.work_mut().panel = true;
+        })
+        .unwrap();
+    let mut saw_split = false;
+    for (width, sidebar, split) in short_cases(available) {
+        let viewport = gpui::size(width, px(470.));
+        super::prepare_viewport(handle.into(), viewport, cx).await;
+        for scale in [85, 100, 150] {
+            handle
+                .update(cx, |app, _, cx| {
+                    app.sidebar = sidebar;
+                    app.set_text_size(crate::theme::TextSize::read(scale).unwrap());
+                    cx.notify();
+                })
+                .unwrap();
+            COMPOSER.take();
+            draw(handle, cx);
+            let page = PAGE.take();
+            let composer = COMPOSER.take();
+
+            assert!(page.len() >= 7);
+            for r in &page {
+                assert!(
+                    r.top() >= px(0.) && r.bottom() <= viewport.height && r.size.height > px(0.),
+                    "outside window at {scale}% {r:?}"
+                );
+            }
+            // Header, search, replace, chat options, workspace, error, terminal.
+            assert!(page[6].size.height >= px(102.));
+            if split {
+                saw_split = true;
+                assert_eq!(composer.len(), 3);
+                for r in composer {
+                    assert!(
+                        r.top() >= page[4].top()
+                            && r.bottom() <= page[4].bottom()
+                            && r.size.height >= px(30.),
+                        "clipped composer at {scale}% {r:?}"
+                    );
+                }
+            } else {
+                assert!(composer.is_empty(), "expected the editor to fill the pane");
+            }
+        }
+    }
+    assert!(saw_split, "the display must fit a split workspace");
+    long_question(handle, cx);
+    eprintln!(
+        "Short-window controls fit with Find, Replace, chat options, a queue, notifications and a terminal."
+    );
+}
+
+pub fn measure_buttons(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    BUTTONS.set(items);
+}
+
+pub fn measure_decision(items: Rects, scroll: &gpui::ScrollHandle) {
+    SCROLL.set((-scroll.offset().y, scroll.max_offset().y));
+    DECISION.set(items);
+}
+
+fn click(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    position: gpui::Point<Pixels>,
+    click_count: usize,
+) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(
+                PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position,
+                    click_count,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position,
+                    click_count,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+}
+
+fn long_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let mut answer = handle
+        .update(cx, |_, w, cx| {
+            w.prompt(
+                PromptLevel::Warning,
+                "Review proposed change?",
+                Some(&"Review this edit.\n".repeat(200)),
+                &[
+                    PromptButton::cancel("Keep open"),
+                    PromptButton::new("Discard and close"),
+                    PromptButton::new("Review changes"),
+                ],
+                cx,
+            )
+        })
+        .unwrap();
+    draw(handle, cx);
+    draw(handle, cx);
+    let panel = DECISION.take();
+    assert_eq!(
+        panel.len(),
+        3,
+        "missing indication that the question scrolls"
+    );
+    let buttons = BUTTONS.take();
+    assert_eq!(buttons.len(), 3);
+    for button in &buttons {
+        assert!(
+            button.top() >= panel[1].bottom()
+                && button.bottom() <= px(470.)
+                && button.left() >= px(0.)
+                && button.right() <= px(730.),
+            "clipped {button:?}"
+        );
+    }
+    let behind = handle
+        .read_with(cx, |app, _| app.grid_origin.get() + point(px(4.), px(4.)))
+        .unwrap();
+    click(handle, cx, behind, 1);
+    assert!(answer.try_recv().unwrap().is_none());
+    handle
+        .update(cx, |app, w, _| assert!(!app.terminal_focus.is_focused(w)))
+        .unwrap();
+    list_key(handle, cx, "pagedown");
+    let (current, total) = SCROLL.get();
+    assert!(current > px(0.) && current < total);
+    list_key(handle, cx, "end");
+    assert_eq!(SCROLL.get(), (total, total));
+    assert_eq!(
+        BUTTONS.take(),
+        buttons,
+        "reading the last line moved the buttons"
+    );
+    list_key(handle, cx, "home");
+    assert_eq!(SCROLL.get(), (px(0.), total));
+    assert_eq!(DECISION.take().len(), 3);
+    click(handle, cx, BUTTONS.take()[2].center(), 1);
+    assert_eq!(answer.try_recv().unwrap(), Some(2));
+}

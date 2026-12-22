@@ -104,10 +104,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Resolution> {
-        let (file, buffer) = resolution_target(
-            self.project(),
-            self.confirming || window.has_active_prompt(),
-        )?;
+        let (file, buffer) = resolution_target(self.project(), self.decision_pending(window))?;
         // Closing Find may have detached the focused field. Give the
         // native prompt a live responder to return to on cancellation.
         self.focus_surface(window, cx);

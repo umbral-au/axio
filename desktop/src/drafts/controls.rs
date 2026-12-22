@@ -84,7 +84,8 @@ impl Project {
             && !self.flush_recovery(false).is_ok_and(|skipped| {
                 skipped == 0
                     || drafts.store.lock().is_ok_and(|store| {
-                        store.entries.contains_key(&format!("p:{}", self.selected))
+                        let slot = self.prompt_slot(self.selected);
+                        store.entries.contains_key(&format!("p:{slot}"))
                     })
             })
         {
@@ -181,7 +182,7 @@ impl Project {
 
 impl Axio {
     pub fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming || window.has_active_prompt() {
+        if self.decision_pending(window) {
             return;
         }
         let owner = self.index;
@@ -191,7 +192,8 @@ impl Axio {
         }
         let _ = self.project_mut().save_queues(now());
         let p = self.project();
-        let detail = if p.has_unavailable_files() {
+        let unavailable: std::collections::BTreeSet<_> = p.unavailable_files().collect();
+        let detail = if !unavailable.is_empty() {
             "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
         } else if !p.dirty() {
             "Recovery copies, recent projects and saved chat organization will stay on disk."
@@ -220,7 +222,7 @@ impl Axio {
                 app.confirming = false;
                 if close && owner == app.index {
                     app.capture();
-                    app.leave_project(None, window, cx);
+                    app.leave_project(None, &unavailable, window, cx);
                 }
                 cx.notify();
             });
@@ -229,7 +231,7 @@ impl Axio {
     }
 
     pub fn manage_drafts(&mut self, remove: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming || window.has_active_prompt() {
+        if self.decision_pending(window) {
             return;
         }
         if self.index == 0 {
@@ -304,6 +306,13 @@ impl Axio {
             choices.push(PromptButton::new("Delete copies"));
         }
         let mut message = format!("{}\n\n{detail}", root.display());
+        let mut unavailable = std::collections::BTreeSet::new();
+        if remove {
+            unavailable.extend(p.unavailable_files());
+            if !unavailable.is_empty() {
+                message.push_str("\n\nAn open file is unavailable on disk. Save a copy before removing this project.");
+            }
+        }
         if let Some(active) = p.drafts.as_ref().filter(|r| r.excluded.count() > 0) {
             message = format!("{message}\n\n{}", active.excluded.message());
         }
@@ -328,7 +337,7 @@ impl Axio {
                     return;
                 };
                 if remove {
-                    app.leave_project(Some(&data), window, cx);
+                    app.leave_project(Some(&data), &unavailable, window, cx);
                 } else if on && choice == 1 {
                     let panes = (!layout).then(|| app.current_panes());
                     match app.project_mut().set_layout(panes) {
@@ -354,16 +363,25 @@ impl Axio {
     fn leave_project(
         &mut self,
         remove_from: Option<&Path>,
+        unavailable: &std::collections::BTreeSet<std::path::PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .project()
+            .unavailable_files()
+            .any(|path| !unavailable.contains(&path))
+        {
+            self.fail("A file became unavailable. Project kept open. Save a copy before closing.");
+            return;
+        }
         let i = self.index;
         let chats = self.work().chats.len();
         let files = self
             .project()
             .buffers
             .keys()
-            .chain(&self.project().closed)
+            .chain(self.project().closed.iter().map(|tab| &tab.path))
             .cloned()
             .collect::<Vec<_>>();
         let result = match remove_from {
@@ -527,7 +545,7 @@ impl Axio {
     }
 
     pub fn manage_organization(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.index == 0 || self.confirming || window.has_active_prompt() {
+        if self.index == 0 || self.decision_pending(window) {
             return;
         }
         if self.project().loading {

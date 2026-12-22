@@ -1,6 +1,6 @@
 //! Windows pseudoconsole. Pipe I/O never blocks the window thread. The shell
 //! starts suspended and cannot run until it belongs to this tab's private job.
-use super::{Position, Reader, Selection};
+use super::{Reader, Selected};
 use std::{
     ffi::OsStr,
     io,
@@ -26,9 +26,9 @@ impl Drop for Console {
 }
 pub struct Terminal {
     pub mark: crate::terminal::composition::Mark,
-    pub anchor: Option<Position>,
-    pub selection: Option<Selection>,
-    pub parser: vt100::Parser,
+    pub selected: Selected,
+    pub(super) scroll_remainder: f32,
+    pub parser: super::Parser,
     pub exit: Option<i32>,
     process: OwnedHandle,
     job: OwnedHandle,
@@ -182,13 +182,14 @@ impl Terminal {
         drop((read, writer));
         Ok(Self {
             mark: Default::default(),
-            anchor: None,
-            selection: None,
+            selected: Selected::default(),
+            scroll_remainder: 0.,
             exit: None,
-            parser: vt100::Parser::new(
+            parser: vt100::Parser::new_with_callbacks(
                 (size.Y as u16).try_into().unwrap(),
                 (size.X as u16).try_into().unwrap(),
                 2000,
+                super::input::Callbacks::default(),
             ),
             process,
             job,
@@ -209,10 +210,6 @@ impl Terminal {
         // ConPTY decodes every sequence for the shell and programs alike.
         Reader::Program
     }
-    pub fn clear_selection(&mut self) {
-        self.anchor = None;
-        self.selection = None;
-    }
     pub fn resize(&mut self, rows: u16, cols: u16) {
         let size = coord(rows, cols);
         let (r, c) = self.parser.screen().size();
@@ -225,7 +222,8 @@ impl Terminal {
         // the local viewport follow the pane in that case. Other failures
         // retain the previous size so the next layout retries the operation.
         if status >= 0 || status == E_NOTIMPL {
-            self.clear_selection();
+            self.selected.lose();
+            self.scroll_remainder = 0.;
             self.parser.set_size(
                 (size.Y as u16).try_into().unwrap(),
                 (size.X as u16).try_into().unwrap(),
@@ -239,20 +237,25 @@ impl Terminal {
         self.input
             .try_send(bytes.to_vec())
             .map_err(|_| io::Error::other("Shell input unavailable."))?;
-        self.clear_selection();
+        self.selected.clear();
+        self.scroll_remainder = 0.;
         self.parser.screen_mut().set_scrollback(0);
         Ok(())
     }
     pub fn pump(&mut self) -> bool {
         let mut changed = false;
+        let mut view = None;
         for _ in 0..8 {
             let Ok(chunk) = self.output.try_recv() else {
                 break;
             };
-            self.clear_selection();
+            if !changed {
+                view = self.selected.hold(&mut self.parser);
+            }
             self.parser.process(&chunk);
             changed = true;
         }
+        self.selected.follow(view, &mut self.parser);
         // SAFETY: process is a live owned handle even after exit.
         if self.running()
             && !changed

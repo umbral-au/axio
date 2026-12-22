@@ -397,7 +397,7 @@ fn keyboard_modes_nest_and_answers_are_bounded() {
         vt100::Parser::DEFAULT_ROWS,
         vt100::Parser::DEFAULT_COLS,
         0,
-        input::Keyboard::default(),
+        input::Callbacks::default(),
     );
     for (output, on) in [
         (&b"\x1b[>1u"[..], true),
@@ -620,6 +620,12 @@ fn local_scrolling_leaves_application_keys_and_paste_alone() {
     }
 }
 
+impl Selection {
+    fn text(self, screen: &vt100::Screen) -> String {
+        self.read(&mut screen.clone()).unwrap()
+    }
+}
+
 #[test]
 fn selection_joins_soft_wraps_and_preserves_wide_characters_in_either_direction() {
     let mut parser = vt100::Parser::new(5u16.try_into().unwrap(), 8u16.try_into().unwrap(), 8);
@@ -638,6 +644,188 @@ fn selection_joins_soft_wraps_and_preserves_wide_characters_in_either_direction(
     assert_eq!(Selection::word(screen, (2, 6)).text(screen), "here");
     assert_eq!(Selection::word(screen, (0, 5)).text(screen), "12345λ界");
     assert_eq!(Selection::word(screen, (1, 1)).text(screen), "12345λ界");
+}
+
+#[cfg(unix)]
+fn select(t: &mut Terminal, from: Position, to: Position) {
+    t.selected.press(t.parser.screen(), from, false);
+    t.selected.drag(t.parser.screen(), to);
+    t.selected.release();
+}
+
+#[cfg(unix)]
+fn copied(t: &mut Terminal) -> Option<String> {
+    t.selected.copy(t.parser.screen_mut()).ok()
+}
+
+#[test]
+#[cfg(unix)]
+fn a_selection_survives_output_that_scrolls_it_into_history() {
+    let dir = fixture();
+    let mut t = Terminal::launch(&dir, &dir, 16, 24).unwrap();
+    until(&mut t, "❯");
+    // The command waits, so that its output arrives after the selection.
+    // The echoed command line never matches what it prints.
+    t.send(
+        "printf 'pick λ%s wraps at the edge\\n' 東京; until [ -e go ]; do sleep 0.05; done; seq 30; echo la\"\"ter\r"
+            .as_bytes(),
+    )
+    .unwrap();
+    let text = "λ東京 wraps at the edge";
+    until(&mut t, text);
+    let row = t
+        .parser
+        .screen()
+        .rows(0, 24)
+        .position(|r| r.contains("λ東"));
+    let row = row.unwrap() as u16;
+    select(&mut t, (row, 5), (row + 1, 3));
+    assert_eq!(copied(&mut t).as_deref(), Some(text));
+    std::fs::write(dir.join("go"), "").unwrap();
+    until(&mut t, "later");
+    assert!(!t.parser.screen().contents().contains(text));
+    assert_eq!(copied(&mut t).as_deref(), Some(text));
+}
+
+/// A screen with text selected on it, without a shell.
+struct Page {
+    parser: Parser,
+    selected: Selected,
+}
+
+impl Page {
+    fn new(rows: u16, cols: u16, history: usize, text: &str) -> Self {
+        let mut parser = Parser::new_with_callbacks(
+            rows.try_into().unwrap(),
+            cols.try_into().unwrap(),
+            history,
+            input::Callbacks::default(),
+        );
+        parser.process(text.as_bytes());
+        let selected = Selected::default();
+        Self { parser, selected }
+    }
+    fn select(mut self, from: Position, to: Position) -> Self {
+        self.selected.press(self.parser.screen(), from, false);
+        self.selected.drag(self.parser.screen(), to);
+        self.selected.release();
+        self
+    }
+    fn print(&mut self, text: &str) {
+        let view = self.selected.hold(&mut self.parser);
+        self.parser.process(text.as_bytes());
+        self.selected.follow(view, &mut self.parser);
+    }
+    fn copy(&mut self) -> Result<String, &'static str> {
+        self.selected.copy(self.parser.screen_mut())
+    }
+    fn highlighted(&self) -> Vec<Position> {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        (0..rows.get())
+            .flat_map(|y| (0..cols.get()).map(move |x| (y, x)))
+            .filter(|at| {
+                self.selected
+                    .range()
+                    .is_some_and(|s| s.contains(screen, *at))
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_selection_follows_wrapped_and_wide_text_into_history_and_back_into_view() {
+    let mut page = Page::new(4, 8, 2000, "top\r\n123456界λ\r\n").select((1, 4), (2, 0));
+    page.print("one\r\n");
+    assert_eq!(page.copy().unwrap(), "56界λ");
+    assert_eq!(page.highlighted().first(), Some(&(0, 4)));
+    assert_eq!(page.highlighted().last(), Some(&(1, 0)));
+    for n in 0..20 {
+        page.print(&format!("{n}\r\n"));
+    }
+    assert_eq!(page.copy().unwrap(), "56界λ");
+    assert_eq!(page.highlighted(), []);
+    assert_eq!(page.parser.screen().scrollback(), 0);
+    page.parser.screen_mut().set_scrollback(2000);
+    assert_eq!(page.highlighted().first(), Some(&(1, 4)));
+    // Scrolled back, the view stays on the same text.
+    page.print("more\r\n");
+    assert_eq!(page.highlighted().first(), Some(&(1, 4)));
+    assert_eq!(page.copy().unwrap(), "56界λ");
+}
+
+#[test]
+fn a_selection_among_equal_lines_stays_on_its_own_when_history_is_full() {
+    let mut page = Page::new(4, 8, 8, &"same\r\n".repeat(20)).select((2, 0), (2, 3));
+    page.print("same\r\n");
+    assert_eq!(page.highlighted().first(), Some(&(1, 0)));
+    page.print("same\r\nsame\r\n");
+    assert_eq!(page.highlighted(), []);
+    page.parser.screen_mut().set_scrollback(1);
+    assert_eq!(page.highlighted().first(), Some(&(0, 0)));
+    // It leaves history while the lines that remain still match.
+    page.print(&"same\r\n".repeat(6));
+    page.print("same\r\nsame\r\n");
+    assert_eq!(page.copy(), Err(SELECTION_LOST));
+}
+
+#[test]
+fn a_replaced_selection_is_lost_and_copy_does_not_take_the_screen_instead() {
+    let screen = "keep\r\nold λ界\r\nend";
+    for (output, kept) in [
+        ("\x1b[Hkeen", true),
+        ("\r\x1b[Kprogress 10%\rprogress 20%", true),
+        // The same text again leaves nothing different to copy.
+        ("\x1b[2;1H\x1b[2Kold λ界", true),
+        ("\x1b[2;5Hx", false),
+        ("\x1b[2;6H世", false),
+        ("\x1b[2;1H\x1b[2K", false),
+        ("\x1b[H\x1b[L", false),
+        ("\x1b[H\x1b[2J\x1b[3J", false),
+        ("\x1b[?1049h", false),
+        ("\x1bc", false),
+    ] {
+        let mut page = Page::new(5, 16, 2000, screen).select((1, 0), (1, 6));
+        page.print(output);
+        assert_eq!(page.selected.lost(), !kept, "{output:?}");
+        let expected = if kept {
+            Ok("old λ界".into())
+        } else {
+            Err(SELECTION_LOST)
+        };
+        assert_eq!(page.copy(), expected, "{output:?}");
+        assert_eq!(page.highlighted().is_empty(), !kept, "{output:?}");
+        page.print("later");
+        assert_eq!(page.copy(), expected, "{output:?}");
+        page.selected.press(page.parser.screen(), (4, 0), false);
+        page.selected.release();
+        assert_eq!(page.copy(), Ok(page.parser.screen().contents()));
+    }
+}
+
+#[test]
+fn a_drag_continues_through_output_until_its_text_is_replaced() {
+    let mut page = Page::new(3, 8, 2000, "one\r\ntwo\r\n");
+    page.selected.press(page.parser.screen(), (0, 1), false);
+    page.print("three\r\nfour");
+    assert_eq!(page.parser.screen().contents(), "two\nthree\nfour");
+    assert!(page.selected.drag(page.parser.screen(), (1, 1)));
+    assert!(!page.selected.drag(page.parser.screen(), (1, 1)));
+    assert_eq!(page.copy().unwrap(), "ne\ntwo\nth");
+    page.print("\x1b[2;1HTHREE");
+    assert!(!page.selected.drag(page.parser.screen(), (2, 1)));
+    assert_eq!(page.copy(), Err(SELECTION_LOST));
+}
+
+#[test]
+fn output_without_a_selection_reads_nothing_and_leaves_the_view_alone() {
+    let mut page = Page::new(3, 8, 2000, &"line\r\n".repeat(9));
+    page.parser.screen_mut().set_scrollback(4);
+    assert!(page.selected.hold(&mut page.parser).is_none());
+    assert_eq!(page.parser.screen().scrollback(), 4);
+    page.print("more\r\n");
+    assert!(page.selected.text.is_none() && !page.selected.lost());
+    assert_eq!(page.copy(), Ok(page.parser.screen().contents()));
 }
 
 #[test]
@@ -699,5 +887,112 @@ fn console_is_independent_of_redirected_host_streams() {
     assert!(
         host.status.success(),
         "Console test failed under redirection"
+    );
+}
+
+#[test]
+fn a_click_in_changing_output_still_copies_the_screen() {
+    let mut page = Page::new(3, 8, 10, "");
+    page.selected.press(page.parser.screen(), (0, 0), false);
+    page.print("x");
+    page.selected.release();
+    assert_eq!(page.copy(), Ok("x".into()));
+}
+
+#[test]
+fn a_small_drag_keeps_the_whole_double_clicked_word() {
+    let mut page = Page::new(3, 16, 10, "one word two");
+    page.selected.press(page.parser.screen(), (0, 5), true);
+    assert!(!page.selected.drag(page.parser.screen(), (0, 5)));
+    assert_eq!(page.copy().unwrap(), "word");
+    assert!(page.selected.drag(page.parser.screen(), (0, 9)));
+    assert_eq!(page.copy().unwrap(), "word t");
+}
+
+#[test]
+fn a_fixed_footer_stays_selected_as_rows_above_it_scroll() {
+    let mut page = Page::new(4, 8, 20, "a\r\nb\r\nc\r\nfoot").select((3, 0), (3, 3));
+    page.print("\x1b[1;3r\x1b[3;1H\nnew");
+    assert_eq!(page.copy().unwrap(), "foot");
+    assert_eq!(page.highlighted().first(), Some(&(3, 0)));
+}
+
+#[test]
+fn holding_a_selection_never_changes_the_view_after_an_alternate_screen() {
+    let mut page = Page::new(3, 8, 10, "a\r\nb\r\nc\r\nd").select((1, 0), (1, 0));
+    page.print("\x1b[?1049h");
+    page.print("\x1b[?1049l");
+    assert_eq!(page.parser.screen().scrollback(), 0);
+    assert_eq!(page.copy(), Err(SELECTION_LOST));
+}
+
+#[test]
+fn a_burst_can_fill_history_and_still_retain_the_selected_line() {
+    let mut page = Page::new(3, 8, 8, "a\r\nb\r\nc\r\nd").select((2, 0), (2, 0));
+    page.print(&"\r\nline".repeat(8));
+    assert_eq!(page.copy().unwrap(), "d");
+    page.print("\r\nline\r\nline\r\nline");
+    assert_eq!(page.copy(), Err(SELECTION_LOST));
+}
+
+#[test]
+fn terminal_location_reads_a_wrapped_selection_and_never_the_rest_of_the_screen() {
+    let mut page = Page::new(4, 8, 8, "src/lib.rs:3:2\r\nother:1");
+    assert!(page.selected.excerpt(page.parser.screen_mut()).is_err());
+    let mut page = page.select((1, 5), (0, 0));
+    page.print("\r\nmore\r\nnew\r\n");
+    assert_eq!(
+        page.selected.excerpt(page.parser.screen_mut()).unwrap().1,
+        "src/lib.rs:3:2"
+    );
+    assert_eq!(page.parser.screen().scrollback(), 0);
+    page.print(&"later\r\n".repeat(14));
+    assert!(page.selected.excerpt(page.parser.screen_mut()).is_err());
+}
+
+#[test]
+fn terminal_excerpt_requires_an_intact_selection_even_in_scrollback() {
+    let mut page = Page::new(4, 8, 8, "other\r\n123456界λ\r\n");
+    assert!(page.selected.draft(page.parser.screen_mut(), 0).is_err());
+    let mut page = page.select((2, 0), (1, 4));
+    page.print("one\r\ntwo\r\nthree\r\n");
+    let block = page.selected.draft(page.parser.screen_mut(), 4).unwrap();
+    assert_eq!(block, "\n\nTerminal output\n```text\n56界λ\n```\n");
+    assert_eq!(page.parser.screen().scrollback(), 0);
+    assert!(
+        page.selected
+            .draft(page.parser.screen_mut(), 65530)
+            .is_err()
+    );
+    page.print(&"later\r\n".repeat(14));
+    assert!(page.selected.lost());
+    assert!(page.selected.draft(page.parser.screen_mut(), 0).is_err());
+}
+
+#[test]
+fn terminal_excerpt_screens_whole_wrapped_lines_but_inserts_only_selected_text() {
+    let mut page = Page::new(4, 8, 8, "API_KEY=short\r\nhello!").select((1, 0), (1, 4));
+    assert_eq!(page.copy().unwrap(), "short");
+    assert!(page.selected.draft(page.parser.screen_mut(), 0).is_err());
+    let mut page = page.select((2, 1), (2, 4));
+    assert_eq!(
+        page.selected.draft(page.parser.screen_mut(), 0).unwrap(),
+        "Terminal output\n```text\nello\n```\n"
+    );
+    let mut blank = Page::new(4, 8, 8, "  ").select((0, 0), (0, 1));
+    assert!(blank.selected.draft(blank.parser.screen_mut(), 0).is_err());
+}
+
+#[test]
+fn terminal_excerpt_snapshot_checks_the_source_line_and_selection_boundaries() {
+    let output = "unrelated\npassword=hidden\n🪸 reef\n";
+    let reef = output.find("🪸").unwrap();
+    assert!(super::snapshot_draft(output, 19..25, 0).is_err());
+    assert!(super::snapshot_draft(output, reef + 1..reef + 5, 0).is_err());
+    assert!(super::snapshot_draft(output, reef..reef, 0).is_err());
+    assert!(super::snapshot_draft("ab\u{200b}cd", 0..2, 0).is_err());
+    assert_eq!(
+        super::snapshot_draft(output, reef..reef + 4, 0).unwrap(),
+        "Terminal output\n```text\n🪸\n```\n"
     );
 }

@@ -32,13 +32,20 @@ pub const SHELL: &str = if cfg!(windows) {
 };
 pub type Position = (u16, u16);
 
+/// Cells of the terminal. Rows count from the top of the live screen, so
+/// history is negative and scrolling the view changes nothing here.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Selection {
-    first: Position,
-    last: Position,
+    first: (isize, u16),
+    last: (isize, u16),
+}
+
+fn live(screen: &vt100::Screen, at: Position) -> (isize, u16) {
+    (at.0 as isize - screen.scrollback() as isize, at.1)
 }
 
 impl Selection {
+    /// The cells from `a` to `b`, given as positions in the current view.
     pub fn between(screen: &vt100::Screen, a: Position, b: Position) -> Self {
         let mut first = a.min(b);
         let mut last = a.max(b);
@@ -54,7 +61,10 @@ impl Selection {
         {
             last.1 = (last.1 + 1).min(screen.size().1.get() - 1);
         }
-        Self { first, last }
+        Self {
+            first: live(screen, first),
+            last: live(screen, last),
+        }
     }
 
     pub fn word(screen: &vt100::Screen, at: Position) -> Self {
@@ -87,20 +97,268 @@ impl Selection {
         }
         Self::between(screen, position(start), position(end))
     }
-    pub fn contains(self, cell: Position) -> bool {
+    /// Whether this covers a position in the current view.
+    pub fn contains(self, screen: &vt100::Screen, cell: Position) -> bool {
+        let cell = live(screen, cell);
         self.first <= cell && cell <= self.last
     }
-    pub fn text(self, screen: &vt100::Screen) -> String {
-        screen.contents_between(self.first.0, self.first.1, self.last.0, self.last.1 + 1)
+    fn moved_up(self, lines: usize) -> Self {
+        let up = |at: (isize, u16)| (at.0 - lines as isize, at.1);
+        Self {
+            first: up(self.first),
+            last: up(self.last),
+        }
+    }
+    /// The text wherever it is, with soft-wrapped rows joined, or nothing if
+    /// any of it is gone.
+    fn read(self, screen: &mut vt100::Screen) -> Option<String> {
+        let view = screen.scrollback();
+        let mut text = String::new();
+        let complete =
+            (self.first.0..=self.last.0).all(|row| self.read_row(row, screen, &mut text).is_some());
+        screen.set_scrollback(view);
+        complete.then_some(text)
+    }
+    fn read_row(self, row: isize, screen: &mut vt100::Screen, text: &mut String) -> Option<()> {
+        // Only rows in view can be read.
+        screen.set_scrollback(row.min(0).unsigned_abs());
+        let y = u16::try_from(row + screen.scrollback() as isize).ok()?;
+        let from = if row == self.first.0 { self.first.1 } else { 0 };
+        let to = if row == self.last.0 {
+            self.last.1
+        } else {
+            screen.size().1.get() - 1
+        };
+        let mut blanks = 0;
+        for x in from..=to {
+            let cell = screen.cell(y, x)?;
+            if cell.has_contents() {
+                text.extend(std::iter::repeat_n(' ', blanks));
+                text.push_str(cell.contents());
+                blanks = 0;
+            } else if !cell.is_wide_continuation() {
+                blanks += 1;
+            }
+        }
+        if row != self.last.0 && !screen.row_wrapped(y) {
+            text.push('\n');
+        }
+        Some(())
+    }
+}
+
+const SELECT: &str = "Select text in the terminal first.";
+const CHANGED: &str = "Terminal text changed. Select it again.";
+
+pub fn snapshot_draft(
+    output: &str,
+    range: std::ops::Range<usize>,
+    draft: usize,
+) -> Result<String, &'static str> {
+    let text = output
+        .get(range.clone())
+        .filter(|s| !s.is_empty())
+        .ok_or(SELECT)?;
+    let start = output[..range.start].rfind('\n').map_or(0, |i| i + 1);
+    let end = if text.ends_with('\n') {
+        range.end
+    } else {
+        output[range.end..]
+            .find('\n')
+            .map_or(output.len(), |i| i + range.end)
+    };
+    draft_block(text, &output[start..end], draft)
+}
+
+fn draft_block(text: &str, lines: &str, draft: usize) -> Result<String, &'static str> {
+    if text.trim().is_empty() {
+        return Err(SELECT);
+    }
+    if !crate::agent::review_text::visible(lines, true) || crate::drafts::sensitive("prompt", lines)
+    {
+        return Err(
+            "A selected line may contain credentials or hidden characters. Check the output before sharing it.",
+        );
+    }
+    crate::work::context_block("Terminal output", text, "", "text", draft)
+}
+
+pub const SELECTION_LOST: &str = "The selected text changed or is no longer in the terminal, so nothing was copied. Select it again, or click in the terminal and copy to take the whole screen.";
+
+/// The text selected in a terminal. It follows its text as output scrolls,
+/// and is lost rather than left on text that replaced it.
+#[derive(Default)]
+pub struct Selected {
+    /// Where a drag started, until the button is released.
+    anchor: Option<Selection>,
+    range: Option<Selection>,
+    /// Its text, read when output first arrives after it last changed.
+    text: Option<String>,
+    lost: bool,
+}
+
+type Parser = vt100::Parser<input::Callbacks>;
+
+struct History {
+    rows: usize,
+    alternate: bool,
+}
+
+impl Selected {
+    pub fn range(&self) -> Option<Selection> {
+        self.range
+    }
+    /// Whether the terminal, not the user, ended the selection.
+    pub fn lost(&self) -> bool {
+        self.lost
+    }
+    /// The user moved on, so Copy takes the whole screen again.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+    /// Starts a selection at a mouse press, with the word there if `word`.
+    pub fn press(&mut self, screen: &vt100::Screen, at: Position, word: bool) {
+        let start = if word {
+            Selection::word(screen, at)
+        } else {
+            Selection::between(screen, at, at)
+        };
+        *self = Self {
+            anchor: Some(start),
+            range: word.then_some(start),
+            ..Self::default()
+        };
+    }
+    /// Extends the selection to the mouse. Returns whether it changed.
+    pub fn drag(&mut self, screen: &vt100::Screen, to: Position) -> bool {
+        let Some(anchor) = self.anchor else {
+            return false;
+        };
+        let to = Selection::between(screen, to, to);
+        let next = Some(Selection {
+            first: anchor.first.min(to.first),
+            last: anchor.last.max(to.last),
+        });
+        if self.range == next {
+            return false;
+        }
+        self.range = next;
+        self.text = None;
+        true
+    }
+    pub fn release(&mut self) {
+        self.anchor = None;
+    }
+    /// What Copy takes: the selection, or the visible screen if the user
+    /// selected nothing. A lost selection is an error to show instead.
+    pub fn copy(&self, screen: &mut vt100::Screen) -> Result<String, &'static str> {
+        if self.lost {
+            return Err(SELECTION_LOST);
+        }
+        match self.range {
+            Some(range) => range.read(screen).ok_or(SELECTION_LOST),
+            None => Ok(screen.contents()),
+        }
+    }
+    // Neither opening a location nor adding context should get Copy's
+    // whole-screen fallback.
+    pub fn excerpt(&self, screen: &mut vt100::Screen) -> Result<(Selection, String), &'static str> {
+        if self.lost {
+            return Err(CHANGED);
+        }
+        let range = self.range.ok_or(SELECT)?;
+        Ok((range, range.read(screen).ok_or(CHANGED)?))
+    }
+
+    pub fn draft(&self, screen: &mut vt100::Screen, draft: usize) -> Result<String, &'static str> {
+        let (range, text) = self.excerpt(screen)?;
+        // Screen the whole logical line even if only a value was double-clicked.
+        let (rows, cols) = screen.size();
+        let oldest = -(screen.scrollback_len() as isize);
+        let view = screen.scrollback();
+        let mut wrapped = |row: isize| {
+            screen.set_scrollback(row.min(0).unsigned_abs());
+            screen.row_wrapped(row.max(0) as u16)
+        };
+        let mut first = range.first.0;
+        let mut last = range.last.0;
+        while first > oldest && wrapped(first - 1) {
+            first -= 1;
+        }
+        while last + 1 < rows.get() as isize && wrapped(last) {
+            last += 1;
+        }
+        screen.set_scrollback(view);
+        let lines = Selection {
+            first: (first, 0),
+            last: (last, cols.get() - 1),
+        }
+        .read(screen)
+        .ok_or(CHANGED)?;
+        draft_block(&text, &lines, draft)
+    }
+
+    fn lose(&mut self) {
+        let lost = self.lost || self.range.is_some() || self.anchor.is_some();
+        *self = Self {
+            lost,
+            ..Self::default()
+        };
+    }
+    fn hold(&mut self, parser: &mut Parser) -> Option<History> {
+        self.anchor.or(self.range)?;
+        if self.text.is_none() {
+            self.text = self.range.and_then(|s| s.read(parser.screen_mut()));
+        }
+        parser.callbacks_mut().evicted = 0;
+        Some(History {
+            rows: parser.screen().scrollback_len(),
+            alternate: parser.screen().alternate_screen(),
+        })
+    }
+    fn follow(&mut self, before: Option<History>, parser: &mut Parser) {
+        let Some(before) = before else { return };
+        let evicted = parser.callbacks().evicted;
+        let screen = parser.screen_mut();
+        // Rows entering history either remain there or leave through on_scroll.
+        // Counting both avoids moving the viewport to measure output.
+        let lines = (screen.scrollback_len() + evicted).checked_sub(before.rows);
+        if let Some(lines) = lines
+            && before.alternate == screen.alternate_screen()
+        {
+            let Some(range) = self.range else {
+                self.anchor = self.anchor.map(|s| s.moved_up(lines));
+                return;
+            };
+            let moved = range.moved_up(lines);
+            let matches = |s: Selection, screen: &mut vt100::Screen| {
+                self.text.is_some() && s.read(screen) == self.text
+            };
+            if matches(moved, screen) {
+                self.anchor = self.anchor.map(|s| s.moved_up(lines));
+                self.range = Some(moved);
+                return;
+            }
+            // A program can leave a footer fixed below a scrolling region.
+            // Never reattach text that already fell out of history.
+            if lines > 0
+                && range.first.0 >= 0
+                && moved.first.0 >= -(screen.scrollback_len() as isize)
+                && matches(range, screen)
+            {
+                return;
+            }
+        }
+        self.lose();
     }
 }
 
 #[cfg(unix)]
 pub struct Terminal {
     pub mark: crate::terminal::composition::Mark,
-    pub anchor: Option<Position>,
-    pub selection: Option<Selection>,
-    pub parser: vt100::Parser<input::Keyboard>,
+    pub selected: Selected,
+    scroll_remainder: f32,
+    pub parser: Parser,
     master: File,
     child: Child,
     pub exit: Option<i32>,
@@ -208,14 +466,14 @@ impl Terminal {
             master,
             exit: None,
             mark: Default::default(),
-            anchor: None,
-            selection: None,
+            selected: Selected::default(),
+            scroll_remainder: 0.,
             pending: Vec::new(),
             parser: vt100::Parser::new_with_callbacks(
                 size.ws_row.try_into().unwrap(),
                 size.ws_col.try_into().unwrap(),
                 2000,
-                input::Keyboard::default(),
+                input::Callbacks::default(),
             ),
         })
     }
@@ -247,10 +505,6 @@ impl Terminal {
         let session = (group > 1).then(|| unsafe { libc::getsid(group) })?;
         (session == self.child.id() as i32 || session < 0).then_some(group)
     }
-    pub fn clear_selection(&mut self) {
-        self.selection = None;
-        self.anchor = None;
-    }
     pub fn resize(&mut self, rows: u16, cols: u16) {
         let size = dimensions(rows, cols);
         let (r, c) = self.parser.screen().size();
@@ -258,7 +512,8 @@ impl Terminal {
             return;
         }
         if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &size) } == 0 {
-            self.clear_selection();
+            self.selected.lose();
+            self.scroll_remainder = 0.;
             self.parser.set_size(
                 size.ws_row.try_into().unwrap(),
                 size.ws_col.try_into().unwrap(),
@@ -269,10 +524,11 @@ impl Terminal {
         if !self.running() {
             return Err(io::Error::other("Shell has exited"));
         }
-        self.clear_selection();
+        self.selected.clear();
+        self.scroll_remainder = 0.;
         if self.idle() {
             // A program that crashed cannot turn its keyboard mode off.
-            *self.parser.callbacks_mut() = input::Keyboard::default();
+            *self.parser.callbacks_mut() = input::Callbacks::default();
         }
         if bytes == [3] {
             // Ctrl+C must bypass a paste even when the foreground job is
@@ -319,12 +575,15 @@ impl Terminal {
         let _ = self.flush_input();
         let mut bytes = [0; 8192];
         let mut changed = false;
+        let mut view = None;
         // Give keyboard and repaint work a turn even with continuous output.
         for _ in 0..8 {
             match self.master.read(&mut bytes) {
                 Ok(0) => break,
                 Ok(n) => {
-                    self.clear_selection();
+                    if !changed {
+                        view = self.selected.hold(&mut self.parser);
+                    }
                     self.parser.process(&bytes[..n]);
                     let reply = std::mem::take(&mut self.parser.callbacks_mut().reply);
                     // The prompt would show an answer that its program left
@@ -338,6 +597,7 @@ impl Terminal {
                 Err(_) => break,
             }
         }
+        self.selected.follow(view, &mut self.parser);
         let _ = self.flush_input();
         if !changed && let Ok(Some(status)) = self.child.try_wait() {
             self.exit = Some(status.code().unwrap_or(-1));
@@ -478,7 +738,44 @@ pub fn output(screen: &vt100::Screen) -> String {
     result
 }
 
-pub fn scroll_key(k: &Keystroke, screen: &mut vt100::Screen) -> bool {
+impl Terminal {
+    pub fn scroll_key(&mut self, key: &Keystroke) -> bool {
+        if !scroll_key(key, self.parser.screen_mut()) {
+            return false;
+        }
+        self.scroll_remainder = 0.;
+        true
+    }
+
+    // Trackpad deltas can be smaller than one row. Don't carry motion
+    // through a reversal or past either end of the scrollback.
+    pub fn scroll_pixels(&mut self, dy: f32, height: f32) -> bool {
+        if dy == 0. || !dy.is_finite() || height <= 0. {
+            return false;
+        }
+        let screen = self.parser.screen_mut();
+        let old = screen.scrollback();
+        let limit = screen.scrollback_len();
+        if dy * self.scroll_remainder < 0. {
+            self.scroll_remainder = 0.;
+        }
+        let pixels = self.scroll_remainder + dy;
+        let rows = (pixels / height) as isize;
+        let next = old.saturating_add_signed(rows).min(limit);
+        self.scroll_remainder = if (dy > 0. && next == limit) || (dy < 0. && next == 0) {
+            0.
+        } else {
+            pixels % height
+        };
+        if old == next {
+            return false;
+        }
+        screen.set_scrollback(next);
+        true
+    }
+}
+
+fn scroll_key(k: &Keystroke, screen: &mut vt100::Screen) -> bool {
     let m = k.modifiers;
     if m.alt || m.control {
         return false;

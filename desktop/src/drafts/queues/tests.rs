@@ -182,12 +182,16 @@ fn a_queue_returns_to_its_own_chat_in_order_after_process_loss() {
     // choosing them is refused.
     p.check_queues(&data, now());
     assert!(p.queues_found && p.queue_recovery() == "Copies found");
+    assert_eq!(p.waiting_follow_ups(Some("private-alpha")), 0);
     assert!(p.enable_queues(&data, false, now()).is_err());
     assert!(p.work.chats.len() == 1 && p.chat().follow_ups.is_empty());
     let early = p.restore(row("private-beta"), vec![]);
     assert!(p.work.chats[early].follow_ups.is_empty());
 
     assert_eq!(p.enable_queues(&data, true, now()).unwrap(), (1, 4));
+    assert_eq!(p.waiting_follow_ups(Some("private-alpha")), 4);
+    assert_eq!(p.waiting_follow_ups(Some("private-beta")), 0);
+    assert_eq!(p.queue_summary(), "On · 4 waiting");
     assert_eq!((p.selected, p.chat().note.as_str()), (0, "unrelated"));
     assert!(p.chat().follow_ups.is_empty());
     assert!(p.work.chats[early].follow_ups.is_empty());
@@ -201,6 +205,8 @@ fn a_queue_returns_to_its_own_chat_in_order_after_process_loss() {
     let other = p.restore(row("private-gamma"), vec![]);
     assert!(p.work.chats[other].follow_ups.is_empty());
     let own = p.restore(row("private-alpha"), vec![]);
+    assert_eq!(p.waiting_follow_ups(Some("private-alpha")), 0);
+    assert_eq!(p.queue_summary(), "On");
     assert_eq!(
         texts(&p.work.chats[own]),
         ["last", "same", "🪸 middle", "same"]
@@ -587,6 +593,41 @@ fn recovery_handoff_keeps_the_queue_when_the_draft_cannot_be_written() {
     fs::remove_dir(&path).unwrap();
     p.load_follow_up(Some(&p.chat().queued(1))).unwrap();
     assert_eq!(p.chat().note, "second");
+}
+
+#[test]
+fn move_draft_never_counts_the_moved_copy_as_a_saved_follow_up() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&data, false, None).unwrap();
+    p.enable_queues(&data, false, now()).unwrap();
+    queue(&mut p, "still queued");
+    p.save_queues(now()).unwrap();
+    for n in 0..MAX_COUNT {
+        p.chat_mut().note = format!("occupied {n}");
+        p.new_chat();
+    }
+    p.choose_chat(0);
+    assert!(p.move_draft(MAX_COUNT));
+    p.choose_chat(0);
+    // Slot zero now holds the moved text. The queued prompt would be
+    // outside the recovery budget even though its chat index is zero.
+    assert!(p.load_follow_up(None).is_err());
+    assert!(p.chat().note.is_empty());
+    p.save_queues(now()).unwrap();
+    assert_eq!(copies(&FILE.path(&data, &p.root)), [["still queued"]]);
+    p.work.chats[1].note.clear();
+    p.load_follow_up(None).unwrap();
+    p.finish_recovery();
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(
+        reopened.enable_recovery(&data, true, None).unwrap(),
+        MAX_COUNT
+    );
+    let chats = &reopened.work.chats;
+    for text in ["still queued", "occupied 0"] {
+        assert_eq!(chats.iter().filter(|c| c.note == text).count(), 1);
+    }
 }
 
 #[test]

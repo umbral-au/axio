@@ -8,7 +8,8 @@ license = "Apache-2.0"
 
 [features]
 portable-ui = []
-window-trial = ["portable-ui"]
+navigation-trial = []
+window-trial = ["portable-ui", "navigation-trial"]
 audio-fixtures = ["portable-ui", "voice-local"]
 voice-demo = []
 voice-integrated = ["voice-local"]

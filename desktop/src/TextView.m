@@ -10,6 +10,7 @@ extern void axio_text_changed(void *context, bool edited);
 @property(nonatomic, copy) NSString *text;
 @property(nonatomic) NSPoint scroll;
 @property(nonatomic) NSRange selection;
+@property(nonatomic, copy) NSString *combineBase;
 @end
 @implementation AxioHistory
 @end
@@ -28,6 +29,8 @@ extern void axio_text_changed(void *context, bool edited);
 @property(nonatomic, copy) NSData *reviewMarks;
 @property(nonatomic, copy) NSArray<NSString *> *prompts;
 @property(nonatomic, copy) NSString *repaired;
+@property(nonatomic, copy) NSString *pendingBase;
+@property(nonatomic, copy) NSString *combineBase;
 @end
 
 @implementation AxioTextView {
@@ -54,6 +57,7 @@ extern void axio_text_changed(void *context, bool edited);
 // Remember the buffer being replaced, then load the next one into a
 // throwaway stack so nothing done while loading is recorded as an edit.
 - (void)setAside {
+    _pendingBase=nil;
     _stamp++;
     _revision++;
     _prompts=nil;
@@ -63,12 +67,14 @@ extern void axio_text_changed(void *context, bool edited);
     [self breakUndoCoalescing];
     if (_key) {
         AxioHistory *saved=_histories[_key];
+        saved.combineBase=_combineBase;
         saved.text=self.string;
         saved.scroll=self.enclosingScrollView.contentView.bounds.origin;
         saved.selection=(!self.draft && self.editable && !self.hasMarkedText && self.selectedRanges.count==1)
             ?self.selectedRange:NSMakeRange(0,0);
     }
     _key=nil;
+    _combineBase=nil;
     _history=[[NSUndoManager alloc] init];
 }
 // Undo records edits to one exact text. Reuse a buffer's stack only when
@@ -87,6 +93,7 @@ extern void axio_text_changed(void *context, bool edited);
         _histories[key]=saved;
     }
     _history=saved.manager;
+    _combineBase=saved.combineBase;
     _key=key;
     [_recent removeObject:key];
     [_recent addObject:key];
@@ -167,7 +174,25 @@ extern void axio_text_changed(void *context, bool edited);
     if (_context) axio_text_changed(_context, true);
     [self setNeedsDisplay:YES];
 }
+- (void)restoreBase:(NSString *)base {
+    [[self.undoManager prepareWithInvocationTarget:self] restoreBase:self.combineBase];
+    self.combineBase=base;
+    self.pendingBase=base;
+}
+// AppKit selects the entire replaced range on undo, which can be the
+// whole file. Restore the saved selection only once its text is back.
+- (void)restoreSelection:(NSRange)selection onUndo:(BOOL)undo {
+    [[self.undoManager prepareWithInvocationTarget:self] restoreSelection:selection onUndo:undo];
+    if (self.undoManager.isUndoing==undo) {
+        self.selectedRange=selection;
+        [self scrollRangeToVisible:selection];
+    }
+}
 - (void)replaceRange:(NSRange)range withDraft:(NSString *)value {
+    [self replaceRange:range withDraft:value fromBase:nil toBase:nil selection:NSMakeRange(NSNotFound,0)];
+}
+- (void)replaceRange:(NSRange)range withDraft:(NSString *)value fromBase:(NSString *)before
+              toBase:(NSString *)after selection:(NSRange)selection {
     NSUndoManager *history=self.undoManager;
     // AppKit normally wraps a manual group in the current event's group.
     // Close this one here so the next keystroke gets its own undo step.
@@ -175,7 +200,19 @@ extern void axio_text_changed(void *context, bool edited);
     BOOL automatic=history.groupsByEvent;
     history.groupsByEvent=NO;
     [history beginUndoGrouping];
+    if (selection.location!=NSNotFound) {
+        [[history prepareWithInvocationTarget:self] restoreSelection:self.selectedRange onUndo:YES];
+    }
     [self insertText:value replacementRange:range];
+    if (before && after && [self.string isEqualToString:value]) {
+        self.combineBase=after;
+        [[history prepareWithInvocationTarget:self] restoreBase:before];
+    }
+    if (selection.location!=NSNotFound && NSMaxRange(selection)<=self.string.length) {
+        self.selectedRange=selection;
+        [self scrollRangeToVisible:selection];
+        [[history prepareWithInvocationTarget:self] restoreSelection:selection onUndo:NO];
+    }
     [history endUndoGrouping];
     history.groupsByEvent=automatic;
     [self breakUndoCoalescing];
@@ -221,10 +258,9 @@ extern void axio_text_changed(void *context, bool edited);
         i=end;
     }
     if (outdent && !removed) return;
-    [self replaceRange:lines withDraft:value];
-    self.selectedRange=selection.length ? NSMakeRange(lines.location,value.length) :
+    NSRange after=selection.length ? NSMakeRange(lines.location,value.length) :
         NSMakeRange(MAX(lines.location+removed,selection.location)-removed,0);
-    [self scrollRangeToVisible:self.selectedRange];
+    [self replaceRange:lines withDraft:value fromBase:nil toBase:nil selection:after];
 }
 - (void)insertTab:(id)sender {
     if ([self editingSource]) [self shiftIndent:NO];
@@ -501,6 +537,52 @@ bool axio_recover(void *view, uint64_t revision, const char *s, size_t length) {
     return [text.string isEqualToString:value];
 }
 
+bool axio_edit_lines(void *view, uint64_t revision, size_t start, size_t end,
+                     const char *s, size_t length, size_t anchor, size_t caret) {
+    AxioTextView *text=textView(view);
+    if (![text editingSource] || text.field || text.undoManager.groupingLevel ||
+        revision!=text.revision || start>end || end>text.string.length) return false;
+    NSString *value=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    if (!value || anchor>caret || caret>text.string.length-(end-start)+value.length) return false;
+    NSRange range=NSMakeRange(start,end-start), selection=NSMakeRange(anchor,caret-anchor);
+    if ([[text.string substringWithRange:range] isEqualToString:value]) {
+        text.selectedRange=selection;
+        [text scrollRangeToVisible:selection];
+        return true;
+    }
+    [text replaceRange:range withDraft:value fromBase:nil toBase:nil selection:selection];
+    return text.revision!=revision;
+}
+
+// A combined edit changes which disk contents the next Save may replace.
+// Carry that change in the same undo group as the text replacement.
+bool axio_combine(void *view, const char *s, const char *original, const char *disk, size_t start, size_t end) {
+    AxioTextView *text=textView(view);
+    if (![text editingSource] || text.field || text.undoManager.groupingLevel) return false;
+    NSString *value=[NSString stringWithUTF8String:s];
+    NSString *before=[NSString stringWithUTF8String:original];
+    NSString *after=[NSString stringWithUTF8String:disk];
+    if (!value.length || !before || !after || start>end || end>value.length ||
+        [text.string isEqualToString:value]) return false;
+    [text replaceRange:NSMakeRange(0,text.string.length) withDraft:value fromBase:before toBase:after
+              selection:NSMakeRange(start,end-start)];
+    return [text.string isEqualToString:value];
+}
+
+void axio_mark_saved(void *view) {
+    AxioTextView *text=textView(view);
+    if (text.combineBase) text.combineBase=text.string;
+}
+
+const char *axio_take_base(void *view) {
+    AxioTextView *text=textView(view);
+    NSString *base=text.pendingBase;
+    if (!base) return NULL;
+    text.repaired=base;
+    text.pendingBase=nil;
+    return base.UTF8String;
+}
+
 // A result belongs to one uninterrupted selection in a focused prompt.
 // Moving away and back, including undo, cannot revive a stale result.
 uint64_t axio_draft_stamp(void *view) {
@@ -516,6 +598,28 @@ bool axio_draft_insert(void *view, uint64_t stamp, const char *s, size_t length)
     if (!value || history.groupingLevel) return false;
     [text replaceRange:text.selectedRange withDraft:value];
     return text.stamp!=stamp;
+}
+// A picker borrows focus from the prompt. Its destination is a range
+// in a particular revision, independent of the dictation focus stamp.
+bool axio_prompt_range(void *view, size_t *start, size_t *end) {
+    AxioTextView *text=textView(view);
+    if (!text.agent || !text.editable || text.hasMarkedText || text.selectedRanges.count!=1) return false;
+    NSRange range=text.selectedRange;
+    *start=[[text.string substringToIndex:range.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    *end=*start+[[text.string substringWithRange:range] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    return true;
+}
+bool axio_complete_path(void *view, uint64_t revision, size_t start, const char *s, size_t length) {
+    AxioTextView *text=textView(view);
+    if (!text.agent || !text.editable || text.hasMarkedText || text.selectedRanges.count!=1 ||
+        text.revision!=revision || text.undoManager.groupingLevel || !length) return false;
+    NSRange range=text.selectedRange;
+    if (start>range.location || NSMaxRange(range)>text.string.length) return false;
+    NSString *value=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    if (!value) return false;
+    [text replaceRange:NSMakeRange(start,NSMaxRange(range)-start) withDraft:value fromBase:nil toBase:nil
+              selection:NSMakeRange(start+value.length,0)];
+    return text.revision!=revision;
 }
 bool axio_selection(void *view, size_t *start, size_t *end) {
     AxioTextView *text=textView(view);
@@ -545,6 +649,40 @@ void axio_text_history(bool redo) {
         [target tryToPerform:redo ? @selector(redo:) : @selector(undo:) with:nil];
 }
 size_t axio_cursor(void *view) {return textView(view).selectedRange.location;}
+bool axio_viewport(void *view, size_t *at, double *clipped, double *left) {
+    AxioTextView *text=textView(view);
+    NSClipView *clip=text.enclosingScrollView.contentView;
+    if (text.draft || !text.editable || text.hasMarkedText || NSIsEmptyRect(clip.bounds) ||
+        !text.string.length) return false;
+    NSLayoutManager *layout=text.layoutManager;
+    CGFloat y=NSMinY(clip.bounds)-text.textContainerOrigin.y;
+    NSUInteger glyph=[layout glyphIndexForPoint:NSMakePoint(0,MAX(0,y))
+        inTextContainer:text.textContainer fractionOfDistanceThroughGlyph:NULL];
+    if (glyph>=layout.numberOfGlyphs) return false;
+    NSRange row;
+    NSRect box=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:&row];
+    *at=[layout characterIndexForGlyphAtIndex:row.location];
+    *clipped=y-NSMinY(box);
+    *left=NSMinX(clip.bounds);
+    return true;
+}
+void axio_restore_viewport(void *view, size_t at, double clipped, double left) {
+    AxioTextView *text=textView(view);
+    if (text.draft || !text.editable || text.hasMarkedText || at>text.string.length) return;
+    NSLayoutManager *layout=text.layoutManager;
+    [layout ensureLayoutForTextContainer:text.textContainer];
+    NSRect box=at==text.string.length ? layout.extraLineFragmentRect :
+        [layout lineFragmentRectForGlyphAtIndex:[layout glyphIndexForCharacterAtIndex:at] effectiveRange:NULL];
+    if (NSIsEmptyRect(box)) return;
+    // NSTextView can adjust scrollPoint: to a different line. Restore the
+    // clip view directly so even a partially visible row stays put.
+    NSScrollView *scroll=text.enclosingScrollView;
+    NSClipView *clip=scroll.contentView;
+    NSRect target=clip.bounds;
+    target.origin=NSMakePoint(left, NSMinY(box)+text.textContainerOrigin.y+clipped);
+    [clip scrollToPoint:[clip constrainBoundsRect:target].origin];
+    [scroll reflectScrolledClipView:clip];
+}
 bool axio_location(void *view, size_t *start, size_t *end) {
     AxioTextView *text=textView(view);
     if (text.draft || !text.editable || text.hasMarkedText || text.selectedRanges.count!=1) return false;
@@ -581,7 +719,7 @@ size_t axio_current_column(void *view) {
 
 // Build a bounded result first. AppKit then receives a single undoable edit.
 // A single replacement only acts on an exact, currently selected match.
-NSInteger axio_replace(void *view,const char *s,size_t length,const char *bytes,size_t size,bool all) {
+NSInteger axio_replace(void *view,const char *s,size_t length,const char *bytes,size_t size,bool all,AxioMatch options) {
     AxioTextView *text=textView(view);
     if (text.draft || !text.editable || text.hasMarkedText || text.undoManager.groupingLevel) return -1;
     const NSUInteger limit=1024*1024;
@@ -591,16 +729,17 @@ NSInteger axio_replace(void *view,const char *s,size_t length,const char *bytes,
     if (!value || !query.length) return 0;
     size_t sourceBytes;
     NSString *source=exportText(text,&sourceBytes);
-    NSRange range=all?NSMakeRange(0,source.length):text.selectedRange;
+    NSRange range=text.selectedRange;
     NSUInteger at=0, count=0, copied=0;
     NSMutableString *result=[NSMutableString string];
     while (at<source.length) {
-        NSRange hit=nextMatch(source,query,at);
+        NSRange hit=nextMatch(source,query,at,options);
         if (hit.location==NSNotFound) break;
         at=NSMaxRange(hit);
         if (!all && !NSEqualRanges(hit,range)) continue;
         count++;
         if (!all) break;
+        if (count==1) range.location=copied=hit.location;
         @autoreleasepool {
             [result appendString:[source substringWithRange:NSMakeRange(copied,hit.location-copied)]];
             [result appendString:value];
@@ -610,13 +749,14 @@ NSInteger axio_replace(void *view,const char *s,size_t length,const char *bytes,
     }
     if (!count) return 0;
     if (all) {
-        [result appendString:[source substringFromIndex:copied]];
+        range.length=copied-range.location;
         value=result;
     }
-    NSUInteger kept=all?0:sourceBytes-
+    NSUInteger kept=sourceBytes-
         [[source substringWithRange:range] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if (kept+[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>limit) return -2;
-    [text replaceRange:range withDraft:value];
+    [text replaceRange:range withDraft:value fromBase:nil toBase:nil
+             selection:NSMakeRange(range.location+value.length,0)];
     [text scrollRangeToVisible:text.selectedRange];
     return count;
 }

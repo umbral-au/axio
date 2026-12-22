@@ -162,7 +162,7 @@ int main(void) {
 
         text.searching=YES;
         size_t current=0;
-        expect(axio_find(view,"Sentence 119",12,0,&current)==1, "last sentence not found");
+        expect(axio_find(view,"Sentence 119",12,0,&current,(AxioMatch){0})==1, "last sentence not found");
         NSRange match=text.selectedRange;
         CGFloat anchored=top(view);
         [paragraph appendString:[@" Continuing the reply." stringByPaddingToLength:3000 withString:@" more" startingAtIndex:0]];
@@ -170,7 +170,7 @@ int main(void) {
         show(view,"chat 1 3",growing);
         expect(top(view)==anchored && NSEqualRanges(text.selectedRange,match),
             "streaming moved the reader or lost the selected match inside a changing block");
-        expect(axio_find(view,"Continuing",10,2,&current)==1 && current==0 &&
+        expect(axio_find(view,"Continuing",10,2,&current,(AxioMatch){0})==1 && current==0 &&
             top(view)==anchored, "a passive recount must not jump to a new match");
         text.searching=NO;
         axio_transcript_latest(view);
@@ -186,10 +186,10 @@ int main(void) {
         expect(top(view)==0,"streaming pulled the reader away from older messages");
 
         show(view, "chat 1 4", @[body, prompt]);
-        expect(axio_find(view,"tide",4,3,&current)==2 && current==2 &&
+        expect(axio_find(view,"tide",4,3,&current,(AxioMatch){0})==2 && current==2 &&
             NSEqualRanges(text.selectedRange,[text.string rangeOfString:@"tide" options:NSBackwardsSearch]),
             "a saved prompt match selected the earlier reply instead");
-        expect(axio_find(view,"tide",4,-1,&current)==2 && current==1,
+        expect(axio_find(view,"tide",4,-1,&current,(AxioMatch){0})==2 && current==1,
             "normal Find navigation must still visit replies");
 
         show(view,"paged",@[block(@"label",@[run(@"Tide",0,nil)],nil),

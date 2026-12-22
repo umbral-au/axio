@@ -881,7 +881,8 @@ permission modes keep working names until the first terminal release.
       external changes and let the user remove copies or close a project.
   12. Navigate to a one-based line and column from the editor, Quick
       Open or a file link. Count composed characters. Return to earlier
-      selections across tabs within a project. Reject stale locations
+      selections across tabs within a project, including intact lines
+      shifted by edits elsewhere. Reject stale or ambiguous locations
       without switching files. In the Rust editor, move and
       select across wrapped rows, group consecutive typing and deletion,
       and keep paste and dictation separate in the undo history.
@@ -953,6 +954,131 @@ permission modes keep working names until the first terminal release.
       decisions. Keep Find open on save, replace only a selected match
       and return focus to the file for Undo after Replace all. Protect
       unsent questions when a turn fails to start.
+  35. Keep a terminal selection with its text in scrollback. If it is
+      lost, leave the clipboard unchanged. Keep controls within a short
+      window and let keyboard users read and answer Linux confirmations.
+  36. Combine several separate edits on either side without writing.
+      Undo and redo the result together with its selection and disk
+      version. Recognize identical external saves without rewriting.
+      Protect files that become unavailable during close or removal.
+      Preserve reading position across tabs and respect code and line
+      boundaries in the portable editor.
+  37. Keep the chosen file and match through delayed scans, line and
+      column edits and the switch from Find to Replace. Discard stale
+      choices. Page through long lists using the keyboard.
+  38. Resume each project's saved chat without displacing new drafts.
+      Identify recovered follow-ups waiting for a saved chat. Reopen
+      a closed file past an unavailable one and keep the reading position
+      when another tool inserts lines above it.
+  39. Keep the reading position and selection in each open conversation.
+      Follow changes to the reply without selecting unrelated words.
+      Keep explicit Find and navigation requests ahead of incoming text.
+  40. Add selected live or frozen terminal output to the current chat
+      draft in one undoable step. Keep the selection separate from
+      clipboard operations. Refuse a missing, lost or stale selection,
+      likely credentials, invisible formatting and oversized prompts.
+  41. Open a selected terminal location from the grid or a Find snapshot.
+      Validate the file and position before leaving the current editor.
+      Preserve the draft, file edits, Undo and editor navigation history.
+  42. Insert a project-relative file name at the prompt caret, over
+      selected text or in place of an explicit `@prefix`. Accept an
+      optional line and column. Leave the prompt editable without
+      attaching file contents, opening an editor or sending a turn.
+      Cancel stale picks and make each insertion one undoable edit.
+  43. Move an unsent project prompt to another open, idle chat with
+      an empty prompt. Preserve the cursor and undo history. Keep each
+      chat's settings and follow-ups in place. Refuse stale choices,
+      keep recovery age and priority, and never send during the move.
+  44. Narrow file, review and project searches by case and whole words.
+      Apply the same rules to counts, navigation and replacement. Cancel
+      pending project choices when filters change and restore each
+      search's filters when opening its results. Keep conversation and
+      terminal searches independent.
+  45. Move, duplicate and comment source lines in the current file.
+      Follow the selected text through Undo and Redo without changing
+      disk. Reject stale choices and respect composed characters, local
+      line endings and the boundary at the start of the next line.
+- **Verification for 45.** [Line edit tests](../../desktop/src/project/lines.rs)
+  cover mixed endings, comment styles, selection direction and size.
+  The [window trial](../../desktop/tests/window/lines.rs) checks shortcuts,
+  Commands, Find, review and unsaved edits in both editors.
+  [Native](../../desktop/tests/TextViewUndo.m) and
+  [portable](../../desktop/src/portable/model.rs) tests cover composition,
+  indentation and undo history.
+- **Verification for 44.** The [window trial](../../desktop/tests/window/precision.rs)
+  checks pointer and keyboard input, replacement focus, narrow layout,
+  review, undo, stale clicks and pending project searches in both editors.
+  [Project tests](../../desktop/src/picker/search.rs) cover unsaved edits
+  and disk. [AppKit](../../desktop/tests/TextViewReview.m) and
+  [portable](../../desktop/src/portable/model.rs) tests check Unicode,
+  identifier boundaries, overlapping candidates and replacement size.
+- **Verification for 43.** [Picker tests](../../desktop/src/picker/transfer.rs)
+  cover duplicate names, eligibility and deliberate selection.
+  [Project tests](../../desktop/src/project.rs) check whitespace, titles
+  and queued messages. [Recovery tests](../../desktop/src/drafts/tests.rs)
+  check the storage limit, expiry and reopening. The [window trial](../../desktop/tests/window/transfer.rs)
+  exercises keyboard and mouse moves, cancellation, stale input, cursor
+  position, Undo and Redo in both editors.
+- **Verification for 42.** [Path tests](../../desktop/src/picker/paths.rs)
+  cover token boundaries, Unicode, visible names and the 64 KiB limit.
+  The [window trial](../../desktop/tests/window/paths.rs) checks the
+  shortcut and pointer, Escape, focus, Undo and Redo, and an edit made
+  while a file scan is pending in both text renderers.
+- **Verification for 41.** [Project tests](../../desktop/src/project/diagnostic.rs)
+  cover diagnostic formats, Unicode columns, unsaved content, unavailable
+  positions, linked files and project boundaries. [Terminal tests](../../desktop/src/terminal/tests.rs)
+  exercise wrapped and evicted selections. The [window trial](../../desktop/tests/window/output.rs)
+  opens a location from an expanded shell, checks the visible row, uses
+  Back and Forward and opens a snapshot match while the live selection
+  points elsewhere. It checks Undo and clicks both controls at 150%
+  text size in a 730 × 470 window. It checks that the buttons fit
+  and leave room for the longer Windows shell name.
+- **Verification for 40.** [Terminal tests](../../desktop/src/terminal/tests.rs)
+  cover wrapped and wide text, scrollback, evicted rows, partial credential
+  selections, blank cells, hidden characters and byte limits.
+  The [output trial](../../desktop/tests/window/output.rs) exercises
+  keyboard and pointer input in both renderers with a disposable shell.
+  It checks the exact draft, focus, Undo, a changed live screen, a
+  refreshed snapshot, a changed Find query, a chat switch and a pending
+  confirmation. The tests use synthetic output.
+- **Verification for 39.** The [reading trial](../../desktop/tests/window/reading.rs)
+  checks a 120-paragraph conversation in both renderers. It switches
+  chats and projects, changes status, inserts a tool step, replaces
+  selected words and tests Find and Jump to latest during updates.
+  The portable trial also injects a wheel event before repaint.
+  [Position tests](../../desktop/src/transcript/reading.rs) cover long
+  selections, duplicate lines and combining marks. The [history trial](../../desktop/tests/window/history.rs)
+  opens Find during a pending restore and checks the selected chat and focus.
+- **Verification for 38.** The [history trial](../../desktop/tests/window/history.rs)
+  resumes two projects while typing in one. The [queue tests](../../desktop/src/drafts/queues/tests.rs)
+  check counts before consent and after opening the matching chat.
+  The [navigation trial](../../desktop/tests/window/navigation.rs)
+  checks tab order, selection, Back and Forward, then inserts 20 lines
+  above the visible row of a 400-line file and checks the row and cursor
+  independently. [Project tests](../../desktop/src/project/navigation.rs)
+  cover missing files, history limits, Unicode, unchanged lines after
+  edits, line ends, repeated braces and duplicate destinations.
+  They also verify that search still
+  rejects stale results.
+- **Verification for 37.** The [navigation trial](../../desktop/tests/window/navigation.rs)
+  runs with both the portable editor and native macOS text views.
+  It checks Return during a scan, cancelling by editing or moving focus,
+  mouse clicks on old rows, replacement across files, Undo and page keys.
+  [Picker tests](../../desktop/src/picker.rs) check positions and ranking.
+  [Project search tests](../../desktop/src/picker/search.rs) check the
+  retained buffer after Undo and the next match after an edit.
+- **Verification for 36.** The [editor trial](../../desktop/tests/window/editor.rs)
+  checks scrolling, double-click selection, word deletion, Undo, Save All
+  and draft recovery. The [native undo test](../../desktop/tests/TextViewUndo.m)
+  checks the disk version after switching files, typing, Undo and Redo.
+  The [interaction trial](../../desktop/tests/window/interaction.rs)
+  deletes files during three kinds of confirmation and checks the
+  workspace keeps the last copy.
+- **Verification for 35.** [Terminal tests](../../desktop/src/terminal/tests.rs)
+  cover output during a drag, wide characters, fixed rows, full history
+  and replaced text. The [interaction trial](../../desktop/tests/window/interaction.rs)
+  exercises small scrolls and the Linux dialog in a hidden window, tests
+  cancelled file decisions and checks the drawn layout at minimum height.
 - **Verification for 34.** The [editor trial](../../desktop/tests/window/editor.rs)
   switches focus, undoes a bulk replacement, changes a file during a
   close decision and repeats save and discard. [Draft tests](../../desktop/src/drafts/tests.rs)
@@ -991,7 +1117,12 @@ permission modes keep working names until the first terminal release.
   a newer save or a change of recovery mode.
   [Editor trials](../../desktop/tests/window/editor.rs) exercise wrapping,
   bulk save, reopening and undoing combined edits. [Project tests](../../desktop/src/project.rs)
-  cover preflight failure, overlap and queue bounds. [Syntax tests](../../desktop/src/syntax.rs)
+  cover preflight failure, identical external saves and queue bounds.
+  [Combination tests](../../desktop/src/project/merge.rs) cover moved
+  blocks, repeated lines, conflicting insertions and mixed line endings.
+  The [navigation trial](../../desktop/tests/window/navigation.rs) checks
+  selection, Undo and Redo and a second disk change in both editors.
+  [Syntax tests](../../desktop/src/syntax.rs)
   check offsets in Unicode source. [AppKit tests](../../desktop/tests/TextViewUndo.m)
   check that temporary styling and wrapping preserve selection and undo.
   For 23, the [restart trial](../../desktop/tests/window/history.rs)

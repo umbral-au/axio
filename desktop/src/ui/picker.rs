@@ -10,6 +10,10 @@ impl Axio {
             _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
                 String::new()
             }
+            _ if picker.pending_open.is_some() && picker.inserting_path() => {
+                "Inserting when ready…".to_owned()
+            }
+            _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
             _ if picker.project_search && self.field.text().is_empty() => String::new(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
@@ -47,6 +51,8 @@ impl Axio {
                     "Search visible files and unsaved edits in this project."
                 } else if picker.project_search {
                     "Try another phrase on one line, up to 1 KiB."
+                } else if picker.moving_draft && picker.entries.is_empty() {
+                    "Open another idle chat with an empty prompt in this project."
                 } else if picker.queue && picker.entries.is_empty() {
                     "No queued follow-ups in this chat."
                 } else if picker.activity.is_some() && picker.entries.is_empty() {
@@ -75,6 +81,7 @@ impl Axio {
                 .p(px(12.)),
             );
         }
+        let revision = self.field.revision();
         for (n, i) in picker.matches.iter().enumerate() {
             let e = &picker.entries[*i];
             let (dir, title) = if let Command::OpenHit(hit) = &e.command {
@@ -121,6 +128,8 @@ impl Axio {
                 Command::CreateFile(..)
                 | Command::NewFile
                 | Command::File(_)
+                | Command::InsertPath
+                | Command::PlacePath(_)
                 | Command::OpenHit(_)
                 | Command::FocusFile => Icon::File,
                 Command::RecentProjects
@@ -134,7 +143,10 @@ impl Axio {
                 Command::Terminal => Icon::Terminal,
                 Command::Choose(_) => Icon::Chat,
                 Command::NewChat => Icon::Note,
-                Command::Chat(..) | Command::NextUnread => Icon::Chat,
+                Command::Chat(..)
+                | Command::NextUnread
+                | Command::MoveDraft
+                | Command::MoveDraftTo(_) => Icon::Chat,
                 Command::ActivityList | Command::ActivityFilter(_) | Command::DraftRecovery => {
                     Icon::History
                 }
@@ -190,7 +202,9 @@ impl Axio {
                             .hover(|s| s.bg(SURFACE_HOVER))
                             .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
                             .on_click(cx.listener(move |app, _, w, cx| {
-                                app.select_entry(cmd.clone(), w, cx)
+                                if app.picker.is_some() && app.field.revision() == revision {
+                                    app.select_entry(cmd.clone(), w, cx)
+                                }
                             }))
                     }),
             );
@@ -210,6 +224,8 @@ impl Axio {
             "Jump to changed line"
         } else if picker.recent {
             "Recent projects"
+        } else if picker.moving_draft {
+            "Move draft to another chat"
         } else if picker.queue {
             "Queued follow-ups"
         } else if picker.shortcuts {
@@ -220,6 +236,8 @@ impl Axio {
             "Find in project"
         } else if picker.activity.is_some() {
             "Agent activity"
+        } else if picker.inserting_path() {
+            "Insert file path"
         } else if picker.files {
             "Quick open"
         } else {
@@ -270,12 +288,15 @@ impl Axio {
                                     .child(muted(keys::hint("⇧⌘⌫", "Ctrl+Shift+Del"))),
                                 )
                             })
-                            .when(self.index != 0 && !picker.queue, |s| {
-                                s.child(
-                                    button("mode", other, Icon::Search, cmd, cx)
-                                        .child(muted(shortcut)),
-                                )
-                            })
+                            .when(
+                                self.index != 0 && !picker.queue && !picker.moving_draft,
+                                |s| {
+                                    s.child(
+                                        button("mode", other, Icon::Search, cmd, cx)
+                                            .child(muted(shortcut)),
+                                    )
+                                },
+                            )
                             .child(
                                 button("dismiss-picker", "", Icon::Close, Command::CancelField, cx)
                                     .aria_label("Close picker"),
@@ -299,12 +320,30 @@ impl Axio {
                                     .h(px(32.))
                                     .key_context(if picker.queue {
                                         "Picker FollowUps"
+                                    } else if picker.project_search {
+                                        "Picker ProjectFind"
+                                    } else if picker.inserting_path() || picker.moving_draft {
+                                        "Picker DraftPicker"
                                     } else {
                                         "Picker"
                                     })
                                     .child(self.field.view.clone()),
-                            ),
+                            )
+                            .when(picker.project_search, |r| {
+                                let r = search_filters(r, picker.search_options, true, cx);
+                                #[cfg(feature = "navigation-trial")]
+                                let r = r.on_children_prepainted(|items, w, _| {
+                                    runner::measure_find(items, 1, w)
+                                });
+                                r
+                            }),
                     )
+                    .when(picker.moving_draft && !picker.entries.is_empty(), |s| {
+                        s.child(
+                            muted("Empty prompts in this project · Type or select a chat")
+                                .truncate(),
+                        )
+                    })
                     .when(picker.queue, |s| {
                         s.child(muted(if self.project().chat().note.is_empty() {
                             "This chat only · Load a draft to edit it before sending."
@@ -358,8 +397,12 @@ impl Axio {
                                     .border_color(BORDER_DEFAULT)
                                     .child(muted("↑ ↓  Select"))
                                     .when(!picker.shortcuts, |s| {
-                                        s.child(muted(if picker.go_to.is_some() {
+                                        s.child(muted(if picker.inserting_path() {
+                                            "↵  Insert name only"
+                                        } else if picker.go_to.is_some() {
                                             "↵  Go"
+                                        } else if picker.moving_draft {
+                                            "↵  Move draft"
                                         } else if picker.queue {
                                             "↵  Load draft"
                                         } else if picker.choosing.is_some() {

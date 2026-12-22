@@ -37,7 +37,35 @@ unsafe extern "C" {
     fn axio_text_height(view: *mut c_void, line: *mut f64) -> f64;
     fn axio_revision(view: *mut c_void) -> u64;
     fn axio_recover(view: *mut c_void, revision: u64, text: *const c_char, length: usize) -> bool;
+    fn axio_edit_lines(
+        view: *mut c_void,
+        revision: u64,
+        start: usize,
+        end: usize,
+        s: *const c_char,
+        length: usize,
+        anchor: usize,
+        caret: usize,
+    ) -> bool;
+    fn axio_combine(
+        view: *mut c_void,
+        text: *const c_char,
+        original: *const c_char,
+        disk: *const c_char,
+        start: usize,
+        end: usize,
+    ) -> bool;
+    fn axio_take_base(view: *mut c_void) -> *const c_char;
+    fn axio_mark_saved(view: *mut c_void);
     fn axio_selection(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
+    fn axio_prompt_range(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
+    fn axio_complete_path(
+        view: *mut c_void,
+        revision: u64,
+        start: usize,
+        text: *const c_char,
+        length: usize,
+    ) -> bool;
     fn axio_append_context(view: *mut c_void, text: *const c_char, length: usize) -> bool;
     fn axio_draft_stamp(view: *mut c_void) -> u64;
     fn axio_draft_insert(view: *mut c_void, stamp: u64, text: *const c_char, length: usize)
@@ -52,6 +80,8 @@ unsafe extern "C" {
     fn axio_jump_to(view: *mut c_void, line: usize, column: usize) -> bool;
     fn axio_cursor(view: *mut c_void) -> usize;
     fn axio_location(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
+    fn axio_viewport(view: *mut c_void, at: *mut usize, clipped: *mut f64, left: *mut f64) -> bool;
+    fn axio_restore_viewport(view: *mut c_void, at: usize, clipped: f64, left: f64);
     fn axio_restore_location(view: *mut c_void, start: usize, end: usize) -> bool;
     fn axio_text_get(view: *mut c_void, length: *mut usize) -> *const c_char;
 }
@@ -153,6 +183,57 @@ impl Editor {
         // SAFETY: the editor owns the main-thread text view.
         unsafe { axio_revision(self.raw.as_ptr()) }
     }
+    pub fn edit_lines(&self, revision: u64, edit: crate::project::lines::Edit) -> bool {
+        // SAFETY: AppKit copies the replacement during this main-thread call.
+        unsafe {
+            axio_edit_lines(
+                self.raw.as_ptr(),
+                revision,
+                edit.range.start,
+                edit.range.end,
+                edit.value.as_ptr().cast(),
+                edit.value.len(),
+                edit.after.anchor,
+                edit.after.caret,
+            )
+        }
+    }
+    pub fn combine(
+        &self,
+        text: &str,
+        original: &str,
+        disk: &str,
+        at: crate::project::Selection,
+    ) -> bool {
+        let [Ok(text), Ok(original), Ok(disk)] = [text, original, disk].map(std::ffi::CString::new)
+        else {
+            return false;
+        };
+        // SAFETY: AppKit copies all three strings into this view's undo group.
+        unsafe {
+            axio_combine(
+                self.raw.as_ptr(),
+                text.as_ptr(),
+                original.as_ptr(),
+                disk.as_ptr(),
+                at.anchor.min(at.caret),
+                at.anchor.max(at.caret),
+            )
+        }
+    }
+    pub fn mark_saved(&self) {
+        // SAFETY: The editor owns this main-thread view.
+        unsafe { axio_mark_saved(self.raw.as_ptr()) }
+    }
+    pub fn take_base(&self) -> Option<String> {
+        // SAFETY: Copy the view's UTF-8 string before the next call into AppKit.
+        let base = unsafe { axio_take_base(self.raw.as_ptr()) };
+        (!base.is_null()).then(|| {
+            unsafe { std::ffi::CStr::from_ptr(base) }
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
     pub fn recover(&self, revision: u64, text: &str) -> bool {
         // SAFETY: the native view validates its generation and copies the text.
         unsafe {
@@ -168,6 +249,23 @@ impl Editor {
         let (mut start, mut end) = (0, 0);
         // SAFETY: The attached AppKit view writes two UTF-8 offsets synchronously.
         unsafe { axio_selection(self.raw.as_ptr(), &mut start, &mut end) }.then_some(start..end)
+    }
+    pub fn prompt_range(&self) -> Option<std::ops::Range<usize>> {
+        let (mut start, mut end) = (0, 0);
+        // SAFETY: the native prompt writes byte offsets on the main thread.
+        unsafe { axio_prompt_range(self.raw.as_ptr(), &mut start, &mut end) }.then_some(start..end)
+    }
+    pub fn complete_path(&self, revision: u64, before: &str, value: &str) -> bool {
+        // SAFETY: AppKit uses UTF-16 positions and copies the input synchronously.
+        unsafe {
+            axio_complete_path(
+                self.raw.as_ptr(),
+                revision,
+                before.encode_utf16().count(),
+                value.as_ptr().cast(),
+                value.len(),
+            )
+        }
     }
     pub fn append_context(&self, text: &str) -> bool {
         // SAFETY: The main-thread view copies the supplied bytes before returning.
@@ -205,6 +303,16 @@ impl Editor {
     }
     pub fn cursor(&self) -> usize {
         unsafe { axio_cursor(self.raw.as_ptr()) }
+    }
+    pub fn viewport(&self) -> Option<crate::project::position::Viewport> {
+        let (mut at, mut clipped, mut left) = (0, 0., 0.);
+        // SAFETY: AppKit writes the visible row and pixel offsets synchronously.
+        unsafe { axio_viewport(self.raw.as_ptr(), &mut at, &mut clipped, &mut left) }
+            .then_some(crate::project::position::Viewport { at, clipped, left })
+    }
+    pub fn restore_viewport(&self, view: crate::project::position::Viewport) {
+        // SAFETY: this attached view validates the new character index on the main thread.
+        unsafe { axio_restore_viewport(self.raw.as_ptr(), view.at, view.clipped, view.left) }
     }
     pub fn location(&self) -> Option<crate::project::Selection> {
         let (mut anchor, mut caret) = (0, 0);

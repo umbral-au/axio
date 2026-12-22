@@ -40,6 +40,13 @@ pub fn ignoring_interrupts<T>(start: impl FnOnce() -> T) -> T {
     result
 }
 
+#[derive(Clone, PartialEq)]
+pub struct OutputTarget {
+    project: usize,
+    chat: usize,
+    snapshot: Option<gpui::FocusHandle>,
+}
+
 pub struct Work {
     pub chats: Vec<Chat>,
     pub shell: Option<Terminal>,
@@ -424,10 +431,7 @@ impl Axio {
     }
 
     pub fn confirm_stop(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming
-            || window.has_active_prompt()
-            || self.project().chat().agent.target() != Some(id)
-        {
+        if self.decision_pending(window) || self.project().chat().agent.target() != Some(id) {
             return;
         }
         let project = self.index;
@@ -472,7 +476,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.confirming || window.has_active_prompt() {
+        if self.decision_pending(window) {
             return;
         }
         if !allow {
@@ -491,7 +495,7 @@ impl Axio {
             (
                 "Run this command once?",
                 format!(
-                    "{}\n\n{}\n\nRuns with your account permissions, including access beyond this folder. Output can go to the provider.",
+                    "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
                     p.root.display(),
                     review.preview
                 ),
@@ -527,7 +531,7 @@ impl Axio {
                     {
                         app.fail("The request or editor changed. No approval was sent.");
                     } else {
-                        app.transcript.follow();
+                        app.follow_reply();
                         app.project_mut().stale = true;
                     }
                 }
@@ -535,6 +539,75 @@ impl Axio {
             });
         })
         .detach();
+    }
+
+    pub fn output_target(&self, cx: &App) -> OutputTarget {
+        OutputTarget {
+            project: self.index,
+            chat: self.project().selected,
+            snapshot: self.output.as_ref().map(|view| view.view.focus_handle(cx)),
+        }
+    }
+
+    fn finish_output_selection(&mut self) {
+        self.close_find();
+        // Revealing the editor or composer may resize the grid. Don't
+        // report a successfully used selection as lost.
+        self.work_mut().shell.as_mut().unwrap().selected.clear();
+    }
+
+    pub fn open_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = if let Some(reader) = &self.output {
+            reader
+                .selection()
+                .and_then(|range| reader.text().get(range).map(str::to_owned))
+                .ok_or("Select a file location in the terminal snapshot first.")
+        } else {
+            let t = self.work_mut().shell.as_mut().unwrap();
+            t.selected
+                .excerpt(t.parser.screen_mut())
+                .map(|(_, text)| text)
+        };
+        match text.and_then(|s| self.project_mut().open_diagnostic(&s)) {
+            Err(message) => self.tell(message),
+            Ok(at) => {
+                self.finish_output_selection();
+                self.display(window, cx);
+                if self.document.restore_location(at) {
+                    let path = self.project().active.as_deref().unwrap();
+                    let note = if self.project().current().unwrap().dirty() {
+                        " · unsaved edits may have moved this line"
+                    } else {
+                        ""
+                    };
+                    self.tell(format!(
+                        "Opened {path}:{}:{}{note}",
+                        self.document.line(),
+                        self.document.column()
+                    ));
+                } else {
+                    self.tell("This editor position is unavailable.");
+                }
+            }
+        }
+    }
+
+    pub fn add_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.project().chat().note.len();
+        let block = if let Some(reader) = &self.output {
+            reader
+                .selection()
+                .ok_or("Select text in the terminal snapshot first.")
+                .and_then(|range| terminal::snapshot_draft(&reader.text(), range, draft))
+        } else {
+            let Some(t) = self.work_mut().shell.as_mut() else {
+                return;
+            };
+            t.selected.draft(t.parser.screen_mut(), draft)
+        };
+        if self.append_to_draft(block, "Terminal selection added", window, cx) {
+            self.finish_output_selection();
+        }
     }
 
     pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -558,24 +631,45 @@ impl Axio {
         message: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        match block {
-            Err(message) => self.fail(message),
-            Ok(text) if self.editor.append_context(&text) => {
-                self.capture_prompt();
-                if self.compact(window) {
-                    self.project_mut().dock = None;
-                }
-                self.focus_editor(window, cx);
-                self.tell(format!("{message} to the draft. Check it before sending."));
+    ) -> bool {
+        let text = match block {
+            Err(message) => {
+                self.fail(message);
+                return false;
             }
-            Ok(_) => self.fail("Finish editing the draft before adding a selection."),
+            Ok(text) => text,
+        };
+        if !self.editor.append_context(&text) {
+            self.fail("Finish editing the draft before adding a selection.");
+            return false;
+        }
+        self.show_draft(window, cx);
+        self.tell(format!("{message} to the draft. Check it before sending."));
+        true
+    }
+
+    pub fn show_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.capture_prompt();
+        self.work_mut().expanded = false;
+        if self.compact(window) {
+            self.project_mut().dock = None;
+        }
+        self.focus_editor(window, cx);
+        #[cfg(axio_appkit)]
+        {
+            let this = cx.weak_entity();
+            window.on_next_frame(move |window, cx| {
+                let _ = this.update(cx, |app, cx| {
+                    if app.editor.focused(window, cx) {
+                        app.editor.focus_text();
+                    }
+                });
+            });
         }
     }
 
     pub fn can_confirm(&mut self, window: &Window) -> bool {
-        if self.index == 0 || self.confirming || self.work().expanded || window.has_active_prompt()
-        {
+        if self.index == 0 || self.work().expanded || self.decision_pending(window) {
             return false;
         }
         if !self.project().allows_turn(agent::Mode::ReadOnly) {
@@ -677,7 +771,7 @@ impl Axio {
                     Ok(()) => {
                         app.project_mut().chat_mut().unread = false;
                         app.project_mut().chat_mut().note.clear();
-                        app.transcript.follow();
+                        app.follow_reply();
                         app.display_chat(window, cx);
                         app.watch_work(window, cx);
                     }

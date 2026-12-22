@@ -1,7 +1,12 @@
+mod diagnostic;
+pub mod lines;
 mod manage;
+mod merge;
 mod navigation;
+pub mod position;
 mod tree;
 pub use manage::Target;
+pub use merge::combine_at;
 pub use navigation::Selection;
 
 use std::collections::BTreeMap;
@@ -36,6 +41,8 @@ pub fn position_suffix(s: &str) -> Option<(&str, usize, usize)> {
 #[derive(Default)]
 pub struct Project {
     pub drafts: Option<crate::drafts::Recovery>,
+    // Recovery slot to chat index. New chats initially use their own index.
+    pub prompt_order: Vec<usize>,
     pub recoverable: bool,
     pub organization: Option<crate::drafts::Organization>,
     pub organization_unavailable: bool,
@@ -52,10 +59,11 @@ pub struct Project {
     pub active: Option<String>,
     pub buffers: BTreeMap<String, Buffer>,
     pub tabs: Vec<String>,
-    pub closed: Vec<String>,
+    pub closed: Vec<navigation::ClosedTab>,
     pub recent: Vec<String>,
     pub navigation: navigation::History,
     pub results: Option<crate::picker::search::Results>,
+    pub last_replace: Option<(String, String)>,
     pub selected: usize,
     pub collapsed: bool,
     pub dock: Option<Dock>,
@@ -78,6 +86,7 @@ pub enum Dock {
 
 #[derive(Default)]
 pub struct Chat {
+    pub reading: Option<crate::transcript::Reading>,
     #[cfg(feature = "voice-local")]
     pub dialogue: crate::conversation::Dialogue,
     pub agent: crate::agent::Agent,
@@ -130,6 +139,12 @@ pub struct Queued {
 const RECENT_PARTS: usize = 200;
 
 impl Chat {
+    pub fn draft_idle(&self) -> bool {
+        !self.archived
+            && !self.agent.running()
+            && self.agent.pending_prompt().is_none()
+            && self.agent.pending_review().is_none()
+    }
     // A saved snapshot cannot replace a turn seen only in this window, or
     // establish which of the live turns made it to disk.
     pub fn can_refresh(&self) -> bool {
@@ -375,6 +390,7 @@ pub enum Conflict {
 
 #[derive(Clone, PartialEq)]
 pub struct Buffer {
+    pub keep_history: bool,
     pub recovered_base: Option<String>,
     pub conflict: Option<Conflict>,
     pub original: String,
@@ -382,7 +398,14 @@ pub struct Buffer {
 }
 impl Buffer {
     pub fn observe_disk(&mut self, data: io::Result<String>) -> bool {
+        // Another editor can save exactly our draft. Adopt the matching
+        // bytes without replacing the file or resetting the view's history.
+        let was_dirty = self.dirty();
         let next = match data {
+            Ok(text) if was_dirty && self.recovered_base.is_none() && text == self.text => {
+                self.original = text;
+                None
+            }
             Ok(text)
                 if self
                     .recovered_base
@@ -397,8 +420,11 @@ impl Buffer {
             Ok(text) => Some(Conflict::Changed(text)),
             Err(_) => Some(Conflict::Unavailable),
         };
+        if next.is_none() {
+            self.keep_history = false;
+        }
         if next == self.conflict {
-            return false;
+            return was_dirty != self.dirty();
         }
         self.conflict = next;
         true
@@ -411,6 +437,11 @@ impl Buffer {
     }
     pub fn dirty(&self) -> bool {
         self.recovered_base.is_some() || self.text != self.original
+    }
+    // Undo can return to the old text with a pending conflict. Replacing
+    // that text on focus or tab switch would destroy the redo steps.
+    pub(super) fn keep_edits(&self) -> bool {
+        self.dirty() || self.keep_history
     }
 }
 
@@ -626,6 +657,47 @@ impl Project {
         self.chat_mut().note = std::mem::take(&mut scratch.chat_mut().note);
         true
     }
+    pub fn prompt_slot(&self, chat: usize) -> usize {
+        self.prompt_order
+            .iter()
+            .position(|&n| n == chat)
+            .unwrap_or(chat)
+    }
+    pub fn move_draft(&mut self, target: usize) -> bool {
+        let from = self.selected;
+        if self.loading
+            || from == target
+            || !self.chat().draft_idle()
+            || self.chat().note.trim().is_empty()
+            || !self
+                .work
+                .chats
+                .get(target)
+                .is_some_and(|c| c.draft_idle() && c.note.is_empty())
+        {
+            return false;
+        }
+        // Keep the original expiry and budget priority. No new recovery
+        // record, session identifier or intermediate copy goes to disk.
+        let a = self.prompt_slot(from);
+        let b = self.prompt_slot(target);
+        self.prompt_order
+            .extend(self.prompt_order.len()..self.work.chats.len());
+        self.prompt_order.swap(a, b);
+        let source = self.chat_mut();
+        let note = std::mem::take(&mut source.note);
+        let cursor = std::mem::take(&mut source.cursor);
+        if !source.has_messages()
+            && source.agent.session.is_none()
+            && source.title.starts_with("Recovered · ")
+        {
+            source.title.clear();
+        }
+        self.choose_chat(target);
+        self.chat_mut().note = note;
+        self.chat_mut().cursor = cursor;
+        true
+    }
     pub fn open(root: &Path) -> io::Result<Self> {
         let mut project = Self {
             root: root.canonicalize()?,
@@ -654,34 +726,45 @@ impl Project {
     // A result must still name the text we searched. Validate before changing
     // the active file, even if we have an older copy of the file in a tab.
     pub fn select_checked(&mut self, name: &str, stamp: Option<&str>) -> io::Result<()> {
-        if self.root.as_os_str().is_empty() {
-            return Err(problem("Open a project first."));
-        }
-        if let Some(buffer) = self.buffers.get(name).filter(|b| b.dirty()) {
-            check_stamp(&buffer.text, stamp)?;
-            self.active = Some(name.into());
-            self.check_disk();
-            return Ok(());
-        }
-        if let Err(error) = self.load(name, stamp) {
+        if let Err(error) = self.select_verified(name, |text| check_stamp(text, stamp)) {
+            // An ordinary tab switch can show the last good buffer after
+            // deletion. A specific search or history location cannot.
             if stamp.is_some() {
                 return Err(error);
             }
-            // A previously opened file can disappear. Its last good buffer
-            // must stay reachable for copying or closing, even when clean.
             let Some(buffer) = self.buffers.get_mut(name) else {
                 return Err(error);
             };
             buffer.conflict = Some(Conflict::Unavailable);
+            self.activate_file(name);
         }
-        self.activate_file(name);
         Ok(())
+    }
+    fn select_verified<T>(
+        &mut self,
+        name: &str,
+        verify: impl FnOnce(&str) -> io::Result<T>,
+    ) -> io::Result<T> {
+        if self.root.as_os_str().is_empty() {
+            return Err(problem("Open a project first."));
+        }
+        if let Some(buffer) = self.buffers.get(name).filter(|b| b.keep_edits()) {
+            let target = verify(&buffer.text)?;
+            self.active = Some(name.into());
+            self.check_disk();
+            return Ok(target);
+        }
+        let target = self.load(name, verify)?;
+        self.activate_file(name);
+        Ok(target)
     }
     pub(super) fn activate_file(&mut self, name: &str) {
         self.editor_scan = None;
         if !self.tabs.iter().any(|tab| tab == name) {
             self.tabs.push(name.into());
-            self.closed.retain(|tab| tab != name);
+            if let Some(i) = self.closed.iter().position(|tab| tab.path == name) {
+                self.restore_closed_position(i);
+            }
         }
         self.active = Some(name.into());
     }
@@ -758,6 +841,7 @@ impl Project {
         save_copy(&path, &buf.text)?;
         buf.original.clone_from(&buf.text);
         buf.recovered_base = None;
+        buf.keep_history = false;
         buf.conflict = None;
         self.stale = true;
         self.editor_scan = None;
@@ -782,13 +866,8 @@ impl Project {
     }
     fn retire_tab(&mut self, i: usize) {
         let name = self.tabs.remove(i);
-        self.buffers.remove(&name);
-        self.navigation.forget(&name);
         self.recent.retain(|tab| tab != &name);
-        self.closed.push(name);
-        if self.closed.len() > 32 {
-            self.closed.remove(0);
-        }
+        self.remember_closed(name, i);
     }
     pub fn close_other_saved(&mut self) -> Vec<String> {
         let mut closed = Vec::new();
@@ -811,17 +890,25 @@ impl Project {
         }
         closed
     }
-    fn load(&mut self, name: &str, stamp: Option<&str>) -> io::Result<()> {
+    fn load<T>(&mut self, name: &str, verify: impl FnOnce(&str) -> io::Result<T>) -> io::Result<T> {
         let text = read_text(&regular(&self.root, name)?)?;
-        check_stamp(&text, stamp)?;
+        let target = verify(&text)?;
+        if let Some(cursor) = self.positions.get_mut(name)
+            && let Some(buffer) = self.buffers.get(name)
+            && !buffer.keep_edits()
+            && buffer.text != text
+        {
+            *cursor = position::relocate(&buffer.text, &text, *cursor);
+        }
         self.install_text(name, text);
-        Ok(())
+        Ok(target)
     }
     pub(super) fn install_text(&mut self, name: &str, text: String) {
         self.editor_scan = None;
         self.buffers.insert(
             name.into(),
             Buffer {
+                keep_history: false,
                 recovered_base: None,
                 conflict: None,
                 original: text.clone(),
@@ -834,7 +921,7 @@ impl Project {
             .active
             .clone()
             .ok_or_else(|| problem("Select a file first."))?;
-        self.load(&name, None)
+        self.load(&name, |_| Ok(()))
     }
     pub fn current(&self) -> Option<&Buffer> {
         self.buffers.get(self.active.as_ref()?)
@@ -852,16 +939,23 @@ impl Project {
     }
     // Also check background tabs on exit. A clean tab can be the only copy
     // after an external deletion. Avoid reading every file's contents here.
-    pub fn has_unavailable_files(&self) -> bool {
-        !self.root.as_os_str().is_empty()
-            && self.buffers.iter().any(|(name, b)| {
-                let path = regular(&self.root, name);
-                if b.conflict == Some(Conflict::Unavailable) {
-                    path.and_then(|p| read_text(&p)).is_err()
-                } else {
-                    path.and_then(|p| crate::disk::read(&p)).is_err()
-                }
-            })
+    pub fn unavailable_files(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.buffers.iter().filter_map(|(name, b)| {
+            if self.root.as_os_str().is_empty() {
+                return None;
+            }
+            let path = regular(&self.root, name);
+            let unavailable = if b.conflict == Some(Conflict::Unavailable) {
+                path.and_then(|p| read_text(&p)).is_err()
+            } else {
+                path.and_then(|p| crate::disk::read(&p)).is_err()
+            };
+            unavailable.then(|| self.root.join(name))
+        })
+    }
+    #[cfg(test)]
+    fn has_unavailable_files(&self) -> bool {
+        self.unavailable_files().next().is_some()
     }
 
     // Saves and explicit reviews must see conflicts even for clean files.
@@ -971,44 +1065,18 @@ pub struct Review {
 
 pub const NO_EOL: u8 = 0x80;
 
-// Treat all edits on each side as one interval. Refuse interleaved edits
-// and shared insertion points, even when a more complex merge might work.
-pub fn combine(base: &str, draft: &str, disk: &str) -> Option<String> {
-    fn change<'a>(base: &[&str], value: &'a [&'a str]) -> (usize, usize, &'a [&'a str]) {
-        let start = base.iter().zip(value).take_while(|(a, b)| a == b).count();
-        let tail = base[start..]
-            .iter()
-            .rev()
-            .zip(value[start..].iter().rev())
-            .take_while(|(a, b)| a == b)
-            .count();
-        (start, base.len() - tail, &value[start..value.len() - tail])
-    }
-    if base == draft
-        || base == disk
-        || draft == disk
-        || [base, draft, disk]
-            .into_iter()
-            .any(|s| s.len() > 256 * 1024)
-    {
-        return None;
-    }
-    let (base, local, other) = (review_lines(base), review_lines(draft), review_lines(disk));
-    let mut a = change(&base, &local);
-    let mut b = change(&base, &other);
-    if b.0 < a.0 {
-        std::mem::swap(&mut a, &mut b);
-    }
-    if a.1 >= b.0 {
-        return None;
-    }
-    let mut out = String::new();
-    for part in [&base[..a.0], a.2, &base[a.1..b.0], b.2, &base[b.1..]] {
-        for line in part {
-            out.push_str(line);
-        }
-    }
-    (!out.is_empty()).then_some(out)
+#[cfg(test)]
+fn combine(base: &str, draft: &str, disk: &str) -> Option<String> {
+    merge::combine_at(
+        base,
+        draft,
+        disk,
+        Selection {
+            anchor: 0,
+            caret: 0,
+        },
+    )
+    .map(|(text, _)| text)
 }
 
 fn review_lines(s: &str) -> Vec<&str> {
@@ -1067,7 +1135,7 @@ mod tests {
         p.close_file().unwrap();
         assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
         assert_eq!(p.current().unwrap().text, "new 🐚");
-        assert_eq!(p.closed.last().unwrap(), "README.md");
+        assert_eq!(p.closed.last().unwrap().path, "README.md");
         p.select("README.md").unwrap();
         assert!(p.closed.is_empty());
         p.close_file().unwrap();
@@ -1110,6 +1178,69 @@ mod tests {
             }
             assert!(read_copy(&file).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn move_draft_leaves_queues_titles_and_session_choices_in_place() {
+        let mut p = Project::default();
+        p.chat_mut().title = "Recovered · unsent".into();
+        p.chat_mut().custom_title = "Notes".into();
+        p.chat_mut().note = "🌊 unsent".into();
+        p.chat_mut().cursor = 3;
+        p.new_chat();
+        p.chat_mut().agent.session = Some("destination".into());
+        p.chat_mut().note = "waiting".into();
+        p.chat_mut().queue().unwrap();
+        p.choose_chat(0);
+        for n in [0, 2] {
+            assert!(!p.move_draft(n));
+        }
+        p.work.chats[1].archived = true;
+        assert!(!p.move_draft(1));
+        p.work.chats[1].archived = false;
+        p.work.chats[1].note = " ".into();
+        assert!(!p.move_draft(1));
+        assert_eq!(p.work.chats[1].note, " ");
+        assert_eq!(p.chat().note, "🌊 unsent");
+        p.work.chats[1].note.clear();
+        assert!(p.move_draft(1));
+        assert_eq!(p.selected, 1);
+        assert_eq!(p.chat().note, "🌊 unsent");
+        assert_eq!(p.chat().cursor, 3);
+        assert_eq!(p.chat().agent.session.as_deref(), Some("destination"));
+        assert_eq!(p.chat().follow_ups[0].text.as_ref(), "waiting");
+        assert!(p.work.chats[0].note.is_empty());
+        assert!(p.work.chats[0].title.is_empty());
+        assert_eq!(p.work.chats[0].custom_title, "Notes");
+        assert!(p.drafts.is_none());
+    }
+
+    #[test]
+    fn combine_accepts_an_identical_external_save_without_writing() {
+        let root = fixture();
+        let path = root.join("README.md");
+        let mut p = Project::open(&root).unwrap();
+        p.select("README.md").unwrap();
+        p.edit("same draft".into());
+        fs::write(&path, "different").unwrap();
+        assert!(p.check_disk());
+        fs::write(&path, "same draft").unwrap();
+        let file = fs::File::open(&path).unwrap();
+        assert!(p.check_disk());
+        assert!(p.current().unwrap().conflict.is_none());
+        assert!(!p.current().unwrap().dirty());
+        assert_eq!(p.save_all().unwrap(), 0);
+        p.save().unwrap();
+        #[cfg(unix)]
+        assert_eq!(
+            file.metadata().unwrap().ino(),
+            path.metadata().unwrap().ino()
+        );
+        drop(file);
+        p.edit("next draft".into());
+        fs::write(&path, "newer").unwrap();
+        assert!(p.save().is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "newer");
     }
 
     #[test]
@@ -1752,7 +1883,7 @@ fn bulk_actions_check_every_draft_and_keep_the_active_tab() {
     assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
     assert_eq!(p.tabs, ["src/clock.rs"]);
     assert!(!p.buffers.contains_key("README.md"));
-    assert_eq!(p.closed.last().unwrap(), "README.md");
+    assert_eq!(p.closed.last().unwrap().path, "README.md");
 }
 
 #[cfg(test)]

@@ -22,6 +22,9 @@ fn main() {
     if target.as_deref() != Ok("macos") || env::var_os("CARGO_FEATURE_PORTABLE_UI").is_some() {
         return;
     }
+    if env::var_os("CARGO_FEATURE_NAVIGATION_TRIAL").is_some() {
+        compile_view("TextInput", "tests/window/TextInput.m", false);
+    }
     println!("cargo:rustc-cfg=axio_appkit");
     let local = env::var_os("CARGO_FEATURE_VOICE_LOCAL").is_some();
     if local {

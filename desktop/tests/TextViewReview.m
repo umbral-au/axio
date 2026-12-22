@@ -59,7 +59,7 @@ int main(void) {
         axio_select_output(file);
         expect(NSEqualRanges(textView(file).selectedRange,NSMakeRange(0,textView(file).string.length)), "select all terminal output");
         size_t hit=0;
-        expect(axio_find(file,"messages",8,-1,&hit)==2 && hit==2 &&
+        expect(axio_find(file,"messages",8,-1,&hit,(AxioMatch){0})==2 && hit==2 &&
             NSEqualRanges(textView(file).selectedRange,NSMakeRange(14,8)), "terminal search selected the wrong text");
         // Use a private board and the formats the view offers for Copy.
         NSPasteboard *board=[NSPasteboard pasteboardWithUniqueName];
@@ -76,25 +76,27 @@ int main(void) {
         expect(!axio_jump_to(file,1,0) && !axio_jump_to(file,0,1),"positions start at one");
         expect(axio_jump_to(file,1,4) && axio_cursor(file)==5,"line end must exclude CRLF");
         expect(axio_jump_line(file,2) && axio_current_column(file)==1,"line start column");
-        expect(axio_replace(file,"sea",3,"bay",3,false)==0,"no unrelated selection may be replaced");
-        axio_find(file,"sea",3,0,&hit);
-        expect(axio_replace(file,"sea",3,"bay",3,false)==1,"replace selected match");
+        expect(axio_replace(file,"sea",3,"bay",3,false,(AxioMatch){0})==0,"no unrelated selection may be replaced");
+        axio_find(file,"sea",3,0,&hit,(AxioMatch){0});
+        expect(axio_replace(file,"sea",3,"bay",3,false,(AxioMatch){0})==1,"replace selected match");
         expect([textView(file).string isEqualToString:@"🐚é雪\r\nbay 🐚 sea SEA"], "single replacement changed a different match");
-        expect(axio_replace(file,"sea",3,"🌊",strlen("🌊"),true)==2,"replace all matches");
+        NSRange beforeAll=textView(file).selectedRange;
+        expect(axio_replace(file,"sea",3,"🌊",strlen("🌊"),true,(AxioMatch){0})==2,"replace all matches");
         expect([textView(file).string isEqualToString:@"🐚é雪\r\nbay 🐚 🌊 🌊"], "multi replacement changed unrelated text");
         expect(textView(file).undoManager.groupingLevel==0,"replace all left an undo group");
         [textView(file) undo:nil];
         expect([textView(file).string isEqualToString:@"🐚é雪\r\nbay 🐚 sea SEA"], "replace all must be one undo");
-        expect(axio_replace(file,"sea",3,"",0,true)==2,"empty replacement removes matches");
+        expect(NSEqualRanges(beforeAll,textView(file).selectedRange),"Undo after Replace all lost the original selection");
+        expect(axio_replace(file,"sea",3,"",0,true,(AxioMatch){0})==2,"empty replacement removes matches");
         load(file, "a👩‍💻a", 1);
-        expect(axio_replace(file,"👩",strlen("👩"),"z",1,true)==0,"no partial grapheme replacement");
+        expect(axio_replace(file,"👩",strlen("👩"),"z",1,true,(AxioMatch){0})==0,"no partial grapheme replacement");
         NSData *huge=[NSMutableData dataWithLength:600000];
-        expect(axio_replace(file,"a",1,huge.bytes,huge.length,true)<0,"refuse expansion beyond editor limit");
+        expect(axio_replace(file,"a",1,huge.bytes,huge.length,true,(AxioMatch){0})<0,"refuse expansion beyond editor limit");
         expect([textView(file).string isEqualToString:@"a👩‍💻a"],"oversize replacement must be atomic");
         for (int mode=0; mode<=10; mode++) {
             if (mode==1) continue;
             load(file,"sea",mode);
-            expect(axio_replace(file,"sea",3,"bay",3,true)<0 && [textView(file).string isEqualToString:@"sea"],"non-file content was editable via replace");
+            expect(axio_replace(file,"sea",3,"bay",3,true,(AxioMatch){0})<0 && [textView(file).string isEqualToString:@"sea"],"non-file content was editable via replace");
         }
         load(file, "+ literal\n- literal\n", 2);
         expect(!tintedCharacters(file), "source code was mistaken for review metadata");
@@ -114,7 +116,7 @@ int main(void) {
         axio_review_lines(file,marks,sizeof(marks));
         expect(tinted(file,0) && tinted(file,5) && !tinted(file,10) && tinted(file,21),
             "CRLF review colours must follow the supplied lines");
-        expect(axio_find(file,"+",1,0,&hit)==1,"Find picked up a gutter marker");
+        expect(axio_find(file,"+",1,0,&hit,(AxioMatch){0})==1,"Find picked up a gutter marker");
         axio_select_output(file);
         board=[NSPasteboard pasteboardWithUniqueName];
         copied=[textView(file) writeSelectionToPasteboard:board types:textView(file).writablePasteboardTypes];
@@ -146,29 +148,49 @@ int main(void) {
             load(file, "+ Cafe\u0301 🐚\n- CAFÉ 🐚", mode);
             size_t index=0;
             const char *query = "café";
-            expect(axio_find(file,query,strlen(query),0,&index)==2 && index==1,
+            expect(axio_find(file,query,strlen(query),0,&index,(AxioMatch){0})==2 && index==1,
                 "find must compare canonically equivalent Unicode in editor and review");
             expect(text.selectedRange.length==5, "a combining mark was left behind");
-            axio_find(file,query,strlen(query),1,&index);
+            axio_find(file,query,strlen(query),1,&index,(AxioMatch){0});
             expect(index==2 && text.selectedRange.length==4,"next did not reach uppercase match");
             size_t start=0,end=0;
             expect(axio_selection(file,&start,&end), "Find needs a selection in edit and review modes");
             const char *source=text.string.UTF8String;
             NSRange chosen=text.selectedRange;
-            expect(end-start==strlen("CAFÉ") && axio_find(file,source+start,end-start,2,&index)==2 &&
+            expect(end-start==strlen("CAFÉ") && axio_find(file,source+start,end-start,2,&index,(AxioMatch){0})==2 &&
                    index==2 && NSEqualRanges(text.selectedRange,chosen),
                    "searching selected text must keep the current Unicode occurrence");
-            axio_find(file,query,strlen(query),1,&index);
+            axio_find(file,query,strlen(query),1,&index,(AxioMatch){0});
             expect(index==1, "next did not wrap");
-            axio_find(file,query,strlen(query),-1,&index);
+            axio_find(file,query,strlen(query),-1,&index,(AxioMatch){0});
             expect(index==2, "previous did not wrap");
             NSRange selection=text.selectedRange;
-            expect(axio_find(file,"absent",6,0,&index)==0 && index==0 &&
+            expect(axio_find(file,"absent",6,0,&index,(AxioMatch){0})==0 && index==0 &&
                 NSEqualRanges(text.selectedRange,selection), "no match changed the selection");
-            expect(axio_find(file,"🐚",4,0,&index)==2 && text.selectedRange.length==2,
+            expect(axio_find(file,"🐚",4,0,&index,(AxioMatch){0})==2 && text.selectedRange.length==2,
                 "non-BMP match split");
             expect(text.editable==(mode==1), "find changed permissions");
         }
+        load(file,"🇧🇦🇦🇦",1);
+        expect(axio_find(file,"🇦🇦",strlen("🇦🇦"),0,&hit,(AxioMatch){0})==1 && text.selectedRange.location==4,
+               "a partial flag masked the whole flag that follows it");
+        AxioMatch both={.matchCase=true,.wholeWord=true};
+        load(file, "Cafe\u0301 cafe\u0301 café CAFÉ ☀️café 𠮷café café𝑥", 1);
+        expect(axio_find(file,"café",5,0,&hit,both)==3 && hit==1 && text.selectedRange.length==5,
+               "respect case, normalization and Unicode word edges together");
+        text.selectedRange=NSMakeRange(0,5);
+        expect(axio_replace(file,"café",5,"tea",3,false,both)==0,"case-mismatched selection");
+        expect(axio_replace(file,"café",5,"tea",3,true,both)==3 &&
+               [text.string isEqualToString:@"Cafe\u0301 tea tea CAFÉ ☀️tea 𠮷café café𝑥"], "filter replaced too much");
+        load(file,"ba.a.a i++ ++j",1);
+        expect(axio_find(file,"a.a",3,0,&hit,both)==1 && text.selectedRange.location==3,
+               "rejected hit masked an overlapping word");
+        expect(axio_find(file,"++",2,0,&hit,both)==2,"word edges must allow punctuation");
+        load(file,"a aa aa",1);
+        NSMutableData *fill=[NSMutableData dataWithLength:600000];
+        memset(fill.mutableBytes,'x',fill.length);
+        expect(axio_replace(file,"a",1,fill.bytes,fill.length,true,(AxioMatch){0})==-2,"limit in bytes");
+        expect(axio_replace(file,"a",1,fill.bytes,fill.length,true,both)==1,"count only accepted hits");
         axio_text_release(file);
         puts("TextViewReview passed");
     }

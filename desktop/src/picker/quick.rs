@@ -20,10 +20,24 @@ pub(super) fn score(label: &str, folded: &str, query: &str) -> Option<Score> {
     if query.is_empty() || folded == query {
         return Some((0, 0, false, 0));
     }
-    // Most paths fail here, before anything is allocated.
+    // Keep fuzzy matches with literal spaces, such as "rls nts" for
+    // "release notes". Otherwise try ordered terms across the path.
     let mut letters = folded.chars();
     if !query.chars().all(|c| letters.any(|l| l == c)) {
-        return None;
+        if !query.contains(char::is_whitespace) {
+            return None;
+        }
+        let terms = |mut path: &str| {
+            for word in query.split_whitespace() {
+                let Some((_, rest)) = path.split_once(word) else {
+                    return false;
+                };
+                path = rest;
+            }
+            true
+        };
+        let filename = terms(split(folded).1);
+        return (filename || terms(folded)).then_some((7, 0, !filename, 0));
     }
     if ends(folded) {
         return Some((1, 0, false, 0));
@@ -265,6 +279,31 @@ mod tests {
         for query in ["", "mod", "mod.rs", "m", "md"] {
             assert_eq!(found(&paths, query), paths, "{query}");
         }
+    }
+
+    #[test]
+    fn spaced_terms_match_in_order_and_prefer_literal_file_names() {
+        let paths = [
+            "src/controller_voice.rs",
+            "src/voice/controller.rs",
+            "voice_controller.rs",
+            "VoiceController.swift",
+            "voice controller.txt",
+            "src/violet_controller.rs",
+        ];
+        let list = found(&paths, "voice controller");
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0], "voice controller.txt");
+        assert_eq!(list[3], "src/voice/controller.rs");
+        assert_eq!(
+            found(&paths, "src  voice cont"),
+            ["src/voice/controller.rs"]
+        );
+        assert!(found(&paths, "voice voice").is_empty());
+        assert_eq!(
+            found(&["release notes.md"], "rls nts"),
+            ["release notes.md"]
+        );
     }
 
     #[test]
