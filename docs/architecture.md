@@ -159,6 +159,11 @@ tabs rechecks them against the open project. See the
 storage protections and deletion. A sequence number assigned at capture
 keeps a delayed worker from replacing a newer recovery snapshot, even
 when the layout preference has changed back to its previous value.
+Window close and application quit flush the latest capture. Closing a
+project keeps the stores, while removing it erases the local project
+records. [Presentation preferences](../desktop/src/drafts/preferences.rs)
+have their own explicit save and clear actions. They contain no paths,
+credentials, transcript or microphone grants.
 
 [Recent projects](../desktop/src/drafts/recent.rs) keeps at most eight
 explicitly requested paths and optional saved session hashes for seven
@@ -174,9 +179,18 @@ The [queue picker](../desktop/src/picker.rs) searches only the open chat’s
 entries. Each mutation replaces a shared identity token. Loading or
 reordering checks that token and the visible result before changing the
 chat. Loading also requires an empty draft. Activity can filter on queue
-presence without indexing pending messages. No worker consumes the queue
-and the recovery snapshot excludes it. A nonempty queue triggers a warning
-on close.
+presence without indexing pending messages. No worker consumes the queue.
+[Follow-up recovery](../desktop/src/drafts/queues.rs) has separate consent,
+a separate lease and a seven-day lifetime per item. A saved session hash
+associates pending messages with their chat. Recovery checks capacity
+before merging, leaves the composer alone and cannot submit a message.
+Unsaved queues return in new chats. Draft snapshots exclude the queue.
+
+The [model chooser](../desktop/src/choice.rs) reads the CLI's offline
+catalogue. A chat's model and reasoning choice are checked for the send
+confirmation. An agent reply keeps message boundaries across retries.
+The result distinguishes a declined request from a failed turn and
+displays usage and estimated cost only when the engine supplies them.
 
 The latest finished agent turn can link to tracked project changes after
 a successful write. The conversation rechecks its run ID and opens the
@@ -195,24 +209,26 @@ Local voice setup reads existing configuration and grants without opening
 an input. The speaker uses [rendered dialogue](../desktop/src/conversation.rs)
 with a bounded length, skips fenced source and keeps link labels. The
 underlying conversation stays intact. Short playback and the preference
-to wait for a reply to finish are window-local. Each hands-free session
+to wait for a reply to finish can be saved for new windows. Each hands-free session
 captures the latter setting. A device failure can still disable overlap
 during that session. While playback overlaps recognition
 the foreground poll interval drops from 24 to 8 ms. Reversible pausing
 and final transcript acceptance remain separate decisions.
 
-The optional [voice trial](../desktop/src/voice.rs) separates dictation
+The optional [voice controls](../desktop/src/voice.rs) separate dictation
 from questions. A final transcript can edit the original draft only
 while its selection and destination still match. Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
 confirmation as the Stop button. [Local conversation](../desktop/src/conversation.rs)
 has no tool access. Generated replies cannot authorize an action.
 The [Apple speech adapter](../desktop/src/LocalSpeech.swift) and
-[portable adapter](../desktop/src/local/mod.rs) default to generated input.
-Microphone capture needs an explicit launch setting and a foreground
-gesture. The ordinary app has no voice controls. A separate launch opt-in
-in the local voice build allows a manual send of the idle draft through
-the same confirmation. Voice events have no send or approval operation.
+[portable adapter](../desktop/src/local/mod.rs) use generated input in
+the separate trial unless the launch settings enable the microphone.
+The `voice-integrated` build starts in agent mode. Entering local voice
+shows the controls. A foreground hold or a conversation gesture is still
+required to capture. The regular composer keeps manual send confirmation.
+Voice events have no send or approval operation. Default builds leave
+the speech adapters out.
 
 ## Data flow
 

@@ -1,0 +1,141 @@
+//! Explicitly saved local presentation preferences. No project identity,
+//! conversation data, microphone choice, provider or permission is stored.
+use super::*;
+
+const FILE: Location = Location("desktop/preferences", "settings.json");
+const CAP: u64 = 8192;
+
+#[derive(PartialEq, Default)]
+struct Preferences {
+    panes: Panes,
+    unwrapped: bool,
+    muted: bool,
+    short: bool,
+    wait: bool,
+}
+
+impl Preferences {
+    fn json(&self) -> Value {
+        let mut doc = self.panes.json();
+        doc["unwrapped"] = json!(self.unwrapped);
+        doc["muted"] = json!(self.muted);
+        doc["short"] = json!(self.short);
+        doc["wait"] = json!(self.wait);
+        doc
+    }
+    fn parse(doc: &Value) -> Option<Self> {
+        Some(Self {
+            panes: Panes::parse(doc)?,
+            unwrapped: doc["unwrapped"].as_bool()?,
+            muted: doc["muted"].as_bool()?,
+            short: doc["short"].as_bool()?,
+            wait: doc["wait"].as_bool()?,
+        })
+    }
+}
+
+fn read(data: &Path) -> io::Result<Option<Preferences>> {
+    let dir = data.join(FILE.0).join("local");
+    if !dir.join(FILE.1).try_exists()? {
+        return Ok(None);
+    }
+    let mut store = Store::acquire(data, None, FILE, dir)?;
+    store
+        .document(CAP)?
+        .map(|doc| Preferences::parse(&doc).ok_or_else(reject))
+        .transpose()
+}
+
+fn save(data: &Path, prefs: Option<&Preferences>) -> io::Result<()> {
+    let mut store = Store::acquire(data, None, FILE, data.join(FILE.0).join("local"))?;
+    let Some(prefs) = prefs else {
+        return store.erase();
+    };
+    store.document(CAP)?;
+    let mut doc = prefs.json();
+    doc["project"] = json!(store.id());
+    doc["version"] = json!(1);
+    store.replace(&doc, CAP)?;
+    Ok(())
+}
+
+impl crate::Axio {
+    pub fn load_preferences(&mut self) {
+        let settings = match data_dir().and_then(|d| read(&d)) {
+            Ok(Some(settings)) => settings,
+            Ok(None) => return,
+            Err(_) => {
+                self.fail("Could not read Desktop settings. Using defaults.");
+                return;
+            }
+        };
+        self.apply_panes(settings.panes);
+        self.unwrapped = settings.unwrapped;
+        #[cfg(feature = "voice-local")]
+        {
+            self.replies.muted = settings.muted;
+            self.replies.short = settings.short;
+            self.voice.wait_for_playback = settings.wait;
+        }
+    }
+
+    pub fn save_preferences(&mut self, reset: bool) {
+        let result = data_dir().and_then(|data| {
+            if reset {
+                return save(&data, None);
+            }
+            // A build without speech support preserves any saved voice choices.
+            #[cfg(not(feature = "voice-local"))]
+            let voice = read(&data)?.unwrap_or_default();
+            #[cfg(feature = "voice-local")]
+            let voice = Preferences {
+                muted: self.replies.muted,
+                short: self.replies.short,
+                wait: self.voice.wait_for_playback,
+                ..Default::default()
+            };
+            save(
+                &data,
+                Some(&Preferences {
+                    panes: self.current_panes(),
+                    unwrapped: self.unwrapped,
+                    ..voice
+                }),
+            )
+        });
+        match result {
+            Ok(()) if reset => self.tell("Saved settings cleared. New windows will use defaults."),
+            Ok(()) => self.tell("Window and editor preferences saved for new windows."),
+            Err(_) => self.fail("Could not update Desktop preferences. Check the data folder."),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::fixture;
+
+    #[test]
+    fn preferences_round_trip_without_workspace_or_device_state() {
+        let base = fixture();
+        assert!(read(&base).unwrap().is_none());
+        assert!(!base.join("desktop").exists());
+        let wanted = Preferences {
+            panes: Panes::default(),
+            unwrapped: true,
+            muted: true,
+            short: true,
+            wait: true,
+        };
+        save(&base, Some(&wanted)).unwrap();
+        let got = read(&base).unwrap().unwrap();
+        assert!(got == wanted);
+        let mut doc = got.json();
+        assert!(doc.get("tabs").is_none() && doc.get("microphone").is_none());
+        doc["text_percent"] = json!(500);
+        assert!(Preferences::parse(&doc).is_none());
+        save(&base, None).unwrap();
+        assert!(read(&base).unwrap().is_none());
+    }
+}

@@ -376,36 +376,6 @@ impl Axio {
             && std::env::var_os("AXIO_VOICE_AGENT").as_deref() == Some(std::ffi::OsStr::new("1"))
     }
 
-    #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
-    pub fn choose_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.project().chat().agent.running() || scripted() {
-            return;
-        }
-        let index = self.index;
-        let selected = self.project().selected;
-        let answer = window.prompt(
-            PromptLevel::Info,
-            "Choose a model for this chat",
-            Some("Default uses your Axio configuration. ChatGPT uses your signed-in plan with gpt-6-luna. The selection applies to this chat and new chats started from it."),
-            &[PromptButton::cancel("Cancel"), PromptButton::new("Default model"), PromptButton::new("ChatGPT")],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            let choice = answer.await;
-            let _ = this.update_in(cx, move |app, window, cx| {
-                if index == app.index
-                    && selected == app.project().selected
-                    && !app.project().chat().agent.running()
-                    && let Ok(n @ (1 | 2)) = choice
-                {
-                    app.project_mut().chat_mut().agent.chatgpt = n == 2;
-                    app.focus_editor(window, cx);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
     pub fn next_activity(
         &mut self,
         filter: picker::Filter,
@@ -591,29 +561,52 @@ impl Axio {
         }
     }
 
-    pub fn confirm_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn can_confirm(&mut self, window: &Window) -> bool {
         if self.index == 0 || self.confirming || self.work().expanded || window.has_active_prompt()
         {
-            return;
+            return false;
         }
         if !self.project().allows_turn(agent::Mode::ReadOnly) {
             self.tell("Draft kept. Wait for the active turn or open Activity.");
+            return false;
+        }
+        let prompt = &self.project().chat().note;
+        if prompt.trim().is_empty() || prompt.len() > 65536 || prompt.contains('\0') {
+            self.fail("Enter a prompt of up to 64 KiB.");
+            return false;
+        }
+        true
+    }
+
+    // Only a scripted run has no plan.
+    pub fn confirm_turn(
+        &mut self,
+        plan: Option<choice::Plan>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_confirm(window) {
             return;
         }
         let prompt = self.project().chat().note.clone();
-        if prompt.trim().is_empty() || prompt.len() > 65536 || prompt.contains('\0') {
-            self.fail("Enter a prompt of up to 64 KiB.");
-            return;
-        }
-        let model = self.project().chat().agent.model();
+        let choice = self.project().chat().agent.choice.clone();
         let index = self.index;
         let selected = self.project().selected;
         let session = self.project().chat().agent.session.clone();
         let can_review = self.project().allows_turn(agent::Mode::Review);
-        let mut detail = if scripted() {
-            "The local scripted provider will run through the bundled engine.".to_owned()
-        } else {
-            consent_detail(&self.project().root)
+        let (title, mut detail) = match &plan {
+            None => (
+                "Run the offline fixture?".to_owned(),
+                "The local scripted provider will run through the bundled engine.".to_owned(),
+            ),
+            Some(plan) => (
+                plan.title(),
+                format!(
+                    "{}\n\n{}",
+                    plan.detail(),
+                    consent_detail(&self.project().root)
+                ),
+            ),
         };
         let mut choices = vec![
             PromptButton::cancel("Cancel"),
@@ -624,18 +617,7 @@ impl Axio {
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
-        let title = format!("Send via {}?", model.unwrap_or("the configured Axio model"));
-        let decision = window.prompt(
-            PromptLevel::Info,
-            if scripted() {
-                "Run the offline fixture?"
-            } else {
-                &title
-            },
-            Some(&detail),
-            &choices,
-            cx,
-        );
+        let decision = window.prompt(PromptLevel::Info, &title, Some(&detail), &choices, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let mode = match decision.await {
@@ -655,13 +637,29 @@ impl Axio {
                 }
                 app.capture();
                 if app.project().chat().note != prompt
-                    || app.project().chat().agent.model() != model
+                    || app.project().chat().agent.choice != choice
                 {
                     return;
                 }
                 let result = executable().and_then(|path| {
-                    let cmd = agent::command(&path, &app.project().root, model, mode);
-                    app.project_mut().chat_mut().agent.start(cmd, &prompt)
+                    let model = plan.as_ref().map(choice::Plan::model);
+                    let mut cmd = agent::command(&path, &app.project().root, model, mode);
+                    if let Some(plan) = &plan {
+                        cmd.args(["--reasoning", plan.reasoning()]);
+                    }
+                    let chat = app.project_mut().chat_mut();
+                    let agent = &mut chat.agent;
+                    #[cfg(feature = "voice-local")]
+                    let full = agent.history.len() == agent::HISTORY_LIMIT;
+                    agent.start(cmd, &prompt)?;
+                    #[cfg(feature = "voice-local")]
+                    if full {
+                        chat.dialogue.retire_agent_turn();
+                    }
+                    if let (Some(plan), Some(answer)) = (&plan, agent.history.last_mut()) {
+                        answer.used = plan.label();
+                    }
+                    Ok(())
                 });
                 match result {
                     Ok(()) => {
@@ -711,7 +709,10 @@ pub(super) fn context_block(
         return Err("Select a smaller excerpt to fit the 64 KiB prompt limit.");
     }
     let normalized = text.replace('\r', "\n");
-    if drafts::sensitive(&format!("f:{}", path.replace('\\', "/")), text)
+    // A selection can start in the middle of a literal. Never infer Rust
+    // syntax from a fragment or relax prompt screening for a file type.
+    if drafts::sensitive_path(&path.replace('\\', "/"))
+        || drafts::sensitive("prompt", text)
         || path.chars().any(char::is_control)
         || markdown::clean(path) != path
         || markdown::clean(&normalized) != normalized
@@ -840,4 +841,6 @@ fn excerpt_is_literal_bounded_and_only_contains_the_selected_text() {
     assert!(excerpt("a.txt", src, 9..13, 65530).is_err());
     assert!(excerpt("secrets.json", src, 9..13, 0).is_err());
     assert!(excerpt("a.txt", "password=private", 0..16, 0).is_err());
+    let suspicious = "let password = private;";
+    assert!(excerpt("a.rs", suspicious, 0..suspicious.len(), 0).is_err());
 }

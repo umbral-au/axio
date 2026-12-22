@@ -9,6 +9,7 @@ impl Project {
     pub fn check_recovery(&mut self) {
         let Ok(data) = data_dir() else { return };
         self.organization_unavailable = self.open_organization(&data, now()).is_err();
+        self.check_queues(&data, now());
         if !Store::available(&data, &self.root) {
             return;
         }
@@ -44,6 +45,7 @@ impl Project {
         self.drafts = Some(Recovery {
             store: Arc::new(Mutex::new(store)),
             label: "Saving drafts…",
+            excluded: Excluded::default(),
         });
         Ok(count)
     }
@@ -66,13 +68,57 @@ impl Project {
             }
         }
     }
+    pub fn load_follow_up(&mut self, item: Option<&project::Queued>) -> Result<(), &'static str> {
+        let loaded = match item {
+            Some(item) => self.chat_mut().load_queued(item),
+            None => self.chat_mut().recall_next(),
+        }?;
+        // A saved item must reach the draft store before its queue copy
+        // disappears. A successful batch can still skip this particular chat.
+        if let (Some(queues), Some(drafts)) = (&self.queues, &self.drafts)
+            && queues.contains(&loaded)
+            && !self.flush_recovery(false).is_ok_and(|skipped| {
+                skipped == 0
+                    || drafts.store.lock().is_ok_and(|store| {
+                        store.entries.contains_key(&format!("p:{}", self.selected))
+                    })
+            })
+        {
+            let chat = self.chat_mut();
+            chat.note.clear();
+            chat.cursor = 0;
+            chat.follow_ups.insert(item.map_or(0, |i| i.index), loaded);
+            return Err("Follow-up kept in the queue. Check draft recovery and try again.");
+        }
+        Ok(())
+    }
+
+    pub fn finish_recovery(&mut self) {
+        let _ = self.close_queues(now());
+        let _ = self.flush_recovery(true);
+        // A late quit callback must never save an already cleared workspace,
+        // even if the last write failed.
+        self.drafts = None;
+    }
+
     pub fn flush_recovery(&self, closing: bool) -> io::Result<usize> {
         let Some(active) = &self.drafts else {
             return Ok(0);
         };
         let mut store = active.store.lock().map_err(|_| reject())?;
+        if store.closed {
+            return Err(reject());
+        }
         let result = store.update(Batch::collect(self), now());
-        if closing {
+        if closing && result.is_ok() {
+            if !store.layout_enabled && store.entries.is_empty() && store.layout.is_none() {
+                // Keep the user's choice through a clean close, without any
+                // project path, layout, prompt or edit in the record.
+                store.version = store.replace(
+                    &serde_json::json!({"project":store.id(),"version":1,"edits":{},"drafts_only":now()}),
+                    MAX_DISK,
+                )?;
+            }
             store.closed = true;
         }
         result
@@ -91,6 +137,17 @@ impl Project {
     fn removable(&self) -> bool {
         !self.root.as_os_str().is_empty() && !self.work.busy() && !self.loading && !self.comparing
     }
+    pub(super) fn close_preserving_data(&mut self) -> io::Result<()> {
+        if !self.removable() {
+            return Err(reject());
+        }
+        // Queue writes are synchronous. Keep their lease usable if flushing
+        // drafts fails and this project has to stay open.
+        self.save_queues(now())?;
+        self.flush_recovery(true)?;
+        *self = Project::default();
+        Ok(())
+    }
     pub(super) fn remove(&mut self, data: &Path) -> io::Result<()> {
         if !self.removable() {
             return Err(reject());
@@ -102,8 +159,10 @@ impl Project {
         if let Some(store) = &inactive {
             store.preflight_erase()?;
         }
+        let queues = self.preflight_queues(data)?;
         recent::forget(data, &self.root, now())?;
         self.forget(data)?;
+        self.erase_queues(queues)?;
         if let Some(active) = &mut self.organization {
             active.erase()?;
         } else if let Some(store) = &mut inactive {
@@ -117,6 +176,52 @@ impl Project {
 }
 
 impl Axio {
+    pub fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirming || window.has_active_prompt() {
+            return;
+        }
+        let owner = self.index;
+        if owner == 0 || !self.project().removable() {
+            self.fail("Open a project, finish its tasks and close its terminal first.");
+            return;
+        }
+        let _ = self.project_mut().save_queues(now());
+        let p = self.project();
+        let detail = if !p.dirty() {
+            "Recovery copies, recent projects and saved chat organization will stay on disk."
+        } else if p.loses_follow_ups() {
+            "Queued follow-ups, drafts and edits without recovery copies will be lost."
+        } else if p.drafts.is_none() {
+            "Draft recovery is off. Unsaved edits and drafts will be lost. Follow-up copies stay on disk."
+        } else {
+            "Recovery stays on disk. Any unsaved work without a recovery copy will be lost."
+        };
+        let title = format!("Close {}?", p.root.display());
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &title,
+            Some(detail),
+            &[
+                PromptButton::cancel("Keep open"),
+                PromptButton::new("Close project"),
+            ],
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let close = matches!(answer.await, Ok(1));
+            let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                if close && owner == app.index {
+                    app.capture();
+                    app.leave_project(None, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn manage_drafts(&mut self, remove: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.confirming || window.has_active_prompt() {
             return;
@@ -151,7 +256,7 @@ impl Axio {
         let (title, detail, action) = if remove {
             (
                 "Remove project from this window?",
-                "Discard this project’s open drafts, chats and local recovery copies, including saved chat organization. Project files and saved sessions stay on disk.",
+                "Discard this project’s open drafts, chats, queued follow-ups and local copies, including the recent shortcut and saved chat organization. Project files and saved sessions stay on disk.",
                 "Remove project",
             )
         } else if on {
@@ -192,7 +297,10 @@ impl Axio {
         if available && !on && !remove {
             choices.push(PromptButton::new("Delete copies"));
         }
-        let message = format!("{}\n\n{detail}", root.display());
+        let mut message = format!("{}\n\n{detail}", root.display());
+        if let Some(active) = p.drafts.as_ref().filter(|r| r.excluded.count() > 0) {
+            message = format!("{message}\n\n{}", active.excluded.message());
+        }
         let count = choices.len();
         let decision = window.prompt(PromptLevel::Warning, title, Some(&message), &choices, cx);
         self.confirming = true;
@@ -214,7 +322,7 @@ impl Axio {
                     return;
                 };
                 if remove {
-                    app.remove_current(&data, window, cx);
+                    app.leave_project(Some(&data), window, cx);
                 } else if on && choice == 1 {
                     let panes = (!layout).then(|| app.current_panes());
                     match app.project_mut().set_layout(panes) {
@@ -237,7 +345,12 @@ impl Axio {
         }).detach();
     }
 
-    fn remove_current(&mut self, data: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    fn leave_project(
+        &mut self,
+        remove_from: Option<&Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let i = self.index;
         let chats = self.work().chats.len();
         let files = self
@@ -247,11 +360,17 @@ impl Axio {
             .chain(&self.project().closed)
             .cloned()
             .collect::<Vec<_>>();
-        if self.project_mut().remove(data).is_err() {
+        let result = match remove_from {
+            Some(data) => self.project_mut().remove(data),
+            None => self.project_mut().close_preserving_data(),
+        };
+        if result.is_err() {
             self.fail("Project kept. Finish active tasks and check the recovery folder.");
             return;
         }
-        self.recent = recent::load(data, now()).unwrap_or_default();
+        if let Some(data) = remove_from {
+            self.recent = recent::load(data, now()).unwrap_or_default();
+        }
         self.index = self
             .projects
             .iter()
@@ -265,7 +384,11 @@ impl Axio {
         for path in files {
             self.document.forget(&format!("file {i} {path}"));
         }
-        self.tell("Project removed from this window.");
+        self.tell(if remove_from.is_some() {
+            "Project removed from this window."
+        } else {
+            "Project closed."
+        });
     }
 
     pub(crate) fn begin_recovery(
@@ -299,20 +422,28 @@ impl Axio {
         }
     }
 
-    fn recovery_status(&mut self, i: usize, label: &'static str, cx: &mut Context<Self>) {
+    fn recovery_status(
+        &mut self,
+        i: usize,
+        label: &'static str,
+        excluded: Excluded,
+        cx: &mut Context<Self>,
+    ) {
         let Some(active) = &mut self.projects[i].drafts else {
             return;
         };
-        if active.label == label {
+        if active.label == label && active.excluded == excluded {
             return;
         }
+        let message = excluded.message();
         active.label = label;
+        active.excluded = excluded;
         if i == self.index {
             if label == FAILED {
                 self.fail("Could not save recovery copies. Save your edits separately.");
             }
             if label == SKIPPED {
-                self.tell("Recovery skipped sensitive, expired or oversized drafts. Save a copy if needed.");
+                self.tell(message);
             }
         }
         cx.notify();
@@ -336,7 +467,7 @@ impl Axio {
                     break;
                 };
                 let worker = lease.clone();
-                let label = cx
+                let saved = cx
                     .background_executor()
                     .spawn(async move {
                         let store = worker.upgrade()?;
@@ -344,21 +475,25 @@ impl Axio {
                         if store.closed {
                             return None;
                         }
-                        if !store.accepts(&batch) {
-                            return Some(SAVED);
-                        }
-                        Some(match store.update(batch, now()) {
-                            Ok(0) => SAVED,
-                            Ok(_) => SKIPPED,
-                            Err(_) => FAILED,
+                        let saved = if store.accepts(&batch) {
+                            store.update(batch, now())
+                        } else {
+                            Ok(store.excluded.count())
+                        };
+                        Some(match saved {
+                            Ok(0) => (SAVED, Excluded::default()),
+                            Ok(_) => (SKIPPED, store.excluded.clone()),
+                            Err(_) => (FAILED, Excluded::default()),
                         })
                     })
                     .await;
-                let Some(label) = label else { break };
+                let Some((label, excluded)) = saved else {
+                    break;
+                };
                 if this
                     .update_in(cx, |app, _, cx| {
                         if lease.strong_count() > 0 {
-                            app.recovery_status(i, label, cx);
+                            app.recovery_status(i, label, excluded, cx);
                         }
                     })
                     .is_err()

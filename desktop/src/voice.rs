@@ -139,9 +139,28 @@ impl Session {
     }
 
     fn query<'a>(&self, raw: &'a str, start: Target, now: Target) -> Effect<'a> {
-        let words = raw.trim().trim_end_matches(['.', '?']);
-        if words.eq_ignore_ascii_case("workspace status")
-            || words.eq_ignore_ascii_case("what are my agents doing")
+        let words = raw.trim().trim_end_matches(['.', '?', '!']);
+        if !words.contains(['\n', '\r'])
+            && matches!(
+                words
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .replace('’', "'")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "workspace status"
+                    | "what are my agents doing"
+                    | "what's running"
+                    | "what is running"
+                    | "what's running right now"
+                    | "what is running right now"
+                    | "what is running in my workspace"
+                    | "what's running in my workspace"
+                    | "are any agents running"
+                    | "how many agents are running"
+                    | "which agents are running"
+            )
         {
             Effect::Status
         } else if words.eq_ignore_ascii_case("stop this turn") {
@@ -264,6 +283,7 @@ impl Session {
             Mode::Conversation => {
                 let phrase = words.trim().trim_end_matches(['.', '?', '!']);
                 if phrase.eq_ignore_ascii_case("stop listening")
+                    || phrase.eq_ignore_ascii_case("please stop listening")
                     || phrase.eq_ignore_ascii_case("end conversation")
                 {
                     self.cancel();
@@ -710,6 +730,19 @@ mod hands_free {
     fn automatic_listening_cannot_initiate_agent_controls_or_insert_text() {
         for (phrase, expected) in [
             ("workspace status", Effect::Status),
+            ("Workspace status!", Effect::Status),
+            ("What's running?", Effect::Status),
+            ("What’s  running right now?", Effect::Status),
+            ("How many agents are running?", Effect::Status),
+            ("Are any agents running?", Effect::Status),
+            ("What is running in my workspace?", Effect::Status),
+            (
+                "What is running on port 3000?",
+                Effect::Talk("What is running on port 3000?"),
+            ),
+            ("Stop this turn!", Effect::Refused),
+            ("Show running turn!", Effect::Refused),
+            ("Please stop listening.", Effect::EndConversation),
             ("end conversation", Effect::EndConversation),
             ("stop this turn", Effect::Refused),
             ("show running turn", Effect::Refused),

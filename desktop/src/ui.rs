@@ -1,5 +1,7 @@
 mod browse;
 pub(crate) use browse::Browser;
+#[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
+mod choice;
 mod dock;
 mod picker;
 mod sidebar;
@@ -800,6 +802,21 @@ impl Axio {
                                 "Changed on disk. Review, save a copy or reload."
                             }
                         })
+                        .when(matches!(state, project::Conflict::Unavailable), |s| {
+                            s.child(
+                                button(
+                                    "resolve-unavailable",
+                                    "Resolve…",
+                                    Icon::File,
+                                    Command::ResolveUnavailable(
+                                        self.index,
+                                        self.project().active.clone().unwrap(),
+                                    ),
+                                    cx,
+                                )
+                                .aria_label("Recreate the missing file or discard this tab"),
+                            )
+                        })
                         .when(
                             !self.project().review
                                 && b.dirty()
@@ -1025,9 +1042,10 @@ impl Render for Axio {
         if self.manage && self.index != 0 {
             extra += px(43.);
         }
-        if self.notice.error {
+        if self.notice.problem.is_some() {
             extra += px(80.);
-        } else if !self.notice.text.is_empty() {
+        }
+        if !self.notice.text.is_empty() {
             extra += px(44.);
         }
         if self.work().running() && !self.project().chat().note.is_empty() && !self.work().expanded
@@ -1313,7 +1331,7 @@ impl Render for Axio {
                 d.child(content)
             })
             // Above the terminal, because the shell keeps Tab once it has focus.
-            .when(self.notice.error, |d| {
+            .when_some(self.notice.problem.as_ref(), |d, problem| {
                 d.child(
                     row()
                         .id("error")
@@ -1334,7 +1352,7 @@ impl Render for Axio {
                                 .max_h(px(70.))
                                 .overflow_y_scroll()
                                 .text_color(STATUS_DANGER_FG)
-                                .child(self.notice.text.clone()),
+                                .child(problem.clone()),
                         )
                         .child(
                             button("dismiss", "Dismiss", Icon::Close, Command::Dismiss, cx)
@@ -1345,10 +1363,12 @@ impl Render for Axio {
             .when(self.picker.is_none() && p.work.panel, |d| {
                 d.child(self.terminal_panel(term_height, window, cx))
             })
-            .when(!self.notice.text.is_empty() && !self.notice.error, |d| {
+            .when(!self.notice.text.is_empty(), |d| {
                 d.child(
                     div()
                         .id("notice-text")
+                        .role(Role::Status)
+                        .aria_label(self.notice.text.clone())
                         .max_h(px(44.))
                         .overflow_y_scroll()
                         .px(px(18.))
@@ -1418,6 +1438,9 @@ impl Render for Axio {
             .on_action(handle!(Settings, Settings))
             .on_action(handle!(Shortcuts, Shortcuts))
             .on_action(handle!(NewFile, NewFile))
+            .on_action(handle!(NewFolder, NewFolder))
+            .on_action(handle!(MoveFile, MoveFile))
+            .on_action(handle!(DeleteFile, DeleteFile))
             .on_action(handle!(NextReview, NextReview))
             .on_action(handle!(NextUnread, NextUnread))
             .on_action(cx.listener(|app, _: &PickPrevious, _, cx| {
@@ -1459,6 +1482,7 @@ impl Render for Axio {
             .on_action(handle!(CopyTo, CopyTo))
             .on_action(handle!(ActivityList, ActivityList))
             .on_action(handle!(DraftRecovery, DraftRecovery))
+            .on_action(handle!(CloseProject, CloseProject))
             .on_action(handle!(RemoveProject, RemoveProject))
             .on_action(handle!(SaveDraft, SaveDraft))
             .on_action(handle!(RecoverDraft, RecoverDraft))
@@ -1625,6 +1649,7 @@ impl Axio {
         let shell = self.work().shell.as_ref().unwrap();
         let screen = shell.parser.screen();
         let focused = self.terminal_focus.is_focused(window) && shell.running();
+        let composing = shell.mark.borrow().text.clone();
         let mut title = row()
             .px(px(12.))
             .h(px(40.))
@@ -1632,6 +1657,9 @@ impl Axio {
             .gap(px(7.))
             .child(icon(Icon::Terminal))
             .child(div().font_weight(FontWeight::MEDIUM).child(terminal::SHELL))
+            .when(focused && !composing.is_empty(), |s| {
+                s.child(muted(composing).text_color(STATUS_INFO_FG).truncate())
+            })
             .child(
                 muted(match shell.exit {
                     Some(code) => format!("Exited {code}"),
@@ -1715,6 +1743,10 @@ impl Axio {
             );
         let cell = terminal_cell(cx, self.text_size.factor());
         let origin = self.grid_origin.clone();
+        let app = cx.weak_entity();
+        let focus = self.terminal_focus.clone();
+        let mark = shell.mark.clone();
+        let (y, x) = screen.cursor_position();
         let (rows, cols) = screen.size();
         let locate = move |app: &Axio, position: gpui::Point<gpui::Pixels>| {
             let delta = position - app.grid_origin.get();
@@ -1741,7 +1773,26 @@ impl Axio {
             .child(
                 canvas(
                     move |bounds, _, _| origin.set(bounds.origin),
-                    |_, _, _, _| {},
+                    move |b, _, w, cx| {
+                        if focused {
+                            let caret = Bounds::new(
+                                gpui::point(
+                                    b.origin.x + cell.width * f32::from(x),
+                                    b.origin.y + cell.height * f32::from(y),
+                                ),
+                                cell,
+                            );
+                            w.handle_input(
+                                &focus,
+                                terminal::composition::Input {
+                                    app: app.clone(),
+                                    mark: mark.clone(),
+                                    caret,
+                                },
+                                cx,
+                            );
+                        }
+                    },
                 )
                 .w_full()
                 .h(px(0.)),
@@ -1792,6 +1843,18 @@ impl Axio {
             )
             .on_key_down(cx.listener(|app, e: &gpui::KeyDownEvent, window, cx| {
                 if let Some(t) = &mut app.work_mut().shell
+                    && !t.mark.borrow().text.is_empty()
+                {
+                    if e.keystroke.key == "escape"
+                        || (e.keystroke.modifiers.control && e.keystroke.key == "c")
+                    {
+                        t.mark = Default::default();
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                if let Some(t) = &mut app.work_mut().shell
                     && terminal::scroll_key(&e.keystroke, t.parser.screen_mut())
                 {
                     t.clear_selection();
@@ -1803,7 +1866,7 @@ impl Axio {
                     .work()
                     .shell
                     .as_ref()
-                    .and_then(|t| terminal::key_bytes(&e.keystroke, t.parser.screen()))
+                    .and_then(|t| t.key_bytes(&e.keystroke))
                 {
                     app.send_keys(&bytes, window, cx);
                     cx.stop_propagation();
@@ -1901,29 +1964,22 @@ impl Axio {
             .into_any_element()
     }
 
-    #[cfg(not(feature = "voice-demo"))]
-    fn prompt_controls(&self, _window: &Window, cx: &mut Context<Self>) -> Div {
+    #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
+    fn agent_controls(&self, _window: &Window, cx: &mut Context<Self>) -> Div {
         let p = self.project();
         let a = &p.chat().agent;
         let work = self.work();
-        let model = if work::scripted() {
-            "Offline fixture"
-        } else if a.chatgpt {
-            "ChatGPT · gpt-6-luna"
-        } else {
-            "Default model"
-        };
         let mut controls = row().pb(px(3.)).px(px(5.)).gap(px(6.));
-        let can_send = p.allows_turn(agent::Mode::ReadOnly);
-        if work::scripted() || a.running() {
-            controls = controls.child(muted(model).ml(px(8.)));
-        } else {
+        #[cfg(feature = "voice-local")]
+        if cfg!(feature = "voice-integrated") {
             controls = controls.child(
-                button("model", model, Icon::Down, Command::Model, cx)
-                    .aria_label("Switch between default model and ChatGPT"),
+                button("voice-mode", "Voice", Icon::Wave, Command::ToggleVoice, cx)
+                    .aria_label("Show local voice controls without recording"),
             );
         }
+        let can_send = p.allows_turn(agent::Mode::ReadOnly);
         controls = controls
+            .child(self.choice_controls(cx))
             .child(div().flex_1())
             .when(can_send && !p.chat().note.trim().is_empty(), |s| {
                 s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
@@ -1972,9 +2028,27 @@ impl Axio {
         controls
     }
 
+    fn local_composer(&self) -> bool {
+        #[cfg(feature = "voice-local")]
+        {
+            self.voice_controls
+        }
+        #[cfg(not(feature = "voice-local"))]
+        {
+            false
+        }
+    }
+
     fn composer_actions(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let Some((run, r)) = self.project().chat().agent.pending_review() else {
+            #[cfg(feature = "voice-local")]
+            if !self.voice_controls {
+                return self.agent_controls(window, cx);
+            }
+            #[cfg(feature = "voice-demo")]
             return self.prompt_controls(window, cx);
+            #[cfg(not(feature = "voice-demo"))]
+            return self.agent_controls(window, cx);
         };
         let request = r.request;
         let primary_action = if r.open {
@@ -2054,7 +2128,7 @@ impl Axio {
                         .text_center()
                         .text_size(type_size(26.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(if cfg!(feature = "voice-local") {
+                        .child(if self.local_composer() {
                             "What’s on your mind?"
                         } else {
                             "What should we work on?"
@@ -2062,7 +2136,9 @@ impl Axio {
                 )
                 .child(muted({
                     #[cfg(feature = "voice-local")]
-                    if self.voice.hands_free.is_some() {
+                    if !self.voice_controls {
+                        "Ask about your code or open a file to edit it."
+                    } else if self.voice.hands_free.is_some() {
                         "Pause when you finish. Say “stop listening” to end."
                     } else if !speech::microphone() {
                         keys::hint(
@@ -2133,7 +2209,7 @@ impl Axio {
                     "Review each action"
                 } else if p.chat().agent.running() {
                     "Read-only agent"
-                } else if cfg!(feature = "voice-local") {
+                } else if self.local_composer() {
                     "On this device"
                 } else {
                     "Read only by default"
@@ -2218,6 +2294,9 @@ impl Axio {
                     .gap(px(9.))
                     .child(
                         row()
+                            .id("voice-state")
+                            .role(Role::Status)
+                            .aria_label(format!("{state}. {hint}. Escape ends the conversation."))
                             .gap(px(6.))
                             .rounded(px(9.))
                             .px(px(8.))
@@ -2231,6 +2310,15 @@ impl Axio {
                             ),
                     )
                     .child(muted(hint).text_color(TEXT_PRIMARY))
+                    .when(
+                        matches!(self.voice_message, Some(VoiceMessage::Status)),
+                        |s| {
+                            s.child(
+                                muted(work::workspace_status(&self.projects, self.index))
+                                    .truncate(),
+                            )
+                        },
+                    )
                     .child(div().flex_1())
                     .child(muted("Esc to end"))
             });
@@ -2252,21 +2340,11 @@ impl Axio {
             }
         };
         #[cfg(feature = "voice-local")]
-        let context = if self.agent_draft_ready() && !work::scripted() {
+        let context = if self.voice_controls && self.agent_draft_ready() && !work::scripted() {
             row()
                 .h(px(33.))
                 .flex_shrink_0()
-                .child(button(
-                    "agent-model",
-                    if p.chat().agent.chatgpt {
-                        "ChatGPT"
-                    } else {
-                        "Default model"
-                    },
-                    Icon::Down,
-                    Command::Model,
-                    cx,
-                ))
+                .child(self.choice_controls(cx))
                 .child(div().flex_1())
                 .child(
                     button("agent-send", "Send to agent…", Icon::Up, Command::Ask, cx).aria_label(

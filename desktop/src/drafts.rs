@@ -17,6 +17,9 @@ mod chats;
 pub use chats::Organization;
 mod controls;
 mod layout;
+mod preferences;
+mod queues;
+pub use queues::Queues;
 pub mod recent;
 use layout::Layout;
 pub use layout::Panes;
@@ -173,12 +176,37 @@ pub fn sensitive_path(path: &str) -> bool {
     false
 }
 
+// A path comes from the project tree, so words joined by separators are
+// expected at any length. Credentials and random values are still refused.
+pub(super) fn sensitive_name(name: &str) -> bool {
+    sensitive_path(name)
+        || known_secret(name)
+        || credentials(name, &[])
+        || tokens(name).any(|(_, token)| opaque(token) && !readable(token))
+}
+
 pub(super) fn sensitive(key: &str, text: &str) -> bool {
-    if key.strip_prefix("f:").is_some_and(sensitive_path) || text.contains('\0') {
+    let name = key.strip_prefix("f:");
+    if name.is_some_and(sensitive_path) || known_secret(text) {
         return true;
     }
+    let code = if name.is_some_and(|name| name.ends_with(".rs")) {
+        rust_code(text)
+    } else {
+        Vec::new()
+    };
+    credentials(text, &code)
+        || tokens(text).any(|(at, token)| {
+            let identifier = is_code(&code, at) && !token.contains('-');
+            let path = !code.is_empty() && token.contains('/');
+            opaque(token) && !((identifier || path) && readable(token))
+        })
+}
+
+fn known_secret(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
+        "\0",
         "-----begin ",
         "bearer ",
         "github_pat_",
@@ -192,42 +220,205 @@ pub(super) fn sensitive(key: &str, text: &str) -> bool {
         || lower
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
             .any(|s| s.starts_with("sk-"))
-        || lower.split_inclusive(['=', ':']).any(|part| {
-            if !part.ends_with(['=', ':']) {
+}
+
+fn credentials(text: &str, code: &[u8]) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let mut end = 0;
+    lower.split_inclusive(['=', ':']).any(|part| {
+        end += part.len();
+        if !part.ends_with(['=', ':']) {
+            return false;
+        }
+        let name = part[..part.len() - 1]
+            .trim_end_matches([' ', '\t', '"', '\''])
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && !"_-. ".contains(c))
+            .next()
+            .unwrap_or_default();
+        [
+            "password",
+            "passwd",
+            "passphrase",
+            "token",
+            "secret",
+            "api_key",
+            "api key",
+            "apikey",
+            "api-key",
+            "authorization",
+            "private_key",
+            "access_key",
+            "cookie",
+            "pwd",
+        ]
+        .iter()
+        .any(|s| name.contains(s))
+            && !computed(code, end)
+    })
+}
+
+fn tokens(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && !"_-+/=".contains(c))
+        .map(|token| (token.as_ptr() as usize - text.as_ptr() as usize, token))
+}
+
+fn opaque(token: &str) -> bool {
+    let letters = token.contains(|c: char| c.is_ascii_alphabetic());
+    let digits = token.contains(|c: char| c.is_ascii_digit());
+    (token.len() >= 32 && (letters || digits)) || (token.len() >= 20 && letters && digits)
+}
+
+// Identifiers and paths join words. Random values mix case and digits, or run
+// on without vowels or breaks.
+fn readable(token: &str) -> bool {
+    let (mut words, mut letters, mut numbered) = (0, 0, 0);
+    for part in token.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if part.contains(|c: char| c.is_ascii_digit()) {
+            if part.len() > 6 {
                 return false;
             }
-            let name = part[..part.len() - 1]
-                .trim_end_matches([' ', '\t', '"', '\''])
-                .rsplit(|c: char| !c.is_ascii_alphanumeric() && !"_-. ".contains(c))
-                .next()
-                .unwrap_or_default();
-            [
-                "password",
-                "passwd",
-                "passphrase",
-                "token",
-                "secret",
-                "api_key",
-                "api key",
-                "apikey",
-                "api-key",
-                "authorization",
-                "private_key",
-                "access_key",
-                "cookie",
-                "pwd",
-            ]
-            .iter()
-            .any(|s| name.contains(s))
-        })
-        || text
-            .split(|c: char| !c.is_ascii_alphanumeric() && !"_-+/=".contains(c))
-            .any(|s| {
-                s.len() >= 32
-                    || (s.len() >= 20
-                        && s.contains(|c: char| c.is_ascii_digit())
-                        && s.contains(|c: char| c.is_ascii_alphabetic()))
-            })
+            numbered += 1;
+        } else if !part.is_empty() {
+            let upper = part.bytes().filter(u8::is_ascii_uppercase).count();
+            let longest = |split: fn(char) -> bool| part.split(split).map(str::len).max();
+            if (upper > 1 && upper != part.len() && upper * 4 > part.len())
+                || longest(|c| c.is_ascii_uppercase()) > Some(16)
+                || longest(|c| c.is_ascii_lowercase()) > Some(16)
+                || longest(|c| "aeiouyAEIOUY".contains(c)) > Some(5)
+            {
+                return false;
+            }
+            words += 1;
+            letters += part.len();
+        }
+    }
+    let lowercase = !token.contains(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit());
+    words >= numbered * 2 && (lowercase || letters >= words * 4)
+}
+
+// Mark strings and comments in Rust with quotes and blank out characters.
+// Unfinished text could hide where a string starts, so treat it all as quoted.
+fn rust_code(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut code = bytes.to_vec();
+    let mut at = 0;
+    while at < bytes.len() {
+        let rest = &bytes[at..];
+        let mut fill = b'"';
+        let length = if rest.starts_with(b"//") {
+            Some(text[at..].find('\n').unwrap_or(rest.len()))
+        } else if rest.starts_with(b"/*") {
+            let mut depth = 0;
+            let mut end = 0;
+            loop {
+                let Some(pair) = rest.get(end..end + 2) else {
+                    break None;
+                };
+                match pair {
+                    b"/*" => depth += 1,
+                    b"*/" => depth -= 1,
+                    _ => {
+                        end += 1;
+                        continue;
+                    }
+                }
+                end += 2;
+                if depth == 0 {
+                    break Some(end);
+                }
+            }
+        } else if rest[0] == b'"' {
+            let before = text[..at].trim_end_matches('#');
+            let raw = before.strip_suffix('r').is_some_and(|s| {
+                let s = s.strip_suffix(['b', 'c']).unwrap_or(s);
+                !s.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+            });
+            if raw {
+                let close = format!("\"{}", "#".repeat(at - before.len()));
+                text[at + 1..].find(&close).map(|n| n + 1 + close.len())
+            } else {
+                let mut escaped = false;
+                rest[1..]
+                    .iter()
+                    .position(|b| {
+                        let end = *b == b'"' && !escaped;
+                        escaped = *b == b'\\' && !escaped;
+                        end
+                    })
+                    .map(|n| n + 2)
+            }
+        } else if rest[0] == b'\'' {
+            fill = b' ';
+            let mut chars = text[at + 1..].char_indices();
+            match chars.next() {
+                Some((_, '\\')) => text[at..]
+                    .get(3..)
+                    .and_then(|s| s.find('\''))
+                    .map(|n| n + 4),
+                // Otherwise this is a lifetime.
+                _ => Some(match chars.next() {
+                    Some((n, '\'')) => n + 2,
+                    _ => 1,
+                }),
+            }
+        } else {
+            at += 1;
+            continue;
+        };
+        let Some(length) = length else {
+            return vec![b'"'; bytes.len()];
+        };
+        code[at..at + length].fill(fill);
+        at += length;
+    }
+    code
+}
+
+fn is_code(code: &[u8], at: usize) -> bool {
+    code.get(at).is_some_and(|b| *b != b'"')
+}
+
+// `token: Option<String>` and `token = next()` name a secret without holding
+// one. A string or long number in the value, or any quoted text later on the
+// line where it ends, may hold one.
+fn computed(code: &[u8], at: usize) -> bool {
+    if !is_code(code, at - 1) {
+        return false;
+    }
+    let comparison = code[at - 1] == b'=' && code.get(at) == Some(&b'=');
+    let (mut depth, mut angles, mut digits) = (0, 0, 0);
+    let (mut previous, mut number) = (b' ', false);
+    for (i, &b) in code[at..].iter().enumerate().take(4096) {
+        let ends = match b {
+            b'"' => return false,
+            b'{' => comparison && depth == 0,
+            b')' | b']' | b'}' | b';' => depth == 0,
+            b',' => depth == 0 && angles == 0,
+            _ => false,
+        };
+        if ends {
+            let mut line = code[at + i..].iter().take_while(|b| **b != b'\n');
+            return line.all(|b| *b != b'"');
+        }
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'<' => angles += 1,
+            b'>' if angles > 0 && !b"-=".contains(&previous) => angles -= 1,
+            _ => {}
+        }
+        if !previous.is_ascii_alphanumeric() && previous != b'_' {
+            number = b.is_ascii_digit();
+        }
+        if number && b.is_ascii_alphanumeric() {
+            digits += 1;
+        }
+        if digits >= 8 {
+            return false;
+        }
+        previous = b;
+    }
+    false
 }
 
 #[derive(Clone, PartialEq)]
@@ -249,7 +440,7 @@ impl Draft {
                 key.strip_prefix("f:").is_some_and(|name| {
                     name.len() <= 4096
                         && project::visible(Path::new(name))
-                        && Path::new(name).components().collect::<PathBuf>().to_str() == Some(name)
+                        && project::relative_name(Path::new(name)) == name
                 }) && self.text.len() <= 1024 * 1024
                     && base.len() == 64
                     && base.bytes().all(|b| b.is_ascii_hexdigit())
@@ -258,11 +449,43 @@ impl Draft {
     }
 }
 
+// Drafts left out of a save. Names that look sensitive are only counted.
+#[derive(Clone, Default, PartialEq)]
+struct Excluded {
+    named: Vec<String>,
+    unnamed: usize,
+}
+impl Excluded {
+    fn add(&mut self, key: &str, reason: &str) {
+        match key.strip_prefix("f:") {
+            Some(name) if !layout::allowed(name) => self.unnamed += 1,
+            name => {
+                let name = name.unwrap_or("an unsent prompt");
+                self.named.push(format!("{name} ({reason})"));
+            }
+        }
+    }
+    fn count(&self) -> usize {
+        self.named.len() + self.unnamed
+    }
+    fn message(&self) -> String {
+        let mut parts: Vec<_> = self.named.iter().take(3).cloned().collect();
+        let more = self.count() - parts.len();
+        if more > 0 {
+            parts.push(format!("{more} more"));
+        }
+        format!(
+            "Recovery skipped {}. Save a copy if needed.",
+            parts.join(", ")
+        )
+    }
+}
+
 #[derive(Default, PartialEq)]
 struct Batch {
     sequence: u64,
     edits: BTreeMap<String, Draft>,
-    skipped: usize,
+    excluded: Excluded,
     layout: Option<Layout>,
 }
 impl Batch {
@@ -279,7 +502,7 @@ impl Batch {
         let mut budget = MAX_BYTES;
         let mut add = |key: String, text: &str, base: Option<String>| {
             if text.len() > budget || batch.edits.len() >= MAX_COUNT {
-                batch.skipped += 1;
+                batch.excluded.add(&key, "over the project limit");
                 return;
             }
             let draft = Draft {
@@ -287,7 +510,7 @@ impl Batch {
                 base,
             };
             if !draft.valid(&key) {
-                batch.skipped += 1;
+                batch.excluded.add(&key, "too large");
                 return;
             }
             budget -= text.len();
@@ -320,6 +543,7 @@ impl Batch {
 pub struct Recovery {
     store: Arc<Mutex<Store>>,
     pub label: &'static str,
+    excluded: Excluded,
 }
 
 #[derive(PartialEq)]
@@ -360,6 +584,7 @@ struct Store {
     entries: BTreeMap<String, (Draft, u64)>,
     // A still-open draft must not come back to life on the tick after expiry.
     expired: BTreeMap<String, String>,
+    excluded: Excluded,
     closed: bool,
 }
 
@@ -448,6 +673,7 @@ impl Store {
             latest_batch: 0,
             entries: BTreeMap::new(),
             expired: BTreeMap::new(),
+            excluded: Excluded::default(),
             closed: false,
         };
         store.remove("pending")?;
@@ -506,8 +732,12 @@ impl Store {
             }
         }
         s.layout = Layout::read(&doc["layout"], now);
+        let drafts_only = doc["drafts_only"]
+            .as_u64()
+            .is_some_and(|t| t <= now && now - t < TTL);
         if rows.len() != s.entries.len()
-            || (s.layout.is_none() && (rows.is_empty() || !doc["layout"].is_null()))
+            || (s.layout.is_none()
+                && ((rows.is_empty() && !drafts_only) || !doc["layout"].is_null()))
         {
             s.version = s.write(&s.entries, s.layout.as_ref())?;
         }
@@ -659,7 +889,7 @@ impl Store {
         }
         self.latest_batch = batch.sequence;
         self.unchanged()?;
-        let mut skipped = batch.skipped;
+        let mut excluded = batch.excluded;
         let mut entries = BTreeMap::new();
         self.expired.retain(|k, _| batch.edits.contains_key(k));
         for (key, edit) in batch.edits {
@@ -671,10 +901,10 @@ impl Store {
                     .get(&key)
                     .is_some_and(|f| *f == fingerprint(edit.text.as_bytes()))
             {
+                excluded.add(&key, "expired");
                 self.expired.insert(key, fingerprint(edit.text.as_bytes()));
-                skipped += 1;
             } else if prior.is_none() && sensitive(&key, &edit.text) {
-                skipped += 1;
+                excluded.add(&key, "may contain a secret");
             } else {
                 self.expired.remove(&key);
                 entries.insert(key, (edit, time));
@@ -699,7 +929,8 @@ impl Store {
             self.layout = layout;
             self.entries = entries;
         }
-        Ok(skipped)
+        self.excluded = excluded;
+        Ok(self.excluded.count())
     }
     fn restore(&mut self, p: &mut Project) -> io::Result<usize> {
         if fingerprint(p.root.as_os_str().as_encoded_bytes()) != self.id()

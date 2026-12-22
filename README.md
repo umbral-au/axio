@@ -37,8 +37,9 @@ separately. [Save all edited files](desktop/README.md#save-all-files-and-resolve
 or [search and reorder follow-ups](desktop/README.md#queue-follow-ups)
 before sending. Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
 in Settings.
-[Local dictation and spoken replies](desktop/README.md#try-the-voice-demo-offline)
-require a separate trial build. The alpha archives contain only the CLI.
+For [local dictation and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
+build with `--with-voice`. You can [package a local build](desktop/README.md#local-development-packages)
+with its matching CLI. The published alpha archives contain only the CLI.
 
 Run `axio --help` for common tasks or `axio COMMAND --help` for
 examples and options, such as `axio sessions export --help`. You can

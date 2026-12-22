@@ -9,14 +9,20 @@ use std::{
     },
     path::Path,
     process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
+pub mod composition;
 #[cfg(any(windows, test))]
 mod conpty;
+mod input;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::Terminal;
+
+use input::Reader;
+
 pub const SHELL: &str = if cfg!(windows) {
     "cmd.exe"
 } else if cfg!(target_os = "macos") {
@@ -91,9 +97,10 @@ impl Selection {
 
 #[cfg(unix)]
 pub struct Terminal {
+    pub mark: crate::terminal::composition::Mark,
     pub anchor: Option<Position>,
     pub selection: Option<Selection>,
-    pub parser: vt100::Parser,
+    pub parser: vt100::Parser<input::Keyboard>,
     master: File,
     child: Child,
     pub exit: Option<i32>,
@@ -200,13 +207,15 @@ impl Terminal {
             child,
             master,
             exit: None,
+            mark: Default::default(),
             anchor: None,
             selection: None,
             pending: Vec::new(),
-            parser: vt100::Parser::new(
+            parser: vt100::Parser::new_with_callbacks(
                 size.ws_row.try_into().unwrap(),
                 size.ws_col.try_into().unwrap(),
                 2000,
+                input::Keyboard::default(),
             ),
         })
     }
@@ -219,6 +228,24 @@ impl Terminal {
         // only while no job runs.
         self.running()
             && unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) } == self.child.id() as i32
+    }
+    fn reader(&self) -> Reader {
+        if self.idle() {
+            Reader::Shell
+        } else if self.parser.callbacks().disambiguates() {
+            Reader::Kitty
+        } else {
+            Reader::Program
+        }
+    }
+    /// The foreground process group, if it still belongs to this shell. An
+    /// empty group's number can be reused by an unrelated process.
+    fn foreground(&self) -> Option<i32> {
+        let group = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
+        // The shell leads its session. A group can outlive its own leader,
+        // and its number is not reused while it has members.
+        let session = (group > 1).then(|| unsafe { libc::getsid(group) })?;
+        (session == self.child.id() as i32 || session < 0).then_some(group)
     }
     pub fn clear_selection(&mut self) {
         self.selection = None;
@@ -243,6 +270,10 @@ impl Terminal {
             return Err(io::Error::other("Shell has exited"));
         }
         self.clear_selection();
+        if self.idle() {
+            // A program that crashed cannot turn its keyboard mode off.
+            *self.parser.callbacks_mut() = input::Keyboard::default();
+        }
         if bytes == [3] {
             // Ctrl+C must bypass a paste even when the foreground job is
             // blocked and the pseudoterminal is applying backpressure.
@@ -253,9 +284,7 @@ impl Terminal {
                 Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(e),
                 _ => {}
             }
-            let fg = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
-            if fg > 1
-                && fg != unsafe { libc::getpgrp() }
+            if let Some(fg) = self.foreground()
                 && unsafe { libc::kill(-fg, libc::SIGINT) } == 0
             {
                 return Ok(());
@@ -297,12 +326,19 @@ impl Terminal {
                 Ok(n) => {
                     self.clear_selection();
                     self.parser.process(&bytes[..n]);
+                    let reply = std::mem::take(&mut self.parser.callbacks_mut().reply);
+                    // The prompt would show an answer that its program left
+                    // unread. Leave room for typing if the program is stuck.
+                    if !reply.is_empty() && self.pending.len() < 4096 && !self.idle() {
+                        self.pending.extend(reply);
+                    }
                     changed = true;
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
             }
         }
+        let _ = self.flush_input();
         if !changed && let Ok(Some(status)) = self.child.try_wait() {
             self.exit = Some(status.code().unwrap_or(-1));
             changed = true;
@@ -311,24 +347,71 @@ impl Terminal {
     }
 }
 #[cfg(unix)]
-impl Drop for Terminal {
-    fn drop(&mut self) {
-        if self.exit.is_none() {
-            // End the foreground job and the shell even when they are in separate groups.
-            unsafe {
-                let fg = libc::tcgetpgrp(self.master.as_raw_fd());
-                if fg > 1 && fg != self.child.id() as i32 && fg != libc::getpgrp() {
-                    libc::kill(-fg, libc::SIGHUP);
+impl Terminal {
+    /// Signals the shell and waits up to `limit` for it to end.
+    fn end(&mut self, signal: i32, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        if matches!(self.child.try_wait(), Ok(None)) {
+            // A child that has not been reaped still owns this PID.
+            unsafe { libc::kill(self.child.id() as i32, signal) };
+        }
+        let mut bytes = [0; 8192];
+        loop {
+            // macOS holds an exiting shell until its last output is read.
+            // The cap keeps a job that never stops writing from holding us.
+            for _ in 0..64 {
+                if !matches!(self.master.read(&mut bytes), Ok(1..)) {
+                    break;
                 }
             }
-            // zsh forwards hangup to its job table on a normal shutdown.
-            crate::work::shutdown(
-                &mut self.child,
-                libc::SIGHUP,
-                std::time::Duration::from_millis(450),
-                || {},
-            );
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(8));
         }
+    }
+}
+/// Reaps a child of this process without holding up the caller.
+#[cfg(unix)]
+fn reap_later(pid: i32) {
+    let _ = std::thread::Builder::new()
+        .name("terminal-reaper".into())
+        .spawn(move || {
+            while unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) } < 0
+                && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted
+            {}
+        });
+}
+#[cfg(unix)]
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        if self.exit.is_some() {
+            return;
+        }
+        let shell = self.child.id() as i32;
+        // End the foreground job and the shell even when they are in separate groups.
+        if let Some(fg) = self.foreground()
+            && fg != shell
+        {
+            unsafe { libc::kill(-fg, libc::SIGHUP) };
+        }
+        // zsh forwards hangup to its job table on a normal shutdown.
+        if !self.end(libc::SIGHUP, Duration::from_millis(450))
+            && !self.end(libc::SIGKILL, Duration::from_millis(250))
+        {
+            // Output paused with Ctrl+S cannot be read. Closing the terminal
+            // discards it, which happens once this returns.
+            reap_later(shell);
+        }
+    }
+}
+
+impl Terminal {
+    pub fn key_bytes(&self, k: &Keystroke) -> Option<Vec<u8>> {
+        input::key_bytes(k, self.parser.screen(), self.reader())
     }
 }
 
@@ -393,62 +476,5 @@ pub fn scroll_key(k: &Keystroke, screen: &mut vt100::Screen) -> bool {
     true
 }
 
-pub fn key_bytes(k: &Keystroke, screen: &vt100::Screen) -> Option<Vec<u8>> {
-    let m = k.modifiers;
-    if m.platform {
-        return None;
-    }
-    let key = k.key.as_str();
-    if m.control {
-        return match key {
-            "space" | "@" => Some(vec![0]),
-            "?" => Some(vec![127]),
-            _ if key.len() == 1
-                && (b'@'..=b'_').contains(&key.as_bytes()[0].to_ascii_uppercase()) =>
-            {
-                Some(vec![key.as_bytes()[0] & 31])
-            }
-            _ => None,
-        };
-    }
-    let suffix = match key {
-        "up" => "A",
-        "down" => "B",
-        "right" => "C",
-        "left" => "D",
-        "home" => "H",
-        "end" => "F",
-        _ => "",
-    };
-    if !suffix.is_empty() {
-        return Some(
-            format!(
-                "\x1b{}{suffix}",
-                if screen.application_cursor() {
-                    "O"
-                } else {
-                    "["
-                }
-            )
-            .into_bytes(),
-        );
-    }
-    let s = match key {
-        "enter" => "\r",
-        "backspace" => "\x7f",
-        "escape" => "\x1b",
-        "tab" if m.shift => "\x1b[Z",
-        "tab" => "\t",
-        "space" => " ",
-        "delete" => "\x1b[3~",
-        "pageup" => "\x1b[5~",
-        "pagedown" => "\x1b[6~",
-        _ => k
-            .key_char
-            .as_deref()
-            .or_else(|| (key.chars().count() == 1).then_some(key))?,
-    };
-    Some(s.as_bytes().to_vec())
-}
 #[cfg(test)]
 mod tests;

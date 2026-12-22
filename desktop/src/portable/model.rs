@@ -137,7 +137,7 @@ impl Document {
         !matches!(self.mode, 2 | 9 | 13)
     }
     pub fn field(&self) -> bool {
-        matches!(self.mode,4..=8|10..=12|14..=19)
+        matches!(self.mode,4..=8|10..=12|14..=22)
     }
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
@@ -162,6 +162,22 @@ impl Document {
             self.history = History::default();
         }
         self.saved.retain(|s| s.key != key);
+    }
+    // A moved file keeps its undo history, selection and scroll position.
+    pub fn rename(&mut self, key: &str, next: &str) {
+        if key == next {
+            return;
+        }
+        self.saved.retain(|s| s.key != next);
+        if self.key == next {
+            self.key.clear();
+        }
+        let saved = self.saved.iter_mut().map(|s| &mut s.key);
+        for name in saved.chain([&mut self.key]) {
+            if *name == key {
+                *name = next.into();
+            }
+        }
     }
     pub fn load(&mut self, key: &str, mode: i32, text: &str, units: usize) {
         if !self.key.is_empty() {
@@ -777,6 +793,28 @@ mod tests {
         d.load("a", 3, "outside", 0);
         d.history(false);
         assert_eq!(d.text, "outside");
+    }
+    #[test]
+    fn a_renamed_buffer_keeps_its_own_history_and_drops_the_old_one() {
+        let mut d = Document::default();
+        d.load("b", 1, "stale", 0);
+        d.insert("!");
+        d.load("a", 1, "", 0);
+        d.insert("first");
+        d.rename("a", "b");
+        d.load("other", 1, "x", 0);
+        d.load("b", 1, "first", 5);
+        d.history(false);
+        assert_eq!(d.text, "");
+        d.history(true);
+        d.load("other", 1, "x", 0);
+        d.rename("b", "c");
+        d.load("b", 1, "first", 0);
+        d.history(false);
+        assert_eq!(d.text, "first");
+        d.load("c", 1, "first", 0);
+        d.history(false);
+        assert_eq!(d.text, "");
     }
     #[test]
     fn canonical_search_replace_navigation_and_recall() {

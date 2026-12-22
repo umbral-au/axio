@@ -42,7 +42,7 @@ impl Axio {
             has_echo_control() && !self.voice.wait_for_playback,
         );
         let message = format!(
-            "{status}\n\n{requirements}\n\nHold to dictate edits the draft. Hold to ask starts a single question. Spoken replies are {}. Length is {}. These settings last until the window closes.",
+            "{status}\n\n{requirements}\n\nHold to dictate edits the draft. Hold to ask starts a single question. Spoken replies are {}. Length is {}. Save preferences in Settings to reuse these choices.",
             if self.replies.muted { "muted" } else { "on" },
             if self.replies.short {
                 "short"
@@ -61,7 +61,12 @@ impl Axio {
 }
 
 pub fn microphone() -> bool {
-    std::env::var("AXIO_VOICE_SOURCE").as_deref() == Ok("microphone")
+    // Integrated builds expose no generated speech unless explicitly launched
+    // with a fixture. Voice controls start off and every capture rechecks them.
+    match std::env::var_os("AXIO_VOICE_SOURCE") {
+        Some(source) => source == "microphone",
+        None => cfg!(feature = "voice-integrated"),
+    }
 }
 
 pub fn conversation_sample() -> bool {
@@ -158,10 +163,9 @@ impl Axio {
     // Without voice processing, wait for playback and the speaker tail to finish.
     fn wait_for_reply(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
-            let mut quiet = None;
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(60))
+                    .timer(Duration::from_millis(24))
                     .await;
                 let more = this.update_in(cx, |app, window, cx| {
                     let Some(session) = app.voice.hands_free.filter(|s| s.id == id) else {
@@ -177,13 +181,8 @@ impl Axio {
                     // read_aloud only leaves a reply queued for paired playback.
                     // Rechecking paths here could strand the queue on device removal.
                     let overlap = app.replies.queued.is_some();
-                    if !overlap && app.replies.busy() {
-                        quiet = None;
-                        return true;
-                    }
                     if !overlap
-                        && quiet.get_or_insert_with(Instant::now).elapsed()
-                            < Duration::from_millis(450)
+                        && (app.replies.busy() || app.replies.wait_for_silence(Instant::now()))
                     {
                         return true;
                     }
@@ -231,7 +230,11 @@ impl Axio {
             }
         };
         self.recording = false;
-        self.voice_message = None;
+        if self.voice.hands_free.is_none()
+            || !matches!(self.voice_message, Some(VoiceMessage::Status))
+        {
+            self.voice_message = None;
+        }
         // Wait until the listening indicator has been drawn. A release in this
         // interval must never start the microphone.
         let this = cx.weak_entity();

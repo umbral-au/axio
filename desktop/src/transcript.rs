@@ -414,6 +414,11 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             }
         }
         out.extend(reply(&answer.text, |n| format!("axio:code/{i}/{n}")));
+        for line in [&answer.notice, &answer.usage] {
+            if !line.is_empty() {
+                out.push(label(line.clone(), markdown::MUTED));
+            }
+        }
     }
     #[cfg(feature = "voice-local")]
     local(&mut out, chat.agent.history.len());
@@ -644,6 +649,29 @@ mod tests {
         chat.agent.history[0].status = "Stopped";
         chat.agent.history[0].cause = "";
         assert_eq!(blocks(&chat, false).len(), 2);
+    }
+
+    #[test]
+    fn a_wait_and_the_reported_usage_follow_the_reply_as_inert_text() {
+        let mut chat = Chat::default();
+        let mut answer = Answer::default();
+        answer.status = "Retrying, attempt 2";
+        answer.text = "Kept.".into();
+        answer.notice = "Waiting 8 s before [attempt](axio:doctor) 2 of 4.".into();
+        chat.agent.history.push(answer);
+        let last = |chat: &Chat| blocks(chat, false).pop().unwrap();
+        let shown = last(&chat);
+        assert_eq!(shown.kind, Kind::Label);
+        assert_eq!(shown.text(), chat.agent.history[0].notice);
+        assert!(shown.runs.iter().all(|r| r.href.is_none()));
+        let answer = &mut chat.agent.history[0];
+        answer.status = "Complete";
+        answer.notice.clear();
+        assert_eq!(last(&chat).text(), "Kept.");
+        chat.agent.history[0].usage = "830 tokens in · 49 out".into();
+        let shown = last(&chat);
+        assert_eq!(shown.kind, Kind::Label);
+        assert_eq!(shown.text(), "830 tokens in · 49 out");
     }
 }
 

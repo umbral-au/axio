@@ -4,6 +4,8 @@ use super::*;
 use libloading::Library;
 use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 // SDL2's queued signed 16-bit capture format. No callbacks into application
 // memory are installed, and the requested format cannot be negotiated away.
@@ -182,20 +184,67 @@ impl Drop for Resource {
         }
     }
 }
-pub(super) struct Decoder {
-    recognizer: Resource,
-    _model: Resource,
+// Loading a model can take longer than the question. Every turn needs it
+// before the microphone or a paired reply can start, so keep the last one.
+pub(super) struct Kept<K, T>(Mutex<Option<(K, Arc<T>, Instant)>>);
+impl<K: PartialEq, T> Kept<K, T> {
+    pub(super) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+    // Only workers call this. A turn that replaces a cancelled one waits for
+    // the load already in progress instead of holding a second copy.
+    pub(super) fn get(&self, key: K, load: impl FnOnce() -> Option<T>) -> Option<Arc<T>> {
+        let mut slot = self.0.lock().ok()?;
+        if let Some((held, value, used)) = slot.as_mut()
+            && *held == key
+        {
+            *used = Instant::now();
+            return Some(value.clone());
+        }
+        *slot = None;
+        let value = Arc::new(load()?);
+        *slot = Some((key, value.clone(), Instant::now()));
+        Some(value)
+    }
+    // Returns true once nothing is left to free.
+    pub(super) fn expire(&self, now: Instant, idle: Duration) -> bool {
+        let Ok(mut slot) = self.0.lock() else {
+            return true;
+        };
+        if let Some((_, value, used)) = slot.as_mut() {
+            if Arc::strong_count(value) > 1 {
+                *used = now;
+            }
+            if now.saturating_duration_since(*used) < idle {
+                return false;
+            }
+        }
+        *slot = None;
+        true
+    }
+}
+
+// Long enough to cover a slow reply and its playback.
+const IDLE: Duration = Duration::from_secs(300);
+static MODEL: Kept<(PathBuf, PathBuf), Model> = Kept::new();
+
+struct Model {
+    handle: Resource,
+    new: unsafe extern "C" fn(Handle, f32) -> Handle,
+    release: Dispose,
     accept: Accept,
     result: ResultText,
     finish: ResultText,
     _library: Library,
 }
-impl Decoder {
-    pub fn open() -> Option<Self> {
-        let path = config("AXIO_VOSK")?;
-        let model = CString::new(model_dir()?.to_str()?).ok()?;
-        // SAFETY: trusted Vosk C API. Recognizer is destroyed before the model,
-        // and both are dropped before unloading their code on this worker.
+// SAFETY: Vosk counts references to a model and supports sharing it between
+// recognizers on different threads. Only recognizers hold mutable state.
+unsafe impl Send for Model {}
+unsafe impl Sync for Model {}
+impl Model {
+    fn load(path: &Path, model: &Path) -> Option<Self> {
+        let model = CString::new(model.to_str()?).ok()?;
+        // SAFETY: trusted Vosk C API. The model is freed before its library.
         unsafe {
             let lib = Library::new(path).ok()?;
             let create = *lib
@@ -217,20 +266,48 @@ impl Decoder {
             if raw.is_null() {
                 return None;
             }
-            let model = Resource(raw, free);
-            let r = new(model.0, 16000.);
-            if r.is_null() {
-                return None;
-            }
             Some(Self {
-                recognizer: Resource(r, release),
-                _model: model,
+                handle: Resource(raw, free),
+                new,
+                release,
                 accept,
                 result,
                 finish,
                 _library: lib,
             })
         }
+    }
+}
+// Fields drop in order, so the recognizer goes before its model.
+pub(super) struct Decoder {
+    recognizer: Resource,
+    model: Arc<Model>,
+}
+impl Decoder {
+    pub fn open() -> Option<Self> {
+        // Resolve the paths every turn. A model inside a project opened since
+        // the last one is refused even if it is still loaded.
+        let paths = (config("AXIO_VOSK")?, model_dir()?);
+        let model = MODEL.get(paths.clone(), || {
+            let model = Model::load(&paths.0, &paths.1)?;
+            let _ = thread::Builder::new()
+                .name("speech-model".into())
+                .spawn(|| {
+                    while !MODEL.expire(Instant::now(), IDLE) {
+                        thread::sleep(IDLE / 10);
+                    }
+                });
+            Some(model)
+        })?;
+        // SAFETY: the model outlives this recognizer, which stays on this worker.
+        let raw = unsafe { (model.new)(model.handle.0, 16000.) };
+        if raw.is_null() {
+            return None;
+        }
+        Some(Self {
+            recognizer: Resource(raw, model.release),
+            model,
+        })
     }
     fn text(&self, f: ResultText) -> Option<String> {
         // SAFETY: Vosk owns the result through the next recognition call.
@@ -247,7 +324,7 @@ impl Decoder {
         for data in chunks {
             // SAFETY: the synchronous call takes a count of i16 samples.
             match unsafe {
-                (self.accept)(
+                (self.model.accept)(
                     self.recognizer.0,
                     data.as_ptr(),
                     data.len().try_into().ok()?,
@@ -255,7 +332,7 @@ impl Decoder {
             } {
                 0 => continue,
                 1 => {
-                    let text = self.text(self.result)?;
+                    let text = self.text(self.model.result)?;
                     if !text.is_empty() {
                         words.push(text);
                         if auto {
@@ -266,7 +343,7 @@ impl Decoder {
                 _ => return None,
             }
         }
-        let last = self.text(self.finish)?;
+        let last = self.text(self.model.finish)?;
         if !last.is_empty() {
             words.push(last);
         }

@@ -26,6 +26,7 @@ extern void axio_text_changed(void *context, bool edited);
 @property(nonatomic, readonly) NSData *lineStarts;
 @property(nonatomic, copy) NSData *reviewMarks;
 @property(nonatomic, copy) NSArray<NSString *> *prompts;
+@property(nonatomic, copy) NSString *repaired;
 @end
 
 @implementation AxioTextView {
@@ -107,6 +108,20 @@ extern void axio_text_changed(void *context, bool edited);
         [self resume:key];
     }
 }
+// A moved file keeps its undo stack, selection and scroll position.
+- (void)rename:(NSString *)key to:(NSString *)next {
+    if (!next.length || [key isEqualToString:next]) return;
+    if ([next isEqualToString:_key]) _key=nil;
+    [_histories removeObjectForKey:next];
+    [_recent removeObject:next];
+    AxioHistory *saved=_histories[key];
+    if (!saved) return;
+    _histories[next]=saved;
+    [_histories removeObjectForKey:key];
+    [_recent removeObject:key];
+    [_recent addObject:next];
+    if ([key isEqualToString:_key]) _key=next;
+}
 - (void)setFrameSize:(NSSize)size {
     CGFloat width=self.frame.size.width;
     [super setFrameSize:size];
@@ -142,6 +157,7 @@ extern void axio_text_changed(void *context, bool edited);
     return _starts;
 }
 - (void)didChangeText {
+    self.repaired=nil;
     _starts=nil;
     _stamp++;
     _revision++;
@@ -253,7 +269,7 @@ extern void axio_text_changed(void *context, bool edited);
     [super drawRect:rect];
     if (_draft && !self.string.length) {
 #if AXIO_VOICE_LOCAL
-        NSString *prompt = @"Ask Axio on this Mac…";
+        NSString *prompt = @"Write a draft or ask a question…";
 #else
         NSString *prompt = @"Ask Axio about this project…";
 #endif
@@ -390,9 +406,30 @@ void axio_text_release(void *view) {
     textView(view).context=NULL;
     CFRelease(view);
 }
+// A text service may leave an isolated surrogate. Keep the UTF-16 offsets
+// and the editor's undo state intact while exporting valid UTF-8 to Rust.
+static NSString *exportText(AxioTextView *text, size_t *length) {
+    NSString *value=text.string;
+    NSUInteger bytes=[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (length) *length=bytes;
+    if (!value.length || bytes) return value;
+    NSMutableString *copy=[value mutableCopy];
+    for (NSUInteger i=0;i<value.length;i++) {
+        unichar unit=[value characterAtIndex:i];
+        if (CFStringIsSurrogateHighCharacter(unit)) {
+            if (i+1<value.length && CFStringIsSurrogateLowCharacter([value characterAtIndex:i+1])) {
+                i++;
+                continue;
+            }
+        } else if (!CFStringIsSurrogateLowCharacter(unit)) continue;
+        [copy replaceCharactersInRange:NSMakeRange(i,1) withString:@"�"];
+    }
+    text.repaired=copy;
+    if (length) *length=[text.repaired lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    return text.repaired;
+}
 const char *axio_text_get(void *view,size_t *length) {
-    NSString *value=textView(view).string;
-    *length=[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    NSString *value=exportText(textView(view),length);
     return value.UTF8String;
 }
 void axio_text_focus(void *view) {
@@ -447,8 +484,9 @@ bool axio_selection(void *view, size_t *start, size_t *end) {
     AxioTextView *text=textView(view);
     if (text.hasMarkedText || text.selectedRanges.count!=1 || !text.selectedRange.length) return false;
     NSRange selection=text.selectedRange;
-    *start=[[text.string substringToIndex:selection.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    *end=*start+[[text.string substringWithRange:selection] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    NSString *value=exportText(text,NULL);
+    *start=[[value substringToIndex:selection.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    *end=*start+[[value substringWithRange:selection] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     return true;
 }
 bool axio_append_context(void *view, const char *s, size_t length) {
@@ -514,7 +552,8 @@ NSInteger axio_replace(void *view,const char *s,size_t length,const char *bytes,
     NSString *query=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
     NSString *value=[[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
     if (!value || !query.length) return 0;
-    NSString *source=text.string;
+    size_t sourceBytes;
+    NSString *source=exportText(text,&sourceBytes);
     NSRange range=all?NSMakeRange(0,source.length):text.selectedRange;
     NSUInteger at=0, count=0, copied=0;
     NSMutableString *result=[NSMutableString string];
@@ -537,7 +576,7 @@ NSInteger axio_replace(void *view,const char *s,size_t length,const char *bytes,
         [result appendString:[source substringFromIndex:copied]];
         value=result;
     }
-    NSUInteger kept=all?0:[source lengthOfBytesUsingEncoding:NSUTF8StringEncoding]-
+    NSUInteger kept=all?0:sourceBytes-
         [[source substringWithRange:range] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if (kept+[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>limit) return -2;
     [text replaceRange:range withDraft:value];
@@ -572,6 +611,9 @@ bool axio_jump_line(void *view,size_t line) {
 void axio_text_forget(void *view,const char *key) {
     [textView(view) forget:@(key)];
 }
+void axio_text_rename(void *view,const char *key,const char *next) {
+    [textView(view) rename:@(key) to:@(next)];
+}
 static void sizeRuler(AxioTextView *text) {
     CGFloat width=text.reviewMarks || text.lineStarts.length/sizeof(NSUInteger)>9999 ? 56 : 36;
     text.enclosingScrollView.verticalRulerView.ruleThickness=ceil(width*text.textScale);
@@ -603,11 +645,12 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor
     text.textContainerInset=text.field?NSMakeSize(4,7):NSMakeSize(11,12);
     text.draft=mode==0||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
-    text.accessibilityLabel=mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
+    text.accessibilityLabel=mode==22?@"Search choices for this chat":mode==21?@"New path for this file":mode==20?@"New folder path":mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
     NSColor *bg=text.draft?[NSColor colorWithSRGBRed:27/255. green:29/255. blue:35/255. alpha:1]:
         [NSColor colorWithSRGBRed:18/255. green:20/255. blue:26/255. alpha:1];
     text.backgroundColor=bg;
     text.enclosingScrollView.backgroundColor=bg;
+    text.repaired=nil;
     text.string=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
     applyFont(text);
     text.textColor=[NSColor colorWithSRGBRed:.88 green:.90 blue:.95 alpha:1];

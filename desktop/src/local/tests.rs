@@ -200,3 +200,100 @@ fn dropping_a_listener_cancels_a_pending_offline_decode_but_release_keeps_it_ali
     drop(trial);
     assert!(cancelled.load(std::sync::atomic::Ordering::Relaxed));
 }
+
+#[test]
+fn a_loaded_model_serves_later_turns_until_it_changes_or_sits_idle() {
+    let kept = audio::Kept::new();
+    let idle = std::time::Duration::from_secs(60);
+    let first = kept.get("small", || Some(1)).unwrap();
+    let next = kept.get("small", || panic!("loaded twice")).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &next));
+    let now = std::time::Instant::now();
+    // A turn that still decodes keeps its model, however long it takes.
+    assert!(!kept.expire(now + idle * 5, idle));
+    drop((first, next));
+    assert!(!kept.expire(now + idle * 5 + idle / 2, idle));
+    assert!(kept.expire(now + idle * 7, idle));
+    assert_eq!(kept.get("small", || Some(2)).as_deref(), Some(&2));
+    assert_eq!(kept.get("large", || Some(3)).as_deref(), Some(&3));
+    assert!(kept.get("broken", || None).is_none());
+    assert_eq!(kept.get("large", || Some(4)).as_deref(), Some(&4));
+}
+
+// Stands in for the recognizer. Its "transcript" is the size of the WAV.
+#[cfg(unix)]
+fn heard_samples(input: Vec<i16>) -> usize {
+    heard_chunks(input.chunks(1024))
+}
+
+#[cfg(unix)]
+fn heard_chunks<'a>(input: impl Iterator<Item = &'a [i16]>) -> usize {
+    let mut counter = std::process::Command::new("/bin/sh");
+    counter
+        .args(["-c", "wc -c"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    let (chunks, audio) = mpsc::channel();
+    for part in input {
+        chunks.send(part.to_vec()).unwrap();
+    }
+    drop(chunks);
+    let (events, rx) = mpsc::sync_channel(1);
+    let bytes = batch::recognize(counter, audio, true, &events, &AtomicBool::new(false)).unwrap();
+    assert!(matches!(rx.try_recv(), Ok(Event::Endpoint)));
+    (bytes.parse::<usize>().unwrap() - 44) / 2
+}
+
+#[cfg(unix)]
+#[test]
+fn a_delayed_audio_batch_can_contain_both_more_speech_and_the_final_pause() {
+    let mut first = tone();
+    first.extend([0; 8000]);
+    let mut last = tone();
+    last.extend([0; 16000]);
+    let heard = heard_chunks([&first[..], &last[..]].into_iter());
+    assert!(heard >= first.len() + tone().len(), "{heard}");
+}
+
+#[cfg(unix)]
+#[test]
+fn batch_decoding_starts_during_the_pause_and_restarts_if_speech_continues() {
+    let speech = tone().len();
+    let mut turn = tone();
+    turn.extend([0; 16_000]);
+    let heard = heard_samples(turn);
+    // The turn closes after 720 ms of quiet. Decoding must not wait for it.
+    assert!((speech..speech + 6400).contains(&heard), "{heard}");
+
+    let mut turn = tone();
+    turn.extend([0; 8000]);
+    turn.extend(tone());
+    let speech = turn.len();
+    turn.extend([0; 16_000]);
+    let heard = heard_samples(turn);
+    assert!((speech..speech + 6400).contains(&heard), "{heard}");
+}
+
+#[cfg(unix)]
+#[test]
+fn cancelling_during_the_pause_stops_a_decode_that_already_started() {
+    use std::time::{Duration, Instant};
+    let mut slow = std::process::Command::new("/bin/sh");
+    slow.args(["-c", "cat >/dev/null; exec sleep 30"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    let (chunks, audio) = mpsc::channel();
+    chunks.send(tone()).unwrap();
+    chunks.send(vec![0; 6400]).unwrap();
+    let cancelled = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = cancelled.clone();
+    let (events, rx) = mpsc::sync_channel(1);
+    let turn = thread::spawn(move || batch::recognize(slow, audio, true, &events, &flag));
+    thread::sleep(Duration::from_millis(100));
+    let start = Instant::now();
+    cancelled.store(true, Ordering::Relaxed);
+    drop(chunks);
+    assert_eq!(turn.join().unwrap(), None);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(rx.try_recv().is_err());
+}

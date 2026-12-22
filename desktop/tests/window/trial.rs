@@ -51,7 +51,54 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> bool {
             eprintln!("Window script completed.");
             return;
         }
-        if option == "--test-resume" || option == "--test-resume-chat" {
+        if option == "--test-quit" || option == "--test-after-quit" {
+            handle
+                .update(cx, |app, w, cx| {
+                    let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
+                    if option == "--test-quit" {
+                        app.act(Command::NewFolder, w, cx);
+                        app.field.set("tide", 20, 4, "", cx);
+                        app.update_picker(0, cx);
+                        app.choose(w, cx);
+                        assert!(app.project().root.join("tide").is_dir());
+                        app.act(Command::File("wave.txt".into()), w, cx);
+                        app.begin_recovery(&data, false, false, w, cx);
+                        app.project_mut()
+                            .enable_queues(&data, false, crate::drafts::now())
+                            .unwrap();
+                        app.editor.raw.borrow_mut().insert("later question");
+                        app.act(Command::QueueFollowUp, w, cx);
+                        assert!(app.editor.text().is_empty());
+                        app.document.raw.borrow_mut().insert("last edit");
+                        app.editor.raw.borrow_mut().insert("last question");
+                        // Quit in this event, before the next capture or recovery tick.
+                    } else {
+                        assert!(app.project().recoverable);
+                        assert!(app.project().queues_found);
+                        app.begin_recovery(&data, true, false, w, cx);
+                        assert_eq!(app.editor.text(), "last question");
+                        assert!(app.work().chats.iter().all(|c| c.follow_ups.is_empty()));
+                        assert_eq!(
+                            app.project_mut()
+                                .enable_queues(&data, true, crate::drafts::now())
+                                .unwrap(),
+                            (1, 0)
+                        );
+                        assert_eq!(app.editor.text(), "last question");
+                        assert!(app.work().chats.iter().any(|c| {
+                            c.follow_ups
+                                .front()
+                                .is_some_and(|item| &*item.text == "later question")
+                        }));
+                        assert!(!app.work().running());
+                        app.act(Command::File("wave.txt".into()), w, cx);
+                        assert!(app.document.text().contains("last edit"));
+                        assert_eq!(app.editor.text(), "last question");
+                        eprintln!("Quit recovery passed.");
+                    }
+                })
+                .unwrap();
+        } else if option == "--test-resume" || option == "--test-resume-chat" {
             handle
                 .update(cx, |app, w, cx| {
                     assert_eq!(app.index, 0);
@@ -127,6 +174,22 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> bool {
 #[cfg(feature = "voice-local")]
 fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(crate::speech::conversation_sample() && !crate::speech::microphone());
+    handle
+        .update(cx, |app, window, cx| {
+            assert!(!app.voice_controls);
+            app.act(Command::ToggleVoice, window, cx);
+            assert!(app.voice_controls && app.voice.active.is_none() && !app.recording);
+            app.act(Command::ToggleVoice, window, cx);
+            assert!(!app.voice_controls && !app.recording && !app.replies.busy());
+            app.act(Command::ToggleVoice, window, cx);
+            app.act(Command::SavePreferences, window, cx);
+            app.act(Command::ToggleShortReplies, window, cx);
+            assert!(app.replies.short);
+            app.load_preferences();
+            assert!(!app.replies.short && app.voice.active.is_none() && !app.recording);
+            app.act(Command::ClearPreferences, window, cx);
+        })
+        .unwrap();
     assert!(
         crate::speech::has_echo_control(),
         "the fixture must exercise configured paths"
@@ -701,7 +764,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             let chat = app.project().chat();
-            assert_eq!(chat.follow_ups.front().unwrap(), "follow-up 🪸");
+            assert_eq!(&*chat.follow_ups[0].text, "follow-up 🪸");
             assert_eq!(chat.agent.target(), Some(run));
             assert!(chat.agent.pending_review().is_some());
         })
@@ -725,10 +788,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             assert!(app.picker.is_none());
-            assert_eq!(
-                app.project().chat().follow_ups.front().unwrap(),
-                "second 🌊"
-            );
+            assert_eq!(&*app.project().chat().follow_ups[0].text, "second 🌊");
         })
         .unwrap();
     act(cx, Command::FollowUps);
@@ -925,7 +985,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, "enter");
     handle
         .read_with(cx, |app, _| {
-            assert!(app.notice.error);
+            assert!(app.notice.problem.is_some());
             assert!(!app.project().root.join("cancel.txt").exists());
         })
         .unwrap();
@@ -951,6 +1011,42 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 app.work_mut().shell = Some(shell);
                 app.work_mut().panel = true;
                 w.focus(&app.terminal_focus, cx);
+            })
+            .unwrap();
+        use gpui::InputHandler;
+        let mut ime = handle
+            .update(cx, |app, _, cx| {
+                let shell = app.work_mut().shell.as_mut().unwrap();
+                shell.send(b"printf 'ime[%s]\\n' '").unwrap();
+                super::terminal::composition::Input {
+                    app: cx.weak_entity(),
+                    mark: shell.mark.clone(),
+                    caret: gpui::Bounds::default(),
+                }
+            })
+            .unwrap();
+        window
+            .update(cx, |_, w, cx| {
+                ime.replace_and_mark_text_in_range(None, "に", Some(1..1), w, cx);
+                assert_eq!(ime.marked_text_range(w, cx), Some(0..1));
+                ime.replace_text_in_range(None, "日本", w, cx);
+                assert_eq!(ime.marked_text_range(w, cx), None);
+            })
+            .unwrap();
+        handle
+            .update(cx, |app, _, _| {
+                let shell = app.work_mut().shell.as_mut().unwrap();
+                shell.send(b"'\r").unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while !shell.parser.screen().contents().contains("ime[日本]") {
+                    shell.pump();
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "missing IME commit on {:?}",
+                        shell.parser.screen().contents()
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
             })
             .unwrap();
         let mut columns = Vec::new();
@@ -1014,6 +1110,23 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         }
         assert!(columns[1] < columns[0] && columns[2] > columns[0]);
         assert_eq!(columns[3], columns[0]);
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::FocusFile, w, cx);
+            })
+            .unwrap();
+        handle
+            .update(cx, |app, w, cx| w.focus(&app.terminal_focus, cx))
+            .unwrap();
+        window
+            .update(cx, |_, w, cx| {
+                ime.replace_and_mark_text_in_range(None, "stale", None, w, cx);
+                assert_eq!(ime.marked_text_range(w, cx), None);
+            })
+            .unwrap();
+        eprintln!(
+            "Terminal committed composed text once and ignored the old input handler after refocus."
+        );
         handle
             .update(cx, |app, w, cx| {
                 app.work_mut().panel = false;

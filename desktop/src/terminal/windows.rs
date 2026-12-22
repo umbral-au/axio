@@ -1,6 +1,6 @@
 //! Windows pseudoconsole. Pipe I/O never blocks the window thread. The shell
 //! starts suspended and cannot run until it belongs to this tab's private job.
-use super::{Position, Selection};
+use super::{Position, Reader, Selection};
 use std::{
     ffi::OsStr,
     io,
@@ -25,6 +25,7 @@ impl Drop for Console {
     }
 }
 pub struct Terminal {
+    pub mark: crate::terminal::composition::Mark,
     pub anchor: Option<Position>,
     pub selection: Option<Selection>,
     pub parser: vt100::Parser,
@@ -180,6 +181,7 @@ impl Terminal {
         let (process, job) = start(console.0, root, home)?;
         drop((read, writer));
         Ok(Self {
+            mark: Default::default(),
             anchor: None,
             selection: None,
             exit: None,
@@ -202,6 +204,10 @@ impl Terminal {
         // ConPTY doesn't expose the foreground process group. Never inject
         // a setup command into a process that could be reading a password.
         false
+    }
+    pub fn reader(&self) -> Reader {
+        // ConPTY decodes every sequence for the shell and programs alike.
+        Reader::Program
     }
     pub fn clear_selection(&mut self) {
         self.anchor = None;

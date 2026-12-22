@@ -19,6 +19,44 @@ pub(super) fn divider(cx: &mut Context<Axio>) -> impl IntoElement {
             },
         ))
 }
+
+fn row_action(
+    id: &'static str,
+    label: String,
+    glyph: Icon,
+    cmd: Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    row()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .h(px(24.))
+        .px(px(4.))
+        .flex_shrink_0()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|s| s.bg(SURFACE_ACTIVE))
+        .child(icon(glyph))
+        // Keep the press away from the row, which would open the file.
+        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(cx.listener(move |app, _, window, cx| {
+            cx.stop_propagation();
+            app.act(cmd.clone(), window, cx);
+        }))
+}
+
+fn track_hover(row: Stateful<Div>, path: &str, cx: &mut Context<Axio>) -> Stateful<Div> {
+    let path = path.to_owned();
+    row.on_hover(cx.listener(move |app, over: &bool, _, cx| {
+        app.file_browser.hover(&path, *over);
+        cx.notify();
+    }))
+}
+
 impl Axio {
     pub(super) fn dock(
         &self,
@@ -166,35 +204,62 @@ impl Axio {
             })
             .into_any_element()
     }
+    // Only the row under the pointer has buttons. The keyboard and assistive
+    // technology use the File menu, the command list or the list's own keys.
+    fn file_actions(&self, path: &str, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.file_browser.hovers(path) {
+            return None;
+        }
+        Some(
+            row()
+                .flex_shrink_0()
+                .child(row_action(
+                    "move-row",
+                    format!("Rename or move {path}"),
+                    Icon::Pen,
+                    Command::MoveRow(path.to_owned()),
+                    cx,
+                ))
+                .child(row_action(
+                    "delete-row",
+                    format!("Delete {path}"),
+                    Icon::Close,
+                    Command::DeleteRow(path.to_owned()),
+                    cx,
+                )),
+        )
+    }
+
     fn files(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.project();
         let mut items = browse::Rows::default();
         let list = column()
             .id(("files", self.index))
+            .key_context("ProjectFiles")
             .flex_1()
             .overflow_y_scroll()
             .p(px(10.))
             .gap(px(2.));
         for (key, b) in p.detached_files() {
             let selected = p.active.as_ref() == Some(key);
-            items.push(
-                button(
-                    format!("file-{key}"),
-                    key.clone(),
-                    Icon::File,
-                    Command::File(key.clone()),
-                    cx,
-                )
-                .aria_label(if b.dirty() {
-                    format!("{key} · edited")
-                } else {
-                    key.clone()
-                })
-                .aria_selected(selected)
-                .when(selected, |s| s.bg(SURFACE_SELECTED))
-                .when(b.dirty(), |s| s.child(dot(STATUS_INFO_FG))),
-                selected,
-            );
+            let actions = self.file_actions(key, cx);
+            let row = button(
+                format!("file-{key}"),
+                key.clone(),
+                Icon::File,
+                Command::File(key.clone()),
+                cx,
+            )
+            .aria_label(if b.dirty() {
+                format!("{key} · edited")
+            } else {
+                key.clone()
+            })
+            .aria_selected(selected)
+            .when(selected, |s| s.bg(SURFACE_SELECTED))
+            .when(b.dirty(), |s| s.child(dot(STATUS_INFO_FG)))
+            .when_some(actions, |s, actions| s.child(div().flex_1()).child(actions));
+            items.push(track_hover(row, key, cx), selected);
         }
         let tree = &p.files;
         for (i, (path, folder)) in tree.entries.iter().enumerate() {
@@ -238,51 +303,80 @@ impl Axio {
                 heard.push_str(" · selected");
             }
             let folder_key = folder.then(|| path.clone());
-            items.push(
-                button(row_id(path, *folder), name(Path::new(path)), glyph, cmd, cx)
-                    .aria_label(heard)
-                    .aria_level(depth + 1)
-                    .aria_selected(selected)
-                    .when(*folder, |s| {
-                        s.aria_expanded(expanded).font_weight(FontWeight::MEDIUM)
-                    })
-                    .pl(px(7. + depth.min(10) as f32 * 14.))
-                    .when(selected, |s| s.bg(SURFACE_SELECTED))
-                    .when(dirty, |s| s.child(dot(STATUS_INFO_FG)))
-                    .when(empty, |s| s.child(muted("No visible files")))
-                    .when(tree.partial(path), |s| s.child(muted("Partial list")))
-                    .on_key_down(cx.listener(
-                        move |app, event: &gpui::KeyDownEvent, window, cx| {
-                            let key = &event.keystroke;
-                            if key.modifiers != Default::default() {
-                                return;
-                            }
-                            let right = match key.key.as_str() {
-                                "left" => false,
-                                "right" => true,
-                                _ => return,
-                            };
-                            if let Some(folder) = &folder_key
-                                && expanded != right
-                            {
-                                app.act(Command::Folder(folder.clone()), window, cx);
-                            } else if let Some(target) = if right { &child } else { &parent } {
-                                app.file_browser.focus_row(target.clone());
-                                cx.notify();
-                            }
-                            cx.stop_propagation();
-                        },
-                    )),
-                selected,
-            );
+            let actions = if *folder {
+                None
+            } else {
+                self.file_actions(path, cx)
+            };
+            let row = button(row_id(path, *folder), name(Path::new(path)), glyph, cmd, cx)
+                .aria_label(heard)
+                .aria_level(depth + 1)
+                .aria_selected(selected)
+                .when(*folder, |s| {
+                    s.aria_expanded(expanded).font_weight(FontWeight::MEDIUM)
+                })
+                .pl(px(7. + depth.min(10) as f32 * 14.))
+                .when(selected, |s| s.bg(SURFACE_SELECTED))
+                .when(dirty, |s| s.child(dot(STATUS_INFO_FG)))
+                .when(empty, |s| s.child(muted("No visible files")))
+                .when(tree.partial(path), |s| s.child(muted("Partial list")))
+                .when_some(actions, |s, actions| s.child(div().flex_1()).child(actions))
+                .on_key_down(
+                    cx.listener(move |app, event: &gpui::KeyDownEvent, window, cx| {
+                        let key = &event.keystroke;
+                        if key.modifiers != Default::default() {
+                            return;
+                        }
+                        let right = match key.key.as_str() {
+                            "left" => false,
+                            "right" => true,
+                            _ => return,
+                        };
+                        if let Some(folder) = &folder_key
+                            && expanded != right
+                        {
+                            app.act(Command::Folder(folder.clone()), window, cx);
+                        } else if let Some(target) = if right { &child } else { &parent } {
+                            app.file_browser.focus_row(target.clone());
+                            cx.notify();
+                        }
+                        cx.stop_propagation();
+                    }),
+                );
+            items.push(track_hover(row, path, cx), selected);
         }
         if tree.partial("") {
             items.info(muted("Partial list · refresh or use Quick Open").ml(px(10.)));
         } else if tree.entries.is_empty() {
             items.info(muted("No visible files").ml(px(10.)));
         }
-        items
-            .render(list, &self.file_browser, window, cx)
+        let list = items.render(list, &self.file_browser, window, cx);
+        column()
+            .flex_1()
+            .min_h_0()
+            .child(
+                row()
+                    .flex_shrink_0()
+                    .px(px(10.))
+                    .pt(px(6.))
+                    .gap(px(8.))
+                    .child(button(
+                        "new-folder",
+                        "New folder",
+                        Icon::Folder,
+                        Command::NewFolder,
+                        cx,
+                    ))
+                    .child(
+                        muted(keys::hint(
+                            "F2 rename or move · ⌘⌫ delete",
+                            "F2 rename or move · Del delete",
+                        ))
+                        .min_w_0()
+                        .truncate(),
+                    ),
+            )
+            .child(list)
             .into_any_element()
     }
     fn changes(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -460,7 +554,8 @@ impl Axio {
                     muted("Partial result · comparison limit reached")
                         .text_color(STATUS_WARNING_FG),
                 )
-            });
+            })
+            .when_some(snapshot.omitted(), |s, text| s.child(muted(text)));
         if clean {
             return list
                 .child(

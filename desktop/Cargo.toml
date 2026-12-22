@@ -11,6 +11,7 @@ portable-ui = []
 window-trial = ["portable-ui"]
 audio-fixtures = ["portable-ui", "voice-local"]
 voice-demo = []
+voice-integrated = ["voice-local"]
 voice-local = ["voice-demo", "dep:libloading"]
 
 [dependencies]

@@ -75,6 +75,45 @@ pub fn create(path: &Path) -> io::Result<File> {
     o.mode(0o600);
     o.open(path)
 }
+// Unlike std's rename, never replace a file at the destination, even one that
+// appeared after the caller checked. A move to another volume also fails.
+pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    let moved = {
+        use std::os::windows::ffi::OsStrExt;
+        let wide =
+            |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
+        let (from, to) = (wide(from), wide(to));
+        // SAFETY: both paths are NUL-terminated and live through the call.
+        unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) != 0 }
+    };
+    #[cfg(unix)]
+    let moved = {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let from = CString::new(from.as_os_str().as_bytes())?;
+        let to = CString::new(to.as_os_str().as_bytes())?;
+        // SAFETY: both paths are NUL-terminated and live through the call.
+        #[cfg(target_os = "macos")]
+        let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+        // SAFETY: as above.
+        #[cfg(not(target_os = "macos"))]
+        let result = unsafe {
+            libc::renameat2(
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        result == 0
+    };
+    if moved {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
 #[cfg(windows)]
 pub fn info(file: &File) -> io::Result<(u64, u64, u32)> {
     let mut out = BY_HANDLE_FILE_INFORMATION::default();

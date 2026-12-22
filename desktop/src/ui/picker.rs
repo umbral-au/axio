@@ -7,7 +7,9 @@ impl Axio {
         cx: &mut Context<Self>,
     ) -> Div {
         let count = match picker.total {
-            _ if picker.creating.is_some() || picker.go_to.is_some() => String::new(),
+            _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
+                String::new()
+            }
             _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
             _ if picker.project_search && self.field.text().is_empty() => String::new(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
@@ -32,6 +34,15 @@ impl Axio {
                     }
                 } else if picker.creating.is_some() {
                     "Enter a file name or a project path in an existing folder."
+                } else if let Some(naming) = &picker.naming {
+                    match naming {
+                        files::Naming::Folder(_) => {
+                            "Enter a folder name or a path inside an existing folder."
+                        }
+                        files::Naming::Move(..) => {
+                            "Enter a new name, or a project path in an existing folder."
+                        }
+                    }
                 } else if picker.project_search && self.field.text().is_empty() {
                     "Search visible files and unsaved edits in this project."
                 } else if picker.project_search {
@@ -113,12 +124,15 @@ impl Axio {
                 | Command::OpenHit(_)
                 | Command::FocusFile => Icon::File,
                 Command::RecentProjects
+                | Command::NewFolder
+                | Command::CreateFolder(..)
                 | Command::Files
                 | Command::Pick
                 | Command::Resume(_)
                 | Command::RememberProject(_) => Icon::Folder,
-                Command::ForgetRecent(_) => Icon::Close,
+                Command::ForgetRecent(_) | Command::DeleteFile => Icon::Close,
                 Command::Terminal => Icon::Terminal,
+                Command::Choose(_) => Icon::Chat,
                 Command::NewChat => Icon::Note,
                 Command::Chat(..) | Command::NextUnread => Icon::Chat,
                 Command::ActivityList | Command::ActivityFilter(_) | Command::DraftRecovery => {
@@ -135,7 +149,7 @@ impl Axio {
                 Command::GoToLine | Command::JumpTo(..) => Icon::Location,
                 Command::LocationBack => Icon::Back,
                 Command::LocationForward => Icon::Forward,
-                Command::Rename => Icon::Pen,
+                Command::Rename | Command::MoveFile | Command::MoveTo(..) => Icon::Pen,
                 Command::Changes | Command::ChangedLines | Command::OpenChange(..) => Icon::Diff,
                 Command::Archived | Command::ChatOrganization => Icon::Archive,
                 _ => Icon::Search,
@@ -181,10 +195,17 @@ impl Axio {
                     }),
             );
         }
-        let title = if picker.go_to.is_some() {
+        let title = if let Some(list) = picker.choosing {
+            list.title()
+        } else if picker.go_to.is_some() {
             "Go to line and column"
         } else if picker.creating.is_some() {
             "New file"
+        } else if let Some(naming) = &picker.naming {
+            match naming {
+                files::Naming::Folder(_) => "New folder",
+                files::Naming::Move(..) => "Rename or move file",
+            }
         } else if picker.changed_lines {
             "Jump to changed line"
         } else if picker.recent {
@@ -279,6 +300,7 @@ impl Axio {
                             "Finish or queue the current draft before loading another."
                         }))
                     })
+                    .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
                     .when(picker.outdated, |s| {
                         s.child(
                             muted("That result changed. Choose a line from the new search.")
@@ -328,6 +350,13 @@ impl Axio {
                                             "↵  Go"
                                         } else if picker.queue {
                                             "↵  Load draft"
+                                        } else if picker.choosing.is_some() {
+                                            "↵  Choose"
+                                        } else if let Some(naming) = &picker.naming {
+                                            match naming {
+                                                files::Naming::Folder(_) => "↵  Create",
+                                                files::Naming::Move(..) => "↵  Review move",
+                                            }
                                         } else {
                                             "↵  Open"
                                         }))

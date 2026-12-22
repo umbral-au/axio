@@ -179,23 +179,27 @@ impl Project {
         })
     }
 
+    // The path shown at a row in Files, and whether it is a folder.
+    pub fn row(&self, i: usize) -> Option<(&str, bool)> {
+        let pinned = self.detached_files().map(|(file, _)| (file, false));
+        let tree = self.files.entries.iter().map(|(file, dir)| (file, *dir));
+        let (path, folder) = pinned.chain(tree).nth(i)?;
+        Some((path, folder))
+    }
+
     pub fn new_file_folder(&self, row: Option<usize>) -> &Path {
         if self.editing()
             && let Some(file) = &self.active
         {
             return Path::new(file).parent().unwrap_or(Path::new(""));
         }
-        if let Some(i) = row {
-            let pinned = self.detached_files().map(|(file, _)| (file, false));
-            let tree = self.files.entries.iter().map(|(file, dir)| (file, *dir));
-            if let Some((name, dir)) = pinned.chain(tree).nth(i) {
-                let path = Path::new(name);
-                return if dir {
-                    path
-                } else {
-                    path.parent().unwrap_or(Path::new(""))
-                };
-            }
+        if let Some((name, dir)) = row.and_then(|i| self.row(i)) {
+            let path = Path::new(name);
+            return if dir {
+                path
+            } else {
+                path.parent().unwrap_or(Path::new(""))
+            };
         }
         &self.files.folder
     }

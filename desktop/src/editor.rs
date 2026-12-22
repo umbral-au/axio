@@ -31,6 +31,7 @@ unsafe extern "C" {
         key: *const c_char,
     );
     fn axio_text_forget(view: *mut c_void, key: *const c_char);
+    fn axio_text_rename(view: *mut c_void, key: *const c_char, next: *const c_char);
     fn axio_text_focus(view: *mut c_void);
     fn axio_focus_query(view: *mut c_void);
     fn axio_text_height(view: *mut c_void, line: *mut f64) -> f64;
@@ -277,6 +278,11 @@ impl Editor {
         let key = history_key(key);
         // SAFETY: The native side copies the key before returning.
         unsafe { axio_text_forget(self.raw.as_ptr(), key.as_ptr()) }
+    }
+    pub fn rename(&self, key: &str, next: &str) {
+        let (key, next) = (history_key(key), history_key(next));
+        // SAFETY: The native side copies both keys before returning.
+        unsafe { axio_text_rename(self.raw.as_ptr(), key.as_ptr(), next.as_ptr()) }
     }
 }
 fn history_key(key: &str) -> std::ffi::CString {

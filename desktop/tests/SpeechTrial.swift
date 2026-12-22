@@ -25,8 +25,19 @@ import Foundation
     pause.heard(final: false, at: now + .milliseconds(1300))
     precondition(!pause.ready(at: now + .seconds(2)))
     precondition(pause.ready(at: now + .seconds(3)))
+    pause = SpeechPause()
+    pause.quiet = true
+    precondition(!pause.ready(at: now + .seconds(20)))
+    pause.quiet = false
+    pause.heard(final: false, at: now)
+    precondition(!pause.ready(at: now + .milliseconds(700)))
+    pause.quiet = true
+    precondition(pause.ready(at: now + .milliseconds(700)))
+    pause.quiet = false
+    precondition(!pause.ready(at: now + .milliseconds(800)))
     checkEcho()
     checkOnset()
+    checkVoiceEnd()
     precondition(LocalSpeech.tapFrames(48000) == 4800)
     precondition(LocalSpeech.tapFrames(16000) == 1600)
     guard #available(macOS 26, *), await LocalSpeech.available() != nil else {
@@ -37,6 +48,7 @@ import Foundation
     try await checkDelivery()
     try await checkPause()
     try await checkOpenInput()
+    try await checkTurnEnd()
     try await checkInterruption()
     try await checkLoopback()
     try await checkLiveOverlap()
@@ -90,6 +102,97 @@ import Foundation
   ended.possibleSpeech()
   ended.playbackFinished(at: now)
   precondition(ended.playbackChange(at: now) == nil)
+}
+
+func checkVoiceEnd() {
+  // Each part is a tone level and its length in 20 ms frames.
+  func quiet(_ parts: [(Float, Int)]) -> Bool {
+    var onset = VoiceOnset()
+    var end = VoiceEnd()
+    for (level, frames) in parts {
+      for n in 0..<(frames * 160) {
+        let sample = level * Float(sin(Double(n) * 2 * Double.pi * 200 / 8000))
+        end.push(sample, began: onset.push(sample))
+      }
+    }
+    return end.quiet
+  }
+  precondition(!quiet([(0, 200)]))
+  precondition(!quiet([(0.1, 20), (0, 35)]))
+  precondition(quiet([(0.1, 20), (0, 36)]))
+  precondition(!quiet([(0.1, 20), (0, 30), (0.1, 5), (0, 30)]))
+  precondition(!quiet([(0.1, 20), (0, 60), (0.1, 5)]))
+  // Background noise, a voice too faint to detect and one that trails off.
+  precondition(!quiet([(0.1, 20), (0.02, 200)]))
+  precondition(!quiet([(0.005, 20), (0, 200)]))
+  precondition(!quiet([(0.015, 20), (0.005, 200)]))
+  // An earlier loud sound must not make a faint question look like silence.
+  precondition(!quiet([(0.1, 20), (0, 110), (0.004, 60)]))
+  precondition(quiet([(0.1, 20), (0, 110), (0.1, 20), (0, 40)]))
+}
+
+// Pace generated speech like a microphone that stays open. Time the end of
+// the turn from the last audible sample, not from the end of the recording.
+@MainActor func checkTurnEnd() async throws {
+  let synth = AVSpeechSynthesizer()
+  let phrase = AVSpeechUtterance(string: "Tell me about snow and the mountains.")
+  phrase.voice = AVSpeechSynthesisVoice(language: "en-US")
+  let (rendered, output) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+  synth.write(phrase) { audio in
+    if let pcm = audio as? AVAudioPCMBuffer, pcm.frameLength > 1 {
+      output.yield(pcm)
+    } else {
+      output.finish()
+    }
+  }
+  var chunks: [AVAudioPCMBuffer] = []
+  var length = Duration.zero
+  var spoken = Duration.zero
+  for await pcm in rendered {
+    chunks.append(pcm)
+    length += .seconds(Double(pcm.frameLength) / pcm.format.sampleRate)
+    VoiceOnset.samples(pcm) { if abs($0) > 0.01 { spoken = length } }
+  }
+  guard let format = chunks.first?.format,
+    let silence = AVAudioPCMBuffer(
+      pcmFormat: format, frameCapacity: LocalSpeech.tapFrames(format.sampleRate))
+  else { throw LocalSpeech.Failure.format }
+  silence.frameLength = silence.frameCapacity
+  let data = silence.mutableAudioBufferList.pointee.mBuffers
+  memset(data.mData, 0, Int(data.mDataByteSize))
+  chunks += Array(repeating: silence, count: 30)
+  let (stream, feed) = LocalSpeech.Audio.makeStream()
+  var pause = SpeechPause()
+  let recognition = Task {
+    try await LocalSpeech.recognize(
+      stream, progress: { pause.heard(final: $0, at: .now) }, quiet: { pause.quiet = $0 })
+  }
+  defer {
+    feed.finish()
+    recognition.cancel()
+  }
+  let start = ContinuousClock.now
+  var sent = Duration.zero
+  for pcm in chunks {
+    sent += .seconds(Double(pcm.frameLength) / pcm.format.sampleRate)
+    while start.duration(to: .now) < sent {
+      try await Task.sleep(for: .milliseconds(8))
+      guard pause.ready(at: .now) else { continue }
+      let wait = start.duration(to: .now) - spoken
+      feed.finish()
+      let words = try await recognition.value
+      let total = start.duration(to: .now) - spoken
+      guard words.lowercased().contains("mountains") else {
+        throw LocalSpeech.Failure.unrecognized
+      }
+      // The transcript alone took about two seconds to end a turn.
+      guard wait > .milliseconds(650), wait < .milliseconds(1300) else { throw Overlap.late }
+      print("Closed the input", wait, "after the last sound and had the words after", total)
+      return
+    }
+    feed.yield(pcm)
+  }
+  throw Delivery.timeout
 }
 
 @MainActor func checkEcho() {

@@ -616,9 +616,12 @@ impl Render for Pane {
             14 => "New file path",
             15 => "Search settings",
             16 => "Search changed lines",
+            22 => "Search choices for this chat",
             19 => "Search queued follow-ups",
             18 => "Search keyboard shortcuts",
             17 => "Line and optional column",
+            20 => "New folder path",
+            21 => "New path for this file",
             _ => "Conversation",
         };
         div()

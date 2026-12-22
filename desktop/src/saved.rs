@@ -126,7 +126,7 @@ pub fn transcript_selected(
     export(&|| base(exe, root), id, rows, query)
 }
 
-fn base(exe: &Path, root: &Path) -> Command {
+pub(crate) fn base(exe: &Path, root: &Path) -> Command {
     let mut cmd = Command::new(exe);
     cmd.current_dir(root);
     crate::work::default_interrupt(&mut cmd);
@@ -553,7 +553,7 @@ fn title(first: &str) -> String {
 
 /// The optional phrase travels on a pipe, out of the process arguments. `Err(None)` means it
 /// exited unsuccessfully; `Err(Some(_))` says why it could not be used.
-fn run(
+pub(crate) fn run(
     cmd: Command,
     args: &[&str],
     limit: usize,

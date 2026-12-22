@@ -16,8 +16,8 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
         export CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
     fi
     if [[ $1 == --voice-window ]]; then
-        cargo clippy --locked --offline --all-targets --features window-trial,voice-local --no-deps -- -D warnings
-        cargo build --locked --offline --features window-trial,voice-local
+        cargo clippy --locked --offline --all-targets --features window-trial,voice-integrated --no-deps -- -D warnings
+        cargo build --locked --offline --features window-trial,voice-integrated
     else
         cargo clippy --locked --offline --all-targets --features window-trial --no-deps -- -D warnings
         cargo build --locked --offline --features window-trial
@@ -72,6 +72,15 @@ subprocess.run(["git", "init", "--quiet", "--template=", "."], cwd=project,
 other = root / "other"
 other.mkdir()
 (other / "wave.txt").write_bytes(original)
+shutdown = root / "shutdown"
+shutdown.mkdir(mode=0o700)
+for mode in ["--test-quit", "--test-after-quit"]:
+    run = subprocess.run([app.resolve(), "--window-trial", other, mode], cwd=root,
+        env=dict(os.environ, AXIO_DIR=str(shutdown)), timeout=45,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+if (other / "wave.txt").read_bytes() != original:
+    sys.exit("An application quit wrote an edit to the project.")
 state = root / "state"
 state.mkdir(mode=0o700)
 calls = [

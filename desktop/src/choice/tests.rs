@@ -1,0 +1,243 @@
+use super::*;
+
+const MODELS: &str = concat!(
+    r#"{"aliases":["gpt-tide-2026-01-02"],"credentials":"set","default":true,"id":"gpt-tide","key_variable":"OPENAI_API_KEY","provider":"openai","reasoning":["off","low","high"],"spec":"openai:gpt-tide"}"#,
+    "\n",
+    r#"{"aliases":[],"credentials":"missing","default":false,"id":"claude-reef","key_variable":"ANTHROPIC_API_KEY","provider":"anthropic","reasoning":["low","medium"],"spec":"anthropic:claude-reef"}"#,
+    "\n",
+    r#"{"aliases":[],"credentials":"set","default":false,"id":"gpt-tide","key_variable":null,"provider":"chatgpt","reasoning":null,"spec":"chatgpt:gpt-tide"}"#,
+    "\n",
+    r#"{"aliases":[],"credentials":"none","default":false,"id":"shell","key_variable":null,"provider":"cove","reasoning":[],"spec":"cove:shell"}"#,
+    "\n",
+);
+
+fn catalogue(reasoning: &str) -> Catalogue {
+    Catalogue::parse(MODELS, reasoning).unwrap()
+}
+fn unset() -> Catalogue {
+    catalogue(r#"{"key":"reasoning","value":null}"#)
+}
+fn choose(model: &str, reasoning: Option<&'static str>) -> Choice {
+    Choice {
+        model: (!model.is_empty()).then(|| model.into()),
+        reasoning,
+    }
+}
+
+#[test]
+fn default_resolves_to_the_effective_model_and_pins_what_was_confirmed() {
+    let plan = unset().plan(&Choice::default()).unwrap();
+    assert_eq!(
+        (plan.model(), plan.reasoning()),
+        ("openai:gpt-tide", "default")
+    );
+    assert_eq!(plan.title(), "Send via openai:gpt-tide?");
+    assert_eq!(
+        plan.detail(),
+        "Model: openai:gpt-tide (your Axio default)\nReasoning: the model's default"
+    );
+    let plan = catalogue(r#"{"key":"reasoning","layer":"user","value":"high"}"#)
+        .plan(&Choice::default())
+        .unwrap();
+    assert_eq!(plan.reasoning(), "high");
+    assert!(
+        plan.detail()
+            .ends_with("Reasoning: high (your Axio setting)")
+    );
+}
+
+#[test]
+fn a_chat_choice_overrides_the_configured_model_and_level() {
+    let plan = catalogue(r#"{"key":"reasoning","value":"high"}"#)
+        .plan(&choose("openai:gpt-tide", Some("low")))
+        .unwrap();
+    assert_eq!((plan.model(), plan.reasoning()), ("openai:gpt-tide", "low"));
+    assert_eq!(
+        plan.detail(),
+        "Model: openai:gpt-tide (chosen for this chat)\nReasoning: low (chosen for this chat)"
+    );
+    assert_eq!(plan.label(), "openai:gpt-tide · low");
+}
+
+#[test]
+fn a_setting_the_model_cannot_use_is_never_shown_as_applied() {
+    let high = catalogue(r#"{"key":"reasoning","value":"high"}"#);
+    let detail = |spec| high.plan(&choose(spec, None)).unwrap().detail();
+    assert!(detail("chatgpt:gpt-tide").ends_with(
+        "Reasoning: the model's default. Your setting, high, is not sent because this model's levels are not known."
+    ));
+    assert!(detail("cove:shell").ends_with("Reasoning: none. This model has no levels."));
+    let medium = catalogue(r#"{"key":"reasoning","value":"medium"}"#);
+    // Two levels are as near, and the engine takes the higher.
+    assert!(
+        medium
+            .plan(&Choice::default())
+            .unwrap()
+            .detail()
+            .ends_with("Reasoning: high, the nearest this model has to your setting, medium")
+    );
+}
+
+#[test]
+fn an_unsupported_level_stops_the_send_instead_of_being_adjusted() {
+    let list = unset();
+    for (spec, level) in [
+        ("openai:gpt-tide", "medium"),
+        ("chatgpt:gpt-tide", "high"),
+        ("cove:shell", "low"),
+        ("openai:gpt-unlisted", "low"),
+    ] {
+        let error = list.plan(&choose(spec, Some(level))).unwrap_err();
+        assert!(error.contains(spec) && error.contains(level), "{error}");
+    }
+    let mut choice = choose("openai:gpt-tide", Some("high"));
+    assert!(list.select(&mut choice, None).is_none());
+    assert_eq!(choice, choose("", Some("high")));
+    let said = list
+        .select(&mut choice, Some("chatgpt:gpt-tide".into()))
+        .unwrap();
+    assert!(said.contains("high"), "{said}");
+    assert_eq!(choice, choose("chatgpt:gpt-tide", None));
+}
+
+#[test]
+fn a_turn_that_cannot_start_is_refused_before_confirmation() {
+    let list = unset();
+    let error = |spec| list.plan(&choose(spec, None)).unwrap_err();
+    assert!(error("anthropic:claude-reef").contains("axio auth set anthropic"));
+    assert!(error("chatgpt:gpt-gone").contains("axio auth login chatgpt"));
+    assert!(error("cove:gone").contains("cove:gone"));
+    let none = MODELS.replace("\"default\":true", "\"default\":false");
+    let none = Catalogue::parse(&none, r#"{"key":"reasoning","value":null}"#).unwrap();
+    assert!(
+        none.plan(&Choice::default())
+            .unwrap_err()
+            .contains("No default model")
+    );
+    assert!(none.plan(&choose("openai:gpt-tide", None)).is_ok());
+}
+
+#[test]
+fn only_an_explicit_id_of_a_built_in_provider_can_be_typed() {
+    let list = unset();
+    assert_eq!(
+        list.typed(" openai:gpt-new ").as_deref(),
+        Some("openai:gpt-new")
+    );
+    assert_eq!(
+        list.typed("opencode-go:kelp").as_deref(),
+        Some("opencode-go:kelp")
+    );
+    for refused in [
+        "",
+        "gpt-new",
+        "openai:",
+        ":gpt",
+        "--model",
+        "openai:a b",
+        "openai:caf\u{e9}",
+        "openai:a\u{202e}b",
+        "chatgpt:gpt-new",
+        "cove:other",
+        "elsewhere:id",
+        "openai:gpt-tide",
+    ] {
+        assert_eq!(list.typed(refused), None, "{refused:?}");
+    }
+    assert_eq!(list.typed(&format!("openai:{}", "a".repeat(300))), None);
+    // An unlisted id can be sent, with nothing claimed about its levels.
+    let plan = list.plan(&choose("openai:gpt-new", None)).unwrap();
+    assert!(plan.detail().contains("not in Axio's list"));
+}
+
+#[test]
+fn a_dated_alias_uses_the_levels_of_its_model() {
+    let list = unset();
+    let dated = choose("openai:gpt-tide-2026-01-02", Some("low"));
+    assert_eq!(
+        list.plan(&dated).unwrap().model(),
+        "openai:gpt-tide-2026-01-02"
+    );
+    assert_eq!(list.levels(&dated), Some(&["off", "low", "high"][..]));
+    assert_eq!(list.levels(&choose("chatgpt:gpt-tide", None)), None);
+}
+
+#[test]
+fn damaged_or_unknown_listings_are_refused() {
+    let unset = r#"{"key":"reasoning","value":null}"#;
+    for models in [
+        "",
+        "[]",
+        "{}",
+        r#"{"spec":"openai:a b","credentials":"set","default":true,"reasoning":null}"#,
+        r#"{"spec":"--help:x","credentials":"set","default":true,"reasoning":null}"#,
+        r#"{"spec":"openai:a","credentials":"set","default":true,"reasoning":["extreme"]}"#,
+        r#"{"spec":"openai:a","credentials":"odd","default":true,"reasoning":null}"#,
+    ] {
+        assert!(Catalogue::parse(models, unset).is_err(), "{models}");
+    }
+    for setting in [
+        "",
+        "{}",
+        r#"{"key":"model","value":null}"#,
+        r#"{"key":"reasoning","value":"extreme"}"#,
+    ] {
+        assert!(Catalogue::parse(MODELS, setting).is_err(), "{setting}");
+    }
+}
+
+#[test]
+fn the_result_names_what_the_engine_used() {
+    let result = |text: &str| used(&serde_json::from_str(text).unwrap());
+    assert_eq!(
+        result(
+            r#"{"provider":"openai","model":"gpt-tide","reasoning":{"requested":"medium","level":"high"}}"#
+        ),
+        "openai:gpt-tide · high"
+    );
+    assert_eq!(
+        result(r#"{"provider":"chatgpt","model":"gpt-tide","reasoning":{"level":null}}"#),
+        "chatgpt:gpt-tide"
+    );
+    for silent in [
+        r#"{"provider":"script","model":null,"reasoning":{"level":null}}"#,
+        r#"{"provider":"openai","model":"a\u202eb"}"#,
+        "{}",
+    ] {
+        assert_eq!(result(silent), "");
+    }
+}
+
+#[test]
+fn labels_name_the_choice() {
+    assert_eq!(Choice::default().label(), "Default model");
+    assert_eq!(choose("", Some("low")).label(), "Default model · low");
+    assert_eq!(choose("openai:gpt-tide", None).label(), "openai:gpt-tide");
+}
+
+// Runs the real engine's offline listing in an empty home.
+#[test]
+#[ignore = "requires locally built engine"]
+fn bundled_engine_listing_is_understood() {
+    let exe = std::env::var_os("AXIO_TEST_ENGINE").expect("engine");
+    let fixture = crate::project::fixture();
+    let home = fixture.join("home");
+    std::fs::create_dir(&home).unwrap();
+    let read = |args: &[&str]| {
+        let out = std::process::Command::new(&exe)
+            .args(args)
+            .current_dir(&home)
+            .env_clear()
+            .env("HOME", &home)
+            .env("AXIO_DIR", &home)
+            .env("AXIO_MODEL", "openai:gpt-6-luna")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let list = Catalogue::parse(&read(&MODELS_ARGS), &read(&REASONING_ARGS)).unwrap();
+    assert!(list.rows.len() > 10);
+    assert_eq!(list.default_model(), Some("openai:gpt-6-luna"));
+    assert!(list.levels(&Choice::default()).unwrap().contains(&"xhigh"));
+}

@@ -8,7 +8,7 @@ It leaves installed commands alone. The alpha archives contain only the CLI.
 | --- | --- |
 | Edit files, review changes or ask an agent | [Build the regular app](#build-and-open). Confirm each agent turn and choose whether to review proposed actions. |
 | Test dictation controls without audio | [Run the fixed-text demo](#try-the-voice-demo-offline). |
-| Talk to a local model | Build with `--voice-local` for [macOS](#macos-local-voice-trial) or [Windows and Linux](#windows-and-linux-local-voice-trial). The trial starts with generated speech. Sending a draft to an agent requires a separate opt-in. |
+| Talk to a local model | [Build with voice](#local-voice-in-the-regular-app) or use a separate trial with generated speech on [macOS](#macos-local-voice-trial) or [Windows and Linux](#windows-and-linux-local-voice-trial). |
 
 ## Build and open
 
@@ -137,9 +137,42 @@ run real commands after confirmation. Use a disposable folder for that
 test. The terminal does not inherit either variable, so `axio doctor`
 there checks your usual setup.
 
+## Local development packages
+
+Run `./desktop/package.sh` after fetching dependencies. Add `--with-voice`
+to include local voice controls. The script builds for this machine, packs
+the app, matching CLI and Nocturne sample, then unpacks the archive and
+checks its contents and helper. Add `--check-launch` in a graphical
+session to start the unpacked app with disposable settings for 15 seconds.
+
+Find the archive in `desktop/target/packages` or the selected Cargo target
+folder's `packages` directory. Extract the entire folder. Open **Axio.app**
+on macOS, **Axio.cmd** on Windows or **Axio** on Linux. On Linux keep
+the executable bits and use a system with compatible libraries. To remove
+the app, delete the extracted folder. Settings and projects stay separate.
+These are development builds. The Mac signature is local, Windows binaries
+are unsigned and the script publishes nothing.
+
+## Local voice in the regular app
+
+Use `./desktop/build.sh --with-voice`. The app opens in agent mode. Choose
+**Voice** to see the local controls. This leaves the microphone off.
+**Hold to dictate** edits your draft. **Hold to ask** asks one local
+question. **Start conversation** listens for successive questions while
+the window is active. Check the recording indicator and press Escape to
+cancel. Choose **Agent** to return to the regular composer and review a
+draft before sending. Switching modes never sends a message.
+
+This build uses the microphone for a deliberate hold or conversation by
+default. Use **Settings → Voice setup** to check prerequisites. On macOS
+you need macOS 26 or later, installed speech assets and an existing grant.
+On Windows and Linux use the [local component settings](#windows-and-linux-local-voice-trial).
+For a dry run set `AXIO_VOICE_SOURCE=sample-conversation` before launch.
+The separate `--voice-local` trial below defaults to generated input.
+
 ## Try the voice demo offline
 
-Regular builds have no voice controls. For a deterministic test without
+The default build omits voice. For a deterministic test without
 any audio, run `cargo run --locked --offline --features voice-demo -- path/to/project`
 from `desktop/`. The two hold buttons supply fixed text.
 
@@ -170,13 +203,15 @@ Choose one recognition engine for the trial.
 
 - Set both Whisper paths for English transcription after a pause or on
   release. Axio holds up to 30 seconds of mono audio in memory and pipes
-  a WAV to the executable. Hands-free input closes after about 720 ms of
-  quiet following speech. Transcription can continue for up to 45 seconds
+  a WAV to the executable. Hands-free decoding can start after 300 ms of
+  quiet. Continuing to speak discards the early result. Capture closes
+  after about 720 ms of quiet. Transcription can continue for up to 45 seconds
   with the microphone off. Escape cancels it. A smaller model can reduce
   delays on CPU-only machines.
 - For streaming recognition with Vosk, leave both Whisper settings unset
   and set the Vosk library and model directory. If either Whisper setting
-  is present, Axio requires the complete Whisper setup.
+  is present, Axio requires the complete Whisper setup. Axio can keep the
+  Vosk model loaded for about five idle minutes to speed up later turns.
 
 The sample route uses generated speech from eSpeak NG. Typed workspace
 status works without speech components. Nothing downloads a model or
@@ -267,6 +302,9 @@ keeps the hands-free control hidden.
 
 In **Axio Trial**, choose **Start conversation** (**Talk** in a narrow
 pane) to speak hands-free. Wait for **Listening**, speak and pause.
+When the Mac detects clear speech and recognizes words, about 720 ms of
+silence can end the turn. A longer pause mid-sentence can split a question.
+Noisy or faint speech can take longer. Hold to ask for manual timing.
 While Axio thinks, the microphone is off. When **Speak to interrupt**
 appears, the microphone is on during playback. Start speaking to cut
 the reply short. The **Listening** indicator changes to **Keep talking**
@@ -362,8 +400,8 @@ to **Short** for about 180 characters of speech instead of the standard
 When your input supports interruption and local echo control is available,
 turn off **Speak to interrupt replies**
 to keep the microphone off during playback. **Speak now** still lets you
-cut a reply short. The next conversation uses your choice. These settings
-reset when the window closes.
+cut a reply short. The next conversation uses your choice. Save preferences
+in Settings to reuse these choices in new windows.
 
 ## Navigate from the keyboard
 
@@ -375,8 +413,12 @@ next to the commands.
 Open **Settings** with Command-comma or Ctrl-comma to change recovery, adjust
 text size, resize the sidebar and terminal or reset the layout. The same
 menu offers the chat model when it can be changed and spoken replies in
-the local voice trial. These choices apply to the open window or chat.
-Only project recovery can keep layout information after quit.
+voice builds. Choose **Save window and editor preferences** (also labelled
+with voice when included) to keep pane sizes, sidebar visibility, text
+size and wrapping for new windows. Voice builds also save mute, reply
+length and whether to wait through playback. **Clear saved preferences**
+returns new windows to defaults. Neither action changes microphone access,
+starts a conversation or saves chat text.
 
 Open **Keyboard shortcuts** from Settings, the command palette or the
 macOS Help menu. Search by action, key or where the shortcut works.
@@ -406,6 +448,12 @@ Use [Drafts + layout](#opt-in-to-project-recovery) to return to your tabs,
 cursor positions and pane sizes. No terminal or agent starts. A saved
 chat can load while you edit a file. A new draft takes priority.
 
+**Resume all remembered projects** in the recent projects list opens valid shortcuts
+together, most recent last. To leave a project without removing its
+shortcuts, chat organization or recovery copies, finish its tasks,
+exit its terminal and choose **Close project…**. Save work that recovery
+does not cover first.
+
 Remembering a folder is optional. The eight newest shortcuts contain
 absolute paths, timestamps and, where applicable, a hash of the session
 ID. They live in `desktop/recent` under the Axio data folder, with the
@@ -422,6 +470,15 @@ to expand or collapse it in place. Several folders can stay open.
 Press → to expand a folder, then → again to focus its first child.
 Press ← to collapse an open folder or move to the parent. Home and
 End reach the first and last visible rows across all open folders.
+
+Use **New folder…** to create one folder under an existing folder.
+Focus a file and press F2 or choose **Rename or move file…**. Enter the
+destination relative to the project. Review both paths before moving.
+Open tabs and unsaved edits follow the file. Imports and links stay as
+written. **Delete file…** permanently removes a file after confirmation,
+bypassing the Trash. Save or discard edits first. These operations reject
+linked files and occupied destinations. Moving and deleting folders are
+unavailable.
 
 Return to **Files** from the editor to reveal the active file, including
 one opened with Quick Open. If the tree cannot show an active file or
@@ -502,6 +559,13 @@ Press ⌥⌘S or Ctrl+Alt+S, or choose **Save all** in Changes. Axio checks
 every edited file in this project before writing. A known conflict stops
 the batch. Each replacement is separate. A later error reports how many
 files were saved and leaves the remaining edits open. Prompts are excluded.
+
+If a file disappears, choose **Resolve…**. **Recreate file** writes the
+buffer only when the name is still free under an existing safe folder.
+The new file uses the usual permissions for new files. On macOS and
+Linux, it starts owner-only and does not retain an old executable bit.
+Discard closes the tab and loses those edits. Keep the tab to save a
+copy elsewhere or to investigate a moved file before deciding.
 
 When a file changes on disk, **Review** compares the draft with the disk
 version. Return to **Edit** and use **Combine separate edits** to put both
@@ -603,9 +667,13 @@ tabs, their order, the active file, cursor positions, sidebar visibility,
 pane sizes and text size. It keeps the active tab and the most recently opened
 eligible tabs. Clean file contents stay out of the recovery copy.
 When enabled, Axio checks for edits about every
-two seconds and again when you close the window. Older background saves
+two seconds and again on window close or application quit. Older background saves
 cannot replace a newer recovery copy. A crash can lose the
 latest changes. The sidebar reports failures and skipped drafts.
+Axio shows reasons for up to three skipped items and counts the rest.
+Sensitive-looking paths are counted without displaying their names.
+An empty drafts-only snapshot can keep the recovery choice for seven
+days even after a clean close. It contains no draft text or tab list.
 Scratchpad, replies, undo history and terminal output stay out of these
 copies. A submitted prompt can remain in the last snapshot until the
 engine acknowledges it and the next check finishes.
@@ -615,8 +683,11 @@ Copies include relative file paths and live under `desktop/drafts` in the
 Axio stores **unencrypted text** in owner-only folders and files. On Windows,
 Axio uses DPAPI for the current user and refuses a plaintext fallback. Other programs running as
 you and system backups may read them. Axio skips likely credentials
-and sensitive filenames, but detection is imperfect. Keep recovery off
-for sensitive work. Each project can keep up to 128 drafts and 4 MiB
+and sensitive filenames, but detection is imperfect. Ordinary source
+code can also be skipped. For example, a long identifier or a field
+named `token` can look like a credential. Axio recognises some of these
+patterns in Rust code. Keep recovery off for sensitive work.
+Each project can keep up to 128 drafts and 4 MiB
 of text, with 64 KiB per prompt and 1 MiB per file.
 
 Reopen the same folder and choose **Recover workspace…**. Restore
@@ -633,8 +704,8 @@ next open of that project. They can remain on disk until then.
 Select **Recovery on** to change whether the layout is included.
 **Turn off and delete** removes the recovery copies and leaves your
 edits open.
-**File → Remove Project…** also discards the project’s open chats,
-edits and saved chat organization after confirmation. Finish active
+**File → Remove Project…** also discards the project’s open chats, edits,
+follow-up copies, recent shortcut and saved chat organization after confirmation. Finish active
 work and exit its shell first.
 Project files, manually saved copies and saved sessions stay on disk.
 
@@ -686,7 +757,8 @@ Use the four views to check exactly what you are about to commit.
 
 **Untracked** reads files only when you request that view. It skips
 Axio’s data folder and linked, binary, oversized or sensitive-looking
-files. Secret detection can miss sensitive text or hide ordinary files.
+files. The view counts omissions. Secret detection can miss sensitive text
+or hide ordinary files.
 Use the command palette to switch comparisons from the keyboard.
 **Open working copy** opens the file on disk. These views never stage
 files or write the Git index.
@@ -720,11 +792,15 @@ Open a folder and type in the composer, or write on the scratchpad and
 choose **Move draft to project**. If the project already has a draft, the
 scratchpad keeps yours. Opening a folder never sends a prompt.
 
-**Default model** follows the CLI configuration. **ChatGPT** selects
-`chatgpt:gpt-6-luna` for this chat. New chats inherit that choice.
-Reopened sessions start with **Default model**. Availability
-depends on the account. The helper uses the CLI's settings, credentials
+**Default model** follows the CLI configuration. Open the model menu to
+search the CLI's offline catalogue for this chat. For an unlisted model
+enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
+**Reasoning** to choose a supported level. Unknown models use their
+default. Choosing a model sends nothing. The confirmation shows the
+choice for this turn. The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
+The conversation shows retries, compaction, token counts and estimated
+cost when the engine reports them. Estimates are not a billing record.
 
 Click **Send** or press **⌘Return** and review the project and model.
 The provider may receive the prompt, previous conversation, instructions
@@ -752,8 +828,8 @@ turn. Choose **Review actions** to consider each proposal individually.
   outside the manual terminal. Only single-line foreground requests up
   to 4 KiB are offered. Output can go to the provider.
 - **Chat** returns to the conversation without deciding. **Decline**
-  skips only that action. **Tool refused** can mean you declined or a
-  rule blocked the action. An allow rule cannot skip review. **Stop**
+  skips only that action. **Declined** records your choice. **Blocked**
+  identifies a refusal by Axio. An allow rule cannot skip review. **Stop**
   asks to interrupt the turn.
 - Command results include a short, redacted excerpt. Redaction can miss
   secrets. **Finished with errors** means a tool failed during the turn,
@@ -882,9 +958,27 @@ leaves your draft alone. Sending still requires the usual confirmation.
 Completing a turn never submits a follow-up. Finish the queue before
 archiving the chat.
 
-The queue is held in this window only. It is excluded from recovery.
-A draft already backed up before queueing can remain in the previous
-snapshot until the next successful save.
+Queues stay in this window by default. To keep copies for this project,
+choose **Settings → Follow-up recovery… → Keep follow-ups**. This choice
+is separate from draft recovery. Axio updates the copy when you queue,
+reorder or load a message. A draft copied before queueing can remain in
+the previous draft snapshot until the next successful save.
+
+When you reopen a project, choose **Recover follow-ups…**. Each queue
+returns to its saved chat when that chat opens. Unsaved chats get
+separate new chats. **Open in new chats** can recover pending messages
+if the original saved chat is unavailable. Axio keeps the current draft
+and never sends a recovered message. If adding older messages would
+exceed eight, make space before trying again.
+
+Copies use the [same storage protections](#opt-in-to-project-recovery)
+under `desktop/queues`. Each expires seven days after queueing. Reordering
+does not extend that time. Check Settings for skipped items or save
+failures. Secret detection can miss sensitive text. With both recovery
+options on, Axio saves a loaded draft before removing its queue copy.
+If the draft cannot be saved, the message stays in the queue. With draft
+recovery off, loading removes the queue copy and keeps the text in memory.
+**Turn off and delete** removes queue copies and keeps open queues.
 
 ## Check on a running turn
 
@@ -921,6 +1015,13 @@ the bundled `axio` first on PATH. Axio uses `-f` for zsh,
 `--noprofile --norc` for Bash and `/D` to disable AutoRun for cmd.exe.
 The shell skips user startup scripts and inherited API keys. Hiding or
 expanding the pane keeps the shell alive.
+Composed text stays in the terminal input preview until committed.
+Moving focus away cancels the composition. At a Unix shell prompt,
+Ctrl or Alt with ← or → moves by word. In a foreground program,
+Alt+Enter sends a modified Return. Programs that request the extended
+keyboard protocol on Unix can also distinguish Shift+Enter. At a shell
+prompt both shortcuts can submit a command. Windows passes AltGr text
+through instead of using it as an app shortcut.
 On Windows, Axio queues early keystrokes until the first command prompt
 appears. Type the setup command yourself because the console cannot
 prove that the shell is idle later. Stopping a Windows agent terminates the
@@ -1048,7 +1149,9 @@ pending review and a declined edit until manually loaded. The trial also
 checks queue ordering, stale selection, the read-only shortcuts list,
 Settings focus and tracked changes after a simulated write. It changes text size
 with a selection, a filtered list and a running shell. On Unix it compares
-the shell’s reported dimensions with the visible grid. A separate process
+the shell’s reported dimensions with the visible grid and verifies a
+composed input reaches the shell once. A quit and reopen test checks that
+the last edit survives in recovery without writing the file. A separate process
 checks that recovery waits for a choice, restores the layout and drafts,
 then browses 100 chats and more than 100 files. It checks pointer
 and keyboard folder navigation, Quick Open, refresh during a collapse
@@ -1083,7 +1186,8 @@ a Vulkan driver such as Mesa's software renderer. On macOS this command
 exercises the Rust views separately from the regular AppKit checks.
 
 Run `./desktop/check.sh --voice-window` in a graphical session to test
-voice preferences in a hidden window. The trial uses synthetic component
+switching between the agent and local voice controls and saving voice
+preferences in a hidden window. The trial uses synthetic component
 paths, checks that an ordinary sample conversation offers no interruption
 switch and changes the playback settings without starting audio.
 

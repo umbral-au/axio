@@ -2,6 +2,7 @@
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
 use std::sync::Arc;
+pub mod models;
 pub mod search;
 mod shortcuts;
 
@@ -65,7 +66,12 @@ pub struct Picker {
     pub shortcuts: bool,
     pub queue: bool,
     pub changed_lines: bool,
+    pub choosing: Option<models::List>,
+    catalogue: Option<Arc<choice::Catalogue>>,
+    listed: usize,
     pub creating: Option<usize>,
+    pub naming: Option<files::Naming>,
+    pub row: Option<(String, bool)>,
     pub go_to: Option<(usize, String)>,
     pub project_search: bool,
     pub outdated: bool,
@@ -128,8 +134,8 @@ impl Picker {
             queue: true,
             ..Default::default()
         };
-        for (index, text) in chat.follow_ups.iter().enumerate() {
-            let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (index, item) in chat.follow_ups.iter().enumerate() {
+            let words = item.text.split_whitespace().collect::<Vec<_>>().join(" ");
             let preview: String = words
                 .chars()
                 .filter(|c| !c.is_control())
@@ -291,6 +297,13 @@ impl Picker {
                         PreviousResult,
                     ),
                     ("New file…", keys::hint("⌥⌘N", "Ctrl+Alt+N"), NewFile),
+                    ("New folder…", "", NewFolder),
+                    ("Rename or move file…", "F2 in Files", MoveFile),
+                    (
+                        "Delete file…",
+                        keys::hint("⌘⌫ in Files", "Delete in Files"),
+                        DeleteFile,
+                    ),
                     ("New chat", keys::hint("⌘N", "Ctrl+N"), NewChat),
                     (
                         "Search chats and prompts",
@@ -301,6 +314,8 @@ impl Picker {
                     ("Recover File Edits…", "", Recover),
                     ("Draft recovery…", "", DraftRecovery),
                     ("Saved chat organization…", "", ChatOrganization),
+                    ("Close project…", "", CloseProject),
+                    ("Follow-up recovery…", "", FollowUpRecovery),
                     ("Remove project…", "", RemoveProject),
                     (
                         "Go to line and column…",
@@ -418,6 +433,17 @@ impl Picker {
             self.total = self.matches.len();
             return;
         }
+        if let Some(naming) = &self.naming {
+            let choice = naming.choice(query);
+            self.selected = 0;
+            self.entries.clear();
+            self.entries
+                .extend(choice.map(|(label, hint, cmd)| Entry::new(label, hint, cmd)));
+            self.total = self.entries.len();
+            self.matches = (0..self.total).collect();
+            return;
+        }
+        self.offer_typed(query);
         let query = query.trim().to_lowercase();
         if self.query.as_ref() == Some(&query) {
             return;
@@ -455,7 +481,7 @@ impl Picker {
                 // and source text, can assemble an unrelated match.
                 if exact {
                     exact_title(e).then_some((0, i))
-                } else if self.shortcuts {
+                } else if self.shortcuts || self.choosing.is_some() {
                     search
                         .split_whitespace()
                         .all(|word| e.searchable.contains(word))
@@ -631,6 +657,16 @@ impl Axio {
             |label: &str, hint, cmd| picker.entries.push(Entry::new(label.into(), hint, cmd));
         add("Keyboard shortcuts…", "", Shortcuts);
         add(
+            if cfg!(feature = "voice-local") {
+                "Save window, editor and voice preferences"
+            } else {
+                "Save window and editor preferences"
+            },
+            "New windows",
+            SavePreferences,
+        );
+        add("Clear saved preferences", "New windows", ClearPreferences);
+        add(
             "Wrap editor lines",
             if self.unwrapped { "Off" } else { "On" },
             ToggleWrap,
@@ -664,18 +700,26 @@ impl Axio {
                 "Off"
             };
             add("Saved chat organization…", state, ChatOrganization);
+            add("Follow-up recovery…", p.queue_recovery(), FollowUpRecovery);
             #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
             if !work::scripted() && !p.chat().agent.running() {
+                let choice = &p.chat().agent.choice;
+                let model = choice.model.as_deref().unwrap_or("Default");
+                add(&format!("Chat model: {model}…"), "", Model);
                 add(
-                    "Chat model…",
-                    if p.chat().agent.chatgpt {
-                        "ChatGPT"
-                    } else {
-                        "Default"
-                    },
-                    Model,
+                    "Chat reasoning…",
+                    choice.reasoning.unwrap_or("Default"),
+                    Choose(choice::Pick::Levels),
                 );
             }
+        }
+        #[cfg(feature = "voice-local")]
+        if cfg!(feature = "voice-integrated") {
+            add(
+                "Local voice controls",
+                if self.voice_controls { "On" } else { "Off" },
+                ToggleVoice,
+            );
         }
         #[cfg(feature = "voice-local")]
         add(
@@ -784,6 +828,7 @@ impl Axio {
             cx.notify();
             return;
         }
+        let row = self.focused_row(window, cx);
         let mut restore = self.finish_picker().or_else(|| window.focused(cx));
         let jumping = matches!(kind, Command::GoToLine);
         if jumping {
@@ -800,6 +845,7 @@ impl Axio {
         let activity = matches!(kind, Command::ActivityList | Command::ActivityFilter(_));
         let in_project = matches!(kind, Command::ProjectSearch);
         let creating = matches!(kind, Command::NewFile);
+        let naming = files::Naming::from_command(&kind, self.index);
         let snapshot = self
             .project()
             .snapshot
@@ -822,11 +868,23 @@ impl Axio {
                 creating: Some(self.index),
                 ..Default::default()
             }
+        } else if naming.is_some() {
+            Picker {
+                naming: naming.clone(),
+                ..Default::default()
+            }
         } else if matches!(kind, Command::RecentProjects) {
             let mut picker = Picker {
                 recent: true,
                 ..Default::default()
             };
+            if self.recent.len() > 1 {
+                picker.entries.push(Entry::new(
+                    "Resume all remembered projects".into(),
+                    "Restore copies",
+                    Command::ResumeAll(self.recent.clone()),
+                ));
+            }
             for entry in &self.recent {
                 let label = entry.path.display().to_string();
                 picker.entries.push(Entry::new(
@@ -933,6 +991,7 @@ impl Axio {
             picker.filter_activity(filter, &self.projects);
         }
         picker.restore = restore;
+        picker.row = row;
         self.picker = Some(picker);
         let mut initial = String::new();
         if jumping {
@@ -941,7 +1000,10 @@ impl Axio {
         if in_project && let Some(results) = &self.project().results {
             initial.clone_from(&results.query);
         }
-        if creating {
+        if let Command::MoveTo(_, target, _) = &kind {
+            initial.clone_from(&target.path);
+        }
+        if creating || matches!(kind, Command::NewFolder) {
             let focused = self.file_browser.focused_index(window, cx);
             let folder = self.project().new_file_folder(focused);
             if !folder.as_os_str().is_empty() {
@@ -960,6 +1022,10 @@ impl Axio {
                 16
             } else if creating {
                 14
+            } else if matches!(naming, Some(files::Naming::Folder(_))) {
+                20
+            } else if naming.is_some() {
+                21
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
                 15
             } else if in_project {
@@ -971,7 +1037,11 @@ impl Axio {
             } else {
                 8
             },
-            initial.encode_utf16().count(),
+            if matches!(kind, Command::MoveTo(..)) {
+                files::Naming::cursor(&initial)
+            } else {
+                initial.encode_utf16().count()
+            },
             "",
             cx,
         );
@@ -1117,6 +1187,22 @@ mod tests {
         ] {
             assert_eq!(line_column(invalid), None, "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn a_path_field_never_falls_back_to_a_file_or_command() {
+        let root = project::fixture();
+        let target = Project::open(&root).unwrap().target("README.md").unwrap();
+        let mut picker = Picker {
+            naming: Some(files::Naming::Move(1, target)),
+            ..Default::default()
+        };
+        picker.search("README.md");
+        assert!(picker.choice().is_none());
+        picker.search("docs.md");
+        assert!(matches!(picker.choice(), Some(Command::MoveTo(1, _, to)) if to == "docs.md"));
+        picker.search("src/");
+        assert!(picker.choice().is_none() && picker.total == 0);
     }
 
     #[test]

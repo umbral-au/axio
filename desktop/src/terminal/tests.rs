@@ -1,4 +1,4 @@
-use super::*;
+use super::{input::key_bytes, *};
 use crate::project::fixture;
 use std::time::{Duration, Instant};
 
@@ -101,20 +101,251 @@ fn until_idle(t: &mut Terminal, idle: bool) {
     }
 }
 
+fn typed(key: &'static str, reader: Reader) -> Option<String> {
+    let parser = vt100::Parser::default();
+    let bytes = key_bytes(&Keystroke::parse(key).unwrap(), parser.screen(), reader)?;
+    Some(String::from_utf8(bytes).unwrap())
+}
+
 #[test]
 fn terminal_key_translation_respects_modes_and_does_not_swallow_app_shortcuts() {
     let mut term = vt100::Parser::default();
-    let key = |k: &'static str| gpui::Keystroke::parse(k).unwrap();
-    assert_eq!(key_bytes(&key("ctrl-c"), term.screen()).unwrap(), b"\x03");
-    assert_eq!(key_bytes(&key("up"), term.screen()).unwrap(), b"\x1b[A");
-    assert!(key_bytes(&key("cmd-s"), term.screen()).is_none());
+    let up = Keystroke::parse("up").unwrap();
+    let bytes = |term: &vt100::Parser| key_bytes(&up, term.screen(), Reader::Program).unwrap();
+    assert_eq!(bytes(&term), b"\x1b[A");
     term.process(b"\x1b[?1h\x1b[?2004h");
-    assert_eq!(key_bytes(&key("up"), term.screen()).unwrap(), b"\x1bOA");
+    assert_eq!(bytes(&term), b"\x1bOA");
+    for reader in [Reader::Shell, Reader::Program, Reader::Kitty] {
+        // One byte in every mode, so that it can overtake a pending paste.
+        assert_eq!(typed("ctrl-c", reader).unwrap(), "\x03");
+        for key in ["cmd-s", "cmd-left", "cmd-enter", "f13", "shift"] {
+            assert_eq!(typed(key, reader), None, "{key} for {reader:?}");
+        }
+    }
     assert_eq!(
         paste_bytes("one\ntwo", term.screen()).unwrap(),
         b"\x1b[200~one\ntwo\x1b[201~"
     );
     assert!(paste_bytes("a\x1b[201~\r", term.screen()).is_none());
+}
+
+// The encodings in crates/axio-term/tests/fixtures/keys/legacy.tape.
+#[test]
+fn programs_receive_modified_navigation_and_function_keys() {
+    for (key, bytes) in [
+        ("enter", "\r"),
+        ("alt-enter", "\x1b\r"),
+        // Only the kitty protocol can tell this from Enter.
+        ("shift-enter", "\r"),
+        ("backspace", "\x7f"),
+        ("alt-backspace", "\x1b\x7f"),
+        ("tab", "\t"),
+        ("shift-tab", "\x1b[Z"),
+        ("escape", "\x1b"),
+        ("ctrl-space", "\0"),
+        ("ctrl-j", "\n"),
+        ("ctrl-_", "\x1f"),
+        ("ctrl-/", "\x1f"),
+        ("ctrl-alt-b", "\x1b\x02"),
+        ("shift-up", "\x1b[1;2A"),
+        ("alt-down", "\x1b[1;3B"),
+        ("ctrl-right", "\x1b[1;5C"),
+        ("ctrl-left", "\x1b[1;5D"),
+        ("home", "\x1b[H"),
+        ("end", "\x1b[F"),
+        ("ctrl-home", "\x1b[1;5H"),
+        ("ctrl-end", "\x1b[1;5F"),
+        ("insert", "\x1b[2~"),
+        ("delete", "\x1b[3~"),
+        ("alt-delete", "\x1b[3;3~"),
+        ("pageup", "\x1b[5~"),
+        ("ctrl-pagedown", "\x1b[6;5~"),
+        ("f1", "\x1bOP"),
+        ("f2", "\x1bOQ"),
+        ("f3", "\x1bOR"),
+        ("f4", "\x1bOS"),
+        ("f5", "\x1b[15~"),
+        ("f6", "\x1b[17~"),
+        ("f7", "\x1b[18~"),
+        ("f8", "\x1b[19~"),
+        ("f9", "\x1b[20~"),
+        ("f10", "\x1b[21~"),
+        ("f11", "\x1b[23~"),
+        ("f12", "\x1b[24~"),
+        ("shift-f1", "\x1b[1;2P"),
+        ("shift-f3", "\x1b[13;2~"),
+        ("ctrl-f5", "\x1b[15;5~"),
+    ] {
+        assert_eq!(typed(key, Reader::Program).as_deref(), Some(bytes), "{key}");
+    }
+}
+
+// The encodings in crates/axio-term/tests/fixtures/keys/kitty.tape.
+#[test]
+fn programs_that_ask_can_tell_shift_enter_and_escape_apart() {
+    for (key, bytes) in [
+        ("enter", "\r"),
+        ("shift-enter", "\x1b[13;2u"),
+        ("alt-enter", "\x1b[13;3u"),
+        ("ctrl-enter", "\x1b[13;5u"),
+        ("escape", "\x1b[27u"),
+        ("ctrl-d", "\x1b[100;5u"),
+        ("ctrl-j", "\x1b[106;5u"),
+        ("ctrl-/", "\x1b[47;5u"),
+        ("ctrl-space", "\x1b[32;5u"),
+        ("tab", "\t"),
+        ("shift-tab", "\x1b[9;2u"),
+        ("backspace", "\x7f"),
+        ("alt-backspace", "\x1b[127;3u"),
+        ("ctrl-backspace", "\x1b[127;5u"),
+        ("alt-b->b", "\x1b[98;3u"),
+        ("ctrl-left", "\x1b[1;5D"),
+        ("alt-delete", "\x1b[3;3~"),
+        ("up", "\x1b[A"),
+        ("f3", "\x1bOR"),
+        ("shift-a->A", "A"),
+        ("space-> ", " "),
+    ] {
+        assert_eq!(typed(key, Reader::Kitty).as_deref(), Some(bytes), "{key}");
+    }
+}
+
+#[test]
+fn typed_characters_survive_altgr_option_and_other_layouts() {
+    for reader in [Reader::Shell, Reader::Program, Reader::Kitty] {
+        for (key, text) in [
+            ("a->a", "a"),
+            ("shift-a->A", "A"),
+            // AltGr on Windows, on layouts that type @, € and ą with it.
+            ("ctrl-alt-q->@", "@"),
+            ("ctrl-alt-e->€", "€"),
+            ("ctrl-alt-a->ą", "ą"),
+            ("ctrl-alt-shift-a->Ą", "Ą"),
+            // Option on macOS.
+            ("alt-s->ß", "ß"),
+            ("alt-7->|", "|"),
+            ("alt-/->\\", "\\"),
+            ("alt-space-> ", " "),
+            // AltGr on Linux has no modifier. The key names a Latin position.
+            ("q->@", "@"),
+            ("b->и", "и"),
+        ] {
+            assert_eq!(
+                typed(key, reader).as_deref(),
+                Some(text),
+                "{key} {reader:?}"
+            );
+        }
+        // Alt alone types nothing on Windows and Linux, so it is Meta.
+        let meta = typed("alt-shift-b->B", reader).unwrap();
+        assert!(meta.starts_with('\x1b'), "{meta:?} for {reader:?}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn keys_at_the_prompt_edit_the_command_without_leaving_text_in_it() {
+    let dir = fixture();
+    let mut shell = Terminal::launch(&dir, &dir, 16, 86).unwrap();
+    until(&mut shell, "❯");
+    until_idle(&mut shell, true);
+    let press = |shell: &mut Terminal, key: &'static str| {
+        let key = Keystroke::parse(key).unwrap();
+        assert_eq!(shell.reader(), Reader::Shell);
+        if let Some(bytes) = shell.key_bytes(&key) {
+            shell.send(&bytes).unwrap();
+        }
+    };
+    shell.send(b"echo one two").unwrap();
+    for key in [
+        "f1",
+        "f3",
+        "f5",
+        "f6",
+        "f12",
+        "shift-f3",
+        "insert",
+        "shift-left",
+        "ctrl-right",
+        "alt-right",
+        "ctrl-end",
+    ] {
+        press(&mut shell, key);
+    }
+    press(&mut shell, "ctrl-left");
+    shell.send(b"1").unwrap();
+    press(&mut shell, "alt-left");
+    press(&mut shell, "alt-left");
+    shell.send(b"2").unwrap();
+    press(&mut shell, "shift-enter");
+    until(&mut shell, "\n2one 1two");
+    // Option may still be down from the last character typed.
+    shell.send(b"echo do\"\"ne").unwrap();
+    until_idle(&mut shell, true);
+    press(&mut shell, "alt-enter");
+    until(&mut shell, "\ndone");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_program_can_ask_for_unambiguous_keys_and_the_prompt_ends_them() {
+    let dir = fixture();
+    let mut shell = Terminal::launch(&dir, &dir, 16, 86).unwrap();
+    until(&mut shell, "❯");
+    // What `axio` writes on entry. The answers come back as input.
+    let ask = r"stty raw -echo; printf '\033[?u\033[c'; head -c 14 | od -An -c; \
+        printf '\033[>1u\033[?u'; head -c 5 | od -An -c; printf re''ady; \
+        head -c 7 | od -An -c; stty sane";
+    std::fs::write(dir.join("ask.sh"), ask).unwrap();
+    shell.send(b"/bin/sh ask.sh\r").unwrap();
+    until(&mut shell, "ready");
+    assert_eq!(shell.reader(), Reader::Kitty);
+    let shift_enter = Keystroke::parse("shift-enter").unwrap();
+    let bytes = shell.key_bytes(&shift_enter).unwrap();
+    shell.send(&bytes).unwrap();
+    until(&mut shell, "1   3   ;   2   u");
+    until_idle(&mut shell, true);
+    let screen = shell.parser.screen().contents();
+    let seen: String = screen.split_whitespace().collect();
+    for answer in ["033[?0u033[?62;22c", "033[?1u", "033[13;2u"] {
+        assert!(seen.contains(answer), "{answer} missing from {screen}");
+    }
+    // The program left the mode on. The next one starts without it.
+    assert_eq!(shell.reader(), Reader::Shell);
+    shell.send(b"sleep 1\r").unwrap();
+    until_idle(&mut shell, false);
+    assert_eq!(shell.reader(), Reader::Program);
+}
+
+#[test]
+#[cfg(unix)]
+fn keyboard_modes_nest_and_answers_are_bounded() {
+    let mut parser = vt100::Parser::new_with_callbacks(
+        vt100::Parser::DEFAULT_ROWS,
+        vt100::Parser::DEFAULT_COLS,
+        0,
+        input::Keyboard::default(),
+    );
+    for (output, on) in [
+        (&b"\x1b[>1u"[..], true),
+        (b"\x1b[>0u", false),
+        (b"\x1b[<u", true),
+        (b"\x1b[=1;3u", false),
+        (b"\x1b[=1;2u", true),
+        (b"\x1b[=0;1u\x1b[>31u", true),
+        (b"\x1b[<9u", false),
+        (b"\x1b[<u", false),
+    ] {
+        parser.process(output);
+        assert_eq!(parser.callbacks().disambiguates(), on, "{output:?}");
+    }
+    assert!(parser.callbacks().reply.is_empty());
+    parser.process(&b"\x1b[c\x1b[>1u".repeat(5000));
+    assert!(parser.callbacks().reply.len() < 300);
+    // Other device queries are not ours to answer.
+    parser.callbacks_mut().reply.clear();
+    parser.process(b"\x1b[>c\x1b[=c\x1b[u");
+    assert!(parser.callbacks().reply.is_empty());
 }
 
 #[test]
@@ -160,6 +391,22 @@ fn interrupt_takes_priority_over_pending_paste() {
     assert!(shell.pending.is_empty() || shell.pending == [3]);
 }
 
+// The background job whose ID the shell wrote to `job.pid`.
+#[cfg(unix)]
+fn job(shell: &mut Terminal, dir: &Path) -> i32 {
+    let end = Instant::now() + Duration::from_secs(4);
+    loop {
+        shell.pump();
+        if let Ok(s) = std::fs::read_to_string(dir.join("job.pid"))
+            && let Ok(pid) = s.trim().parse()
+        {
+            return pid;
+        }
+        assert!(Instant::now() < end, "background job did not start");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 #[cfg(unix)]
 fn closing_shell_hangs_up_its_managed_background_job() {
@@ -167,23 +414,96 @@ fn closing_shell_hangs_up_its_managed_background_job() {
     let mut shell = Terminal::launch(&dir, &dir, 16, 78).unwrap();
     until(&mut shell, "❯");
     shell.send(b"sleep 3 & echo $! > job.pid\r").unwrap();
-    let end = Instant::now() + Duration::from_secs(2);
-    let pid = loop {
-        shell.pump();
-        if let Ok(s) = std::fs::read_to_string(dir.join("job.pid"))
-            && let Ok(pid) = s.trim().parse::<i32>()
-        {
-            break pid;
-        }
-        assert!(Instant::now() < end, "background job did not start");
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let pid = job(&mut shell, &dir);
     drop(shell);
     let end = Instant::now() + Duration::from_millis(800);
     while Instant::now() < end && unsafe { libc::kill(pid, 0) } == 0 {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "background job survived");
+}
+
+// Closing runs on the window thread, so it has to stay short.
+#[cfg(unix)]
+fn close(shell: Terminal) {
+    let pid = shell.child.id() as i32;
+    let start = Instant::now();
+    drop(shell);
+    let took = start.elapsed();
+    assert!(took < Duration::from_millis(900), "closing took {took:?}");
+    ends(pid);
+}
+
+#[cfg(unix)]
+fn ends(pid: i32) {
+    let end = Instant::now() + Duration::from_secs(3);
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        assert!(Instant::now() < end, "process {pid} survived");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn closing_reads_the_output_an_exiting_shell_waits_for() {
+    for command in [
+        "while :; do echo unread; done",
+        "yes unread",
+        "trap '' HUP; while :; do echo unread; done",
+    ] {
+        let dir = fixture();
+        let mut shell = Terminal::launch(&dir, &dir, 16, 78).unwrap();
+        until(&mut shell, "❯");
+        shell
+            .send(format!("sleep 30 & echo $! > job.pid; {command}\r").as_bytes())
+            .unwrap();
+        let job = job(&mut shell, &dir);
+        // Let the output fill the terminal without reading any more of it.
+        std::thread::sleep(Duration::from_millis(400));
+        close(shell);
+        if command.starts_with("trap") {
+            // A shell that ignores hangup is killed and cannot pass it on.
+            unsafe { libc::kill(job, libc::SIGKILL) };
+        }
+        ends(job);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn closing_a_paused_terminal_is_bounded_and_still_reaps_the_shell() {
+    let dir = fixture();
+    let mut shell = Terminal::launch(&dir, &dir, 16, 78).unwrap();
+    until(&mut shell, "❯");
+    shell.send(b"yes unread\r").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    // Ctrl+S stops output, so there is nothing to read while it closes.
+    shell.send(b"\x13").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    close(shell);
+}
+
+#[test]
+#[cfg(unix)]
+fn only_groups_of_this_shell_are_signalled() {
+    let dir = fixture();
+    let mut shell = Terminal::launch(&dir, &dir, 16, 78).unwrap();
+    until(&mut shell, "❯");
+    until_idle(&mut shell, true);
+    assert_eq!(shell.foreground(), Some(shell.child.id() as i32));
+    shell.send(b"sleep 30\r").unwrap();
+    until_idle(&mut shell, false);
+    let job = shell.foreground().unwrap();
+    assert_ne!(job, shell.child.id() as i32);
+    // Give the terminal to another session, as a reused number would look.
+    let mut other = Terminal::launch(&dir, &dir, 16, 78).unwrap();
+    until(&mut other, "❯");
+    std::mem::swap(&mut shell.child, &mut other.child);
+    assert_eq!(shell.foreground(), None);
+    std::mem::swap(&mut shell.child, &mut other.child);
+    close(shell);
+    ends(job);
+    assert!(other.idle());
 }
 
 #[test]
