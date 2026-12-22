@@ -1208,7 +1208,8 @@ away or new output moves it into history. With nothing selected, ⌘C
 copies the visible screen. If the selection changes, leaves history or
 is lost on resize, Copy leaves the clipboard alone. Select text again or
 click once to return to copying the screen. For a stable snapshot, press
-⌘F in the terminal or click **Find**. The snapshot includes scrollback
+⌘F in the terminal or click **Find**. In a narrow pane, look for
+the magnifying glass beside **Interrupt**. The snapshot includes scrollback
 and joins wrapped rows. ⌘A in the grid selects the entire snapshot.
 The shell keeps running. The live terminal exposes the visible screen
 as its accessibility value. Use **Refresh** for newer snapshot output, or press

@@ -346,6 +346,9 @@ impl Document {
         let at = edit.after;
         if self.text[edit.range.clone()] != edit.value {
             self.edit(edit.range, &edit.value, None);
+            if self.revision == revision {
+                return false;
+            }
             if let Some(change) = self.history.undo.back_mut() {
                 change.after_selection = Some(at);
             }
@@ -1049,6 +1052,30 @@ mod tests {
             assert_eq!(d.text, value);
             assert_eq!(d.caret, before.len());
         }
+    }
+
+    #[test]
+    fn line_edit_refusal_does_not_change_the_previous_redo_selection() {
+        let mut d = Document::default();
+        d.load("a", 1, "one", 0);
+        d.insert("x");
+        let revision = d.revision;
+        assert!(!d.edit_lines(
+            revision,
+            crate::project::lines::Edit {
+                range: 0..1,
+                value: "\0".into(),
+                after: crate::project::Selection {
+                    anchor: 0,
+                    caret: 0
+                },
+            }
+        ));
+        assert_eq!(d.revision, revision);
+        assert_eq!(d.range(), 1..1);
+        d.history(false);
+        d.history(true);
+        assert_eq!(d.range(), 1..1);
     }
 
     #[test]

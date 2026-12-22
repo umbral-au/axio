@@ -1031,7 +1031,8 @@ permission modes keep working names until the first terminal release.
   opens a location from an expanded shell, checks the visible row, uses
   Back and Forward and opens a snapshot match while the live selection
   points elsewhere. It checks Undo and clicks both controls at 150%
-  text size in a 730 × 470 window.
+  text size in a 730 × 470 window. It checks that the buttons fit
+  and leave room for the longer Windows shell name.
 - **Verification for 40.** [Terminal tests](../../desktop/src/terminal/tests.rs)
   cover wrapped and wide text, scrollback, evicted rows, partial credential
   selections, blank cells, hidden characters and byte limits.

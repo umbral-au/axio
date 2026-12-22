@@ -15,7 +15,14 @@ pub fn grid_controls(items: Vec<Bounds<Pixels>>, w: &mut gpui::Window, _: &mut g
         items.last().unwrap().right() <= w.viewport_size().width,
         "terminal actions overflow"
     );
-    OPEN.set(Some(items[items.len() - 6]));
+    // Leave room for the widest shell name even when this runner uses zsh.
+    let open = items[items.len() - 6];
+    let title = open.left() - items[1].left();
+    assert!(
+        title >= gpui::px(100.),
+        "terminal title squeezed to {title:?}"
+    );
+    OPEN.set(Some(open));
     ADD.set(Some(items[items.len() - 5]));
 }
 pub fn snapshot_controls(items: Vec<Bounds<Pixels>>, w: &mut gpui::Window, _: &mut gpui::App) {

@@ -1914,13 +1914,19 @@ impl Axio {
             )
             .aria_label("Add selected terminal output to the draft")
         };
+        let compact = width < px(430.) * self.text_size.factor();
         let mut title = row()
             .px(px(12.))
             .h(px(40.))
             .flex_shrink_0()
-            .gap(px(7.))
+            .gap(px(if compact { 5. } else { 7. }))
             .child(icon(Icon::Terminal))
-            .child(div().font_weight(FontWeight::MEDIUM).child(terminal::SHELL))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(terminal::SHELL),
+            )
             .when(focused && !composing.is_empty(), |s| {
                 s.child(muted(composing).text_color(STATUS_INFO_FG).truncate())
             })
@@ -1994,8 +2000,14 @@ impl Axio {
                 |s| s.child(open(cx)).child(add(cx)),
             )
             .child(
-                button("find-output", "Find", Icon::Search, Command::FindOutput, cx)
-                    .aria_label("Find and copy terminal output"),
+                button(
+                    "find-output",
+                    if compact { "" } else { "Find" },
+                    Icon::Search,
+                    Command::FindOutput,
+                    cx,
+                )
+                .aria_label("Find and copy terminal output"),
             )
             .child(if shell.running() {
                 button("int", "Interrupt", Icon::Stop, Command::Interrupt, cx)
