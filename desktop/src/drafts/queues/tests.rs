@@ -50,6 +50,52 @@ fn copies(path: &Path) -> Vec<Vec<String>> {
 }
 
 #[test]
+fn removal_targets_one_queue_snapshot_without_touching_the_draft() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    for text in ["same", "keep", "same"] {
+        queue(&mut p, text);
+    }
+    let item = p.chat().queued(0);
+    p.chat_mut().note = "in progress 🌊".into();
+    p.chat_mut().cursor = 3;
+    let other = Chat::default().queued(0);
+    assert!(p.remove_follow_up(&other).is_err());
+    p.remove_follow_up(&item).unwrap();
+    assert!(p.remove_follow_up(&item).is_err());
+    assert_eq!(texts(p.chat()), ["keep", "same"]);
+    assert_eq!(p.chat().note, "in progress 🌊");
+    assert_eq!(p.chat().cursor, 3);
+    assert!(p.queues.is_none());
+}
+
+#[test]
+fn removal_updates_recovery_and_keeps_the_queue_on_write_failure() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, now()).unwrap();
+    queue(&mut p, "keep");
+    queue(&mut p, "remove");
+    p.save_queues(now()).unwrap();
+    let path = FILE.path(&data, &p.root);
+    p.remove_follow_up(&p.chat().queued(1)).unwrap();
+    assert_eq!(copies(&path), [["keep"]]);
+    let item = p.chat().queued(0);
+    // Put the original file back, including its modification time.
+    let old = path.with_extension("original");
+    fs::rename(&path, &old).unwrap();
+    let changed = store(&path, "changed outside");
+    assert!(p.remove_follow_up(&item).is_err());
+    assert_eq!(texts(p.chat()), ["keep"]);
+    assert_eq!(fs::read(&path).unwrap(), changed);
+    fs::remove_file(&path).unwrap();
+    fs::rename(&old, &path).unwrap();
+    p.remove_follow_up(&item).unwrap();
+    assert!(!path.exists());
+    assert!(p.chat().follow_ups.is_empty());
+}
+
+#[test]
 fn closing_the_project_flushes_both_stores_without_restoring_the_queue_on_open() {
     let (root, data) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();

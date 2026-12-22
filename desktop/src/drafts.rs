@@ -1,6 +1,6 @@
 // Recovery is a lease for one project and window. Chat organization uses
 // a separate opt-in and lease. Nothing here can run an agent or save a project file.
-use crate::project::{self, Buffer, Project};
+use crate::project::{self, Buffer, Conflict, Project};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -519,8 +519,14 @@ impl Batch {
         for (i, chat) in project.work.chats.iter().enumerate() {
             if !chat.note.is_empty() {
                 add(format!("p:{i}"), &chat.note, None);
-            } else if let Some(text) = chat.agent.pending_prompt() {
-                add(format!("p:{i}"), text, None);
+            }
+            if let Some(text) = chat.agent.pending_prompt()
+                && text != chat.note
+            {
+                // Keep a stable, separate prompt slot while the engine has
+                // no session. A real chat index cannot reach the upper half
+                // of usize. Restore still opens each copy as an unsent draft.
+                add(format!("p:{}", usize::MAX - i), text, None);
             }
         }
         for (name, b) in &project.buffers {
@@ -933,13 +939,17 @@ impl Store {
         Ok(self.excluded.count())
     }
     fn restore(&mut self, p: &mut Project) -> io::Result<usize> {
-        if fingerprint(p.root.as_os_str().as_encoded_bytes()) != self.id()
-            || self
-                .entries
-                .keys()
-                .filter_map(|k| k.strip_prefix("f:"))
-                .any(|name| p.buffers.get(name).is_some_and(Buffer::dirty))
-        {
+        let mut blocked = fingerprint(p.root.as_os_str().as_encoded_bytes()) != self.id();
+        for name in self.entries.keys().filter_map(|k| k.strip_prefix("f:")) {
+            if let Some(b) = p.buffers.get_mut(name) {
+                // An unmodified buffer can hold the last copy of a missing file.
+                b.observe_disk(
+                    project::regular(&p.root, name).and_then(|path| project::read_text(&path)),
+                );
+                blocked |= b.dirty() || b.conflict == Some(Conflict::Unavailable);
+            }
+        }
+        if blocked {
             return Err(io::Error::other(
                 "Save conflicting edits before recovering this project.",
             ));
@@ -962,6 +972,15 @@ impl Store {
                 );
                 p.active = Some(name.into());
                 p.check_disk();
+                // The app can stop after a save but before the next check. The
+                // stale base would then refuse every later save of this file.
+                if let Some(b) = p.buffers.get_mut(name)
+                    && matches!(&b.conflict, Some(Conflict::Changed(disk)) if *disk == b.text)
+                {
+                    b.original.clone_from(&b.text);
+                    b.recovered_base = None;
+                    b.conflict = None;
+                }
                 p.dock = Some(project::Dock::Editor);
                 p.review = false;
             } else {

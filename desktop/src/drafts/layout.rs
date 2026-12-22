@@ -3,6 +3,7 @@ use super::*;
 use crate::{Axio, px};
 
 const MAX_TABS: usize = 16;
+const MAX_CURSOR: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Panes {
@@ -101,13 +102,15 @@ pub(super) fn allowed(name: &str) -> bool {
 impl Layout {
     pub fn collect(p: &Project) -> Option<Self> {
         let panes = p.panes?;
+        // An edit can outgrow the file limit. Reading refuses larger cursors.
+        let cursor = |s: &String| p.positions.get(s).map_or(0, |at| (*at).min(MAX_CURSOR));
         let mut tabs = p
             .tabs
             .iter()
             .filter(|s| allowed(s))
             .rev()
             .take(MAX_TABS)
-            .map(|s| (s.clone(), p.positions.get(s).copied().unwrap_or(0)))
+            .map(|s| (s.clone(), cursor(s)))
             .collect::<Vec<_>>();
         tabs.reverse();
         let active = p.active.clone().filter(|s| allowed(s));
@@ -117,10 +120,7 @@ impl Layout {
             if tabs.len() == MAX_TABS {
                 tabs.remove(0);
             }
-            tabs.insert(
-                0,
-                (name.clone(), p.positions.get(name).copied().unwrap_or(0)),
-            );
+            tabs.insert(0, (name.clone(), cursor(name)));
         }
         Some(Self {
             panes,
@@ -149,7 +149,7 @@ impl Layout {
         for item in items {
             let name = item[0].as_str()?;
             let at = item[1].as_u64()?;
-            if !allowed(name) || at > 1024 * 1024 || tabs.iter().any(|(s, _)| s == name) {
+            if !allowed(name) || at > MAX_CURSOR as u64 || tabs.iter().any(|(s, _)| s == name) {
                 return None;
             }
             tabs.push((name.to_owned(), at as usize));

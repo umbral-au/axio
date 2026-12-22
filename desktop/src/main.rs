@@ -65,6 +65,7 @@ actions!(
         PickPrevious,
         PickSelected,
         PrioritizeFollowUp,
+        RemoveFollowUp,
         ShowTerminal,
         TallerTerminal,
         ShorterTerminal,
@@ -222,6 +223,7 @@ enum Command {
     SearchSaved,
     SavedPage(usize, saved::Direction),
     Restore(usize, String),
+    RefreshChat,
     Files,
     Changes,
     Compare,
@@ -235,12 +237,13 @@ enum Command {
     Manage,
 
     CopyAnswer(usize),
-    ReusePrompt(usize),
+    ReusePrompt(u64, bool),
     QueueFollowUp,
     NextFollowUp,
     FollowUps,
     LoadFollowUp(project::Queued),
     MakeNext(project::Queued),
+    RemoveFollowUp(project::Queued),
     FollowUpRecovery,
     CopySession,
     Doctor,
@@ -378,6 +381,8 @@ struct Axio {
     file_browser: ui::Browser,
     dock_focus: gpui::FocusHandle,
     confirming: bool,
+    // The newest model check. Unlike a prompt, it blocks nothing.
+    checking: Option<std::sync::Arc<picker::models::Check>>,
     watching: bool,
 }
 
@@ -475,7 +480,7 @@ impl Axio {
             editor.view.reserve_action::<DemoStatus>();
             cx.observe_window_activation(window, |app, window, cx| {
                 if !window.is_window_active() {
-                    app.cancel_voice();
+                    app.drop_voice();
                     #[cfg(feature = "voice-local")]
                     app.interrupt_reply();
                     cx.notify();
@@ -513,6 +518,7 @@ impl Axio {
                 native.reserve_action::<PickPrevious>();
                 native.reserve_action::<PickSelected>();
                 native.reserve_action::<PrioritizeFollowUp>();
+                native.reserve_action::<RemoveFollowUp>();
             }
             let changes = view.changes.clone();
             cx.spawn_in(window, async move |this, cx| {
@@ -654,6 +660,7 @@ impl Axio {
             file_browser: ui::Browser::new(cx),
             dock_focus: cx.focus_handle(),
             confirming: false,
+            checking: None,
             watching: false,
         };
         if let Some(path) = std::env::args_os()
@@ -828,7 +835,9 @@ impl Axio {
             let _ = project.save_queues(drafts::now());
             incomplete |= !matches!(project.flush_recovery(false), Ok(0));
         }
-        if !incomplete && !self.projects.iter().any(|p| p.dirty() || p.work.busy()) {
+        let unavailable = self.projects.iter().any(Project::has_unavailable_files);
+        if !incomplete && !unavailable && !self.projects.iter().any(|p| p.dirty() || p.work.busy())
+        {
             for project in &mut self.projects {
                 project.finish_recovery();
             }
@@ -841,7 +850,9 @@ impl Axio {
         let result = window.prompt(
             PromptLevel::Warning,
             "Close this workspace?",
-            Some(if !incomplete && !self.projects.iter().any(Project::dirty) {
+            Some(if unavailable {
+                "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost. Active turns and terminals will stop."
+            } else if !incomplete && !self.projects.iter().any(Project::dirty) {
                 if self.projects.iter().any(|p|p.work.running()) {
                     "Active agent turns and any open terminals will stop."
                 } else {
@@ -1093,22 +1104,44 @@ impl Axio {
         use voice::Input;
         #[cfg(feature = "voice-local")]
         if self.voice.hands_free.is_some() {
-            if matches!(input, Input::Cancel) {
-                self.cancel_voice();
-                self.interrupt_reply();
-                self.voice_message("Conversation ended. Mic off.".into());
+            use voice::Control;
+            match voice::HandsFree::control(input, self.replies.busy()) {
+                Control::End => {
+                    self.notice.settle();
+                    self.cancel_voice();
+                    self.interrupt_reply();
+                    self.voice_message("Conversation ended. Mic off.".into());
+                }
+                Control::SpeakNow if self.voice_allowed(window) => self.speak_now(window, cx),
+                // An announcement could reach the open microphone.
+                Control::Unsupported(reason) if self.voice.active.is_some() => {
+                    self.notice.confirm(reason.into());
+                }
+                Control::Unsupported(reason) => self.tell(reason),
+                Control::SpeakNow | Control::Ignore => {}
             }
             return;
         }
         if !self.voice_allowed(window) {
-            self.cancel_voice();
+            self.drop_voice();
             return;
         }
         #[cfg(feature = "voice-local")]
         if matches!(input, Input::Toggle(_)) && speech::microphone() {
-            self.cancel_voice();
-            self.voice_message("Hold a voice button to use the microphone.".into());
+            if self.voice.active.is_some() {
+                self.drop_voice();
+            } else {
+                self.voice_message("Hold a voice button to use the microphone.".into());
+            }
             return;
+        }
+        // A pointer press leaves focus where it was, for example in the
+        // transcript. The keyboard route has already returned to the prompt.
+        if matches!(input, Input::Press(_))
+            && self.voice.active.is_none()
+            && self.editor.draft_stamp() == 0
+        {
+            self.focus_editor(window, cx);
         }
         #[cfg(feature = "voice-local")]
         let previous = self.voice.active;
@@ -1140,18 +1173,48 @@ impl Axio {
             self.cancel_voice();
             self.voice_message("Cancelled.".into());
         } else {
-            self.apply_voice(effect, draft.is_some(), window, cx);
+            self.apply_voice(effect, draft.is_some(), false, window, cx);
         }
     }
 
     #[cfg(feature = "voice-demo")]
     fn cancel_voice(&mut self) {
         #[cfg(feature = "voice-local")]
+        if self.voice.hands_free.is_some() {
+            self.notice.settle();
+        }
+        #[cfg(feature = "voice-local")]
         if let Some(h) = self.voice.active {
             speech::end(h.id, false);
             self.recording = false;
         }
         self.voice.cancel();
+    }
+
+    // Stop input that the user did not cancel, and say so. Once it has
+    // stopped there is nothing left to report again.
+    #[cfg(feature = "voice-demo")]
+    fn drop_voice(&mut self) {
+        let Some(lost) = self.voice.loss() else {
+            return;
+        };
+        self.cancel_voice();
+        // This announcement can cut off the one for the review that caused it.
+        let review = self.project().chat().agent.pending_review().is_some();
+        self.voice_message(if review {
+            format!("An agent action needs review. {lost}")
+        } else {
+            lost.into()
+        });
+    }
+
+    #[cfg(feature = "voice-local")]
+    fn speak_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.voice.hands_free.is_some() && self.replies.busy() {
+            self.notice.settle();
+            self.interrupt_reply();
+            self.focus_editor(window, cx);
+        }
     }
 
     #[cfg(feature = "voice-demo")]
@@ -1166,6 +1229,7 @@ impl Axio {
         &mut self,
         effect: voice::Effect<'_>,
         _typed: bool,
+        limited: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1175,17 +1239,19 @@ impl Axio {
             Effect::Insert(target, text) => {
                 if self.editor.dictate(target, text) {
                     self.capture_prompt();
-                    keys::hint(
-                        "Inserted text. Undo with ⌘Z.",
-                        "Inserted text. Undo with Ctrl+Z.",
-                    )
-                    .to_owned()
+                    voice::insert_feedback(limited)
                 } else {
                     "The prompt changed. Try dictating again.".to_owned()
                 }
             }
             #[cfg(feature = "voice-local")]
-            Effect::EndConversation => "Conversation ended. Mic off.".into(),
+            Effect::EndConversation(why) => {
+                self.notice.settle();
+                match why {
+                    Some(why) => format!("Conversation ended. Mic off. {}", why.message()),
+                    None => "Conversation ended. Mic off.".into(),
+                }
+            }
             #[cfg(feature = "voice-local")]
             Effect::Talk(question) => {
                 self.converse(question, _typed, window, cx);
@@ -1217,7 +1283,8 @@ impl Axio {
                 self.confirm_stop(id, window, cx);
                 return;
             }
-            Effect::Refused => "No change. Focus the prompt or try “workspace status”.".to_owned(),
+            Effect::Cancelled(lost) => lost.into(),
+            Effect::Refused(why) => why.message().into(),
         };
         self.voice_message(message);
     }
@@ -1281,8 +1348,8 @@ impl Axio {
             if matches!(cmd, Command::Voice(_)) {
                 return;
             }
-            self.cancel_voice();
             self.voice_message = None;
+            self.drop_voice();
         }
         if matches!(
             cmd,
@@ -1299,7 +1366,11 @@ impl Axio {
         ) {
             return;
         }
-        if self.find.is_some() {
+        let keep_find = matches!(cmd, Command::Sidebar)
+            || (matches!(cmd, Command::Save | Command::SaveAll)
+                && self.project().editing()
+                && !self.project().review);
+        if self.find.is_some() && !keep_find {
             self.close_find();
         }
         self.capture();
@@ -1341,7 +1412,8 @@ impl Axio {
             self.tell("Agent sends need an enabled, idle draft.");
             return;
         }
-        if let Command::LoadFollowUp(item) | Command::MakeNext(item) = &cmd
+        if let Command::LoadFollowUp(item) | Command::MakeNext(item) | Command::RemoveFollowUp(item) =
+            &cmd
             && (self.index == 0
                 || !self.project().chat().contains_queued(item)
                 || !self
@@ -1422,6 +1494,7 @@ impl Axio {
                     | Command::Settings
                     | Command::Shortcuts
                     | Command::FollowUps
+                    | Command::RemoveFollowUp(_)
                     | Command::RecentProjects
                     | Command::QuickOpen
                     | Command::ProjectSearch
@@ -1476,12 +1549,7 @@ impl Axio {
             #[cfg(feature = "voice-local")]
             Command::StartConversation => self.start_conversation(window, cx),
             #[cfg(feature = "voice-local")]
-            Command::SpeakNow => {
-                if self.voice.hands_free.is_some() && self.replies.busy() {
-                    self.interrupt_reply();
-                    self.focus_editor(window, cx);
-                }
-            }
+            Command::SpeakNow => self.speak_now(window, cx),
             #[cfg(feature = "voice-local")]
             Command::VoiceSetup => self.voice_setup(window, cx),
             #[cfg(feature = "voice-local")]
@@ -1527,12 +1595,13 @@ impl Axio {
             | Command::FindNext
             | Command::FindPrevious
             | Command::CloseFind => self.find_action(cmd, window, cx),
+            Command::RefreshChat => self.read_saved_page(workspace::SavedRead::Refresh, window, cx),
             Command::Latest => {
                 self.act(Command::Draft, window, cx);
                 if let Some(cursor) = &self.project().chat().saved_cursor
                     && cursor.page < cursor.pages
                 {
-                    self.read_saved_page(cursor.pages, None, window, cx);
+                    self.read_saved_page(workspace::SavedRead::Page(cursor.pages), window, cx);
                 } else {
                     self.transcript.latest();
                 }
@@ -1656,6 +1725,10 @@ impl Axio {
             Command::Stop => {
                 if let Some(id) = self.project().chat().agent.target() {
                     self.confirm_stop(id, window, cx);
+                } else if self.projects.iter().any(|p| p.work.running()) {
+                    self.tell("This chat is idle. Open Agent activity to find the running turn.");
+                } else {
+                    self.tell("No turn is running.");
                 }
             }
             #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
@@ -1664,6 +1737,7 @@ impl Axio {
             Command::QueueFollowUp | Command::NextFollowUp if self.index == 0 => {
                 self.tell("Open a project first.")
             }
+            Command::RemoveFollowUp(item) => self.confirm_removal(item, window, cx),
             Command::MakeNext(item) => {
                 if self.project_mut().chat_mut().make_next(&item) {
                     self.tell_queue("Moved to the front of this queue. Nothing sent.");
@@ -1694,16 +1768,36 @@ impl Axio {
                     }
                 }
             }
-            Command::ReusePrompt(i) => {
-                if let Some(a) = self.project().chat().agent.history.get(i)
+            Command::ReusePrompt(run, true) => {
+                match self.project_mut().chat_mut().queue_for_retry(run) {
+                    Err(reason) => self.tell(reason),
+                    Ok(()) => {
+                        self.editor.forget(&format!(
+                            "chat {} {}",
+                            self.index,
+                            self.project().selected
+                        ));
+                        self.display_chat(window, cx);
+                        self.tell_queue(if self.project().queues.is_some() {
+                            "Draft queued. Previous prompt ready for review. Nothing sent."
+                        } else {
+                            "Draft queued in this window only. Previous prompt ready. Nothing sent."
+                        });
+                    }
+                }
+            }
+            Command::ReusePrompt(run, false) => {
+                if let Some(prompt) = self.project().chat().retry_target(run)
                     && self.project().chat().note.is_empty()
                 {
                     self.focus_editor(window, cx);
-                    if self.editor.insert(self.editor.draft_stamp(), &a.prompt) {
+                    if self.editor.insert(self.editor.draft_stamp(), prompt) {
                         self.capture_prompt();
                     } else {
                         self.tell("Focus the empty prompt and try again.");
                     }
+                } else {
+                    self.tell("The draft or turn changed. Nothing replaced.");
                 }
             }
             Command::Manage => self.manage = !self.manage,
@@ -1745,7 +1839,7 @@ impl Axio {
                     if self.project().saved_hit(chat, &lower)
                         && chat.prompt_preview(&lower).is_none()
                     {
-                        self.read_saved_page(0, Some(query), window, cx);
+                        self.read_saved_page(workspace::SavedRead::Search(query), window, cx);
                     } else {
                         self.find_saved_prompt(&query, window, cx);
                     }
@@ -1902,27 +1996,29 @@ impl Axio {
                 }
             }
             Command::ResolveUnavailable(owner, file) => {
-                if owner == self.index && self.project().active.as_ref() == Some(&file) {
-                    self.resolve_unavailable(window, cx);
-                }
-            }
-            Command::CloseFile if self.project().editing() => {
-                if self.project().current().is_some_and(project::Buffer::dirty) {
-                    self.project_mut().check_disk();
-                    if self
+                if owner == self.index
+                    && self.project().active.as_ref() == Some(&file)
+                    && self
                         .project()
                         .current()
                         .is_some_and(|b| b.conflict == Some(project::Conflict::Unavailable))
-                    {
-                        self.resolve_unavailable(window, cx);
-                        return;
-                    }
+                {
+                    self.resolve_file(window, cx);
                 }
+            }
+            Command::CloseFile if self.project().editing() => {
                 let key = self.file_key();
                 match self.project_mut().close_file() {
                     Ok(()) => {
                         self.document.forget(&key);
                         reload = true;
+                    }
+                    Err(_)
+                        if self.project().current().is_some_and(|b| {
+                            b.dirty() || b.conflict == Some(project::Conflict::Unavailable)
+                        }) =>
+                    {
+                        self.resolve_file(window, cx);
                     }
                     Err(e) => self.fail(e.to_string()),
                 }

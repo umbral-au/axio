@@ -429,11 +429,10 @@ impl Document {
         }
         if !all {
             let r = self.range();
-            let i = hits
-                .iter()
-                .position(|h| *h == r || h.start >= r.end)
-                .unwrap_or(0);
-            hits = vec![hits[i].clone()];
+            if !hits.contains(&r) {
+                return 0;
+            }
+            hits = vec![r];
         }
         if self.text.len() - hits.iter().map(|r| r.len()).sum::<usize>()
             + value.len().saturating_mul(hits.len())
@@ -815,6 +814,23 @@ mod tests {
         d.load("c", 1, "first", 0);
         d.history(false);
         assert_eq!(d.text, "");
+    }
+    #[test]
+    fn replace_one_requires_the_selected_match() {
+        let mut d = Document::default();
+        let text = "sea one\nsea two\nsea three";
+        d.load("a", 1, text, 0);
+        for (start, end) in [(7, 7), (4, 7), (0, 2), (text.len(), text.len())] {
+            d.select(start, end);
+            assert_eq!(d.replace("sea", "bay", false), 0);
+            assert_eq!(d.text, text);
+            assert_eq!(d.range(), start..end);
+        }
+        d.select(11, 8);
+        assert_eq!(d.replace("sea", "bay", false), 1);
+        assert_eq!(d.text, "sea one\nbay two\nsea three");
+        d.history(false);
+        assert_eq!(d.text, text);
     }
     #[test]
     fn canonical_search_replace_navigation_and_recall() {

@@ -117,7 +117,9 @@ close and accepts clicks only from the current scan. Stepping across
 files checks the selected buffer or the freshly read disk text before
 changing tabs. A stale result reopens the search without moving the
 editor. Quick Open orders open files by recent visits separately from
-the tab strip. The background walk preserves manual selection by entry
+the tab strip. Its [filename ranking](../desktop/src/picker/quick.rs)
+prefers exact paths and word starts and keeps recent order for ties.
+The background walk preserves manual selection by entry
 identity when it appends more candidates. Neither list is saved.
 
 [Editor navigation](../desktop/src/project/navigation.rs) keeps up to
@@ -159,6 +161,9 @@ tabs rechecks them against the open project. See the
 storage protections and deletion. A sequence number assigned at capture
 keeps a delayed worker from replacing a newer recovery snapshot, even
 when the layout preference has changed back to its previous value.
+An unacknowledged prompt has a separate recovery slot so a new draft
+cannot replace it. The native macOS editor routes system Quit through
+the workspace window's close check before AppKit begins termination.
 Window close and application quit flush the latest capture. Closing a
 project keeps the stores, while removing it erases the local project
 records. [Presentation preferences](../desktop/src/drafts/preferences.rs)
@@ -178,7 +183,10 @@ Each open chat can hold eight follow-ups of up to 64 KiB each in memory.
 The [queue picker](../desktop/src/picker.rs) searches only the open chat’s
 entries. Each mutation replaces a shared identity token. Loading or
 reordering checks that token and the visible result before changing the
-chat. Loading also requires an empty draft. Activity can filter on queue
+chat. Removal rechecks the selection after confirmation and rolls back
+if updating the recovery file fails. Retry links identify the latest
+unfinished turn by its run ID. Loading also requires an empty draft.
+Activity can filter on queue
 presence without indexing pending messages. No worker consumes the queue.
 [Follow-up recovery](../desktop/src/drafts/queues.rs) has separate consent,
 a separate lease and a seven-day lifetime per item. A saved session hash
@@ -217,7 +225,10 @@ and final transcript acceptance remain separate decisions.
 
 The optional [voice controls](../desktop/src/voice.rs) separate dictation
 from questions. A final transcript can edit the original draft only
-while its selection and destination still match. Explicit status requests
+while its selection and destination still match. At the time limit, only
+dictation can finish as an edit. The Apple adapter stops capture as soon
+as the button comes up and waits up to 250 ms for the matching release
+event if the hardware state changed first. Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
 confirmation as the Stop button. [Local conversation](../desktop/src/conversation.rs)
 has no tool access. Generated replies cannot authorize an action.

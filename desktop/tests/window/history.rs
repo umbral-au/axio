@@ -206,8 +206,140 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().work.chats.iter().any(|c| c.archived));
         })
         .unwrap();
+    leave_model_check(handle, cx).await;
     eprintln!(
         "History trial passed. Browsed and searched 53 saved sessions, restored an older chat and revealed an early question in 410 fixture parts."
+    );
+}
+
+async fn wait_notice(handle: WindowHandle<Axio>, cx: &mut AsyncApp, start: &str) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !handle
+        .read_with(cx, |app, _| app.notice.text.starts_with(start))
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "no notice said: {start}");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
+// Send asks the bundled CLI for its models first. The fixture has no keys, so
+// a check that finishes in its own chat reports that and never opens a prompt.
+async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let data = crate::drafts::data_dir().unwrap();
+    let root = data.parent().unwrap();
+    let scratch = root.join("model-check");
+    std::fs::create_dir(&scratch).unwrap();
+    let script = scratch.join("review.json");
+    std::fs::write(
+        &script,
+        r#"{"replies":[[{"tool_call":{"id":"read","name":"read_file","arguments":{"path":"wave.txt"}}},{"tool_call":{"id":"edit","name":"edit_file","arguments":{"path":"wave.txt","old_text":"x","new_text":"island"}}}],[{"text":"Finished."}]]}"#,
+    )
+    .unwrap();
+    let (home, away) = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Dismiss, w, cx);
+            app.act(Command::NewChat, w, cx);
+            app.editor.raw.borrow_mut().insert("reef draft");
+            let home = (app.index, app.project().selected);
+            let mut other = crate::Project::open(&root.join("other")).unwrap();
+            let exe = crate::work::executable().unwrap();
+            let mut cmd =
+                crate::agent::command(&exe, &other.root, None, crate::agent::Mode::Review);
+            cmd.env("AXIO_DIR", &scratch).env("AXIO_DEV_SCRIPT", script);
+            let agent = &mut other.chat_mut().agent;
+            agent.start(cmd, "Check the proposed edit").unwrap();
+            super::pump_until(agent, |a| a.pending_review().is_some());
+            let (run, review) = agent.pending_review().unwrap();
+            let request = review.request;
+            app.projects.push(other);
+            let away = (app.projects.len() - 1, 0);
+
+            app.act(Command::Ask, w, cx);
+            app.act(Command::Chat(away.0, away.1), w, cx);
+            app.act(Command::DecideAction(run, request, false), w, cx);
+            let agent = &mut app.project_mut().chat_mut().agent;
+            assert!(
+                agent.pending_review().is_none(),
+                "a model check in another chat blocked Decline"
+            );
+            super::pump_until(agent, |a| !a.running());
+            assert_eq!(agent.history.last().unwrap().status, "Tool refused");
+            assert!(!app.confirming, "a model check must not block Stop");
+            (home, away)
+        })
+        .unwrap();
+    wait_notice(handle, cx, "Nothing sent.").await;
+    let next = handle
+        .update(cx, |app, w, cx| {
+            assert_eq!((app.index, app.project().selected), away);
+            assert!(!app.confirming && app.notice.problem.is_none());
+            assert!(!app.notice.text.contains("reef"));
+            assert!(app.project().chat().note.is_empty());
+
+            // A send from another chat replaces this one and says so.
+            app.act(Command::Chat(home.0, home.1), w, cx);
+            assert_eq!(app.editor.text(), "reef draft");
+            app.act(Command::Ask, w, cx);
+            assert_eq!(app.notice.text, "Checking the model…");
+            app.act(Command::NewChat, w, cx);
+            app.editor.raw.borrow_mut().insert("lagoon draft");
+            app.act(Command::Ask, w, cx);
+            assert!(app.notice.text.starts_with("Checking the model…"));
+            assert!(app.notice.text.contains("earlier send was cancelled"));
+            assert!(!app.notice.text.contains("reef"));
+            app.editor.raw.borrow_mut().insert(" two");
+            (app.index, app.project().selected)
+        })
+        .unwrap();
+    wait_notice(handle, cx, "Draft kept. It changed").await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!((app.index, app.project().selected), next);
+            assert_eq!(app.editor.text(), "lagoon draft two");
+            assert_eq!(app.projects[home.0].work.chats[home.1].note, "reef draft");
+            assert!(!app.confirming && app.notice.problem.is_none());
+            app.act(Command::Ask, w, cx);
+            // Stands for a native prompt that opened during the check.
+            app.confirming = true;
+        })
+        .unwrap();
+    wait_notice(handle, cx, "Nothing sent. Another prompt").await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                app.confirming,
+                "a model check released another prompt's hold"
+            );
+            app.confirming = false;
+            app.act(Command::Ask, w, cx);
+        })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while handle
+        .read_with(cx, |app, _| app.notice.problem.is_none())
+        .unwrap()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the open chat's check did not report"
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.notice.text.is_empty() && !app.confirming);
+            assert!(!app.projects.iter().any(|p| p.work.running()));
+            app.act(Command::Dismiss, w, cx);
+            app.projects.pop();
+        })
+        .unwrap();
+    eprintln!(
+        "Model check passed. Declined in another chat during a check and explained each send that was dropped."
     );
 }
 
@@ -302,6 +434,46 @@ fn link(app: &Axio, name: &str) -> String {
 async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usize) {
     load(handle, cx, Command::Restore(index, "day-51".into())).await;
     find_all(handle, cx).await;
+    let snapshot = handle
+        .update(cx, |app, w, cx| {
+            // Mimic an older snapshot without rewriting the underlying session.
+            let chat = app.project_mut().chat_mut();
+            let original = chat.saved_cursor.clone().unwrap();
+            chat.saved_cursor.as_mut().unwrap().snapshot = "outdated".into();
+            chat.saved_recall.clear();
+            chat.transcript = Some(vec![Part::Question("old version".into())]);
+            chat.follow_ups.push_back(crate::project::FollowUp::new(
+                "in queue",
+                crate::drafts::now(),
+            ));
+            app.act(Command::Commands, w, cx);
+            app.field.set("Refresh saved chat", 12, 18, "", cx);
+            app.update_picker(0, cx);
+            let picker = app.picker.as_ref().unwrap();
+            assert!(
+                picker
+                    .matches
+                    .iter()
+                    .any(|i| picker.entries[*i].label == "Refresh saved chat")
+            );
+            app.choose(w, cx);
+            assert!(app.project().loading);
+            original
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.editor.text(), "my pending edits");
+            let chat = app.project_mut().chat_mut();
+            assert_eq!(chat.saved_cursor.as_ref(), Some(&snapshot));
+            assert_eq!(
+                chat.saved_recall.last().map(String::as_str),
+                Some("New question")
+            );
+            assert_eq!(&*chat.follow_ups.pop_front().unwrap().text, "in queue");
+        })
+        .unwrap();
     let (earlier, selected) = handle
         .update(cx, |app, w, cx| {
             let text = app.transcript.raw.borrow().text.clone();

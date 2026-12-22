@@ -59,12 +59,15 @@ pub struct Step {
     pub(crate) id: u64,
     pub(crate) call_id: String,
     pub(crate) declined: bool,
+    // Waiting for the user's approval, without which it cannot run.
+    pub(crate) held: bool,
     pub result: &'static str,
     pub output: String,
 }
 
 #[derive(Debug, Hash)]
 pub struct Review {
+    call: Option<String>,
     pub request: u64,
     pub path: String,
     pub preview: String,
@@ -92,6 +95,7 @@ impl Review {
             _ => return Err(()),
         }
         Ok(Self {
+            call: v["call_id"].as_str().map(str::to_owned),
             request: expected,
             path: path.into(),
             preview: preview.into(),
@@ -102,6 +106,8 @@ impl Review {
 
 #[derive(Default)]
 pub struct Answer {
+    // The visible step list is capped. Approvals beyond it still need a result.
+    approved: std::collections::BTreeSet<String>,
     pub prompt: String,
     pub text: String,
     pub status: &'static str,
@@ -114,7 +120,8 @@ pub struct Answer {
     pub diagnostic: String,
     // Whether the conversation shows the diagnostic.
     pub details: bool,
-    // What the engine is waiting for, while it waits.
+    // What the engine is waiting for, while it waits. Once the turn is over,
+    // a warning about an action whose result never arrived.
     pub notice: String,
     // The tokens and estimated cost the engine reported for the turn.
     pub usage: String,
@@ -287,12 +294,23 @@ impl Answer {
                 }
                 let next = self.last_request.checked_add(1).ok_or(())?;
                 self.review = Some(Review::parse(&v, next)?);
+                if let Some(call) = v["call_id"].as_str()
+                    && let Some(step) = self.tools.iter_mut().rev().find(|s| s.call_id == call)
+                {
+                    step.held = true;
+                }
                 self.last_request = next;
                 self.status = "Needs review";
             }
             "item.completed" if v["item"]["type"] == "tool_result" => {
                 let item = &v["item"];
                 let call = item["call_id"].as_str().ok_or(())?;
+                if matches!(
+                    item["status"].as_str(),
+                    Some("done" | "failed" | "not_run" | "interrupted")
+                ) {
+                    self.approved.remove(call);
+                }
                 if let Some(step) = self
                     .tools
                     .iter_mut()
@@ -414,6 +432,27 @@ impl Answer {
         }
         Ok(())
     }
+    // Settles the steps whose result never arrived, once the engine is gone.
+    // Only a call that provably never started counts as not run.
+    fn settle(&mut self) {
+        let mut acted = !self.approved.is_empty();
+        for step in self.tools.iter_mut().filter(|s| s.result.is_empty()) {
+            // The engine runs a call only after the model has finished it.
+            let unasked = step.call_id.is_empty() && self.outcome.is_some();
+            step.result = if step.declined {
+                "Declined"
+            } else if step.held || unasked {
+                "Not run"
+            } else {
+                acted |= !step.call_id.is_empty()
+                    && !matches!(step.name, "Read file" | "Find files" | "Search files");
+                "Outcome unknown"
+            };
+        }
+        if acted {
+            self.notice = UNSETTLED.into();
+        }
+    }
 }
 
 fn stop(value: &Value) -> Option<&'static str> {
@@ -530,6 +569,8 @@ const USER_DECLINED: &str = "You declined an action, so it did not run.";
 // How the engine's message begins when a finished turn was not saved.
 const UNRECORDED: &str = "Could not record the session";
 
+const UNSETTLED: &str = "Axio did not report how an action ended. It may have partly run, so check its effects before trying again.";
+
 /// Why a turn that did not complete ended, in plain language.
 fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'static str {
     if matches!(status, "Complete" | "Stopped") {
@@ -565,7 +606,11 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
 fn hint(text: &str) -> Option<&'static str> {
     const SIGNED_OUT: &str = "You are not signed in. Run axio auth login chatgpt in the terminal.";
     const NO_KEY: &str = "The provider has no usable API key. Run axio auth set in the terminal.";
-    const HINTS: [(&str, &str); 17] = [
+    const HINTS: [(&str, &str); 18] = [
+        (
+            "open for writing in another process",
+            "Another Axio process has this chat open. Finish or close it there, then try again.",
+        ),
         (
             "No model is configured",
             "No model is configured. Choose a model for this chat or set a default for Axio.",
@@ -1018,7 +1063,15 @@ impl Agent {
             return false;
         }
         let answer = self.history.last_mut().unwrap();
-        answer.review = None;
+        if let Some(review) = answer.review.take()
+            && allow
+            && let Some(call) = review.call
+        {
+            if let Some(step) = answer.tools.iter_mut().rev().find(|s| s.call_id == call) {
+                step.held = false;
+            }
+            answer.approved.insert(call);
+        }
         answer.status = if allow { "Running action" } else { "Declined" };
         true
     }
@@ -1099,7 +1152,11 @@ impl Agent {
                     };
                     answer.review = None;
                     answer.notice.clear();
-                    answer.status = if f.stopped.is_some() {
+                    // A turn can finish before Stop reaches it. Any other
+                    // result may only describe the interruption.
+                    let finished =
+                        status && f.error.is_none() && answer.outcome == Some("Complete");
+                    answer.status = if f.stopped.is_some() && !finished {
                         "Stopped"
                     } else if let Some(e) = f.error {
                         e
@@ -1119,6 +1176,7 @@ impl Agent {
                         _ => None,
                     };
                     answer.cause = cause(answer.status, answer.stop, hint);
+                    answer.settle();
                     if !answer.cause.is_empty() {
                         answer.diagnostic =
                             evidence(&answer.error, std::mem::take(&mut f.diagnostic));

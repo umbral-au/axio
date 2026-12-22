@@ -352,6 +352,25 @@ enum LocalSpeech {
   }
 }
 
+// AppKit can report the physical release before the window gets mouseUp.
+// Stop capture immediately. Only a matching release may use the final words.
+struct SpeechRelease {
+  enum Action { case record, stop, wait, cancel }
+  private(set) var deadline: ContinuousClock.Instant?
+
+  func accepts(at now: ContinuousClock.Instant, foreground: Bool) -> Bool {
+    foreground && (deadline.map { now < $0 } ?? true)
+  }
+
+  mutating func poll(at now: ContinuousClock.Instant, foreground: Bool, held: Bool) -> Action {
+    guard accepts(at: now, foreground: foreground) else { return .cancel }
+    if deadline != nil { return .wait }
+    if held { return .record }
+    deadline = now + .milliseconds(250)
+    return .stop
+  }
+}
+
 // Owned on AppKit's main thread. The tap only feeds its own bounded stream.
 // No reference to an editor, draft or project crosses into the audio callback.
 @MainActor private final class Trial {
@@ -365,6 +384,7 @@ enum LocalSpeech {
   var engine: AVAudioEngine?
   var feed: LocalSpeech.Audio.Continuation?
   var released = false
+  var release = SpeechRelease()
   var status: Int32 = 0
   var words = ""
 
@@ -392,9 +412,12 @@ enum LocalSpeech {
     words = ""
   }
 
-  var authorizedGesture: Bool {
+  var foreground: Bool {
     NSApp.isActive && window?.isVisible == true && window === NSApp.keyWindow
-      && (automatic || NSEvent.pressedMouseButtons & 1 != 0)
+  }
+
+  var authorizedGesture: Bool {
+    foreground && (automatic || NSEvent.pressedMouseButtons & 1 != 0)
   }
 
   private func installLegacyTap(
@@ -531,6 +554,9 @@ enum LocalSpeech {
   if !release {
     active.cancel()
     trial = nil
+  } else if active.sample == nil && !active.release.accepts(at: .now, foreground: active.foreground) {
+    active.cancel()
+    active.status = -3
   } else {
     active.released = true
     active.stopAudio()
@@ -546,9 +572,22 @@ enum LocalSpeech {
   -> Int32
 {
   guard let active = trial, active.id == id else { return -1 }
-  if active.status == 1 && !active.authorizedGesture {
-    active.cancel()
-    active.status = -3
+  if !active.released && active.sample == nil
+    && (active.status == 1 || active.release.deadline != nil)
+  {
+    let foreground = active.foreground
+    let held = active.automatic || NSEvent.pressedMouseButtons & 1 != 0
+    switch active.release.poll(at: .now, foreground: foreground, held: held) {
+    case .record: break
+    case .stop:
+      active.stopAudio()
+      active.status = 0
+      return 0
+    case .wait: return 0
+    case .cancel:
+      active.cancel()
+      return -3
+    }
   }
   if !playing { active.interruption?.playbackFinished(at: .now) }
   if !active.released && active.status >= 0 && active.interruption?.take() == true {

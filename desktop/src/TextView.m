@@ -1,5 +1,6 @@
 #import "Match.h"
 #import "TextScale.h"
+#import <objc/runtime.h>
 
 extern void axio_text_changed(void *context, bool edited);
 
@@ -353,9 +354,45 @@ static NSColor *reviewInk(uint8_t mark) {
 }
 @end
 
+// The app owns one workspace window. A Dock Quit otherwise goes straight
+// to applicationWillTerminate:, too late to ask about unsaved work.
+static __weak NSWindow *workspaceWindow;
+
+static NSApplicationTerminateReply checkWorkspace(id self, SEL cmd, NSApplication *app) {
+    NSWindow *window = workspaceWindow;
+    id<NSWindowDelegate> owner = window.delegate;
+    // GPUI detaches the delegate before its own approved termination.
+    if (![owner respondsToSelector:@selector(windowShouldClose:)]) return NSTerminateNow;
+    if (window.attachedSheet) return NSTerminateCancel;
+    if ([owner windowShouldClose:window]) return NSTerminateNow;
+    if (app.hidden) [app unhide:nil];
+    if (window.miniaturized) [window deminiaturize:nil];
+    return NSTerminateCancel;
+}
+
+static void watchWorkspace(NSWindow *window) {
+    if (!window || workspaceWindow == window || !NSApp.delegate) return;
+    SEL selector = @selector(applicationShouldTerminate:);
+    Class delegate = object_getClass(NSApp.delegate);
+    // Supply the missing optional method only. Never replace a platform hook.
+    if (![NSApp.delegate respondsToSelector:selector]) {
+        struct objc_method_description method = protocol_getMethodDescription(
+            @protocol(NSApplicationDelegate), selector, NO, YES);
+        if (!method.types || !class_addMethod(delegate, selector, (IMP)checkWorkspace, method.types))
+            return;
+    } else if (class_getMethodImplementation(delegate, selector) != (IMP)checkWorkspace) {
+        return;
+    }
+    workspaceWindow = window;
+}
+
 @interface AxioScroll : NSScrollView
 @end
 @implementation AxioScroll
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    watchWorkspace(self.window);
+}
 - (BOOL)acceptsFirstResponder {return YES;}
 - (BOOL)becomeFirstResponder {
     // AppKit may undo a nested makeFirstResponder: while activating a window.

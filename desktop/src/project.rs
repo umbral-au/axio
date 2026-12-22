@@ -130,6 +130,36 @@ pub struct Queued {
 const RECENT_PARTS: usize = 200;
 
 impl Chat {
+    // A saved snapshot cannot replace a turn seen only in this window, or
+    // establish which of the live turns made it to disk.
+    pub fn can_refresh(&self) -> bool {
+        self.saved_cursor.is_some()
+            && self.agent.session.is_some()
+            && self.agent.history.is_empty()
+            && !self.agent.running()
+    }
+
+    pub fn retry_target(&self, run: u64) -> Option<&str> {
+        self.agent
+            .history
+            .last()
+            .filter(|a| {
+                run != 0 && self.agent.latest_id == run && !self.agent.running() && !a.complete()
+            })
+            .map(|a| a.prompt.as_str())
+    }
+
+    pub fn queue_for_retry(&mut self, run: u64) -> Result<(), &'static str> {
+        let prompt = self
+            .retry_target(run)
+            .ok_or("This turn is no longer available to retry.")?
+            .to_owned();
+        self.queue()?;
+        self.cursor = prompt.encode_utf16().count();
+        self.note = prompt;
+        Ok(())
+    }
+
     pub fn queue(&mut self) -> Result<(), &'static str> {
         if self.note.trim().is_empty() {
             return Err("Write a follow-up first.");
@@ -337,12 +367,13 @@ impl Chat {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Conflict {
     Changed(String),
     Unavailable,
 }
 
+#[derive(Clone, PartialEq)]
 pub struct Buffer {
     pub recovered_base: Option<String>,
     pub conflict: Option<Conflict>,
@@ -661,10 +692,35 @@ impl Project {
         Some(&self.tabs[(i + if forward { 1 } else { len - 1 }) % len])
     }
     pub fn close_file(&mut self) -> io::Result<()> {
+        self.check_disk();
+        if self
+            .current()
+            .is_some_and(|b| b.conflict == Some(Conflict::Unavailable))
+        {
+            return Err(problem(
+                "Recreate the file, save a copy or confirm discarding it.",
+            ));
+        }
         if self.current().is_some_and(Buffer::dirty) {
             return Err(problem(
                 "Save or reload this file before closing it. Hide the pane to keep your edits.",
             ));
+        }
+        self.close_active()
+    }
+    pub fn close_edited(&mut self, name: &str, expected: &Buffer, save: bool) -> io::Result<()> {
+        self.check_disk();
+        if self.active.as_deref() != Some(name)
+            || self.current() != Some(expected)
+            || !expected.dirty()
+            || expected.conflict == Some(Conflict::Unavailable)
+        {
+            return Err(problem("The file changed. Review it again before closing."));
+        }
+        if save {
+            self.save()?;
+            self.stale = true;
+            return self.close_file();
         }
         self.close_active()
     }
@@ -744,7 +800,7 @@ impl Project {
             let Some(buf) = self.buffers.get_mut(name) else {
                 continue;
             };
-            if buf.dirty() || buf.conflict.is_some() {
+            if buf.dirty() {
                 continue;
             }
             buf.observe_disk(regular(&self.root, name).and_then(|p| read_text(&p)));
@@ -790,12 +846,24 @@ impl Project {
         }
     }
     pub fn dirty(&self) -> bool {
-        self.work
-            .chats
-            .iter()
-            .any(|c| !c.note.is_empty() || !c.follow_ups.is_empty())
-            || self.buffers.values().any(Buffer::dirty)
+        self.work.chats.iter().any(|c| {
+            !c.note.is_empty() || !c.follow_ups.is_empty() || c.agent.pending_prompt().is_some()
+        }) || self.buffers.values().any(Buffer::dirty)
     }
+    // Also check background tabs on exit. A clean tab can be the only copy
+    // after an external deletion. Avoid reading every file's contents here.
+    pub fn has_unavailable_files(&self) -> bool {
+        !self.root.as_os_str().is_empty()
+            && self.buffers.iter().any(|(name, b)| {
+                let path = regular(&self.root, name);
+                if b.conflict == Some(Conflict::Unavailable) {
+                    path.and_then(|p| read_text(&p)).is_err()
+                } else {
+                    path.and_then(|p| crate::disk::read(&p)).is_err()
+                }
+            })
+    }
+
     // Saves and explicit reviews must see conflicts even for clean files.
     pub fn check_disk(&mut self) -> bool {
         self.editor_scan = None;
@@ -1089,14 +1157,19 @@ mod tests {
         let mut p = Project::open(&root).unwrap();
         p.select("README.md").unwrap();
         p.select("src/clock.rs").unwrap();
+        assert!(!p.has_unavailable_files());
         fs::remove_file(root.join("README.md")).unwrap();
+        assert!(p.has_unavailable_files());
         p.select("README.md").unwrap();
         assert!(matches!(
             p.current().unwrap().conflict,
             Some(Conflict::Unavailable)
         ));
         assert_eq!(p.current().unwrap().text, "read me");
-        p.close_file().unwrap();
+        assert!(p.close_file().is_err());
+        assert_eq!(p.current().unwrap().text, "read me");
+        p.discard_unavailable().unwrap();
+        assert!(!p.has_unavailable_files());
         assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
         assert!(p.select("README.md").is_err());
     }
@@ -1633,6 +1706,24 @@ fn older_saved_prompts_can_be_revealed_without_turning_replies_into_prompts() {
 
 #[cfg(test)]
 #[test]
+fn a_returning_background_file_stops_blocking_close_only_when_readable() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.select("README.md").unwrap();
+    let path = root.join("README.md");
+    fs::remove_file(&path).unwrap();
+    p.check_disk();
+    p.select("src/clock.rs").unwrap();
+    assert!(p.has_unavailable_files());
+    fs::write(&path, b"\xff").unwrap();
+    assert!(p.has_unavailable_files());
+    fs::write(&path, "read me").unwrap();
+    assert!(!p.has_unavailable_files());
+    assert_eq!(p.close_other_saved(), ["README.md"]);
+}
+
+#[cfg(test)]
+#[test]
 fn bulk_actions_check_every_draft_and_keep_the_active_tab() {
     let root = fixture();
     let mut p = Project::open(&root).unwrap();
@@ -1697,6 +1788,37 @@ fn queue_actions_cannot_cross_chats_replace_drafts_or_replay_after_reordering() 
 }
 
 #[cfg(test)]
+#[test]
+fn retry_preserves_the_draft_and_refuses_stale_turns_or_full_queues() {
+    let mut chat = Chat::default();
+    let mut answer = crate::agent::Answer::default();
+    answer.prompt = "retry 🌊".into();
+    answer.status = "Failed";
+    chat.agent.latest_id = 21;
+    chat.agent.history.push(answer);
+    chat.note = "follow up".into();
+    assert!(chat.queue_for_retry(20).is_err());
+    assert!(chat.queue_for_retry(0).is_err());
+    assert!(chat.follow_ups.is_empty());
+    assert_eq!(chat.note, "follow up");
+    chat.queue_for_retry(21).unwrap();
+    assert_eq!(&*chat.follow_ups[0].text, "follow up");
+    assert_eq!(chat.note, "retry 🌊");
+    assert_eq!(chat.cursor, 8);
+    for _ in 1..MAX_FOLLOW_UPS {
+        chat.note = "another".into();
+        chat.queue().unwrap();
+    }
+    chat.note = "keep".into();
+    assert!(chat.queue_for_retry(21).is_err());
+    assert_eq!(chat.note, "keep");
+    assert_eq!(chat.follow_ups.len(), MAX_FOLLOW_UPS);
+    chat.follow_ups.clear();
+    chat.agent.history[0].status = "Complete";
+    assert!(chat.queue_for_retry(21).is_err());
+    assert_eq!(chat.note, "keep");
+}
+
 #[test]
 fn follow_ups_are_bounded_manual_and_private_to_the_chat() {
     let root = fixture();

@@ -433,9 +433,9 @@ impl Axio {
         let project = self.index;
         let chat = self.project().selected;
         let detail = format!(
-            "Project {} · Chat {}. The partial reply will remain here.",
+            "Project {} · {}. The partial reply will remain here.",
             self.project().root.display(),
-            chat + 1
+            self.project().chat().label()
         );
         let decision = window.prompt(
             PromptLevel::Warning,

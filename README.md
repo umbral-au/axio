@@ -34,8 +34,10 @@ into [draft and layout recovery](desktop/README.md#opt-in-to-project-recovery)
 per project, [resume a remembered project](desktop/README.md#resume-a-project)
 and [remember pins, custom names and archived chats](desktop/README.md#return-to-a-chat)
 separately. [Save all edited files](desktop/README.md#save-all-files-and-resolve-conflicts)
-or [search and reorder follow-ups](desktop/README.md#queue-follow-ups)
-before sending. Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
+or [review, reorder and remove follow-ups](desktop/README.md#queue-follow-ups)
+before sending. After a failed turn, you can queue the current draft
+and bring the previous prompt back for editing in one step.
+Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
 in Settings.
 For [local dictation and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
 build with `--with-voice`. You can [package a local build](desktop/README.md#local-development-packages)

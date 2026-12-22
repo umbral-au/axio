@@ -28,6 +28,7 @@ fn title(name: &str) -> String {
         "DemoStatus" => "Ask with text",
         "PickSelected" => "Open selected result",
         "PrioritizeFollowUp" => "Move to front of queue",
+        "RemoveFollowUp" => "Remove queued follow-up…",
         "ActivityList" => "Agent activity",
         "DefaultText" => "Actual text size",
         "LocationBack" => "Go back in editor",

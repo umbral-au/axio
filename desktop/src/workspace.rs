@@ -5,6 +5,12 @@ enum History {
     Transcript(saved::Saved, saved::Transcript),
 }
 
+pub enum SavedRead {
+    Page(usize),
+    Search(String),
+    Refresh,
+}
+
 impl Axio {
     pub fn switch_to_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.archived = false;
@@ -27,9 +33,9 @@ impl Axio {
     pub fn sync_transcript(&mut self) {
         use std::hash::{Hash, Hasher};
         let chat = self.project().chat();
-        let reusable = !chat.agent.running() && chat.note.is_empty();
+        let reusable = !chat.agent.running();
         let mut state = std::collections::hash_map::DefaultHasher::new();
-        (self.index, self.project().selected, reusable).hash(&mut state);
+        (self.index, self.project().selected, chat.note.is_empty()).hash(&mut state);
         (chat.agent.latest_id, chat.agent.running()).hash(&mut state);
         chat.transcript.as_ref().map(Vec::len).hash(&mut state);
         chat.saved_start().hash(&mut state);
@@ -69,6 +75,11 @@ impl Axio {
     pub fn follow(&mut self, href: &str, window: &mut Window, cx: &mut Context<Self>) {
         let number = |s: Option<&str>| s.and_then(|s| s.parse::<usize>().ok());
         if let Some(action) = href.strip_prefix("axio:") {
+            if let Some((kind @ ("reuse" | "queue-reuse"), run)) = action.split_once('/')
+                && let Ok(id) = run.parse::<u64>()
+            {
+                return self.act(Command::ReusePrompt(id, kind == "queue-reuse"), window, cx);
+            }
             let mut parts = action.split('/');
             let (name, a, b) = (parts.next(), number(parts.next()), number(parts.next()));
             let chat = self.project().chat();
@@ -80,7 +91,7 @@ impl Axio {
             }
             if name == Some("history") {
                 if let Some(target) = chat.saved_cursor.as_ref().and_then(|c| c.target(href)) {
-                    self.read_saved_page(target, None, window, cx);
+                    self.read_saved_page(SavedRead::Page(target), window, cx);
                 }
                 return;
             }
@@ -95,9 +106,6 @@ impl Axio {
                 }
                 (Some("copy"), Some(i), None) => {
                     return self.act(Command::CopyAnswer(i), window, cx);
-                }
-                (Some("reuse"), Some(i), None) => {
-                    return self.act(Command::ReusePrompt(i), window, cx);
                 }
                 (Some("doctor"), None, None) => return self.act(Command::Doctor, window, cx),
                 (Some("details"), Some(i), None) => {
@@ -565,8 +573,7 @@ impl Axio {
 impl Axio {
     pub fn read_saved_page(
         &mut self,
-        page: usize,
-        query: Option<String>,
+        request: SavedRead,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -586,12 +593,18 @@ impl Axio {
             cx.notify();
             return;
         }
-        if query.is_none() && (page == 0 || page > current.pages || page == current.page) {
-            return;
-        }
         let root = p.root.clone();
         let mut target = current.clone();
-        target.page = page;
+        let refresh = matches!(request, SavedRead::Refresh);
+        let query = match request {
+            SavedRead::Search(query) => Some(query),
+            SavedRead::Page(page) if page > 0 && page <= current.pages && page != current.page => {
+                target.page = page;
+                None
+            }
+            SavedRead::Refresh if chat.can_refresh() => None,
+            _ => return,
+        };
         let needle = query.clone();
         let session = id.clone();
         self.project_mut().loading = true;
@@ -600,7 +613,11 @@ impl Axio {
         cx.notify();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
-            saved::turn_page(&exe, &root, &session, &target, needle.as_deref(), None)
+            if refresh {
+                saved::transcript_selected(&exe, &root, &session, None)
+            } else {
+                saved::turn_page(&exe, &root, &session, &target, needle.as_deref(), None)
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -618,6 +635,7 @@ impl Axio {
                     || app.picker.is_some()
                     || app.find.is_some()
                     || p.chat().agent.running()
+                    || (refresh && !p.chat().can_refresh())
                     || p.chat().agent.session.as_ref() != Some(&id)
                     || p.chat().saved_cursor.as_ref() != Some(&current)
                 {
@@ -631,8 +649,11 @@ impl Axio {
                     }
                 };
                 let chat = p.chat_mut();
-                if chat.saved_recall != history.recall {
-                    app.fail("The saved chat changed. Reopen it to read the current history.");
+                if refresh {
+                    chat.saved_recall = history.recall;
+                    app.editor.set_prompts(&chat.recall());
+                } else if chat.saved_recall != history.recall {
+                    app.fail("Saved chat changed. Use Refresh saved chat or reopen the project.");
                     return;
                 }
                 let latest = history.cursor.page == history.cursor.pages;

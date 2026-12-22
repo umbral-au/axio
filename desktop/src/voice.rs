@@ -56,6 +56,65 @@ impl HandsFree {
         (self.target.project, self.target.chat, self.target.stamp)
             == (now.project, now.chat, now.stamp)
     }
+
+    // The question shortcut can cut a reply short, as Speak now does. The
+    // conversation then listens again by itself, so nothing here opens an input.
+    pub fn control(input: Input, busy: bool) -> Control {
+        match input {
+            Input::Cancel => Control::End,
+            Input::Release(_) => Control::Ignore,
+            Input::Toggle(Mode::Question) if busy => Control::SpeakNow,
+            Input::Toggle(Mode::Question) => {
+                Control::Unsupported("No reply to interrupt. Speak when Listening appears.")
+            }
+            Input::Press(_) | Input::Toggle(_) => {
+                Control::Unsupported("End the conversation before dictating.")
+            }
+            Input::Typed => {
+                Control::Unsupported("End the conversation before asking text. Draft kept.")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "voice-local")]
+#[derive(Debug, PartialEq)]
+pub enum Control {
+    End,
+    SpeakNow,
+    Ignore,
+    Unsupported(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Refusal {
+    Unfocused,
+    Changed,
+    Empty,
+    NoSpeech,
+    TooLong,
+    Unreadable,
+    NoTurn,
+    Unknown,
+    #[cfg(feature = "voice-local")]
+    AgentControl,
+}
+
+impl Refusal {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Unfocused => "Click in the prompt and finish any text entry, then try again.",
+            Self::Changed => "The chat or prompt changed. Nothing used. Try again.",
+            Self::Empty => "Type a question first.",
+            Self::NoSpeech => "No words recognized. Try again.",
+            Self::TooLong => "Too long. Shorten it to a few paragraphs and try again.",
+            Self::Unreadable => "Hidden control characters found. Retype the text and try again.",
+            Self::NoTurn => "That turn is not running. Nothing changed.",
+            Self::Unknown => "No change. Focus the prompt or try “workspace status”.",
+            #[cfg(feature = "voice-local")]
+            Self::AgentControl => "Use the on-screen buttons to stop or view an agent run.",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -66,10 +125,21 @@ pub enum Effect<'a> {
     #[cfg(feature = "voice-local")]
     Talk(&'a str),
     #[cfg(feature = "voice-local")]
-    EndConversation,
+    EndConversation(Option<Refusal>),
     ConfirmStop(u64),
     ViewRun(u64),
-    Refused,
+    Cancelled(&'static str),
+    Refused(Refusal),
+}
+
+#[cfg(feature = "voice-demo")]
+pub fn insert_feedback(limited: bool) -> String {
+    let result = if limited {
+        "Time limit reached. Inserted what was heard."
+    } else {
+        "Inserted text."
+    };
+    format!("{result} Undo with {}.", crate::keys::hint("⌘Z", "Ctrl+Z"))
 }
 
 impl Session {
@@ -167,27 +237,35 @@ impl Session {
             start
                 .turn
                 .filter(|id| Some(*id) == now.turn)
-                .map_or(Effect::Refused, Effect::ConfirmStop)
+                .map_or(Effect::Refused(Refusal::NoTurn), Effect::ConfirmStop)
         } else if words.eq_ignore_ascii_case("show running turn") {
             start
                 .project_turn
                 .filter(|id| Some(*id) == now.project_turn)
-                .map_or(Effect::Refused, Effect::ViewRun)
+                .map_or(Effect::Refused(Refusal::NoTurn), Effect::ViewRun)
+        } else if raw.trim().is_empty() {
+            Effect::Refused(Refusal::Empty)
         } else {
             // A conversational reply is plain text. Never reparse it as an instruction.
             #[cfg(feature = "voice-local")]
-            if self.conversational
-                && !raw.trim().is_empty()
-                && raw.len() <= 4096
-                && !raw
-                    .chars()
-                    .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
-            {
-                return Effect::Talk(raw.trim());
+            if self.conversational {
+                return if raw.len() > 4096 {
+                    Effect::Refused(Refusal::TooLong)
+                } else if unreadable(raw) {
+                    Effect::Refused(Refusal::Unreadable)
+                } else {
+                    Effect::Talk(raw.trim())
+                };
             }
-            Effect::Refused
+            Effect::Refused(Refusal::Unknown)
         }
     }
+}
+
+fn unreadable(words: &str) -> bool {
+    words
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
 }
 
 #[derive(Clone, Copy)]
@@ -224,10 +302,44 @@ impl Session {
         }
     }
 
+    // What stopping now would cut off. Claim only what is true of this input.
+    pub fn loss(&self) -> Option<&'static str> {
+        #[cfg(feature = "voice-local")]
+        if self.hands_free.is_some() {
+            return Some(if self.active.is_some_and(|h| h.released) {
+                "Conversation ended. Mic off. Your last words were not used."
+            } else {
+                "Conversation ended. Mic off."
+            });
+        }
+        self.active.map(|h| match h.mode {
+            Mode::Dictate => "Dictation cancelled. Mic off. Nothing inserted.",
+            _ => "Question cancelled. Mic off. Nothing asked.",
+        })
+    }
+
+    fn refuse<'a>(&mut self, why: Refusal) -> Effect<'a> {
+        #[cfg(feature = "voice-local")]
+        let hands_free = self.hands_free.is_some();
+        self.cancel();
+        #[cfg(feature = "voice-local")]
+        if hands_free {
+            return Effect::EndConversation(Some(why));
+        }
+        Effect::Refused(why)
+    }
+
     pub fn valid(&self, now: Target) -> bool {
         self.active.is_some_and(|h| {
             (h.target.project, h.target.chat, h.target.stamp) == (now.project, now.chat, now.stamp)
         })
+    }
+
+    // Only dictation can finish on a timer. A partial question might be a command.
+    #[cfg(feature = "voice-local")]
+    pub fn finish_dictation(&mut self, id: u64, now: Target) -> bool {
+        self.active
+            .is_some_and(|h| h.id == id && self.release(Mode::Dictate, now, h.keyboard) == Some(id))
     }
 
     pub fn release(&mut self, mode: Mode, now: Target, keyboard: bool) -> Option<u64> {
@@ -260,21 +372,20 @@ impl Session {
         hold.sequence = sequence;
         let hold = *hold;
         if !self.valid(now) {
-            self.cancel();
-            return Effect::Refused;
+            return self.refuse(Refusal::Changed);
         }
         if !final_result || !hold.released {
             return Effect::None;
         }
         self.active = None;
-        if words.len() > 65_536
-            || words.trim().is_empty()
-            || words
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
-        {
-            self.cancel();
-            return Effect::Refused;
+        if words.len() > 65_536 {
+            return self.refuse(Refusal::TooLong);
+        }
+        if words.trim().is_empty() {
+            return self.refuse(Refusal::NoSpeech);
+        }
+        if unreadable(words) {
+            return self.refuse(Refusal::Unreadable);
         }
         match hold.mode {
             Mode::Dictate => Effect::Insert(now.stamp, words),
@@ -287,14 +398,12 @@ impl Session {
                     || phrase.eq_ignore_ascii_case("end conversation")
                 {
                     self.cancel();
-                    return Effect::EndConversation;
+                    return Effect::EndConversation(None);
                 }
                 match self.query(words, hold.target, now) {
                     effect @ (Effect::Talk(_) | Effect::Status) => effect,
-                    _ => {
-                        self.cancel();
-                        Effect::Refused
-                    }
+                    Effect::Refused(why) if why != Refusal::NoTurn => self.refuse(why),
+                    _ => self.refuse(Refusal::AgentControl),
                 }
             }
         }
@@ -316,20 +425,25 @@ impl Session {
         match input {
             Cancel => self.cancel(),
             Typed => {
-                if self.active.is_some() {
+                if let Some(lost) = self.loss() {
                     self.cancel();
-                    return Effect::Refused;
+                    return Effect::Cancelled(lost);
                 }
                 return self.query(draft, now, now);
             }
             Press(mode) | Toggle(mode) if self.active.is_none() => {
                 if self.begin(mode, now, matches!(input, Toggle(_))).is_none() {
-                    return Effect::Refused;
+                    return Effect::Refused(Refusal::Unfocused);
                 }
             }
             Release(mode) | Toggle(mode) => {
+                let lost = self.loss();
                 let Some(_id) = self.release(mode, now, matches!(input, Toggle(_))) else {
-                    return Effect::None;
+                    // Another control's release leaves the hold running.
+                    return match lost {
+                        Some(lost) if self.active.is_none() => Effect::Cancelled(lost),
+                        _ => Effect::None,
+                    };
                 };
                 #[cfg(not(feature = "voice-local"))]
                 {
@@ -366,6 +480,30 @@ mod delayed {
     };
 
     #[test]
+    #[cfg(feature = "voice-local")]
+    fn dictation_limit_finishes_once_and_never_submits_a_partial_question() {
+        for keyboard in [true, false] {
+            let mut session = Session::default();
+            let id = session.begin(Mode::Dictate, HERE, keyboard).unwrap();
+            assert!(!session.finish_dictation(id + 1, HERE));
+            assert!(session.finish_dictation(id, HERE));
+            assert_eq!(session.release(Mode::Dictate, HERE, keyboard), None);
+            assert!(!session.finish_dictation(id, HERE));
+            assert_eq!(
+                session.event(id, 1, true, HERE, "stop this turn"),
+                Effect::Insert(18, "stop this turn")
+            );
+            assert_eq!(session.event(id, 2, true, HERE, "more"), Effect::None);
+            let question = session.begin(Mode::Question, HERE, keyboard).unwrap();
+            assert!(!session.finish_dictation(question, HERE));
+            assert_eq!(
+                session.event(question, 1, true, HERE, "stop this turn"),
+                Effect::None
+            );
+        }
+    }
+
+    #[test]
     fn delayed_finals_require_release_monotonic_sequence_and_current_identity() {
         let mut s = Session::default();
         let id = s.begin(Mode::Dictate, HERE, false).unwrap();
@@ -396,7 +534,10 @@ mod delayed {
             let id = s.begin(Mode::Dictate, HERE, false).unwrap();
             s.release(Mode::Dictate, HERE, false);
             assert_eq!(s.event(old, 1, true, HERE, "cancelled"), Effect::None);
-            assert_eq!(s.event(id, 1, true, now, "wrong target"), Effect::Refused);
+            assert_eq!(
+                s.event(id, 1, true, now, "wrong target"),
+                Effect::Refused(Refusal::Changed)
+            );
             assert_eq!(s.event(id, 2, true, HERE, "returned"), Effect::None);
             s.begin(Mode::Dictate, HERE, false).unwrap();
             assert!(s.release(Mode::Dictate, now, false).is_none());
@@ -434,7 +575,7 @@ mod delayed {
                 if turn == Some(22) {
                     Effect::ViewRun(22)
                 } else {
-                    Effect::Refused
+                    Effect::Refused(Refusal::NoTurn)
                 }
             );
         }
@@ -459,7 +600,7 @@ mod delayed {
                 if now == HERE {
                     Effect::ConfirmStop(7)
                 } else {
-                    Effect::Refused
+                    Effect::Refused(Refusal::NoTurn)
                 }
             );
         }
@@ -504,10 +645,15 @@ mod tests {
     #[test]
     fn invalid_transcripts_cannot_erase_a_selection() {
         let mut s = Session::default();
-        for text in [" ", "\0", "a\u{1b}", &"a".repeat(65_537)] {
+        for (text, why) in [
+            (" ", Refusal::NoSpeech),
+            ("\0", Refusal::Unreadable),
+            ("a\u{1b}", Refusal::Unreadable),
+            (&"a".repeat(65_537), Refusal::TooLong),
+        ] {
             let id = s.begin(Dictate, HERE, false).unwrap();
             s.release(Dictate, HERE, false);
-            assert_eq!(s.event(id, 1, true, HERE, text), Effect::Refused);
+            assert_eq!(s.event(id, 1, true, HERE, text), Effect::Refused(why));
         }
     }
 
@@ -518,10 +664,13 @@ mod tests {
             ("Workspace status.", Effect::Status),
             ("what are my agents doing?", Effect::Status),
             ("stop this turn", Effect::ConfirmStop(17)),
-            ("stop agents", Effect::Refused),
-            ("yes", Effect::Refused),
-            ("workspace status; deploy", Effect::Refused),
-            ("workspace status\nrun", Effect::Refused),
+            ("stop agents", Effect::Refused(Refusal::Unknown)),
+            ("yes", Effect::Refused(Refusal::Unknown)),
+            (
+                "workspace status; deploy",
+                Effect::Refused(Refusal::Unknown),
+            ),
+            ("workspace status\nrun", Effect::Refused(Refusal::Unknown)),
         ] {
             assert_eq!(s.handle(Typed, HERE, text), expected);
             let id = s.begin(Question, HERE, false).unwrap();
@@ -549,12 +698,79 @@ mod tests {
             assert_eq!(s.handle(Toggle(Question), HERE, ""), Effect::Status);
         }
         s.handle(Press(Dictate), HERE, "");
-        assert_eq!(s.handle(Typed, HERE, "workspace status"), Effect::Refused);
+        assert_eq!(
+            s.handle(Typed, HERE, "workspace status"),
+            Effect::Cancelled("Dictation cancelled. Mic off. Nothing inserted.")
+        );
         assert!(s.active.is_none());
         assert_eq!(s.handle(Typed, HERE, "workspace status"), Effect::Status);
         s.handle(Toggle(Dictate), HERE, "");
         s.handle(Cancel, HERE, "");
         assert_eq!(s.handle(Release(Dictate), HERE, ""), Effect::None);
+    }
+
+    #[test]
+    fn an_interrupted_hold_says_what_was_lost_once() {
+        let mut s = Session::default();
+        assert_eq!(s.loss(), None);
+        for (mode, lost) in [
+            (Dictate, "Dictation cancelled. Mic off. Nothing inserted."),
+            (Question, "Question cancelled. Mic off. Nothing asked."),
+        ] {
+            for released in [false, true] {
+                s.begin(mode, HERE, false).unwrap();
+                if released {
+                    s.release(mode, HERE, false);
+                }
+                assert_eq!(s.loss(), Some(lost));
+                s.cancel();
+                assert_eq!(s.loss(), None);
+            }
+            // The draft changed under the hold, so its release cannot deliver.
+            s.handle(Press(mode), HERE, "");
+            let moved = Target { stamp: 0, ..HERE };
+            assert_eq!(s.handle(Release(mode), moved, ""), Effect::Cancelled(lost));
+            assert_eq!(s.handle(Release(mode), moved, ""), Effect::None);
+        }
+    }
+
+    #[test]
+    fn a_refused_press_or_question_gives_its_own_reason() {
+        let mut s = Session::default();
+        let unfocused = Target { stamp: 0, ..HERE };
+        assert_eq!(
+            s.handle(Press(Dictate), unfocused, ""),
+            Effect::Refused(Refusal::Unfocused)
+        );
+        assert_eq!(s.loss(), None);
+        assert_eq!(
+            s.handle(Typed, HERE, " \n"),
+            Effect::Refused(Refusal::Empty)
+        );
+        let idle = Target {
+            turn: None,
+            project_turn: None,
+            ..HERE
+        };
+        for words in ["stop this turn", "show running turn"] {
+            assert_eq!(
+                s.handle(Typed, idle, words),
+                Effect::Refused(Refusal::NoTurn)
+            );
+        }
+        let all = [
+            Refusal::Unfocused,
+            Refusal::Changed,
+            Refusal::Empty,
+            Refusal::NoSpeech,
+            Refusal::TooLong,
+            Refusal::Unreadable,
+            Refusal::NoTurn,
+            Refusal::Unknown,
+        ];
+        for (i, why) in all.iter().enumerate() {
+            assert!(all[..i].iter().all(|w| w.message() != why.message()));
+        }
     }
 }
 
@@ -584,8 +800,13 @@ fn free_form_input_is_conversation_only_and_dictation_stays_literal() {
         s.release(Mode::Dictate, now, false);
         assert_eq!(s.event(id, 1, true, now, text), Effect::Insert(8, text));
     }
-    for text in ["", "   ", "a\0b", &"x".repeat(4097)] {
-        assert_eq!(s.handle(Input::Typed, now, text), Effect::Refused);
+    for (text, why) in [
+        ("", Refusal::Empty),
+        ("   ", Refusal::Empty),
+        ("a\0b", Refusal::Unreadable),
+        (&"x".repeat(4097), Refusal::TooLong),
+    ] {
+        assert_eq!(s.handle(Input::Typed, now, text), Effect::Refused(why));
     }
     let id = s.begin(Mode::Question, now, false).unwrap();
     s.release(Mode::Question, now, false);
@@ -600,7 +821,7 @@ fn free_form_input_is_conversation_only_and_dictation_stays_literal() {
             },
             "stop this turn"
         ),
-        Effect::Refused
+        Effect::Refused(Refusal::NoTurn)
     );
 }
 
@@ -661,6 +882,40 @@ mod hands_free {
     }
 
     #[test]
+    fn an_interrupted_conversation_only_reports_words_that_were_spoken() {
+        let mut s = Session::conversational();
+        let id = s.start_conversation(HERE).unwrap();
+        assert_eq!(s.loss(), Some("Conversation ended. Mic off."));
+        s.release(Mode::Conversation, HERE, false);
+        assert_eq!(
+            s.loss(),
+            Some("Conversation ended. Mic off. Your last words were not used.")
+        );
+        assert_eq!(s.event(id, 1, true, HERE, "Hi"), Effect::Talk("Hi"));
+        assert_eq!(s.loss(), Some("Conversation ended. Mic off."));
+        s.cancel();
+        assert_eq!(s.loss(), None);
+    }
+
+    #[test]
+    fn the_question_shortcut_only_cuts_a_reply_short_and_opens_no_input() {
+        use Input::*;
+        let control = HandsFree::control;
+        assert_eq!(control(Toggle(Mode::Question), true), Control::SpeakNow);
+        for busy in [false, true] {
+            assert_eq!(control(Cancel, busy), Control::End);
+            assert_eq!(control(Release(Mode::Question), busy), Control::Ignore);
+            for input in [Toggle(Mode::Dictate), Press(Mode::Question), Typed] {
+                assert!(matches!(control(input, busy), Control::Unsupported(_)));
+            }
+        }
+        assert!(matches!(
+            control(Toggle(Mode::Question), false),
+            Control::Unsupported(_)
+        ));
+    }
+
+    #[test]
     fn missing_echo_control_disables_overlap_only_for_the_current_session() {
         let mut s = Session::conversational();
         let id = s.start_conversation(HERE).unwrap();
@@ -697,7 +952,7 @@ mod hands_free {
         s.release(Mode::Conversation, HERE, false);
         assert_eq!(
             s.event(second, 1, true, HERE, "Stop listening."),
-            Effect::EndConversation
+            Effect::EndConversation(None)
         );
         assert_eq!(s.resume_conversation(second, HERE), None);
     }
@@ -728,6 +983,7 @@ mod hands_free {
 
     #[test]
     fn automatic_listening_cannot_initiate_agent_controls_or_insert_text() {
+        let ended = |why| Effect::EndConversation(Some(why));
         for (phrase, expected) in [
             ("workspace status", Effect::Status),
             ("Workspace status!", Effect::Status),
@@ -740,22 +996,24 @@ mod hands_free {
                 "What is running on port 3000?",
                 Effect::Talk("What is running on port 3000?"),
             ),
-            ("Stop this turn!", Effect::Refused),
-            ("Show running turn!", Effect::Refused),
-            ("Please stop listening.", Effect::EndConversation),
-            ("end conversation", Effect::EndConversation),
-            ("stop this turn", Effect::Refused),
-            ("show running turn", Effect::Refused),
-            ("", Effect::Refused),
+            ("Stop this turn!", ended(Refusal::AgentControl)),
+            ("Show running turn!", ended(Refusal::AgentControl)),
+            ("Please stop listening.", Effect::EndConversation(None)),
+            ("end conversation", Effect::EndConversation(None)),
+            ("stop this turn", ended(Refusal::AgentControl)),
+            ("show running turn", ended(Refusal::AgentControl)),
+            ("", ended(Refusal::NoSpeech)),
+            (&"x".repeat(4097), ended(Refusal::TooLong)),
             ("yes", Effect::Talk("yes")),
         ] {
             let mut s = Session::conversational();
             let id = s.start_conversation(HERE).unwrap();
             s.release(Mode::Conversation, HERE, false);
             assert_eq!(s.event(id, 1, true, HERE, phrase), expected);
-            if matches!(expected, Effect::Refused | Effect::EndConversation) {
-                assert!(s.hands_free.is_none());
-            }
+            assert_eq!(
+                s.hands_free.is_none(),
+                matches!(expected, Effect::EndConversation(_))
+            );
         }
     }
 }

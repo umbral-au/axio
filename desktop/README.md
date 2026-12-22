@@ -279,7 +279,9 @@ installed compact US English voice. From the repository root, run
   Edit the result, undo with ⌘Z or redo with ⇧⌘Z. Nothing is sent.
 - Escape, releasing outside the button, changing the selection or
   switching away cancels the insertion. In sample mode, ⇧⌘I and ⇧⌘U
-  start dictation and questions. Repeat the shortcut to finish.
+  start dictation and questions. On Windows use Ctrl+Shift+I and
+  Ctrl+Shift+U. On Linux use Ctrl+Shift+I and Ctrl+Shift+Y. Repeat the
+  shortcut to finish.
 - By default the generated **Hold to ask** sample says “What are my agents doing?” The answer shows how
   many turns are running in this window and the current chat’s state.
   Type `workspace status` and choose **Ask text** or ⇧⌘Return for the same
@@ -317,6 +319,9 @@ Axio uses system echo cancellation and checks incoming words against
 the reply. A short phrase that repeats the reply may be filtered out.
 If voice processing cannot start, Axio keeps the mic closed during
 playback for this session. **Speak now** still cuts the reply short.
+During a hands-free reply, use the question shortcut in the prompt
+to interrupt with the keyboard. Use ⇧⌘U on macOS, Ctrl+Shift+U on
+Windows or Ctrl+Shift+Y on Linux. Escape ends the conversation.
 Say “stop listening” or “end conversation”, press Escape or click **End conversation**
 to finish. Speech can be misheard, so check that the listening indicator
 has gone. Leaving the window, changing chats or editing the draft also
@@ -376,8 +381,11 @@ or a rebuilt app may have a different grant.
 Choose **Start conversation** or hold a voice button with the pointer.
 For a hold, wait for
 **Recording**, speak, then release to finish. The shortcuts cannot turn on
-the microphone. Escape or leaving the window cancels. A hold times out
-after 30 seconds and finalization after eight seconds. Audio stays in
+the microphone. Escape or leaving the window cancels. At about 29 seconds,
+dictation stops recording and tries to insert what it heard as one
+undoable edit. A question still times out after 30 seconds without
+acting on partial words. Allow up to eight seconds after recording for
+on-device transcription on macOS. Audio stays in
 memory during recognition. Axio saves no audio, has no cloud fallback
 and accepts only final text. Enabling the microphone leaves agent sends
 off. There is no background listening or screen capture.
@@ -501,6 +509,9 @@ existing destinations and names that are invalid on Windows.
 Creating a file leaves the Git index unchanged.
 
 Press ⌘P in a project to open a file by name or part of its path.
+Try initials such as `vc` for `voice_controller.rs` or `VoiceController.swift`.
+Exact paths and filenames come first, then close matches in the filename.
+Use a folder name to narrow the results.
 Press Return without typing to switch back to the previous open tab.
 Repeat to switch between two files. Quick Open remembers up to 32
 recently visited tabs per project in this window. Visiting a file leaves
@@ -540,9 +551,12 @@ Open files have tabs in the order you opened them. A dot marks edits.
 If two files share a name, the tabs include enough of the folder path
 to tell them apart. Switching tabs preserves the selection in an
 unchanged file while its undo history is in memory.
-Press ⇧⌘[ or ⇧⌘] to switch tabs. **Close file** (⌥⌘W) closes the current
-file only after you save or reload any edits. ⇧⌘T reopens a closed file
-from disk. Each project remembers up to 32 closed paths in this window.
+Press ⇧⌘[ or ⇧⌘] to switch tabs. **Close file** (⌥⌘W) asks whether to
+save an edited file, discard your edits or keep it open. If the file
+changed on disk, keep it open to review or save a copy. Discard keeps
+the disk version. If the file changes while you decide, Axio keeps the
+tab open. ⇧⌘T reopens a closed file from disk. Each project remembers
+up to 32 closed paths in this window.
 Hide the pane with ⌘W to keep all its tabs and edits.
 **Close Other Saved Tabs** leaves the current file, unsaved edits and
 conflicting or unavailable files open.
@@ -639,7 +653,9 @@ The search runs locally and never sends a prompt.
 
 Use ⌥⌘F in the file editor to open **Find and Replace**. Replace
 changes the selected match and advances. With no match selected it
-selects the first match. Replace all applies one undoable edit. An empty
+selects the first match. Saving the file keeps the search and replacement
+fields open. **Replace all** returns focus to the file so you can undo
+the entire change immediately with ⌘Z or Ctrl+Z. An empty
 replacement deletes matches. Review, terminal output and conversations
 are read-only. Changes stay in the editor until you save.
 
@@ -676,7 +692,9 @@ An empty drafts-only snapshot can keep the recovery choice for seven
 days even after a clean close. It contains no draft text or tab list.
 Scratchpad, replies, undo history and terminal output stay out of these
 copies. A submitted prompt can remain in the last snapshot until the
-engine acknowledges it and the next check finishes.
+engine acknowledges it and the next check finishes. If a turn fails to
+start, its unsent question and a newer draft can both be recovered as
+separate drafts within the same storage limits.
 
 Copies include relative file paths and live under `desktop/drafts` in the
 [Axio data folder](../crates/axio-runtime/src/places.rs). On macOS and Linux,
@@ -695,8 +713,12 @@ drafts alone, include the layout or delete the copies. Restoring a
 layout reads clean tabs from disk again, skips unavailable files and
 adjusts cursors to fit. It never restarts a shell or agent. Choosing
 drafts alone discards any stored layout. Recovered prompts start in separate unsent chats. Recovered
-file edits open in memory. If the file changed on disk, save a copy
-or reload it. Copies expire seven days after the last change to that
+file edits open in memory. If the recovered text already matches a file
+you saved just before a crash, it opens clean. If the file changed on
+disk, save a copy or reload it. If an open file has disappeared, save a
+copy of the open tab first. Axio protects that text from replacement
+during recovery and asks before you discard it, even without edits.
+Copies expire seven days after the last change to that
 draft. The layout expires separately after seven days without a
 layout change. Axio removes expired copies while recovery is active or on the
 next open of that project. They can remain on disk until then.
@@ -850,6 +872,15 @@ Choose **Stop** and confirm to interrupt that turn and keep the partial reply vi
 The prompt grows to fit up to eight lines, including wrapped text. It
 scrolls sooner if space is tight. **Use prompt again** fills an empty
 composer without sending. Undo removes the inserted prompt in one step.
+If a follow-up is already in the composer, **Queue draft and reuse prompt**
+moves it to this chat’s queue first. A full queue leaves the draft intact.
+Queued messages need their own recovery setting to survive closing.
+
+While Axio checks the model before sending, you can still stop or
+decline work in another chat. If the check finishes after you switch
+chats or edit the prompt, Axio keeps the draft and explains why it did
+not send. **Outcome unknown** means a tool result never arrived. Check
+the project before retrying an action that may have partly run.
 
 A failed turn says why in one line, such as a missing model, sign-in or
 an unreachable provider. **Show details** reveals the engine's error
@@ -938,7 +969,12 @@ Use **Find** and Return for questions and replies across pages of the
 open chat. Use **Search saved** to locate a question across chats in
 this project. Each read checks that the saved
 conversation still matches. If another writer changes the earlier
-history, Axio keeps the current page. Chats in use, damaged logs and
+history, Axio keeps the current page. Use **Refresh saved chat** in
+the command palette to read the latest saved messages and update prompt
+recall. Your draft, queue and chat settings stay in place. This command
+is available for a restored chat until an agent turn runs in this window.
+After that, preserve your drafts and reopen the project to refresh
+the saved history. Chats in use, damaged logs and
 newer formats cannot be opened here. Loading history sends no prompt.
 
 To continue in the CLI, choose **Copy ID** from the title menu and use
@@ -954,14 +990,17 @@ returns the first to an empty composer for editing. To choose another,
 click the queued count or open **Review queued follow-ups**. Search
 within this chat’s queue and select a message. Return loads it into an
 empty composer. **Make next** (Shift+Enter) moves it to the front and
-leaves your draft alone. Sending still requires the usual confirmation.
+leaves your draft alone. To discard one follow-up, select **Remove…**
+(⇧⌘⌫ on macOS or Ctrl+Shift+Delete elsewhere) and confirm. Axio checks
+the selection again and keeps the message if it cannot update queue
+recovery. Sending still requires the usual confirmation.
 Completing a turn never submits a follow-up. Finish the queue before
 archiving the chat.
 
 Queues stay in this window by default. To keep copies for this project,
 choose **Settings → Follow-up recovery… → Keep follow-ups**. This choice
 is separate from draft recovery. Axio updates the copy when you queue,
-reorder or load a message. A draft copied before queueing can remain in
+reorder, remove or load a message. A draft copied before queueing can remain in
 the previous draft snapshot until the next successful save.
 
 When you reopen a project, choose **Recover follow-ups…**. Each queue
@@ -1097,7 +1136,10 @@ terminal, until you choose **Dismiss**. VoiceOver announces them. A confirmation
 next action.
 
 Use **Restart** after shell exit. Refresh **Files** to see new files.
-Multiline paste requires bracketed paste support. The terminal keeps
+Multiline paste and tabs require bracketed paste support. The terminal
+converts CRLF to line breaks and rejects lone carriage returns, escape
+codes and other control characters. Finish composing text before pasting.
+The terminal keeps
 2,000 scrollback rows. Resizing can truncate earlier lines. Terminal programs
 cannot receive mouse events. Detached processes and
 jobs that ignore hangup may survive closing the window.
@@ -1168,7 +1210,11 @@ commands create a file and update an open file while the terminal
 keeps focus. Each process must finish all its assertions and emit its
 completion marker for the window check to pass. The editor trial saves
 two files by shortcut, changes wrapping, reopens a closed tab and undoes
-a combined edit. Two launches without project arguments test recent
+a combined edit. It checks keyboard focus after Save and Replace all,
+rejects stale close decisions and repeats 36 save or discard cycles
+with a separate chat draft. The native macOS Quit test uses a disposable
+window that first refuses and then accepts a system quit request.
+Two launches without project arguments test recent
 projects, recovery, delayed chat loading, file focus and forgotten shortcuts.
 Another process pages through 53 sessions made with the bundled CLI,
 searches and opens an older chat, then pins, names and archives chats.

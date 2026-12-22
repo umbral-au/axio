@@ -38,6 +38,10 @@ impl Project {
         if layout.is_some() {
             self.panes = layout;
             if let Some((state, _)) = &store.layout {
+                // These cursors belong to the text that a draft just replaced.
+                for name in store.entries.keys().filter_map(|k| k.strip_prefix("f:")) {
+                    self.positions.remove(name);
+                }
                 state.restore(self);
             }
         }
@@ -187,7 +191,9 @@ impl Axio {
         }
         let _ = self.project_mut().save_queues(now());
         let p = self.project();
-        let detail = if !p.dirty() {
+        let detail = if p.has_unavailable_files() {
+            "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
+        } else if !p.dirty() {
             "Recovery copies, recent projects and saved chat organization will stay on disk."
         } else if p.loses_follow_ups() {
             "Queued follow-ups, drafts and edits without recovery copies will be lost."
@@ -401,7 +407,7 @@ impl Axio {
     ) {
         let panes = layout.then(|| self.current_panes());
         match self.project_mut().enable_recovery(data, restore, panes) {
-            Err(_) => self.fail("Recovery paused. Check for unsaved edits, another window or an unsafe recovery folder."),
+            Err(_) => self.fail("Recovery paused. Check for unsaved edits, missing files, another window or an unsafe recovery folder."),
             Ok(n) => {
                 if layout && restore && let Some(panes) = self.project().panes {
                     self.apply_panes(panes);

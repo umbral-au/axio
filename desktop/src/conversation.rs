@@ -367,7 +367,7 @@ impl Axio {
                     }
                     app.replies.pending = None;
                     if (!accepted || state == State::Failed) && app.voice.hands_free.is_some() {
-                        app.cancel_voice();
+                        app.drop_voice();
                     }
                     if accepted && state.speak(app.replies.muted) {
                         app.read_aloud(&answer, window, cx);

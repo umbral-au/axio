@@ -1464,6 +1464,16 @@ impl Render for Axio {
                     app.act(cmd, window, cx);
                 }
             }))
+            .on_action(cx.listener(|app, _: &RemoveFollowUp, window, cx| {
+                app.update_picker(0, cx);
+                if let Some(item) = app
+                    .picker
+                    .as_ref()
+                    .and_then(crate::picker::Picker::selected_follow_up)
+                {
+                    app.act(Command::RemoveFollowUp(item), window, cx);
+                }
+            }))
             .on_action(handle!(ShowFind, ShowFind))
             .on_action(handle!(FindSelection, FindSelection))
             .on_action(handle!(ShowReplace, ShowReplace))
@@ -1876,16 +1886,21 @@ impl Axio {
                 app.act(Command::SelectOutput, window, cx)
             }))
             .on_action(cx.listener(|app, _: &Paste, window, cx| {
-                if let Some(s) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    if let Some(bytes) = app
-                        .work()
-                        .shell
-                        .as_ref()
-                        .and_then(|t| terminal::paste_bytes(&s, t.parser.screen()))
-                    {
-                        app.send_keys(&bytes, window, cx);
-                    } else {
-                        app.fail("Paste a single line or use a program with bracketed paste.");
+                let Some(t) = &app.work().shell else {
+                    return;
+                };
+                let bytes = cx
+                    .read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .ok_or("The clipboard has no text. Copy some text, then paste again.")
+                    .and_then(|text| {
+                        let composing = !t.mark.borrow().text.is_empty();
+                        terminal::paste_bytes(&text, composing, t.parser.screen())
+                    });
+                match bytes {
+                    Ok(bytes) => app.send_keys(&bytes, window, cx),
+                    Err(reason) => {
+                        app.fail(reason);
                         cx.notify();
                     }
                 }
@@ -2241,7 +2256,11 @@ impl Axio {
                 } else if self.replies.speaking
                     && (!session.can_interrupt || !speech::has_echo_control())
                 {
-                    "Speaking · Mic off · Choose Speak now to interrupt"
+                    keys::question_hint(
+                        "Speaking · Mic off · ⇧⌘U or Speak now to interrupt",
+                        "Speaking · Mic off · Ctrl+Shift+U or Speak now to interrupt",
+                        "Speaking · Mic off · Ctrl+Shift+Y or Speak now to interrupt",
+                    )
                 } else if self.replies.speaking {
                     feedback.unwrap_or("Speaking · Mic off · Esc to end")
                 } else if self.replies.busy() {
@@ -2275,9 +2294,10 @@ impl Axio {
                     "Sample dictation · Ctrl+Shift+I to finish · Esc to cancel",
                 ))
             } else if self.voice.holding(voice::Mode::Question) {
-                Some(keys::hint(
+                Some(keys::question_hint(
                     "Sample question · ⇧⌘U to finish · Esc to cancel",
                     "Sample question · Ctrl+Shift+U to finish · Esc to cancel",
+                    "Sample question · Ctrl+Shift+Y to finish · Esc to cancel",
                 ))
             } else {
                 feedback
@@ -2323,11 +2343,7 @@ impl Axio {
                     .child(muted("Esc to end"))
             });
             let fallback = || match message {
-                Some(text) => row().h(px(33.)).flex_shrink_0().child(
-                    muted(text.to_owned())
-                        .truncate()
-                        .when(text.starts_with("●"), |s| s.text_color(STATUS_DANGER_FG)),
-                ),
+                Some(text) => self.voice_feedback(text),
                 None => context,
             };
             #[cfg(feature = "voice-local")]
@@ -2341,11 +2357,23 @@ impl Axio {
         };
         #[cfg(feature = "voice-local")]
         let context = if self.voice_controls && self.agent_draft_ready() && !work::scripted() {
+            // An eligible draft is idle, so a voice message is what `context` shows.
+            let feedback = self.voice_message.is_some();
             row()
                 .h(px(33.))
                 .flex_shrink_0()
-                .child(self.choice_controls(cx))
-                .child(div().flex_1())
+                .gap(px(8.))
+                .when(!feedback || !self.compact_prompt(window), |s| {
+                    s.child(
+                        self.choice_controls(cx)
+                            .when(feedback, |s| s.max_w(px(280.)).overflow_hidden()),
+                    )
+                })
+                .child(if feedback {
+                    context.flex_1().min_w_0()
+                } else {
+                    div().flex_1()
+                })
                 .child(
                     button("agent-send", "Send to agent…", Icon::Up, Command::Ask, cx).aria_label(
                         keys::hint(
@@ -2370,7 +2398,10 @@ impl Axio {
             .w_full()
             .child(prompt)
             .when(
-                !p.chat().follow_ups.is_empty() || (work.running() && !p.chat().note.is_empty()),
+                !p.chat().follow_ups.is_empty()
+                    || (!p.chat().note.is_empty()
+                        && (work.running()
+                            || p.chat().agent.history.last().is_some_and(|a| !a.complete()))),
                 |s| {
                     let count = p.chat().follow_ups.len();
                     let empty = p.chat().note.is_empty();
