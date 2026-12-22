@@ -89,6 +89,13 @@ pub struct Dialogue {
 }
 
 impl Dialogue {
+    pub fn retire_agent_turn(&mut self) {
+        for turn in &mut self.turns {
+            turn.after = turn.after.saturating_sub(1);
+        }
+        self.revision += 1;
+    }
+
     pub fn begin(&mut self, id: u64, question: &str, after: usize) {
         if self.turns.len() >= 100 {
             self.turns.remove(0);
@@ -149,6 +156,7 @@ struct Request {
 #[derive(Default)]
 pub struct Replies {
     serial: u64,
+    stopped_at: Option<Instant>,
     pending: Option<Request>,
     pub queued: Option<CString>,
     pub speaking: bool,
@@ -158,6 +166,11 @@ pub struct Replies {
 }
 
 impl Replies {
+    pub fn wait_for_silence(&self, now: Instant) -> bool {
+        self.stopped_at
+            .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(450))
+    }
+
     fn render(&self, source: &str) -> String {
         spoken(source, if self.short { 180 } else { 580 })
     }
@@ -170,7 +183,8 @@ impl Replies {
             self.speaking = false;
             self.paused = false;
 
-            backend::silence()
+            backend::silence();
+            self.stopped_at = Some(Instant::now());
         }
     }
 }
@@ -415,6 +429,26 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_actual_playback_needs_a_speaker_tail_before_listening() {
+        let mut replies = Replies::default();
+        let now = Instant::now();
+        assert!(!replies.wait_for_silence(now));
+        replies.stopped_at = Some(now);
+        assert!(replies.wait_for_silence(now + Duration::from_millis(449)));
+        assert!(!replies.wait_for_silence(now + Duration::from_millis(450)));
+    }
+
+    #[test]
+    fn local_messages_keep_their_place_when_an_agent_turn_rolls_off() {
+        let mut dialogue = Dialogue::default();
+        dialogue.begin(1, "first", 0);
+        dialogue.begin(2, "before the new turn", 100);
+        dialogue.retire_agent_turn();
+        assert_eq!(dialogue.turns[0].after, 0);
+        assert_eq!(dialogue.turns[1].after, 99);
+    }
+
     #[test]
     fn cancelling_during_audio_setup_cannot_restart_the_speaker() {
         let mut replies = Replies {

@@ -236,6 +236,9 @@ impl Editor {
     pub fn forget(&self, key: &str) {
         self.raw.borrow_mut().forget(key)
     }
+    pub fn rename(&self, key: &str, next: &str) {
+        self.raw.borrow_mut().rename(key, next)
+    }
     pub fn select_all(&self) {
         let len = self.raw.borrow().text.len();
         self.raw.borrow_mut().select(0, len);

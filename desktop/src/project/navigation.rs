@@ -89,6 +89,16 @@ impl History {
             self.current = None;
         }
     }
+
+    pub(super) fn rename(&mut self, from: &str, to: &str) {
+        let places = self.back.iter_mut().chain(&mut self.forward);
+        let current = self.current.iter_mut().map(|(path, _)| path);
+        for path in places.map(|place| &mut place.path).chain(current) {
+            if *path == from {
+                *path = to.into();
+            }
+        }
+    }
 }
 
 impl Project {

@@ -1,11 +1,13 @@
 mod agent;
 mod changes;
+mod choice;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
 mod editor;
+mod files;
 #[cfg(not(axio_appkit))]
 mod portable;
 #[cfg(feature = "window-trial")]
@@ -54,6 +56,9 @@ actions!(
         Settings,
         Shortcuts,
         NewFile,
+        NewFolder,
+        MoveFile,
+        DeleteFile,
         NextReview,
         NextUnread,
         PickNext,
@@ -90,6 +95,7 @@ actions!(
         CopyTo,
         ActivityList,
         DraftRecovery,
+        CloseProject,
         RemoveProject,
         SaveDraft,
         RecoverDraft,
@@ -128,8 +134,11 @@ actions!(axio, [DemoDictate, DemoQuestion, DemoCancel, DemoStatus]);
 
 #[derive(Clone)]
 enum Command {
+    SavePreferences,
+    ClearPreferences,
     RememberProject(usize),
     Resume(drafts::recent::Entry),
+    ResumeAll(Vec<drafts::recent::Entry>),
     ForgetRecent(drafts::recent::Entry),
     Latest,
     QuickOpen,
@@ -143,6 +152,13 @@ enum Command {
     RecentProjects,
     NewFile,
     CreateFile(usize, String),
+    NewFolder,
+    CreateFolder(usize, String),
+    MoveFile,
+    MoveRow(String),
+    MoveTo(usize, project::Target, String),
+    DeleteFile,
+    DeleteRow(String),
     NextReview,
     NextUnread,
     LargerText,
@@ -153,6 +169,8 @@ enum Command {
     Voice(voice::Input),
     #[cfg(feature = "voice-local")]
     VoiceSetup,
+    #[cfg(feature = "voice-local")]
+    ToggleVoice,
     #[cfg(feature = "voice-local")]
     ToggleInterruption,
     #[cfg(feature = "voice-local")]
@@ -189,6 +207,7 @@ enum Command {
     Stop,
     #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
     Model,
+    Choose(choice::Pick),
     NewChat,
     Chat(usize, usize),
     Pin,
@@ -222,6 +241,7 @@ enum Command {
     FollowUps,
     LoadFollowUp(project::Queued),
     MakeNext(project::Queued),
+    FollowUpRecovery,
     CopySession,
     Doctor,
     Dismiss,
@@ -238,6 +258,7 @@ enum Command {
     ActivityList,
     ActivityFilter(picker::Filter),
     DraftRecovery,
+    CloseProject,
     RemoveProject,
     SaveDraft,
     RecoverDraft,
@@ -249,6 +270,7 @@ enum Command {
     NextFile,
     PreviousFile,
     CloseFile,
+    ResolveUnavailable(usize, String),
     ReopenFile,
     Review,
     CombineEdits(usize, String),
@@ -285,15 +307,20 @@ enum Field {
 #[derive(Default)]
 struct Notice {
     text: String,
-    error: bool,
+    problem: Option<String>,
 }
 impl Notice {
     // Typing and each action clear a confirmation. An error stays until the
     // user dismisses it, so it can still be read.
     fn settle(&mut self) {
-        if !self.error {
-            self.text.clear();
-        }
+        self.text.clear();
+    }
+    fn confirm(&mut self, text: String) {
+        self.text = text;
+    }
+    fn failure(&mut self, text: String) {
+        self.settle();
+        self.problem = Some(text);
     }
 }
 
@@ -309,6 +336,8 @@ struct Axio {
     index: usize,
     #[cfg(feature = "voice-demo")]
     voice: voice::Session,
+    #[cfg(feature = "voice-local")]
+    voice_controls: bool,
     #[cfg(feature = "voice-local")]
     recording: bool,
     #[cfg(feature = "voice-local")]
@@ -371,6 +400,9 @@ impl Axio {
         native.reserve_action::<Commands>();
         native.reserve_action::<Settings>();
         native.reserve_action::<NewFile>();
+        native.reserve_action::<NewFolder>();
+        native.reserve_action::<MoveFile>();
+        native.reserve_action::<DeleteFile>();
         native.reserve_action::<NextReview>();
         native.reserve_action::<NextUnread>();
         native.reserve_action::<ShowFiles>();
@@ -398,6 +430,7 @@ impl Axio {
         native.reserve_action::<CopyTo>();
         native.reserve_action::<ActivityList>();
         native.reserve_action::<DraftRecovery>();
+        native.reserve_action::<CloseProject>();
         native.reserve_action::<RemoveProject>();
         native.reserve_action::<SaveDraft>();
         native.reserve_action::<RecoverDraft>();
@@ -542,6 +575,26 @@ impl Axio {
             weak.update(cx, |app, cx| app.may_close(window, cx))
                 .unwrap_or(true)
         });
+        // The platform may terminate the app without requesting a window
+        // close. Capture the last keystroke synchronously while views exist.
+        cx.on_app_quit(|app, _| {
+            #[cfg(feature = "voice-demo")]
+            app.cancel_voice();
+            #[cfg(feature = "voice-local")]
+            app.interrupt_reply();
+            if app
+                .projects
+                .iter()
+                .any(|p| p.drafts.is_some() || p.queues.is_some())
+            {
+                app.capture();
+                for p in &mut app.projects {
+                    p.finish_recovery();
+                }
+            }
+            std::future::ready(())
+        })
+        .detach();
         let sample = std::env::current_exe()
             .ok()
             .and_then(|p| {
@@ -562,6 +615,8 @@ impl Axio {
             voice: voice::Session::conversational(),
             #[cfg(feature = "voice-local")]
             replies: conversation::Replies::default(),
+            #[cfg(feature = "voice-local")]
+            voice_controls: !cfg!(feature = "voice-integrated"),
             #[cfg(feature = "voice-local")]
             recording: false,
             #[cfg(feature = "voice-demo")]
@@ -607,20 +662,26 @@ impl Axio {
         {
             app.open(&PathBuf::from(path));
         }
+        cx.on_blur(&app.terminal_focus, window, |app, _, cx| {
+            app.end_composition();
+            cx.notify();
+        })
+        .detach();
+        app.load_preferences();
         app.display(window, cx);
         app
     }
     // A confirmation never hides an error the user has not dismissed.
     fn tell(&mut self, text: impl Into<String>) {
-        if !self.notice.error {
-            self.notice.text = text.into();
-        }
+        self.notice.confirm(text.into());
+        #[cfg(axio_appkit)]
+        transcript::announce(&self.notice.text);
     }
     fn fail(&mut self, text: impl Into<String>) {
         let text = text.into();
         #[cfg(axio_appkit)]
         transcript::announce(&text);
-        self.notice = Notice { text, error: true };
+        self.notice.failure(text);
     }
     fn capture_prompt(&mut self) {
         let cursor = self.editor.cursor();
@@ -763,12 +824,13 @@ impl Axio {
     fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.capture();
         let mut incomplete = false;
-        for project in &self.projects {
+        for project in &mut self.projects {
+            let _ = project.save_queues(drafts::now());
             incomplete |= !matches!(project.flush_recovery(false), Ok(0));
         }
         if !incomplete && !self.projects.iter().any(|p| p.dirty() || p.work.busy()) {
-            for project in &self.projects {
-                let _ = project.flush_recovery(true);
+            for project in &mut self.projects {
+                project.finish_recovery();
             }
             return true;
         }
@@ -779,8 +841,14 @@ impl Axio {
         let result = window.prompt(
             PromptLevel::Warning,
             "Close this workspace?",
-            Some(if self.projects.iter().any(|p|p.work.chats.iter().any(|c|!c.follow_ups.is_empty())) {
-                "Queued follow-ups are only kept in this window and will be lost. Unsaved work without a recovery copy will be lost. Active turns and terminals will stop."
+            Some(if !incomplete && !self.projects.iter().any(Project::dirty) {
+                if self.projects.iter().any(|p|p.work.running()) {
+                    "Active agent turns and any open terminals will stop."
+                } else {
+                    "Open terminals will close and their running commands will stop."
+                }
+            } else if self.projects.iter().any(Project::loses_follow_ups) {
+                "Queued follow-ups without a recovery copy will be lost. Unsaved work without a recovery copy will be lost. Active turns and terminals will stop."
             } else if incomplete {
                 "Some drafts could not be backed up. Save a copy before closing to keep them. All active turns and terminals will stop."
             } else if self.projects.iter().any(|p|p.drafts.is_some()){
@@ -801,7 +869,7 @@ impl Axio {
                 if discard {
                     // Finish child cleanup before the platform can terminate the app.
                     for project in &mut app.projects {
-                        let _ = project.flush_recovery(true);
+                        project.finish_recovery();
                         project.selected = 0;
                         project.work = Default::default();
                     }
@@ -1005,6 +1073,10 @@ impl Axio {
 
     #[cfg(feature = "voice-demo")]
     fn voice_allowed(&self, window: &Window) -> bool {
+        #[cfg(feature = "voice-local")]
+        if !self.voice_controls {
+            return false;
+        }
         window.is_window_active()
             && self.project().chat().agent.pending_review().is_none()
             && !window.has_active_prompt()
@@ -1190,9 +1262,11 @@ impl Axio {
                     | Command::Archive
                     | Command::Sample
                     | Command::Project(_)
+                    | Command::CloseProject
                     | Command::RemoveProject
                     | Command::DraftRecovery
                     | Command::ChatOrganization
+                    | Command::FollowUpRecovery
                     | Command::Pick
                     | Command::Restore(..)
                     | Command::CloseWindow
@@ -1247,10 +1321,19 @@ impl Axio {
         }
     }
 
+    fn end_composition(&mut self) {
+        // Focus belongs to the window. A project switch can precede its blur event.
+        for project in &mut self.projects {
+            if let Some(shell) = &mut project.work.shell {
+                shell.mark = Default::default();
+            }
+        }
+    }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         // Check before prepare can cancel a hold, clear the input or silence a reply.
         #[cfg(feature = "voice-local")]
         if matches!(cmd, Command::Ask)
+            && self.voice_controls
             && self.input.is_none()
             && !work::scripted()
             && !self.agent_draft_ready()
@@ -1278,6 +1361,12 @@ impl Axio {
         {
             return;
         }
+        if !self.naming_current(&cmd) {
+            return;
+        }
+        let row = matches!(cmd, Command::MoveFile | Command::DeleteFile)
+            .then(|| self.focused_row(window, cx))
+            .flatten();
         if let Command::JumpTo(owner, path, line, column) = &cmd
             && (*owner != self.index
                 || !self.project().editing()
@@ -1325,6 +1414,9 @@ impl Axio {
                     | Command::ChangedLines
                     | Command::NewFile
                     | Command::CreateFile(..)
+                    | Command::NewFolder
+                    | Command::CreateFolder(..)
+                    | Command::MoveTo(..)
                     | Command::JumpTo(..)
                     | Command::GoToLine
                     | Command::Settings
@@ -1370,6 +1462,7 @@ impl Axio {
             _ => None,
         };
         let previous_project = self.index;
+        let was_terminal = self.terminal_focus.is_focused(window);
         let reveal_editor = matches!(
             cmd,
             Command::Editor | Command::FocusFile | Command::CloseFile
@@ -1391,6 +1484,23 @@ impl Axio {
             }
             #[cfg(feature = "voice-local")]
             Command::VoiceSetup => self.voice_setup(window, cx),
+            #[cfg(feature = "voice-local")]
+            Command::ToggleVoice => {
+                if cfg!(feature = "voice-integrated")
+                    && !self.confirming
+                    && !window.has_active_prompt()
+                {
+                    self.interrupt_reply();
+                    self.cancel_voice();
+                    self.voice_controls = !self.voice_controls;
+                    self.tell(if self.voice_controls {
+                        "Local voice selected. Mic off until you hold a button or start a conversation."
+                    } else {
+                        "Agent selected. Voice off. Sending requires confirmation."
+                    });
+                    self.focus_editor(window, cx);
+                }
+            }
             #[cfg(feature = "voice-local")]
             Command::ToggleInterruption => {
                 self.voice.wait_for_playback = !self.voice.wait_for_playback;
@@ -1436,9 +1546,25 @@ impl Axio {
                 }
                 Err(error) => self.fail(format!("Could not create the file. {error}")),
             },
-            Command::QuickOpen | Command::ProjectSearch | Command::NewFile if self.index == 0 => {
+            Command::CreateFolder(_, name) => self.create_folder(&name, window, cx),
+            Command::MoveTo(_, target, to) => self.confirm_move(target, to, window, cx),
+            Command::QuickOpen | Command::ProjectSearch | Command::NewFile | Command::NewFolder
+                if self.index == 0 =>
+            {
                 self.pick(false, window, cx)
             }
+            Command::MoveFile
+            | Command::MoveRow(_)
+            | Command::DeleteFile
+            | Command::DeleteRow(_)
+                if self.index == 0 =>
+            {
+                self.tell("Open a project first.")
+            }
+            Command::MoveFile => self.manage_focused(false, row, window, cx),
+            Command::DeleteFile => self.manage_focused(true, row, window, cx),
+            Command::MoveRow(path) => self.name_file(&path, window, cx),
+            Command::DeleteRow(path) => self.confirm_delete(&path, window, cx),
             Command::NextResult | Command::PreviousResult if self.index == 0 => {
                 self.tell("Open a project to find text across files.");
             }
@@ -1463,11 +1589,16 @@ impl Axio {
             | Command::FollowUps
             | Command::RecentProjects
             | Command::NewFile
+            | Command::NewFolder
             | Command::ChangedLines
             | Command::ActivityList
             | Command::ActivityFilter(_) => self.open_picker(cmd, window, cx),
             Command::Pick => self.pick(false, window, cx),
+            Command::SavePreferences | Command::ClearPreferences => {
+                self.save_preferences(matches!(cmd, Command::ClearPreferences))
+            }
             Command::RememberProject(owner) => self.remember_project(owner, window, cx),
+            Command::ResumeAll(entries) => self.resume_all(entries, window, cx),
             Command::Resume(entry) => self.resume_project(entry, window, cx),
             Command::ForgetRecent(entry) => self.forget_recent(entry),
             Command::Terminal => self.toggle_terminal(window, cx),
@@ -1529,21 +1660,22 @@ impl Axio {
             }
             #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
             Command::Model => self.choose_model(window, cx),
+            Command::Choose(pick) => self.choose_for_chat(pick, window, cx),
             Command::QueueFollowUp | Command::NextFollowUp if self.index == 0 => {
                 self.tell("Open a project first.")
             }
             Command::MakeNext(item) => {
                 if self.project_mut().chat_mut().make_next(&item) {
-                    self.tell("Moved to the front of this queue. Nothing sent.");
+                    self.tell_queue("Moved to the front of this queue. Nothing sent.");
                 }
             }
             Command::QueueFollowUp | Command::NextFollowUp | Command::LoadFollowUp(_) => {
                 let queue = matches!(cmd, Command::QueueFollowUp);
-                let chat = self.project_mut().chat_mut();
+                let project = self.project_mut();
                 let result = match cmd {
-                    Command::LoadFollowUp(item) => chat.load_queued(&item),
-                    Command::QueueFollowUp => chat.queue(),
-                    _ => chat.recall_next(),
+                    Command::LoadFollowUp(item) => project.load_follow_up(Some(&item)),
+                    Command::QueueFollowUp => project.chat_mut().queue(),
+                    _ => project.load_follow_up(None),
                 };
                 match result {
                     Err(reason) => self.tell(reason),
@@ -1554,7 +1686,7 @@ impl Axio {
                             self.project().selected
                         ));
                         self.display_chat(window, cx);
-                        self.tell(if queue {
+                        self.tell_queue(if queue {
                             "Queued in this window. Load it to review and send."
                         } else {
                             "Follow-up loaded for review."
@@ -1769,7 +1901,23 @@ impl Axio {
                     });
                 }
             }
+            Command::ResolveUnavailable(owner, file) => {
+                if owner == self.index && self.project().active.as_ref() == Some(&file) {
+                    self.resolve_unavailable(window, cx);
+                }
+            }
             Command::CloseFile if self.project().editing() => {
+                if self.project().current().is_some_and(project::Buffer::dirty) {
+                    self.project_mut().check_disk();
+                    if self
+                        .project()
+                        .current()
+                        .is_some_and(|b| b.conflict == Some(project::Conflict::Unavailable))
+                    {
+                        self.resolve_unavailable(window, cx);
+                        return;
+                    }
+                }
                 let key = self.file_key();
                 match self.project_mut().close_file() {
                     Ok(()) => {
@@ -1941,6 +2089,8 @@ impl Axio {
                 Err(e) => self.fail(e.to_string()),
             },
             Command::ChatOrganization => self.manage_organization(window, cx),
+            Command::CloseProject => self.close_project(window, cx),
+            Command::FollowUpRecovery => self.manage_queues(window, cx),
             Command::DraftRecovery | Command::RemoveProject => {
                 self.manage_drafts(matches!(cmd, Command::RemoveProject), window, cx)
             }
@@ -2013,10 +2163,18 @@ impl Axio {
             self.refresh_settings();
         }
         if previous_files != Some(self.index) && self.project().dock == Some(Dock::Files) {
+            self.file_browser.clear_hover();
             self.refresh_files(reveal, window, cx);
         }
         if reload {
             self.display(window, cx)
+        }
+        // Blur is delivered at draw time. Two commands can leave and return
+        // to the shell before GPUI draws the next frame.
+        if previous_project != self.index
+            || (was_terminal && !self.terminal_focus.is_focused(window))
+        {
+            self.end_composition();
         }
         if self.project().editing() && (previous_project != self.index || (reveal_editor && reload))
         {
@@ -2053,6 +2211,9 @@ fn main() -> std::process::ExitCode {
                 Menu::new("File").items([
                     MenuItem::action("Open Project…", Open),
                     MenuItem::action("New File…", NewFile),
+                    MenuItem::action("New Folder…", NewFolder),
+                    MenuItem::action("Rename or Move File…", MoveFile),
+                    MenuItem::action("Delete File…", DeleteFile),
                     MenuItem::action("Quick Open…", QuickOpen),
                     MenuItem::action("Find in Project…", ProjectSearch),
                     MenuItem::action("Next Project Result", NextResult),
@@ -2071,6 +2232,7 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Recover Draft…", RecoverDraft),
                     MenuItem::action("Recover File Edits…", Recover),
                     MenuItem::action("Draft Recovery…", DraftRecovery),
+                    MenuItem::action("Close Project…", CloseProject),
                     MenuItem::action("Remove Project…", RemoveProject),
                     MenuItem::action("Reload from Disk…", Reload),
                     MenuItem::separator(),
@@ -2104,7 +2266,7 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Activity…", ActivityList),
                     MenuItem::action("Next Pending Review", NextReview),
                     MenuItem::action("Next Unread Reply", NextUnread),
-                    #[cfg(not(feature = "voice-demo"))]
+                    #[cfg(any(not(feature = "voice-demo"), feature = "voice-integrated"))]
                     MenuItem::action("Send Prompt…", AskAgent),
                     #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
                     MenuItem::action("Ask About Local Agents", DemoStatus),
@@ -2155,7 +2317,7 @@ fn main() -> std::process::ExitCode {
                 Ok(_window) => {
                     #[cfg(feature = "window-trial")]
                     if trial {
-                        let passed = window_trial::run(_window, cx).await;
+                        let passed = window_trial::run(_window, bounds.size, cx).await;
                         cx.update(|cx| cx.quit());
                         if !passed {
                             return;
@@ -2181,16 +2343,26 @@ mod tests {
     use super::Notice;
 
     #[test]
+    fn a_later_status_can_be_read_without_losing_an_undismissed_error() {
+        let mut notice = Notice::default();
+        notice.failure("Could not reload.".into());
+        notice.confirm("Copy saved".into());
+        assert_eq!(notice.problem.as_deref(), Some("Could not reload."));
+        assert_eq!(notice.text, "Copy saved");
+        notice.settle();
+        assert!(notice.text.is_empty());
+        assert_eq!(notice.problem.as_deref(), Some("Could not reload."));
+    }
+
+    #[test]
     fn errors_stay_until_dismissed_and_confirmations_clear_themselves() {
-        let mut error = Notice {
-            text: "Could not reload.".into(),
-            error: true,
-        };
+        let mut error = Notice::default();
+        error.failure("Could not reload.".into());
         error.settle();
-        assert_eq!(error.text, "Could not reload.");
+        assert_eq!(error.problem.as_deref(), Some("Could not reload."));
         let mut confirmation = Notice {
             text: "Reply copied".into(),
-            error: false,
+            problem: None,
         };
         confirmation.settle();
         assert!(confirmation.text.is_empty());

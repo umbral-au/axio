@@ -68,6 +68,18 @@ impl Results {
             .unwrap_or(0)
     }
 
+    // Moving a file leaves its text and matching lines alone.
+    pub fn rename(&mut self, from: &str, to: &str) {
+        for line in self.lines.iter_mut().filter(|line| line.path == from) {
+            *line = Arc::new(Location {
+                root: line.root.clone(),
+                path: to.into(),
+                line: line.line,
+                stamp: line.stamp.clone(),
+            });
+        }
+    }
+
     pub fn path(&self) -> &str {
         &self.lines[self.selected].path
     }

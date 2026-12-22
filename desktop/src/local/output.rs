@@ -43,7 +43,7 @@ impl Drop for Run {
     }
 }
 impl Run {
-    fn feed(mut cmd: Command, input: Vec<u8>) -> Option<Self> {
+    fn feed(cmd: &mut Command, input: Vec<u8>) -> Option<Self> {
         let mut run = Self(cmd.spawn().ok()?);
         let mut stdin = run.0.stdin.take()?;
         thread::Builder::new()
@@ -87,43 +87,39 @@ fn synthesize(phrase: &str, sample: bool) -> Option<Vec<u8>> {
         cmd.args(["-s", "145"]);
     }
     cmd.args(["--stdout", "--stdin"]).stdout(Stdio::piped());
-    capture(
-        cmd,
-        phrase.as_bytes().to_vec(),
-        2_000_000,
-        Duration::from_secs(5),
-        &AtomicBool::new(false),
-    )
+    Capture::start(&mut cmd, phrase.as_bytes().to_vec(), 2_000_000)?
+        .finish(Duration::from_secs(5), &AtomicBool::new(false))
 }
 
-pub(super) fn capture(
-    cmd: Command,
-    input: Vec<u8>,
-    limit: usize,
-    timeout: Duration,
-    cancelled: &AtomicBool,
-) -> Option<Vec<u8>> {
-    if cancelled.load(Ordering::Relaxed) {
-        return None;
+// The program runs from start. Dropping an unfinished capture stops it.
+pub(super) struct Capture {
+    run: Run,
+    out: Receiver<Vec<u8>>,
+}
+impl Capture {
+    pub(super) fn start(cmd: &mut Command, input: Vec<u8>, limit: usize) -> Option<Self> {
+        let mut run = Run::feed(cmd, input)?;
+        let out = run.read(limit)?;
+        Some(Self { run, out })
     }
-    let mut run = Run::feed(cmd, input)?;
-    let start = Instant::now();
-    let rx = run.read(limit)?;
-    let mut bytes = None;
-    while start.elapsed() < timeout && !cancelled.load(Ordering::Relaxed) {
-        if bytes.is_none() {
-            match rx.recv_timeout(Duration::from_millis(10)) {
-                Ok(out) => bytes = Some(out),
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+    pub(super) fn finish(mut self, timeout: Duration, cancelled: &AtomicBool) -> Option<Vec<u8>> {
+        let start = Instant::now();
+        let mut bytes = None;
+        while start.elapsed() < timeout && !cancelled.load(Ordering::Relaxed) {
+            if bytes.is_none() {
+                match self.out.recv_timeout(Duration::from_millis(10)) {
+                    Ok(out) => bytes = Some(out),
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                }
             }
+            if let Some(status) = self.run.0.try_wait().ok()? {
+                return bytes.filter(|_| status.success());
+            }
+            thread::sleep(Duration::from_millis(5));
         }
-        if let Some(status) = run.0.try_wait().ok()? {
-            return bytes.filter(|_| status.success());
-        }
-        thread::sleep(Duration::from_millis(5));
+        None
     }
-    None
 }
 struct Player {
     child: Run,
@@ -293,7 +289,7 @@ pub fn speak(words: &CStr) -> bool {
         return false;
     };
     cmd.arg("--stdin");
-    let Some(child) = Run::feed(cmd, words.to_bytes().to_vec()) else {
+    let Some(child) = Run::feed(&mut cmd, words.to_bytes().to_vec()) else {
         return false;
     };
     PLAYER.set(Some(Player {
@@ -347,7 +343,7 @@ fn launch(history: &[u8], question: &CStr) -> Option<Generation> {
         ])
         .stdout(Stdio::piped());
     let run = Run::feed(
-        cmd,
+        &mut cmd,
         prompt_line(history, question.to_str().ok()?)?.into_bytes(),
     )?;
     Generation::start(run)

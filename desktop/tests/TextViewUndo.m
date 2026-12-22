@@ -57,6 +57,17 @@ int main(void) {
         [window.contentView addSubview:(__bridge NSView *)chat];
         [window.contentView addSubview:(__bridge NSView *)file];
         [window.contentView addSubview:(__bridge NSView *)field];
+        load(file, "prefix", 1, "surrogate.rs");
+        const unichar units[]={0xd83d,0xde00,0xd83d,'x',0xdc00};
+        enterText(file,[NSString stringWithCharacters:units length:5]);
+        size_t count=0;
+        const char *encoded=axio_text_get(file,&count);
+        expect(encoded && count==strlen("prefix😀�x�") && !memcmp(encoded,"prefix😀�x�",count),
+            "capture preserves valid pairs and replaces isolated surrogates");
+        textView(file).selectedRange=NSMakeRange(9,1);
+        size_t from=0,to=0;
+        expect(axio_selection(file,&from,&to) && from==strlen("prefix😀�") && to==from+1,
+            "selection uses the same repaired UTF-8 offsets as capture");
         load(file, "🪸 let a", 1, "highlight.rs");
         textView(file).selectedRange=NSMakeRange(3,3);
         AxioColorRun token={3,3,1};
@@ -97,6 +108,27 @@ int main(void) {
         load(field, "", 14, "");
         expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"New file path"],
                "the file path has its own accessible field");
+        load(field, "", 20, "");
+        expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"New folder path"],
+               "the folder path has its own accessible field");
+        load(field, "src/a.rs", 21, "");
+        expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"New path for this file"],
+               "moving a file has its own accessible field");
+        load(file, "stale", 1, "moved.rs");
+        enterText(file, @"!");
+        load(file, "", 1, "before.rs");
+        enterText(file, @"kept");
+        axio_text_rename(file, "before.rs", "moved.rs");
+        load(file, "source", 1, "file a");
+        load(file, "kept", 1, "moved.rs");
+        undo(file);
+        expect(shows(file,@""), "a moved file must keep its undo history");
+        redo(file);
+        load(file, "source", 1, "file a");
+        load(file, "kept", 1, "before.rs");
+        undo(file);
+        expect(shows(file,@"kept"), "a new file at the old path must not inherit undo");
+        load(file, "source", 1, "file a");
         load(field, "", 15, "");
         expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"Search settings"],
                "settings is distinct from the command palette");

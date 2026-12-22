@@ -25,6 +25,33 @@ impl Default for Panes {
     }
 }
 
+impl Panes {
+    pub(super) fn json(self) -> Value {
+        json!({"visible":self.visible,"text_percent":self.text_size.percent(),"sidebar":self.sidebar,"dock":self.dock,"terminal":self.terminal})
+    }
+    pub(super) fn parse(state: &Value) -> Option<Self> {
+        let size = |v: &Value| {
+            v.as_u64()
+                .filter(|n| (1..=16384).contains(n))
+                .map(|n| n as u16)
+        };
+        Some(Self {
+            visible: state["visible"].as_bool()?,
+            text_size: match state.get("text_percent") {
+                None => Default::default(),
+                Some(v) => crate::theme::TextSize::read(v.as_u64()?)?,
+            },
+            sidebar: size(&state["sidebar"])?,
+            dock: size(&state["dock"])?,
+            terminal: if state["terminal"].is_null() {
+                None
+            } else {
+                Some(size(&state["terminal"])?)
+            },
+        })
+    }
+}
+
 impl Axio {
     pub fn apply_panes(&mut self, panes: Panes) {
         self.set_text_size(panes.text_size);
@@ -64,12 +91,11 @@ pub(super) struct Layout {
     active: Option<String>,
 }
 
-fn allowed(name: &str) -> bool {
+pub(super) fn allowed(name: &str) -> bool {
     name.len() <= 4096
         && project::visible(Path::new(name))
         && project::relative_name(Path::new(name)) == name
-        && !sensitive_path(name)
-        && !sensitive("", name)
+        && !sensitive_name(name)
 }
 
 impl Layout {
@@ -104,9 +130,11 @@ impl Layout {
     }
 
     pub fn json(&self) -> Value {
-        let p = self.panes;
-        json!({"version":1,"tabs":self.tabs,"active":self.active,
-            "visible":p.visible,"text_percent":p.text_size.percent(),"sidebar":p.sidebar,"dock":p.dock,"terminal":p.terminal})
+        let mut state = self.panes.json();
+        state["version"] = json!(1);
+        state["tabs"] = json!(self.tabs);
+        state["active"] = json!(self.active);
+        state
     }
 
     pub fn read(row: &Value, now: u64) -> Option<(Self, u64)> {
@@ -116,25 +144,7 @@ impl Layout {
         if now.checked_sub(time)? >= TTL || state["version"] != 1 || items.len() > MAX_TABS {
             return None;
         }
-        let size = |v: &Value| {
-            v.as_u64()
-                .filter(|n| (1..=16384).contains(n))
-                .map(|n| n as u16)
-        };
-        let panes = Panes {
-            visible: state["visible"].as_bool()?,
-            text_size: match state.get("text_percent") {
-                None => Default::default(),
-                Some(v) => crate::theme::TextSize::read(v.as_u64()?)?,
-            },
-            sidebar: size(&state["sidebar"])?,
-            dock: size(&state["dock"])?,
-            terminal: if state["terminal"].is_null() {
-                None
-            } else {
-                Some(size(&state["terminal"])?)
-            },
-        };
+        let panes = Panes::parse(state)?;
         let mut tabs = Vec::new();
         for item in items {
             let name = item[0].as_str()?;

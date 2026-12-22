@@ -11,6 +11,9 @@ use std::{
 const HZ: usize = 16_000;
 const FRAME: usize = HZ / 50;
 const MAX: usize = HZ * 30;
+// Frames of quiet before decoding starts and before the turn closes.
+const EARLY: u8 = 15;
+const CLOSE: u8 = 36;
 
 #[derive(Default)]
 pub(super) struct Utterance {
@@ -18,6 +21,7 @@ pub(super) struct Utterance {
     recent: u8,
     started: bool,
     quiet: u8,
+    active_in_chunk: bool,
 }
 
 impl Utterance {
@@ -27,6 +31,7 @@ impl Utterance {
         }
         let next = self.samples.len() / FRAME * FRAME;
         self.samples.extend_from_slice(input);
+        self.active_in_chunk = false;
         for block in self.samples[next..].as_chunks::<FRAME>().0 {
             if !self.started {
                 self.recent = ((self.recent << 1) | u8::from(duplex::voiced(block))) & 31;
@@ -36,18 +41,19 @@ impl Utterance {
                 let energy = block.iter().map(|&v| i64::from(v).pow(2)).sum::<i64>();
                 if energy < 180 * 180 * FRAME as i64 {
                     self.quiet += 1;
-                    if self.quiet >= 36 {
+                    if self.quiet >= CLOSE {
                         return Some(true);
                     }
                 } else {
                     self.quiet = 0;
+                    self.active_in_chunk = true;
                 }
             }
         }
         Some(false)
     }
 
-    pub(super) fn wav(self) -> Option<Vec<u8>> {
+    pub(super) fn wav(&self) -> Option<Vec<u8>> {
         if !self.started {
             return None;
         }
@@ -65,7 +71,7 @@ impl Utterance {
         wav.extend(16u16.to_le_bytes());
         wav.extend(b"data");
         wav.extend(bytes.to_le_bytes());
-        wav.extend(self.samples.into_iter().flat_map(i16::to_le_bytes));
+        wav.extend(self.samples.iter().flat_map(|v| v.to_le_bytes()));
         Some(wav)
     }
 }
@@ -101,29 +107,43 @@ pub(super) fn command() -> Option<Command> {
 }
 
 pub(super) fn recognize(
-    cmd: Command,
+    mut cmd: Command,
     chunks: Receiver<Vec<i16>>,
     auto: bool,
     events: &SyncSender<Event>,
     cancelled: &AtomicBool,
 ) -> Option<String> {
     let mut turn = Utterance::default();
+    let mut decode = |turn: &Utterance| output::Capture::start(&mut cmd, turn.wav()?, 65535);
+    // Decode while waiting to see if the pause ends the turn. The rest of
+    // the pause is quiet, so it adds no words. Speech discards the attempt.
+    let mut early = None;
     for chunk in chunks {
         if cancelled.load(Ordering::Relaxed) {
             return None;
         }
-        if turn.push(&chunk, auto)? {
+        let ended = turn.push(&chunk, auto)?;
+        // One delayed delivery can contain both the rest of the sentence
+        // and its final pause. Invalidate before committing an early result.
+        if turn.active_in_chunk {
+            early = None;
+        }
+        if ended {
             events.send(Event::Endpoint).ok()?;
             break;
         }
+        if turn.quiet >= EARLY && early.is_none() {
+            early = decode(&turn);
+        }
     }
-    let bytes = output::capture(
-        cmd,
-        turn.wav()?,
-        65535,
-        crate::speech::BATCH_TIMEOUT,
-        cancelled,
-    )?;
+    if cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
+    let bytes = match early {
+        Some(run) => run,
+        None => decode(&turn)?,
+    }
+    .finish(crate::speech::BATCH_TIMEOUT, cancelled)?;
     let text = std::str::from_utf8(&bytes).ok()?.trim();
     if text.is_empty() || text.contains('\0') || text.eq_ignore_ascii_case("[blank_audio]") {
         return None;

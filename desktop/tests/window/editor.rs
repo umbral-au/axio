@@ -571,7 +571,7 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             assert_eq!(b.baseline(), "other tool");
             app.act(Command::Save, w, cx);
             assert_eq!(fs::read_to_string(&path).unwrap(), "other tool");
-            assert!(app.notice.error);
+            assert!(app.notice.problem.is_some());
             app.act(Command::Review, w, cx);
             assert!(app.document.text().contains("other tool"));
             fs::write(&path, "fresh baseline").unwrap();

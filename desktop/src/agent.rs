@@ -14,8 +14,12 @@ use std::{
 mod review_text;
 
 // The engine gets two seconds to stop tools and one to write its result.
+pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
 const LIMIT: usize = 4 * 1024 * 1024;
+// The reason the engine gives when Desktop's user turned an action down. Any
+// other reason is a rule's or the engine's own.
+const DECLINED: &str = "Declined in Desktop";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -54,6 +58,7 @@ pub struct Step {
     pub file: Option<String>,
     pub(crate) id: u64,
     pub(crate) call_id: String,
+    pub(crate) declined: bool,
     pub result: &'static str,
     pub output: String,
 }
@@ -109,21 +114,74 @@ pub struct Answer {
     pub diagnostic: String,
     // Whether the conversation shows the diagnostic.
     pub details: bool,
+    // What the engine is waiting for, while it waits.
+    pub notice: String,
+    // The tokens and estimated cost the engine reported for the turn.
+    pub usage: String,
+    // The confirmed model and level, then those the engine reports.
+    pub used: String,
     root: PathBuf,
     session: Option<String>,
     outcome: Option<&'static str>,
     ended: Option<String>,
     stop: Option<&'static str>,
+    // Each message of the turn by item id, until the result: a reply that is
+    // sent again voids its own. `text` joins them.
+    messages: Vec<(Option<u64>, String)>,
+    // The result's own account of a turn that did not complete.
+    error: String,
+    why: Option<&'static str>,
 }
 impl Answer {
     pub fn complete(&self) -> bool {
         self.status == "Complete"
+    }
+    /// How the turn ended, in the word a chat's row has room for.
+    pub fn label(&self) -> &'static str {
+        match self.status {
+            "Complete" => "Done",
+            "Finished with errors" => "Errors",
+            "Stopped" => "Stopped",
+            "Tool refused" if self.why == Some(USER_DECLINED) => "Declined",
+            "Tool refused" => "Blocked",
+            _ => "Failed",
+        }
+    }
+    // The index of the message `id` names, added when it is new.
+    fn message(&mut self, id: Option<u64>) -> usize {
+        self.messages
+            .iter()
+            .position(|(known, _)| *known == id)
+            .unwrap_or_else(|| {
+                self.messages.push((id, String::new()));
+                self.messages.len() - 1
+            })
+    }
+    // Separates messages as `axio sessions export` does, so a chat reads the
+    // same once it is reopened.
+    fn join(&mut self) {
+        self.text.clear();
+        for (_, message) in &self.messages {
+            if message.trim().is_empty() {
+                continue;
+            }
+            self.text.truncate(self.text.trim_end().len());
+            if !self.text.is_empty() {
+                self.text.push_str("\n\n");
+            }
+            self.text.push_str(message);
+        }
     }
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
         let kind = v["type"].as_str().ok_or(())?;
         if self.outcome.is_some() || self.review.is_some() {
             return Err(());
+        }
+        // Whatever comes next, the wait the notice describes is over.
+        if !self.notice.is_empty() {
+            self.notice.clear();
+            self.status = "Thinking";
         }
         match kind {
             "turn.started" => {
@@ -150,8 +208,32 @@ impl Answer {
                 if self.text.len() + delta.len() > LIMIT {
                     return Err(());
                 }
-                self.text.push_str(delta);
+                let at = self.message(v["id"].as_u64());
+                let last = at + 1 == self.messages.len();
+                let message = &mut self.messages[at].1;
+                let appends = last && !message.trim().is_empty();
+                message.push_str(delta);
+                if appends {
+                    self.text.push_str(delta);
+                } else {
+                    self.join();
+                }
                 self.status = "Responding";
+            }
+            "item.completed" if v["item"]["type"] == "message" => {
+                if self.ended.is_some() || self.session.is_none() {
+                    return Err(());
+                }
+                let text = v["item"]["text"].as_str().ok_or(())?;
+                let at = self.message(v["id"].as_u64());
+                if self.messages[at].1 != text {
+                    let others = self.text.len().saturating_sub(self.messages[at].1.len());
+                    if others + text.len() > LIMIT {
+                        return Err(());
+                    }
+                    self.messages[at].1 = text.into();
+                    self.join();
+                }
             }
             "item.started" if v["item"]["type"] == "tool_call" => {
                 let name = match v["item"]["name"].as_str() {
@@ -220,11 +302,14 @@ impl Answer {
                     step.result = match item["status"].as_str() {
                         Some("done") => "Done",
                         Some("failed") => "Failed",
+                        Some("not_run") if step.declined => "Declined",
+                        Some("not_run") if item["reason"] == "refused" => "Blocked",
                         Some("not_run") => "Skipped",
                         Some("interrupted") => "Stopped",
                         _ => return Err(()),
                     };
-                    if step.name == "Shell requested" || step.result != "Done" {
+                    // A declined call's output only repeats that to the model.
+                    if !step.declined && (step.name == "Shell requested" || step.result != "Done") {
                         step.output = redact(
                             item["output"].as_str().unwrap_or_default(),
                             std::env::home_dir().as_deref(),
@@ -238,11 +323,32 @@ impl Answer {
                 }
                 self.status = "Thinking";
             }
-            // Calls from a reply that is sent again never ran.
+            // It comes just before the call's result.
+            "tool.refused" => {
+                let call = v["call_id"].as_str().ok_or(())?;
+                if let Some(step) = self
+                    .tools
+                    .iter_mut()
+                    .rev()
+                    .find(|s| s.call_id == call && s.result.is_empty())
+                {
+                    step.declined = v["reason"] == DECLINED;
+                }
+            }
+            // A reply that is sent again voids its text and the calls it
+            // had started, which never ran. Earlier replies stand.
             "step.retrying" => {
                 let void = v["discarded"].as_array().ok_or(())?;
-                self.tools
-                    .retain(|s| !void.iter().any(|id| id.as_u64() == Some(s.id)));
+                let gone = |id: u64| void.iter().any(|v| v.as_u64() == Some(id));
+                self.tools.retain(|s| !gone(s.id));
+                self.messages.retain(|(id, _)| !id.is_some_and(gone));
+                self.join();
+                self.status = retrying(v["attempt"].as_u64());
+                self.notice = wait(&v, !void.is_empty());
+            }
+            "compaction.started" => {
+                self.status = "Compacting";
+                self.notice = "Summarizing earlier messages to free up context.".into();
             }
             "turn.ended" => {
                 if self.ended.is_some() || self.session.is_none() {
@@ -260,32 +366,49 @@ impl Answer {
                 {
                     return Err(());
                 }
+                self.used = crate::choice::used(&v);
                 self.stop = stop(&v["stop"]).or(self.stop);
-                self.outcome = Some(
-                    if v["refusals"]
-                        .as_array()
-                        .is_some_and(|list| !list.is_empty())
-                    {
-                        "Tool refused"
-                    } else if v["outcome"] == "completed"
-                        && v["turn_outcome"] == "completed"
-                        && v["exit_code"] == 0
-                        && v["cleanup"] == "complete"
-                    {
-                        "Complete"
-                    } else if v["turn_outcome"] == "completed"
-                        && v["strict"] == true
-                        && v["exit_code"] == 1
-                        && v["cleanup"] == "complete"
-                        && self.tools.iter().any(|s| s.result == "Failed")
-                    {
-                        "Finished with errors"
-                    } else if v["outcome"] == "interrupted" {
-                        "Stopped"
-                    } else {
-                        "Turn failed"
-                    },
-                );
+                self.usage = spent(&v["usage"], &v["cost"]);
+                self.messages = Vec::new();
+                let error = v["error"].as_str().unwrap_or_default();
+                let refusals = v["refusals"].as_array().map_or(&[][..], Vec::as_slice);
+                let declined = refusals.iter().filter(|r| r["reason"] == DECLINED).count();
+                // A refusal explains only a turn that otherwise completed. One
+                // that failed, was not recorded or had a tool fail has a cause
+                // of its own.
+                let outcome = if v["turn_outcome"] == "interrupted" || v["outcome"] == "interrupted"
+                {
+                    "Stopped"
+                } else if v["turn_outcome"] != "completed" || error.starts_with(UNRECORDED) {
+                    "Turn failed"
+                } else if v["strict"] == true
+                    && v["exit_code"] == 1
+                    && v["cleanup"] == "complete"
+                    && self.tools.iter().any(|s| s.result == "Failed")
+                {
+                    "Finished with errors"
+                } else if !refusals.is_empty() {
+                    "Tool refused"
+                } else if v["outcome"] == "completed"
+                    && v["exit_code"] == 0
+                    && v["cleanup"] == "complete"
+                {
+                    "Complete"
+                } else {
+                    "Turn failed"
+                };
+                self.why = match outcome {
+                    "Turn failed" => hint(error),
+                    "Tool refused" if declined == refusals.len() => Some(USER_DECLINED),
+                    "Tool refused" if declined > 0 => Some(
+                        "Some actions did not run. You declined at least one, and Axio blocked another.",
+                    ),
+                    _ => None,
+                };
+                if outcome == "Turn failed" {
+                    self.error = redact(error, std::env::home_dir().as_deref());
+                }
+                self.outcome = Some(outcome);
             }
             _ => {}
         }
@@ -297,6 +420,97 @@ fn stop(value: &Value) -> Option<&'static str> {
     ["provider", "tool", "step_limit", "output", "input"]
         .into_iter()
         .find(|s| value == s)
+}
+
+// The conversation redraws when the status changes, so each attempt has its
+// own. The engine makes at most four.
+fn retrying(attempt: Option<u64>) -> &'static str {
+    match attempt {
+        Some(2) => "Retrying, attempt 2",
+        Some(3) => "Retrying, attempt 3",
+        Some(4) => "Retrying, attempt 4",
+        _ => "Retrying",
+    }
+}
+
+// Why a request is sent again, how long that waits and which attempt it is.
+fn wait(v: &Value, discarded: bool) -> String {
+    let mut out = String::new();
+    if v["purpose"] == "compaction" {
+        out.push_str("Summarizing earlier messages. ");
+    }
+    out.push_str(match v["reason"].as_str() {
+        Some("rate_limit") => "The provider limited the request rate",
+        Some("overloaded") => "The provider is overloaded",
+        Some("server_error") => "The provider had a server error",
+        Some("network") => "The connection to the provider failed",
+        Some("ended_early") => "The reply ended early",
+        Some("context_length") => "The request was too long for the model",
+        _ => "The request failed",
+    });
+    // A failure inside a reply comes with status 200, which explains nothing.
+    if let Some(status) = v["status"].as_u64().filter(|s| (400..600).contains(s)) {
+        out.push_str(&format!(" (status {status})"));
+    }
+    out.push('.');
+    if discarded {
+        out.push_str(" The partial reply was discarded.");
+    }
+    let next = match (v["attempt"].as_u64(), v["attempts"].as_u64()) {
+        (Some(attempt), Some(attempts)) => format!("attempt {attempt} of {attempts}"),
+        _ => {
+            out.push_str(" Trying again.");
+            return out;
+        }
+    };
+    out.push_str(&match v["delay_ms"].as_u64().map(|ms| ms.div_ceil(1000)) {
+        Some(0) => format!(" Sending {next} now."),
+        Some(seconds) => format!(" Waiting {seconds} s before {next}."),
+        None => format!(" Waiting before {next}."),
+    });
+    out
+}
+
+// The turn's tokens and estimated cost in the CLI's words. What the engine
+// did not report is left out, never added up here or shown as zero.
+fn spent(usage: &Value, cost: &Value) -> String {
+    let count = |key: &str| usage[key].as_u64();
+    let mut parts = Vec::new();
+    if let Some(input) = count("input_tokens") {
+        let cached = count("cached_tokens")
+            .filter(|&n| n > 0)
+            .map_or(String::new(), |n| format!(" ({} cached)", grouped(n)));
+        parts.push(format!("{} tokens in{cached}", grouped(input)));
+    }
+    if let Some(output) = count("output_tokens") {
+        let unit = if parts.is_empty() { " tokens" } else { "" };
+        parts.push(format!("{}{unit} out", grouped(output)));
+    }
+    if cost["source"] == "estimate"
+        && let Some(usd) = cost["usd"].as_f64().filter(|n| (0. ..1e9).contains(n))
+    {
+        let fine = (usd * 1e4).round() as u64;
+        let cents = (usd * 100.).round() as u64;
+        parts.push(match fine {
+            _ if usd == 0. => "$0".into(),
+            0 => "<$0.0001".into(),
+            1..10_000 => format!("~$0.{fine:04}"),
+            _ => format!("~${}.{:02}", grouped(cents / 100), cents % 100),
+        });
+    }
+    parts.join(" · ")
+}
+
+fn grouped(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 // Untrusted text as one line of at most `limit` characters, with nothing
@@ -312,6 +526,10 @@ fn one_line(text: &str, limit: usize) -> String {
     }
 }
 
+const USER_DECLINED: &str = "You declined an action, so it did not run.";
+// How the engine's message begins when a finished turn was not saved.
+const UNRECORDED: &str = "Could not record the session";
+
 /// Why a turn that did not complete ended, in plain language.
 fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'static str {
     if matches!(status, "Complete" | "Stopped") {
@@ -321,7 +539,9 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
         return hint;
     }
     match (status, stop) {
-        ("Tool refused", _) => "An action was declined or blocked by the current permissions.",
+        ("Tool refused", _) => {
+            "The current permissions or a safety check blocked an action, so it did not run."
+        }
         ("Finished with errors", _) => {
             "The agent finished, but at least one tool failed. Check each result, including any retry."
         }
@@ -339,17 +559,88 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
     }
 }
 
-// Setup problems the engine reports on stderr, said plainly.
-fn hint(stderr: &str) -> Option<&'static str> {
-    if stderr.contains("No model is configured") {
-        Some("No model is configured. Choose ChatGPT or set a default model for Axio.")
-    } else if stderr.contains("auth login") || stderr.contains("sign in") {
-        Some("You are not signed in. Run axio auth login chatgpt in the terminal.")
-    } else if stderr.contains("API key") || stderr.contains("auth set") {
-        Some("The provider has no usable API key. Run axio auth set in the terminal.")
-    } else {
-        None
+// Problems the engine names in its result, or on stderr before the turn
+// begins, said plainly with what to do. The first match wins: a missing model
+// also mentions signing in, and a used-up quota is not a missing key.
+fn hint(text: &str) -> Option<&'static str> {
+    const SIGNED_OUT: &str = "You are not signed in. Run axio auth login chatgpt in the terminal.";
+    const NO_KEY: &str = "The provider has no usable API key. Run axio auth set in the terminal.";
+    const HINTS: [(&str, &str); 17] = [
+        (
+            "No model is configured",
+            "No model is configured. Choose a model for this chat or set a default for Axio.",
+        ),
+        (
+            "Choose a model from",
+            "This ChatGPT account does not list the chosen model. Choose another, or run axio auth login chatgpt in the terminal to refresh the list.",
+        ),
+        (
+            "unsupported by the ChatGPT plan",
+            "The ChatGPT plan does not support the chosen model or a feature it needs. Choose another model.",
+        ),
+        (
+            "plan access",
+            "This ChatGPT account or workspace does not allow plan access. Check its permissions.",
+        ),
+        (
+            "usage limit reached",
+            "The ChatGPT usage limit was reached. Review it at chatgpt.com/settings/usage.",
+        ),
+        (
+            "app limits",
+            "The ChatGPT usage limit may have been reached. Review it at chatgpt.com/settings/usage.",
+        ),
+        (
+            "ChatGPT authentication failed",
+            "ChatGPT did not accept the saved sign-in. Run axio auth login chatgpt in the terminal.",
+        ),
+        ("auth login", SIGNED_OUT),
+        ("sign in", SIGNED_OUT),
+        (
+            "no quota left",
+            "The provider account has no quota left. Check its billing or choose another model.",
+        ),
+        (
+            "rate limit was reached",
+            "The provider limited the request rate. Try again later.",
+        ),
+        (
+            "provider is overloaded",
+            "The provider is overloaded. Try again later.",
+        ),
+        (
+            "too long for the model",
+            "The conversation is too long for the model. Start a new chat.",
+        ),
+        (
+            "Check that the model id is right",
+            "The provider rejected the request. Check that the model id is right.",
+        ),
+        (
+            UNRECORDED,
+            "Axio could not save this chat. Check the free disk space and folder permissions.",
+        ),
+        ("API key", NO_KEY),
+        ("auth set", NO_KEY),
+    ];
+    HINTS
+        .iter()
+        .find(|(said, _)| text.contains(said))
+        .map(|(_, hint)| *hint)
+}
+
+// The result's error, then what else the engine printed. Both are redacted
+// already, and the second pass keeps them within one bound together.
+fn evidence(error: &str, printed: String) -> String {
+    if error.is_empty() {
+        return printed;
     }
+    let mut out = error.to_owned();
+    for line in printed.lines().filter(|l| !error.lines().any(|e| e == *l)) {
+        out.push('\n');
+        out.push_str(line);
+    }
+    redact(&out, None)
 }
 
 const SHOWN_LINES: usize = 24;
@@ -520,7 +811,7 @@ pub struct Agent {
     last_update: u64,
     pub history: Vec<Answer>,
     pub session: Option<String>,
-    pub chatgpt: bool,
+    pub choice: crate::choice::Choice,
     flight: Option<Flight>,
 }
 fn elapsed(seconds: u64) -> String {
@@ -560,9 +851,6 @@ impl Agent {
         let answer = self.history.last()?;
         (answer.session.is_none() && (self.running() || answer.status == "Could not start"))
             .then_some(answer.prompt.as_str())
-    }
-    pub fn model(&self) -> Option<&'static str> {
-        self.chatgpt.then_some("chatgpt:gpt-6-luna")
     }
     #[cfg(test)]
     fn last(&self) -> &Answer {
@@ -678,7 +966,7 @@ impl Agent {
             root,
             ..Default::default()
         });
-        if self.history.len() > 100 {
+        if self.history.len() > HISTORY_LIMIT {
             self.history.remove(0);
         }
         Ok(())
@@ -754,9 +1042,11 @@ impl Agent {
                 libc::kill(f.child.id() as i32, libc::SIGINT);
             }
             f.replies.take();
-            self.history.last_mut().unwrap().review = None;
             f.stopped = Some(Instant::now());
-            self.history.last_mut().unwrap().status = "Stopping";
+            let answer = self.history.last_mut().unwrap();
+            answer.review = None;
+            answer.notice.clear();
+            answer.status = "Stopping";
         }
     }
     pub fn pump(&mut self) -> bool {
@@ -783,6 +1073,10 @@ impl Agent {
                         f.error = Some("Invalid engine stream");
                         let _ = f.child.kill();
                     }
+                    if f.stopped.is_some() {
+                        answer.notice.clear();
+                        answer.status = "Stopping";
+                    }
                     if self.session.is_none() {
                         self.session.clone_from(&answer.session)
                     }
@@ -804,6 +1098,7 @@ impl Agent {
                         Err(_) => false,
                     };
                     answer.review = None;
+                    answer.notice.clear();
                     answer.status = if f.stopped.is_some() {
                         "Stopped"
                     } else if let Some(e) = f.error {
@@ -816,9 +1111,17 @@ impl Agent {
                             None => "Incomplete reply",
                         }
                     };
-                    answer.cause = cause(answer.status, answer.stop, f.hint);
+                    // Stderr also carries notices and refusals, so it names
+                    // the cause only when no result does.
+                    let hint = match answer.status {
+                        "Could not start" | "Incomplete reply" => f.hint,
+                        "Tool refused" | "Turn failed" => answer.why,
+                        _ => None,
+                    };
+                    answer.cause = cause(answer.status, answer.stop, hint);
                     if !answer.cause.is_empty() {
-                        answer.diagnostic = std::mem::take(&mut f.diagnostic);
+                        answer.diagnostic =
+                            evidence(&answer.error, std::mem::take(&mut f.diagnostic));
                     }
                     self.flight = None;
                     return true;

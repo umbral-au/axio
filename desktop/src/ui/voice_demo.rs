@@ -105,6 +105,22 @@ impl Axio {
         let typed = !self.project().chat().note.trim().is_empty();
         let controls = row().h(px(35.)).gap(px(3.)).text_size(type_size(12.));
         #[cfg(feature = "voice-local")]
+        let controls = controls.when(
+            cfg!(feature = "voice-integrated") && self.voice.hands_free.is_none(),
+            |s| {
+                s.child(
+                    button(
+                        "agent-mode",
+                        if compact { "" } else { "Agent" },
+                        Icon::Chat,
+                        Command::ToggleVoice,
+                        cx,
+                    )
+                    .aria_label("Leave local voice and return to the agent composer"),
+                )
+            },
+        );
+        #[cfg(feature = "voice-local")]
         let (controls, mute) = {
             let mute = button(
                 "reply-voice",
@@ -263,6 +279,10 @@ impl Axio {
     }
 
     pub(super) fn voice_prompt(&self, view: Div, cx: &mut Context<Self>) -> Div {
+        #[cfg(feature = "voice-local")]
+        if !self.voice_controls {
+            return view.key_context("AgentComposer");
+        }
         let busy = self.voice.active.is_some();
         #[cfg(feature = "voice-local")]
         let busy = busy || self.replies.busy() || self.voice.hands_free.is_some();

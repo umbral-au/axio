@@ -23,11 +23,17 @@ macro_rules! shortcut {
         }
     }};
 }
+// Windows reports AltGr as Ctrl+Alt, so in the shell these shortcuts would
+// take characters that some layouts type, such as ą on AltGr+A.
+fn takes_typed_text(key: &str) -> bool {
+    key.strip_prefix("ctrl-alt-")
+        .is_some_and(|key| key.chars().count() == 1)
+}
 fn bind(key: &'static str, action: impl gpui::Action, context: Option<&str>) -> KeyBinding {
     let context = if !cfg!(target_os = "macos")
         && key.starts_with("ctrl-")
         && (!key.contains("shift") || key == "ctrl-shift-f")
-        && !key.contains("alt")
+        && (!key.contains("alt") || cfg!(windows) && takes_typed_text(key))
         && context.is_none()
         && key != "ctrl-tab"
     {
@@ -81,6 +87,12 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("-"), SmallerText, Some("Axio")),
         bind(shortcut!("0"), DefaultText, Some("Axio")),
         bind(shortcut!("alt-n"), NewFile, None),
+        bind("f2", MoveFile, Some("ProjectFiles")),
+        bind(
+            hint("cmd-backspace", "delete"),
+            DeleteFile,
+            Some("ProjectFiles"),
+        ),
         bind(shortcut!("alt-a"), NextReview, None),
         bind(shortcut!("alt-u"), NextUnread, None),
         bind("up", PickPrevious, Some("Picker")),
@@ -108,6 +120,8 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("enter"), AskAgent, Some("!Picker")),
         #[cfg(feature = "voice-demo")]
         bind(shortcut!("enter"), AskAgent, Some("ChatField")),
+        #[cfg(feature = "voice-local")]
+        bind(shortcut!("enter"), AskAgent, Some("AgentComposer")),
         #[cfg(feature = "voice-local")]
         bind(
             shortcut!("enter"),
@@ -253,6 +267,29 @@ mod tests {
     }
 
     #[test]
+    fn altgr_types_in_the_windows_shell_instead_of_running_a_shortcut() {
+        for key in ["ctrl-alt-a", "ctrl-alt-n", "ctrl-alt-s"] {
+            assert!(takes_typed_text(key));
+        }
+        for key in ["ctrl-alt-up", "ctrl-alt-left", "ctrl-a", "ctrl-shift-a"] {
+            assert!(!takes_typed_text(key));
+        }
+        for (key, name) in [
+            ("cmd-alt-a", "NextReview"),
+            ("cmd-alt-n", "NewFile"),
+            ("cmd-alt-s", "SaveAll"),
+            ("cmd-alt-u", "NextUnread"),
+            ("cmd-alt-w", "CloseFile"),
+        ] {
+            assert_eq!(bound(key, &["Axio", "FileEditor"]), action(name));
+            assert_eq!(
+                bound(key, &["Axio", "Terminal TerminalGrid"]),
+                if cfg!(windows) { None } else { action(name) }
+            );
+        }
+    }
+
+    #[test]
     fn output_find_is_local_to_the_grid_and_escape_returns_to_live() {
         assert_eq!(
             bound("cmd-f", &["Axio", "Terminal TerminalGrid"]),
@@ -336,6 +373,20 @@ mod tests {
             assert_eq!(bound(key, &["Axio", "FileEditor"]), action(action_name));
         }
         assert_eq!(bound("cmd-w", &["Axio", "FileEditor"]), action("Close"));
+    }
+
+    #[test]
+    fn file_management_keys_belong_to_the_files_list_only() {
+        for (key, name) in [
+            ("f2", "MoveFile"),
+            (hint("cmd-backspace", "delete"), "DeleteFile"),
+        ] {
+            assert_eq!(bound(key, &["Axio", "ProjectFiles"]), action(name));
+            for area in ["FileEditor", "Picker", "VoicePrompt", "Transcript"] {
+                assert_eq!(bound(key, &["Axio", area]), None);
+            }
+            assert_eq!(bound(key, &["Axio", "Terminal TerminalGrid"]), None);
+        }
     }
 
     #[test]

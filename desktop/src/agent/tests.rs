@@ -791,3 +791,597 @@ fn review_rejects_invisible_controls_in_command_diff_and_path() {
     assert!(request("shell", "", "echo cafe\u{301} 山").is_ok());
     assert!(request("edit_file", "a", "-a\n+\tb\n").is_ok());
 }
+
+fn feed(answer: &mut Answer, events: &[Value]) {
+    for event in events {
+        answer.event(event.to_string().as_bytes()).unwrap();
+    }
+}
+
+fn begun() -> Answer {
+    let mut answer = Answer::default();
+    feed(
+        &mut answer,
+        &[serde_json::json!({"type":"turn.started","session":"local-one","version":1})],
+    );
+    answer
+}
+
+fn opened(id: u64, kind: &str) -> Value {
+    serde_json::json!({"type":"item.started","id":id,"item":{"type":kind,"text":""}})
+}
+
+fn delta(id: u64, kind: &str, text: &str) -> Value {
+    serde_json::json!({"type":"item.delta","id":id,"kind":kind,"delta":text})
+}
+
+fn completed(id: u64, text: &str) -> Value {
+    serde_json::json!({"type":"item.completed","id":id,"item":{"type":"message","text":text},"stop":null})
+}
+
+fn call(id: u64, name: &str, arguments: Value) -> [Value; 2] {
+    let item = |arguments: String| serde_json::json!({"type":"tool_call","call_id":format!("c{id}"),"name":name,"arguments":arguments});
+    [
+        serde_json::json!({"type":"item.started","id":id,"item":item(String::new())}),
+        serde_json::json!({"type":"item.completed","id":id,"item":item(arguments.to_string()),"stop":null}),
+    ]
+}
+
+fn retrying(attempt: u64, discarded: &[u64], fields: Value) -> Value {
+    let mut event = serde_json::json!({
+        "type":"step.retrying","step":1,"purpose":"turn","attempt":attempt,"attempts":4,
+        "delay_ms":8000,"reason":"rate_limit","status":429,"sent":true,"broken":false,
+        "discarded":discarded,
+    });
+    for (key, value) in fields.as_object().unwrap() {
+        event[key] = value.clone();
+    }
+    event
+}
+
+/// The end of a turn: `turn.ended`, then the result with `fields` over it.
+fn ended(turn: &str, stop: Value, fields: Value) -> [Value; 2] {
+    let mut result = serde_json::json!({
+        "type":"result","version":1,"session":"local-one","turn_outcome":turn,"outcome":turn,
+        "stop":stop,"strict":true,"cleanup":"complete","error":null,"refusals":[],
+        "exit_code":match turn { "completed" => 0, "interrupted" => 130, _ => 1 },
+        "usage":null,"cost":null,
+    });
+    for (key, value) in fields.as_object().unwrap() {
+        result[key] = value.clone();
+    }
+    [
+        serde_json::json!({"type":"turn.ended","outcome":turn,"stop":stop}),
+        result,
+    ]
+}
+
+#[cfg(unix)]
+fn refusal(reason: &str) -> Value {
+    serde_json::json!({"call_id":"c1","tool":"shell","decision":"deny","reason":reason})
+}
+
+#[test]
+fn a_reply_sent_again_replaces_only_its_own_text() {
+    let broken = serde_json::json!({"reason":"network","status":null,"broken":true});
+    let mut answer = begun();
+    feed(
+        &mut answer,
+        &[
+            opened(1, "message"),
+            delta(1, "message", "par"),
+            retrying(2, &[1], broken.clone()),
+        ],
+    );
+    assert_eq!(answer.text, "");
+    feed(
+        &mut answer,
+        &[
+            opened(2, "message"),
+            delta(2, "message", "partial"),
+            completed(2, "partial"),
+        ],
+    );
+    assert_eq!(answer.text, "partial");
+
+    // A later step that breaks off leaves the earlier step's text and calls.
+    let [started, done] = call(3, "read_file", serde_json::json!({"path":"a.rs"}));
+    let [void, _] = call(6, "shell", serde_json::json!({"command":"ls"}));
+    feed(
+        &mut answer,
+        &[
+            started,
+            done,
+            opened(4, "reasoning"),
+            opened(5, "message"),
+            delta(5, "message", "The fi"),
+            void,
+            retrying(2, &[4, 5, 6], broken),
+        ],
+    );
+    assert_eq!(answer.text, "partial");
+    assert_eq!(answer.tools.len(), 1);
+    feed(
+        &mut answer,
+        &[opened(7, "message"), delta(7, "message", "The file")],
+    );
+    assert_eq!(answer.text, "partial\n\nThe file");
+}
+
+#[test]
+fn messages_stay_apart_as_they_do_in_a_reopened_chat() {
+    let mut answer = begun();
+    let first = "Look:\n\n```rust\nfn a() {}\n```";
+    feed(
+        &mut answer,
+        &[
+            opened(1, "message"),
+            delta(1, "message", first),
+            delta(1, "message", "\n"),
+            completed(1, &format!("{first}\n")),
+            // A message that never says anything leaves no gap.
+            opened(2, "message"),
+            completed(2, ""),
+            opened(3, "message"),
+            delta(3, "message", "```\nb\n"),
+            delta(3, "message", "```"),
+            completed(3, "```\nb\n```"),
+            opened(4, "message"),
+            delta(4, "message", "Do"),
+            delta(4, "message", "ne."),
+            completed(4, "Done."),
+        ],
+    );
+    // `axio sessions export` ends each message and puts a blank line between.
+    assert_eq!(answer.text, format!("{first}\n\n```\nb\n```\n\nDone."));
+    let kinds: Vec<_> = markdown::parse(&answer.text)
+        .iter()
+        .map(|b| b.kind)
+        .collect();
+    use markdown::Kind::*;
+    assert_eq!(kinds, [Paragraph, Code, Code, Paragraph]);
+}
+
+#[test]
+fn text_belongs_to_the_message_it_names_and_the_completed_text_wins() {
+    let mut answer = begun();
+    feed(
+        &mut answer,
+        &[
+            opened(1, "message"),
+            delta(1, "message", "one"),
+            opened(2, "message"),
+            delta(2, "message", "two"),
+            delta(1, "message", " more"),
+        ],
+    );
+    assert_eq!(answer.text, "one more\n\ntwo");
+    feed(&mut answer, &[completed(2, "two, in full")]);
+    assert_eq!(answer.text, "one more\n\ntwo, in full");
+    // Text without an owner or over the limit is still an error.
+    let long = "x".repeat(LIMIT);
+    let event = |v: Value| v.to_string().into_bytes();
+    assert!(answer.event(&event(delta(3, "message", &long))).is_err());
+    assert!(answer.event(&event(completed(1, &long))).is_err());
+    assert!(
+        answer
+            .event(br#"{"type":"item.completed","id":9,"item":{"type":"message"}}"#)
+            .is_err()
+    );
+    assert_eq!(answer.text, "one more\n\ntwo, in full");
+}
+
+#[test]
+fn a_wait_to_send_again_shows_its_cause_length_and_attempt_until_the_reply_resumes() {
+    let mut answer = begun();
+    feed(
+        &mut answer,
+        &[retrying(2, &[], serde_json::json!({"delay_ms":7200}))],
+    );
+    assert_eq!(answer.status, "Retrying, attempt 2");
+    assert_eq!(
+        answer.notice,
+        "The provider limited the request rate (status 429). Waiting 8 s before attempt 2 of 4."
+    );
+    // The conversation redraws on a new status, so each attempt has its own.
+    let broken =
+        serde_json::json!({"reason":"ended_early","status":200,"broken":true,"delay_ms":0});
+    feed(&mut answer, &[retrying(3, &[1], broken)]);
+    assert_eq!(answer.status, "Retrying, attempt 3");
+    assert_eq!(
+        answer.notice,
+        "The reply ended early. The partial reply was discarded. Sending attempt 3 of 4 now."
+    );
+    feed(&mut answer, &[opened(2, "reasoning")]);
+    assert_eq!((answer.status, answer.notice.as_str()), ("Thinking", ""));
+    // Values a newer engine could send are left out, never guessed.
+    let newer = serde_json::json!({"reason":"solar_flare","status":null,"attempts":null,"delay_ms":null,"attempt":null});
+    feed(&mut answer, &[retrying(4, &[], newer)]);
+    assert_eq!(
+        (answer.status, answer.notice.as_str()),
+        ("Retrying", "The request failed. Trying again.")
+    );
+    assert!(
+        answer
+            .event(br#"{"type":"step.retrying","attempt":2}"#)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_compaction_is_shown_while_it_runs_and_through_its_own_retry() {
+    let mut answer = begun();
+    feed(
+        &mut answer,
+        &[
+            opened(1, "message"),
+            delta(1, "message", "Kept."),
+            completed(1, "Kept."),
+            serde_json::json!({"type":"compaction.started","step":2,"automatic":true,"trigger":"threshold","tokens":900,"threshold":800}),
+        ],
+    );
+    assert_eq!(answer.status, "Compacting");
+    assert_eq!(
+        answer.notice,
+        "Summarizing earlier messages to free up context."
+    );
+    feed(
+        &mut answer,
+        &[retrying(
+            2,
+            &[],
+            serde_json::json!({"purpose":"compaction","reason":"overloaded","status":529}),
+        )],
+    );
+    assert_eq!(answer.status, "Retrying, attempt 2");
+    assert_eq!(
+        answer.notice,
+        "Summarizing earlier messages. The provider is overloaded (status 529). Waiting 8 s before attempt 2 of 4."
+    );
+    feed(
+        &mut answer,
+        &[
+            serde_json::json!({"type":"compaction.completed","step":2,"automatic":true,"outcome":"compacted"}),
+        ],
+    );
+    assert_eq!((answer.status, answer.notice.as_str()), ("Thinking", ""));
+    assert_eq!(answer.text, "Kept.");
+}
+
+#[test]
+fn usage_and_cost_are_the_ones_the_engine_reports_and_never_a_sum() {
+    let shown = |usage: Value, cost: Value| {
+        let mut answer = begun();
+        feed(
+            &mut answer,
+            &[
+                serde_json::json!({"type":"step.usage","step":1,"purpose":"turn","usage":{"input_tokens":7,"output_tokens":7},"cost":{"usd":7.0,"source":"estimate"}}),
+            ],
+        );
+        assert_eq!(answer.usage, "", "one reply is not the turn's total");
+        feed(
+            &mut answer,
+            &ended(
+                "completed",
+                Value::Null,
+                serde_json::json!({"usage":usage,"cost":cost}),
+            ),
+        );
+        answer.usage
+    };
+    let usage = serde_json::json!({"input_tokens":12830,"output_tokens":49,"total_tokens":12879,"cached_tokens":420,"cache_write_tokens":null});
+    let cost = |usd: f64| serde_json::json!({"usd":usd,"source":"estimate"});
+    assert_eq!(
+        shown(usage.clone(), cost(0.00162)),
+        "12,830 tokens in (420 cached) · 49 out · ~$0.0016"
+    );
+    assert_eq!(
+        shown(usage.clone(), Value::Null),
+        "12,830 tokens in (420 cached) · 49 out"
+    );
+    for (usd, text) in [
+        (0., "$0"),
+        (0.00001, "<$0.0001"),
+        (0.99996, "~$1.00"),
+        (3.456, "~$3.46"),
+    ] {
+        assert!(shown(usage.clone(), cost(usd)).ends_with(&format!(" · {text}")));
+    }
+    for bad in [cost(-1.), serde_json::json!({"usd":"free"})] {
+        assert!(!shown(usage.clone(), bad).contains('$'));
+    }
+    assert_eq!(shown(Value::Null, Value::Null), "");
+    assert_eq!(
+        shown(
+            serde_json::json!({"input_tokens":null,"output_tokens":5}),
+            Value::Null
+        ),
+        "5 tokens out"
+    );
+}
+
+/// Runs a turn whose engine writes `events` and `stderr`, then exits.
+#[cfg(unix)]
+fn scripted(events: &[Value], stderr: &str, code: u8) -> Agent {
+    let dir = fixture();
+    let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
+    std::fs::write(dir.join("events"), lines).unwrap();
+    std::fs::write(dir.join("errors"), stderr).unwrap();
+    let mut cmd = Command::new("/bin/sh");
+    cmd.env_clear()
+        .current_dir(&*dir)
+        .arg("-c")
+        .arg(format!("cat errors >&2; cat events; exit {code}"))
+        .env("PATH", "/usr/bin:/bin");
+    let mut agent = Agent::default();
+    agent.start(cmd, "check").unwrap();
+    finish(&mut agent);
+    agent
+}
+
+#[cfg(unix)]
+fn turn(events: impl IntoIterator<Item = Value>, stderr: &str, code: u8) -> Agent {
+    let start = serde_json::json!({"type":"turn.started","session":"local-one","version":1});
+    let events: Vec<_> = std::iter::once(start).chain(events).collect();
+    scripted(&events, stderr, code)
+}
+
+#[test]
+#[cfg(unix)]
+fn a_refusal_never_hides_why_the_turn_really_ended() {
+    let refused = serde_json::json!([refusal("a rule denies it")]);
+    let end = |outcome: &str, stop: Value, error: &str| {
+        let fields = serde_json::json!({"refusals":refused,"error":error});
+        ended(outcome, stop, fields)
+    };
+    let overloaded = "The provider is overloaded (status 529) after 4 attempts. Try again later.";
+    let agent = turn(
+        end("failed", "provider".into(), overloaded),
+        "Refused shell (c1): a rule denies it.\n",
+        1,
+    );
+    let answer = agent.last();
+    assert_eq!((answer.status, answer.label()), ("Turn failed", "Failed"));
+    assert_eq!(answer.cause, "The provider is overloaded. Try again later.");
+    // The error the engine names comes before what it printed on the way.
+    assert!(
+        answer.diagnostic.starts_with(overloaded),
+        "{}",
+        answer.diagnostic
+    );
+    assert!(answer.diagnostic.contains("Refused shell (c1)"));
+
+    let agent = turn(
+        end("failed", "step_limit".into(), "Reached the step limit."),
+        "",
+        1,
+    );
+    assert_eq!(agent.last().status, "Turn failed");
+    assert!(agent.last().cause.contains("step limit"));
+
+    let agent = turn(
+        end("interrupted", "cancelled".into(), "Interrupted."),
+        "",
+        130,
+    );
+    assert_eq!(agent.last().status, "Stopped");
+    assert_eq!(agent.last().cause, "");
+
+    // A tool that failed is worse news than an action turned down.
+    let mut events = Vec::from(call(1, "shell", serde_json::json!({"command":"ls"})));
+    events.push(serde_json::json!({"type":"item.completed","id":2,"stop":null,"item":{"type":"tool_result","call_id":"c1","status":"failed","output":"exit 7"}}));
+    let fields = serde_json::json!({
+        "refusals":[refusal(DECLINED)],"outcome":"failed","exit_code":1,
+        "error":"Strict mode: 2 of 2 tool calls did not succeed.",
+    });
+    events.extend(ended("completed", Value::Null, fields));
+    let agent = turn(events, "", 1);
+    let answer = agent.last();
+    assert_eq!(
+        (answer.status, answer.label()),
+        ("Finished with errors", "Errors")
+    );
+
+    // The reply finished, but the chat was not recorded.
+    let unsaved = "Could not record the session: disk full.";
+    let fields =
+        serde_json::json!({"refusals":refused,"error":unsaved,"outcome":"failed","exit_code":1});
+    let agent = turn(ended("completed", Value::Null, fields), "", 1);
+    assert_eq!(agent.last().status, "Turn failed");
+    assert!(
+        agent.last().cause.contains("save this chat"),
+        "{}",
+        agent.last().cause
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn declining_an_action_reads_differently_from_a_rule_blocking_it() {
+    let run = |reasons: &[&str]| {
+        let mut events = Vec::new();
+        for (n, reason) in reasons.iter().enumerate() {
+            let id = n as u64 + 1;
+            events.extend(call(id, "shell", serde_json::json!({"command":"ls"})));
+            events.push(serde_json::json!({"type":"tool.refused","call_id":format!("c{id}"),"tool":"shell","decision":"deny","reason":reason}));
+            events.push(serde_json::json!({"type":"item.completed","id":id + 10,"stop":null,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":"not_run","reason":"refused","output":format!("Refused: {reason}. Do not try the same call again.")}}));
+        }
+        let refusals: Vec<_> = reasons.iter().map(|r| refusal(r)).collect();
+        let error = "Strict mode: 1 of 1 tool call did not succeed.";
+        events.extend(ended(
+            "completed",
+            Value::Null,
+            serde_json::json!({"refusals":refusals,"outcome":"failed","exit_code":1,"error":error}),
+        ));
+        turn(events, "", 1)
+    };
+    let user = "Declined in Desktop";
+    // The words come from the model or a rule, so only the exact reason counts.
+    let rule = "a rule denies `echo Declined in Desktop`";
+    let agent = run(&[user]);
+    let answer = agent.last();
+    assert_eq!(
+        (answer.status, answer.label()),
+        ("Tool refused", "Declined")
+    );
+    assert_eq!(answer.cause, "You declined an action, so it did not run.");
+    assert_eq!(answer.tools[0].result, "Declined");
+    assert_eq!(answer.tools[0].output, "");
+
+    let agent = run(&[rule]);
+    let answer = agent.last();
+    assert_eq!((answer.status, answer.label()), ("Tool refused", "Blocked"));
+    assert_eq!(
+        answer.cause,
+        "The current permissions or a safety check blocked an action, so it did not run."
+    );
+    assert_eq!(answer.tools[0].result, "Blocked");
+    assert!(answer.tools[0].output.contains("a rule denies"));
+
+    let agent = run(&[user, rule]);
+    let answer = agent.last();
+    assert_eq!((answer.status, answer.label()), ("Tool refused", "Blocked"));
+    assert_eq!(
+        answer.cause,
+        "Some actions did not run. You declined at least one, and Axio blocked another."
+    );
+}
+
+#[test]
+fn each_setup_problem_names_its_own_fix() {
+    let signed_out = "Sign in with axio auth login chatgpt before using a chatgpt: model.";
+    let ineligible =
+        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.";
+    let says = |text: &str| hint(text).unwrap_or_else(|| panic!("no hint for {text}"));
+    assert!(says(signed_out).starts_with("You are not signed in."));
+    assert!(says(ineligible).starts_with("This ChatGPT account does not list the chosen model."));
+    for (text, start) in [
+        (
+            "No model is configured. Choose one with --model, and put an API key in OPENAI_API_KEY.",
+            "No model is configured.",
+        ),
+        (
+            "ChatGPT authentication failed. Run axio auth login chatgpt.",
+            "ChatGPT did not accept the saved sign-in.",
+        ),
+        (
+            "This request uses a model or feature unsupported by the ChatGPT plan. Try another ChatGPT model with /model.",
+            "The ChatGPT plan does not support",
+        ),
+        (
+            "ChatGPT plan access is unavailable for this account, workspace or policy.",
+            "This ChatGPT account or workspace does not allow",
+        ),
+        (
+            "ChatGPT usage limit reached. Manage usage at https://chatgpt.com/settings/usage",
+            "The ChatGPT usage limit",
+        ),
+        (
+            "Review your ChatGPT plan and app limits at https://chatgpt.com/settings/usage",
+            "The ChatGPT usage limit",
+        ),
+        (
+            "OPENAI_API_KEY is not set to a usable API key. Run axio auth set openai in your shell.",
+            "The provider has no usable API key.",
+        ),
+        (
+            "The provider refused the API key in OPENAI_API_KEY (status 401).",
+            "The provider has no usable API key.",
+        ),
+        (
+            "The provider account has no quota left (status 429).",
+            "The provider account has no quota left.",
+        ),
+        (
+            "The provider's rate limit was reached (status 429) after 4 attempts. Try again later.",
+            "The provider limited the request rate.",
+        ),
+        (
+            "The conversation is too long for the model.",
+            "The conversation is too long",
+        ),
+        (
+            "The provider rejected the request (status 404). Check that the model id is right.",
+            "The provider rejected the request.",
+        ),
+    ] {
+        assert!(says(text).starts_with(start), "{text} gave {}", says(text));
+    }
+    assert_eq!(hint("Provider failed."), None);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_provider_error_is_explained_from_the_result_and_stays_bounded_and_redacted() {
+    let error =
+        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.";
+    let fail = |error: Value, stderr: &str| {
+        let fields = serde_json::json!({"error":error});
+        turn(ended("failed", "provider".into(), fields), stderr, 1)
+    };
+    // Earlier notices on stderr neither choose the cause nor push the error out.
+    let noise = "Run axio auth login chatgpt for an API key.\n".repeat(60);
+    let agent = fail(error.into(), &noise);
+    let answer = agent.last();
+    assert!(
+        answer.cause.contains("does not list the chosen model"),
+        "{}",
+        answer.cause
+    );
+    assert!(answer.diagnostic.starts_with(error));
+    assert!(answer.diagnostic.lines().count() <= 25);
+    assert!(answer.diagnostic.len() <= 2100);
+
+    // The engine prints the same error last, and it is shown once.
+    let error = "The provider failed: refused token=abc123 for ops@example.invalid.";
+    let agent = fail(error.into(), &format!("{error}\n"));
+    let answer = agent.last();
+    assert!(answer.cause.contains("provider"));
+    assert!(!answer.diagnostic.contains("abc123") && !answer.diagnostic.contains("ops@"));
+    assert_eq!(
+        answer.diagnostic.matches("The provider failed").count(),
+        1,
+        "{}",
+        answer.diagnostic
+    );
+
+    // Without a structured error the engine's own output still explains it.
+    let agent = fail(Value::Null, "Provider failed.\n");
+    assert_eq!(agent.last().diagnostic, "Provider failed.");
+}
+
+#[test]
+#[cfg(unix)]
+fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
+    let dir = fixture();
+    let start = serde_json::json!({"type":"turn.started","session":"local-one","version":1});
+    let wait = retrying(2, &[], serde_json::json!({}));
+    let late = opened(1, "reasoning");
+    std::fs::write(dir.join("events"), format!("{start}\n{wait}\n")).unwrap();
+    std::fs::write(dir.join("late"), format!("{late}\n")).unwrap();
+    let mut cmd = Command::new("/bin/sh");
+    cmd.env_clear().current_dir(&*dir).arg("-c").arg(
+        "trap 'cat late; /bin/sleep 0.4; exit 130' INT; cat events; while :; do /bin/sleep 0.02; done",
+    );
+    cmd.env("PATH", "/usr/bin:/bin");
+    let mut agent = Agent::default();
+    agent.start(cmd, "check").unwrap();
+    let end = Instant::now() + Duration::from_secs(3);
+    while agent.last().notice.is_empty() {
+        assert!(Instant::now() < end, "no wait was shown");
+        agent.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(agent.activity().starts_with("Retrying, attempt 2 · "));
+    let id = agent.target().unwrap();
+    assert!(agent.stop_target(id));
+    let end = Instant::now() + Duration::from_secs(6);
+    while agent.running() {
+        assert!(Instant::now() < end, "turn did not exit");
+        assert_eq!(agent.last().status, "Stopping");
+        assert_eq!(agent.last().notice, "");
+        agent.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(agent.last().status, "Stopped");
+}

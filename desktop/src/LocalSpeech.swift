@@ -98,17 +98,43 @@ struct VoiceOnset {
     return best
   }
 
-  mutating func detect(_ pcm: AVAudioPCMBuffer) -> Bool {
+  // The first channel at about 8 kHz.
+  static func samples(_ pcm: AVAudioPCMBuffer, _ body: (Float) -> Void) {
     let step = max(1, Int((pcm.format.sampleRate / 8000).rounded()))
     let frames = stride(from: 0, to: Int(pcm.frameLength), by: step)
     let channels = pcm.format.isInterleaved ? Int(pcm.format.channelCount) : 1
-    var began = false
     if let data = pcm.floatChannelData {
-      for i in frames where push(data[0][i * channels]) { began = true }
+      for i in frames { body(data[0][i * channels]) }
     } else if let data = pcm.int16ChannelData {
-      for i in frames where push(Float(data[0][i * channels]) / 32768) { began = true }
+      for i in frames { body(Float(data[0][i * channels]) / 32768) }
     }
-    return began
+  }
+}
+
+// Whether the input has been quiet for 720 ms since a voice. Background noise
+// or a faint speaker never counts, so those turns end on the transcript.
+struct VoiceEnd {
+  private var energy: Float = 0
+  private var count = 0
+  private var loudest: Float = 0
+  private var frames = 0
+  private var spoken = false
+  var quiet: Bool { spoken && frames >= 36 }
+
+  mutating func push(_ sample: Float, began: Bool) {
+    if began { spoken = true }
+    energy += sample * sample
+    count += 1
+    guard count == 160 else { return }
+    let level = (energy / 160).squareRoot()
+    energy = 0
+    count = 0
+    loudest = max(loudest, level)
+    // Someone far from the microphone can trail off below a fixed level.
+    frames = level < min(0.0055, loudest / 8) ? frames + 1 : 0
+    // Words would have closed the turn by now. Wait for another voice, so an
+    // earlier loud sound can't make a faint question look like silence.
+    if frames == 100 { self = VoiceEnd() }
   }
 }
 
@@ -173,8 +199,11 @@ struct VoiceOnset {
 // The recognizer can batch provisional words about a second apart.
 // Its final segment already includes a pause. Allow a little more time
 // for the speaker to continue before closing the input stream.
+// Close sooner if the input itself has gone quiet after recognized words.
+// Finalizing still transcribes the audio the recognizer has not reported.
 struct SpeechPause {
   private var deadline: ContinuousClock.Instant?
+  var quiet = false
 
   mutating func heard(final: Bool, at now: ContinuousClock.Instant) {
     deadline = now + .milliseconds(final ? 500 : 1650)
@@ -182,7 +211,7 @@ struct SpeechPause {
 
   func ready(at now: ContinuousClock.Instant) -> Bool {
     guard let deadline else { return false }
-    return now >= deadline
+    return quiet || now >= deadline
   }
 }
 
@@ -243,7 +272,8 @@ enum LocalSpeech {
 
   @available(macOS 26, *)
   static func recognize(
-    _ audio: Audio, interruption: Interruption? = nil, progress: Progress? = nil
+    _ audio: Audio, interruption: Interruption? = nil, progress: Progress? = nil,
+    quiet: Progress? = nil
   ) async throws -> String {
     guard let locale = await available() else { throw Failure.unavailable }
     let module = SpeechTranscriber(
@@ -268,6 +298,7 @@ enum LocalSpeech {
     do {
       var converter: AVAudioConverter?
       var onset = VoiceOnset()
+      var end = VoiceEnd()
       for try await pcm in audio {
         try Task.checkCancellation()
         if converter == nil { converter = AVAudioConverter(from: pcm.format, to: format) }
@@ -286,7 +317,16 @@ enum LocalSpeech {
           return pcm
         }
         guard status != .error else { throw Failure.format }
-        if let interruption, onset.detect(buffer) { await interruption.possibleSpeech() }
+        var began = false
+        let wasQuiet = end.quiet
+        VoiceOnset.samples(buffer) { sample in
+          let voice = onset.push(sample)
+          if voice { began = true }
+          end.push(sample, began: voice)
+        }
+        if let interruption, began { await interruption.possibleSpeech() }
+        // Report a change before the recognizer can react to the same audio.
+        if let quiet, end.quiet != wasQuiet { await quiet(end.quiet) }
         if buffer.frameLength > 0, case .dropped = feed.yield(AnalyzerInput(buffer: buffer)) {
           throw Failure.overflow
         }
@@ -377,8 +417,10 @@ enum LocalSpeech {
       guard !Task.isCancelled else { return }
       do {
         var progress: LocalSpeech.Progress?
+        var quiet: LocalSpeech.Progress?
         if self.automatic {
           progress = { [weak self] final in self?.pause.heard(final: final, at: .now) }
+          quiet = { [weak self] now in self?.pause.quiet = now }
         }
         if let sample = self.sample {
           // Give the first spoken answer time to begin before the scripted speaker cuts in.
@@ -441,7 +483,7 @@ enum LocalSpeech {
           try engine.start()
           self.status = 1
           self.words = try await LocalSpeech.recognize(
-            stream, interruption: self.interruption, progress: progress)
+            stream, interruption: self.interruption, progress: progress, quiet: quiet)
         }
         self.status = 2
       } catch {

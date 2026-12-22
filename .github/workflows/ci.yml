@@ -76,21 +76,41 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs != 'true') }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
       - run: python -B .github/ci/verify.py
-      - name: Verify the macOS app on desktop pull requests
+      - name: Look for desktop changes
+        id: desktop
         if: github.event_name == 'pull_request'
         run: |
-          if git diff --quiet HEAD^1 HEAD -- desktop/ .github/workflows/ci.yml; then
-            exit 0
+          if ! git diff --quiet HEAD^1 HEAD -- desktop/ .github/workflows/ci.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           fi
+      - name: Verify the macOS app on desktop pull requests
+        if: steps.desktop.outputs.changed == 'true'
+        run: |
+          python3 -B -m unittest discover -s desktop/tests
           ./desktop/fetch.sh
           ./desktop/check.sh
+      # Hosted Macs are virtual machines with a paravirtual Metal device and
+      # a signed-in desktop session. If either is missing the app cannot
+      # open its window, and this step fails with the display report above it.
+      - name: Drive the app in a real window
+        if: steps.desktop.outputs.changed == 'true'
+        timeout-minutes: 15
+        run: |
+          system_profiler SPDisplaysDataType || echo "No display report"
+          ./desktop/check.sh --window
+          ./desktop/check.sh --voice-window
+      - name: Package the development app and open it
+        if: steps.desktop.outputs.changed == 'true'
+        timeout-minutes: 10
+        run: ./desktop/package.sh --check-launch
 
   desktop:
     name: desktop (${{ matrix.os }})
@@ -101,22 +121,28 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Build and test native desktop and offline voice paths
+      - name: Look for desktop changes
+        id: desktop
         shell: bash
         run: |
-          if git diff --quiet HEAD^1 HEAD -- desktop/ .github/workflows/ci.yml; then
-            exit 0
+          if ! git diff --quiet HEAD^1 HEAD -- desktop/ .github/workflows/ci.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           fi
+      - name: Build and test native desktop and offline voice paths
+        if: steps.desktop.outputs.changed == 'true'
+        shell: bash
+        run: |
+          python3 -B -m unittest discover -s desktop/tests
           if [[ $(uname -s) == Linux ]]; then
             sudo apt-get update
             sudo apt-get install -y libxkbcommon-x11-dev libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-xkb-dev libxcb-xinput-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libspeexdsp1 espeak-ng libsdl2-2.0-0 xvfb xauth mesa-vulkan-drivers fonts-dejavu-core
-            export CARGO_TARGET_DIR="$RUNNER_TEMP/axio-desktop"
             export AXIO_TEST_PORTABLE_AUDIO=1 AXIO_ESPEAK_NG=/usr/bin/espeak-ng
             AXIO_SPEEXDSP=$(dpkg-query -L libspeexdsp1 | grep '/libspeexdsp\.so\.1$')
             AXIO_SDL2=$(dpkg-query -L libsdl2-2.0-0 | grep '/libSDL2-2\.0\.so\.0$')
@@ -124,8 +150,32 @@ jobs:
           fi
           ./desktop/fetch.sh
           ./desktop/check.sh --voice-local
+      # Neither host has a GPU. Linux draws with Mesa's Vulkan software
+      # renderer under Xvfb. Windows draws with the Direct3D 11 software
+      # adapter that it lists after any hardware. If a runner image drops
+      # one, the app cannot open its window and this step fails.
+      - name: Drive the app in a real window
+        if: steps.desktop.outputs.changed == 'true'
+        timeout-minutes: 20
+        shell: bash
+        run: |
           if [[ $(uname -s) == Linux ]]; then
             xvfb-run -a ./desktop/check.sh --window
+            xvfb-run -a ./desktop/check.sh --voice-window
+          else
+            powershell.exe -NoProfile -Command "Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, VideoModeDescription" || echo "No display report"
+            ./desktop/check.sh --window
+            ./desktop/check.sh --voice-window
+          fi
+      - name: Package the development app and open it
+        if: steps.desktop.outputs.changed == 'true'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          if [[ $(uname -s) == Linux ]]; then
+            xvfb-run -a ./desktop/package.sh --check-launch
+          else
+            ./desktop/package.sh --check-launch
           fi
 
   baseline:

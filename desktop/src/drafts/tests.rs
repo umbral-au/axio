@@ -32,6 +32,23 @@ fn recent_projects_are_explicit_bounded_removable_and_expire() {
 }
 
 #[test]
+fn resume_all_rejects_expired_or_moved_shortcuts_and_preserves_recent_order() {
+    let (base, first, second) = (fixture(), fixture(), fixture());
+    for root in [&first, &second] {
+        recent::remember(&base, &root.canonicalize().unwrap(), None, 10).unwrap();
+    }
+    let rows = recent::load(&base, 11).unwrap();
+    let mut changed = rows.clone();
+    changed[1].chat = Some("a".repeat(64));
+    assert_eq!(recent::ready(&rows, &changed).len(), 1);
+    assert_eq!(
+        recent::ready(&rows, &rows).last().unwrap().path,
+        second.canonicalize().unwrap()
+    );
+    assert!(recent::ready(&rows, &recent::load(&base, 10 + TTL).unwrap()).is_empty());
+}
+
+#[test]
 fn opt_in_only_and_exclusive() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
@@ -197,6 +214,46 @@ fn unsafe_and_unreadable_stores_are_never_overwritten() {
 }
 
 #[test]
+fn clean_close_keeps_the_drafts_only_choice_without_paths_or_draft_text() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, false, None).unwrap();
+    p.select("src/clock.rs").unwrap();
+    p.flush_recovery(true).unwrap();
+    let path = p.root.clone();
+    drop(p);
+    assert!(Store::available(&base, &path));
+    let mut store = Store::open(&base, &path, now()).unwrap();
+    let doc = store.document(MAX_DISK).unwrap().unwrap();
+    assert!(doc["edits"].as_object().unwrap().is_empty());
+    assert!(doc["layout"].is_null());
+    assert!(!doc.to_string().contains("clock.rs"));
+    drop(store);
+    let expired = Store::open(&base, &path, now() + TTL + 1).unwrap();
+    assert!(!expired.path.exists());
+}
+
+#[test]
+fn closing_keeps_recovery_and_recent_projects_without_automatically_reopening_them() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    let path = p.root.clone();
+    p.enable_recovery(&base, false, None).unwrap();
+    recent::remember(&base, &path, None, now()).unwrap();
+    p.chat_mut().note = "next idea".into();
+    p.loading = true;
+    assert!(p.close_preserving_data().is_err());
+    p.loading = false;
+    p.close_preserving_data().unwrap();
+    assert!(p.root.as_os_str().is_empty());
+    assert_eq!(recent::load(&base, now()).unwrap()[0].path, path);
+    let mut reopened = Project::open(&root).unwrap();
+    assert!(reopened.chat().note.is_empty());
+    assert_eq!(reopened.enable_recovery(&base, true, None).unwrap(), 1);
+    assert_eq!(reopened.chat().note, "next idea");
+}
+
+#[test]
 fn removing_one_project_keeps_all_other_row_targets_stable() {
     let (root, other, base) = (fixture(), fixture(), fixture());
     let mut projects = [
@@ -302,6 +359,187 @@ fn large_and_sensitive_drafts_are_skipped_without_suppressing_normal_prose() {
     assert_eq!(s.entries.len(), 1);
     assert_eq!(s.entries["p:1"].0.text, "visible");
 }
+#[test]
+fn ordinary_rust_code_is_eligible_for_recovery() {
+    for code in [
+        "fn a_late_worker_cannot_restore_text_after_the_final_save() {}",
+        "fn names_that_are_not_valid_utf8_still_match_by_their_bytes() {}",
+        "let info: JobObjectBasicAccountingInformation = read();",
+        "const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;",
+        "// ------------------------------------------------",
+        "header(\"application/x-www-form-urlencoded\");",
+        "struct Page { token: Option<String>, tokens: HashMap<String, usize> }",
+        "fn next<'a>(token: &'a str, quote: char) -> bool { quote == '\"' }",
+        "let token = self.tokens.next()?;\nif token == end {\n    say(\"done\");\n}",
+        "use crate::token::Kind;",
+        "const TOKEN_LIMIT: usize = 200_000;",
+    ] {
+        assert!(!sensitive("f:src/lib.rs", code), "{code}");
+    }
+}
+
+#[test]
+fn secrets_in_rust_code_are_refused_with_or_without_an_edit() {
+    let filler = "fn a_late_worker_cannot_restore_text_after_the_final_save() {}\n";
+    for code in [
+        "let password = \"example\";",
+        "const API_TOKEN: &str =\n    \"example\";",
+        "static TOKENS: Map<String, String> = map(\"example\");",
+        "let token = pick(a > b, \"example\");",
+        "let token = find(')', \"example\");",
+        "let secret = if live { \"example\" } else { key };",
+        "if password == \"example\" {}",
+        "login(Login { password: r#\"example\"# });",
+        "json!({\"token\": \"example\"});",
+        "let text = r#\"{\"token\": 1}\"#;",
+        "// password: example",
+        "/* outer /* inner */ password = example; */",
+        "let text = \"\npassword = example;\n\";",
+        "let private_key = [0x3a, 0x91, 0x5c, 0xe2, 0x07];",
+        "let pwd = 48213377;",
+        "struct Login { password: String } // example",
+        "let password = read(); // example",
+        "password = example",
+        "let text = \"open;\nlet other = \"password = example; \";",
+        "let x = \"ghp_example\";",
+        "let x = \"-----BEGIN PRIVATE KEY-----\";",
+        "let x = \"sk-example\";",
+        "let x = \"correct_horse_battery_staple_again\";",
+        "let x = \"correct-horse-battery-staple-again\";",
+        "let x = \"\nlet y = \"correct-horse-battery-staple-again\";\n\";",
+        "let x = \"kR7vQ2mZx9LpT4wYb8Nc\";",
+        "let x = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\";",
+        "let x = \"9f86d081884c7d659a2feaa0c55ad015\";",
+        "let x = \"550e8400-e29b-41d4-a716-446655440000\";",
+        "// qzkwvjxhqpbtmrnclfgdqzkwvjxhqpbtmrnc",
+        "let k = 0xcbf2_9ce4_8422_2325_84c7_d659;",
+    ] {
+        let whole = format!("{filler}{code}\n{filler}");
+        for text in [code, &whole] {
+            assert!(sensitive("f:src/lib.rs", text), "{text}");
+        }
+    }
+    // Only Rust syntax is understood. Everything else is free text.
+    for key in ["p:0", "", "f:notes.md", "f:config.yaml"] {
+        assert!(sensitive(key, "token: String,"), "{key}");
+        assert!(sensitive(key, filler), "{key}");
+    }
+    assert!(sensitive("f:src/secrets.rs", "fn main() {}"));
+}
+
+#[test]
+fn layout_paths_are_judged_by_their_words_and_not_their_length() {
+    for name in [
+        "desktop/src/drafts/controls.rs",
+        "crates/axio-runtime/src/permissions/workspace_paths.rs",
+        "crates/axio-openai/tests/fixtures/read-call/response.json",
+        "docs/plans/2026/recovery-copies-survive-a-restart.md",
+        "src/x86_64/token.rs",
+    ] {
+        assert!(layout::allowed(name), "{name}");
+    }
+    for name in [
+        "config/id_rsa",
+        "config/secrets.toml",
+        "config/password.txt",
+        "keys/server.pem",
+        "notes/token=example.txt",
+        "notes/ghp_example.txt",
+        "notes/sk-example.txt",
+        "exports/kR7vQ2mZx9LpT4wYb8Nc.txt",
+        "exports/9f86d081884c7d659a2feaa0c55ad015",
+        "exports/550e8400-e29b-41d4-a716-446655440000.json",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "../other.rs",
+        "src//main.rs",
+    ] {
+        assert!(!layout::allowed(name), "{name}");
+    }
+}
+
+#[test]
+fn nested_draft_keys_use_the_project_separator_on_every_platform() {
+    let draft = Draft {
+        text: "edited".into(),
+        base: Some("a".repeat(64)),
+    };
+    assert!(draft.valid("f:main.rs"));
+    assert!(draft.valid("f:desktop/src/drafts/controls.rs"));
+    for key in [
+        "f:",
+        "f:/src/main.rs",
+        "f:../main.rs",
+        "f:src/../main.rs",
+        "f:src//main.rs",
+        "f:src/main.rs/",
+        "f:./main.rs",
+    ] {
+        assert!(!draft.valid(key), "{key}");
+    }
+    #[cfg(windows)]
+    assert!(!draft.valid("f:src\\main.rs"));
+}
+
+#[test]
+fn excluded_drafts_are_named_only_when_the_name_is_safe_to_show() {
+    let mut excluded = Excluded::default();
+    assert_eq!(excluded.count(), 0);
+    excluded.add("f:src/main.rs", "may contain a secret");
+    assert_eq!(
+        excluded.message(),
+        "Recovery skipped src/main.rs (may contain a secret). Save a copy if needed."
+    );
+    excluded.add("p:4", "too large");
+    for name in ["config/id_rsa", "notes/ghp_example.txt", "a/password=x"] {
+        excluded.add(&format!("f:{name}"), "may contain a secret");
+    }
+    assert_eq!(excluded.count(), 5);
+    assert_eq!(
+        excluded.message(),
+        "Recovery skipped src/main.rs (may contain a secret), an unsent prompt (too large), \
+         3 more. Save a copy if needed."
+    );
+    excluded.add("f:b.rs", "expired");
+    excluded.add("f:c.rs", "expired");
+    let text = excluded.message();
+    assert!(text.contains("b.rs (expired), 4 more."), "{text}");
+}
+
+#[test]
+fn a_save_reports_which_drafts_it_left_out_without_their_text() {
+    let (root, base) = (fixture(), fixture());
+    for name in ["kept.rs", "login.rs", "id_rsa"] {
+        fs::write(root.join(name), "").unwrap();
+    }
+    let mut p = Project::open(&root).unwrap();
+    for (name, text) in [
+        (
+            "kept.rs",
+            "fn a_late_worker_cannot_restore_text_after_a_save() {}",
+        ),
+        ("login.rs", "let password = \"example\";"),
+        ("id_rsa", "untrusted"),
+    ] {
+        p.select(name).unwrap();
+        p.edit(text.into());
+    }
+    let mut s = Store::open(&base, &p.root, 10).unwrap();
+    assert_eq!(s.save(&p, 10).unwrap(), 2);
+    assert_eq!(s.entries.keys().collect::<Vec<_>>(), ["f:kept.rs"]);
+    let text = s.excluded.message();
+    assert!(
+        text.contains("login.rs (may contain a secret), 1 more."),
+        "{text}"
+    );
+    assert!(!text.contains("id_rsa") && !text.contains("example"));
+    p.select("login.rs").unwrap();
+    p.edit("fn login() {}".into());
+    p.select("id_rsa").unwrap();
+    p.edit(String::new());
+    assert_eq!(s.save(&p, 11).unwrap(), 0);
+    assert!(s.excluded == Excluded::default());
+}
+
 fn stored(path: &Path) -> String {
     let raw = fs::read(path).unwrap();
     #[cfg(windows)]

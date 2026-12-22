@@ -86,7 +86,12 @@ and the session records behind the model input are in
   interactive session alike. The section is gathered once when a session
   is created, recorded in its header and sent unchanged as the last
   section of the instructions, including after resume, automatic
-  compaction and `/compact`, which replace only the conversation. The
+  compaction and `/compact`, which replace only the conversation.
+  One exception applies to Desktop review turns. The request describes
+  the active manual approval channel instead of the original permission
+  mode. The session header stays intact. The regression test
+  `desktop_review_describes_the_current_approval_channel_on_resume` in
+  [the CLI suite](../../tests/cli/environment.rs) checks both transitions. The
   summary request has its own instructions, so the section never enters
   a summary. The model here is the starting model. CTX-014 records later
   model choices with the prompts they affect. The branch comes from reading `HEAD` without running

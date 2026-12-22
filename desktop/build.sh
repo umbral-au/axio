@@ -11,8 +11,9 @@ mkdir -p "${CARGO_TARGET_DIR:-target}"
 export CARGO_TARGET_DIR="$(cd "${CARGO_TARGET_DIR:-target}" && pwd -P)"
 case "${1:-}" in
     "") cargo build --locked --offline ;;
+    --with-voice) cargo build --locked --offline --features voice-integrated ;;
     --voice-local) cargo build --locked --offline --features voice-local ;;
-    *) echo "Usage: $0 [--voice-local]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--with-voice | --voice-local]" >&2; exit 2 ;;
 esac
 
 # The two workspaces pin different toolchains. Build the helper from the
@@ -52,6 +53,8 @@ codesign --force --sign - --timestamp=none "$app/Contents/Helpers/axio"
 install -m 644 Info.plist "$app/Contents/"
 if [[ ${1:-} == --voice-local ]]; then
     plutil -replace CFBundleIdentifier -string au.umbral.axio.desktop.trial "$app/Contents/Info.plist"
+fi
+if [[ ${1:-} == --voice-local || ${1:-} == --with-voice ]]; then
     plutil -insert NSMicrophoneUsageDescription -string "Transcribe on this Mac during a hold or a conversation you start, including while speaking so you can interrupt." "$app/Contents/Info.plist"
     plutil -insert LSMinimumSystemVersion -string 26.0 "$app/Contents/Info.plist"
 fi

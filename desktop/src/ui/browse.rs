@@ -7,6 +7,7 @@ pub(crate) struct Browser {
     pub scroll: gpui::ScrollHandle,
     revealed: std::cell::Cell<Option<usize>>,
     requested: std::cell::Cell<Option<gpui::ElementId>>,
+    hovered: std::cell::RefCell<Option<String>>,
 }
 
 impl Browser {
@@ -16,6 +17,7 @@ impl Browser {
             scroll: gpui::ScrollHandle::new(),
             revealed: Default::default(),
             requested: Default::default(),
+            hovered: Default::default(),
         }
     }
 
@@ -23,6 +25,25 @@ impl Browser {
         self.revealed
             .get()
             .filter(|_| self.focus.contains_focused(window, cx))
+    }
+
+    // The pointer can enter the next row before it leaves the previous one.
+    pub fn hover(&self, path: &str, over: bool) {
+        let mut row = self.hovered.borrow_mut();
+        if over {
+            *row = Some(path.to_owned());
+        } else if row.as_deref() == Some(path) {
+            *row = None;
+        }
+    }
+
+    // A list that was hidden never hears the pointer leave.
+    pub fn clear_hover(&self) {
+        self.hovered.take();
+    }
+
+    pub fn hovers(&self, path: &str) -> bool {
+        self.hovered.borrow().as_deref() == Some(path)
     }
 
     pub fn focus_row(&self, key: impl Into<gpui::ElementId>) {

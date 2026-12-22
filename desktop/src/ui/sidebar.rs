@@ -280,6 +280,19 @@ impl Axio {
                     false,
                 );
             }
+            if i == self.index && !self.archived && query.is_empty() && p.queues_found {
+                items.push(
+                    button(
+                        "project-queues",
+                        "Recover follow-ups…",
+                        Icon::History,
+                        Command::FollowUpRecovery,
+                        cx,
+                    )
+                    .ml(px(12.)),
+                    false,
+                );
+            }
             let names = chat_names(&p.work.chats);
             for n in rows {
                 let c = &p.work.chats[n];
@@ -291,15 +304,14 @@ impl Axio {
                     Some(("Draft", STATUS_INFO_FG))
                 } else {
                     c.agent.history.last().map(|answer| {
-                        if answer.complete() {
-                            ("Done", STATUS_SUCCESS_FG)
-                        } else if answer.status == "Finished with errors" {
-                            ("Errors", STATUS_WARNING_FG)
-                        } else if answer.status == "Stopped" {
-                            ("Stopped", TEXT_MUTED)
-                        } else {
-                            ("Failed", STATUS_DANGER_FG)
-                        }
+                        let label = answer.label();
+                        let color = match label {
+                            "Done" => STATUS_SUCCESS_FG,
+                            "Errors" | "Blocked" => STATUS_WARNING_FG,
+                            "Stopped" | "Declined" => TEXT_MUTED,
+                            _ => STATUS_DANGER_FG,
+                        };
+                        (label, color)
                     })
                 };
                 let title = c.label();

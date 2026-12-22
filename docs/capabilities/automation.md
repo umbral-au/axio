@@ -737,9 +737,10 @@ permission modes keep working names until the first terminal release.
   [voice window trial](../../desktop/tests/window/trial.rs) checks mute,
   reply length and hiding unsupported interruption controls with generated
   input and no active audio device.
-- **Scope.** Separate desktop development builds with fixed text or local
-  recognition. The latter defaults to generated speech. Using a microphone
-  requires an explicit opt-in and a visible hold or an explicitly
+- **Scope.** The optional [integrated build](../../desktop/README.md#local-voice-in-the-regular-app)
+  starts in agent mode. Showing the voice controls never starts capture.
+  Separate trials use fixed text or generated speech by default. Using a
+  microphone requires an explicit opt-in and a visible hold or an explicitly
   started foreground conversation. macOS also checks for an existing
   microphone grant. On Linux and Windows the OS controls device access.
   No background listening, screen capture or cloud fallback.
@@ -778,7 +779,13 @@ permission modes keep working names until the first terminal release.
   for generated voices with delayed echo and dummy playback. Without a
   paired echo filter the portable adapter waits through playback.
   [Batch recognition](../../desktop/src/local/batch.rs) bounds speech in
-  memory and sends a single WAV to an explicitly configured local process.
+  memory and pipes audio to an explicitly configured local process.
+  Hands-free decoding can start after 300 ms of quiet. Continuing speech
+  invalidates the partial attempt, including when a single batch contains
+  the rest of the phrase and the final pause. Clear speech can end after
+  about 720 ms of quiet on the Mac and Whisper paths. The Vosk adapter
+  retains the loaded model for about five idle minutes. Tests exercise
+  cancellation, model expiry and late input without microphone access.
   Run `./desktop/check.sh --models` for [offline recognition, conversation
   and synthesis](../../desktop/src/local/model_trial.rs) using installed
   models. The optional echo check also tests first-word preservation
@@ -830,8 +837,8 @@ permission modes keep working names until the first terminal release.
   project. Confirm before sending. Use the CLI's session store and show
   whether a turn completed, stopped or failed, what each tool step acted
   on and why a turn failed.
-- **Scope.** Local macOS, Windows and Linux source builds. Packaging for
-  distribution is separate. Windows and Linux share the
+- **Scope.** Local macOS, Windows and Linux source builds and development
+  archives. Packaging for distribution is separate. Windows and Linux share the
   [Rust text surfaces](../../desktop/src/portable/mod.rs) and
   [editing tests](../../desktop/src/portable/model.rs). Native gates exercise
   [terminal integration](../../desktop/src/terminal/tests.rs), recovery and
@@ -923,7 +930,27 @@ permission modes keep working names until the first terminal release.
       build. Preserve Settings focus and filtering when switching wrapping.
   28. Offer a fresh tracked comparison after the latest turn writes a file.
       Ignore links for old turns, pending writes or other chats.
-- **Verification.** For 24–28, [window trials](../../desktop/tests/window/trial.rs)
+  29. Close a project without removing shortcuts or recovery copies. Keep
+      presentation preferences, draft recovery and queued messages under
+      independent controls. Restore queues without sending or overwriting
+      a draft. Resolve a missing editor file without replacing new content.
+  30. Create a folder, move a file with its unsaved buffer or permanently
+      delete a clean file after confirmation. Check paths and file identity.
+  31. Choose the model and reasoning per chat. Distinguish retry output,
+      declines, blocks, errors and stops. Show reported usage and cost.
+  32. Route composed input to the focused shell once. Verify the local
+      archive against its build and open an unpacked app with its own CLI.
+- **Verification.** For 29–32, [queue recovery tests](../../desktop/src/drafts/queues/tests.rs)
+  check restart, conflicts, expiry and deletion. [Preference tests](../../desktop/src/drafts/preferences.rs)
+  cover the separate settings file. [File tests](../../desktop/src/project/manage.rs)
+  check moves, links and changed destinations. [Model tests](../../desktop/src/choice/tests.rs)
+  and [agent tests](../../desktop/src/agent/tests.rs) exercise the offline
+  catalogue and result stream. [Terminal tests](../../desktop/src/terminal/tests.rs)
+  cover keys and shutdown. The window trial checks quit before a recovery
+  tick, composed input on Unix and focus changes. [Archive tests](../../desktop/tests/test_package.py)
+  check contents and launchers. [CI](../../.github/workflows/ci.yml) runs
+  the window and development package checks on desktop changes.
+  For 24–28, [window trials](../../desktop/tests/window/trial.rs)
   start without a project, resume both kinds of shortcut, keep file focus
   during delayed history loading, reject forgotten entries and hold a
   follow-up through a scripted review. They also exercise shortcut lookup,

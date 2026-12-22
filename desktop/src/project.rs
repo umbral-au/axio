@@ -1,5 +1,7 @@
+mod manage;
 mod navigation;
 mod tree;
+pub use manage::Target;
 pub use navigation::Selection;
 
 use std::collections::BTreeMap;
@@ -38,6 +40,8 @@ pub struct Project {
     pub organization: Option<crate::drafts::Organization>,
     pub organization_unavailable: bool,
     pub organized: Vec<crate::saved::Saved>,
+    pub queues: Option<crate::drafts::Queues>,
+    pub queues_found: bool,
     pub positions: BTreeMap<String, usize>,
     pub panes: Option<crate::drafts::Panes>,
     pub work: crate::work::Work,
@@ -79,7 +83,7 @@ pub struct Chat {
     pub agent: crate::agent::Agent,
     pub cursor: usize,
     pub note: String,
-    pub follow_ups: std::collections::VecDeque<String>,
+    pub follow_ups: std::collections::VecDeque<FollowUp>,
     pub queue_version: Arc<()>,
     pub title: String,
     pub unread: bool,
@@ -91,6 +95,28 @@ pub struct Chat {
     pub earlier_parts: usize,
     pub saved_cursor: Option<crate::saved::Cursor>,
     pub saved_recall: Vec<String>,
+}
+
+pub const MAX_FOLLOW_UPS: usize = 8;
+
+// Queued text never changes in place. Loading and queueing it again makes a
+// new item, so its age counts from the last time the user queued it.
+#[derive(Clone, PartialEq)]
+pub struct FollowUp {
+    pub text: Arc<str>,
+    pub queued: u64,
+    // Likely to hold a secret. It stays in this window.
+    pub private: bool,
+}
+
+impl FollowUp {
+    pub fn new(text: &str, queued: u64) -> Self {
+        Self {
+            text: text.into(),
+            queued,
+            private: crate::drafts::sensitive("", text),
+        }
+    }
 }
 
 // A queued command names one snapshot of one chat, even when several
@@ -108,10 +134,12 @@ impl Chat {
         if self.note.trim().is_empty() {
             return Err("Write a follow-up first.");
         }
-        if self.note.len() > 64 * 1024 || self.follow_ups.len() >= 8 {
+        if self.note.len() > 64 * 1024 || self.follow_ups.len() >= MAX_FOLLOW_UPS {
             return Err("Keep up to eight follow-ups per chat, each at most 64 KiB.");
         }
-        self.follow_ups.push_back(std::mem::take(&mut self.note));
+        let note = std::mem::take(&mut self.note);
+        self.follow_ups
+            .push_back(FollowUp::new(&note, crate::drafts::now()));
         self.queue_version = Arc::default();
         self.cursor = 0;
         Ok(())
@@ -133,23 +161,24 @@ impl Chat {
         self.queue_version = Arc::default();
         true
     }
-    pub fn recall_next(&mut self) -> Result<(), &'static str> {
+    pub fn recall_next(&mut self) -> Result<FollowUp, &'static str> {
         self.load_queued(&self.queued(0))
     }
-    pub fn load_queued(&mut self, item: &Queued) -> Result<(), &'static str> {
+    pub fn load_queued(&mut self, item: &Queued) -> Result<FollowUp, &'static str> {
         if !self.contains_queued(item) {
             return Err("Open the current follow-up queue.");
         }
         if !self.note.is_empty() {
             return Err("Finish or queue the current draft first.");
         }
-        self.note = self
+        let loaded = self
             .follow_ups
             .remove(item.index)
             .ok_or("No follow-ups in this chat.")?;
+        self.note = loaded.text.to_string();
         self.queue_version = Arc::default();
         self.cursor = self.note.encode_utf16().count();
-        Ok(())
+        Ok(loaded)
     }
     pub fn saved_code_link(&self, part: usize, block: usize) -> String {
         let mut link = format!("axio:saved-code/{part}/{block}");
@@ -461,13 +490,14 @@ impl Project {
             ..Default::default()
         };
         self.apply_organization(&mut chat, &row.id);
+        self.attach_queue(&mut chat, &row.id, crate::drafts::now());
         chat.agent.session = Some(row.id);
         self.work.chats.push(chat);
         self.work.chats.len() - 1
     }
     pub fn new_chat(&mut self) {
         let mut next = Chat::default();
-        next.agent.chatgpt = self.chat().agent.chatgpt;
+        next.agent.choice = self.chat().agent.choice.clone();
         self.work.chats.push(next);
         self.choose_chat(self.work.chats.len() - 1);
     }
@@ -576,32 +606,15 @@ impl Project {
         Ok(project)
     }
     pub fn create_file(&mut self, name: &str) -> io::Result<()> {
-        let path = Path::new(name);
-        if self.root.as_os_str().is_empty()
-            || name.len() > 4096
-            || name.trim() != name
-            || !visible(path)
-            || relative_name(path) != name
-            || !name.split('/').all(crate::disk::windows_name)
-        {
-            return Err(problem("Use a visible project path such as src/notes.txt."));
-        }
-        let folder = path.parent().ok_or_else(|| problem("Enter a file name."))?;
-        let parent = self.root.join(folder);
-        if !parent.is_dir() || parent.canonicalize()? != parent {
-            return Err(problem("Choose an existing folder inside this project."));
-        }
-        if self.buffers.contains_key(name) {
-            return Err(problem("That file already has an open tab."));
-        }
+        let path = self.new_path(name)?;
         // Exclusive creation is the only write. Never truncate a file that appeared while typing.
-        drop(crate::disk::create(&self.root.join(path))?);
+        drop(crate::disk::create(&path)?);
         self.stale = true;
         self.select(name)?;
         self.review = false;
         self.work.expanded = false;
         self.dock = Some(Dock::Editor);
-        let _ = self.browse(folder);
+        let _ = self.browse(Path::new(name).parent().unwrap_or(Path::new("")));
         Ok(())
     }
     pub fn select(&mut self, name: &str) -> io::Result<()> {
@@ -648,15 +661,57 @@ impl Project {
         Some(&self.tabs[(i + if forward { 1 } else { len - 1 }) % len])
     }
     pub fn close_file(&mut self) -> io::Result<()> {
-        let active = self
-            .active
-            .as_ref()
-            .ok_or_else(|| problem("No open file."))?;
         if self.current().is_some_and(Buffer::dirty) {
             return Err(problem(
                 "Save or reload this file before closing it. Hide the pane to keep your edits.",
             ));
         }
+        self.close_active()
+    }
+    pub fn discard_unavailable(&mut self) -> io::Result<()> {
+        self.check_disk();
+        if !self
+            .current()
+            .is_some_and(|b| b.conflict == Some(Conflict::Unavailable))
+        {
+            return Err(problem("File changed. Review it again before closing."));
+        }
+        self.close_active()
+    }
+    pub fn recreate_file(&mut self) -> io::Result<()> {
+        let name = self
+            .active
+            .as_ref()
+            .ok_or_else(|| problem("No open file."))?;
+        let buf = self
+            .buffers
+            .get_mut(name)
+            .ok_or_else(|| problem("No open file."))?;
+        let path = self.root.join(name);
+        let parent = path.parent().ok_or_else(|| problem("Missing folder."))?;
+        if buf.conflict != Some(Conflict::Unavailable)
+            || self.root.as_os_str().is_empty()
+            || !visible(Path::new(name))
+            || relative_name(Path::new(name)) != *name
+            || parent.canonicalize()? != parent
+        {
+            return Err(problem("Choose a missing file inside the project."));
+        }
+        // Use create_new even after confirmation. A returning file, directory
+        // or link at the destination must never be replaced.
+        save_copy(&path, &buf.text)?;
+        buf.original.clone_from(&buf.text);
+        buf.recovered_base = None;
+        buf.conflict = None;
+        self.stale = true;
+        self.editor_scan = None;
+        Ok(())
+    }
+    fn close_active(&mut self) -> io::Result<()> {
+        let active = self
+            .active
+            .as_ref()
+            .ok_or_else(|| problem("No open file."))?;
         let i = self.tabs.iter().position(|tab| tab == active).unwrap();
         self.retire_tab(i);
         self.active = self.tabs.get(i).or_else(|| self.tabs.last()).cloned();
@@ -1233,6 +1288,39 @@ fn detects_external_deletion_and_retains_unsaved_file_for_recovery() {
     project.active = None;
     project.select("README.md").unwrap();
     assert_eq!(project.current().unwrap().text, "pending");
+}
+
+#[cfg(test)]
+#[test]
+fn missing_file_resolution_never_overwrites_a_returning_file_or_discards_other_tabs() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.select("README.md").unwrap();
+    p.edit("also pending".into());
+    p.select("src/clock.rs").unwrap();
+    p.edit("editing".into());
+    let path = root.join("src/clock.rs");
+    fs::remove_file(&path).unwrap();
+    assert!(p.save_all().is_err());
+    p.check_disk();
+    assert!(p.close_file().is_err());
+    fs::write(&path, "returned").unwrap();
+    assert!(p.recreate_file().is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "returned");
+    assert_eq!(p.current().unwrap().text, "editing");
+    fs::remove_file(&path).unwrap();
+    p.check_disk();
+    p.recreate_file().unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "editing");
+    assert!(!p.current().unwrap().dirty());
+    p.edit("another edit".into());
+    fs::remove_file(&path).unwrap();
+    p.check_disk();
+    p.discard_unavailable().unwrap();
+    assert_eq!(p.current().unwrap().text, "also pending");
+    assert!(p.discard_unavailable().is_err());
+    assert_eq!(p.save_all().unwrap(), 1);
+    assert!(!path.exists());
 }
 
 #[cfg(test)]

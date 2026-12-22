@@ -15,6 +15,22 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Close and resume Desktop projects](desktop/README.md#resume-a-project)
+  while keeping recovery copies. Save presentation preferences for new
+  windows and opt into [follow-up recovery](desktop/README.md#queue-follow-ups)
+  separately from drafts.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
+- Create folders, move or rename files with their unsaved edits and
+  delete a clean file after confirmation. Recreate a missing file or
+  discard its tab.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
+- Choose the model and reasoning for each Desktop chat. See retries,
+  compaction, usage and estimated costs when reported.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
+- [Build Desktop with local voice controls](desktop/README.md#local-voice-in-the-regular-app)
+  and switch back to the agent composer. Create a local development
+  archive with the matching CLI and sample project.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
 - [Expand multiple folders in Desktop](desktop/README.md#browse-files).
   Navigate with the arrow keys, start a file in the focused folder
   and reveal the active file when you return to Files. Use Quick Open
@@ -154,6 +170,22 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- Keep the last eligible edits on Desktop quit, explain skipped recovery
+  items and handle nested Windows paths. Handle incomplete UTF-16 in the
+  Mac editor without modifying the document or its undo history.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
+- Keep retried replies from repeating text. Show a provider failure even
+  after declining an action and describe the active review permissions
+  when resuming a session.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
+- Preserve composed text and modified keys in terminal programs, reject
+  stale input after refocusing and bound the wait for a shell to exit on Unix.
+  Keep keyboard focus in the visible pane when hiding the terminal in a
+  narrow window.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
+- Reduce local speech delays after a pause and discard an early
+  transcription if the speaker continues.
+  ([#217](https://github.com/umbral-au/axio/pull/217))
 - Exclude session IDs that need redaction from lists and paged exports.
   They no longer displace chats you can reopen.
   ([#214](https://github.com/umbral-au/axio/pull/214))

@@ -1,0 +1,298 @@
+//! The model and reasoning level of one chat, and what its next turn will
+//! use. The bundled CLI lists both from local settings and its bundled
+//! catalogue, so choosing never contacts a provider or starts a turn.
+#![cfg_attr(
+    all(feature = "voice-demo", not(feature = "voice-local")),
+    allow(dead_code)
+)]
+use serde_json::Value;
+use std::{path::Path, sync::Arc};
+
+/// The engine's levels, in increasing order.
+const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/// The providers that accept an id their list lacks. ChatGPT and custom
+/// endpoints refuse one.
+const OPEN: [&str; 3] = ["openai", "anthropic", "opencode-go"];
+const MODELS_ARGS: [&str; 2] = ["models", "--json"];
+const REASONING_ARGS: [&str; 4] = ["config", "get", "reasoning", "--json"];
+const LIST_BYTES: usize = 1024 * 1024;
+const BAD: &str = "Axio's model list was not understood.";
+
+/// `None` follows the CLI's settings.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Choice {
+    pub model: Option<String>,
+    pub reasoning: Option<&'static str>,
+}
+
+impl Choice {
+    pub fn label(&self) -> String {
+        label(
+            self.model.as_deref().unwrap_or("Default model"),
+            self.reasoning,
+        )
+    }
+}
+
+fn label(model: &str, reasoning: Option<&str>) -> String {
+    match reasoning {
+        Some(level) => format!("{model} · {level}"),
+        None => model.to_owned(),
+    }
+}
+
+/// A selection in the model or reasoning list.
+#[derive(Clone)]
+pub enum Pick {
+    Levels,
+    Model(Arc<Catalogue>, Option<String>),
+    Level(Option<&'static str>),
+}
+
+pub struct Row {
+    pub spec: String,
+    aliases: Vec<String>,
+    /// Absent when the levels are unknown, and empty when there are none.
+    levels: Option<Vec<&'static str>>,
+    /// The variable of a missing key.
+    pub needs: Option<String>,
+    default: bool,
+}
+
+pub struct Catalogue {
+    pub rows: Vec<Row>,
+    /// The level the CLI's settings choose.
+    pub configured: Option<&'static str>,
+}
+
+fn level(name: &Value) -> Result<&'static str, &'static str> {
+    LEVELS.into_iter().find(|l| name == l).ok_or(BAD)
+}
+
+// What `--model` takes, and safe to show: `NAME:ID` in visible ASCII.
+fn valid(spec: &str) -> bool {
+    spec.len() <= 256
+        && !spec.starts_with('-')
+        && spec.bytes().all(|b| b.is_ascii_graphic())
+        && spec
+            .split_once(':')
+            .is_some_and(|(name, id)| !name.is_empty() && !id.is_empty())
+}
+
+fn provider(spec: &str) -> &str {
+    spec.split_once(':').map_or("", |(name, _)| name)
+}
+
+impl Catalogue {
+    /// Reads the list and settings that apply in `root`, as a turn would.
+    pub fn load(exe: &Path, root: &Path) -> Result<Self, &'static str> {
+        let read = |args: &[&str]| {
+            crate::saved::run(crate::saved::base(exe, root), args, LIST_BYTES, None, None)
+                .map_err(|e| e.unwrap_or("Axio could not list its models."))
+        };
+        Self::parse(&read(&MODELS_ARGS)?, &read(&REASONING_ARGS)?)
+    }
+
+    pub(crate) fn parse(models: &str, reasoning: &str) -> Result<Self, &'static str> {
+        let mut rows = Vec::new();
+        for line in models.lines() {
+            let v: Value = serde_json::from_str(line).map_err(|_| BAD)?;
+            let spec = v["spec"].as_str().filter(|s| valid(s)).ok_or(BAD)?;
+            let levels = match &v["reasoning"] {
+                Value::Null => None,
+                Value::Array(list) => Some(list.iter().map(level).collect::<Result<_, _>>()?),
+                _ => return Err(BAD),
+            };
+            let needs = match v["credentials"].as_str() {
+                Some("set" | "none") => None,
+                Some("missing") => Some(v["key_variable"].as_str().unwrap_or("Its key").into()),
+                _ => return Err(BAD),
+            };
+            let aliases = v["aliases"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| Some(format!("{}:{}", provider(spec), id.as_str()?)))
+                .collect();
+            rows.push(Row {
+                spec: spec.to_owned(),
+                aliases,
+                levels,
+                needs,
+                default: v["default"] == true,
+            });
+        }
+        let setting: Value = serde_json::from_str(reasoning).map_err(|_| BAD)?;
+        if rows.is_empty() || setting["key"] != "reasoning" {
+            return Err(BAD);
+        }
+        let configured = match &setting["value"] {
+            Value::Null => None,
+            name => Some(level(name)?),
+        };
+        Ok(Self { rows, configured })
+    }
+
+    fn find(&self, spec: &str) -> Option<&Row> {
+        self.rows
+            .iter()
+            .find(|r| r.spec == spec || r.aliases.iter().any(|a| a == spec))
+    }
+
+    pub fn default_model(&self) -> Option<&str> {
+        Some(&self.rows.iter().find(|r| r.default)?.spec)
+    }
+
+    /// The levels of the chosen model, or `None` when they are unknown.
+    pub fn levels(&self, choice: &Choice) -> Option<&[&'static str]> {
+        let spec = choice.model.as_deref().or(self.default_model())?;
+        self.find(spec)?.levels.as_deref()
+    }
+
+    /// An explicit id the list lacks, for a provider that may accept it.
+    pub fn typed(&self, query: &str) -> Option<String> {
+        let spec = query.trim();
+        (valid(spec) && OPEN.contains(&provider(spec)) && self.find(spec).is_none())
+            .then(|| spec.to_owned())
+    }
+
+    /// Chooses `model` and drops a level it is not known to have, with
+    /// what to say about that.
+    pub fn select(&self, choice: &mut Choice, model: Option<String>) -> Option<String> {
+        choice.model = model;
+        let level = choice.reasoning?;
+        if self.levels(choice).is_some_and(|l| l.contains(&level)) {
+            return None;
+        }
+        choice.reasoning = None;
+        Some(format!(
+            "Reasoning is back to Default. {} is not a known level of this model.",
+            level
+        ))
+    }
+
+    /// What a turn with `choice` will use, or why it cannot start.
+    pub fn plan(&self, choice: &Choice) -> Result<Plan, String> {
+        let spec = choice
+            .model
+            .as_deref()
+            .or(self.default_model())
+            .ok_or("No default model is set. Choose a model for this chat.")?;
+        let row = self.find(spec);
+        let name = provider(spec);
+        if row.is_none() && !OPEN.contains(&name) {
+            return Err(if name == "chatgpt" {
+                format!(
+                    "{spec} is not available. Run axio auth login chatgpt in the terminal or choose another model."
+                )
+            } else {
+                format!("{spec} is no longer listed. Choose another model.")
+            });
+        }
+        // Every model of one provider needs the same key.
+        let key = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name));
+        if let Some(variable) = key.and_then(|r| r.needs.as_deref()) {
+            return Err(if OPEN.contains(&name) {
+                format!("{spec} needs a key. Run axio auth set {name} in the terminal.")
+            } else {
+                format!("{spec} needs a key. {variable} is not set.")
+            });
+        }
+        let levels = self.levels(choice);
+        let own = "the model's default";
+        let (sent, reasoning) = match (choice.reasoning, self.configured, levels) {
+            (Some(level), _, Some(known)) if known.contains(&level) => {
+                (Some(level), format!("{level} (chosen for this chat)"))
+            }
+            (Some(level), ..) => {
+                return Err(format!(
+                    "{level} is not a known reasoning level of {spec}. Choose Default or another level."
+                ));
+            }
+            (None, _, Some([])) => (None, "none. This model has no levels.".into()),
+            (None, None, _) => (None, own.into()),
+            (None, Some(set), None) => (
+                None,
+                format!(
+                    "{own}. Your setting, {set}, is not sent because this model's levels are not known."
+                ),
+            ),
+            (None, Some(set), Some(known)) => {
+                let used = nearest(set, known);
+                let text = if used == set {
+                    format!("{set} (your Axio setting)")
+                } else {
+                    format!("{used}, the nearest this model has to your setting, {set}")
+                };
+                (Some(used), text)
+            }
+        };
+        let origin = match (&choice.model, row) {
+            (None, _) => "your Axio default",
+            (Some(_), Some(_)) => "chosen for this chat",
+            (Some(_), None) => "chosen for this chat, not in Axio's list",
+        };
+        Ok(Plan {
+            spec: spec.to_owned(),
+            requested: choice.reasoning.or(self.configured).unwrap_or("default"),
+            label: label(spec, sent),
+            detail: format!("Model: {spec} ({origin})\nReasoning: {reasoning}"),
+        })
+    }
+}
+
+// The engine's rule: the nearest level, and the higher of two as near.
+fn nearest(set: &'static str, known: &[&'static str]) -> &'static str {
+    let rank = |level: &str| LEVELS.iter().position(|l| *l == level).unwrap_or(0);
+    known
+        .iter()
+        .copied()
+        .min_by_key(|l| (rank(l).abs_diff(rank(set)), std::cmp::Reverse(rank(l))))
+        .unwrap_or(set)
+}
+
+/// A turn's model and level, fixed when the user is asked to confirm. The
+/// CLI gets both as flags, so a later settings change cannot alter them.
+#[derive(Debug)]
+pub struct Plan {
+    spec: String,
+    requested: &'static str,
+    label: String,
+    detail: String,
+}
+
+impl Plan {
+    pub fn model(&self) -> &str {
+        &self.spec
+    }
+    /// What `--reasoning` takes. The engine applies a setting as it would
+    /// without the flag.
+    pub fn reasoning(&self) -> &'static str {
+        self.requested
+    }
+    pub fn title(&self) -> String {
+        format!("Send via {}?", self.spec)
+    }
+    pub fn detail(&self) -> String {
+        self.detail.clone()
+    }
+    pub fn label(&self) -> String {
+        self.label.clone()
+    }
+}
+
+/// The model and level the engine's `result` event reports, or nothing for
+/// a scripted run.
+pub fn used(result: &Value) -> String {
+    let (Some(name), Some(id)) = (result["provider"].as_str(), result["model"].as_str()) else {
+        return String::new();
+    };
+    let spec = format!("{name}:{id}");
+    if !valid(&spec) {
+        return String::new();
+    }
+    label(&spec, level(&result["reasoning"]["level"]).ok())
+}
+
+#[cfg(test)]
+mod tests;

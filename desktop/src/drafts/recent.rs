@@ -126,7 +126,44 @@ pub fn forget(data: &Path, path: &Path, now: u64) -> io::Result<Vec<Entry>> {
 
 use crate::{Axio, Context, PromptButton, PromptLevel, Window, saved, work};
 
+// Only the explicitly chosen shortcuts may be probed. Visit the newest
+// project last so the workspace opens on it.
+pub(super) fn ready(chosen: &[Entry], current: &[Entry]) -> Vec<Entry> {
+    chosen
+        .iter()
+        .rev()
+        .filter(|e| {
+            current.contains(e)
+                && e.path
+                    .canonicalize()
+                    .is_ok_and(|p| p == e.path && p.is_dir())
+        })
+        .cloned()
+        .collect()
+}
+
 impl Axio {
+    pub fn resume_all(&mut self, chosen: Vec<Entry>, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(current) = data_dir().and_then(|data| load(&data, now())) else {
+            self.fail("Could not read Recent Projects.");
+            return;
+        };
+        let valid = ready(&chosen, &current);
+        let mut count = 0;
+        for entry in valid {
+            let path = entry.path.clone();
+            self.resume_project(entry, window, cx);
+            count += usize::from(self.project().root == path);
+        }
+        if count < chosen.len() {
+            self.fail(format!(
+                "Opened {count} of {} projects. A shortcut expired or a folder is unavailable.",
+                chosen.len()
+            ));
+        } else {
+            self.tell(format!("Resumed {count} projects"));
+        }
+    }
     pub fn remember_project(&mut self, owner: usize, window: &mut Window, cx: &mut Context<Self>) {
         if owner == 0 || self.index != owner || self.confirming || window.has_active_prompt() {
             return;

@@ -37,6 +37,29 @@ pub struct Snapshot {
     pub base: String,
     pub files: Vec<Change>,
     pub truncated: bool,
+    // New files left out of the untracked view, counted but never named.
+    withheld: usize,
+    unsupported: usize,
+}
+impl Snapshot {
+    pub fn omitted(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if self.withheld > 0 {
+            parts.push(format!("{} that may contain secrets", self.withheld));
+        }
+        if self.unsupported > 0 {
+            parts.push(format!(
+                "{} hidden, linked, binary or over 1 MiB",
+                self.unsupported
+            ));
+        }
+        (!parts.is_empty()).then(|| {
+            format!(
+                "Not shown: {}. Run git status to list them.",
+                parts.join(", ")
+            )
+        })
+    }
 }
 pub struct Change {
     stamp: Option<String>,
@@ -341,6 +364,8 @@ pub fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str
         base,
         files,
         truncated,
+        withheld: 0,
+        unsupported: 0,
     })
 }
 
@@ -419,6 +444,8 @@ fn untracked(
         base,
         files: Vec::new(),
         truncated: run.capped,
+        withheld: 0,
+        unsupported: 0,
     };
     let data_root = crate::drafts::data_root();
     let (mut bytes, mut written) = (0, 0);
@@ -427,26 +454,42 @@ fn untracked(
             snapshot.truncated = true;
             break;
         }
-        if !crate::project::visible(Path::new(name))
-            || crate::drafts::sensitive_path(name)
-            || data_root
-                .as_ref()
-                .is_some_and(|data| root.join(name).starts_with(data))
+        if data_root
+            .as_ref()
+            .is_some_and(|data| root.join(name).starts_with(data))
         {
             continue;
         }
-        let Side::Bytes(data) = read(root, name) else {
+        if !crate::project::visible(Path::new(name)) {
+            snapshot.unsupported += 1;
             continue;
+        }
+        if crate::drafts::sensitive_path(name) {
+            snapshot.withheld += 1;
+            continue;
+        }
+        let data = match read(root, name) {
+            Side::Bytes(data) => data,
+            Side::Missing => continue,
+            _ => {
+                snapshot.unsupported += 1;
+                continue;
+            }
         };
         bytes += data.len();
         if bytes > BUDGET {
             snapshot.truncated = true;
             break;
         }
-        let Ok(content) = std::str::from_utf8(&data) else {
+        let Some(content) = std::str::from_utf8(&data)
+            .ok()
+            .filter(|s| !s.contains('\0'))
+        else {
+            snapshot.unsupported += 1;
             continue;
         };
-        if crate::drafts::sensitive("", content) {
+        if crate::drafts::sensitive(&format!("f:{name}"), content) {
+            snapshot.withheld += 1;
             continue;
         }
         let (added, removed, patch) = diff("", content);
@@ -955,6 +998,7 @@ mod tests {
         if let Some(root) = std::env::var_os(FIXTURE) {
             let snapshot = inspect_scope(Path::new(&root), Scope::Untracked).unwrap();
             assert_eq!(paths(&snapshot), ["notes.txt"]);
+            assert!(snapshot.omitted().is_none());
             return;
         }
         let repo = Repo::new();
@@ -993,14 +1037,33 @@ mod tests {
         repo.write("folder/token.rs", "pub struct Token;");
         repo.write("folder/private", "password=example");
         repo.write("folder/binary", "a\0b");
+        repo.write("folder/huge", &"x ".repeat(LIMIT));
+        repo.write(
+            "folder/worker.rs",
+            "fn a_late_worker_cannot_restore_text_after_the_final_save() {}",
+        );
+        repo.write("folder/login.rs", "let password = \"example\";");
         fs::hard_link(repo.0.join("outside"), repo.0.join("folder/link")).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink("../outside", repo.0.join("folder/symlink")).unwrap();
         let root = repo.0.join("folder");
         assert!(inspect(&root).unwrap().files.is_empty());
         let extra = inspect_scope(&root, Scope::Untracked).unwrap();
-        assert_eq!(paths(&extra), ["new file", "token.rs"]);
+        assert_eq!(paths(&extra), ["new file", "token.rs", "worker.rs"]);
         assert_eq!(find(&extra, "new file").added, 1);
+        let unsupported = if cfg!(unix) { 5 } else { 4 };
+        assert_eq!((extra.withheld, extra.unsupported), (6, unsupported));
+        assert_eq!(
+            extra.omitted().unwrap(),
+            format!(
+                "Not shown: 6 that may contain secrets, {unsupported} hidden, linked, \
+                 binary or over 1 MiB. Run git status to list them."
+            )
+        );
+        repo.write("folder/tidy/one", "text\n");
+        let tidy = inspect_scope(&root.join("tidy"), Scope::Untracked).unwrap();
+        assert_eq!(paths(&tidy), ["one"]);
+        assert!(tidy.omitted().is_none());
     }
 
     #[test]
@@ -1269,6 +1332,8 @@ mod navigation_tests {
             branch: String::new(),
             base: String::new(),
             truncated: false,
+            withheld: 0,
+            unsupported: 0,
         }));
         p.chat_mut().note = "Explain".into();
         let target = p.patch_target(1).unwrap();
