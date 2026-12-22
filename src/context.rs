@@ -149,6 +149,24 @@ const HEADLESS_PERMISSIONS: &str = "by default, reads inside the working directo
                                     other call needs approval, which this run cannot ask for, \
                                     so it is refused. The user's rules can change that.";
 
+/// The approval channel belongs to the current turn. A resumed session may
+/// have recorded either the interactive or the headless permission summary.
+pub(crate) fn review_instructions(found: &Instructions, environment: Option<&str>) -> String {
+    const REVIEW: &str = "Desktop will ask the user before running a permitted foreground shell command or applying a permitted file write or edit. Deny rules still apply. Background processes are unavailable.";
+    let recorded = environment.unwrap_or_default();
+    for old in [HEADLESS_PERMISSIONS, PERMISSIONS] {
+        let field = format!("\n- Permissions: {old}\n");
+        if recorded.contains(&field) {
+            let current = recorded.replacen(&field, &format!("\n- Permissions: {REVIEW}\n"), 1);
+            return instructions(found, Some(&current));
+        }
+    }
+    format!(
+        "{}\n# Current permissions\n{REVIEW}\n",
+        instructions(found, environment)
+    )
+}
+
 /// Gathers the environment of a new session in `workspace` and writes its
 /// section. Git runs only in a `trusted` project. A `headless` session
 /// cannot ask for approval.

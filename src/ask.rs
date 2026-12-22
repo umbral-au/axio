@@ -421,7 +421,11 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         provider: provider.session(session.id()),
         history: branch.history,
     };
-    let instructions = context::instructions(&found, environment.as_deref());
+    let instructions = if options.desktop_review {
+        context::review_instructions(&found, environment.as_deref())
+    } else {
+        context::instructions(&found, environment.as_deref())
+    };
     let output = Output {
         review: options.desktop_review.then_some(0),
         strict: options.strict,

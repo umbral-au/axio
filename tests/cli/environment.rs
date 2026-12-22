@@ -1,7 +1,7 @@
 //! The environment section: what the model is told about where it works.
 //! `axio ask` gathers it once when a session starts, records it in the
-//! session's header and sends the same bytes with every later request,
-//! including those of a continued session.
+//! session's header. Desktop describes the current review channel without
+//! changing the recorded environment.
 
 use std::fs;
 use std::process::Output;
@@ -84,6 +84,61 @@ fn run(workspace: &Workspace, server: &Server, args: &[&str]) -> Output {
         .unwrap();
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     output
+}
+
+#[test]
+fn desktop_review_describes_the_current_approval_channel_on_resume() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let workspace = Workspace::new();
+    let server = Server::start(vec![Reply::stream(TEXT)]);
+    run(&workspace, &server, &["--model", "fixture-model", "Hello"]);
+    let original = bodies(server, 1).remove(0);
+    let server = Server::start(vec![Reply::stream(TEXT)]);
+    let mut child = start(
+        super::axio_in(
+            &workspace,
+            &[
+                "--print",
+                "--json",
+                "--desktop-review",
+                "--strict",
+                "--continue",
+                "--model",
+                "fixture-model",
+            ],
+        )
+        .env(super::DEV_KEY, super::KEY)
+        .env(super::ENDPOINT, server.url())
+        .stdin(Stdio::piped()),
+    );
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"\"Review this\"\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let review = bodies(server, 1).remove(0);
+    let instructions = review["instructions"].as_str().unwrap();
+    assert!(instructions.contains("Desktop will ask"), "{instructions}");
+    assert!(
+        !instructions.contains("this run cannot ask"),
+        "{instructions}"
+    );
+
+    let server = Server::start(vec![Reply::stream(TEXT)]);
+    run(
+        &workspace,
+        &server,
+        &["--continue", "--model", "fixture-model", "Hello again"],
+    );
+    assert_eq!(
+        original["instructions"],
+        bodies(server, 1)[0]["instructions"]
+    );
 }
 
 #[test]
