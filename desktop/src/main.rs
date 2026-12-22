@@ -3,6 +3,8 @@ mod changes;
 mod choice;
 #[cfg(feature = "voice-local")]
 mod conversation;
+#[cfg(any(target_os = "linux", feature = "window-trial"))]
+mod decision;
 mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
@@ -10,6 +12,9 @@ mod editor;
 mod files;
 #[cfg(not(axio_appkit))]
 mod portable;
+#[cfg(feature = "navigation-trial")]
+#[path = "../tests/window/runner.rs"]
+mod runner;
 #[cfg(feature = "window-trial")]
 #[path = "../tests/window/trial.rs"]
 mod window_trial;
@@ -47,8 +52,11 @@ actions!(
     axio,
     [
         JumpLatest,
+        AddOutput,
+        OpenOutput,
         SubmitField,
         QuickOpen,
+        InsertPath,
         ProjectSearch,
         NextResult,
         PreviousResult,
@@ -63,6 +71,8 @@ actions!(
         NextUnread,
         PickNext,
         PickPrevious,
+        PickPageUp,
+        PickPageDown,
         PickSelected,
         PrioritizeFollowUp,
         RemoveFollowUp,
@@ -74,7 +84,13 @@ actions!(
         ShowChanges,
         FindChat,
         ShowFind,
+        MatchCase,
+        WholeWord,
         FindSelection,
+        MoveLinesUp,
+        MoveLinesDown,
+        DuplicateLines,
+        ToggleLineComment,
         ShowReplace,
         ReplaceOne,
         FindNext,
@@ -143,6 +159,8 @@ enum Command {
     ForgetRecent(drafts::recent::Entry),
     Latest,
     QuickOpen,
+    InsertPath,
+    PlacePath(String),
     ProjectSearch,
     NextResult,
     PreviousResult,
@@ -188,7 +206,10 @@ enum Command {
     ReplaceOne,
     ReplaceAll,
     ShowFind,
+    MatchCase,
+    WholeWord,
     FindSelection,
+    EditLines(project::lines::Action, project::lines::Target),
     FindNext,
     FindPrevious,
     CloseFind,
@@ -202,6 +223,8 @@ enum Command {
     Restart,
     Ask,
     AddSelection,
+    AddOutput(work::OutputTarget),
+    OpenOutput(work::OutputTarget),
     AddPatch(changes::PatchTarget),
     ReviewAction(u64, u64, bool),
     DecideAction(u64, u64, bool),
@@ -241,6 +264,8 @@ enum Command {
     QueueFollowUp,
     NextFollowUp,
     FollowUps,
+    MoveDraft,
+    MoveDraftTo(std::sync::Arc<picker::DraftTarget>),
     LoadFollowUp(project::Queued),
     MakeNext(project::Queued),
     RemoveFollowUp(project::Queued),
@@ -350,7 +375,10 @@ struct Axio {
     editor: Editor,
     document: Editor,
     output: Option<Editor>,
+    output_matches: Option<u64>,
     find_box: Editor,
+    document_search: find::Options,
+    find_revision: u64,
     replacement: Option<Editor>,
     find: Option<find::Surface>,
     find_count: String,
@@ -360,6 +388,7 @@ struct Axio {
     transcript: transcript::Transcript,
     // What the conversation view last showed, to skip unchanged redraws.
     shown: u64,
+    reader: Option<(usize, usize, Option<saved::Cursor>)>,
     input: Option<Field>,
     archived: bool,
     manage: bool,
@@ -399,6 +428,7 @@ impl Axio {
     fn reserve(native: &gpui::NativeView) {
         native.reserve_action::<JumpLatest>();
         native.reserve_action::<QuickOpen>();
+        native.reserve_action::<InsertPath>();
         native.reserve_action::<ProjectSearch>();
         native.reserve_action::<NextResult>();
         native.reserve_action::<PreviousResult>();
@@ -414,6 +444,10 @@ impl Axio {
         native.reserve_action::<ShowChanges>();
         native.reserve_action::<FindChat>();
         native.reserve_action::<ShowFind>();
+        native.reserve_action::<MatchCase>();
+        native.reserve_action::<WholeWord>();
+        native.reserve_action::<AddOutput>();
+        native.reserve_action::<OpenOutput>();
         native.reserve_action::<FindSelection>();
         native.reserve_action::<ShowReplace>();
         native.reserve_action::<FindNext>();
@@ -496,7 +530,13 @@ impl Axio {
         .detach();
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
-        document.view.reserve_action::<CloseFind>();
+        {
+            document.view.reserve_action::<CloseFind>();
+            document.view.reserve_action::<MoveLinesUp>();
+            document.view.reserve_action::<MoveLinesDown>();
+            document.view.reserve_action::<DuplicateLines>();
+            document.view.reserve_action::<ToggleLineComment>();
+        }
         let field = Editor::new(window, cx);
         let find_box = Editor::new(window, cx);
         find_box.set("", 6, 0, "", cx);
@@ -516,6 +556,8 @@ impl Axio {
                 native.reserve_action::<CancelField>();
                 native.reserve_action::<PickNext>();
                 native.reserve_action::<PickPrevious>();
+                native.reserve_action::<PickPageUp>();
+                native.reserve_action::<PickPageDown>();
                 native.reserve_action::<PickSelected>();
                 native.reserve_action::<PrioritizeFollowUp>();
                 native.reserve_action::<RemoveFollowUp>();
@@ -527,9 +569,12 @@ impl Axio {
                     if this
                         .update_in(cx, |app, window, cx| {
                             if edited && app.picker.is_some() {
-                                app.update_picker(0, cx);
+                                app.update_picker(0, window, cx);
                             } else if edited && is_find {
-                                app.update_find(0);
+                                // A shortcut may already have stepped through this edit.
+                                if app.find_revision != app.find_box.revision() {
+                                    app.update_find(0);
+                                }
                             } else if edited {
                                 if app.find == Some(find::Surface::Document) {
                                     app.update_find(2);
@@ -630,7 +675,10 @@ impl Axio {
             editor,
             document,
             output: None,
+            output_matches: None,
             find_box,
+            document_search: Default::default(),
+            find_revision: 0,
             replacement: None,
             find: None,
             find_count: String::new(),
@@ -639,6 +687,7 @@ impl Axio {
             picker: None,
             transcript,
             shown: 0,
+            reader: None,
             input: None,
             archived: false,
             manage: false,
@@ -702,10 +751,31 @@ impl Axio {
         self.capture_layout();
         self.project_mut().record_visit();
         if self.project().editing() && !self.project().review {
-            let text = self.document.text();
             let selection = self.document.location();
-            self.project_mut().edit(text);
+            self.capture_file();
             self.project_mut().remember_selection(selection);
+        }
+    }
+    fn capture_file(&mut self) {
+        let text = self.document.text();
+        self.project_mut().edit(text);
+        if let Some(base) = self.document.take_base() {
+            let p = self.project_mut();
+            let buffer = p.buffers.get_mut(p.active.as_ref().unwrap()).unwrap();
+            buffer.original = base;
+            buffer.recovered_base = None;
+            buffer.keep_history = true;
+            p.check_disk();
+        }
+    }
+    fn sync_saved_file(&self) {
+        let p = self.project();
+        if p.editing()
+            && !p.review
+            && p.current()
+                .is_some_and(|b| !b.dirty() && b.conflict.is_none())
+        {
+            self.document.mark_saved();
         }
     }
     fn fill_chat(&self, cx: &mut Context<Self>) {
@@ -750,6 +820,8 @@ impl Axio {
                     .unwrap_or(0);
                 self.document
                     .set(&buf.text, 1, cursor, &self.file_key(), cx);
+                // Save All may have written this file while another tab was active.
+                self.sync_saved_file();
                 self.document.wrap(!self.unwrapped);
             }
         }
@@ -828,29 +900,38 @@ impl Axio {
             keys::Region::Terminal => window.focus(&self.terminal_focus, cx),
         }
     }
+    fn decision_pending(&self, window: &Window) -> bool {
+        self.closing || self.confirming || window.has_active_prompt()
+    }
     fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.decision_pending(window) {
+            return false;
+        }
         self.capture();
         let mut incomplete = false;
         for project in &mut self.projects {
             let _ = project.save_queues(drafts::now());
             incomplete |= !matches!(project.flush_recovery(false), Ok(0));
         }
-        let unavailable = self.projects.iter().any(Project::has_unavailable_files);
-        if !incomplete && !unavailable && !self.projects.iter().any(|p| p.dirty() || p.work.busy())
+        let unavailable: std::collections::BTreeSet<_> = self
+            .projects
+            .iter()
+            .flat_map(Project::unavailable_files)
+            .collect();
+        if !incomplete
+            && unavailable.is_empty()
+            && !self.projects.iter().any(|p| p.dirty() || p.work.busy())
         {
             for project in &mut self.projects {
                 project.finish_recovery();
             }
             return true;
         }
-        if self.closing {
-            return false;
-        }
         self.closing = true;
         let result = window.prompt(
             PromptLevel::Warning,
             "Close this workspace?",
-            Some(if unavailable {
+            Some(if !unavailable.is_empty() {
                 "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost. Active turns and terminals will stop."
             } else if !incomplete && !self.projects.iter().any(Project::dirty) {
                 if self.projects.iter().any(|p|p.work.running()) {
@@ -875,9 +956,14 @@ impl Axio {
         );
         cx.spawn_in(window, async move |this, cx| {
             let discard = matches!(result.await, Ok(1));
-            let _ = this.update_in(cx, |app, window, _| {
+            let _ = this.update_in(cx, |app, window, cx| {
                 app.closing = false;
                 if discard {
+                    if app.projects.iter().flat_map(Project::unavailable_files).any(|path| !unavailable.contains(&path)) {
+                        app.fail("A file became unavailable. Workspace kept open. Save a copy before closing.");
+                        cx.notify();
+                        return;
+                    }
                     // Finish child cleanup before the platform can terminate the app.
                     for project in &mut app.projects {
                         project.finish_recovery();
@@ -894,7 +980,8 @@ impl Axio {
     fn open(&mut self, path: &Path) -> bool {
         match Project::open(path) {
             Ok(mut p) => {
-                // A delayed folder choice also invalidates a pending file lookup.
+                // Finish both lookups while the previous project still owns them.
+                self.close_find();
                 self.finish_picker();
                 self.index = if let Some(i) = self
                     .projects
@@ -1042,6 +1129,9 @@ impl Axio {
             self.reload_file(window, cx);
             return;
         }
+        if self.decision_pending(window) {
+            return;
+        }
         let index = self.index;
         let active = self.project().active.clone();
         let draft = buf.text.clone();
@@ -1055,11 +1145,14 @@ impl Axio {
             ],
             cx,
         );
+        self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            if !matches!(answer.await, Ok(1)) {
-                return;
-            }
+            let discard = matches!(answer.await, Ok(1));
             let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                if !discard {
+                    return;
+                }
                 app.capture();
                 if app.index == index
                     && app.project().active == active
@@ -1090,8 +1183,7 @@ impl Axio {
         }
         window.is_window_active()
             && self.project().chat().agent.pending_review().is_none()
-            && !window.has_active_prompt()
-            && !self.confirming
+            && !self.decision_pending(window)
             && self.input.is_none()
             && self.picker.is_none()
             && self.index != 0
@@ -1308,7 +1400,7 @@ impl Axio {
     }
 
     fn prepare(&mut self, cmd: &Command) {
-        if cmd.changes_text_size() {
+        if cmd.changes_text_size() || matches!(cmd, Command::MatchCase | Command::WholeWord) {
             return;
         }
         #[cfg(feature = "voice-local")]
@@ -1366,7 +1458,9 @@ impl Axio {
         ) {
             return;
         }
-        let keep_find = matches!(cmd, Command::Sidebar)
+        let keep_find = matches!(cmd, Command::Sidebar | Command::EditLines(..))
+            || (matches!(cmd, Command::AddOutput(_) | Command::OpenOutput(_))
+                && self.output.is_some())
             || (matches!(cmd, Command::Save | Command::SaveAll)
                 && self.project().editing()
                 && !self.project().review);
@@ -1400,8 +1494,56 @@ impl Axio {
             }
         }
     }
+    fn line_target(&self) -> Option<project::lines::Target> {
+        let p = self.project();
+        if !p.editing() || p.review || self.work().expanded {
+            return None;
+        }
+        Some(project::lines::Target {
+            project: self.index,
+            path: p.active.clone()?,
+            revision: self.document.revision(),
+            selection: self.document.location()?,
+        })
+    }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         // Check before prepare can cancel a hold, clear the input or silence a reply.
+        if let Command::EditLines(_, target) = &cmd
+            && (self.decision_pending(window) || self.line_target().as_ref() != Some(target))
+        {
+            return;
+        }
+        if let Command::MoveDraftTo(target) = &cmd
+            && !self.current_transfer(target)
+        {
+            return;
+        }
+        if matches!(cmd, Command::MoveDraft | Command::MoveDraftTo(_)) {
+            if self.decision_pending(window)
+                || !self.project_composer()
+                || self.checking.is_some()
+                || self.editor.prompt_range().is_none()
+            {
+                return;
+            }
+            #[cfg(feature = "voice-demo")]
+            if self.voice.active.is_some() {
+                return;
+            }
+            #[cfg(feature = "voice-local")]
+            if self.recording || self.voice.hands_free.is_some() {
+                return;
+            }
+        }
+        if matches!(cmd, Command::InsertPath)
+            && (!self.project_composer()
+                || self.decision_pending(window)
+                || self.editor.prompt_range().is_none())
+        {
+            self.tell("Finish editing and focus a project prompt to insert a path.");
+            cx.notify();
+            return;
+        }
         #[cfg(feature = "voice-local")]
         if matches!(cmd, Command::Ask)
             && self.voice_controls
@@ -1411,6 +1553,38 @@ impl Axio {
         {
             self.tell("Agent sends need an enabled, idle draft.");
             return;
+        }
+        if let Command::AddOutput(target) | Command::OpenOutput(target) = &cmd {
+            if *target != self.output_target(cx)
+                || self.index == 0
+                || !self.work().panel
+                || self.picker.is_some()
+                || self.input.is_some()
+                || self.decision_pending(window)
+                || self
+                    .work()
+                    .shell
+                    .as_ref()
+                    .is_none_or(|shell| !shell.mark.borrow().text.is_empty())
+            {
+                return;
+            }
+            #[cfg(feature = "voice-demo")]
+            if self.voice.active.is_some() {
+                return;
+            }
+            #[cfg(feature = "voice-local")]
+            if self.recording || self.voice.hands_free.is_some() {
+                return;
+            }
+            if self.output.is_some()
+                && !self.find_box.text().is_empty()
+                && self.output_matches != Some(self.find_box.revision())
+            {
+                self.tell("Find a match or clear the search before using the terminal selection.");
+                cx.notify();
+                return;
+            }
         }
         if let Command::LoadFollowUp(item) | Command::MakeNext(item) | Command::RemoveFollowUp(item) =
             &cmd
@@ -1494,9 +1668,15 @@ impl Axio {
                     | Command::Settings
                     | Command::Shortcuts
                     | Command::FollowUps
+                    | Command::MoveDraft
+                    | Command::MoveDraftTo(_)
+                    | Command::MatchCase
+                    | Command::WholeWord
                     | Command::RemoveFollowUp(_)
                     | Command::RecentProjects
                     | Command::QuickOpen
+                    | Command::InsertPath
+                    | Command::PlacePath(_)
                     | Command::ProjectSearch
                     | Command::ActivityList
                     | Command::ActivityFilter(_)
@@ -1525,7 +1705,9 @@ impl Axio {
         // Tab switches and reply links already dispatch File or FileAt.
         let from = match cmd {
             Command::File(_)
+            | Command::ReopenFile
             | Command::FileAt(..)
+            | Command::OpenOutput(_)
             | Command::JumpTo(..)
             | Command::CreateFile(..)
             | Command::OpenChange(..)
@@ -1554,10 +1736,7 @@ impl Axio {
             Command::VoiceSetup => self.voice_setup(window, cx),
             #[cfg(feature = "voice-local")]
             Command::ToggleVoice => {
-                if cfg!(feature = "voice-integrated")
-                    && !self.confirming
-                    && !window.has_active_prompt()
-                {
+                if cfg!(feature = "voice-integrated") && !self.decision_pending(window) {
                     self.interrupt_reply();
                     self.cancel_voice();
                     self.voice_controls = !self.voice_controls;
@@ -1595,6 +1774,9 @@ impl Axio {
             | Command::FindNext
             | Command::FindPrevious
             | Command::CloseFind => self.find_action(cmd, window, cx),
+            Command::MatchCase | Command::WholeWord => {
+                self.toggle_find_filter(matches!(cmd, Command::MatchCase), window, cx)
+            }
             Command::RefreshChat => self.read_saved_page(workspace::SavedRead::Refresh, window, cx),
             Command::Latest => {
                 self.act(Command::Draft, window, cx);
@@ -1647,9 +1829,13 @@ impl Axio {
                 }
             }
             Command::OpenHit(_) => self.open_result(0, window, cx),
+            Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
+            Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
             Command::QuickOpen
+            | Command::MoveDraft
+            | Command::InsertPath
             | Command::ProjectSearch
             | Command::GoToLine
             | Command::Commands
@@ -1705,7 +1891,23 @@ impl Axio {
             #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
             Command::Ask if !work::scripted() => self.tell("Sending is off in the voice demo."),
             Command::Ask if self.index == 0 => self.pick(false, window, cx),
+            Command::EditLines(action, target) => {
+                let text = self.document.text();
+                match project::lines::plan(&text, &target.path, target.selection, action) {
+                    Ok(edit) => {
+                        if self.document.edit_lines(target.revision, edit) {
+                            self.capture();
+                            self.focus_surface(window, cx);
+                        } else {
+                            self.tell("Finish editing before changing lines.");
+                        }
+                    }
+                    Err(message) => self.tell(message),
+                }
+            }
             Command::AddSelection => self.add_selection(window, cx),
+            Command::AddOutput(_) => self.add_output(window, cx),
+            Command::OpenOutput(_) => self.open_output(window, cx),
             Command::AddPatch(target) => {
                 if !self.confirming && !self.work().expanded && self.index != 0 {
                     let block = self.project().patch_context(self.index, &target);
@@ -1979,20 +2181,29 @@ impl Axio {
                     Err(e) => self.tell(e),
                 }
             }
-            Command::PreviousFile | Command::NextFile | Command::ReopenFile => {
-                let p = self.project();
-                let file = match cmd {
-                    Command::ReopenFile => p.closed.last().map(String::as_str),
-                    _ => p.adjacent(matches!(cmd, Command::NextFile)),
-                };
+            Command::ReopenFile => match self.project_mut().reopen_file() {
+                Ok((selection, skipped)) => {
+                    self.display(window, cx);
+                    if let Some(at) = selection {
+                        self.document.restore_location(at);
+                    }
+                    if skipped > 0 {
+                        self.tell(format!(
+                            "Skipped {skipped} unavailable. Try again when the files return."
+                        ));
+                    }
+                }
+                Err(message) => self.tell(message),
+            },
+            Command::PreviousFile | Command::NextFile => {
+                let file = self.project().adjacent(matches!(cmd, Command::NextFile));
                 if let Some(name) = file {
                     self.act(Command::File(name.to_owned()), window, cx);
                 } else {
-                    self.tell(if matches!(cmd, Command::ReopenFile) {
-                        "No recently closed files."
-                    } else {
-                        keys::hint("Open a file with ⌘P.", "Open a file with Ctrl+P.")
-                    });
+                    self.tell(keys::hint(
+                        "Open a file with ⌘P.",
+                        "Open a file with Ctrl+P.",
+                    ));
                 }
             }
             Command::ResolveUnavailable(owner, file) => {
@@ -2119,16 +2330,24 @@ impl Axio {
                 if buf.recovered_base.is_some() {
                     return;
                 }
-                let Some(text) = project::combine(&buf.original, &buf.text, disk) else {
+                let Some(at) = self.document.location() else {
+                    self.tell("Finish editing, then try again.");
+                    cx.notify();
+                    return;
+                };
+                let Some((text, selection)) =
+                    project::combine_at(&buf.original, &buf.text, disk, at)
+                else {
                     self.fail("Could not safely separate these edits. Review or save a copy.");
                     cx.notify();
                     return;
                 };
-                if self.document.recover(self.document.revision(), &text) {
+                if self.document.combine(&text, &buf.original, disk, selection) {
                     let disk = disk.clone();
                     let buf = self.project_mut().buffers.get_mut(&name).unwrap();
                     buf.original = disk;
                     buf.text = text;
+                    buf.keep_history = false;
                     buf.conflict = None;
                     self.tell("Combined in the editor. Review before saving.");
                 } else {
@@ -2164,6 +2383,7 @@ impl Axio {
             }
             Command::SaveAll => {
                 let result = self.project_mut().save_all();
+                self.sync_saved_file();
                 self.project_mut().stale |= work::outdates(work::Activity::Saved);
                 match result {
                     Ok(0) => self.tell("All files are up to date"),
@@ -2177,6 +2397,7 @@ impl Axio {
             }
             Command::Save if self.project().editing() => match self.project_mut().save() {
                 Ok(()) => {
+                    self.sync_saved_file();
                     self.tell("Saved to disk");
                     reload = self.project().review;
                     self.project_mut().stale |= work::outdates(work::Activity::Saved);
@@ -2292,12 +2513,16 @@ fn main() -> std::process::ExitCode {
     use std::{cell::Cell, process::ExitCode, rc::Rc};
     let result = Rc::new(Cell::new(ExitCode::FAILURE));
     let startup = result.clone();
-    let trial = cfg!(feature = "window-trial")
+    let trial = cfg!(feature = "navigation-trial")
         && std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--window-trial"));
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             cx.bind_keys(keys::bindings());
+            #[cfg(any(target_os = "linux", feature = "window-trial"))]
+            if cfg!(target_os = "linux") || trial {
+                cx.set_prompt_builder(decision::prompt);
+            }
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),
@@ -2411,9 +2636,9 @@ fn main() -> std::process::ExitCode {
             );
             cx.spawn(async move |cx| match window.await {
                 Ok(_window) => {
-                    #[cfg(feature = "window-trial")]
+                    #[cfg(feature = "navigation-trial")]
                     if trial {
-                        let passed = window_trial::run(_window, bounds.size, cx).await;
+                        let passed = runner::run(_window, bounds.size, cx).await;
                         cx.update(|cx| cx.quit());
                         if !passed {
                             return;

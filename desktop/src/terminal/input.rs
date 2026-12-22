@@ -141,18 +141,21 @@ fn function_key(key: &str, mods: u8, screen: &vt100::Screen) -> Option<String> {
     })
 }
 
-/// The kitty keyboard flags a program set, and the answers it waits for.
-/// Only the disambiguate flag is supported. ConPTY handles this on Windows.
-#[cfg(unix)]
+/// Track evictions even once history is full. ConPTY handles keyboard
+/// negotiation itself, so only Unix needs the kitty disambiguation flag.
 #[derive(Default)]
-pub struct Keyboard {
+pub struct Callbacks {
+    pub evicted: usize,
+    #[cfg(unix)]
     flags: u16,
+    #[cfg(unix)]
     pushed: Vec<u16>,
+    #[cfg(unix)]
     pub reply: Vec<u8>,
 }
 
 #[cfg(unix)]
-impl Keyboard {
+impl Callbacks {
     const DISAMBIGUATE: u16 = 1;
 
     pub fn disambiguates(&self) -> bool {
@@ -167,8 +170,14 @@ impl Keyboard {
     }
 }
 
-#[cfg(unix)]
-impl vt100::Callbacks for Keyboard {
+impl vt100::Callbacks for Callbacks {
+    fn on_scroll(&mut self, _: vt100::capture::RowContents<'_>, alternate: bool) {
+        if !alternate {
+            self.evicted = self.evicted.saturating_add(1);
+        }
+    }
+
+    #[cfg(unix)]
     fn unhandled_csi(
         &mut self,
         _: &mut vt100::Screen,

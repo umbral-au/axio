@@ -236,7 +236,7 @@ impl Axio {
         {
             return Some("Local voice started during the model check.");
         }
-        if self.confirming || self.closing || window.has_active_prompt() {
+        if self.decision_pending(window) {
             Some("Another prompt opened during the model check.")
         } else if self.picker.is_some() || self.input.is_some() {
             Some("Something else opened during the model check.")

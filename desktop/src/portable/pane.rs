@@ -167,6 +167,10 @@ impl Pane {
                 };
                 let anchor = if m.shift { d.anchor } else { at };
                 d.select(anchor, at);
+                if d.mode == 13 {
+                    self.state.following.set(false);
+                    d.top_row = None;
+                }
                 self.goal = goal.map(|x| (d.stamp, x));
             }
             _ => return,
@@ -210,14 +214,9 @@ impl Pane {
                 end = r.end;
             }
         } else if e.click_count == 2 {
-            if let Some((n, s)) = d
-                .text
-                .split_word_bound_indices()
-                .find(|(n, s)| *n + s.len() > i)
-            {
-                anchor = n;
-                end = n + s.len();
-            }
+            let word = d.word_at(i);
+            anchor = word.start;
+            end = word.end;
         } else {
             self.drag = Some(i);
         }
@@ -372,9 +371,18 @@ impl Pane {
         let scale = w.rem_size() / px(16.);
         let next_line = px((BASE_LINE * scale).round());
         let resized = next_line != self.line_height;
+        let ruler = matches!(d.mode, 1 | 2);
+        let gutter = if ruler { px(56.) * scale } else { px(6.) };
+        let width = (b.size.width - gutter - px(6.)).max(px(8.));
         // Keep the old top character in view while a wrapped paragraph
         // reflows. A new buffer, explicit reveal or live tail takes priority.
-        let anchor = if resized
+        let anchor = if (d.mode == 1 || (d.mode == 13 && !self.state.following.get()))
+            && !d.reveal
+            && (resized || width != self.width || d.revision != self.painted_revision)
+        {
+            d.top_row
+                .map(|(at, dy)| (at, dy.min(f32::from(next_line) as usize - 1)))
+        } else if resized
             && d.revision == self.painted_revision
             && !d.reveal
             && d.scroll != 0
@@ -424,9 +432,7 @@ impl Pane {
             }
         }
         self.painted_revision = d.revision;
-        let ruler = matches!(d.mode, 1 | 2);
-        let gutter = if ruler { px(56.) * scale } else { px(6.) };
-        self.width = (b.size.width - gutter - px(6.)).max(px(8.));
+        self.width = width;
         self.page = ((b.size.height / self.line_height) as isize - 1).max(1);
         let height = f32::from(b.size.height).max(1.) as usize;
         let selection = d.range();
@@ -574,6 +580,19 @@ impl Pane {
                 line,
             });
         }
+        // A hidden tab can reflow before its next draw. Remember the top
+        // character even when the caret is far outside the visible rows.
+        if matches!(d.mode, 1 | 13) {
+            d.top_row = self.rows.first().map(|row| {
+                let dy = f32::from(b.top() - row.origin.y).max(0.) as usize;
+                let height = f32::from(self.line_height) as usize;
+                let at = (dy / height)
+                    .checked_sub(1)
+                    .and_then(|i| row.line.wrap_boundaries.get(i))
+                    .map_or(0, |wrap| boundary(&row.line, wrap));
+                (row.range.start + at, dy % height)
+            });
+        }
         if d.editable()
             && selection.is_empty()
             && self.focus.is_focused(w)
@@ -699,6 +718,11 @@ impl Render for Pane {
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                 let mut d = this.raw.borrow_mut();
                 d.reveal = false;
+                if d.mode == 13 {
+                    // A reply can arrive before paint records the new scroll.
+                    this.state.following.set(false);
+                    d.top_row = None;
+                }
                 if d.mode == 1 && d.unwrapped {
                     d.left -= f32::from(e.delta.pixel_delta(this.line_height).x);
                 }

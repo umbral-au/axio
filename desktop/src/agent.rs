@@ -11,7 +11,7 @@ use std::{
 };
 
 #[path = "../../src/ask/review_text.rs"]
-mod review_text;
+pub(super) mod review_text;
 
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;

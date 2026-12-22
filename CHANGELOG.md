@@ -15,6 +15,31 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Move, duplicate or comment lines](desktop/README.md#edit-whole-lines)
+  in the Desktop editor. Undo and Redo restore the selection. Tab and
+  Return now respect the local line endings in the portable editor.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- [Narrow Desktop searches](desktop/README.md#narrow-a-search) by case
+  or whole words in files, reviews and project results. Replace all
+  uses the same filters. Undo restores the previous editor selection.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- [Move an unsent or recovered draft](desktop/README.md#move-a-draft-to-another-chat)
+  into an empty prompt in another chat in the same project. Keep the
+  cursor and undo history without sending anything.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- [Insert a file path](desktop/README.md#insert-a-file-path) in a project
+  prompt with **@**, ⇧⌘M or Ctrl+Shift+M. Complete a prefix such as
+  `@main:42` without attaching the file or sending the draft.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- [Open a selected terminal location](desktop/README.md#open-a-location-from-terminal-output)
+  in the editor with ⇧⌘K or Ctrl+Shift+K. Jump from a compiler error
+  to the line in your current edits and use Back to return.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- [Add selected terminal output to a Desktop draft](desktop/README.md#add-terminal-output-to-a-draft)
+  from the live shell or a Find snapshot. Use ⇧⌘J or Ctrl+Shift+J to
+  insert the text without changing the clipboard. Undo removes it in
+  one step.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
 - [Remove a queued follow-up](desktop/README.md#queue-follow-ups) after
   confirmation, queue a draft before retrying a turn, and refresh a
   restored chat. Find files by word initials in Quick Open. Interrupt a
@@ -176,6 +201,36 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- [Combine several independent file edits](desktop/README.md#save-all-files-and-resolve-conflicts)
+  without losing your selection. Undo restores the previous selection
+  instead of selecting the whole file on macOS. Desktop recognizes
+  matching external saves and refuses ambiguous edits to repeated lines.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- Keep [your place in a reply](desktop/README.md#read-a-reply) and the
+  words you selected when switching chats or projects. Keep Find focused
+  when a saved chat finishes loading. Respect a scroll or Find jump even
+  when a reply changes before the next repaint.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- Resume saved chats in background projects without replacing a draft.
+  Show which saved chats have recovered follow-ups waiting. Reopen
+  closed files in their previous positions and skip missing files.
+  Keep your place when another tool inserts lines and retrace jumps
+  to unchanged lines after editing.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- Keep the selected Desktop file when adding a line number in Quick
+  Open. Wait for results on an early Return and ignore outdated clicks.
+  Search by words in a path and use Page Up and Page Down in long lists.
+  Keep the selected match when opening Replace and remember the
+  replacement for the same search across files in a project.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
+- Keep Desktop terminal selections attached to their text as output
+  scrolls. Leave the clipboard alone if selected text is lost. Keep
+  controls in reach in short windows and let Linux users read and answer
+  confirmations with the keyboard. Preserve the reading position when
+  switching files and stop word deletion at line breaks on Windows and
+  Linux. Restore the file conflict when undoing a combined edit. Keep
+  files open if they disappear while you decide whether to close.
+  ([#219](https://github.com/umbral-au/axio/pull/219))
 - Keep Stop and Decline available during Desktop model checks. Warn about
   actions with missing results and protect open copies of deleted files.
   Keep the words captured at the dictation limit and explain interruptions.

@@ -1,5 +1,7 @@
 pub mod editor;
 pub mod history;
+pub mod interaction;
+use crate::runner::{checked, list_key, prepare_viewport};
 // Dispatch only to the fixture window. No desktop input injection, clipboard
 // access, live provider or microphone is needed.
 use super::{Axio, Command};
@@ -8,84 +10,22 @@ use gpui::{
     MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Size, WindowHandle, px,
 };
 
-// An assertion after a timer resumes on the native event loop. Catch it
-// inside the poll so we can quit normally without reporting completion.
-async fn checked(script: impl Future<Output = ()>) -> bool {
-    use std::panic::{AssertUnwindSafe, catch_unwind};
-    let mut script = std::pin::pin!(script);
-    std::future::poll_fn(
-        |cx| match catch_unwind(AssertUnwindSafe(|| script.as_mut().poll(cx))) {
-            Ok(state) => state.map(|()| true),
-            Err(_) => std::task::Poll::Ready(false),
-        },
-    )
-    .await
-}
-
-#[test]
-fn a_late_assertion_fails_the_trial_without_unwinding_into_the_event_loop() {
-    use std::task::{Context, Poll, Waker};
-    let mut cx = Context::from_waker(Waker::noop());
-    let mut script = std::pin::pin!(checked(std::future::poll_fn({
-        let mut started = false;
-        move |_| {
-            assert!(!started, "script failed after resuming");
-            started = true;
-            Poll::Pending
-        }
-    })));
-    assert!(script.as_mut().poll(&mut cx).is_pending());
-    assert_eq!(script.as_mut().poll(&mut cx), Poll::Ready(false));
-    assert_eq!(
-        std::pin::pin!(checked(async {})).poll(&mut cx),
-        Poll::Ready(true)
-    );
-}
-
-// A hidden Windows window defers its initial placement until shown. Size
-// the client area explicitly before testing wrapping and keyboard movement.
-async fn prepare_viewport(window: AnyWindowHandle, target: Size<Pixels>, cx: &mut AsyncApp) {
-    use std::time::{Duration, Instant};
-    let fits = |actual: Size<Pixels>| {
-        (actual.width - target.width).abs() <= px(1.)
-            && (actual.height - target.height).abs() <= px(1.)
-    };
-    let initial = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
-    if !fits(initial) {
-        window.update(cx, |_, w, _| w.resize(target)).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(15))
-                .await;
-            let actual = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
-            if fits(actual) {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "Requested {target:?}, got {actual:?} from {initial:?}"
-            );
-        }
-    }
-    window
-        .update(cx, |_, w, cx| {
-            w.draw(cx).clear(cx);
-            eprintln!(
-                "Window viewport {:?}, initially {initial:?}",
-                w.viewport_size()
-            );
-        })
-        .unwrap();
-}
-
 pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> bool {
     checked(async {
         prepare_viewport(handle.into(), target, cx).await;
         let option = std::env::args_os().nth(3).unwrap();
+        if option == "--test-interaction" {
+            interaction::decisions(handle, cx);
+            interaction::close_tab(handle, cx).await;
+            interaction::close_after_deletion(handle, cx).await;
+            interaction::scrolling(handle, cx);
+            interaction::short_layout(handle, cx).await;
+            eprintln!("Window script completed.");
+            return;
+        }
         #[cfg(feature = "voice-local")]
         if option == "--test-voice-settings" {
-            voice_settings(handle, cx);
+            voice_settings(handle, cx).await;
             eprintln!("Window script completed.");
             return;
         }
@@ -96,7 +36,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
                     if option == "--test-quit" {
                         app.act(Command::NewFolder, w, cx);
                         app.field.set("tide", 20, 4, "", cx);
-                        app.update_picker(0, cx);
+                        app.update_picker(0, w, cx);
                         app.choose(w, cx);
                         assert!(app.project().root.join("tide").is_dir());
                         app.act(Command::File("wave.txt".into()), w, cx);
@@ -136,6 +76,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
                     }
                 })
                 .unwrap();
+        } else if option == "--test-resume-all" {
+            history::resume_all(handle, cx).await;
         } else if option == "--test-resume" || option == "--test-resume-chat" {
             handle
                 .update(cx, |app, w, cx| {
@@ -210,7 +152,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
 }
 
 #[cfg(feature = "voice-local")]
-fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(crate::speech::conversation_sample() && !crate::speech::microphone());
     handle
         .update(cx, |app, window, cx| {
@@ -284,9 +226,9 @@ fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         ("Spoken replies", "Muted", "On"),
     ] {
         handle
-            .update(cx, |app, _, cx| {
+            .update(cx, |app, w, cx| {
                 app.field.set(query, 15, query.len(), "", cx);
-                app.update_picker(0, cx);
+                app.update_picker(0, w, cx);
                 assert_eq!(app.picker.as_ref().unwrap().total, 1);
             })
             .unwrap();
@@ -315,6 +257,23 @@ fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "escape");
     handle
         .read_with(cx, |app, _| assert!(app.picker.is_none()))
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::VoiceSetup, w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+            assert!(!app.may_close(w, cx));
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    list_key(handle, cx, "escape");
+    interaction::wait_for_answer(handle, cx).await;
+    handle
+        .update(cx, |app, w, _| {
+            assert!(!w.has_active_prompt() && !app.recording && app.voice.active.is_none());
+        })
         .unwrap();
     eprintln!(
         "Voice settings passed. Playback preferences changed without starting input or a reply."
@@ -670,9 +629,9 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(file(cx), "lagoon\nx\nlagoon\n");
     key(cx, super::keys::hint("cmd-shift-p", "ctrl-shift-p"));
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, w, cx| {
             app.field.set("Larger text", 16, 11, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
         })
         .unwrap();
     key(cx, larger);
@@ -720,9 +679,9 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, w, cx| {
             app.field.set("Wrap editor", 15, 11, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
         })
         .unwrap();
     for off in [true, false] {
@@ -741,9 +700,9 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
     }
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, w, cx| {
             app.field.set("Keyboard shortcuts", 15, 18, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
         })
         .unwrap();
     key(cx, "enter");
@@ -751,7 +710,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.picker.as_ref().unwrap().shortcuts && app.field.focused(w, cx));
             app.field.set("close window", 18, 12, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
         .unwrap();
@@ -803,10 +762,10 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     act(cx, Command::ChangedLines);
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().entries.len(), 3);
             app.field.set("wave.txt:2", 16, 10, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
         })
         .unwrap();
     key(cx, larger);
@@ -866,16 +825,16 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.field.set("second", 19, 6, "", cx);
-            app.update_picker(1, cx);
+            app.update_picker(1, w, cx);
             let item = app.picker.as_ref().unwrap().selected_follow_up().unwrap();
             assert_eq!(item.index, 2);
             app.finish_removal(&item, false, w, cx);
             assert_eq!(app.project().chat().follow_ups.len(), 3);
-            app.update_picker(-1, cx);
+            app.update_picker(-1, w, cx);
             app.finish_removal(&item, true, w, cx);
             assert!(app.notice.text.ends_with("Nothing removed."));
             assert_eq!(app.project().chat().follow_ups.len(), 3);
-            app.update_picker(1, cx);
+            app.update_picker(1, w, cx);
             app.finish_removal(&item, true, w, cx);
             assert_eq!(app.field.text(), "second");
             assert!(app.field.focused(w, cx));
@@ -909,7 +868,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_some() && app.field.focused(w, cx));
             app.field.set("SECOND", 19, 6, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
         .unwrap();
@@ -978,10 +937,10 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use super::picker::Filter;
     act(cx, Command::ActivityFilter(Filter::Review));
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().total, 2);
             app.field.set("other", 10, 5, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
         .unwrap();
@@ -1019,7 +978,28 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let preview = act(cx, Command::ReviewAction(run, request, true));
     assert!(preview.contains("Review changes to wave.txt") && preview.contains("+island"));
     assert!(!preview.contains("Check the proposed edit"));
+    handle
+        .update(cx, |app, _, _| {
+            {
+                let mut d = app.transcript.raw.borrow_mut();
+                let at = d.text.find("+island").unwrap();
+                d.select(at, at + "+island".len());
+            }
+            app.project_mut().chat_mut().note = "draft during review".into();
+            app.sync_transcript();
+            let d = app.transcript.raw.borrow();
+            assert_eq!(&d.text[d.range()], "+island", "typing reset the review");
+        })
+        .unwrap();
     let chat = act(cx, Command::ReviewAction(run, request, false));
+    handle
+        .read_with(cx, |app, _| {
+            assert!(
+                app.transcript.raw.borrow().range().is_empty(),
+                "the review selection leaked into chat"
+            );
+        })
+        .unwrap();
     assert!(chat.contains("Check the proposed edit") && !chat.contains("+island"));
     act(cx, Command::ReviewAction(run, request, true));
     act(cx, Command::DecideAction(run, request, false));
@@ -1096,10 +1076,10 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let new_file = super::keys::hint("cmd-alt-n", "ctrl-alt-n");
     let enter_path = |cx: &mut AsyncApp, path: &str| {
         handle
-            .update(cx, |app, _, cx| {
+            .update(cx, |app, w, cx| {
                 assert_eq!(app.picker.as_ref().unwrap().creating, Some(app.index));
                 app.field.set(path, 14, path.encode_utf16().count(), "", cx);
-                app.update_picker(0, cx);
+                app.update_picker(0, w, cx);
             })
             .unwrap();
     };
@@ -1310,17 +1290,6 @@ fn pump_until(a: &mut super::agent::Agent, done: impl Fn(&super::agent::Agent) -
         a.pump();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-}
-
-fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str) {
-    AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| {
-            let keystroke = Keystroke::parse(name).unwrap();
-            w.dispatch_keystroke(keystroke.clone(), cx);
-            w.dispatch_event(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx);
-            w.draw(cx).clear(cx);
-        })
-        .unwrap();
 }
 
 fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -1732,9 +1701,9 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
     fs::write(root.join("docs/tide.md"), "low tide\n🪸 qa").unwrap();
     key(cx, search);
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, w, cx| {
             app.field.set("qa", 12, 2, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
         })
         .unwrap();
     results(handle, cx, 4, 0).await;
@@ -1859,7 +1828,7 @@ async fn quick_switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::File("docs/tide.md".into()), w, cx);
             app.act(Command::File("New Notes.md".into()), w, cx);
             app.act(Command::QuickOpen, w, cx);
-            app.update_picker(1, cx);
+            app.update_picker(1, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().selected, 1);
             app.project().tabs.clone()
         })

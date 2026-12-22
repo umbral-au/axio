@@ -399,6 +399,28 @@ impl Project {
                 .is_none_or(|q| q.failed || q.skipped > 0)
     }
 
+    pub fn waiting_follow_ups(&self, session: Option<&str>) -> usize {
+        let Some(active) = &self.queues else { return 0 };
+        if active.waiting.is_empty() {
+            return 0;
+        }
+        let key = session.map(|id| fingerprint(id.as_bytes()));
+        active
+            .waiting
+            .iter()
+            .filter(|row| key.is_none() || row.chat == key)
+            .map(|row| row.items.len())
+            .sum()
+    }
+
+    pub fn queue_summary(&self) -> String {
+        let state = self.queue_recovery();
+        match self.waiting_follow_ups(None) {
+            0 => state.into(),
+            n => format!("{state} · {n} waiting"),
+        }
+    }
+
     pub fn queue_recovery(&self) -> &'static str {
         match &self.queues {
             Some(q) if q.failed => FAILED,
@@ -437,7 +459,7 @@ impl Axio {
     }
 
     pub fn manage_queues(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming || window.has_active_prompt() {
+        if self.decision_pending(window) {
             return;
         }
         if self.index == 0 {
@@ -448,11 +470,7 @@ impl Axio {
         let p = self.project();
         let root = p.root.clone();
         let found = p.queues_found;
-        let waiting = |p: &Project| {
-            p.queues
-                .as_ref()
-                .map(|q| q.waiting.iter().map(|r| r.items.len()).sum::<usize>())
-        };
+        let waiting = |p: &Project| p.queues.as_ref().map(|_| p.waiting_follow_ups(None));
         let held = waiting(p);
         let storage = if cfg!(windows) {
             "encrypted for this Windows user"
@@ -566,7 +584,7 @@ impl Axio {
                         };
                         if waiting > 0 {
                             done.push_str(&format!(
-                                " Open the saved chat to see {} more.",
+                                " Load saved chats to find {} waiting.",
                                 count(waiting)
                             ));
                         }
@@ -598,15 +616,18 @@ impl Axio {
                         return false;
                     }
                     let before = p.queue_recovery();
+                    let waiting = p.waiting_follow_ups(None);
                     let _ = p.save_queues(now());
                     let state = p.queue_recovery();
+                    if state != before || p.waiting_follow_ups(None) != waiting {
+                        cx.notify();
+                    }
                     if state != before {
                         if state == FAILED {
                             app.fail(STALE);
                         } else if state == SKIPPED && i == app.index {
                             app.tell("Some queued follow-ups no longer have a recovery copy.");
                         }
-                        cx.notify();
                     }
                     true
                 });

@@ -29,38 +29,79 @@ impl Axio {
             });
         });
     }
+    pub fn follow_reply(&mut self) {
+        self.project_mut().chat_mut().reading = None;
+        self.transcript.follow();
+    }
+
     // Hand the chat on screen to the conversation view when it has changed.
     pub fn sync_transcript(&mut self) {
         use std::hash::{Hash, Hasher};
         let chat = self.project().chat();
         let reusable = !chat.agent.running();
         let mut state = std::collections::hash_map::DefaultHasher::new();
-        (self.index, self.project().selected, chat.note.is_empty()).hash(&mut state);
-        (chat.agent.latest_id, chat.agent.running()).hash(&mut state);
-        chat.transcript.as_ref().map(Vec::len).hash(&mut state);
-        chat.saved_start().hash(&mut state);
-        chat.saved_cursor.hash(&mut state);
-        for answer in &chat.agent.history {
-            (answer.prompt.len(), answer.text.len(), answer.status).hash(&mut state);
-            (answer.cause, answer.details).hash(&mut state);
-            answer.tools.hash(&mut state);
-            answer.review.hash(&mut state);
+        let review = chat
+            .agent
+            .pending_review()
+            .filter(|(_, review)| review.open);
+        (self.index, self.project().selected, review.is_some()).hash(&mut state);
+        // An open review only displays the pending request. Draft edits
+        // must not send the reader back to the beginning of its preview.
+        if let Some((run, request)) = review {
+            (run, request).hash(&mut state);
+        } else {
+            chat.note.is_empty().hash(&mut state);
+            (chat.agent.latest_id, chat.agent.running()).hash(&mut state);
+            chat.transcript.as_ref().map(Vec::len).hash(&mut state);
+            chat.saved_start().hash(&mut state);
+            chat.saved_cursor.hash(&mut state);
+            for answer in &chat.agent.history {
+                (answer.prompt.len(), answer.text.len(), answer.status).hash(&mut state);
+                (answer.cause, answer.details).hash(&mut state);
+                answer.tools.hash(&mut state);
+                answer.review.hash(&mut state);
+            }
+            #[cfg(feature = "voice-local")]
+            chat.dialogue.revision.hash(&mut state);
         }
-        #[cfg(feature = "voice-local")]
-        chat.dialogue.revision.hash(&mut state);
         let seen = state.finish();
         if seen != self.shown {
-            let key = match chat.agent.pending_review() {
-                Some((run, review)) if review.open => format!("review {run} {}", review.request),
-                _ => format!(
+            let owner = review.is_none().then(|| {
+                (
+                    self.index,
+                    self.project().selected,
+                    chat.saved_cursor.clone(),
+                )
+            });
+            let key = match review {
+                Some((run, review)) => format!("review {run} {}", review.request),
+                None => format!(
                     "chat {} {} {}",
                     self.index,
                     self.project().selected,
                     chat.saved_cursor.as_ref().map_or(0, |c| c.page)
                 ),
             };
-            self.transcript
-                .set(&key, &transcript::blocks(chat, reusable));
+            let blocks = transcript::blocks(chat, reusable);
+            // The view still belongs to the previous chat until set(). Project
+            // and chat slots are stable. Closing a project empties its slot.
+            if let Some((project, index, page)) = self.reader.take()
+                && let Some(chat) = self
+                    .projects
+                    .get_mut(project)
+                    .filter(|p| !p.root.as_os_str().is_empty())
+                    .and_then(|p| p.work.chats.get_mut(index))
+                && chat.saved_cursor == page
+            {
+                chat.reading = self.transcript.reading();
+            }
+            self.transcript.set(&key, &blocks);
+            if owner.is_none() {
+                self.transcript.start();
+            } else if let Some(place) = self.project_mut().chat_mut().reading.take() {
+                self.transcript.restore(&place);
+            }
+            self.reader = owner;
             self.shown = seen;
             if matches!(
                 self.find,
@@ -147,6 +188,9 @@ impl Axio {
                 self.act(command, window, cx)
             }
             markdown::Target::Web(address) => {
+                if self.decision_pending(window) {
+                    return;
+                }
                 let answer = window.prompt(
                     PromptLevel::Info,
                     "Open this link in your browser?",
@@ -157,10 +201,15 @@ impl Axio {
                     ],
                     cx,
                 );
-                cx.spawn_in(window, async move |_, cx| {
-                    if matches!(answer.await, Ok(1)) {
-                        let _ = cx.update(|_, cx| cx.open_url(&address));
-                    }
+                self.confirming = true;
+                cx.spawn_in(window, async move |this, cx| {
+                    let open = matches!(answer.await, Ok(1));
+                    let _ = this.update_in(cx, move |app, _, cx| {
+                        app.confirming = false;
+                        if open {
+                            cx.open_url(&address);
+                        }
+                    });
                 })
                 .detach();
             }
@@ -270,12 +319,12 @@ impl Axio {
         data: std::io::Result<String>,
         cx: &mut Context<Self>,
     ) {
+        // A native keystroke can precede its change notification.
+        if !self.project().review {
+            self.capture_file();
+        }
         let p = &mut self.projects[self.index];
         let b = p.buffers.get_mut(name).unwrap();
-        // A native keystroke can precede its change notification.
-        if !p.review {
-            b.text = self.document.text();
-        }
         let changed = b.observe_disk(data);
         p.stale |= changed;
         if p.review {
@@ -284,12 +333,16 @@ impl Axio {
             }
             self.document
                 .review(project::diff(b.baseline(), &b.text), cx);
-        } else if !b.dirty()
+        } else if !b.keep_edits()
             && let Some(location) = self.document.location()
             && let Some(project::Conflict::Changed(next)) = &b.conflict
         {
-            let line = self.document.line();
-            let column = self.document.column();
+            let relocate = |at| project::position::relocate(&b.text, next, at);
+            let cursor = relocate(self.document.cursor());
+            let viewport = self.document.viewport().map(|mut view| {
+                view.at = relocate(view.at);
+                view
+            });
             let selection = self.document.selection().and_then(|range| {
                 project::Selection::surviving(
                     &b.text,
@@ -304,11 +357,12 @@ impl Axio {
             p.stale = true;
             let key = self.file_key();
             let text = &self.project().current().unwrap().text;
-            self.document.set(text, 1, text.len(), &key, cx);
-            if !selection.is_some_and(|at| self.document.restore_location(at))
-                && !self.document.jump_to(line, column)
-            {
-                self.document.jump(line);
+            self.document.set(text, 1, cursor, &key, cx);
+            if let Some(at) = selection {
+                self.document.restore_location(at);
+            }
+            if let Some(view) = viewport {
+                self.document.restore_viewport(view);
             }
             let at = self.document.location();
             self.project_mut().remember_selection(at);
@@ -472,6 +526,7 @@ impl Axio {
             let result = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.capture();
+                let pending = app.decision_pending(window);
                 let p = &mut app.projects[index];
                 p.loading = false;
                 match result {
@@ -536,7 +591,8 @@ impl Axio {
                             && p.selected == selected
                             && app.input.is_none()
                             && app.picker.is_none()
-                            && !app.confirming;
+                            && app.find.is_none()
+                            && !pending;
                         // Restoring an archived row also changes a saved preference.
                         // Leaving that view withdraws the restore request.
                         if archived && !current {
@@ -622,6 +678,7 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
+                let pending = app.decision_pending(window);
                 let p = &mut app.projects[index];
                 p.loading = false;
                 cx.notify();
@@ -630,7 +687,7 @@ impl Axio {
                 }
                 if app.index != index
                     || p.selected != selected
-                    || app.confirming
+                    || pending
                     || app.input.is_some()
                     || app.picker.is_some()
                     || app.find.is_some()

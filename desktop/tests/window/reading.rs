@@ -1,0 +1,228 @@
+//! A real scroll view with synthetic replies, including a moving status header.
+use crate::{Axio, Command, agent::Answer};
+use gpui::{AsyncApp, WindowHandle};
+
+#[cfg(axio_appkit)]
+unsafe extern "C" {
+    fn axio_trial_reply(view: *mut std::ffi::c_void, select: bool, selected: *mut i32) -> f64;
+}
+
+fn reading(app: &Axio, select: bool) -> (f64, i32) {
+    #[cfg(axio_appkit)]
+    {
+        let mut selected = 0;
+        // SAFETY: the window owns the hidden native view on the main thread.
+        let y = unsafe { axio_trial_reply(app.transcript.raw.as_ptr(), select, &mut selected) };
+        (y, selected)
+    }
+    #[cfg(not(axio_appkit))]
+    {
+        let mut d = app.transcript.raw.borrow_mut();
+        let phrase = "Message 048 🪸";
+        if select {
+            let at = d.text.find(phrase).unwrap();
+            d.select(at + phrase.len(), at);
+        }
+        let selected = match &d.text[d.range()] {
+            "" => 0,
+            s if s == phrase => 1,
+            _ => -1,
+        };
+        (d.scroll as f64, selected)
+    }
+}
+
+pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let draw = |cx: &mut AsyncApp| {
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        handle.read_with(cx, |app, _| reading(app, false)).unwrap()
+    };
+    let (project, chat) = handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().dock = None;
+            app.act(Command::NewChat, w, cx);
+            let mut answer = Answer::default();
+            answer.prompt = "Read the messages".into();
+            answer.status = "Working";
+            answer.text = (0..120).map(|i| format!("Message {i:03} 🪸\n\n")).collect();
+            app.project_mut().chat_mut().agent.history.push(answer);
+            (app.index, app.project().selected)
+        })
+        .unwrap();
+    draw(cx);
+    let (tail, _) = draw(cx);
+    #[cfg(not(axio_appkit))]
+    {
+        use gpui::{
+            Bounds, EntityInputHandler, PlatformInput, ScrollDelta, ScrollEvent, point, px,
+        };
+        let (reader, at) = handle
+            .read_with(cx, |app, _| {
+                let d = app.transcript.raw.borrow();
+                let at = d.text[..d.text.find("Message 118").unwrap()]
+                    .encode_utf16()
+                    .count();
+                (app.transcript.view.clone(), at)
+            })
+            .unwrap();
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                let position = reader.update(cx, |pane, cx| {
+                    pane.bounds_for_range(at..at, Bounds::default(), w, cx)
+                        .unwrap()
+                        .center()
+                });
+                w.dispatch_event(
+                    PlatformInput::Scroll(ScrollEvent {
+                        position,
+                        delta: ScrollDelta::Pixels(point(px(0.), px(245.))),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        handle
+            .update(cx, |app, _, cx| {
+                assert!(reading(app, false).0 < tail);
+                app.project_mut().chat_mut().agent.history[0]
+                    .text
+                    .push_str("More 🪸");
+                app.sync_transcript();
+                cx.notify();
+            })
+            .unwrap();
+        assert!(
+            draw(cx).0 < tail,
+            "an update before repaint cancelled the scroll"
+        );
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            reading(app, true);
+            cx.notify();
+        })
+        .unwrap();
+    let (before, selected) = draw(cx);
+    assert!(
+        before > 0. && before < tail && selected == 1,
+        "before {before}, tail {tail}, selection {selected}"
+    );
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::NewChat, w, cx);
+            let answer = &mut app.project_mut().work.chats[chat].agent.history[0];
+            answer.status = "Waiting for approval";
+            answer.text.push_str("More messages");
+        })
+        .unwrap();
+    assert_eq!(draw(cx).1, 0);
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chat(project, chat), w, cx)
+        })
+        .unwrap();
+    let (after, selected) = draw(cx);
+    assert_eq!(selected, 1, "lost the selected words after switching chats");
+    assert!(
+        (before - after).abs() < 2.,
+        "lost the reading row {before} -> {after}"
+    );
+    handle
+        .update(cx, |app, w, cx| {
+            assert_ne!(project, 1);
+            app.act(Command::Chat(1, 0), w, cx);
+        })
+        .unwrap();
+    assert_eq!(draw(cx).1, 0);
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chat(project, chat), w, cx)
+        })
+        .unwrap();
+    assert_eq!(draw(cx).1, 1, "a project switch lost the selection");
+    handle
+        .update(cx, |app, _, cx| {
+            app.project_mut().chat_mut().agent.history[0].status = "Complete";
+            cx.notify();
+        })
+        .unwrap();
+    assert_eq!(draw(cx).1, 1, "streaming changed the selected words");
+    handle
+        .update(cx, |app, _, cx| {
+            app.project_mut().chat_mut().note = "draft".into();
+            cx.notify();
+        })
+        .unwrap();
+    let (unchanged, selected) = draw(cx);
+    assert_eq!(selected, 1);
+    assert!(
+        (unchanged - after).abs() < 2.,
+        "editing the draft moved the reply {after} -> {unchanged}"
+    );
+    handle
+        .update(cx, |app, _, cx| {
+            app.project_mut().chat_mut().agent.history[0]
+                .tools
+                .push(crate::agent::Step {
+                    name: "Read",
+                    target: "other.txt".into(),
+                    result: "Done",
+                    ..Default::default()
+                });
+            cx.notify();
+        })
+        .unwrap();
+    let (shifted, selected) = draw(cx);
+    assert_eq!(selected, 1);
+    assert!(
+        shifted > unchanged,
+        "the top row did not follow an inserted tool step"
+    );
+    handle
+        .update(cx, |app, _, cx| {
+            let answer = &mut app.project_mut().chat_mut().agent.history[0];
+            answer.text = answer.text.replace("Message 048 🪸", "A replacement");
+            cx.notify();
+        })
+        .unwrap();
+    assert_eq!(draw(cx).1, 0, "unrelated words became selected");
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Latest, w, cx))
+        .unwrap();
+    let latest = draw(cx).0;
+    assert!(latest > after);
+    handle
+        .update(cx, |app, _, cx| {
+            app.project_mut().chat_mut().agent.history[0].text.push_str(
+                "
+
+New paragraph",
+            );
+            cx.notify();
+        })
+        .unwrap();
+    let following = draw(cx).0;
+    assert!(
+        following > latest,
+        "Latest did not follow the next paragraph"
+    );
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::ShowFind, w, cx);
+            app.find_box.set("Message 008", 6, 0, "", cx);
+            app.update_find(0);
+            assert_eq!(app.find_count, "1 of 1");
+            app.project_mut().chat_mut().agent.history[0].status = "Updated";
+            app.sync_transcript();
+            assert_eq!(app.find_count, "1 of 1");
+            cx.notify();
+        })
+        .unwrap();
+    assert!(draw(cx).0 < after, "an update hid a pending Find jump");
+    eprintln!(
+        "Conversation reading passed. Kept the visible row and selection through chat and status changes."
+    );
+}

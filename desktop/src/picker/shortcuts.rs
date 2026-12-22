@@ -10,6 +10,9 @@ fn title(name: &str) -> String {
         "PreviousResult" => "Previous project search result",
         "ShowReplace" => "Find and replace",
         "ShowFind" => "Find",
+        "AddOutput" => "Add terminal selection to draft",
+        "OpenOutput" => "Open selected terminal location",
+        "InsertPath" => "Insert file path",
         "CopyTo" => "Save copy",
         "SaveAll" => "Save all files",
         "MoveFile" => "Rename or move file",
@@ -27,6 +30,8 @@ fn title(name: &str) -> String {
         "DemoCancel" => "Cancel voice input",
         "DemoStatus" => "Ask with text",
         "PickSelected" => "Open selected result",
+        "PickPageUp" => "Previous page of results",
+        "PickPageDown" => "Next page of results",
         "PrioritizeFollowUp" => "Move to front of queue",
         "RemoveFollowUp" => "Remove queued follow-up…",
         "ActivityList" => "Agent activity",
@@ -56,17 +61,22 @@ fn scope(context: &str) -> &str {
         "!Terminal && !Picker" => "Outside terminal or picker",
         "!Terminal && !FileEditor && !Picker" => "Outside terminal, editor or picker",
         "!Picker" => "Outside picker",
+        "Picker && !DraftPicker" => "Picker except Insert file path and Move draft",
         "TerminalGrid" => "Terminal",
         "ProjectFiles" => "Files list",
         "TerminalReader" => "Terminal reader",
+        "TerminalGrid || TerminalReader || TerminalFind" => "Terminal or output search",
         "FileEditor || FindBar || ReplaceBar" => "Editor, find or replace",
         "FileEditor || FileReview" => "Editor or review",
+        "FileEditor" => "File editor",
         "FindBar" => "Find bar",
+        "DocumentFind || ProjectFind" => "Find in file, review or project",
         "FindBar || DocumentFind" => "Find in document",
         "ReplaceBar" => "Replace bar",
         "FollowUps" => "Follow-up picker",
         "ChatField" => "Chat field",
         "VoicePrompt" => "Voice prompt",
+        "AgentComposer" => "Project prompt",
         "VoicePrompt && Holding" => "While holding to speak",
         "VoicePrompt && AgentDraft && !Holding" => "Idle agent draft",
         _ => context,
@@ -94,6 +104,14 @@ fn stroke(key: &gpui::KeybindingKeystroke) -> (String, String) {
     }
     let key = key.key();
     raw.push_str(key);
+    if matches!(key, "pageup" | "pagedown") {
+        label.push_str(if key == "pageup" {
+            "Page Up"
+        } else {
+            "Page Down"
+        });
+        return (label, raw);
+    }
     if key == "-" {
         raw.push_str(" minus");
     }

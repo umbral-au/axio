@@ -415,8 +415,8 @@ in Settings to reuse these choices in new windows.
 
 Press ⇧⌘P to search common workspace commands. Use ↑ and ↓ to select
 a result, Return to open it or Escape to go back. Tab and ⇧Tab also
-step through the results. Shortcut hints appear
-next to the commands.
+step through the results. Page Up and Page Down move by a page and
+stop at either end of the list. Shortcut hints appear next to the commands.
 
 Open **Settings** with Command-comma or Ctrl-comma to change recovery, adjust
 text size, resize the sidebar and terminal or reset the layout. The same
@@ -450,14 +450,19 @@ open the focused item. Moving focus leaves the open file and chat alone.
 Open a folder and choose **Settings → Remember this project…**. Confirm
 the folder and, if present, the current saved chat. On the start screen,
 choose **Resume** or **All recent…**. The command palette also offers
-**Resume recent project…**. Selecting a shortcut opens the project. If
-recovery copies exist, Axio restores them with their existing scope.
+**Resume recent project…**. Selecting a shortcut opens the project and
+restores existing draft and layout copies within their original scope.
+Choose **Recover follow-ups…** separately for [queued messages](#queue-follow-ups).
 Use [Drafts + layout](#opt-in-to-project-recovery) to return to your tabs,
 cursor positions and pane sizes. No terminal or agent starts. A saved
-chat can load while you edit a file. A new draft takes priority.
+chat can load while you edit a file. A new or recovered draft takes priority.
+Recovered prompts open in separate chats. To continue an earlier conversation,
+open that saved chat and [move the draft there](#move-a-draft-to-another-chat)
+before sending.
 
 **Resume all remembered projects** in the recent projects list opens valid shortcuts
-together, most recent last. To leave a project without removing its
+together, most recent last. Each project can return to its remembered
+chat while you work in another project. To leave a project without removing its
 shortcuts, chat organization or recovery copies, finish its tasks,
 exit its terminal and choose **Close project…**. Save work that recovery
 does not cover first.
@@ -511,7 +516,13 @@ Creating a file leaves the Git index unchanged.
 Press ⌘P in a project to open a file by name or part of its path.
 Try initials such as `vc` for `voice_controller.rs` or `VoiceController.swift`.
 Exact paths and filenames come first, then close matches in the filename.
-Use a folder name to narrow the results.
+Use a folder name to narrow the results. Type words in order, such as
+`voice controller`, to match both `VoiceController.swift` and
+`voice_controller.rs`. A name with a literal space still takes priority.
+If you press Return while Quick Open is scanning, it waits for the
+ranked list. Choose an open tab with the arrow keys to open it right
+away. Editing the query, moving the selection or closing the list
+cancels a pending Return.
 Press Return without typing to switch back to the previous open tab.
 Repeat to switch between two files. Quick Open remembers up to 32
 recently visited tabs per project in this window. Visiting a file leaves
@@ -520,7 +531,9 @@ the tab order unchanged.
 Type `src/clock.rs:42` to place the caret on line 42, or
 `src/clock.rs:42:8` to jump to column 8 on that line. Quick Open also
 accepts backslashes in project paths. Use `:42` or `:42:8` for the
-current file. Links in a reply can include a line and column or a line
+current file. Adding a line or column keeps the file you chose with
+the arrow keys. You can paste a trailing colon from a diagnostic.
+Links in a reply can include a line and column or a line
 fragment such as `src/clock.rs#L42`. Lines and columns start at one.
 Each composed character counts as one column. An invalid position leaves
 the caret at its previous location in the file.
@@ -537,9 +550,12 @@ Use the **Back** and **Forward** arrows above the editor to retrace
 jumps across files and return to a selection. Press ⌘[ or ⌘] on macOS,
 or Alt+← or Alt+→ on Windows and Linux. Each project keeps up to 64
 locations in this window. A new jump after going back clears the
-forward history. Closing a tab removes its locations. If the target
-has changed or disappeared, Axio skips its old locations and leaves
-the current file open.
+forward history. Closing a tab removes its locations. After edits, Axio
+can still return to an unchanged line or selection if all text on one
+side is intact. To follow a shifted destination, its first line must
+be unique in the new text. Axio skips missing, rewritten or ambiguous destinations
+without switching files. Search results still require the exact text
+that was searched.
 
 The gutter numbers logical lines and highlights the current one.
 Return keeps the line ending and leading whitespace. Tab advances to
@@ -551,12 +567,20 @@ Open files have tabs in the order you opened them. A dot marks edits.
 If two files share a name, the tabs include enough of the folder path
 to tell them apart. Switching tabs preserves the selection in an
 unchanged file while its undo history is in memory.
+On Windows and Linux, switching back also restores the scroll position
+in both directions. If you change the text size in another tab, Axio
+keeps the top line in view. If you changed line wrapping, Axio brings
+the caret into view. Double-click a name in a chain like `items.first` to select
+just that name. Ctrl+Backspace and Ctrl+Delete stop at punctuation and
+line breaks, so clearing indentation leaves the previous line intact.
 Press ⇧⌘[ or ⇧⌘] to switch tabs. **Close file** (⌥⌘W) asks whether to
 save an edited file, discard your edits or keep it open. If the file
 changed on disk, keep it open to review or save a copy. Discard keeps
 the disk version. If the file changes while you decide, Axio keeps the
-tab open. ⇧⌘T reopens a closed file from disk. Each project remembers
-up to 32 closed paths in this window.
+tab open. ⇧⌘T reopens a closed file from disk in its previous tab position
+and restores its cursor or selection if the text is unchanged. Missing
+or unreadable files stay available to retry while the shortcut tries older
+tabs. Each project remembers up to 32 closed paths in this window.
 Hide the pane with ⌘W to keep all its tabs and edits.
 **Close Other Saved Tabs** leaves the current file, unsaved edits and
 conflicting or unavailable files open.
@@ -566,6 +590,33 @@ and horizontal scrolling in this window. The editor colours common
 keywords, strings, comments and numbers in Rust, Python, JavaScript,
 TypeScript, JSX, TSX and JSON. This is a lexical aid. Files over 256 KiB
 or with more than 16,384 coloured tokens use plain text.
+
+### Edit whole lines
+
+Put the cursor on a line or select part of a block. Use the shortcuts
+below in the file editor, or look up the same actions in **Commands**.
+Each change stays in the editor until you save. Undo and Redo restore
+the selection with the text.
+
+| Action | macOS | Windows and Linux |
+| --- | --- | --- |
+| Move lines up or down | ⌃⌘↑ or ⌃⌘↓ | Alt+↑ or Alt+↓ |
+| Duplicate lines | ⌘D | Ctrl+D |
+| Toggle line comment | ⌘/ | Ctrl+/ |
+
+A selection ending at the start of the next line leaves that line out.
+After duplicating, the cursor or selection follows the new copy.
+Moving stops at the last line of content, even when the file ends in
+a newline. Axio refuses a move that would combine two line breaks.
+
+**Toggle line comment** adds a marker after the shared indentation.
+It skips blank lines in a block of code. When all the lines already
+have markers it removes one layer. Documentation markers such as
+`///` and interpreter directives such as `#!` keep their prefixes.
+The file extension determines the marker, such as `//` for Rust,
+`#` for Python and `--` for SQL. Check the result inside strings
+or mixed-language files. The command is unavailable for JSON and
+unknown file types.
 
 ### Save all files and resolve conflicts
 
@@ -580,14 +631,29 @@ The new file uses the usual permissions for new files. On macOS and
 Linux, it starts owner-only and does not retain an old executable bit.
 Discard closes the tab and loses those edits. Keep the tab to save a
 copy elsewhere or to investigate a moved file before deciding.
+If another file becomes unavailable while you confirm closing or
+removing a project or closing the workspace, Axio keeps it open.
+Save a copy before trying again.
 
 When a file changes on disk, **Review** compares the draft with the disk
 version. Return to **Edit** and use **Combine separate edits** to put both
 changes in the editor as one undoable edit. Review the result before
-saving. This works when each side changed a separate region with at least
-one unchanged line between them. It needs the original text and versions
-up to 256 KiB. For overlapping changes or an unavailable original, save
-a copy before reloading.
+saving. Undo restores your draft and checks it against the disk again.
+If the other edit is still on disk, Save and Save All keep it there.
+Redo restores the combined edit and checks for any newer changes.
+You can combine several changes on each side. For example, you can edit
+two functions while a formatter updates a third between them. Axio
+needs the original text, versions up to 256 KiB and at least one
+unchanged line separating the changes. It uses unique lines to split
+changes and can refuse a combination around repeated or moved text.
+For overlapping changes or an unavailable original, save a copy before
+reloading.
+
+Your selection follows unchanged text. If a disk edit crosses it, Axio
+clears the selection and places the cursor at the edit. Undo restores
+your previous selection as well as your text. If another editor saves
+exactly your current draft, Axio recognizes the match on its next disk
+check and leaves that file in place.
 
 Quick Open scans names in the background, skipping hidden paths, links
 and folders named `build`, `dist`, `node_modules` or `target`. It inspects
@@ -601,18 +667,23 @@ apply when you open a result.
 ## Find in project
 
 Press ⇧⌘F to search for a phrase in the current project. Axio looks
-in unsaved edits first and uses the same case and Unicode matching
-as Find. Use ↑ and ↓ to choose a line and Return to open it. The first
-match on that line is selected. Escape closes the search.
+in unsaved edits first. Use **Aa** and **Word** to [narrow the matches](#narrow-a-search).
+Use ↑ and ↓ to choose a line and Return to open it. The first matching
+occurrence on that line is selected. You can press Return before the
+search finishes. Changing either filter cancels a pending choice and
+starts a new scan. Escape closes the search.
 
 - Use F4 and Shift+F4 or the arrows beside **Project results** to visit
   the next or previous matching line across files. The list wraps.
   Use ⌘G and ⇧⌘G for individual matches within the current file.
 - Click **Project results** or press ⇧⌘F again to repeat the search.
-  Axio highlights the last line you opened if it still matches. Type
-  to replace the selected query, or clear it and press Escape to forget
+  Axio highlights the last line you opened if it still matches. If
+  you fixed that match, it looks for the next one in the same file,
+  then the next file in the previous results. Type to replace the
+  selected query, or clear it and press Escape to forget
   the results. Each project keeps its own last opened search in memory
-  until you clear it, remove the project or close the window.
+  until you clear it, remove the project or close the window. Opening
+  a result, including with F4, applies that search's filters to file Find.
 - If a result's file has changed or disappeared, Axio keeps the current
   editor open and refreshes the list. Choose a new result to continue.
 
@@ -626,8 +697,8 @@ path it couldn't read. A + after the count marks a partial list.
 ## Find in a file, review or conversation
 
 Focus the file or its review, or focus a conversation or its prompt.
-Press ⌘F and type text. Find searches the displayed text without regard
-to case, including equivalent composed and decomposed Unicode. Return
+Press ⌘F and type text. Find ignores case by default and matches
+equivalent composed and decomposed Unicode. Return
 or ⌘G moves to the next match. ⇧Return or ⇧⌘G goes back. Both wrap.
 Escape returns focus. A growing reply updates the count without scrolling
 to newly arriving matches. Press ⇧⌘L to jump to the latest reply.
@@ -651,13 +722,32 @@ inside one displayed message block or fragment. Changing the phrase or
 closing Find cancels the pending search and clears its match counts.
 The search runs locally and never sends a prompt.
 
-Use ⌥⌘F in the file editor to open **Find and Replace**. Replace
-changes the selected match and advances. With no match selected it
-selects the first match. Saving the file keeps the search and replacement
-fields open. **Replace all** returns focus to the file so you can undo
+Use ⌥⌘F in the file editor to open **Find and Replace** at the
+current match. Replace changes that match and advances. With no match
+selected it selects the first match. Saving the file keeps both fields
+open. Returning to Find or using the selection as the query keeps
+the replacement field open. When you switch files and reopen Replace,
+Axio remembers the last replacement in memory for the same query in
+that project. **Replace all** returns focus to the file so you can undo
 the entire change immediately with ⌘Z or Ctrl+Z. An empty
 replacement deletes matches. Review, terminal output and conversations
 are read-only. Changes stay in the editor until you save.
+
+### Narrow a search
+
+In file Find, review or project search, use either filter or combine
+them. Active filters are underlined.
+
+- **Match case** (**Aa**, ⇧⌘C or Ctrl+Shift+C) separates `port` from `PORT`.
+- **Whole word** (**Word**, ⇧⌘B or Ctrl+Shift+B) finds `port` in
+  `server.port()` and skips `report`, `port_name` and `port2`. Adjacent
+  letters, numbers and underscores belong to one word. Punctuation
+  can still match in expressions such as `i++`.
+
+File Find and review keep the filters in this window. Replace and
+Replace all use the same matches. Each project's last opened search
+keeps its own filters. Conversation and terminal search ignore both
+settings.
 
 ## Keep a draft across restarts
 
@@ -742,8 +832,10 @@ open when the window has room for both. **⌘W** closes the pane.
 Axio checks the visible file in the background when you return to
 the window or project, reveal the editor, finish an agent turn or
 submit a terminal command. If you have no edits, Axio reloads changed
-text with a notice. It tries to keep the same line and column and can
-follow a selection when text changes entirely before or after it.
+text with a notice. The visible row and cursor follow unchanged text when
+lines move. The cursor also follows changes when you return to another tab.
+If an edit spans the cursor, Axio uses the nearest available line and
+column. A selection survives when the text changes entirely before or after it.
 These checks run on events. A background write or a long-running
 Windows command can finish later. Returning to the window checks again.
 
@@ -891,6 +983,25 @@ terminal** opens the terminal. On macOS and Linux, Axio types `axio doctor`
 at an idle prompt and waits for you to press Return. On Windows or if
 the shell is busy, type the command yourself once the prompt is ready.
 
+### Insert a file path
+
+In a project prompt, click **@**, press **⇧⌘M** on macOS or
+**Ctrl+Shift+M** on Windows and Linux, or choose **Insert file path
+into prompt** in Commands. Search by name and press Return or click a
+result. Escape cancels. Undo restores the previous text in one step.
+
+You can also type a prefix such as `@mai:2` before using the shortcut.
+Choosing `src/main.rs` replaces that prefix with `src/main.rs:2` in
+backticks. A selection takes precedence over a prefix. Typing an @
+alone never starts a scan.
+
+The picker uses Quick Open’s list and filters likely credential names.
+Untracked and Git-ignored files may appear. Check the name before
+sending. The path is editable text and stays as written if the file
+moves. Inserting it does not read the file contents, attach unsaved
+edits or send the prompt. Once you confirm a turn, the agent can read
+the saved file. Use **Add selection** for an unsaved excerpt.
+
 ## Read a reply
 
 Replies render Markdown, including headings, emphasis, lists, quotes,
@@ -905,9 +1016,31 @@ is shown as a link. A link to a file in the project opens it beside the
 chat. A web link
 asks first and shows the full address. Any other link is refused. In
 the conversation, Tab and ⇧Tab walk its links and Return follows the
-selected one. While you read earlier text, a reply that is still
-arriving leaves your place alone. The view follows new text only when
-you are at the end. VoiceOver announces when a reply finishes.
+selected one. VoiceOver announces when a reply finishes.
+
+Scroll up to read while a reply arrives. Switch chats or projects and
+return to the same line and selected words. Desktop keeps your place
+in memory while the project stays open. If the text changes, Desktop
+checks the words again and drops a selection it can no longer identify.
+Choose **Jump to latest reply** to follow new replies again. An action
+review opens at its beginning and keeps its selection separate from chat.
+If you open Find while a saved chat loads, the chat opens in the
+background and Find stays with the conversation you were reading.
+
+## Move a draft to another chat
+
+Open the destination chat once, then return to your unsent prompt. Press
+⇧⌘P or Ctrl+Shift+P and choose **Move draft to another chat…**. On wider
+windows you can also choose **Move draft…** from the chat title menu.
+Only idle, unarchived chats with empty prompts in this project appear.
+Type a name or select a row with the arrow keys and press Return. You
+can also click a chat. Escape leaves the prompt where it was.
+
+The destination opens with the text and cursor ready for editing. Nothing
+is sent. The draft's undo history replaces any undo history in the empty
+prompt. Each chat keeps its messages, model settings and queued follow-ups.
+To move the text back, repeat the command. Moving a recovered prompt
+doesn't extend its expiry or link its recovery copy to a saved chat.
 
 ## Return to a chat
 
@@ -1004,7 +1137,9 @@ reorder, remove or load a message. A draft copied before queueing can remain in
 the previous draft snapshot until the next successful save.
 
 When you reopen a project, choose **Recover follow-ups…**. Each queue
-returns to its saved chat when that chat opens. Unsaved chats get
+returns to its saved chat when that chat opens. **Load saved chats**
+shows the queued count beside each available matching chat. Settings
+shows how many follow-ups are still waiting. Unsaved chats get
 separate new chats. **Open in new chats** can recover pending messages
 if the original saved chat is unavailable. Axio keeps the current draft
 and never sends a recovered message. If adding older messages would
@@ -1068,14 +1203,61 @@ specific child process and may leave a partial session.
 
 Drag the terminal’s top edge or press ⌥⌘↑ or ⌥⌘↓ to change its
 height. Double-click the edge to reset it. Drag over text to select it,
-or double-click a word. ⌘C copies the selection or the visible screen.
-New output can clear the grid selection. For a stable selection, press
+or double-click a word. ⌘C copies the selection, even after you scroll
+away or new output moves it into history. With nothing selected, ⌘C
+copies the visible screen. If the selection changes, leaves history or
+is lost on resize, Copy leaves the clipboard alone. Select text again or
+click once to return to copying the screen. For a stable snapshot, press
 ⌘F in the terminal or click **Find**. The snapshot includes scrollback
 and joins wrapped rows. ⌘A in the grid selects the entire snapshot.
 The shell keeps running. The live terminal exposes the visible screen
 as its accessibility value. Use **Refresh** for newer snapshot output, or press
 Escape to return to the live shell. ⇧Page Up and ⇧Page Down scroll a
 page. ⌘↑ and ⌘↓ jump to the oldest retained row and back to the prompt.
+
+### Open a location from terminal output
+
+Drag across a location like `src/main.rs:12:4` and choose **Open location**
+in the terminal header. In a narrow pane, use the location icon. The
+shortcut is **⇧⌘K** on macOS or **Ctrl+Shift+K** on Windows and Linux.
+You can also use terminal Find to select a location and press the
+shortcut. Use [Back and Forward](#browse-files) to retrace the jump.
+
+Select a path with a line number and an optional column. Axio understands
+`file:12`, `file:12:4`, `file(12,4)` and `file#L12`. You can select a
+whole line like `src/main.rs:12:4: error: missing argument` or
+`--> src/main.rs:12:4`. Only the leading location is used.
+
+Relative paths start at the **project folder**, even after you change
+directories in the shell. Absolute paths must point inside that project.
+Axio uses the current editor text, including unsaved edits. Lines and
+columns start at one and each composed character counts as one column.
+Some tools count bytes instead. If the column is outside the line, select
+just the path and line number. An unavailable location leaves your file
+and terminal search open. Opening a location never runs the selected text.
+
+### Add terminal output to a draft
+
+Select the lines you want to ask about and choose **Add to draft** in
+the terminal header. In a narrow pane, use the chat bubble. You can also
+press **⇧⌘J** on macOS or **Ctrl+Shift+J** on Windows and Linux. To do
+this entirely from the keyboard, open Find in the terminal, choose the
+match you want and press the shortcut. A snapshot uses only its own
+selection, even if the shell has printed new output. If Find shows no
+matches, change the query or clear it before adding text.
+
+Axio appends the selection under **Terminal output**, returns to the
+prompt and leaves the shell open. Undo removes the addition in one step.
+Adding output never falls back to the screen, uses the clipboard or
+submits the draft. The whole prompt must fit in 64 KiB. If a selection
+is lost, select the text again.
+
+Check the draft before sending. Axio screens the selected text and the
+surrounding lines for likely credentials and hidden characters. This can
+miss secrets or refuse harmless output. The excerpt follows the same
+[recovery settings](#keep-a-draft-across-restarts) as the rest of the draft.
+
+### Shortcuts
 
 | Action | Shortcut |
 | --- | --- |
@@ -1109,9 +1291,15 @@ page. ⌘↑ and ⌘↓ jump to the oldest retained row and back to the prompt.
 | Find in project | ⇧⌘F |
 | Find and replace in the editor | ⌥⌘F |
 | Indent or outdent selected lines | Tab or ⇧Tab |
+| [Move lines up or down](#edit-whole-lines) | ⌃⌘↑ or ⌃⌘↓ on macOS, Alt+↑ or Alt+↓ on Windows and Linux |
+| Duplicate lines | ⌘D |
+| Toggle line comment | ⌘/ |
 | Next or previous match | ⌘G or ⇧⌘G |
 | Ask to stop this chat’s turn | ⌘. |
+| Insert a file path in a project prompt | ⇧⌘M or Ctrl+Shift+M |
 | Show or hide the terminal | ⌘J |
+| Add selected terminal output to the draft | ⇧⌘J or Ctrl+Shift+J |
+| Open selected terminal location in the editor | ⇧⌘K or Ctrl+Shift+K |
 | Interrupt a command or exit an idle shell | Ctrl+C or Ctrl+D |
 | Copy the selection or visible terminal screen, or paste plain text | ⌘C or ⌘V |
 | Save or save a separate copy | ⌘S or ⇧⌘S |
@@ -1131,9 +1319,15 @@ open, and only then the window. When the side pane fills a narrow
 workspace, hiding the terminal returns keyboard focus to that pane.
 With no file open, ⇧⌘E opens **Files**.
 
+On Linux, confirmations open with the safe choice focused. Tab and
+Shift+Tab move between choices. Enter or Space picks the focused one.
+Escape cancels and returns to the previous control. Read long details
+with the arrow keys, Page Up, Page Down, Home and End.
+
 Errors stay in a red strip below the workspace, above any open
-terminal, until you choose **Dismiss**. VoiceOver announces them. A confirmation clears at your
-next action.
+terminal, until you choose **Dismiss**. VoiceOver announces them. A short
+window can show a status message beside the error. Scroll either message
+to read it in full. The status message clears at your next action.
 
 Use **Restart** after shell exit. Refresh **Files** to see new files.
 Multiline paste and tabs require bracketed paste support. The terminal
@@ -1182,9 +1376,18 @@ development signature and runs the portable text and voice tests. The
 tests use real local shells and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
-Run `./desktop/check.sh --window` in a graphical session for the Rust
-editor interaction test. It dispatches keyboard and pointer events to a
-hidden GPUI window with disposable projects. It checks two separate
+Run `./desktop/check.sh --window` in a graphical session for editor
+interaction tests. They dispatch keyboard and pointer events to hidden
+GPUI windows with disposable projects. The navigation test runs with
+the portable editor and, on macOS, also with AppKit text views. It
+checks early Return, cancellation, stale clicks, page keys, typing as
+Find opens, replacing the selected occurrence and undoing that change.
+It also checks scrolling and selecting words across chat and project
+switches, inserted tool steps, streaming replies and Find jumps.
+In a disposable terminal, the trial exercises the shortcut and clicks
+the rendered buttons to add live and snapshot selections. It verifies
+focus and Undo, then checks refusals for unsafe and stale selections.
+The portable suite checks two separate
 edits in review, returns to the draft and undoes them. It searches
 changed lines, undoes a patch insertion, filters Activity, visits an unread reply,
 switches between two scripted reviews, rejects a stale decision, declines
@@ -1209,10 +1412,21 @@ while typing, reviewing and switching tabs. On Unix delayed shell
 commands create a file and update an open file while the terminal
 keeps focus. Each process must finish all its assertions and emit its
 completion marker for the window check to pass. The editor trial saves
-two files by shortcut, changes wrapping, reopens a closed tab and undoes
-a combined edit. It checks keyboard focus after Save and Replace all,
-rejects stale close decisions and repeats 36 save or discard cycles
-with a separate chat draft. The native macOS Quit test uses a disposable
+two files by shortcut, changes wrapping and text size between tabs and
+reopens a closed tab. Both text renderers combine alternating edits,
+check a Unicode selection across Undo and Redo and protect a newer
+disk edit before saving. The editor trial also checks a combined edit,
+a background save, a refresh and recovery. It checks keyboard focus
+after Save and Replace all, rejects stale close decisions and repeats
+36 save or discard cycles
+with a separate chat draft. The interaction trial exercises the Linux
+confirmation view on each platform. It checks keyboard and pointer
+input, focus restoration, scrolling and cancellation. It deletes a file
+during project and workspace decisions and checks that a second
+confirmation can proceed once the warning covers the missing file.
+It also checks terminal selection during small trackpad movements and measures the
+controls in a 470-pixel-high window at three text sizes.
+The native macOS Quit test uses a disposable
 window that first refuses and then accepts a system quit request.
 Two launches without project arguments test recent
 projects, recovery, delayed chat loading, file focus and forgotten shortcuts.
@@ -1237,7 +1451,8 @@ Run `./desktop/check.sh --voice-window` in a graphical session to test
 switching between the agent and local voice controls and saving voice
 preferences in a hidden window. The trial uses synthetic component
 paths, checks that an ordinary sample conversation offers no interruption
-switch and changes the playback settings without starting audio.
+switch, closes the setup dialog and changes playback settings without
+starting audio.
 
 Use `./desktop/check.sh --voice-local` to also build and check the trial,
 including portable input, cancellation and audio format checks. On macOS

@@ -248,6 +248,7 @@ static const CGFloat kPad=12;
         if ([block isKindOfClass:NSDictionary.class]) [storage appendAttributedString:[self build:block]];
     }
     [storage endEditing];
+    if (reset) self.selectedRange=NSMakeRange(0,0);
     if (_searching && !follow) {
         if (match && NSMaxRange(selected)<=storage.length &&
             [match isEqualToString:[storage.string substringWithRange:selected]]) self.selectedRange=selected;
@@ -361,6 +362,29 @@ void axio_transcript_scale(void *view,double scale) {
     [storage endEditing];
     if (follow) [text latest];
     else restoreReadingPosition(text,at);
+}
+
+bool axio_transcript_reading(void *view, size_t *at, double *clipped, size_t *start, size_t *end) {
+    AxioTranscript *text=transcript(view);
+    NSRange selection=text.selectedRange;
+    if (!text.string.length || text.follow || (!selection.length && [text atEnd])) return false;
+    AxioReadingPosition row=readingPosition(text);
+    *at=row.character;
+    *clipped=row.offset;
+    *start=selection.location;
+    *end=NSMaxRange(selection);
+    return true;
+}
+const char *axio_transcript_text(void *view, size_t *length) {
+    NSString *value=transcript(view).string;
+    *length=[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    return value.UTF8String;
+}
+void axio_transcript_restore(void *view, size_t at, double clipped, size_t start, size_t end) {
+    AxioTranscript *text=transcript(view);
+    if (end<start || end>text.string.length) return;
+    text.selectedRange=NSMakeRange(start,end-start);
+    if (at<text.string.length) restoreReadingPosition(text,(AxioReadingPosition){at,clipped});
 }
 
 void axio_transcript_release(void *view) {

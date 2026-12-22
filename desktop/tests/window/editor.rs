@@ -14,6 +14,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
     terminal_refresh(handle, cx, root).await;
     editor_refresh(handle, cx, root).await;
     find_selection(handle, cx, root);
+    reading_position(handle, cx, root);
     let bulk = root.join("bulk");
     std::fs::create_dir(&bulk).unwrap();
     handle
@@ -44,6 +45,27 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
             assert!(d.left > 0., "unwrapped caret must scroll horizontally");
         })
         .unwrap();
+    let original_left = handle
+        .read_with(cx, |app, _| app.document.raw.borrow().left)
+        .unwrap();
+    for file in ["a.rs", "b.rs"] {
+        handle
+            .update(cx, |app, w, cx| app.act(Command::File(file.into()), w, cx))
+            .unwrap();
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        handle
+            .read_with(cx, |app, _| {
+                let d = app.document.raw.borrow();
+                assert_eq!(d.caret, d.text.len());
+                assert_eq!(
+                    d.left, original_left,
+                    "the caret went offscreen returning to {file}"
+                );
+            })
+            .unwrap();
+    }
     list_key(handle, cx, crate::keys::hint("cmd-alt-s", "ctrl-alt-s"));
     handle
         .update(cx, |app, w, cx| {
@@ -74,16 +96,204 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n🪸\nZ");
             app.document.raw.borrow_mut().history(false);
             assert_eq!(app.document.text(), "A\n🪸\nz");
+            app.act(Command::Save, w, cx);
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                "a\n🪸\nZ",
+                "saving after undo erased the disk edit"
+            );
+            assert!(matches!(
+                app.project().current().unwrap().conflict,
+                Some(crate::project::Conflict::Changed(_))
+            ));
+            // Saving the other tab must still preflight the undone combine.
+            app.act(Command::File("a.rs".into()), w, cx);
+            let other = app.document.text();
+            app.document.raw.borrow_mut().insert("// pending");
+            app.act(Command::SaveAll, w, cx);
+            assert_eq!(std::fs::read_to_string(bulk.join("a.rs")).unwrap(), other);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n🪸\nZ");
+            app.document.raw.borrow_mut().history(false);
+            app.act(Command::File("merge.txt".into()), w, cx);
             app.document.raw.borrow_mut().history(true);
             app.act(Command::Save, w, cx);
-            assert_eq!(std::fs::read_to_string(path).unwrap(), "A\n🪸\nZ");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ");
+            app.document.raw.borrow_mut().history(false);
+            app.capture();
+            assert!(app.project().current().unwrap().conflict.is_some());
+            app.document.raw.borrow_mut().history(true);
+            app.capture();
+            let saved = app.project().current().unwrap();
+            assert!(
+                !saved.dirty() && saved.conflict.is_none(),
+                "redoing a saved combine should leave a clean file"
+            );
+
+            // Even an edit made after Combine can be part of the last saved base.
+            app.document.raw.borrow_mut().insert("!");
+            app.act(Command::File("a.rs".into()), w, cx);
+            app.act(Command::SaveAll, w, cx);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ!");
+            app.act(Command::File("merge.txt".into()), w, cx);
+            app.document.raw.borrow_mut().history(false);
+            app.document.raw.borrow_mut().history(false);
+            app.capture();
+            app.document.raw.borrow_mut().history(true);
+            app.act(Command::Save, w, cx);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ");
+
+            // Undo and type in the same event, then restore from a fresh project.
+            let data = crate::drafts::data_dir().unwrap();
+            app.begin_recovery(&data, false, false, w, cx);
+            assert!(app.project().drafts.is_some());
+            app.document.raw.borrow_mut().history(false);
+            app.document.raw.borrow_mut().insert("!");
+            app.capture();
+            let expected = app.document.text();
+            assert_eq!(app.project_mut().flush_recovery(true).unwrap(), 0);
+            app.document.forget(&app.file_key());
+            *app.project_mut() = crate::project::Project::open(&bulk).unwrap();
+            app.begin_recovery(&data, true, false, w, cx);
+            assert_eq!(app.document.text(), expected);
+            assert!(app.project().current().unwrap().conflict.is_some());
+            app.act(Command::Save, w, cx);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ");
+            app.act(Command::Dismiss, w, cx);
         })
         .unwrap();
+    eprintln!("Combine, undo, save conflict, redo and recovery passed.");
     review_changes(handle, cx, root).await;
     replace_and_close(handle, cx, root);
     eprintln!(
         "Bulk edit passed. Toggled wrap, saved two Unicode files by shortcut and reopened a closed tab."
     );
+}
+
+fn reading_position(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path::Path) {
+    use gpui::{EntityInputHandler, ScrollDelta, ScrollEvent, point};
+    let folder = root.join("reading");
+    std::fs::create_dir(&folder).unwrap();
+    let text = "self.raw.borrow\n".repeat(400);
+    std::fs::write(folder.join("long.rs"), &text).unwrap();
+    std::fs::write(folder.join("short.rs"), "short").unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.capture();
+            assert!(app.open(&folder));
+            app.display(w, cx);
+        })
+        .unwrap();
+    let window = AnyWindowHandle::from(handle);
+    let open = |cx: &mut AsyncApp, file: &str| {
+        handle
+            .update(cx, |app, w, cx| app.act(Command::File(file.into()), w, cx))
+            .unwrap();
+        window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    };
+    let scale = |cx: &mut AsyncApp, size| {
+        handle
+            .update(cx, |app, _, cx| {
+                app.set_text_size(crate::theme::TextSize::read(size).unwrap());
+                cx.notify();
+            })
+            .unwrap();
+        window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    };
+    scale(cx, 100);
+    open(cx, "long.rs");
+    let editor = handle
+        .read_with(cx, |app, _| app.document.view.clone())
+        .unwrap();
+    let position = window
+        .update(cx, |_, w, cx| {
+            editor.update(cx, |pane, cx| {
+                pane.bounds_for_range(6..6, Bounds::default(), w, cx)
+                    .unwrap()
+                    .center()
+            })
+        })
+        .unwrap();
+    window
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(
+                PlatformInput::Scroll(ScrollEvent {
+                    position,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(-1350.))),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+    let scroll = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.document.raw.borrow().scroll)
+            .unwrap()
+    };
+    let start = scroll(cx);
+    assert!(start > 1000);
+    open(cx, "short.rs");
+    open(cx, "long.rs");
+    assert_eq!(
+        scroll(cx),
+        start,
+        "switching tabs moved the reader back to the caret"
+    );
+    open(cx, "short.rs");
+    scale(cx, 150);
+    open(cx, "long.rs");
+    assert_eq!(
+        scroll(cx) / 30,
+        start / 20,
+        "lost the top line when resizing text in a different tab"
+    );
+    scale(cx, 100);
+    list_key(handle, cx, "ctrl-home");
+    assert_eq!(scroll(cx), 0);
+    window
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            let position = editor.update(cx, |pane, cx| {
+                pane.bounds_for_range(6..6, Bounds::default(), w, cx)
+                    .unwrap()
+                    .center()
+            });
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position,
+                    click_count: 2,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position,
+                    click_count: 2,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.document.raw.borrow().range(), 5..8)
+        })
+        .unwrap();
+    list_key(handle, cx, "right");
+    list_key(handle, cx, "ctrl-backspace");
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.document.text().starts_with("self..borrow\n"))
+        })
+        .unwrap();
+    list_key(handle, cx, crate::keys::hint("cmd-z", "ctrl-z"));
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.document.text(), text))
+        .unwrap();
+    eprintln!("Tab reading position, identifier selection, word deletion and undo passed.");
 }
 
 fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path::Path) {
@@ -402,7 +612,7 @@ fn go_to_line(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.picker.is_some() && app.field.focused(w, cx));
             assert_eq!((app.document.line(), app.document.column()), (1, 3));
             app.field.set("1:1", 17, 3, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
             let old = app.picker.as_ref().unwrap().entries[0].command.clone();
             app.field.set("2:2", 17, 3, "", cx);
             app.select_entry(old, w, cx);
@@ -768,6 +978,37 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
         })
         .unwrap();
     eprintln!("Editor refresh passed. Preserved Find, conflicts, unsaved text and undo.");
+    handle
+        .update(cx, |app, w, cx| {
+            let file = "docs/twice.txt";
+            fs::write(root.join(file), "a\nb\nc").unwrap();
+            app.act(Command::File(file.into()), w, cx);
+            app.document.select_all();
+            app.document.raw.borrow_mut().insert("A\nb\nc");
+            fs::write(root.join(file), "a\nb\nC").unwrap();
+            app.act(Command::Review, w, cx);
+            app.act(Command::Review, w, cx);
+            app.act(Command::CombineEdits(app.index, file.into()), w, cx);
+            assert_eq!(app.document.text(), "A\nb\nC");
+            app.document.raw.borrow_mut().history(false);
+            app.document.raw.borrow_mut().history(false);
+            app.capture();
+            app.refresh_visible(w, cx);
+        })
+        .unwrap();
+    settle(handle, cx).await;
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(
+                app.document.text(),
+                "a\nb\nc",
+                "refresh lost the redo stack"
+            );
+            app.document.raw.borrow_mut().history(true);
+            app.document.raw.borrow_mut().history(true);
+            assert_eq!(app.document.text(), "A\nb\nC");
+        })
+        .unwrap();
 }
 
 #[cfg(unix)]

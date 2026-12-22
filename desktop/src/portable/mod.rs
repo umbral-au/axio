@@ -4,6 +4,7 @@ mod model;
 mod pane;
 
 use crate::markdown::{BOLD, Block, CODE, Kind};
+use crate::transcript::Reading;
 use gpui::{App, Entity, Focusable, Pixels, Window, px};
 use model::Document;
 use pane::Pane;
@@ -94,7 +95,10 @@ impl Editor {
         // Our caller has just moved GPUI focus. Focus events are delivered
         // later, but a prompt reuse in the same action needs its stamp now.
         self.state.focused.set(true);
-        self.raw.borrow_mut().reveal = true;
+        let mut d = self.raw.borrow_mut();
+        if d.mode != 1 {
+            d.reveal = true;
+        }
     }
     pub fn set_prompts(&self, prompts: &[&str]) {
         self.raw.borrow_mut().prompts = prompts[prompts.len().saturating_sub(64)..]
@@ -114,6 +118,32 @@ impl Editor {
     }
     pub fn revision(&self) -> u64 {
         self.raw.borrow().revision
+    }
+    pub fn edit_lines(&self, revision: u64, edit: crate::project::lines::Edit) -> bool {
+        let applied = self.raw.borrow_mut().edit_lines(revision, edit);
+        if applied {
+            self.state.changed(self.revision() != revision);
+        }
+        applied
+    }
+    pub fn combine(
+        &self,
+        text: &str,
+        original: &str,
+        disk: &str,
+        at: crate::project::Selection,
+    ) -> bool {
+        let changed = self.raw.borrow_mut().combine(text, original, disk, at);
+        if changed {
+            self.state.changed(true);
+        }
+        changed
+    }
+    pub fn take_base(&self) -> Option<String> {
+        self.raw.borrow_mut().pending_base.take()
+    }
+    pub fn mark_saved(&self) {
+        self.raw.borrow_mut().mark_saved();
     }
     pub fn recover(&self, revision: u64, text: &str) -> bool {
         let mut d = self.raw.borrow_mut();
@@ -137,6 +167,17 @@ impl Editor {
     pub fn selection(&self) -> Option<Range<usize>> {
         let d = self.raw.borrow();
         (d.marked.is_none() && !d.range().is_empty()).then(|| d.range())
+    }
+    pub fn prompt_range(&self) -> Option<Range<usize>> {
+        let d = self.raw.borrow();
+        (d.mode == 3 && d.marked.is_none()).then(|| d.range())
+    }
+    pub fn complete_path(&self, revision: u64, before: &str, value: &str) -> bool {
+        let changed = self.raw.borrow_mut().complete_path(revision, before, value);
+        if changed {
+            self.state.changed(true);
+        }
+        changed
     }
     pub fn append_context(&self, text: &str) -> bool {
         let mut d = self.raw.borrow_mut();
@@ -198,6 +239,24 @@ impl Editor {
     }
     pub fn cursor(&self) -> usize {
         self.raw.borrow().cursor()
+    }
+    pub fn viewport(&self) -> Option<crate::project::position::Viewport> {
+        let d = self.raw.borrow();
+        if d.reveal {
+            return None;
+        }
+        let (at, clipped) = d.top_row?;
+        Some(crate::project::position::Viewport {
+            at: d.text.get(..at)?.encode_utf16().count(),
+            clipped: clipped as f64,
+            left: d.left.into(),
+        })
+    }
+    pub fn restore_viewport(&self, view: crate::project::position::Viewport) {
+        let mut d = self.raw.borrow_mut();
+        d.top_row = Some((model::utf8(&d.text, view.at), view.clipped as usize));
+        d.left = view.left as f32;
+        d.reveal = false;
     }
     pub fn location(&self) -> Option<crate::project::Selection> {
         let d = self.raw.borrow();
@@ -318,6 +377,7 @@ impl Transcript {
             self.state.following.set(true);
         }
         if switched || d.text != text {
+            d.top_row = None;
             d.text = text;
             d.revision += 1;
             let clamp = |i: usize| d.text.floor_char_boundary(i.min(d.text.len()));
@@ -328,6 +388,29 @@ impl Transcript {
                 d.scroll = usize::MAX;
                 d.reveal = false;
             }
+        }
+    }
+    pub fn reading(&self) -> Option<Reading> {
+        let d = self.raw.borrow();
+        if self.state.following.get() && d.anchor == d.caret {
+            return None;
+        }
+        let (at, dy) = d.top_row?;
+        Some(Reading::new(&d.text, at, dy as f64, d.anchor, d.caret))
+    }
+    pub fn restore(&self, place: &Reading) {
+        let mut d = self.raw.borrow_mut();
+        let (anchor, caret) = place.selection(&d.text).unwrap_or_default();
+        d.anchor = anchor;
+        d.caret = caret;
+        d.top_row = place.row(&d.text).map(|(at, dy)| (at, dy as usize));
+        if d.top_row.is_some() {
+            self.state.following.set(false);
+            if d.scroll == usize::MAX {
+                d.scroll = 0;
+            }
+            // An explicit Find jump may still be waiting for its first paint.
+            d.reveal &= anchor != caret;
         }
     }
     pub fn searching(&self, yes: bool) {
@@ -378,12 +461,15 @@ impl Transcript {
     }
     pub fn follow(&self) {
         self.state.following.set(true);
-        self.raw.borrow_mut().select(0, 0);
+        let mut d = self.raw.borrow_mut();
+        d.top_row = None;
+        d.select(0, 0);
     }
     pub fn start(&self) {
         self.state.following.set(false);
         let mut d = self.raw.borrow_mut();
         d.select(0, 0);
+        d.top_row = None;
         d.scroll = 0;
         d.reveal = false;
     }
@@ -441,7 +527,12 @@ pub fn message_count(text: &str, query: &str) -> usize {
     model::matches(text, query).len()
 }
 
-pub fn matching_lines(text: &str, query: &str, out: &mut [usize]) -> usize {
+pub fn matching_lines(
+    text: &str,
+    query: &str,
+    out: &mut [usize],
+    options: crate::find::Options,
+) -> usize {
     let mut offset = 0;
     let mut cursor = 0;
     let mut count = 0;
@@ -449,7 +540,7 @@ pub fn matching_lines(text: &str, query: &str, out: &mut [usize]) -> usize {
         if count == out.len() {
             break;
         }
-        if let Some(hit) = model::matches(&text[range.clone()], query).first() {
+        if let Some(hit) = model::filtered_matches(&text[range.clone()], query, options).first() {
             let start = range.start + hit.start;
             offset += text[cursor..start].encode_utf16().count();
             cursor = start;

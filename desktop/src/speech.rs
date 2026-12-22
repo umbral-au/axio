@@ -31,7 +31,10 @@ fn guidance(mic: bool, allowed: bool, interrupt: bool) -> &'static str {
 }
 
 impl Axio {
-    pub fn voice_setup(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn voice_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.decision_pending(window) {
+            return;
+        }
         #[cfg(axio_apple_voice)]
         let requirements="On this Mac, use an existing microphone grant, installed English speech recognition and an installed system voice. Local conversations also need Apple Intelligence. Availability is checked when you start.".to_owned();
         #[cfg(not(axio_apple_voice))]
@@ -50,13 +53,19 @@ impl Axio {
                 "standard"
             }
         );
-        let _response = window.prompt(
+        let response = window.prompt(
             PromptLevel::Info,
             "Local voice setup",
             Some(&message),
             &[PromptButton::cancel("Done")],
             cx,
         );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let _ = response.await;
+            let _ = this.update_in(cx, |app, _, _| app.confirming = false);
+        })
+        .detach();
     }
 }
 

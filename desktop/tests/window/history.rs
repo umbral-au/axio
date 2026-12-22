@@ -17,7 +17,9 @@ async fn load(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
 pub(super) async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let deadline = Instant::now() + Duration::from_secs(25);
     while handle
-        .read_with(cx, |app, _| app.project().loading || app.page_find.busy())
+        .read_with(cx, |app, _| {
+            app.projects.iter().any(|p| p.loading) || app.page_find.busy()
+        })
         .unwrap()
     {
         assert!(Instant::now() < deadline, "saved chat read timed out");
@@ -28,6 +30,51 @@ pub(super) async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| w.draw(cx).clear(cx))
         .unwrap();
+}
+
+pub async fn resume_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            let second = app.recent[0].path.with_file_name("second-project");
+            let entries = crate::drafts::recent::remember(
+                &crate::drafts::data_dir().unwrap(),
+                &second,
+                Some("second"),
+                crate::drafts::now(),
+            )
+            .unwrap();
+            app.act(Command::ResumeAll(entries), w, cx);
+            assert_eq!(app.index, 2);
+            assert_eq!(app.project().root, second);
+            assert!(app.projects[1].loading && app.projects[2].loading);
+            app.editor.raw.borrow_mut().insert("still typing");
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.index, 2);
+            assert_eq!(app.editor.text(), "still typing");
+            assert!(app.project().chat().agent.session.is_none());
+            assert!(
+                app.work()
+                    .chats
+                    .iter()
+                    .any(|c| c.agent.session.as_deref() == Some("second"))
+            );
+            app.act(Command::Project(1), w, cx);
+            assert_eq!(
+                app.project().chat().agent.session.as_deref(),
+                Some("day-00")
+            );
+            assert_eq!(app.project().chat().prompts(), ["island 00"]);
+            app.act(Command::Project(2), w, cx);
+            assert_eq!(app.editor.text(), "still typing");
+            app.act(Command::ForgetRecent(app.recent[0].clone()), w, cx);
+            assert_eq!(app.recent.len(), 1);
+        })
+        .unwrap();
+    eprintln!("Resume all passed.");
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -416,6 +463,33 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().organization.is_none());
         })
         .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Restore(index, "day-50".into()), w, cx);
+            assert!(app.project().loading);
+            app.act(Command::ShowFind, w, cx);
+            assert!(app.find.is_some());
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let p = app.project();
+            assert_eq!(
+                p.chat().agent.session.as_deref(),
+                Some("day-52"),
+                "a saved chat stole Find"
+            );
+            assert!(
+                p.work
+                    .chats
+                    .iter()
+                    .any(|chat| chat.agent.session.as_deref() == Some("day-50"))
+            );
+            assert!(app.find_box.focused(w, cx));
+            app.act(Command::CloseFind, w, cx);
+        })
+        .unwrap();
     browse_pages(handle, cx, index).await;
     eprintln!(
         "Organization trial passed. Restored a pinned chat beyond page one by its local name, unarchived a second chat and removed local settings."
@@ -448,7 +522,7 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
             ));
             app.act(Command::Commands, w, cx);
             app.field.set("Refresh saved chat", 12, 18, "", cx);
-            app.update_picker(0, cx);
+            app.update_picker(0, w, cx);
             let picker = app.picker.as_ref().unwrap();
             assert!(
                 picker

@@ -165,7 +165,7 @@ impl Axio {
         }
     }
     pub fn remember_project(&mut self, owner: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if owner == 0 || self.index != owner || self.confirming || window.has_active_prompt() {
+        if owner == 0 || self.index != owner || self.decision_pending(window) {
             return;
         }
         let p = self.project();
@@ -173,7 +173,7 @@ impl Axio {
         let selected = p.selected;
         let session = p.chat().agent.session.clone();
         let mut detail = format!(
-            "{}\n\nKeep this folder path on this device for seven days. Resume will also restore existing recovery copies. No task starts automatically. Forget removes only the shortcut.",
+            "{}\n\nKeep this folder path on this device for seven days. Resume restores existing drafts and layout. Recover queued follow-ups separately. No task starts automatically. Forget removes only the shortcut.",
             root.display()
         );
         if session.is_some() {
@@ -289,7 +289,15 @@ impl Axio {
         });
         cx.spawn_in(window, async move |this, cx| {
             let reply = fetch.await;
-            let _ = this.update_in(cx, move |app, _, cx| {
+            let _ = this.update_in(cx, move |app, window, cx| {
+                let visible = app.index == index;
+                let can_switch = !visible
+                    || (!app.decision_pending(window)
+                        && app.picker.is_none()
+                        && app.input.is_none()
+                        && !app.archived
+                        && app.find.is_none()
+                        && app.editor.text().is_empty());
                 let p = &mut app.projects[index];
                 p.loading = false;
                 cx.notify();
@@ -306,24 +314,23 @@ impl Axio {
                 }
                 p.work.chats[chat].saved_cursor = Some(page.cursor);
                 p.work.chats[chat].saved_recall = page.recall;
-                if app.index == index
+                if can_switch
                     && p.selected == selected
                     && !p.work.chats[chat].archived
                     && p.chat().note.is_empty()
                     && p.chat().follow_ups.is_empty()
+                    && !p.chat().has_messages()
                     && p.chat().agent.session.is_none()
                     && !p.work.busy()
-                    && app.editor.text().is_empty()
-                    && app.picker.is_none()
-                    && app.input.is_none()
-                    && !app.confirming
-                    && !app.archived
-                    && app.find.is_none()
                     && !p.work.panel
                 {
+                    let collapsed = p.collapsed;
                     p.choose_chat(chat);
-                    // History can arrive after the user has started editing a file.
-                    app.fill_chat(cx);
+                    p.collapsed = collapsed;
+                    // A background project shares neither the editor nor its focus.
+                    if visible {
+                        app.fill_chat(cx);
+                    }
                 }
             });
         })

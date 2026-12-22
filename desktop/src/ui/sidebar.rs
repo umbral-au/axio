@@ -231,11 +231,15 @@ impl Axio {
             found = true;
             let collapsed = p.collapsed && query.is_empty() && !self.archived;
             // An expanded project's chats show their own.
-            let states = if collapsed {
+            let mut states = if collapsed {
                 project_states(&p.work.chats)
             } else {
                 Vec::new()
             };
+            let waiting = p.waiting_follow_ups(None);
+            if collapsed && waiting > 0 {
+                states.push((format!("{waiting} waiting"), STATUS_INFO_FG));
+            }
             items.push(
                 button(
                     format!("project-{i}"),
@@ -413,7 +417,9 @@ impl Axio {
                     }
                 }
                 for chat in saved {
+                    let waiting = p.waiting_follow_ups(Some(&chat.id));
                     let state = match chat.state {
+                        "ready" if waiting > 0 => format!("{waiting} queued"),
                         "ready" => format!("{} turns", chat.turns),
                         "in_use" => "In use".into(),
                         "damaged" => "Damaged".into(),
@@ -445,7 +451,7 @@ impl Axio {
                         .ml(px(10.))
                         .child(div().flex_1())
                         .child(
-                            muted(if self.archived && chat.state == "ready" {
+                            muted(if self.archived && chat.state == "ready" && waiting == 0 {
                                 "Restore".into()
                             } else {
                                 state
@@ -623,7 +629,7 @@ fn spoken(states: &[(String, gpui::Rgba)]) -> String {
 }
 
 // Chats can share a title, so a number tells them apart when read aloud.
-fn chat_names(chats: &[project::Chat]) -> Vec<String> {
+pub(crate) fn chat_names(chats: &[project::Chat]) -> Vec<String> {
     let names: Vec<_> = chats.iter().map(project::Chat::label).collect();
     let mut counts = std::collections::HashMap::new();
     for title in &names {

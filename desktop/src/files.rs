@@ -102,7 +102,7 @@ impl Axio {
     }
 
     pub fn name_file(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming || window.has_active_prompt() {
+        if self.decision_pending(window) {
             return;
         }
         match self.project().target(path) {
@@ -140,7 +140,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.confirming || window.has_active_prompt() {
+        if self.decision_pending(window) {
             return;
         }
         if let Err(error) = self.project().check_move(&target, &to) {
@@ -206,7 +206,7 @@ impl Axio {
     }
 
     pub fn confirm_delete(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming || window.has_active_prompt() {
+        if self.decision_pending(window) {
             return;
         }
         let checked = self.project().target(path);

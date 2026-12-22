@@ -81,7 +81,29 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("enter", ReplaceOne, Some("ReplaceBar")),
         bind(shortcut!(terminal "f"), ShowFind, Some("TerminalGrid")),
         bind("escape", CloseFind, Some("TerminalReader")),
+        bind(
+            shortcut!("shift-j"),
+            AddOutput,
+            Some("TerminalGrid || TerminalReader || TerminalFind"),
+        ),
+        bind(
+            shortcut!("shift-k"),
+            OpenOutput,
+            Some("TerminalGrid || TerminalReader || TerminalFind"),
+        ),
         bind(shortcut!("f"), ShowFind, Some("!Terminal")),
+        bind(
+            hint("cmd-ctrl-up", "alt-up"),
+            MoveLinesUp,
+            Some("FileEditor"),
+        ),
+        bind(
+            hint("cmd-ctrl-down", "alt-down"),
+            MoveLinesDown,
+            Some("FileEditor"),
+        ),
+        bind(shortcut!("d"), DuplicateLines, Some("FileEditor")),
+        bind(shortcut!("/"), ToggleLineComment, Some("FileEditor")),
         bind(
             shortcut!("e"),
             FindSelection,
@@ -92,7 +114,18 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("enter", FindNext, Some("FindBar")),
         bind("shift-enter", FindPrevious, Some("FindBar")),
         bind("escape", CloseFind, Some("FindBar || DocumentFind")),
+        bind(
+            shortcut!("shift-c"),
+            MatchCase,
+            Some("DocumentFind || ProjectFind"),
+        ),
+        bind(
+            shortcut!("shift-b"),
+            WholeWord,
+            Some("DocumentFind || ProjectFind"),
+        ),
         bind(shortcut!("p"), QuickOpen, None),
+        bind(shortcut!("shift-m"), InsertPath, Some("AgentComposer")),
         bind(shortcut!("shift-f"), ProjectSearch, None),
         bind(shortcut!("shift-o"), GoToLine, Some("!Terminal && !Picker")),
         bind("f4", NextResult, Some("!Terminal && !Picker")),
@@ -115,6 +148,8 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("alt-u"), NextUnread, None),
         bind("up", PickPrevious, Some("Picker")),
         bind("down", PickNext, Some("Picker")),
+        bind("pageup", PickPageUp, Some("Picker")),
+        bind("pagedown", PickPageDown, Some("Picker")),
         bind("shift-enter", PrioritizeFollowUp, Some("FollowUps")),
         bind(
             hint("cmd-shift-backspace", "ctrl-shift-delete"),
@@ -122,7 +157,11 @@ pub fn bindings() -> Vec<KeyBinding> {
             Some("FollowUps"),
         ),
         bind("enter", PickSelected, Some("Picker")),
-        bind(shortcut!("enter"), PickSelected, Some("Picker")),
+        bind(
+            shortcut!("enter"),
+            PickSelected,
+            Some("Picker && !DraftPicker"),
+        ),
         bind("tab", PickNext, Some("Picker")),
         bind("shift-tab", PickPrevious, Some("Picker")),
         bind("escape", CancelField, Some("Picker")),
@@ -313,6 +352,101 @@ mod tests {
     }
 
     #[test]
+    fn line_edits_only_belong_to_the_source_editor() {
+        for (key, name) in [
+            (hint("cmd-ctrl-up", "alt-up"), "MoveLinesUp"),
+            (hint("cmd-ctrl-down", "alt-down"), "MoveLinesDown"),
+            ("cmd-d", "DuplicateLines"),
+            ("cmd-/", "ToggleLineComment"),
+        ] {
+            for area in ["FileEditor", "FileEditor DocumentFind"] {
+                assert_eq!(bound(key, &["Axio", area]), action(name), "{key}");
+            }
+            for area in [
+                "FileReview",
+                "AgentComposer",
+                "Terminal TerminalGrid",
+                "Transcript",
+                "Picker",
+                "FindBar",
+                "ReplaceBar",
+                "VoicePrompt",
+            ] {
+                assert_ne!(bound(key, &["Axio", area]), action(name), "{area}");
+            }
+        }
+    }
+
+    #[test]
+    fn insert_path_is_scoped_to_the_project_composer() {
+        let picking = &["Axio", "Picker DraftPicker"];
+        assert_eq!(bound("enter", picking), action("PickSelected"));
+        assert_eq!(bound("cmd-enter", picking), None);
+        assert_eq!(
+            bound("cmd-enter", &["Axio", "Picker"]),
+            action("PickSelected")
+        );
+        assert_eq!(
+            bound("cmd-shift-m", &["Axio", "AgentComposer"]),
+            action("InsertPath")
+        );
+        for area in [
+            "FileEditor",
+            "Terminal TerminalGrid",
+            "Picker",
+            "ChatField",
+            "VoicePrompt Holding",
+            "Transcript",
+        ] {
+            assert_eq!(bound("cmd-shift-m", &["Axio", area]), None, "{area}");
+        }
+    }
+
+    #[test]
+    fn terminal_location_uses_only_the_grid_and_its_find_controls() {
+        for area in [
+            "Terminal TerminalGrid",
+            "TerminalReader",
+            "FindBar TerminalFind",
+        ] {
+            assert_eq!(
+                bound("cmd-shift-k", &["Axio", area]),
+                action("OpenOutput"),
+                "{area}"
+            );
+        }
+        for area in [
+            "FileEditor",
+            "FindBar",
+            "Picker",
+            "VoicePrompt",
+            "Transcript",
+        ] {
+            assert_eq!(bound("cmd-shift-k", &["Axio", area]), None, "{area}");
+        }
+        assert_eq!(bound("ctrl-k", &["Axio", "Terminal TerminalGrid"]), None);
+    }
+
+    #[test]
+    fn terminal_excerpt_only_applies_to_the_grid_or_output_search() {
+        for area in [
+            "Terminal TerminalGrid",
+            "TerminalReader",
+            "FindBar TerminalFind",
+        ] {
+            assert_eq!(
+                bound("cmd-shift-j", &["Axio", area]),
+                action("AddOutput"),
+                "{area}"
+            );
+        }
+        for area in ["FileEditor", "FindBar", "Picker", "VoicePrompt"] {
+            assert_eq!(bound("cmd-shift-j", &["Axio", area]), None, "{area}");
+        }
+        assert_eq!(bound("ctrl-j", &["Axio", "Terminal TerminalGrid"]), None);
+    }
+
+    #[test]
     fn output_find_is_local_to_the_grid_and_escape_returns_to_live() {
         assert_eq!(
             bound("cmd-f", &["Axio", "Terminal TerminalGrid"]),
@@ -323,6 +457,33 @@ mod tests {
             action("CloseFind")
         );
         assert_eq!(bound("escape", &["Axio", "Terminal TerminalGrid"]), None);
+    }
+
+    #[test]
+    fn precise_find_shortcuts_are_only_live_inside_file_and_project_search() {
+        for (key, name) in [("cmd-shift-c", "MatchCase"), ("cmd-shift-b", "WholeWord")] {
+            for context in [
+                "FindBar DocumentFind",
+                "ReplaceBar DocumentFind",
+                "Picker ProjectFind",
+                "FileEditor DocumentFind",
+                "FileReview DocumentFind",
+            ] {
+                assert_eq!(bound(key, &["Axio", context]), action(name));
+            }
+            for context in [
+                "FileEditor",
+                "FileReview",
+                "FindBar",
+                "Terminal TerminalGrid",
+                "TerminalReader",
+                "FindBar TerminalFind",
+                "Picker",
+                "AgentComposer",
+            ] {
+                assert_ne!(bound(key, &["Axio", context]), action(name));
+            }
+        }
     }
 
     #[test]
@@ -477,13 +638,15 @@ mod tests {
                 action("ProjectSearch")
             );
             assert_eq!(bound("cmd-shift-p", &["Axio", area]), action("Commands"));
-            for key in ["up", "down"] {
+            for key in ["up", "down", "pageup", "pagedown"] {
                 assert_eq!(bound(key, &["Axio", area]), None);
             }
         }
         for (key, name) in [
             ("up", "PickPrevious"),
             ("down", "PickNext"),
+            ("pageup", "PickPageUp"),
+            ("pagedown", "PickPageDown"),
             ("enter", "PickSelected"),
             ("cmd-enter", "PickSelected"),
             ("tab", "PickNext"),

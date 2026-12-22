@@ -332,7 +332,7 @@ impl Axio {
             self.editor.set_prompts(&self.project().chat().recall());
         }
         self.replies.pending = Some(request);
-        self.transcript.follow();
+        self.follow_reply();
 
         backend::reply(request.id, &history, &prompt);
         cx.spawn_in(window, async move |this, cx| {

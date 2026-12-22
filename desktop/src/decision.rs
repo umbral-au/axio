@@ -1,0 +1,216 @@
+// Linux uses an in-window prompt. Give it its own focus order so Tab cannot
+// leave a pending decision and reach a control behind it.
+use super::{FocusNext, FocusPrevious, theme::*};
+use gpui::{
+    App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, PromptButton, PromptHandle,
+    PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle, Window, div,
+    prelude::*, px, rgba,
+};
+
+pub fn prompt(
+    level: PromptLevel,
+    title: &str,
+    detail: Option<&str>,
+    buttons: &[PromptButton],
+    handle: PromptHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> RenderablePromptHandle {
+    let Some(cancel) = buttons.iter().position(PromptButton::is_cancel) else {
+        return gpui::fallback_prompt_renderer(level, title, detail, buttons, handle, window, cx);
+    };
+    let view = cx.new(|cx| Decision {
+        title: title.to_owned(),
+        detail: detail.unwrap_or_default().to_owned(),
+        buttons: buttons
+            .iter()
+            .map(|b| (b.label().clone(), cx.focus_handle()))
+            .collect(),
+        cancel,
+        scroll: ScrollHandle::new(),
+    });
+    // The scroll extent is known after layout.
+    view.update(cx, |_, cx| cx.on_next_frame(window, |_, _, cx| cx.notify()));
+    handle.with_view(view, window, cx)
+}
+
+struct Decision {
+    title: String,
+    detail: String,
+    buttons: Vec<(gpui::SharedString, FocusHandle)>,
+    cancel: usize,
+    scroll: ScrollHandle,
+}
+
+impl EventEmitter<PromptResponse> for Decision {}
+
+impl Focusable for Decision {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.buttons[self.cancel].1.clone()
+    }
+}
+
+impl Decision {
+    fn cycle(&self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.buttons.len();
+        let current = self
+            .buttons
+            .iter()
+            .position(|(_, focus)| focus.is_focused(window));
+        let next = current.map_or(self.cancel, |i| {
+            (i + if reverse { count - 1 } else { 1 }) % count
+        });
+
+        window.focus(&self.buttons[next].1, cx);
+        cx.stop_propagation();
+    }
+}
+
+impl Render for Decision {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A completed load behind the dialog may have moved keyboard focus.
+        if !self
+            .buttons
+            .iter()
+            .any(|(_, focus)| focus.is_focused(window))
+        {
+            window.focus(&self.buttons[self.cancel].1, cx);
+        }
+        let size = window.viewport_size();
+        let body = div()
+            .id("decision-detail")
+            .min_h_0()
+            .max_h((size.height * 0.5).min(px(400.)))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(
+                div()
+                    .text_size(type_size(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.title.clone()),
+            )
+            .when(!self.detail.is_empty(), |s| {
+                s.child(
+                    div()
+                        .mt(px(10.))
+                        .text_color(TEXT_SECONDARY)
+                        .child(self.detail.clone()),
+                )
+            });
+        let buttons = self
+            .buttons
+            .iter()
+            .enumerate()
+            .map(|(index, (label, focus))| {
+                div()
+                    .id(("decision-button", index))
+                    .track_focus(focus)
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .border_2()
+                    .border_color(CLEAR)
+                    .focus(|s| s.border_color(FOCUS_RING))
+                    .bg(ACTION_SECONDARY)
+                    .hover(|s| s.bg(SURFACE_HOVER))
+                    .active(|s| s.bg(SURFACE_ACTIVE))
+                    .cursor_pointer()
+                    .rounded(px(7.))
+                    .px(px(12.))
+                    .py(px(7.))
+                    .child(label.clone())
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(PromptResponse(index));
+                        cx.stop_propagation();
+                    }))
+            });
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .flex_shrink_0()
+            .justify_end()
+            .gap(px(8.))
+            .children(buttons);
+        #[cfg(feature = "window-trial")]
+        let actions =
+            actions.on_children_prepainted(super::window_trial::interaction::measure_buttons);
+        let panel = div();
+        #[cfg(feature = "window-trial")]
+        let panel = {
+            let scroll = self.scroll.clone();
+            panel.on_children_prepainted(move |items, _, _| {
+                super::window_trial::interaction::measure_decision(items, &scroll)
+            })
+        };
+        let panel = panel
+            .id("decision")
+            .role(Role::AlertDialog)
+            .aria_label(self.title.clone())
+            .aria_description(self.detail.clone())
+            .flex()
+            .flex_col()
+            .w((size.width - px(40.)).min(px(650.)))
+            .max_h(size.height - px(32.))
+            .rounded(px(12.))
+            .bg(SURFACE_PANEL)
+            .border_1()
+            .border_color(BORDER_STRONG)
+            .p(px(18.))
+            .gap(px(10.))
+            .text_size(type_size(14.))
+            .text_color(TEXT_PRIMARY)
+            .child(body)
+            .when(self.scroll.max_offset().y > px(0.), |panel| {
+                let hint = if self.scroll.max_offset().y + self.scroll.offset().y > px(0.) {
+                    "More below · Page Down to read"
+                } else {
+                    "End of details · Page Up to review"
+                };
+                panel.child(
+                    div()
+                        .text_color(TEXT_SECONDARY)
+                        .text_size(type_size(13.))
+                        .child(hint),
+                )
+            })
+            .child(actions);
+        div()
+            .key_context("Decision")
+            .absolute()
+            .inset_0()
+            .size_full()
+            .occlude()
+            .bg(rgba(0x00000090))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(panel)
+            .on_action(cx.listener(|view, _: &FocusNext, w, cx| view.cycle(false, w, cx)))
+            .on_action(cx.listener(|view, _: &FocusPrevious, w, cx| view.cycle(true, w, cx)))
+            .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, cx| {
+                let key = &e.keystroke;
+                if key.modifiers != Default::default() {
+                    return;
+                }
+                let page = view.scroll.bounds().size.height;
+                let dy = match key.key.as_str() {
+                    "escape" => {
+                        cx.emit(PromptResponse(view.cancel));
+                        cx.stop_propagation();
+                        return;
+                    }
+                    "up" => px(32.),
+                    "down" => -px(32.),
+                    "pageup" => page,
+                    "pagedown" => -page,
+                    "home" => view.scroll.max_offset().y,
+                    "end" => -view.scroll.max_offset().y,
+                    _ => return,
+                };
+                let mut offset = view.scroll.offset();
+                offset.y = (offset.y + dy).clamp(-view.scroll.max_offset().y, px(0.));
+                view.scroll.set_offset(offset);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+}

@@ -1,6 +1,9 @@
 //! The conversation as one native, read-only text view, so any part of it
 //! can be selected, copied and read by assistive technology.
 
+mod reading;
+pub use reading::Reading;
+
 use super::{
     markdown::{self, Block, Kind, Run},
     project::Chat,
@@ -8,7 +11,7 @@ use super::{
 };
 #[cfg(axio_appkit)]
 mod apple {
-    use super::Block;
+    use super::{Block, Reading};
     use crate::theme;
     use gpui::{App, Focusable, NativeView, Rgba, Window};
     use std::{
@@ -22,6 +25,15 @@ mod apple {
     unsafe extern "C" {
         fn axio_transcript_create(context: *mut c_void, palette: *const c_char) -> *mut c_void;
         fn axio_transcript_scale(view: *mut c_void, scale: f64);
+        fn axio_transcript_reading(
+            view: *mut c_void,
+            at: *mut usize,
+            dy: *mut f64,
+            start: *mut usize,
+            end: *mut usize,
+        ) -> bool;
+        fn axio_transcript_text(view: *mut c_void, len: *mut usize) -> *const u8;
+        fn axio_transcript_restore(view: *mut c_void, at: usize, dy: f64, start: usize, end: usize);
         fn axio_transcript_release(view: *mut c_void);
         fn axio_transcript_set(
             view: *mut c_void,
@@ -140,6 +152,42 @@ mod apple {
                     lines.len(),
                 )
             }
+        }
+        fn with_text<T>(&self, f: impl FnOnce(&str) -> T) -> Option<T> {
+            let mut len = 0;
+            // SAFETY: the view lives on the main thread. No AppKit calls while
+            // the Rust position calculations borrow the UTF-8 representation.
+            let bytes = unsafe { axio_transcript_text(self.raw.as_ptr(), &mut len) };
+            if bytes.is_null() {
+                return None;
+            }
+            let text = unsafe { std::slice::from_raw_parts(bytes, len) };
+            std::str::from_utf8(text).ok().map(f)
+        }
+        pub fn reading(&self) -> Option<Reading> {
+            use crate::project::position::utf8;
+            let (mut at, mut dy, mut start, mut end) = (0, 0., 0, 0);
+            // SAFETY: the native view fills the offsets synchronously.
+            if !unsafe {
+                axio_transcript_reading(self.raw.as_ptr(), &mut at, &mut dy, &mut start, &mut end)
+            } {
+                return None;
+            }
+            self.with_text(|s| Reading::new(s, utf8(s, at), dy, utf8(s, start), utf8(s, end)))
+        }
+        pub fn restore(&self, place: &Reading) {
+            let Some((at, dy, start, end)) = self.with_text(|s| {
+                let units = |i: usize| s[..i].encode_utf16().count();
+                let (at, dy) = place
+                    .row(s)
+                    .map_or((usize::MAX, 0.), |(i, dy)| (units(i), dy));
+                let (start, end) = place.selection(s).unwrap_or_default();
+                (at, dy, units(start), units(end))
+            }) else {
+                return;
+            };
+            // SAFETY: the view validates the UTF-16 range before selecting it.
+            unsafe { axio_transcript_restore(self.raw.as_ptr(), at, dy, start, end) }
         }
         /// Shows the end at the next change, wherever the view is scrolled to.
         pub fn follow(&self) {

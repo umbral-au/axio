@@ -517,8 +517,11 @@ impl Batch {
             batch.edits.insert(key, draft);
         };
         for (i, chat) in project.work.chats.iter().enumerate() {
-            if !chat.note.is_empty() {
-                add(format!("p:{i}"), &chat.note, None);
+            // Prompt slots follow moved text. Pending turns stay with their chat.
+            let owner = project.prompt_order.get(i).copied().unwrap_or(i);
+            let note = &project.work.chats[owner].note;
+            if !note.is_empty() {
+                add(format!("p:{i}"), note, None);
             }
             if let Some(text) = chat.agent.pending_prompt()
                 && text != chat.note
@@ -960,10 +963,11 @@ impl Store {
                 if !p.tabs.iter().any(|n| n == name) {
                     p.tabs.push(name.into());
                 }
-                p.closed.retain(|n| n != name);
+                p.closed.retain(|tab| tab.path != name);
                 p.buffers.insert(
                     name.into(),
                     Buffer {
+                        keep_history: false,
                         original: String::new(),
                         recovered_base: edit.base.clone(),
                         text: edit.text.clone(),

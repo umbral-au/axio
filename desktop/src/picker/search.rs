@@ -13,6 +13,7 @@ unsafe extern "C" {
         size: usize,
         offsets: *mut usize,
         capacity: usize,
+        options: find::Options,
     ) -> usize;
 }
 
@@ -31,6 +32,7 @@ pub struct Location {
 
 // Keep one bounded list per project. Snippets belong only to the open picker.
 pub struct Results {
+    pub options: find::Options,
     pub query: String,
     lines: Vec<Arc<Location>>,
     selected: usize,
@@ -54,6 +56,7 @@ impl Results {
         // scan of the same query. Only accept a row from this exact scan.
         let selected = lines.iter().position(|at| Arc::ptr_eq(at, &target.at))?;
         Some(Self {
+            options: picker.search_options,
             query,
             lines,
             selected,
@@ -64,7 +67,15 @@ impl Results {
     fn resume(&self, hits: &[Hit]) -> usize {
         let at = &self.lines[self.selected];
         hits.iter()
-            .position(|h| h.at.path == at.path && h.at.line == at.line)
+            .position(|h| h.at.path == at.path && h.at.line >= at.line)
+            // Saving can move a file out of the edited group. Continue in
+            // the previous search order when its last hit has gone.
+            .or_else(|| {
+                self.lines[self.selected + 1..]
+                    .iter()
+                    .filter(|next| next.path != at.path)
+                    .find_map(|next| hits.iter().position(|h| h.at.path == next.path))
+            })
             .unwrap_or(0)
     }
 
@@ -106,7 +117,7 @@ impl Scan {
         let edits = p
             .buffers
             .iter()
-            .filter(|(_, b)| b.dirty())
+            .filter(|(_, b)| b.keep_edits())
             .map(|(name, b)| {
                 let text = if b.text.len() <= left && b.text.len() <= 1024 * 1024 {
                     left -= b.text.len();
@@ -123,7 +134,12 @@ impl Scan {
             left,
         }
     }
-    fn run(mut self, query: &str, cancelled: impl Fn() -> bool) -> (Vec<Hit>, bool) {
+    fn run(
+        mut self,
+        query: &str,
+        options: find::Options,
+        cancelled: impl Fn() -> bool,
+    ) -> (Vec<Hit>, bool) {
         let mut hits = Vec::new();
         if query.is_empty() || cancelled() {
             return (hits, false);
@@ -185,6 +201,7 @@ impl Scan {
                 text,
                 query,
                 &mut offsets[..LIMIT + 1 - hits.len()],
+                options,
             );
             #[cfg(axio_appkit)]
             let count = unsafe {
@@ -195,6 +212,7 @@ impl Scan {
                     query.len(),
                     offsets.as_mut_ptr(),
                     LIMIT + 1 - hits.len(),
+                    options,
                 )
             };
             if count == 0 {
@@ -253,13 +271,43 @@ fn newline(c: char) -> bool {
 }
 
 impl Axio {
-    pub(super) fn search_files(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_find_filter(&mut self, case: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.decision_pending(window) {
+            return;
+        }
+        let options = if let Some(picker) = &mut self.picker {
+            if !picker.project_search {
+                return;
+            }
+            // Invalidate this scan even though the query text hasn't changed.
+            picker.query = None;
+            &mut picker.search_options
+        } else if self.find == Some(find::Surface::Document) {
+            &mut self.document_search
+        } else {
+            return;
+        };
+        if case {
+            options.match_case = !options.match_case;
+        } else {
+            options.whole_word = !options.whole_word;
+        }
+        if self.picker.is_some() {
+            self.update_picker(0, window, cx);
+        } else {
+            self.update_find(4);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn search_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.field.text();
         let picker = self.picker.as_mut().unwrap();
         if picker.query.as_ref() == Some(&query) {
             return;
         }
         picker.outdated = false;
+        picker.pending_open = None;
         picker.entries.clear();
         picker.matches.clear();
         picker.selected = 0;
@@ -271,10 +319,11 @@ impl Axio {
         if !valid_query(&query) {
             return;
         }
+        let options = picker.search_options;
         let lease = Arc::new(());
         let owner = Arc::downgrade(&lease);
         picker.loading = Some(lease);
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(180))
                 .await;
@@ -287,9 +336,9 @@ impl Axio {
             let worker = owner.clone();
             let (hits, partial) = cx
                 .background_executor()
-                .spawn(async move { scan.run(&query, || worker.strong_count() == 0) })
+                .spawn(async move { scan.run(&query, options, || worker.strong_count() == 0) })
                 .await;
-            let _ = this.update(cx, |app, cx| {
+            let _ = this.update_in(cx, |app, window, cx| {
                 if owner.strong_count() == 0 {
                     return;
                 }
@@ -298,6 +347,7 @@ impl Axio {
                 };
                 if let Some(results) = &app.projects[app.index].results
                     && picker.query.as_ref() == Some(&results.query)
+                    && options == results.options
                 {
                     picker.selected = results.resume(&hits);
                     picker.scroll.scroll_to_item(picker.selected);
@@ -316,6 +366,7 @@ impl Axio {
                 picker.matches = (0..picker.total).collect();
                 picker.partial = partial;
                 picker.loading = None;
+                app.finish_pending_open(window, cx);
                 cx.notify();
             });
         })
@@ -364,6 +415,8 @@ impl Axio {
         }
         let results = self.projects[self.index].results.as_mut().unwrap();
         results.selected = i;
+        // A project result must land on the exact substring the scan found.
+        self.document_search = results.options;
         self.find = Some(find::Surface::Document);
         self.find_box.set(&results.query, 6, 0, "", cx);
         self.update_find(1);
@@ -380,6 +433,80 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn search_indexes_the_version_that_undo_keeps_open_for_redo() {
+        let root = fixture();
+        let mut p = Project::open(&root).unwrap();
+        let name = "README.md";
+        p.select(name).unwrap();
+        fs::write(root.join(name), "read latest").unwrap();
+        p.buffers.get_mut(name).unwrap().keep_history = true;
+        p.check_disk();
+        assert!(!p.current().unwrap().dirty());
+        let (rows, _) = Scan::new(&p).run("read", Default::default(), || false);
+        assert_eq!(rows.len(), 1);
+        let hit = &rows[0];
+        p.select_checked(&hit.at.path, Some(&hit.at.stamp)).unwrap();
+        assert_eq!(hit.preview, "read me");
+        assert!(
+            Scan::new(&p)
+                .run("latest", Default::default(), || false)
+                .0
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn resume_after_fixing_a_hit_stays_in_its_file_then_moves_to_the_next_file() {
+        let root = fixture();
+        let p = Project::open(&root).unwrap();
+        let write = |s| fs::write(root.join("b.txt"), s).unwrap();
+        let hits = || Scan::new(&p).run("needle", Default::default(), || false).0;
+        fs::write(root.join("a.txt"), "needle").unwrap();
+        fs::write(root.join("c.txt"), "needle").unwrap();
+        write("needle\nneedle\nneedle");
+        let saved = Results {
+            options: Default::default(),
+            query: "needle".into(),
+            lines: hits().into_iter().map(|h| h.at).collect(),
+            selected: 2,
+            partial: false,
+        };
+        write("needle\nfixed\nneedle");
+        let now = hits();
+        assert_eq!(now[saved.resume(&now)].at.line, 3);
+        write("needle\nfixed\nfixed");
+        let now = hits();
+        assert_eq!(now[saved.resume(&now)].at.path, "c.txt");
+        fs::remove_file(root.join("b.txt")).unwrap();
+        let now = hits();
+        assert_eq!(now[saved.resume(&now)].at.path, "c.txt");
+        fs::remove_file(root.join("c.txt")).unwrap();
+        assert_eq!(saved.resume(&hits()), 0);
+    }
+
+    #[test]
+    fn precise_find_filters_unsaved_lines_and_disk_with_the_same_rules() {
+        let root = fixture();
+        let mut p = Project::open(&root).unwrap();
+        let repeated = "a".repeat(8192);
+        let line = format!("{repeated}x a.a.a\r\nCafé\u{2028}Café2\r\ncafe\u{301}.café\n");
+        fs::write(root.join("water"), &line).unwrap();
+        p.select("README.md").unwrap();
+        p.edit("CAFÉ\ncafé_\n☀️café".into());
+        let options = find::Options {
+            match_case: true,
+            whole_word: true,
+        };
+        let rows = |q: &str| Scan::new(&p).run(q, options, || false).0;
+        let hits = rows("café");
+        assert_eq!(hits.len(), 2);
+        assert_eq!((&*hits[0].at.path, hits[0].at.line), ("README.md", 3));
+        assert_eq!((&*hits[1].at.path, hits[1].at.line), ("water", 4));
+        assert!(rows(&repeated[..1024]).is_empty());
+        assert_eq!(rows("a.a").len(), 1);
+    }
+
+    #[test]
     fn matches_edited_buffers_before_disk_and_uses_native_line_numbers() {
         let root = fixture();
         let mut p = Project::open(&root).unwrap();
@@ -387,7 +514,7 @@ mod tests {
         fs::write(root.join("other"), "🍃\r\nNo\rCafe\u{301}\u{2028}CAFÉ café").unwrap();
         p.select("README.md").unwrap();
         p.edit("edited Café".into());
-        let (rows, partial) = Scan::new(&p).run("café", || false);
+        let (rows, partial) = Scan::new(&p).run("café", Default::default(), || false);
         assert!(!partial);
         assert_eq!(rows.len(), 3);
         assert_eq!((&*rows[0].at.path, rows[0].at.line), ("README.md", 1));
@@ -400,8 +527,19 @@ mod tests {
         );
         assert_ne!(rows[1].at.stamp, drafts::fingerprint(b"changed"));
         p.edit("unsaved".into());
-        assert_eq!(Scan::new(&p).run("café", || false).0.len(), 2);
-        assert!(Scan::new(&p).run("🍃", || true).0.is_empty());
+        assert_eq!(
+            Scan::new(&p)
+                .run("café", Default::default(), || false)
+                .0
+                .len(),
+            2
+        );
+        assert!(
+            Scan::new(&p)
+                .run("🍃", Default::default(), || true)
+                .0
+                .is_empty()
+        );
     }
 
     #[test]
@@ -444,9 +582,14 @@ mod tests {
         fs::hard_link(other.join("text"), root.join("hard-link")).unwrap();
         fs::create_dir(root.join("target")).unwrap();
         fs::write(root.join("target/ignored"), "needle").unwrap();
-        assert!(Scan::new(&p).run("needle", || false).0.is_empty());
+        assert!(
+            Scan::new(&p)
+                .run("needle", Default::default(), || false)
+                .0
+                .is_empty()
+        );
         fs::write(root.join("long"), "needle\n".repeat(110)).unwrap();
-        let (rows, partial) = Scan::new(&p).run("needle", || false);
+        let (rows, partial) = Scan::new(&p).run("needle", Default::default(), || false);
         assert_eq!(rows.len(), 80);
         assert!(partial);
         assert_eq!(rows.last().unwrap().at.line, 80);
