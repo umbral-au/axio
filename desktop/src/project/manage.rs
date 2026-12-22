@@ -53,6 +53,15 @@ fn taken(error: io::Error) -> io::Error {
     }
 }
 
+impl Target {
+    pub fn read(root: &Path, name: &str) -> io::Result<Self> {
+        Ok(Self {
+            path: name.into(),
+            version: Version::read(&regular(root, name)?)?,
+        })
+    }
+}
+
 impl Project {
     // A visible path in a folder that exists and is not reached by a link.
     pub(super) fn new_path(&self, name: &str) -> io::Result<PathBuf> {
@@ -85,10 +94,7 @@ impl Project {
     }
 
     pub fn target(&self, name: &str) -> io::Result<Target> {
-        Ok(Target {
-            path: name.into(),
-            version: Version::read(&regular(&self.root, name)?)?,
-        })
+        Target::read(&self.root, name)
     }
 
     fn verify(&self, target: &Target) -> io::Result<PathBuf> {
@@ -153,12 +159,14 @@ impl Project {
             }
         }
         self.navigation.rename(from, to);
+        self.forget_replacement(from);
         if let Some(results) = &mut self.results {
             results.rename(from, to);
         }
     }
 
     fn forget_path(&mut self, name: &str) {
+        self.forget_replacement(name);
         self.positions.remove(name);
         self.closed.retain(|tab| tab.path != name);
         self.recent.retain(|path| path != name);

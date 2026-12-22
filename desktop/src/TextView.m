@@ -531,7 +531,7 @@ bool axio_recover(void *view, uint64_t revision, const char *s, size_t length) {
     if (!revision || revision!=text.revision || !text.editable || text.field ||
         (text.draft && text.string.length) || text.hasMarkedText ||
         text.undoManager.groupingLevel || !length) return false;
-    NSString *value=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    NSString *value=axioBufferText(s,length);
     if (!value) return false;
     [text replaceRange:NSMakeRange(0,text.string.length) withDraft:value];
     return [text.string isEqualToString:value];
@@ -542,7 +542,7 @@ bool axio_edit_lines(void *view, uint64_t revision, size_t start, size_t end,
     AxioTextView *text=textView(view);
     if (![text editingSource] || text.field || text.undoManager.groupingLevel ||
         revision!=text.revision || start>end || end>text.string.length) return false;
-    NSString *value=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    NSString *value=axioBufferText(s,length);
     if (!value || anchor>caret || caret>text.string.length-(end-start)+value.length) return false;
     NSRange range=NSMakeRange(start,end-start), selection=NSMakeRange(anchor,caret-anchor);
     if ([[text.string substringWithRange:range] isEqualToString:value]) {
@@ -559,9 +559,9 @@ bool axio_edit_lines(void *view, uint64_t revision, size_t start, size_t end,
 bool axio_combine(void *view, const char *s, const char *original, const char *disk, size_t start, size_t end) {
     AxioTextView *text=textView(view);
     if (![text editingSource] || text.field || text.undoManager.groupingLevel) return false;
-    NSString *value=[NSString stringWithUTF8String:s];
-    NSString *before=[NSString stringWithUTF8String:original];
-    NSString *after=[NSString stringWithUTF8String:disk];
+    NSString *value=axioBufferText(s,strlen(s));
+    NSString *before=axioBufferText(original,strlen(original));
+    NSString *after=axioBufferText(disk,strlen(disk));
     if (!value.length || !before || !after || start>end || end>value.length ||
         [text.string isEqualToString:value]) return false;
     [text replaceRange:NSMakeRange(0,text.string.length) withDraft:value fromBase:before toBase:after
@@ -593,7 +593,7 @@ uint64_t axio_draft_stamp(void *view) {
 bool axio_draft_insert(void *view, uint64_t stamp, const char *s, size_t length) {
     if (!stamp || stamp!=axio_draft_stamp(view) || !length) return false;
     AxioTextView *text=textView(view);
-    NSString *value=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    NSString *value=axioBufferText(s,length);
     NSUndoManager *history=text.undoManager;
     if (!value || history.groupingLevel) return false;
     [text replaceRange:text.selectedRange withDraft:value];
@@ -615,7 +615,7 @@ bool axio_complete_path(void *view, uint64_t revision, size_t start, const char 
         text.revision!=revision || text.undoManager.groupingLevel || !length) return false;
     NSRange range=text.selectedRange;
     if (start>range.location || NSMaxRange(range)>text.string.length) return false;
-    NSString *value=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    NSString *value=axioBufferText(s,length);
     if (!value) return false;
     [text replaceRange:NSMakeRange(start,NSMaxRange(range)-start) withDraft:value fromBase:nil toBase:nil
               selection:NSMakeRange(start+value.length,0)];
@@ -633,7 +633,7 @@ bool axio_selection(void *view, size_t *start, size_t *end) {
 bool axio_append_context(void *view, const char *s, size_t length) {
     AxioTextView *text=textView(view);
     if (!text.agent || !text.editable || text.hasMarkedText || text.undoManager.groupingLevel || !length) return false;
-    NSString *value=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    NSString *value=axioBufferText(s,length);
     if (!value) return false;
     uint64_t stamp=text.stamp;
     [text replaceRange:NSMakeRange(text.string.length,0) withDraft:value];
@@ -724,8 +724,8 @@ NSInteger axio_replace(void *view,const char *s,size_t length,const char *bytes,
     if (text.draft || !text.editable || text.hasMarkedText || text.undoManager.groupingLevel) return -1;
     const NSUInteger limit=1024*1024;
     if (size>limit || memchr(bytes,0,size)) return -2;
-    NSString *query=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
-    NSString *value=[[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
+    NSString *query=axioBufferText(s,length);
+    NSString *value=axioBufferText(bytes,size);
     if (!value || !query.length) return 0;
     size_t sourceBytes;
     NSString *source=exportText(text,&sourceBytes);
@@ -828,7 +828,7 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor
     text.backgroundColor=bg;
     text.enclosingScrollView.backgroundColor=bg;
     text.repaired=nil;
-    text.string=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    text.string=axioBufferText(s,length);
     applyFont(text);
     text.textColor=[NSColor colorWithSRGBRed:.88 green:.90 blue:.95 alpha:1];
     // Replacing the string keeps the first character's attributes, so a
@@ -881,7 +881,7 @@ bool axio_dictate(void *view, uint64_t stamp, const char *s, size_t length) {
     if (!stamp || stamp!=axio_draft_stamp(view)) return false;
     AxioTextView *text=textView(view);
     NSRange range=text.selectedRange;
-    NSString *words=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    NSString *words=axioBufferText(s,length);
     if (!words.length) return false;
     NSCharacterSet *letters=NSCharacterSet.alphanumericCharacterSet;
     if (!range.length && range.location &&

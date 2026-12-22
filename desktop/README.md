@@ -694,6 +694,38 @@ It can include untracked and Git-ignored files. Results stay in the
 window. **Partial list** means the scan stopped early or skipped a
 path it couldn't read. A + after the count marks a partial list.
 
+### Replace across files
+
+1. Run **Find in project**. Set **Aa** or **Word** if needed. Choose
+   **Replace…** or press ⌥⌘F (Ctrl+Alt+F on Windows and Linux). The
+   shortcut waits for results. Changing the query or filters cancels
+   the pending request.
+2. Type the replacement. Leaving it empty deletes matches. Compare the
+   minus and plus lines. Click a row or use ↑, ↓ and Return to exclude
+   or include its entire file. **Find** takes you back to the query.
+3. Choose **Review** or press ⌘Return (Ctrl+Enter). Check the number of
+   edits and files. Press Return to apply. Escape takes you back to the
+   preview with your text and file choices intact. Press Escape again
+   to cancel. Changing the text requires a fresh review.
+
+Only the listed lines in included files change. A line can contain
+several matches. The preview shortens long lines. When a list is
+partial, further matches in the same file can remain unchanged. The
+preview skips read-only files, unresolved conflicts and files beyond
+its 4 MiB input budget. It selects the first 32 eligible files. Review
+up to 4,096 matches and change up to 32 files at once, with at most
+1 MiB per file and 4 MiB in total. Use a single line of replacement
+text up to 1 KiB.
+
+Axio opens affected files as **unsaved edits**. Inspect them in
+**Changes** before saving. Use Undo in an individual editor or **Undo
+project replacement** in Commands for the latest batch in this project.
+Batch undo requires the files and drafts to remain as they were just
+after replacement. Saving, closing, renaming or reloading an affected
+file clears batch undo. Closing the project or window clears it too.
+An external edit, a conflict or an unavailable file can prevent the
+whole batch from applying. Refresh the search and review the new results.
+
 ## Find in a file, review or conversation
 
 Focus the file or its review, or focus a conversation or its prompt.
@@ -1290,6 +1322,8 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Find in a file, review, conversation or terminal | ⌘F |
 | Use selected file or review text for Find | ⌘E |
 | Find in project | ⇧⌘F |
+| Preview replacements in project results | ⌥⌘F |
+| Review replacements, then apply | ⌘Return, then Return |
 | Find and replace in the editor | ⌥⌘F |
 | Indent or outdent selected lines | Tab or ⇧Tab |
 | [Move lines up or down](#edit-whole-lines) | ⌃⌘↑ or ⌃⌘↓ on macOS, Alt+↑ or Alt+↓ on Windows and Linux |
@@ -1416,7 +1450,10 @@ completion marker for the window check to pass. The editor trial saves
 two files by shortcut, changes wrapping and text size between tabs and
 reopens a closed tab. Both text renderers combine alternating edits,
 check a Unicode selection across Undo and Redo and protect a newer
-disk edit before saving. The editor trial also checks a combined edit,
+disk edit before saving. The project replacement trial checks file
+selection, stale confirmations, changes to a background tab, UTF-8
+signatures and undo across several open tabs without saving. The
+editor trial also checks a combined edit,
 a background save, a refresh and recovery. It checks keyboard focus
 after Save and Replace all, rejects stale close decisions and repeats
 36 save or discard cycles

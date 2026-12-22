@@ -452,6 +452,13 @@ int main(void) {
             for (NSInteger x=image.pixelsWide/6; x<image.pixelsWide/2 && !ink; x+=2)
                 ink=[image colorAtX:x y:y].blueComponent>.65;
         expect(ink, "line number gutter covered the source");
+        load(file,"\xEF\xBB\xBF" "port\nport",1,"signature");
+        expect(shows(file,@"\uFEFFport\nport"),"loading changed the leading UTF-8 signature");
+        expect(axio_edit_lines(file,axio_revision(file),0,10,"\xEF\xBB\xBF" "dock\ndock",12,1,1),
+               "replacement with a UTF-8 signature refused");
+        expect(shows(file,@"\uFEFFdock\ndock"),"replacement dropped the leading UTF-8 signature");
+        undo(file);
+        expect(shows(file,@"\uFEFFport\nport"),"undo changed the leading UTF-8 signature");
         load(file,"+ review",2,"");
         [code insertTab:nil];
         expect(!pane.rulersVisible && shows(file,@"+ review"), "review remains reader only");

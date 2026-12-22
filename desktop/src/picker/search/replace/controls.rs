@@ -1,0 +1,406 @@
+use super::*;
+
+#[derive(Clone)]
+pub enum Action {
+    Start(Arc<Location>),
+    Toggle(Arc<()>, usize),
+    All(Arc<()>),
+    Back(Arc<()>),
+    Review(Arc<()>),
+    Apply(Arc<()>),
+    Undo(Arc<Batch>),
+}
+
+pub struct Panel {
+    preview: Preview,
+    revision: u64,
+    token: Arc<()>,
+    pub rows: Vec<Line>,
+    pub error: Option<&'static str>,
+    ready: Option<Batch>,
+}
+
+pub struct Line {
+    pub path: String,
+    pub before: String,
+    pub after: String,
+    pub included: bool,
+    file: usize,
+}
+
+impl Panel {
+    pub fn query(&self) -> &str {
+        &self.preview.query
+    }
+    pub fn summary(&self) -> String {
+        if let Some(batch) = &self.ready {
+            return format!("Apply {}?", batch.summary());
+        }
+        let selected = self.preview.files.iter().filter(|f| f.included).count();
+        let total = self.preview.files.len();
+        format!(
+            "{selected} of {total} {}",
+            if total == 1 { "file" } else { "files" }
+        )
+    }
+    pub fn confirming(&self) -> bool {
+        self.ready.is_some()
+    }
+    pub fn back(&self) -> Command {
+        Command::ProjectEdit(Action::Back(self.token.clone()))
+    }
+    pub fn review(&self) -> Command {
+        Command::ProjectEdit(Action::Review(self.token.clone()))
+    }
+    pub fn apply(&self) -> Option<Command> {
+        self.ready
+            .as_ref()
+            .map(|_| Command::ProjectEdit(Action::Apply(self.token.clone())))
+    }
+    pub fn warning(&self, partial: bool) -> Option<String> {
+        if let Some(first) = self.preview.skipped.first() {
+            return Some(format!(
+                "Partial results · {} unavailable, including {first}",
+                self.preview.skipped.len()
+            ));
+        }
+        if partial {
+            return Some("Partial results · Only listed lines will change.".into());
+        }
+        (self.preview.files.len() > MAX_FILES)
+            .then(|| "Select up to 32 files. Only included files will change.".into())
+    }
+    pub fn toggle_all(&self) -> (&'static str, Command) {
+        (
+            if self.preview.files.iter().any(|f| f.included) {
+                "Clear all"
+            } else if self.preview.files.len() > MAX_FILES {
+                "First 32"
+            } else {
+                "Select all"
+            },
+            Command::ProjectEdit(Action::All(self.token.clone())),
+        )
+    }
+}
+
+// Keep the first match visible on long lines. Never feed a shortened
+// preview back to the editor.
+fn snippet(text: &str, start: usize) -> String {
+    let from = text[..start]
+        .char_indices()
+        .rev()
+        .nth(18)
+        .map_or(0, |(i, _)| i);
+    let mut s = String::new();
+    if from > 0 {
+        s.push('…');
+    }
+    s.extend(
+        text[from..]
+            .chars()
+            .take(110)
+            .map(|c| if c.is_control() { ' ' } else { c }),
+    );
+    if text[from..].chars().nth(110).is_some() {
+        s.push('…');
+    }
+    s
+}
+
+impl Picker {
+    pub fn start_replace(&self) -> Option<Command> {
+        if !self.project_search || self.loading.is_some() {
+            return None;
+        }
+        let Command::OpenHit(hit) = &self.entries.first()?.command else {
+            return None;
+        };
+        Some(Command::ProjectEdit(Action::Start(hit.at.clone())))
+    }
+
+    pub fn update_preview(&mut self, value: &str, revision: u64) {
+        let Some(panel) = self.preview.as_mut() else {
+            return;
+        };
+        if panel.revision == revision && !panel.rows.is_empty() {
+            return;
+        }
+        panel.ready = None;
+        panel.revision = revision;
+        panel.token = Arc::new(());
+        panel.error = None;
+        panel.rows.clear();
+        self.entries.clear();
+        let valid = value.len() <= 1024 && !value.contains(newline) && !value.contains('\0');
+        if !valid {
+            panel.error = Some("Use one line of replacement text up to 1 KiB.");
+        }
+        for (file, f) in panel.preview.files.iter().enumerate() {
+            for row in &f.rows {
+                let text = &f.text[row.line.clone()];
+                let start = row.matches[0].start;
+                let before = snippet(text, start);
+                let mut changed = String::new();
+                let mut at = 0;
+                if valid {
+                    for hit in &row.matches {
+                        changed.push_str(&text[at..hit.start]);
+                        changed.push_str(value);
+                        at = hit.end;
+                        if changed.len() > start + 440 {
+                            break;
+                        }
+                    }
+                    changed.push_str(&text[at..]);
+                }
+                let after = if valid {
+                    snippet(&changed, start)
+                } else {
+                    String::new()
+                };
+                let path = format!("{}:{} · {} matched", f.name, row.number, row.matches.len());
+                let state = if f.included { "Included" } else { "Excluded" };
+                self.entries.push(Entry::new(
+                    format!("{state} {path}. From {before} to {after}"),
+                    "",
+                    Command::ProjectEdit(Action::Toggle(panel.token.clone(), panel.rows.len())),
+                ));
+                panel.rows.push(Line {
+                    path,
+                    before,
+                    after,
+                    included: f.included,
+                    file,
+                });
+            }
+        }
+        self.total = self.entries.len();
+        self.matches = (0..self.total).collect();
+    }
+}
+
+impl Axio {
+    pub fn request_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_picker(0, window, cx);
+        let Some(picker) = self.picker.as_mut().filter(|p| p.project_search) else {
+            return;
+        };
+        if let Some(cmd) = picker.start_replace() {
+            self.act(cmd, window, cx);
+        } else if picker.loading.is_some() && picker.entries.is_empty() {
+            picker.pending_open = Some((self.field.revision(), crate::picker::Pending::Replace));
+            cx.notify();
+        }
+    }
+
+    pub fn cancel_project_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.picker.as_mut().and_then(|p| p.preview.as_mut()) {
+            panel.rows.clear();
+            self.update_picker(0, window, cx);
+            window.focus(&self.field.view.focus_handle(cx), cx);
+            self.field.focus_text();
+            cx.notify();
+        }
+    }
+
+    fn start_project_replace(
+        &mut self,
+        first: &Arc<Location>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = self.field.text();
+        let Some(picker) = self.picker.as_ref().filter(|p| p.current_search(&query)) else {
+            return;
+        };
+        let Some(Entry {
+            command: Command::OpenHit(hit),
+            ..
+        }) = picker.entries.first()
+        else {
+            return;
+        };
+        if !Arc::ptr_eq(first, &hit.at) {
+            return;
+        }
+        let request = Request::new(
+            self.project(),
+            &query,
+            picker.search_options,
+            picker.entries.iter().filter_map(|e| {
+                if let Command::OpenHit(hit) = &e.command {
+                    Some(&hit.at)
+                } else {
+                    None
+                }
+            }),
+        );
+        let request = match request {
+            Ok(request) => request,
+            Err(reason) => {
+                self.picker.as_mut().unwrap().replace_error = Some(reason);
+                return;
+            }
+        };
+        let lease = Arc::new(());
+        let owner = Arc::downgrade(&lease);
+        let picker = self.picker.as_mut().unwrap();
+        picker.replace_error = None;
+        picker.loading = Some(lease);
+        picker.pending_open = None;
+        picker.entries.clear();
+        picker.matches.clear();
+        picker.total = 0;
+        let revision = self.field.revision();
+        cx.spawn_in(window, async move |this, cx| {
+            let worker = owner.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { request.read(|| worker.strong_count() == 0) })
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                if owner.strong_count() == 0 {
+                    return;
+                }
+                let current = app.field.revision() == revision && !app.decision_pending(window);
+                let Some(p) = app.picker.as_mut() else {
+                    return;
+                };
+                p.loading = None;
+                p.pending_open = None;
+                if !current {
+                    p.query = None;
+                    app.update_picker(0, window, cx);
+                    cx.notify();
+                    return;
+                }
+                match result {
+                    Ok(preview) if preview.root == app.projects[app.index].root => {
+                        p.project_search = false;
+                        p.selected = 0;
+                        p.scroll.scroll_to_item(0);
+                        p.preview = Some(Panel {
+                            preview,
+                            token: Arc::new(()),
+                            revision: 0,
+                            rows: vec![],
+                            error: None,
+                            ready: None,
+                        });
+                        app.field.set("", 11, 0, "", cx);
+                        app.update_picker(0, window, cx);
+                        window.focus(&app.field.view.focus_handle(cx), cx);
+                        app.field.focus_text();
+                    }
+                    Err(reason) => {
+                        p.query = None;
+                        app.update_picker(0, window, cx);
+                        app.picker.as_mut().unwrap().replace_error = Some(reason);
+                    }
+                    _ => app.dismiss_picker(window, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn project_edit(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.decision_pending(window) {
+            return;
+        }
+        if let Action::Start(first) = action {
+            self.start_project_replace(&first, window, cx);
+            return;
+        }
+        if let Action::Undo(batch) = action {
+            if self
+                .project()
+                .undo_replace
+                .as_ref()
+                .is_none_or(|last| !Arc::ptr_eq(last, &batch))
+            {
+                return;
+            }
+            self.dismiss_picker(window, cx);
+            self.capture();
+            self.apply_project_batch(&batch, true, window, cx);
+            return;
+        }
+        let token = match &action {
+            Action::Toggle(t, _)
+            | Action::All(t)
+            | Action::Back(t)
+            | Action::Review(t)
+            | Action::Apply(t) => t,
+            _ => return,
+        };
+        let Some(picker) = self.picker.as_mut() else {
+            return;
+        };
+        let Some(panel) = picker.preview.as_mut() else {
+            return;
+        };
+        if !Arc::ptr_eq(token, &panel.token)
+            || panel.preview.root != self.projects[self.index].root
+            || panel.revision != self.field.revision()
+        {
+            return;
+        }
+        match action {
+            Action::Back(_) => {
+                let query = panel.preview.query.clone();
+                picker.preview = None;
+                picker.project_search = true;
+                picker.query = None;
+                self.field
+                    .set(&query, 12, query.encode_utf16().count(), "", cx);
+                self.field.select_all();
+            }
+            Action::Toggle(_, row) => {
+                let Some(line) = panel.rows.get(row) else {
+                    return;
+                };
+                let f = &mut panel.preview.files[line.file];
+                f.included = !f.included;
+                picker.selected = row;
+                panel.rows.clear();
+            }
+            Action::All(_) => {
+                let select = !panel.preview.files.iter().any(|f| f.included);
+                for (i, f) in panel.preview.files.iter_mut().enumerate() {
+                    f.included = select && i < MAX_FILES;
+                }
+                panel.rows.clear();
+            }
+            Action::Review(_) => {
+                if panel.ready.is_some() {
+                    return;
+                }
+                match panel.preview.batch(&self.field.text()) {
+                    Ok(batch) => {
+                        panel.error = None;
+                        panel.ready = Some(batch);
+                        panel.token = Arc::new(());
+                        #[cfg(axio_appkit)]
+                        transcript::announce(&panel.summary());
+                    }
+                    Err(reason) => panel.error = Some(reason),
+                }
+            }
+            Action::Apply(_) => {
+                let Some(batch) = panel.ready.take() else {
+                    return;
+                };
+                self.capture();
+                self.apply_project_batch(&batch, false, window, cx);
+                return;
+            }
+            _ => return,
+        }
+        self.update_picker(0, window, cx);
+        window.focus(&self.field.view.focus_handle(cx), cx);
+        self.field.focus_text();
+    }
+}

@@ -566,7 +566,20 @@ fn button(
         .when(!label.is_empty(), |d| {
             d.child(div().min_w_0().truncate().child(label))
         })
-        .on_click(cx.listener(move |app, _, window, cx| app.act(cmd.clone(), window, cx)))
+        .on_click(
+            cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                // Review and Apply occupy the same space after a repaint.
+                if event.click_count() > 1
+                    && matches!(
+                        cmd,
+                        Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
+                    )
+                {
+                    return;
+                }
+                app.act(cmd.clone(), window, cx)
+            }),
+        )
 }
 fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<Axio>) -> Div {
     let on = |active| {
@@ -1647,6 +1660,14 @@ impl Render for Axio {
             .on_action(handle!(QuickOpen, QuickOpen))
             .on_action(handle!(InsertPath, InsertPath))
             .on_action(handle!(ProjectSearch, ProjectSearch))
+            .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
+                app.request_replace(window, cx);
+            }))
+            .on_action(cx.listener(|app, _: &ApplyProjectReplace, window, cx| {
+                if let Some(panel) = app.picker.as_ref().and_then(|p| p.preview.as_ref()) {
+                    app.act(panel.review(), window, cx);
+                }
+            }))
             .on_action(handle!(NextResult, NextResult))
             .on_action(handle!(PreviousResult, PreviousResult))
             .on_action(handle!(Commands, Commands))

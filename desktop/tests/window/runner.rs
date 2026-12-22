@@ -6,6 +6,7 @@ pub use navigation::output::{grid_controls, snapshot_controls};
 #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
 pub use navigation::paths::prompt_controls;
 pub use navigation::precision::measure_find;
+pub use navigation::project_replace::controls as replace_controls;
 
 pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> bool {
     if std::env::args_os()

@@ -8,7 +8,7 @@ static size_t findText(void *view, const char *s, size_t length, int step,
                        BOOL messages, size_t ordinal, size_t *index, AxioMatch options) {
     NSScrollView *scroll=(__bridge NSScrollView *)view;
     NSTextView *text=scroll.documentView;
-    NSString *query=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
+    NSString *query=axioBufferText(s,length);
     NSString *source=text.string;
     NSRange selection=text.selectedRange, first=NSMakeRange(NSNotFound,0), last=first, choice=first;
     *index=0;
@@ -55,8 +55,8 @@ size_t axio_message_find(void *view, const char *s, size_t length, size_t ordina
 
 size_t axio_message_count(const char *s,size_t length,const char *needle,size_t size) {
     @autoreleasepool {
-        NSString *source=[[NSString alloc] initWithBytes:s length:length encoding:NSUTF8StringEncoding];
-        NSString *query=[[NSString alloc] initWithBytes:needle length:size encoding:NSUTF8StringEncoding];
+        NSString *source=axioBufferText(s,length);
+        NSString *query=axioBufferText(needle,size);
         NSUInteger count=0;
         for (NSUInteger at=0; at<source.length;) {
             NSRange hit=nextMatch(source,query,at,(AxioMatch){0});
@@ -73,14 +73,36 @@ size_t axio_message_count(const char *s,size_t length,const char *needle,size_t 
 size_t axio_matching_lines(const char *bytes,size_t length,const char *needle,size_t size,
                            size_t *offsets,size_t capacity,AxioMatch options) {
     @autoreleasepool {
-        NSString *text=[[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
-        NSString *query=[[NSString alloc] initWithBytes:needle length:size encoding:NSUTF8StringEncoding];
+        NSString *text=axioBufferText(bytes,length);
+        NSString *query=axioBufferText(needle,size);
         NSUInteger count=0;
         for (NSUInteger at=0; at<text.length && count<capacity;) {
             NSRange hit=nextMatch(text,query,at,options);
             if (hit.location==NSNotFound) break;
             offsets[count++]=hit.location;
             at=NSMaxRange([text lineRangeForRange:hit]);
+        }
+        return count;
+    }
+}
+
+// A preview needs every occurrence on a listed line, including the original
+// lengths of canonically equivalent matches. Return pairs of UTF-8 offsets.
+size_t axio_line_matches(const char *bytes, size_t length, const char *needle, size_t size,
+                         size_t *pairs, size_t capacity, AxioMatch options) {
+    @autoreleasepool {
+        NSString *text=axioBufferText(bytes,length);
+        NSString *query=axioBufferText(needle,size);
+        NSUInteger count=0, offset=0;
+        for (NSUInteger at=0; at<text.length && count<capacity;) {
+            NSRange hit=nextMatch(text,query,at,options);
+            if (hit.location==NSNotFound) break;
+            offset+=[[text substringWithRange:NSMakeRange(at,hit.location-at)] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+            pairs[2*count]=offset;
+            offset+=[[text substringWithRange:hit] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+            pairs[2*count+1]=offset;
+            count++;
+            at=NSMaxRange(hit);
         }
         return count;
     }

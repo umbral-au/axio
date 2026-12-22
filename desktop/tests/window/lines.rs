@@ -2,7 +2,7 @@
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::{keys::hint, project::Selection};
 
-fn history(app: &Axio, redo: bool) {
+pub(super) fn history(app: &Axio, redo: bool) {
     #[cfg(axio_appkit)]
     // SAFETY: this trial owns the document and its main-thread undo manager.
     unsafe {

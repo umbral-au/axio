@@ -41,13 +41,21 @@ fn click_open(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     click(handle, cx, OPEN.take().expect("missing Open location"));
 }
 pub(super) fn click(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bounds: Bounds<Pixels>) {
+    click_count(handle, cx, bounds, 1);
+}
+pub(super) fn click_count(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    bounds: Bounds<Pixels>,
+    count: usize,
+) {
     let position = bounds.center();
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             w.dispatch_event(
                 PlatformInput::MouseDown(MouseDownEvent {
                     position,
-                    click_count: 1,
+                    click_count: count,
                     ..Default::default()
                 }),
                 cx,
@@ -55,7 +63,7 @@ pub(super) fn click(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bounds: Bound
             w.dispatch_event(
                 PlatformInput::MouseUp(MouseUpEvent {
                     position,
-                    click_count: 1,
+                    click_count: count,
                     ..Default::default()
                 }),
                 cx,

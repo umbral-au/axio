@@ -998,6 +998,15 @@ permission modes keep working names until the first terminal release.
       Follow the selected text through Undo and Redo without changing
       disk. Reject stale choices and respect composed characters, local
       line endings and the boundary at the start of the next line.
+  46. Preview replacements on listed project search lines. Let the user
+      exclude files and review the edit count before applying. Check all
+      selected drafts and files again. Keep changes in unsaved tabs with
+      per-file undo and a way to reverse the latest batch.
+- **Verification for 46.** [Replacement tests](../../desktop/src/picker/search/replace.rs)
+  exercise stale and linked files, filters, Unicode, line endings and
+  size limits. The [window trial](../../desktop/tests/window/project_replace.rs)
+  checks keyboard and pointer input, changed previews, previous edits,
+  undo and unchanged disk contents in both editors.
 - **Verification for 45.** [Line edit tests](../../desktop/src/project/lines.rs)
   cover mixed endings, comment styles, selection direction and size.
   The [window trial](../../desktop/tests/window/lines.rs) checks shortcuts,

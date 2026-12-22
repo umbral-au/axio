@@ -15,6 +15,12 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Preview replacements across files](desktop/README.md#replace-across-files)
+  in Desktop project search. Choose which files to edit, check the count
+  and apply to unsaved tabs. Undo in one file or reverse the latest batch.
+  The macOS editor now preserves a leading UTF-8 byte order mark so
+  Find and Replace use the correct positions.
+  ([#220](https://github.com/umbral-au/axio/pull/220))
 - [Move, duplicate or comment lines](desktop/README.md#edit-whole-lines)
   in the Desktop editor. Undo and Redo restore the selection. Tab and
   Return now respect the local line endings in the portable editor.

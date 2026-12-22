@@ -122,6 +122,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     transfer::run(handle, cx);
     precision::run(handle, cx).await;
     lines::run(handle, cx).await;
+    project_replace::run(handle, cx).await;
 }
 
 fn combine(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -544,3 +545,6 @@ pub mod precision;
 
 #[path = "lines.rs"]
 mod lines;
+
+#[path = "project_replace.rs"]
+pub mod project_replace;

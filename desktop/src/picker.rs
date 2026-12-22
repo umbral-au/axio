@@ -53,6 +53,12 @@ impl Entry {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Pending {
+    Choice,
+    Replace,
+}
+
 #[derive(Default)]
 pub struct Picker {
     pub entries: Vec<Entry>,
@@ -81,11 +87,13 @@ pub struct Picker {
     pub row: Option<(String, bool)>,
     pub go_to: Option<(usize, String)>,
     pub project_search: bool,
+    pub preview: Option<search::replace::Panel>,
+    pub replace_error: Option<&'static str>,
     pub search_options: find::Options,
     pub outdated: bool,
     pub scroll: gpui::ScrollHandle,
     pub loading: Option<Arc<()>>,
-    pub pending_open: Option<u64>,
+    pub pending_open: Option<(u64, Pending)>,
     query: Option<String>,
     restore: Option<gpui::FocusHandle>,
 }
@@ -1053,6 +1061,13 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            if let Some(batch) = &self.project().undo_replace {
+                picker.entries.push(Entry::new(
+                    "Undo project replacement".into(),
+                    "Unsaved edits",
+                    Command::ProjectEdit(search::replace::Action::Undo(batch.clone())),
+                ));
+            }
             if let Some(target) = self.line_target() {
                 use project::lines::Action::*;
                 for (name, hint, action) in [
@@ -1205,11 +1220,13 @@ impl Axio {
         if let Some(picker) = &mut self.picker {
             if picker
                 .pending_open
-                .is_some_and(|r| r != self.field.revision())
+                .is_some_and(|(r, _)| r != self.field.revision())
             {
                 picker.pending_open = None;
             }
-            if !picker.project_search {
+            if picker.preview.is_some() {
+                picker.update_preview(&self.field.text(), self.field.revision());
+            } else if !picker.project_search {
                 picker.search(&self.field.text());
             }
             if step != 0 {
@@ -1243,6 +1260,14 @@ impl Axio {
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_picker(0, window, cx);
+        if let Some(cmd) = self
+            .picker
+            .as_ref()
+            .and_then(|p| p.preview.as_ref()?.apply())
+        {
+            self.act(cmd, window, cx);
+            return;
+        }
         // A partial list contains open tabs only. Explicit tab choices and
         // jumps within the current file don't depend on the directory walk.
         if let Some(picker) = &mut self.picker
@@ -1250,7 +1275,7 @@ impl Axio {
             && (picker.project_search
                 || (!picker.moved && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
         {
-            picker.pending_open = Some(self.field.revision());
+            picker.pending_open = Some((self.field.revision(), Pending::Choice));
             cx.notify();
             return;
         }
@@ -1263,9 +1288,20 @@ impl Axio {
         let Some(picker) = &mut self.picker else {
             return;
         };
-        if picker.pending_open.take() == Some(self.field.revision())
-            && let Some(command @ (Command::File(_) | Command::PlacePath(_) | Command::OpenHit(_))) =
-                picker.choice()
+        let Some((revision, pending)) = picker.pending_open.take() else {
+            return;
+        };
+        let command = match pending {
+            Pending::Replace => picker.start_replace(),
+            Pending::Choice => picker.choice().filter(|cmd| {
+                matches!(
+                    cmd,
+                    Command::File(_) | Command::PlacePath(_) | Command::OpenHit(_)
+                )
+            }),
+        };
+        if let Some(command) = command
+            && revision == self.field.revision()
             && self.field.focused(window, cx)
             && !self.decision_pending(window)
         {

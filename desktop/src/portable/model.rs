@@ -32,7 +32,7 @@ fn inside_word(text: &str, at: usize) -> bool {
 
 // Keep a mapping back to whole graphemes so neither normalization nor a
 // case change can split an emoji or a decomposed character during replacement.
-pub(super) fn filtered_matches(text: &str, query: &str, options: Options) -> Vec<Range<usize>> {
+pub(crate) fn filtered_matches(text: &str, query: &str, options: Options) -> Vec<Range<usize>> {
     if query.is_empty() {
         return vec![];
     }

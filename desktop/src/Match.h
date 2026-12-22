@@ -1,6 +1,16 @@
 #pragma once
 #import <AppKit/AppKit.h>
 
+// Buffer contents are already decoded by Rust. A leading U+FEFF is part
+// of that text. Treating it as an encoding signature shifts every offset.
+static inline NSString *axioBufferText(const char *bytes, size_t length) {
+    NSString *text=[[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    if (length>=3 && !memcmp(bytes,"\xEF\xBB\xBF",3) && text &&
+        [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]==length-3)
+        return [@"\uFEFF" stringByAppendingString:text];
+    return text;
+}
+
 // ABI shared with find::Options. Other search surfaces use the zero value.
 typedef struct { bool matchCase, wholeWord; } AxioMatch;
 
