@@ -638,7 +638,10 @@ impl Project {
     }
     pub fn new_chat(&mut self) {
         let mut next = Chat::default();
-        next.agent.choice = self.chat().agent.choice.clone();
+        let agent = &self.chat().agent;
+        next.agent.choice = agent.choice.clone();
+        next.agent.access = agent.access;
+        next.agent.consent = agent.consent.clone();
         self.work.chats.push(next);
         self.choose_chat(self.work.chats.len() - 1);
     }

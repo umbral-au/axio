@@ -265,6 +265,9 @@ impl Plan {
     pub fn model(&self) -> &str {
         &self.spec
     }
+    pub fn provider(&self) -> &str {
+        provider(&self.spec)
+    }
     /// What `--reasoning` takes. The engine applies a setting as it would
     /// without the flag.
     pub fn reasoning(&self) -> &'static str {

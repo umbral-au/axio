@@ -6,7 +6,7 @@ It leaves installed commands alone. The alpha archives contain only the CLI.
 
 | To try | Start here |
 | --- | --- |
-| Edit files, review changes or ask an agent | [Build the regular app](#build-and-open). Confirm each agent turn and choose whether to review proposed actions. |
+| Edit files, review changes or ask an agent | [Build the regular app](#build-and-open). Choose whether an agent only reads, asks before each action or works without asking. |
 | Test dictation controls without audio | [Run the fixed-text demo](#try-the-voice-demo-offline). |
 | Talk to a local model | [Build with voice](#local-voice-in-the-regular-app) or use a separate trial with generated speech on [macOS](#macos-local-voice-trial) or [Windows and Linux](#windows-and-linux-local-voice-trial). |
 
@@ -131,7 +131,7 @@ AXIO_DIR="$review" AXIO_DEV_SCRIPT="$review/script.json" "$app" path/to/project
   alone and **Load saved chats** lists only sessions from that folder.
 
 The composer shows **Offline fixture** in place of the model, and each
-send asks **Run the offline fixture?** first. **Read only** blocks shell
+first send in a folder asks **Run the offline fixture?**. **Read only** blocks shell
 commands and file changes. **Review actions** can apply real edits and
 run real commands after confirmation. Use a disposable folder for that
 test. The terminal does not inherit either variable, so `axio doctor`
@@ -361,7 +361,8 @@ For a mixed workflow, launch the `--voice-local` build with
 `AXIO_VOICE_AGENT=1`. This opt-in lasts for that launch. With an idle
 composer, dictate or type a draft and edit it. Choose **Send to agent…**
 or press ⌘Return (Ctrl+Enter on Windows and Linux). Check the model and
-project in the [send confirmation](#ask-about-a-project). The agent
+project first. A chat that remembers your choice [sends straight
+away](#choose-what-the-agent-may-do). The agent
 receives the draft and can see its own session history. Axio does not
 attach the local voice conversation. Copied or recalled text in the
 draft will be included.
@@ -1094,13 +1095,14 @@ scratchpad keeps yours. Opening a folder never sends a prompt.
 search the CLI's offline catalogue for this chat. For an unlisted model
 enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 **Reasoning** to choose a supported level. Unknown models use their
-default. Choosing a model sends nothing. The confirmation shows the
-choice for this turn. The helper uses the CLI's settings, credentials
+default. Choosing a model sends nothing. The buttons under the
+prompt show the choice for the next turn, and so does the confirmation. The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
 The conversation shows retries, compaction, token counts and estimated
 cost when the engine reports them. Estimates are not a billing record.
 
-Click **Send** or press **⌘Return** and review the project and model.
+Click **Send** or press **⌘Return**. The first time in a chat, review the
+project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
 The provider may receive the prompt, previous conversation, instructions
 and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
@@ -1113,8 +1115,29 @@ line and exact selection. Undo removes it in one step. The whole draft
 must fit in 64 KiB. Axio skips likely secrets, but detection is imperfect.
 Read the draft before sending.
 
-Choose **Read only** to block file changes and shell commands for the
-turn. Choose **Review actions** to consider each proposal individually.
+### Choose what the agent may do
+
+- **Read only** blocks file changes and shell commands.
+- **Review actions** asks you about each proposal.
+- **Work without asking** lets the agent change files in the project
+  folder and run commands until the turn ends.
+
+Axio remembers the choice for this chat and for new chats in the same
+folder until you close the project. Later prompts then go straight to
+the agent. Axio asks again if you change provider or open a saved chat.
+To change it, use the button under the prompt or **What this chat may
+do…** in Commands. That sends nothing.
+
+**Work without asking** runs commands with your account permissions.
+They can change files outside the project and use the network. Deny rules
+in your settings still apply. The turn pauses for you if it wants to
+change a file with unsaved edits, and goes on once you save them. Hidden
+paths, changes over 32 KiB, background processes and commands over one
+line are refused. **Review this turn** can undo its file edits but not
+the effects of its commands. For work you may want to throw away,
+[start a task in a worktree](#start-a-task-in-a-worktree) first.
+
+With **Review actions**:
 
 - **Review change** shows the full hunk for a project file. Choose
   **Apply…** and confirm **Apply once** to write it to disk. Save any
@@ -1147,8 +1170,8 @@ include a variation selector. Check the original text before making
 such a change by hand.
 
 Two read-only turns can run in separate chats in the same open project.
-Each requires its own confirmation, uses a separate session and can
-incur provider charges. A turn with **Review actions** needs the project
+Each uses a separate session and can
+incur provider charges. A turn that can change files needs the project
 to itself until the engine exits. You can type a follow-up while waiting.
 **View run** returns to the only running chat. With two turns running,
 use **Activity** to choose one.
@@ -1200,7 +1223,7 @@ The picker uses Quick Open’s list and filters likely credential names.
 Untracked and Git-ignored files may appear. Check the name before
 sending. The path is editable text and stays as written if the file
 moves. Inserting it does not read the file contents, attach unsaved
-edits or send the prompt. Once you confirm a turn, the agent can read
+edits or send the prompt. Once you send a turn, the agent can read
 the saved file. Use **Add selection** for an unsaved excerpt.
 
 ## Read a reply
@@ -1337,7 +1360,7 @@ empty composer. **Make next** (Shift+Enter) moves it to the front and
 leaves your draft alone. To discard one follow-up, select **Remove…**
 (⇧⌘⌫ on macOS or Ctrl+Shift+Delete elsewhere) and confirm. Axio checks
 the selection again and keeps the message if it cannot update queue
-recovery. Sending still requires the usual confirmation.
+recovery. Sending asks first if the chat has no remembered choice.
 Completing a turn never submits a follow-up. Finish the queue before
 archiving the chat.
 

@@ -15,6 +15,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Let an agent work without asking](desktop/README.md#choose-what-the-agent-may-do)
+  in Desktop. Choose it once and later prompts in that folder send
+  straight away. Deny rules still apply, and Axio stops for you before it
+  changes a file with unsaved edits.
+  ([#230](https://github.com/umbral-au/axio/pull/230))
 - [Read long patches in pages](desktop/README.md#work-beside-a-chat) in
   Desktop. Comment on any page and keep your place after a refresh.
   ([#229](https://github.com/umbral-au/axio/pull/229))

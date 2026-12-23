@@ -260,6 +260,7 @@ enum Command {
     Stop,
     #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
     Model,
+    Access,
     Choose(choice::Pick),
     NewChat,
     Chat(usize, usize),
@@ -2175,6 +2176,7 @@ impl Axio {
             }
             #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
             Command::Model => self.choose_model(window, cx),
+            Command::Access => self.choose_access(window, cx),
             Command::Choose(pick) => self.choose_for_chat(pick, window, cx),
             Command::QueueFollowUp | Command::NextFollowUp if self.index == 0 => {
                 self.tell("Open a project first.")
