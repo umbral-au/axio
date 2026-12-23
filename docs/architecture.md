@@ -158,9 +158,13 @@ source chat owns the prompt until the engine process has started. Each
 step first checks that the same chat, model choice and prompt are still
 open, and otherwise sends nothing. The turn uses the model that was
 reviewed. The confirmed permission and provider belong to the new
-folder's chat only. A folder's trust covers one path, so rules in the
-project's own settings do not follow it. Desktop states that and does
-not reuse a remembered permission when such settings exist.
+folder's chat only. The project's committed ask and deny rules apply in
+the new folder before it is trusted. A remembered permission is offered
+only if the new folder will hold the project's own settings as they are
+now. Desktop compares the files with the commit, because `git status`
+can be told to pass over them. It compares again once the worktree
+exists, before anything is sent. A difference it did not state, or a
+file it cannot read, stops the send there.
 
 The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
@@ -3154,11 +3158,11 @@ diff shown, so each change is approved on its own.
 **Listing rules.** `/permissions`, sent as a prompt or while a turn
 runs, is handled by the interface and never sent to the model. It
 lists every rule that applies, deny first, each with its source: a
-flag, the user's settings file, a trusted project's settings file or
-this session. Then it names, under each project settings file, the
+flag, the user's settings file, a project's settings file or this
+session. Then it names, under each project settings file, the
 rules that do not apply and why: allow rules, which only the user's
-settings may set, and every rule while the folder is not trusted. A
-last line names the calls that run by default, including task updates.
+settings may set, and every rule once the folder is declined. A last
+line names the calls that run by default, including task updates.
 
 **Task progress.** The interactive worker also declares `update_tasks`.
 It replaces up to twelve tasks on this branch, with at most one active.

@@ -69,12 +69,12 @@ Requests carry AGENTS.md instruction files: a personal one from
 the repository root to the working directory.
 
 Settings are JSON files: user-settings.json in that same folder, then
-the project's .axio/project-settings.json and .axio/local-settings.json
-once you trust its folder. axio asks once, and again when what those
-files would apply changes. AXIO_MODEL and flags override them. A
-project's settings can choose the model and reasoning level and add ask
-and deny rules, but never allow rules or endpoints. Its ask and deny
-rules apply before you answer, and declining turns them off.
+the project's .axio/project-settings.json and .axio/local-settings.json.
+AXIO_MODEL and flags override them. A project's ask and deny rules apply
+at once, unless you decline its folder. Its model and reasoning level
+wait until you trust the folder. It can never add allow rules or
+endpoints. axio asks about a folder once, and again when what those
+files would apply changes.
 
 Exit status: 0 success, 1 failure, 2 usage or input error, 130 interrupted.";
 
