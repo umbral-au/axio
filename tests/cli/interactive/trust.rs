@@ -97,7 +97,7 @@ fn declining_keeps_the_settings_off_and_is_not_asked_again() {
     std::thread::sleep(AFTER_GUARD);
     // No is highlighted, so Enter declines.
     session.type_until(b"\r", "This folder's settings stay off.");
-    // The deny rule does not apply: the edit asks as by default.
+    // The deny rule stops applying: the edit asks as by default.
     session.type_until(b"Finish the notes\r", PROPOSAL);
     std::thread::sleep(AFTER_GUARD);
     session.type_until(b"n", "Done.");
@@ -114,16 +114,25 @@ fn declining_keeps_the_settings_off_and_is_not_asked_again() {
 }
 
 #[test]
-fn escape_leaves_the_question_for_the_next_session() {
+fn escape_keeps_the_rules_and_leaves_the_question_for_the_next_session() {
     let workspace = Workspace::new();
     let script = edit_script(&workspace);
     project_settings(&workspace);
     let mut session = Session::start(&workspace, Some(&script));
     session.shows(QUESTION);
+    // The question says that the rules already apply.
+    session.shows("Its ask and deny rules already apply. No turns them off.");
     std::thread::sleep(AFTER_GUARD);
-    session.type_until(b"\x1b", "Axio asks again next time.");
+    session.type_until(
+        b"\x1b",
+        "Only this folder's ask and deny rules apply for now.",
+    );
+    session.shows("Axio asks again next time.");
+    session.type_until(b"Finish the notes\r", "Refused: ");
+    session.shows("Done.");
     session.send(b"\x04");
     assert!(session.exit().success());
+    assert_eq!(workspace.get("work/notes.txt"), "a draft\n");
     assert_eq!(recorded(&workspace), None);
     assert!(!workspace.data().join("trusted-folders.json").exists());
 
@@ -172,7 +181,7 @@ fn a_trusted_folder_is_asked_about_again_when_its_shared_settings_change() {
     assert!(session.exit().success());
 
     // A pull changes the shared file: the question lists the new
-    // settings and says why it asks again. Esc keeps them off.
+    // settings and says why it asks again. Esc keeps only the rules.
     workspace.put(
         "work/.axio/project-settings.json",
         r#"{"permissions": {"deny": ["shell"]}}"#,
@@ -187,7 +196,7 @@ fn a_trusted_folder_is_asked_about_again_when_its_shared_settings_change() {
     );
     std::thread::sleep(AFTER_GUARD);
     session.type_until(b"\x1b", "Axio asks again next time.");
-    // The edit is not denied by the old settings: it asks as by default.
+    // Only the new rules apply, so the edit asks as by default.
     session.type_until(b"Finish the notes\r", PROPOSAL);
     std::thread::sleep(AFTER_GUARD);
     session.type_until(b"n", "Done.");
@@ -247,8 +256,11 @@ fn an_unusable_trust_record_is_reported_and_not_asked_about() {
     workspace.put("data/trusted-folders.json", "{\"folders\": ");
     let mut session = Session::start(&workspace, Some(&script));
     session.shows("Could not use the trust decisions");
-    session.shows("Not applied: permissions.deny");
     assert!(!session.contents().contains(QUESTION));
+    // A damaged record does not turn the project's rules off.
+    session.type_until(b"Finish the notes\r", "Refused: ");
+    session.shows("Done.");
+    assert_eq!(workspace.get("work/notes.txt"), "a draft\n");
     session.send(b"\x04");
     assert!(session.exit().success());
     assert_eq!(workspace.get("data/trusted-folders.json"), "{\"folders\": ");

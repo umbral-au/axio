@@ -6,7 +6,7 @@ use axio_core::permission::{Action, Decision, Rules, Syntax, Target};
 use serde_json::json;
 
 use super::trust::{Interrupt, Stop};
-use super::{Entry, File, Found, Layer, Recorded, Settings, Trust, rule};
+use super::{Entry, File, Found, Layer, Recorded, Scope, Settings, Trust, rule};
 use crate::instructions::Limits;
 use crate::places::Places;
 use crate::reasoning::Level;
@@ -137,32 +137,35 @@ fn files_the_environment_and_flags_layer_in_order() {
     );
     let found = scratch.find();
     assert!(found.notices().is_empty(), "{:?}", found.notices());
-    let model = |trusted, more: Vec<Entry>| {
-        let settings = found.settings(trusted, more);
+    let model = |scope, more: Vec<Entry>| {
+        let settings = found.settings(scope, more);
         let model = settings.model().unwrap();
         (model.value.as_str().unwrap().to_owned(), model.layer)
     };
     let environment = || Entry::model("env-model", Layer::Environment);
     let flag = Entry::model("flag-model", Layer::Flag);
     assert_eq!(
-        model(true, vec![flag, environment()]),
+        model(Scope::All, vec![flag, environment()]),
         ("flag-model".into(), Layer::Flag)
     );
     assert_eq!(
-        model(true, vec![environment()]),
+        model(Scope::All, vec![environment()]),
         ("env-model".into(), Layer::Environment)
     );
-    assert_eq!(model(true, vec![]), ("local-model".into(), Layer::Local));
+    assert_eq!(
+        model(Scope::All, vec![]),
+        ("local-model".into(), Layer::Local)
+    );
     fs::remove_file(scratch.path("home/work/.axio/local-settings.json")).unwrap();
     let found = scratch.find();
-    let settings = found.settings(true, Vec::new());
+    let settings = found.settings(Scope::All, Vec::new());
     let model = settings.model().unwrap();
     assert_eq!(
         (model.layer, model.file.as_deref()),
         (Layer::Project, Some(".axio/project-settings.json"))
     );
-    // Untrusted, the project's file is not applied.
-    let settings = found.settings(false, Vec::new());
+    // Before trust, the project's model waits.
+    let settings = found.settings(Scope::Narrowing, Vec::new());
     assert_eq!(settings.model().unwrap().value, "user-model");
     assert_eq!(settings.model().unwrap().layer, Layer::User);
 }
@@ -183,7 +186,7 @@ fn objects_merge_key_by_key_and_rule_lists_combine_with_their_layer() {
         "home/work/.axio/local-settings.json",
         r#"{"permissions": {"deny": ["write_file"]}}"#,
     );
-    let settings = scratch.find().settings(true, Vec::new());
+    let settings = scratch.find().settings(Scope::All, Vec::new());
     assert_eq!(
         settings.limits(),
         Limits {
@@ -229,7 +232,7 @@ fn the_home_folder_is_never_treated_as_a_project() {
     assert_eq!(found.folder, None);
     assert!(found.project.is_empty());
     assert!(found.notices().is_empty(), "{:?}", found.notices());
-    assert!(found.settings(true, Vec::new()).model().is_none());
+    assert!(found.settings(Scope::All, Vec::new()).model().is_none());
     // Nor is it when it holds the repository a folder belongs to.
     fs::create_dir(scratch.path("home/.git")).unwrap();
     let found = scratch.find();
@@ -261,7 +264,7 @@ fn a_project_cannot_set_user_only_keys_and_one_notice_names_them() {
     assert!(notice.contains("permissions.allow"), "{notice}");
     assert!(notice.contains(".axio/project-settings.json"), "{notice}");
     assert!(notice.contains(".axio/local-settings.json"), "{notice}");
-    let settings = found.settings(true, Vec::new());
+    let settings = found.settings(Scope::All, Vec::new());
     assert_eq!(
         rules(&settings),
         [
@@ -272,7 +275,7 @@ fn a_project_cannot_set_user_only_keys_and_one_notice_names_them() {
 }
 
 #[test]
-fn before_trust_project_settings_are_listed_but_not_applied() {
+fn before_trust_only_the_rules_of_project_settings_apply() {
     let scratch = Scratch::new();
     scratch.put(
         "home/work/.axio/project-settings.json",
@@ -291,10 +294,16 @@ fn before_trust_project_settings_are_listed_but_not_applied() {
             ("permissions.deny", "\"shell\"".into())
         ]
     );
-    let untrusted = found.settings(false, Vec::new());
-    assert!(untrusted.model().is_none());
-    assert!(untrusted.rules().is_empty());
-    let trusted = found.settings(true, Vec::new());
+    let undecided = found.settings(Scope::Narrowing, Vec::new());
+    assert!(undecided.model().is_none());
+    assert_eq!(
+        rules(&undecided),
+        [("deny", "shell".into(), Layer::Project)]
+    );
+    let declined = found.settings(Scope::Nothing, Vec::new());
+    assert!(declined.model().is_none());
+    assert!(declined.rules().is_empty());
+    let trusted = found.settings(Scope::All, Vec::new());
     assert_eq!(trusted.model().unwrap().value, "project-model");
     assert_eq!(trusted.rules().len(), 1);
 }
@@ -350,8 +359,13 @@ fn project_rules_can_narrow_permissions_but_never_widen_them() {
             "deny": ["edit_file:secrets/**", "shell:rm *"]}}"#,
     );
     let found = scratch.find();
-    let user = Rules::new(found.settings(false, Vec::new()).rules());
-    let combined = Rules::new(found.settings(true, Vec::new()).rules());
+    let user = Rules::new(found.settings(Scope::Nothing, Vec::new()).rules());
+    let combined = Rules::new(found.settings(Scope::All, Vec::new()).rules());
+    // The same rules apply before the folder is trusted.
+    assert_eq!(
+        found.settings(Scope::Narrowing, Vec::new()).rules(),
+        found.settings(Scope::All, Vec::new()).rules()
+    );
     for (tool, action) in actions() {
         let before = user.check(tool, action).decision;
         let after = combined.check(tool, action).decision;
@@ -521,7 +535,7 @@ fn a_project_cannot_set_the_step_limit() {
             .any(|notice| notice.contains("turn.max_steps")),
         "{notices:?}"
     );
-    assert_eq!(found.settings(true, Vec::new()).max_steps(), 200);
+    assert_eq!(found.settings(Scope::All, Vec::new()).max_steps(), 200);
 }
 
 #[test]
@@ -538,18 +552,21 @@ fn a_project_may_choose_the_reasoning_level_once_trusted() {
     let waiting: Vec<&str> = found.waiting().map(|entry| entry.key).collect();
     assert_eq!(waiting, ["reasoning"]);
     assert_eq!(
-        found.settings(false, Vec::new()).reasoning(),
+        found.settings(Scope::Narrowing, Vec::new()).reasoning(),
         Some(Level::Low)
     );
     assert_eq!(
-        found.settings(true, Vec::new()).reasoning(),
+        found.settings(Scope::All, Vec::new()).reasoning(),
         Some(Level::High)
     );
     // A flag wins over every file.
-    let flagged = found.settings(true, [Entry::reasoning(Some(Level::Off), Layer::Flag)]);
+    let flagged = found.settings(
+        Scope::All,
+        [Entry::reasoning(Some(Level::Off), Layer::Flag)],
+    );
     assert_eq!(flagged.reasoning(), Some(Level::Off));
     // Or leave the level to the model, whatever the files chose.
-    let unset = found.settings(true, [Entry::reasoning(None, Layer::Flag)]);
+    let unset = found.settings(Scope::All, [Entry::reasoning(None, Layer::Flag)]);
     assert_eq!(unset.reasoning(), None);
     assert_eq!(Settings::default().reasoning(), None);
 }
@@ -671,7 +688,10 @@ fn a_project_cannot_set_instruction_limits() {
             && notices[0].contains("instructions.max_total_bytes"),
         "{notices:?}"
     );
-    assert_eq!(found.settings(true, Vec::new()).limits(), Limits::default());
+    assert_eq!(
+        found.settings(Scope::All, Vec::new()).limits(),
+        Limits::default()
+    );
 }
 
 #[test]
@@ -724,7 +744,7 @@ fn project_files_must_be_regular_files_inside_the_project() {
         scratch.path("config/user-settings.json"),
     )
     .unwrap();
-    let settings = scratch.find().settings(false, Vec::new());
+    let settings = scratch.find().settings(Scope::Narrowing, Vec::new());
     assert_eq!(settings.model().unwrap().value, "linked");
 }
 
@@ -1153,7 +1173,7 @@ fn only_the_user_defines_endpoints_and_a_project_may_choose_among_them() {
         notices[0]
     );
     assert!(found.waiting().all(|entry| entry.key == "model"));
-    let settings = found.settings(true, Vec::new());
+    let settings = found.settings(Scope::All, Vec::new());
     assert_eq!(settings.model().unwrap().value, "gateway:model-a");
     assert_eq!(
         endpoint_of(&settings, "gateway"),
@@ -1420,7 +1440,7 @@ fn only_the_user_sets_compaction_thresholds_for_each_model() {
         "{notices:?}"
     );
     assert!(found.waiting().all(|entry| entry.key == "model"));
-    let settings = found.settings(true, Vec::new());
+    let settings = found.settings(Scope::All, Vec::new());
     let mut thresholds = settings.thresholds();
     thresholds.sort();
     assert_eq!(
@@ -1480,7 +1500,7 @@ fn saving_the_model_keeps_every_other_setting_and_writes_privately() {
     let user = found.user.as_ref().unwrap();
     assert!(user.problems.is_empty(), "{:?}", user.problems);
     assert_eq!(
-        found.settings(false, []).model().unwrap().value,
+        found.settings(Scope::Narrowing, []).model().unwrap().value,
         "anthropic:new-model"
     );
     // No temporary file stays behind, only the lock.

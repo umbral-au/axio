@@ -1,7 +1,7 @@
 use axio_core::permission::{Action, Decision, Rule, Rules, Syntax};
 use axio_runtime::settings::{Entry, File, Layer, Settings};
 
-use super::{Approved, listing, unapplied, waiting};
+use super::{Approved, listing, unapplied};
 use crate::settings::Standing;
 
 fn posix(line: &str) -> Action<'_> {
@@ -62,22 +62,32 @@ fn project() -> File {
 fn unapplied_names_each_project_rule_left_out_and_why() {
     let files = [project()];
     assert_eq!(
-        unapplied(&files, waiting(Standing::Declined)),
+        unapplied(&files, Standing::Declined),
         [
             "Not applied from .axio/project-settings.json",
             "  permissions.allow · only your user settings may set it",
             "  deny edit_file:notes.txt · you chose not to trust this folder",
         ]
     );
-    assert_eq!(
-        unapplied(&files, waiting(Standing::Trusted)),
-        [
-            "Not applied from .axio/project-settings.json",
-            "  permissions.allow · only your user settings may set it",
-        ]
-    );
+    // Ask and deny rules apply without an answer that covers them.
+    for standing in [
+        Standing::Trusted,
+        Standing::Undecided,
+        Standing::Changed,
+        Standing::Unknown,
+        Standing::Unusable,
+    ] {
+        assert_eq!(
+            unapplied(&files, standing),
+            [
+                "Not applied from .axio/project-settings.json",
+                "  permissions.allow · only your user settings may set it",
+            ],
+            "{standing:?}"
+        );
+    }
     let model_only = File::parse(r#"{"model": "m"}"#, "x.json", Layer::Project);
-    assert!(unapplied(&[model_only], waiting(Standing::Undecided)).is_empty());
+    assert!(unapplied(&[model_only], Standing::Declined).is_empty());
 }
 
 #[test]
@@ -97,13 +107,13 @@ fn the_listing_names_each_rule_and_where_it_comes_from() {
     ]);
     let session = [exact("sh count.sh")];
     let files = [project()];
-    let text = listing(&settings, &session, &unapplied(&files, None));
+    let text = listing(&settings, &session, &unapplied(&files, Standing::Trusted));
     assert_eq!(
         text.lines().collect::<Vec<_>>(),
         [
             "deny shell:rm * · user settings ~/.config/axio/user-settings.json",
             "deny write_file · flag",
-            "ask shell:git push * · trusted project settings .axio/project-settings.json",
+            "ask shell:git push * · project settings .axio/project-settings.json",
             "allow shell:cargo test * · user settings ~/.config/axio/user-settings.json",
             "allow shell:sh count.sh (exactly) · this session",
             "Not applied from .axio/project-settings.json",

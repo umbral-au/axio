@@ -165,7 +165,7 @@ in the target architecture. The user-facing behaviour is in
   with a notice naming the file (2), and a rule that does not parse is
   reported with its file and line while the others load (4). In the
   interactive session, `/permissions` lists every rule that applies,
-  deny first, with its source (a flag, the user's settings, a trusted
+  deny first, with its source (a flag, the user's settings, the
   project's settings or this session), and the project's rules that do
   not apply and why. It is handled locally and never sent to the model.
   Removing a rule there (3) is later work: Axio writes no settings file
@@ -177,7 +177,7 @@ in the target architecture. The user-facing behaviour is in
   `a_project_cannot_set_user_only_keys_and_one_notice_names_them` and
   `invalid_values_are_reported_and_the_layer_below_applies`,
   `tests/cli/settings.rs`
-  `an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows`
+  `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`
   and `a_mistake_in_a_settings_file_is_reported_and_the_run_goes_on`,
   `src/interactive/permissions/tests.rs`
   `the_listing_names_each_rule_and_where_it_comes_from` and
@@ -459,7 +459,8 @@ in the target architecture. The user-facing behaviour is in
   permissions on the user's machine.
 - **Behaviour.** Settings beyond a small safe set, commands, hooks, tool
   servers and extensions supplied by a repository stay off until the
-  user trusts the folder. Axio asks once, lists what would run and
+  user trusts the folder. The safe set is ask and deny rules, which can
+  only narrow, and declining the folder turns them off too. Axio asks once, lists what would run and
   records the answer per path outside the repository.
 - **Scope.** Until this ships, Axio loads no executable or setting from a
   repository other than instruction files.
@@ -482,8 +483,9 @@ in the target architecture. The user-facing behaviour is in
   apply, whether or not version control tracks them. A decision covers
   only that content: when it changes, or a decision has no digest, the
   session asks again and says why, and `axio ask` leaves both files'
-  settings off with a notice saying to run `axio` there. `axio ask` never asks: it treats
-  a folder without a decision that covers its settings as untrusted and
+  settings off, except their ask and deny rules, with a notice saying to
+  run `axio` there. `axio ask` never asks: it treats
+  a folder without a decision that covers its settings as undecided and
   reports the settings not applied on stderr and in a `settings` event.
   No decision is used, with a notice, when the record cannot be read,
   when on Unix it or the data folder can be changed by another user,
@@ -501,7 +503,7 @@ in the target architecture. The user-facing behaviour is in
   `configured_filter_drivers_never_run`; `tests/cli/interactive/trust.rs`
   `trusting_a_folder_lists_what_would_apply_and_applies_only_what_narrows`,
   `declining_keeps_the_settings_off_and_is_not_asked_again`,
-  `escape_leaves_the_question_for_the_next_session`,
+  `escape_keeps_the_rules_and_leaves_the_question_for_the_next_session`,
   `a_trusted_folder_is_asked_about_again_when_its_shared_settings_change`,
   `a_trusted_folder_is_asked_about_again_when_only_its_local_overrides_change`,
   `a_decision_recorded_without_its_settings_is_asked_about_once` and
@@ -513,8 +515,8 @@ in the target architecture. The user-facing behaviour is in
   `trust_is_refused_from_a_record_or_folder_that_others_can_write` and
   `project_rules_can_narrow_permissions_but_never_widen_them`;
   `tests/cli/settings.rs`
-  `an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows`,
-  `changed_shared_settings_are_left_off_until_the_folder_is_trusted_again`,
+  `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`,
+  `changed_shared_settings_only_narrow_until_the_folder_is_trusted_again`,
   `committed_local_overrides_are_covered_by_the_trust_decision`,
   `untracked_local_overrides_are_covered_by_the_trust_decision`,
   `a_decision_recorded_without_its_settings_is_not_honoured`,

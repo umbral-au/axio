@@ -73,7 +73,8 @@ the project's .axio/project-settings.json and .axio/local-settings.json
 once you trust its folder. axio asks once, and again when what those
 files would apply changes. AXIO_MODEL and flags override them. A
 project's settings can choose the model and reasoning level and add ask
-and deny rules, but never allow rules or endpoints.
+and deny rules, but never allow rules or endpoints. Its ask and deny
+rules apply before you answer, and declining turns them off.
 
 Exit status: 0 success, 1 failure, 2 usage or input error, 130 interrupted.";
 

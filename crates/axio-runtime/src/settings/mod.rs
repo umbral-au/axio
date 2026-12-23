@@ -10,11 +10,12 @@
 //! the project's files from `.axio/` in the project folder, which is never
 //! the home folder. The schema says which settings exist and which a
 //! project may set: none that could widen what Axio may do or change the
-//! user's own instructions. A project's
-//! files apply only once the user trusts its folder, and [`Trust`] keeps
-//! those decisions in the data folder, outside every repository, each with
-//! the [`Found::digest`] of the project settings it was made for. The file
-//! names are working names.
+//! user's own instructions. A project's ask and deny rules, which can
+//! only narrow, apply unless the user declines its folder; its other
+//! settings apply only once the user trusts it ([`Scope`]). [`Trust`]
+//! keeps those decisions in the data folder, outside every repository,
+//! each with the [`Found::digest`] of the project settings it was made
+//! for. The file names are working names.
 //!
 //! Model endpoints, and the variables their keys come from, are the user's
 //! alone ([`Settings::endpoint`]). A trusted project may choose a model
@@ -949,6 +950,34 @@ fn read(path: &Path, name: String, layer: Layer) -> Option<File> {
     })
 }
 
+/// How much of a project's files applies, by the user's answer for its
+/// folder.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Scope {
+    /// Trusted: everything a project may set.
+    All,
+    /// No answer covers these settings: ask and deny rules only. They can
+    /// only narrow what Axio may do, so leaving them out until the user
+    /// answers would let it do more, not less.
+    Narrowing,
+    /// Declined: nothing.
+    Nothing,
+}
+
+impl Scope {
+    /// Whether `entry`, from a project's file, applies.
+    pub fn covers(self, entry: &Entry) -> bool {
+        match self {
+            Scope::All => true,
+            Scope::Narrowing => SCHEMA.iter().any(|key| {
+                key.name == entry.key
+                    && matches!(key.kind, Kind::Rules(Decision::Ask | Decision::Deny))
+            }),
+            Scope::Nothing => false,
+        }
+    }
+}
+
 /// The settings files for a working directory.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -1020,16 +1049,12 @@ impl Found {
         found
     }
 
-    /// The settings from every file, the project's only when `trusted`,
-    /// below `more` from the environment and flags.
-    pub fn settings(&self, trusted: bool, more: impl IntoIterator<Item = Entry>) -> Settings {
-        let project = self.project.iter().filter(|_| trusted);
-        let files = self.user.iter().chain(project);
-        Settings::new(
-            files
-                .flat_map(|file| file.entries.iter().cloned())
-                .chain(more),
-        )
+    /// The settings from every file, the project's as far as `scope`
+    /// covers them, below `more` from the environment and flags.
+    pub fn settings(&self, scope: Scope, more: impl IntoIterator<Item = Entry>) -> Settings {
+        let user = self.user.iter().flat_map(|file| file.entries.iter());
+        let project = self.waiting().filter(|entry| scope.covers(entry));
+        Settings::new(user.chain(project).cloned().chain(more))
     }
 
     /// The digest of what the project's files would apply, as the trust
@@ -1064,8 +1089,8 @@ impl Found {
         digest
     }
 
-    /// What trusting the folder would apply: every value its files set
-    /// that a project may set.
+    /// What trusting the folder applies: every value its files set that a
+    /// project may set.
     pub fn waiting(&self) -> impl Iterator<Item = &Entry> {
         self.project.iter().flat_map(|file| file.entries.iter())
     }

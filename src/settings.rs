@@ -1,18 +1,19 @@
 //! The settings a command runs with, and the trust a project folder needs
-//! before its settings apply. `axio ask` never asks: it lists a project's
-//! settings as not applied until the folder is trusted. The interactive
+//! before all its settings apply. Until then its ask and deny rules apply,
+//! since they can only narrow, unless the user declined the folder. `axio
+//! ask` never asks: it lists the settings that wait. The interactive
 //! session asks once per folder, and again when what the project's settings
 //! files would apply changes.
 
 use std::path::Path;
 
 use axio_runtime::places::Places;
-use axio_runtime::settings::{Entry, Found, Layer, Settings, Trust};
+use axio_runtime::settings::{Entry, Found, Layer, Scope, Settings, Trust};
 
 use crate::provider::MODEL_VARIABLE;
 
-/// Where the project folder stands, read only when it has settings that
-/// wait for trust.
+/// Where the project folder stands, read only when it has settings of its
+/// own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Standing {
     /// No decision is recorded.
@@ -25,6 +26,19 @@ pub(crate) enum Standing {
     Declined,
     /// No decision can be used; a notice says why.
     Unusable,
+}
+
+impl Standing {
+    /// How much of the project's files applies.
+    pub(crate) fn scope(self) -> Scope {
+        match self {
+            Standing::Trusted => Scope::All,
+            Standing::Declined => Scope::Nothing,
+            Standing::Undecided | Standing::Changed | Standing::Unknown | Standing::Unusable => {
+                Scope::Narrowing
+            }
+        }
+    }
 }
 
 /// The settings files for the working directory, and its folder's trust.
@@ -104,9 +118,26 @@ impl Loaded {
         self.standing == Standing::Trusted
     }
 
-    /// The settings that apply, with the project's only when `trusted`.
-    pub(crate) fn settings(&self, trusted: bool) -> Settings {
-        self.found.settings(trusted, self.more.iter().cloned())
+    /// The settings that apply, the project's as far as its standing lets
+    /// them.
+    pub(crate) fn settings(&self) -> Settings {
+        self.found
+            .settings(self.standing.scope(), self.more.iter().cloned())
+    }
+
+    /// The project settings that do not apply as things stand.
+    pub(crate) fn unapplied(&self) -> impl Iterator<Item = &Entry> {
+        let scope = self.standing.scope();
+        self.found
+            .waiting()
+            .filter(move |entry| !scope.covers(entry))
+    }
+
+    /// Whether any project setting applies without the folder being
+    /// trusted.
+    pub(crate) fn narrows(&self) -> bool {
+        let scope = self.standing.scope();
+        !self.trusted() && self.found.waiting().any(|entry| scope.covers(entry))
     }
 
     /// Whether the folder has settings that wait for an answer: a first
@@ -119,13 +150,10 @@ impl Loaded {
     }
 
     /// One line naming the project settings that are not applied and why,
-    /// when any wait for trust.
+    /// when there are any.
     pub(crate) fn untrusted(&self) -> Option<String> {
-        if self.trusted() {
-            return None;
-        }
         let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
-        for entry in self.found.waiting() {
+        for entry in self.unapplied() {
             let file = entry.file.as_deref().unwrap_or("");
             match files.iter_mut().find(|(name, _)| *name == file) {
                 Some((_, keys)) if keys.contains(&entry.key) => {}

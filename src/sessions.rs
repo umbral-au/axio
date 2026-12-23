@@ -22,7 +22,7 @@ use crate::session::{self, Choice, Found};
 fn output_redactor() -> Result<Redactor, String> {
     let places = axio_runtime::places::Places::from_env().map_err(|error| error.to_string())?;
     let loaded = crate::models::load(&places)?;
-    let settings = loaded.settings(loaded.trusted());
+    let settings = loaded.settings();
     let mut values: Vec<_> = settings
         .key_variables()
         .into_iter()
