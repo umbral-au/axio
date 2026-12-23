@@ -23,7 +23,7 @@ fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) -> bool {
 }
 
 // Escape cancels, and Tab reaches each choice in the order it is shown.
-async fn answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+pub async fn answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     for _ in 0..choice {
         list_key(handle, cx, "tab");
     }
@@ -31,7 +31,7 @@ async fn answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     wait_for_answer(handle, cx).await;
 }
 
-async fn finish(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> &'static str {
+pub async fn finish(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> &'static str {
     let end = Instant::now() + Duration::from_secs(20);
     loop {
         let ended = handle

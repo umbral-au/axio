@@ -152,6 +152,16 @@ before unlocking a completed checkout. A late completion
 cannot switch a different project. The picker and comparison never
 create a checkout merely by selecting a branch.
 
+[Sending in a new worktree](../desktop/src/picker/launch.rs) joins the
+model check, task creation and the turn under one confirmation. The
+source chat owns the prompt until the engine process has started. Each
+step first checks that the same chat, model choice and prompt are still
+open, and otherwise sends nothing. The turn uses the model that was
+reviewed. The confirmed permission and provider belong to the new
+folder's chat only. A folder's trust covers one path, so rules in the
+project's own settings do not follow it. Desktop states that and does
+not reuse a remembered permission when such settings exist.
+
 The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
 before switching tabs. Adding an expanded patch to a draft checks the

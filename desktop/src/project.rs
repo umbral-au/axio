@@ -54,6 +54,12 @@ pub struct Project {
     pub panes: Option<crate::drafts::Panes>,
     pub work: crate::work::Work,
     pub root: PathBuf,
+    /// Git kept its records at the top of this folder when it was opened.
+    #[cfg_attr(
+        all(feature = "voice-demo", not(feature = "voice-local")),
+        allow(dead_code)
+    )]
+    pub git: bool,
     pub files: tree::Tree,
     pub file_scan: Option<gpui::Task<()>>,
     pub editor_scan: Option<gpui::Task<()>>,
@@ -157,6 +163,18 @@ impl Chat {
             && !self.agent.running()
             && self.agent.pending_prompt().is_none()
             && self.agent.pending_review().is_none()
+    }
+    /// Takes the text out of this chat, for another chat to hold.
+    pub fn release_draft(&mut self) -> (String, usize) {
+        if !self.has_messages()
+            && self.agent.session.is_none()
+            && self.title.starts_with("Recovered · ")
+        {
+            self.title.clear();
+        }
+        self.drop_draft();
+        let note = std::mem::take(&mut self.note);
+        (note, std::mem::take(&mut self.cursor))
     }
     // A saved snapshot cannot replace a turn seen only in this window, or
     // establish which of the live turns made it to disk.
@@ -801,16 +819,7 @@ impl Project {
         self.prompt_order
             .extend(self.prompt_order.len()..self.work.chats.len());
         self.prompt_order.swap(a, b);
-        let source = self.chat_mut();
-        let note = std::mem::take(&mut source.note);
-        let cursor = std::mem::take(&mut source.cursor);
-        source.drop_draft();
-        if !source.has_messages()
-            && source.agent.session.is_none()
-            && source.title.starts_with("Recovered · ")
-        {
-            source.title.clear();
-        }
+        let (note, cursor) = self.chat_mut().release_draft();
         self.choose_chat(target);
         self.chat_mut().note = note;
         self.chat_mut().cursor = cursor;
@@ -821,6 +830,7 @@ impl Project {
             root: root.canonicalize()?,
             ..Self::default()
         };
+        project.git = project.root.join(".git").symlink_metadata().is_ok();
         project.browse(Path::new(""))?;
         #[cfg(all(feature = "voice-local", not(axio_apple_voice)))]
         crate::local::exclude_project(&project.root);

@@ -280,6 +280,31 @@ if b"Queued sends passed." not in run.stdout:
     sys.exit("The queued sends trial did not finish.")
 if os.name == "posix" and b"Startup files passed." not in run.stdout:
     sys.exit("The terminal startup trial did not finish.")
+# New worktrees go beside the project, so it gets a folder of its own.
+shore = root / "shore"
+launch = shore / "main"
+state = root / "launch-data"
+for folder in [shore, launch, state]:
+    folder.mkdir(mode=0o700)
+(launch / "wave.txt").write_bytes(original)
+for args in [["init", "-q", "--template=", "-b", "shore-main"], ["add", "."],
+             ["commit", "-qm", "record coast"]]:
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                   cwd=launch, env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+                   check=True, timeout=15)
+(launch / "wave.txt").write_bytes(b"uncommitted\n")
+turn = state / "turn.json"
+turn.write_text(json.dumps({"replies":[
+    [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}}],
+    [{"text":"Finished."}]]}))
+run = subprocess.run([bin_dir / app.name, "--window-trial", launch, "--test-launch"], cwd=root,
+                     env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                              AXIO_DEV_SCRIPT=str(turn)),
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Worktree send passed." not in run.stdout or b"Worktree send kept every prompt." not in run.stdout:
+    sys.exit("The worktree send trial did not finish.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

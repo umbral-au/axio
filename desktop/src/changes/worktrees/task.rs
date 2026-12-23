@@ -8,6 +8,7 @@ use super::{
     visible,
 };
 use crate::changes::{LISTING, Run, TIME, git, line};
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
@@ -40,6 +41,7 @@ const PARTIAL: &str =
 const FILTERS: &str =
     "Some files need a Git filter, such as Git LFS. Create the worktree in a terminal instead.";
 const UNCHECKED: &str = "Git could not check file filters. Creating a worktree needs Git with check-attr --source support.";
+const UNREAD: &str = "Git could not check for uncommitted changes.";
 const MOVED: &str = "The project changed. Review the new worktree again.";
 const NOTHING: &str = "Git could not create the worktree. No branch or folder was added.";
 const UNFINISHED: &str = "The worktree is not ready. Its branch or folder may exist but be incomplete. Nothing was removed.";
@@ -92,6 +94,86 @@ pub fn prepare(root: &Path, branch: &str, base: &str) -> Result<Plan, &'static s
         root: project.top,
         common: project.common,
     })
+}
+
+/// Plans a worktree at the current commit, with a free name from the prompt.
+pub fn propose(root: &Path, prompt: &str) -> Result<Plan, &'static str> {
+    let deadline = Instant::now() + TIME;
+    let project = repository(root, deadline)?;
+    let args = [
+        "for-each-ref",
+        "--format=%(refname:lstrip=2)",
+        "refs/heads/",
+    ];
+    let run = git(&project.top, &args, None, LISTING, deadline)?;
+    let list = String::from_utf8_lossy(&run.out).to_ascii_lowercase();
+    let used: BTreeSet<_> = list.lines().filter_map(|b| b.split('/').next()).collect();
+    let stem = name_for(prompt);
+    let mut found = Err(BRANCH_USED);
+    for n in 1..1000 {
+        let name = if n == 1 {
+            stem.clone()
+        } else {
+            format!("{stem}-{n}")
+        };
+        if used.contains(name.as_str()) || !absent(&project.top.with_file_name(&name)) {
+            continue;
+        }
+        found = prepare(root, &name, "");
+        if !matches!(found, Err(BRANCH_USED | PATH_USED | RECORD_USED)) {
+            break;
+        }
+    }
+    found
+}
+
+/// Whether the project has changes that a new worktree will not have. Call it
+/// after `prepare`, which refuses filters that this could run.
+pub fn uncommitted(root: &Path) -> Result<bool, &'static str> {
+    let args = ["status", "--porcelain", "-z", "--ignore-submodules=all"];
+    let run = git(root, &args, None, 1, Instant::now() + TIME)?;
+    run.ok.then_some(!run.out.is_empty()).ok_or(UNREAD)
+}
+
+/// A few plain words from the prompt. The name shows in the repository and
+/// may be pushed, so anything that could be private is left out.
+fn name_for(prompt: &str) -> String {
+    let mut lines = prompt.lines().map(words).filter(|name| !name.is_empty());
+    lines
+        .next()
+        .filter(|name| portable(name) && !crate::drafts::sensitive("", prompt))
+        .unwrap_or_else(|| "task".into())
+}
+
+fn words(line: &str) -> String {
+    let accents = icu_normalizer::DecomposingNormalizer::new_nfd();
+    let mut name = String::new();
+    let mut count = 0;
+    for token in line.split_whitespace() {
+        // Paths, links and addresses can name a person or a machine.
+        if token.contains(['/', '\\', '@']) {
+            continue;
+        }
+        let mut plain = accents.normalize(token).to_ascii_lowercase();
+        plain.retain(|c| !matches!(c, '\u{300}'..='\u{36f}' | '\'' | '’'));
+        if plain.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()) {
+            continue;
+        }
+        for word in plain.split(|c: char| !c.is_ascii_alphanumeric()) {
+            if word.is_empty() || word.len() > 24 {
+                continue;
+            }
+            if count == 6 || name.len() + word.len() > 48 {
+                return name;
+            }
+            if count > 0 {
+                name.push('-');
+            }
+            name.push_str(word);
+            count += 1;
+        }
+    }
+    name
 }
 
 /// Creates the confirmed worktree and returns its canonical folder.
@@ -292,12 +374,18 @@ fn identity(folder: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::changes::git_command;
     use std::fs;
 
-    struct Fixture(PathBuf);
+    pub(crate) struct Fixture(pub(crate) PathBuf);
+    pub(crate) fn fixture() -> Fixture {
+        Fixture::new()
+    }
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
@@ -400,6 +488,73 @@ mod tests {
             assert_eq!(create(plan), Err(why), "{plan:?}");
             self.assert_unchanged(&before);
         }
+    }
+
+    #[test]
+    fn a_prompt_becomes_a_short_portable_name() {
+        for (prompt, name) in [
+            ("Fix the tide table", "fix-the-tide-table"),
+            ("\n  ## Don't  break `main.rs`!\nMore", "dont-break-main-rs"),
+            ("src/tide/main.rs: fix the panic", "fix-the-panic"),
+            (
+                "/opt/reef/a.rs D:\\reef\\b.rs mai@example.invalid explain",
+                "explain",
+            ),
+            ("Réparer le menu", "reparer-le-menu"),
+            ("修复 the menu", "the-menu"),
+            ("修复菜单", "task"),
+            ("🌊 !!! ---", "task"),
+            ("", "task"),
+            ("/opt/reef/a.rs", "task"),
+            ("con", "task"),
+            ("HEAD", "task"),
+            ("password: lagoon", "task"),
+            ("Use sk-lagoon to sign in", "task"),
+            ("Rotate a1b2c3d4e5f6a7b8c9d0e1f2 now", "task"),
+        ] {
+            assert_eq!(name_for(prompt), name, "{prompt:?}");
+        }
+        for long in ["tide ".repeat(9000), "tide".repeat(9000)] {
+            let name = name_for(&long);
+            assert!(portable(&name) && name.len() <= 48, "{name}");
+        }
+    }
+
+    #[test]
+    fn proposes_a_name_that_no_branch_or_folder_uses() {
+        let f = Fixture::new();
+        let propose = || propose(&f.main(), "Fix help").unwrap();
+        assert_eq!(propose().branch, "fix-help");
+        f.git(&["branch", "Fix-Help"]);
+        f.git(&["branch", "fix-help-2/one"]);
+        fs::create_dir(f.beside("fix-help-3")).unwrap();
+        let before = f.files();
+        let plan = propose();
+        assert!(before == f.files(), "proposing must only read");
+        assert_eq!(plan, f.prepare("fix-help-4", "").unwrap());
+        create(&plan).unwrap();
+        // Git keeps a record of a worktree whose folder and branch are gone.
+        fs::remove_dir_all(f.beside("fix-help-4")).unwrap();
+        f.git(&["update-ref", "-d", "refs/heads/fix-help-4"]);
+        assert_eq!(propose().branch, "fix-help-5");
+    }
+
+    #[test]
+    fn finds_every_kind_of_uncommitted_change_without_writing() {
+        let f = Fixture::new();
+        assert_eq!(uncommitted(&f.main()), Ok(false));
+        for (name, text) in [("a file.txt", "edited\n"), ("new.txt", "new\n")] {
+            f.write(name, text);
+            let before = f.files();
+            assert_eq!(uncommitted(&f.main()), Ok(true), "{name}");
+            f.assert_unchanged(&before);
+            f.commit();
+            assert_eq!(uncommitted(&f.main()), Ok(false));
+        }
+        f.write("a file.txt", "staged\n");
+        f.git(&["add", "."]);
+        assert_eq!(uncommitted(&f.main()), Ok(true));
+        assert!(uncommitted(&f.0).is_err());
     }
 
     #[test]

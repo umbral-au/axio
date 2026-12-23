@@ -300,6 +300,7 @@ enum Command {
     SendQueued,
     FollowUps,
     MoveDraft,
+    SendInWorktree,
     MoveDraftTo(std::sync::Arc<picker::DraftTarget>),
     LoadFollowUp(project::Queued),
     MakeNext(project::Queued),
@@ -1704,7 +1705,10 @@ impl Axio {
         {
             return;
         }
-        if matches!(cmd, Command::MoveDraft | Command::MoveDraftTo(_)) {
+        if matches!(
+            cmd,
+            Command::MoveDraft | Command::MoveDraftTo(_) | Command::SendInWorktree
+        ) {
             if self.decision_pending(window)
                 || !self.project_composer()
                 || self.checking.is_some()
@@ -2058,6 +2062,7 @@ impl Axio {
             }
             Command::OpenHit(_) => self.open_result(0, window, cx),
             Command::ProjectEdit(action) => self.project_edit(action, window, cx),
+            Command::SendInWorktree => self.send_in_worktree(window, cx),
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
             Command::DropPaths(_) => unreachable!(),
             Command::PlacePath(path) => self.place_path(&path, window, cx),

@@ -1066,6 +1066,19 @@ permission modes keep working names until the first terminal release.
       reviews, dialogs, an edited message and other turns in the folder.
       Never widen a permission, change a draft or send a recovered
       message before the user starts the queue.
+  64. Send an unsent prompt in a new task worktree after one review of
+      the branch, commit, folder and permission. Suggest a free name
+      that holds no path or likely credential. Say when changes stay
+      behind or the project's own rules will not apply. Keep the prompt
+      in its chat until the engine starts, and send nothing if the user
+      moved on.
+- **Verification for 64.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
+  cover suggested names, names in use and uncommitted changes. [Review tests](../../desktop/src/picker/launch.rs)
+  check the text and when a remembered permission is dropped. The
+  [window trial](../../desktop/tests/window/launch.rs) runs a scripted
+  engine through sending, cancelling, renaming, a name taken late, a
+  missing engine and moving to another chat. The [history trial](../../desktop/tests/window/history.rs)
+  covers a failed model check.
 - **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
   cover each kind of ending, edited and dropped messages, recovered
   queues, a busy folder and a chat without a permission.

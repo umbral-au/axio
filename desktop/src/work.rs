@@ -886,7 +886,7 @@ impl Axio {
         .detach();
     }
 
-    fn start_turn(
+    pub(super) fn start_turn(
         &mut self,
         mode: agent::Mode,
         plan: Option<&choice::Plan>,
@@ -1001,7 +1001,8 @@ impl Axio {
     }
 }
 
-const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+pub(super) const PROVIDER: &str = "The provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
+pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
 
 fn excerpt(
@@ -1070,7 +1071,7 @@ pub(super) fn ready_action(p: &Project, id: u64, request: u64) -> Option<&agent:
 
 fn consent_detail(root: &std::path::Path) -> String {
     format!(
-        "Project on this device\n{}\n\nThe provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.\n\n{ACCESS}",
+        "Project on this device\n{}\n\n{PROVIDER}\n\n{ACCESS}",
         root.display()
     )
 }

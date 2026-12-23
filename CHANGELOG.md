@@ -15,6 +15,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Send a prompt in a new worktree](desktop/README.md#send-a-prompt-in-a-new-worktree)
+  from Desktop. One review shows the suggested branch, starting commit,
+  folder and what the agent may do. The prompt stays in its chat until
+  the agent starts.
+  ([#233](https://github.com/umbral-au/axio/pull/233))
 - [Queued messages now send themselves](desktop/README.md#queue-follow-ups)
   in Desktop when the current turn finishes, one at a time and in order.
   The queue pauses if a turn fails, you stop it or an action is refused.

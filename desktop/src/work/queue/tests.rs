@@ -102,6 +102,17 @@ fn dropping_an_edited_message_sends_nothing_behind_it() {
 }
 
 #[test]
+fn a_message_taken_to_another_chat_sends_nothing_behind_it() {
+    let mut chat = Chat::default();
+    queue(&mut chat, "one");
+    queue(&mut chat, "two");
+    chat.recall_next().unwrap();
+    assert!(ended(&mut chat, "Complete"));
+    assert_eq!(chat.release_draft().0, "one");
+    assert!(chat.queue_paused());
+}
+
+#[test]
 fn an_emptied_queue_forgets_what_it_was_waiting_for() {
     let mut chat = Chat::default();
     queue(&mut chat, "one");

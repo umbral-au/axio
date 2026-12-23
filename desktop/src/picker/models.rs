@@ -139,8 +139,10 @@ const CHECKING: &str = "Checking the model…";
 const REPLACED: &str = "Checking the model… Your earlier send was cancelled. Nothing was sent.";
 
 #[derive(PartialEq)]
-enum Purpose {
+pub(super) enum Purpose {
     Send(String),
+    // Reviews this prompt for a new worktree.
+    Worktree(String),
     Choose(List),
 }
 
@@ -153,7 +155,7 @@ pub struct Check {
 }
 
 impl Check {
-    fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
+    pub(super) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
         Self {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),
@@ -162,7 +164,7 @@ impl Check {
     }
 
     fn sends(&self) -> bool {
-        matches!(self.purpose, Purpose::Send(_))
+        matches!(self.purpose, Purpose::Send(_) | Purpose::Worktree(_))
     }
 
     fn repeats(&self, other: &Self) -> bool {
@@ -171,10 +173,14 @@ impl Check {
             && self.purpose == other.purpose
     }
 
+    pub(super) fn owns(&self, chat: &crate::project::Chat) -> bool {
+        Arc::ptr_eq(&chat.queue_version, &self.owner)
+    }
+
     // Why the open chat can no longer take the answer. It names no chat,
     // since another one may be on screen.
     fn left(&self, chat: &crate::project::Chat) -> Option<&'static str> {
-        if !Arc::ptr_eq(&chat.queue_version, &self.owner) {
+        if !self.owns(chat) {
             Some("The open chat or its queue changed during the model check.")
         } else if chat.agent.choice != self.choice {
             Some("The model choice changed during the model check.")
@@ -190,7 +196,7 @@ impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
     // Stop and approvals stay available, since the CLI can take seconds.
-    fn list_models(
+    pub(super) fn list_models(
         &mut self,
         purpose: Purpose,
         window: &mut Window,
@@ -237,7 +243,7 @@ impl Axio {
         .detach();
     }
 
-    fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
+    pub(super) fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
         if let Some(reason) = check.left(self.project().chat()) {
             return Some(reason);
         }
@@ -332,7 +338,7 @@ impl Axio {
             };
             if kind == List::Models {
                 let picker = Picker::models(Arc::new(list), &choice);
-                return app.show_choice(picker, window, cx);
+                return app.show_choice(picker, "", 22, window, cx);
             }
             let picker = match list.levels(&choice) {
                 Some([]) => return app.tell("This model has no reasoning levels."),
@@ -343,14 +349,22 @@ impl Axio {
                     );
                 }
             };
-            app.show_choice(picker, window, cx);
+            app.show_choice(picker, "", 22, window, cx);
         });
     }
 
-    fn show_choice(&mut self, mut picker: Picker, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_choice(
+        &mut self,
+        mut picker: Picker,
+        text: &str,
+        mode: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         picker.restore = window.focused(cx);
         self.picker = Some(picker);
-        self.field.set("", 22, 0, "", cx);
+        self.field
+            .set(text, mode, text.encode_utf16().count(), "", cx);
         window.focus(&self.field.view.focus_handle(cx), cx);
         // The native field attaches on the next frame.
         let this = cx.weak_entity();
