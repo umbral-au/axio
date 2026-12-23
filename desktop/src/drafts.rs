@@ -588,6 +588,8 @@ pub struct Recovery {
     store: Arc<Mutex<Store>>,
     pub label: &'static str,
     excluded: Excluded,
+    // Copies started for every open project, not by a choice for this one.
+    shared: bool,
 }
 
 #[derive(PartialEq)]

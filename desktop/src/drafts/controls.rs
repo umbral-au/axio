@@ -55,8 +55,21 @@ impl Project {
             store: Arc::new(Mutex::new(store)),
             label: "Saving drafts…",
             excluded: Excluded::default(),
+            shared: false,
         });
         Ok(count)
+    }
+    /// Saves for the last time and leaves the copies where they are, unless
+    /// the project has a choice of its own.
+    pub(super) fn stop_shared_copies(&mut self, data: &Path) -> io::Result<()> {
+        if !self.drafts.as_ref().is_some_and(|d| d.shared) {
+            return Ok(());
+        }
+        let saved = self.flush_recovery(true);
+        self.drafts = None;
+        self.panes = None;
+        self.recoverable = Store::available(data, &self.root);
+        saved.map(|_| ())
     }
     pub(super) fn set_layout(&mut self, panes: Option<Panes>) -> io::Result<usize> {
         let active = self.drafts.as_ref().ok_or_else(reject)?;
@@ -70,6 +83,7 @@ impl Project {
             Ok(n) => {
                 store.layout_enabled = panes.is_some();
                 drop(store);
+                self.drafts.as_mut().unwrap().shared = false;
                 self.keep_only(if panes.is_some() {
                     Keep::Layout
                 } else {

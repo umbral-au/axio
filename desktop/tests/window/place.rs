@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 const THOUGHT: &str = "half a thought";
 const QUESTION: &str = "and at low tide?";
+const LATER: &str = "written later ";
+const SECRET: &str = "password: lagoon";
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     match std::env::args().nth(4).unwrap().as_str() {
@@ -16,7 +18,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--second" => second(handle, cx),
         "--gone" => gone(handle, cx).await,
         "--folder" => folder(handle, cx).await,
-        "--off" => off(handle, cx),
+        "--off" => off(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Place passed.");
@@ -268,25 +270,91 @@ async fn folder(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 .unwrap();
             let shown = String::from_utf8_lossy(&copy.stderr);
             assert!(shown.contains("Window script completed."), "{shown}");
+            // A draft that Axio won't copy is asked about, however new it is.
+            app.act(Command::Project(1), w, cx);
+            app.project_mut().chat_mut().note = SECRET.into();
+            app.display(w, cx);
+            assert!(!app.project().unkept());
+            assert!(!app.may_close(w, cx), "quitting would lose a skipped draft");
+        })
+        .unwrap();
+    draw(handle, cx);
+    answer(handle, cx, 0).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().chat_mut().note = THOUGHT.into();
+            app.display(w, cx);
+            app.act(Command::Project(2), w, cx);
+            app.manage_drafts(false, w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    answer(handle, cx, 1).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.project().panes.is_none(), "drafts only was not chosen");
+            app.act(Command::KeepPlace, w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    answer(handle, cx, 2).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.notice.problem, None);
+            assert_eq!(app.editor.text(), QUESTION, "turning it off lost a draft");
+            // Only the project with a choice of its own is still copied.
+            assert!(app.projects[2].drafts.is_some());
+            assert!(app.projects[1].drafts.is_none() && app.projects[1].recoverable);
+            app.act(Command::Project(1), w, cx);
+            app.editor.raw.borrow_mut().insert(LATER);
+            assert!(!app.may_close(w, cx), "nothing keeps the new text");
+        })
+        .unwrap();
+    draw(handle, cx);
+    answer(handle, cx, 0).await;
+}
+
+fn copies() -> Vec<String> {
+    let drafts = crate::drafts::data_dir().unwrap().join("desktop/drafts");
+    let mut found: Vec<_> = std::fs::read_dir(drafts)
+        .unwrap()
+        .filter_map(|dir| std::fs::read_to_string(dir.unwrap().path().join("drafts.json")).ok())
+        .collect();
+    found.sort_by_key(|text| !text.contains(THOUGHT));
+    found
+}
+
+async fn off(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    if cfg!(unix) {
+        let kept = copies();
+        assert_eq!(kept.len(), 2, "keeping copies deleted some");
+        assert!(kept[0].contains(THOUGHT) && kept[1].contains(QUESTION));
+        assert!(
+            !kept[0].contains(LATER),
+            "saved text after it was turned off"
+        );
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.projects.len(), 1);
+            assert!(!app.projects[0].dirty() && app.notice.problem.is_none());
             app.act(Command::KeepPlace, w, cx);
         })
         .unwrap();
     draw(handle, cx);
     answer(handle, cx, 1).await;
     handle
-        .update(cx, |app, _, _| {
-            assert_eq!(app.notice.problem, None);
-            assert!(app.projects.iter().all(|p| p.drafts.is_none()));
-            assert_eq!(app.editor.text(), QUESTION, "turning it off lost a draft");
+        .update(cx, |app, w, cx| {
+            assert!(app.place.is_some());
+            app.act(Command::KeepPlace, w, cx);
         })
         .unwrap();
-}
-
-fn off(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    draw(handle, cx);
+    // Deleting reaches the two projects that are not open.
+    answer(handle, cx, 1).await;
     handle
         .read_with(cx, |app, _| {
-            assert_eq!(app.projects.len(), 1);
-            assert!(!app.projects[0].dirty() && app.notice.problem.is_none());
+            assert!(app.place.is_none() && app.notice.problem.is_none());
         })
         .unwrap();
 }

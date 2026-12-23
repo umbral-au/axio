@@ -1081,10 +1081,13 @@ permission modes keep working names until the first terminal release.
       open, and leave the list to the first window.
 - **Verification for 65.** [Place tests](../../desktop/src/drafts/place/tests.rs)
   cover consent, the lease, expiry, altered lists, order, skipped folders,
-  the link between a draft and its chat, and deletion. The
+  a clock that moves back, the link between a draft and its chat, and
+  deletion. The
   [window trial](../../desktop/tests/window/place.rs) starts the app
   six times across a quit, a crash, an interrupted launch, a missing
-  folder, a second copy and an explicit folder, then deletes the copies.
+  folder, a second copy and an explicit folder. It sends before a chat
+  has loaded, quits with a draft that is not copied and turns the choice
+  off both ways, also for closed projects.
   Folders that hang rather than fail have no automated test.
 - **Verification for 64.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
   cover suggested names, names in use and uncommitted changes. [Review tests](../../desktop/src/picker/launch.rs)

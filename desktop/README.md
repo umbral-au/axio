@@ -496,10 +496,13 @@ and running tasks.
 
 To keep less for one project, use [Draft Recovery](#opt-in-to-project-recovery)
 there. That choice lasts until you close the project. To stop, choose
-the setting again. **Turn off, keep copies** deletes the list. **Turn off
-and delete copies** also deletes the drafts and layouts kept for every
-project, including any you turned on yourself. Open work stays in the
-window either way.
+the setting again. Either choice deletes the list and stops new copies.
+**Turn off, keep copies** leaves the copies made so far, which you can
+recover or delete with Draft Recovery in each project. Copying goes on
+only where you chose Draft Recovery yourself since the project opened.
+**Turn off and delete copies** deletes the drafts and layouts kept for
+every project, open or closed, including any you turned on yourself. Open
+work stays in the window either way.
 
 ## Resume a project
 

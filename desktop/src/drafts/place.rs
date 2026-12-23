@@ -460,6 +460,9 @@ impl Axio {
         if result.is_err() {
             self.fail(format!("Drafts in {name} are not being kept. Check for unsaved edits, another window or an unsafe recovery folder."));
         } else if !watched {
+            if let Some(drafts) = &mut self.projects[i].drafts {
+                drafts.shared = true;
+            }
             self.watch_drafts(i, window, cx);
         }
     }
@@ -515,7 +518,7 @@ impl Axio {
         let (title, detail, choices) = if on {
             (
                 "Stop opening where you left off?",
-                "Axio will open to the start screen and delete its list of open projects. Your open work stays in this window.\n\nDelete copies also removes the drafts and layouts Axio has kept for every project, including any you turned on with Draft Recovery.".to_owned(),
+                "Axio will open to the start screen and delete its list of open projects. Your open work stays in this window.\n\nAxio stops copying drafts and layouts, except in projects where you chose Draft Recovery yourself since they opened. The copies it has made expire after seven days.\n\nDelete copies also removes the drafts and layouts Axio has kept for every project, including any you turned on with Draft Recovery.".to_owned(),
                 vec!["Turn off and delete copies", "Turn off, keep copies"],
             )
         } else if unavailable {
@@ -600,24 +603,33 @@ impl Axio {
             return;
         }
         self.place = None;
-        let mut deleted = Ok(());
+        let mut result = Ok(());
         for p in &mut self.projects {
             p.keep = None;
             p.absent = None;
             p.returning = None;
-            if delete && !p.root.as_os_str().is_empty() {
-                deleted = deleted.and(p.forget(data));
+            if p.root.as_os_str().is_empty() {
+                continue;
             }
+            result = result.and(if delete {
+                p.forget(data)
+            } else {
+                p.stop_shared_copies(data)
+            });
         }
         if delete {
-            deleted = deleted.and(erase_copies(data));
+            result = result.and(erase_copies(data));
         }
-        if deleted.is_err() {
+        if result.is_err() && !delete {
+            self.fail("Turned off. Some of the latest changes could not be copied first. They are still open in this window.");
+        } else if result.is_err() {
             self.fail("Turned off, but some copies could not be deleted. Close other Axio windows and use Draft Recovery in that project.");
         } else if delete {
             self.tell("Turned off. Copies deleted. Open work kept in this window.");
         } else {
-            self.tell("Turned off. Draft Recovery still manages the copies in each project.");
+            self.tell(
+                "Turned off. Use Draft Recovery in a project to recover or delete its copies.",
+            );
         }
     }
 
