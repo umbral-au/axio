@@ -584,7 +584,9 @@ impl Terminal {
         let path =
             std::env::join_paths(helper().into_iter().chain(system)).map_err(io::Error::other)?;
         let mut cmd = shell.login(path);
-        cmd.current_dir(root);
+        // As in any other terminal, git can then push with the user's keys.
+        cmd.current_dir(root)
+            .envs(shell.agent.iter().map(|agent| ("SSH_AUTH_SOCK", agent)));
         Self::start(cmd, shell.name(), rows, cols)
     }
     pub fn name(&self) -> &str {

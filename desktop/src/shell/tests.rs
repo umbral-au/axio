@@ -189,6 +189,8 @@ fn only_named_variables_and_a_usable_shell_come_from_the_app() {
         (&*shell.program, shell.name()),
         (Path::new("/bin/sh"), "sh".into())
     );
+    assert_eq!(shell.agent, Some("synthetic-secret".into()));
+    // The lookup runs unasked, so its startup files do not get the agent.
     let cmd = shell.login("/bin");
     let names: Vec<_> = cmd
         .get_envs()

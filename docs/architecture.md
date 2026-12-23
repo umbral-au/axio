@@ -281,7 +281,7 @@ keys, composition and selection. The [pane layout](../desktop/src/ui/terminal_pa
 falls back to one grid below 36 columns per side.
 macOS and Linux use a pseudoterminal with the user's login shell, or a
 clean zsh or Bash if the user turns startup files off. Both start from a
-cleared environment. The [shell lookup](../desktop/src/shell.rs) also
+cleared environment. Only the login shell gets the user's SSH agent. The [shell lookup](../desktop/src/shell.rs) also
 supplies PATH to agent turns and confirmed Git writes when the app
 inherits only system folders. It runs once on its own thread and takes
 nothing else from the shell. [Windows](../desktop/src/terminal/windows.rs)

@@ -86,6 +86,8 @@ pub struct Shell {
     program: PathBuf,
     home: PathBuf,
     vars: Vec<(&'static str, OsString)>,
+    /// Where the user's SSH agent listens. Only a terminal they open gets it.
+    pub agent: Option<OsString>,
 }
 
 impl Shell {
@@ -94,6 +96,7 @@ impl Shell {
             program: program.into(),
             home: home.into(),
             vars: Vec::new(),
+            agent: None,
         }
     }
 
@@ -121,6 +124,7 @@ impl Shell {
                 .into_iter()
                 .filter_map(|name| Some((name, var(name)?)))
                 .collect(),
+            agent: var("SSH_AUTH_SOCK"),
         }
     }
 

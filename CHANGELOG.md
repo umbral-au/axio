@@ -19,8 +19,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   in Desktop, even when you open it from Finder or a launcher. Agent
   commands and Git hooks get the PATH your own shell sets. The macOS and
   Linux terminal now
-  [loads your shell startup files](desktop/README.md#terminal-and-shortcuts).
-  Turn that off in Settings for the earlier clean shell.
+  [loads your shell startup files](desktop/README.md#terminal-and-shortcuts)
+  and can use your SSH agent. Turn that off in Settings for the earlier
+  clean shell.
   ([#231](https://github.com/umbral-au/axio/pull/231))
 - [Let an agent work without asking](desktop/README.md#choose-what-the-agent-may-do)
   in Desktop. Choose it once and later prompts in that folder send

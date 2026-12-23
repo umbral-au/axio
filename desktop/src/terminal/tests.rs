@@ -143,6 +143,8 @@ fn a_clean_shell_still_skips_startup_files() {
     }
     let mut t = Terminal::launch(&dir, &dir, 16, 86).unwrap();
     until(&mut t, "❯");
+    t.send(b"echo agent=${SSH_AUTH_SOCK-none}\r").unwrap();
+    until(&mut t, "agent=none");
     let screen = t.parser.screen().contents();
     assert!(
         !screen.contains("started") && !screen.contains("reef"),
@@ -153,7 +155,7 @@ fn a_clean_shell_still_skips_startup_files() {
 
 #[test]
 #[cfg(unix)]
-fn a_login_shell_gets_none_of_the_apps_other_variables() {
+fn a_login_shell_gets_the_ssh_agent_and_none_of_the_apps_other_variables() {
     let (dir, home) = (fixture(), fixture());
     let default = if cfg!(target_os = "macos") {
         "/bin/zsh"
@@ -165,7 +167,9 @@ fn a_login_shell_gets_none_of_the_apps_other_variables() {
     for file in [".zshrc", ".bash_profile"] {
         std::fs::write(home.join(file), names).unwrap();
     }
-    let mut t = Terminal::launch_login(&dir, &Shell::new(default, &*home), 16, 86).unwrap();
+    let mut shell = Shell::new(default, &*home);
+    shell.agent = Some("/made/up/agent".into());
+    let mut t = Terminal::launch_login(&dir, &shell, 16, 86).unwrap();
     let end = Instant::now() + Duration::from_secs(4);
     while !home.join("done").exists() {
         assert!(Instant::now() < end, "the startup file did not run");
@@ -173,12 +177,22 @@ fn a_login_shell_gets_none_of_the_apps_other_variables() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let set = std::fs::read_to_string(home.join("done")).unwrap();
+    assert!(set.lines().any(|name| name == "SSH_AUTH_SOCK"), "{set}");
     for name in set.lines() {
         assert!(
             std::env::var_os(name).is_none()
                 || [
-                    "HOME", "LANG", "PATH", "PWD", "OLDPWD", "SHELL", "SHLVL", "TERM", "_",
-                    "LOGNAME"
+                    "HOME",
+                    "LANG",
+                    "PATH",
+                    "PWD",
+                    "OLDPWD",
+                    "SHELL",
+                    "SHLVL",
+                    "TERM",
+                    "_",
+                    "LOGNAME",
+                    "SSH_AUTH_SOCK"
                 ]
                 .contains(&name),
             "{name} reached the terminal"

@@ -426,10 +426,10 @@ text size, resize the sidebar and terminal or reset the layout. The same
 menu offers the chat model when it can be changed and spoken replies in
 voice builds. Choose **Save window and editor preferences** (also labelled
 with voice when included) to keep pane sizes, sidebar visibility, text
-size, wrapping and terminal startup files for new windows. Voice builds also save mute, reply
-length and whether to wait through playback. **Clear saved preferences**
-returns new windows to defaults. Neither action changes microphone access,
-starts a conversation or saves chat text.
+size, wrapping and terminal startup files for new windows. Voice builds
+also save mute, reply length and whether to wait through playback. **Clear
+saved preferences** returns new windows to defaults. Neither action changes
+microphone access, starts a conversation or saves chat text.
 
 Open **Keyboard shortcuts** from Settings, the command palette or the
 macOS Help menu. Search by action, key or where the shortcut works.
@@ -1484,16 +1484,18 @@ On macOS and Linux it is a normal interactive login shell. It loads your
 startup files, so your prompt, aliases and tools work, and it saves
 command history the way you set it up. Startup files run as programs and
 can set any variable, including API keys, in that shell. Axio itself
-passes on only your user name, home folder, language, temporary folder
-and the locations of your shell settings. API keys and other variables
-in the app's environment stay out, and so do the SSH agent and display
-variables. The bundled `axio` starts first on PATH, but your startup files
-can put another copy ahead of it.
+passes on only your user name, home folder, language, temporary folder,
+the locations of your shell settings and your SSH agent. With the agent,
+`git push` over SSH works as it does in other terminals, and any program
+you run there can use the keys the agent holds. API keys, display
+variables and everything else in the app's environment stay out. The
+bundled `axio` starts first on PATH, but your startup files can put
+another copy ahead of it.
 
 For a clean shell, turn off **Load shell startup files in the terminal**
 in Settings. New terminals then use zsh with `-f` on macOS or Bash with
-`--noprofile --norc` on Linux, a plain prompt, no saved history and a
-short fixed PATH with the bundled `axio` first. Use this if a startup
+`--noprofile --norc` on Linux, a plain prompt, no saved history, no SSH
+agent and a short fixed PATH with the bundled `axio` first. Use this if a startup
 file stops the shell from opening. Save preferences to keep the choice
 for new windows. Shells that are already open do not change.
 

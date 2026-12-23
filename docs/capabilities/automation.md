@@ -1056,8 +1056,9 @@ permission modes keep working names until the first terminal release.
       the user's own shell when the app inherits only system folders.
       Take no other variable, never hold up the window and never run a
       turn with the short PATH before the shell answers. Open terminals
-      as login shells with startup files, or as clean shells by choice,
-      and keep the app's other variables out of both.
+      as login shells with startup files and the user's SSH agent, or as
+      clean shells by choice. Keep the app's other variables out of both,
+      and the agent out of the PATH lookup and clean shells.
 - **Verification for 62.** [Shell tests](../../desktop/src/shell/tests.rs)
   cover startup noise, hangs, failures, unusable entries and withheld
   variables with fake and installed shells. [Terminal tests](../../desktop/src/terminal/tests.rs)
