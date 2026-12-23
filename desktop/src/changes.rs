@@ -3,6 +3,7 @@
 // drivers, monitors or hooks. Worktree creation is a separate command.
 pub mod branches;
 pub mod commit;
+pub mod history;
 mod navigation;
 pub mod review;
 pub mod stage;
@@ -40,6 +41,13 @@ pub enum Scope {
     Unstaged,
     Untracked,
 }
+#[derive(Clone, PartialEq, Eq)]
+pub enum Reference {
+    Branch(branches::Branch),
+    Commit(history::Commit),
+}
+
+#[derive(Default)]
 pub struct Snapshot {
     pub branch: String,
     pub base: String,
@@ -51,6 +59,11 @@ pub struct Snapshot {
 }
 impl Snapshot {
     pub fn omitted(&self) -> Option<String> {
+        self.omitted_summary()
+            .map(|s| format!("{s} Run git status to list them."))
+    }
+
+    pub fn omitted_summary(&self) -> Option<String> {
         let mut parts = Vec::new();
         if self.withheld > 0 {
             parts.push(format!("{} that may contain secrets", self.withheld));
@@ -61,12 +74,7 @@ impl Snapshot {
                 self.unsupported
             ));
         }
-        (!parts.is_empty()).then(|| {
-            format!(
-                "Not shown: {}. Run git status to list them.",
-                parts.join(", ")
-            )
-        })
+        (!parts.is_empty()).then(|| format!("Not shown: {}.", parts.join(", ")))
     }
 }
 pub struct Change {
@@ -329,8 +337,33 @@ fn compare(
         pending.push((path.clone(), object(old), disk));
     }
 
+    patches(
+        &root,
+        Some(scope),
+        pending,
+        spent,
+        Snapshot {
+            branch,
+            base,
+            truncated,
+            ..Snapshot::default()
+        },
+        deadline,
+    )
+}
+
+// A commit comparison has no live working-copy side. It shares the size
+// limits and text diff, but cannot authorize a jump into a different file.
+fn patches(
+    root: &Path,
+    scope: Option<Scope>,
+    mut pending: Vec<(String, Side, Side)>,
+    mut spent: usize,
+    mut snapshot: Snapshot,
+    deadline: Instant,
+) -> Result<Snapshot, &'static str> {
     let mut wanted = Vec::new();
-    let sizes = index_sizes(&root, &pending, deadline)?;
+    let sizes = index_sizes(root, &pending, deadline)?;
     let mut planned = 0;
     'plan: for (_, left, right) in &mut pending {
         for side in [left, right] {
@@ -341,7 +374,7 @@ fn compare(
                 if size > LIMIT {
                     *side = Side::Large(size);
                 } else if spent + size > BUDGET {
-                    truncated = true;
+                    snapshot.truncated = true;
                     break 'plan;
                 } else {
                     spent += size;
@@ -351,7 +384,7 @@ fn compare(
         }
         planned += 1;
     }
-    let blobs = blobs(&root, &wanted, deadline)?;
+    let blobs = blobs(root, &wanted, deadline)?;
     let resolve = |side: Side| -> Result<Side, &'static str> {
         match side {
             Side::Blob(id, _) => blobs
@@ -363,9 +396,9 @@ fn compare(
         }
     };
     let endings = converted(
-        &root,
+        root,
         pending.iter().take(planned).filter_map(|(path, _, side)| {
-            (scope == Scope::Unstaged && text(side).is_some_and(|s| s.contains("\r\n")))
+            (scope == Some(Scope::Unstaged) && text(side).is_some_and(|s| s.contains("\r\n")))
                 .then_some(path.as_str())
         }),
         deadline,
@@ -375,7 +408,30 @@ fn compare(
     for (path, left, right) in pending.into_iter().take(planned) {
         let before = resolve(left)?;
         let disk = resolve(right)?;
+        if scope.is_none()
+            && [text(&before), text(&disk)]
+                .into_iter()
+                .flatten()
+                .any(|content| crate::drafts::sensitive(&format!("f:{path}"), content))
+        {
+            snapshot.withheld += 1;
+            continue;
+        }
         let change = match (text(&before), text(&disk)) {
+            (Some(a), Some(b)) if scope.is_none() && a == b => Change {
+                stamp: None,
+                path,
+                added: 0,
+                removed: 0,
+                // diff-tree lists a regular file with identical bytes only
+                // when its executable bit changed.
+                patch: match (&before, &disk) {
+                    (Side::Missing, _) => "Added an empty file.",
+                    (_, Side::Missing) => "Deleted an empty file.",
+                    _ => "Changed the executable bit.",
+                }
+                .into(),
+            },
             _ if matches!((&before, &disk), (Side::Bytes(a), Side::Bytes(b)) if a == b) => continue,
             (Some(a), Some(b)) => {
                 if endings.contains(&path) && b.replace("\r\n", "\n") == a {
@@ -383,7 +439,7 @@ fn compare(
                 }
                 let (added, removed, patch) = diff(a, b);
                 Change {
-                    stamp: matches!(disk, Side::Bytes(_))
+                    stamp: (scope.is_some() && matches!(disk, Side::Bytes(_)))
                         .then(|| crate::drafts::fingerprint(b.as_bytes())),
                     path,
                     added,
@@ -400,20 +456,14 @@ fn compare(
             },
         };
         if files.len() == FILES || written + change.patch.len() > PATCHES {
-            truncated = true;
+            snapshot.truncated = true;
             break;
         }
         written += change.patch.len();
         files.push(change);
     }
-    Ok(Snapshot {
-        branch,
-        base,
-        files,
-        truncated,
-        withheld: 0,
-        unsupported: 0,
-    })
+    snapshot.files = files;
+    Ok(snapshot)
 }
 
 fn object(entry: Option<&Entry>) -> Side {
@@ -1600,16 +1650,46 @@ mod navigation_tests {
     }
 
     #[test]
+    fn identical_text_from_a_different_commit_cannot_replace_a_review_choice() {
+        let mut p = reviewing("story.md", diff("one\n", "two\n").2);
+        let reference = |suffix: &str| {
+            std::sync::Arc::new(Reference::Commit(history::Commit {
+                id: format!("{}{}", "a".repeat(39), suffix),
+                subject: "same title".into(),
+                date: "2000-01-01".into(),
+            }))
+        };
+        p.reference = Some(reference("1"));
+        let note = comments(&p, 1).pop().unwrap();
+        let patch = p.patch_target(1).unwrap();
+        assert!(
+            p.comment_context(1, &note)
+                .unwrap()
+                .contains("Commit aaaaaaaaaa")
+        );
+        assert!(
+            p.patch_context(1, &patch)
+                .unwrap()
+                .contains("Commit aaaaaaaaaa")
+        );
+        p.reference = Some(reference("2"));
+        assert!(p.comment_context(1, &note).is_err());
+        assert!(p.patch_context(1, &patch).is_err());
+        p.change_scope = Scope::Staged;
+        assert!(p.index_target(1).is_none() && !p.can_commit());
+    }
+
+    #[test]
     fn identical_patch_text_does_not_keep_a_previous_branch_choice_live() {
         let mut p = reviewing("story.md", diff("shore\n", "coast\n").2);
         p.change_scope = Scope::Tracked;
         let branch = |name: &str| {
-            std::sync::Arc::new(branches::Branch {
+            std::sync::Arc::new(Reference::Branch(branches::Branch {
                 name: name.into(),
                 head: "a".repeat(40),
-            })
+            }))
         };
-        p.since = Some(branch("first"));
+        p.reference = Some(branch("first"));
         let line = comments(&p, 1).pop().unwrap();
         let patch = p.patch_target(1).unwrap();
         assert!(p.patch_context(1, &patch).unwrap().contains("Branch patch"));
@@ -1619,7 +1699,7 @@ mod navigation_tests {
                 .contains("Branch · added")
         );
         for next in [Some(branch("other")), None] {
-            p.since = next;
+            p.reference = next;
             assert!(p.comment_context(1, &line).is_err());
             assert!(p.patch_context(1, &patch).is_err());
         }

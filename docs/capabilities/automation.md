@@ -1044,6 +1044,13 @@ permission modes keep working names until the first terminal release.
   59. Drop up to 16 project files into a project prompt. Insert only
       relative names in one undoable edit. Reject the entire list if
       any name is unsafe. Leave newer edits untouched and never send.
+  60. Search recent commits by title, date or ID. Inspect a commit
+      against its first parent without changing the index or working
+      tree. Keep historical patch and line choices bound to that commit.
+- **Verification for 60.** [History tests](../../desktop/src/changes/history.rs)
+  cover merges, initial commits, missing parents, scoped history,
+  executable bits, empty files and sensitive text. The [window trial](../../desktop/tests/window/worktrees.rs)
+  checks stale choices, focus, patch context and unavailable Git writes.
 - **Verification for 59.** [Path tests](../../desktop/src/picker/paths.rs)
   cover links, exclusions, ordering and size limits. [Native tests](../../desktop/tests/TextViewUndo.m)
   check drag types, marked input and stale selections. The [window trial](../../desktop/tests/window/paths.rs)

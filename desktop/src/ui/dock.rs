@@ -426,7 +426,13 @@ impl Axio {
             );
         }
         use changes::Scope::*;
-        let (title, description) = if p.since.is_some() {
+        let history = matches!(p.reference.as_deref(), Some(changes::Reference::Commit(_)));
+        let (title, description) = if history {
+            (
+                "Commit changes",
+                "Saved commit compared with its first parent",
+            )
+        } else if p.reference.is_some() {
             ("Branch changes", "Tracked files since the branches split")
         } else {
             match p.change_scope {
@@ -456,7 +462,7 @@ impl Axio {
             (Unstaged, "Unstaged"),
             (Untracked, "Untracked"),
         ] {
-            let selected = p.since.is_none() && p.change_scope == scope;
+            let selected = p.reference.is_none() && p.change_scope == scope;
             scopes = scopes.child(
                 div()
                     .id(label)
@@ -485,38 +491,53 @@ impl Axio {
             );
         }
         use crate::picker::branches::Purpose;
+        let controls = row()
+            .flex_wrap()
+            .gap(px(6.))
+            .flex_shrink_0()
+            .child(
+                button(
+                    "compare-branch",
+                    "Compare…",
+                    Icon::Branch,
+                    Command::Branches(Purpose::Compare),
+                    cx,
+                )
+                .aria_label("Compare with branch"),
+            )
+            .child(
+                button(
+                    "review-history",
+                    "History…",
+                    None,
+                    Command::Branches(Purpose::History),
+                    cx,
+                )
+                .aria_label("Review a recent commit"),
+            )
+            .child(
+                button(
+                    "task-worktree",
+                    "New worktree…",
+                    None,
+                    Command::Branches(Purpose::NewTask),
+                    cx,
+                )
+                .aria_label("New task worktree"),
+            );
+        #[cfg(feature = "window-trial")]
+        let controls = controls.on_children_prepainted(window_trial::interaction::measure_history);
         list = list
             .child(scopes)
-            .child(
-                row()
-                    .gap(px(6.))
-                    .flex_shrink_0()
-                    .child(
-                        button(
-                            "compare-branch",
-                            "Compare…",
-                            Icon::Branch,
-                            Command::Branches(Purpose::Compare),
-                            cx,
-                        )
-                        .aria_label("Compare with branch"),
-                    )
-                    .child(
-                        button(
-                            "task-worktree",
-                            "New worktree…",
-                            None,
-                            Command::Branches(Purpose::NewTask),
-                            cx,
-                        )
-                        .aria_label("New task worktree"),
-                    ),
-            )
-            .when_some(p.since.as_ref(), |s, base| {
+            .child(controls)
+            .when_some(p.reference.as_ref(), |s, base| {
                 s.child(
-                    muted(format!("Since {}", base.name))
-                        .truncate()
-                        .text_color(STATUS_INFO_FG),
+                    muted(match base.as_ref() {
+                        changes::Reference::Branch(b) => format!("Since {}", b.name),
+                        changes::Reference::Commit(c) => format!("{} · {}", c.date, c.subject),
+                    })
+                    .truncate()
+                    .text_color(STATUS_INFO_FG),
                 )
             })
             .child(muted(description).mb(px(6.)));
@@ -560,7 +581,11 @@ impl Axio {
             .files
             .iter()
             .fold((0, 0), |(a, r), c| (a + c.added, r + c.removed));
-        let base = if p.since.is_some() {
+        let base = if history && snapshot.base.is_empty() {
+            "Initial commit".into()
+        } else if history {
+            format!("Parent · {}", snapshot.base)
+        } else if p.reference.is_some() {
             format!("Base · {}", snapshot.base)
         } else if matches!(p.change_scope, Untracked | Unstaged) {
             String::new()
@@ -570,7 +595,9 @@ impl Axio {
             format!("HEAD · {}", snapshot.base)
         };
         let clean = snapshot.files.is_empty() && !snapshot.truncated;
-        let branch = if snapshot.branch.is_empty() {
+        let branch = if history {
+            format!("Commit · {}", snapshot.branch)
+        } else if snapshot.branch.is_empty() {
             "Detached".to_owned()
         } else {
             snapshot.branch.clone()
@@ -618,7 +645,14 @@ impl Axio {
                         .text_color(STATUS_WARNING_FG),
                 )
             })
-            .when_some(snapshot.omitted(), |s, text| s.child(muted(text)));
+            .when_some(
+                if history {
+                    snapshot.omitted_summary()
+                } else {
+                    snapshot.omitted()
+                },
+                |s, text| s.child(muted(text)),
+            );
         if clean {
             return list
                 .child(
@@ -648,7 +682,10 @@ impl Axio {
                                     "Refresh to check for changes"
                                 } else {
                                     match p.change_scope {
-                                        Tracked if p.since.is_some() => {
+                                        Tracked if history => {
+                                            "No visible file changes in this commit"
+                                        }
+                                        Tracked if p.reference.is_some() => {
                                             "No tracked changes since the split"
                                         }
                                         Tracked => "No tracked changes",
@@ -660,7 +697,9 @@ impl Axio {
                         )
                         .child(muted(if has_drafts {
                             "Review your unsaved edits above."
-                        } else if p.since.is_some() {
+                        } else if history {
+                            "Select another commit in History."
+                        } else if p.reference.is_some() {
                             "Choose Untracked to check new files."
                         } else {
                             "Refresh to check again."

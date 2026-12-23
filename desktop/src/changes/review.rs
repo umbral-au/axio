@@ -67,7 +67,7 @@ impl IndexTarget {
 impl Project {
     fn current_changes(&self) -> Option<&Snapshot> {
         if self.dock != Some(Dock::Changes)
-            || self.since.is_some()
+            || self.reference.is_some()
             || self.stale
             || self.comparing
             || self.git_writing
@@ -368,7 +368,7 @@ impl Axio {
                 let refresh = active
                     && p.dock == Some(Dock::Changes)
                     && p.change_scope == target.scope
-                    && p.since.is_none();
+                    && p.reference.is_none();
                 let editing = active
                     && matches!(request, Request::Commit(..))
                     && app.field.revision() == revision

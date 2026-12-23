@@ -2348,7 +2348,7 @@ impl Axio {
                     p.work.expanded = false;
                     p.dock = Some(Dock::Changes);
                     p.change_scope = scope;
-                    p.since = None;
+                    p.reference = None;
                     self.compare(window, cx);
                     self.focus_editor(window, cx);
                 } else if self.project().comparing {

@@ -15,6 +15,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Review a past commit](desktop/README.md#review-a-commit) in Desktop.
+  Search by title, date or ID and add a patch or line to a draft.
+  ([#228](https://github.com/umbral-au/axio/pull/228))
 - [Drop project files into the prompt](desktop/README.md#insert-a-file-path)
   to insert their relative paths. Undo removes the whole group in one step.
   ([#227](https://github.com/umbral-au/axio/pull/227))

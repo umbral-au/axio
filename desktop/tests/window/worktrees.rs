@@ -194,6 +194,64 @@ async fn branches(handle: WindowHandle<Axio>, command: &str, cx: &mut AsyncApp) 
     settle(handle, cx).await;
 }
 
+async fn review_history(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use std::time::{Duration, Instant};
+    branches(handle, "Review a commit", cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.choose(w, cx);
+            assert!(app.picker.is_some(), "held Return picked a commit");
+            app.field.set("record coast", 30, 12, "", cx);
+            app.update_picker(0, w, cx);
+            let picker = app.picker.as_ref().unwrap();
+            assert_eq!(picker.matches.len(), 1);
+            let old = picker.entries[picker.matches[0]].command.clone();
+            app.field.set("start", 30, 5, "", cx);
+            app.update_picker(0, w, cx);
+            app.act(old, w, cx);
+            assert!(app.picker.is_some() && !app.project().comparing);
+            app.field.set("coast", 30, 5, "", cx);
+            app.choose(w, cx);
+            assert!(app.project().comparing && app.editor.focused(w, cx));
+        })
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while handle
+        .read_with(cx, |app, _| app.project().comparing)
+        .unwrap()
+    {
+        assert!(Instant::now() < end);
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Patch(0), w, cx);
+            let p = app.project();
+            let snap = p.snapshot.as_ref().unwrap().as_ref().unwrap();
+            assert_eq!(snap.files.len(), 1);
+            assert_eq!(snap.files[0].path, "wave.txt");
+            assert_eq!(snap.files[0].added, 3);
+            assert!(snap.files[0].location(1).is_none());
+            let patch = p.patch_target(app.index).unwrap();
+            assert!(
+                p.patch_context(app.index, &patch)
+                    .unwrap()
+                    .contains("Commit ")
+            );
+            assert!(p.index_target(app.index).is_none() && p.commit_target(app.index).is_none());
+            assert!(!p.git_writing && !app.confirming);
+        })
+        .unwrap();
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    #[cfg(feature = "window-trial")]
+    crate::window_trial::interaction::history_row(handle, cx).await;
+    eprintln!("Commit history passed. Selection, stale click, read-only patch and focus.");
+}
+
 async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
     use std::time::{Duration, Instant};
     handle
@@ -230,6 +288,7 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
         })
         .unwrap();
     eprintln!("Branch review passed.");
+    review_history(handle, cx).await;
 
     branches(handle, "New task worktree", cx).await;
     let stale = handle
