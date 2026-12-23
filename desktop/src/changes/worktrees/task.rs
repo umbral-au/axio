@@ -130,7 +130,26 @@ pub fn propose(root: &Path, prompt: &str) -> Result<Plan, &'static str> {
 /// Whether the project has changes that a new worktree will not have. Call it
 /// after `prepare`, which refuses filters that this could run.
 pub fn uncommitted(root: &Path) -> Result<bool, &'static str> {
-    let args = ["status", "--porcelain", "-z", "--ignore-submodules=all"];
+    changed(root, &["--ignore-submodules=all"])
+}
+
+/// Whether any of the project's own Axio settings are missing from its last
+/// commit or differ there, also when Git ignores them, so that a new worktree
+/// will not have them. Call it after `prepare`, like `uncommitted`.
+pub fn settings_stay(root: &Path) -> Result<bool, &'static str> {
+    changed(
+        root,
+        &[
+            "--ignored",
+            "--",
+            ":(top).axio/project-settings.json",
+            ":(top).axio/local-settings.json",
+        ],
+    )
+}
+
+fn changed(root: &Path, more: &[&str]) -> Result<bool, &'static str> {
+    let args = [&["status", "--porcelain", "-z"], more].concat();
     let run = git(root, &args, None, 1, Instant::now() + TIME)?;
     run.ok.then_some(!run.out.is_empty()).ok_or(UNREAD)
 }
@@ -555,6 +574,34 @@ mod tests {
         f.git(&["add", "."]);
         assert_eq!(uncommitted(&f.main()), Ok(true));
         assert!(uncommitted(&f.0).is_err());
+    }
+
+    #[test]
+    fn finds_axio_settings_that_a_new_worktree_will_not_have() {
+        let f = Fixture::new();
+        let (shared, local) = (".axio/project-settings.json", ".axio/local-settings.json");
+        fs::create_dir(f.main().join(".axio")).unwrap();
+        f.write(".axio/notes.txt", "not settings\n");
+        f.write("a file.txt", "edited\n");
+        assert_eq!(settings_stay(&f.main()), Ok(false));
+        f.write(shared, "{}\n");
+        assert_eq!(settings_stay(&f.main()), Ok(true), "untracked");
+        f.commit();
+        assert_eq!(settings_stay(&f.main()), Ok(false), "committed");
+        f.write(shared, "{ }\n");
+        assert_eq!(settings_stay(&f.main()), Ok(true), "edited");
+        f.commit();
+        for ignored in [local, ".axio/"] {
+            f.write(".gitignore", &format!("{ignored}\n"));
+            f.commit();
+            assert_eq!(settings_stay(&f.main()), Ok(false), "{ignored}");
+            f.write(local, "{}\n");
+            let before = f.files();
+            assert_eq!(settings_stay(&f.main()), Ok(true), "{ignored}");
+            f.assert_unchanged(&before);
+            fs::remove_file(f.main().join(local)).unwrap();
+        }
+        assert!(settings_stay(&f.0).is_err());
     }
 
     #[test]
