@@ -339,5 +339,140 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
                 .unwrap();
         }
         eprintln!("New task worktree passed.");
+        git_actions(handle, cx).await;
     }
+}
+
+#[cfg(feature = "window-trial")]
+async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::changes::Scope;
+    use crate::window_trial::interaction::{draw, wait_for_answer};
+    use std::time::{Duration, Instant};
+    async fn ready(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while handle
+            .read_with(cx, |app, _| {
+                app.git_check.is_some() || app.project().git_writing || app.project().comparing
+            })
+            .unwrap()
+        {
+            assert!(Instant::now() < deadline, "Git did not finish");
+            cx.background_executor()
+                .timer(Duration::from_millis(10))
+                .await;
+        }
+    }
+    async fn answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp, allow: bool) {
+        ready(handle, cx).await;
+        draw(handle, cx);
+        handle
+            .update(cx, |app, w, _| {
+                assert!(
+                    w.has_active_prompt(),
+                    "Missing confirmation. {} {:?}",
+                    app.notice.text,
+                    app.picker.as_ref().and_then(|p| p.commit_error)
+                );
+            })
+            .unwrap();
+        if allow {
+            list_key(handle, cx, "tab");
+        }
+        list_key(handle, cx, "enter");
+        wait_for_answer(handle, cx).await;
+        ready(handle, cx).await;
+    }
+    let path = handle
+        .read_with(cx, |app, _| app.project().root.join("entry.txt"))
+        .unwrap();
+    assert!(!path.exists());
+    std::fs::write(&path, "reviewed\n").unwrap();
+    for (scope, action) in [
+        (Scope::Untracked, "Stage file"),
+        (Scope::Staged, "Unstage file"),
+        (Scope::Untracked, "Stage file"),
+    ] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::CompareScope(scope), w, cx)
+            })
+            .unwrap();
+        ready(handle, cx).await;
+        handle
+            .update(cx, |app, w, cx| {
+                let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+                let file = snapshot
+                    .files
+                    .iter()
+                    .position(|f| f.path == "entry.txt")
+                    .unwrap();
+                app.act(Command::Patch(file), w, cx);
+            })
+            .unwrap();
+        branches(handle, action, cx).await;
+        answer(handle, cx, false).await;
+        handle
+            .read_with(cx, |app, _| {
+                assert!(app.project().index_target(app.index).is_some())
+            })
+            .unwrap();
+        branches(handle, action, cx).await;
+        answer(handle, cx, true).await;
+        handle
+            .read_with(cx, |app, _| {
+                assert!(
+                    app.project()
+                        .snapshot
+                        .as_ref()
+                        .unwrap()
+                        .as_ref()
+                        .unwrap()
+                        .files
+                        .is_empty(),
+                    "{}",
+                    app.notice.text
+                )
+            })
+            .unwrap();
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::CompareScope(Scope::Staged), w, cx)
+        })
+        .unwrap();
+    ready(handle, cx).await;
+    branches(handle, "Commit staged changes", cx).await;
+    let text = "test: record reviewed edit";
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set(text, 28, text.len(), "", cx);
+            app.choose(w, cx);
+        })
+        .unwrap();
+    answer(handle, cx, false).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.field.text(), text);
+            app.choose(w, cx);
+        })
+        .unwrap();
+    answer(handle, cx, true).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.picker.is_none(), "{}", app.notice.text);
+            assert!(
+                app.project()
+                    .snapshot
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .files
+                    .is_empty()
+            );
+            assert_eq!(app.notice.text, "Committed locally.");
+        })
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"reviewed\n");
+    eprintln!("Local Git review passed.");
 }

@@ -180,6 +180,9 @@ enum Command {
     VisitWorktree(std::sync::Arc<picker::worktrees::Destination>),
     Branches(picker::branches::Purpose),
     PickBase(std::sync::Arc<picker::branches::Choice>),
+    IndexFile(std::sync::Arc<changes::review::IndexTarget>),
+    CommitStaged,
+    ReviewCommit(String),
     ReviewTask(std::sync::Arc<picker::branches::Choice>, String),
     NewFile,
     CreateFile(usize, String),
@@ -437,6 +440,7 @@ struct Axio {
     dock_focus: gpui::FocusHandle,
     confirming: bool,
     creating_worktree: bool,
+    git_check: Option<std::sync::Arc<()>>,
     // The newest model check. Unlike a prompt, it blocks nothing.
     checking: Option<std::sync::Arc<picker::models::Check>>,
     watching: bool,
@@ -751,6 +755,7 @@ impl Axio {
             dock_focus: cx.focus_handle(),
             confirming: false,
             creating_worktree: false,
+            git_check: None,
             checking: None,
             watching: false,
             badge: attention::Badge::default(),
@@ -947,6 +952,11 @@ impl Axio {
         self.closing || self.confirming || window.has_active_prompt()
     }
     fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.projects.iter().any(|p| p.git_writing) {
+            self.tell("Wait for Git to finish before closing.");
+            cx.notify();
+            return false;
+        }
         if self.creating_worktree {
             self.tell("Wait for Git to finish creating the worktree before closing.");
             cx.notify();
@@ -1567,6 +1577,12 @@ impl Axio {
         })
     }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        // A different command cancels pending Git reads, never an approved write.
+        self.git_check = None;
+        if let Command::ReviewCommit(message) = cmd {
+            self.review_commit(message, window, cx);
+            return;
+        }
         if let Command::SendDecline(run, request) = cmd {
             self.confirm_decline(run, request, window, cx);
             return;
@@ -1821,6 +1837,7 @@ impl Axio {
                     | Command::ProjectEdit(_)
                     | Command::RemoveFollowUp(_)
                     | Command::SwitchWorktree
+                    | Command::CommitStaged
                     | Command::Branches(_)
                     | Command::RecentProjects
                     | Command::QuickOpen
@@ -1998,8 +2015,11 @@ impl Axio {
             Command::VisitWorktree(_)
             | Command::SendDecline(..)
             | Command::PickBase(_)
+            | Command::ReviewCommit(_)
             | Command::ReviewTask(..) => unreachable!(),
+            Command::IndexFile(target) => self.review_file((*target).clone(), window, cx),
             Command::DeclineNote(..)
+            | Command::CommitStaged
             | Command::SwitchWorktree
             | Command::Branches(_)
             | Command::QuickOpen

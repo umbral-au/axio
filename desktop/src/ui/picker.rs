@@ -94,6 +94,14 @@ impl Axio {
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
             }
+            _ if picker.commit => if self.project().git_writing {
+                "Committing…"
+            } else if self.git_check.is_some() {
+                "Checking staged changes…"
+            } else {
+                "Local only"
+            }
+            .into(),
             _ if picker.task.is_some() => if picker.loading.is_some() {
                 if self.creating_worktree {
                     "Creating worktree…"
@@ -125,6 +133,8 @@ impl Axio {
                     } else {
                         "Enter a line or a line and column, such as 42 or 42:8."
                     }
+                } else if picker.commit {
+                    "Enter a one-line commit message. You’ll review the files before committing."
                 } else if picker.task.is_some() {
                     "Name the new branch. Git will use the same name for a folder beside this project."
                 } else if picker.branches.is_some() && picker.entries.is_empty() {
@@ -340,6 +350,8 @@ impl Axio {
             "Jump to changed line"
         } else if let Some(purpose) = picker.branches {
             purpose.title()
+        } else if picker.commit {
+            "Commit staged changes"
         } else if picker.task.is_some() {
             "New branch name"
         } else if picker.worktrees {
@@ -412,6 +424,7 @@ impl Axio {
                             })
                             .when(
                                 self.index != 0
+                                    && !picker.commit
                                     && picker.task.is_none()
                                     && picker.branches.is_none()
                                     && !picker.queue
@@ -485,6 +498,12 @@ impl Axio {
                         }))
                     })
                     .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
+                    .when_some(
+                        picker
+                            .commit_error
+                            .filter(|(rev, _)| *rev == self.field.revision()),
+                        |s, (_, error)| s.child(muted(error).text_color(STATUS_WARNING_FG)),
+                    )
                     .when_some(picker.task.as_ref(), |s, base| {
                         let error = picker
                             .task_error

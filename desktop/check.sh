@@ -91,6 +91,8 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
                         *args], cwd=folder, env=env, check=True, timeout=15)
 
     local_git("init", "-q", "--template=", "-b", "shore-main")
+    local_git("config", "user.name", "Test")
+    local_git("config", "user.email", "test@example.invalid")
     local_git("commit", "--allow-empty", "-qm", "start")
     local_git("worktree", "add", "-q", "-b", "reef-branch", str(root / (backend + "-linked")))
     (folder / "wave.txt").write_bytes(original)
@@ -113,6 +115,7 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
             or b"Worktree switching passed." not in run.stdout
             or b"Branch review passed." not in run.stdout
             or (backend == "portable" and b"New task worktree passed." not in run.stdout)
+            or (backend == "portable" and b"Local Git review passed." not in run.stdout)
             or b"Symbol navigation passed." not in run.stdout
             or b"Filtered project search passed." not in run.stdout
             or b"Separate edits passed." not in run.stdout
@@ -122,6 +125,12 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
             or b"Diagnostic clicks passed." not in run.stdout
             or (folder / "wave.txt").read_bytes() != original):
         sys.exit(f"The {backend} navigation trial did not finish or saved an edit.")
+    if backend == "portable":
+        folder = root / "new-tide"
+        local_git("diff", "--quiet", "--cached")
+        local_git("diff", "--quiet", "HEAD", "--", "entry.txt")
+        local_git("rev-parse", "--verify", "HEAD:entry.txt")
+        assert (folder / "entry.txt").read_bytes() == b"reviewed\n"
 for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
     run = subprocess.run([app.resolve(), "--window-trial", other, mode], cwd=root,
         env=dict(os.environ, AXIO_DIR=str(shutdown)), timeout=45,

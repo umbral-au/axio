@@ -2,8 +2,12 @@
 // Axio compares raw bytes on disk itself, without project filters, diff
 // drivers, monitors or hooks. Worktree creation is a separate command.
 pub mod branches;
+pub mod commit;
 mod navigation;
+pub mod review;
+pub mod stage;
 pub mod worktrees;
+mod write;
 pub use navigation::{
     CommentTarget, Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget, numbered,
 };
@@ -358,6 +362,14 @@ fn compare(
             value => Ok(value),
         }
     };
+    let endings = converted(
+        &root,
+        pending.iter().take(planned).filter_map(|(path, _, side)| {
+            (scope == Scope::Unstaged && text(side).is_some_and(|s| s.contains("\r\n")))
+                .then_some(path.as_str())
+        }),
+        deadline,
+    )?;
     let mut files = Vec::new();
     let mut written = 0;
     for (path, left, right) in pending.into_iter().take(planned) {
@@ -366,6 +378,9 @@ fn compare(
         let change = match (text(&before), text(&disk)) {
             _ if matches!((&before, &disk), (Side::Bytes(a), Side::Bytes(b)) if a == b) => continue,
             (Some(a), Some(b)) => {
+                if endings.contains(&path) && b.replace("\r\n", "\n") == a {
+                    continue;
+                }
                 let (added, removed, patch) = diff(a, b);
                 Change {
                     stamp: matches!(disk, Side::Bytes(_))
@@ -541,6 +556,67 @@ fn untracked(
     Ok(snapshot)
 }
 
+// Ignore a difference consisting only of Git's CRLF conversion. Never
+// invoke a clean filter to compare files. Batch the attribute query and
+// preserve the actual disk bytes for navigation and real changes.
+fn converted<'a>(
+    root: &Path,
+    paths: impl IntoIterator<Item = &'a str>,
+    deadline: Instant,
+) -> Result<std::collections::BTreeSet<String>, &'static str> {
+    let mut converted = std::collections::BTreeSet::new();
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend(path.as_bytes());
+        input.push(0);
+    }
+    if input.is_empty() {
+        return Ok(converted);
+    }
+    let auto = git(
+        root,
+        &["config", "--get", "core.autocrlf"],
+        None,
+        64,
+        deadline,
+    )?;
+    let auto = auto.ok
+        && matches!(
+            line(&auto.out).to_ascii_lowercase().as_str(),
+            "true" | "input" | "on" | "1" | "yes"
+        );
+    let run = git(
+        root,
+        &[
+            "check-attr",
+            "--stdin",
+            "-z",
+            "text",
+            "eol",
+            "filter",
+            "working-tree-encoding",
+        ],
+        Some(input),
+        LISTING,
+        deadline,
+    )?;
+    if run.ok && !run.capped {
+        let fields: Vec<_> = records(&run.out, false).collect();
+        for &[path, _, text, _, _, eol, _, _, filter, _, _, encoding] in fields.as_chunks::<12>().0
+        {
+            if filter != "unspecified" || encoding != "unspecified" {
+                continue;
+            }
+            if matches!(text, "set" | "auto")
+                || (text == "unspecified" && (auto || matches!(eol, "crlf" | "lf")))
+            {
+                converted.insert(path.to_owned());
+            }
+        }
+    }
+    Ok(converted)
+}
+
 fn regular(mode: &str) -> bool {
     mode == "100644" || mode == "100755"
 }
@@ -631,6 +707,12 @@ fn read(root: &Path, name: &str) -> Side {
         return Side::Missing;
     };
     // A linked folder on the way could lead outside the project.
+    if meta.is_dir()
+        && crate::disk::plain(&meta)
+        && file.canonicalize().ok().as_deref() == Some(&file)
+    {
+        return Side::Missing;
+    }
     if !meta.is_file()
         || !crate::disk::plain(&meta)
         || file.canonicalize().ok().as_deref() != Some(&file)
@@ -685,6 +767,7 @@ fn blobs(
 }
 
 struct Run {
+    code: Option<i32>,
     ok: bool,
     out: Vec<u8>,
     capped: bool,
@@ -779,6 +862,7 @@ fn git(
                 let mut out = out;
                 out.truncate(cap);
                 return Ok(Run {
+                    code: status.code(),
                     ok: status.success() || capped,
                     out,
                     capped,
@@ -1241,7 +1325,19 @@ mod tests {
         outside.write("secret.txt", "secret\n");
         fs::remove_file(repo.0.join("link.txt")).unwrap();
         #[cfg(windows)]
-        fs::create_dir(repo.0.join("link.txt")).unwrap();
+        {
+            // A plain folder replacing a tracked file is a deletion. A junction
+            // exercises the reparse-point guard without symlink privileges.
+            let target = Path::new("..").join(outside.0.file_name().unwrap());
+            let result = Command::new("cmd.exe")
+                .current_dir(&repo.0)
+                .args(["/d", "/c", "mklink", "/J", "link.txt"])
+                .arg(target)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            assert_eq!(repo.0.join("link.txt").canonicalize().unwrap(), outside.0);
+        }
         #[cfg(unix)]
         std::os::unix::fs::symlink(outside.0.join("secret.txt"), repo.0.join("link.txt")).unwrap();
 
@@ -1456,6 +1552,51 @@ mod navigation_tests {
             p.comment_context(1, &targets[2]).unwrap(),
             format!("\n\n{}", blocks[2])
         );
+    }
+
+    #[test]
+    fn updating_the_index_requires_a_current_file_and_the_right_view() {
+        let mut p = reviewing("story.md", diff("old\n", "new\n").2);
+        let target = p.index_target(1).unwrap();
+        assert_eq!(target.action, stage::Action::Stage);
+        assert!(!p.accepts_index(2, &target));
+        assert!(p.accepts_index(1, &target));
+        p.git_writing = true;
+        assert!(!p.accepts_index(1, &target));
+        assert!(!p.allows_turn(crate::agent::Mode::ReadOnly));
+        p.git_writing = false;
+        let saved = p.root.clone();
+        p.root = saved.join("other");
+        assert!(!p.accepts_index(1, &target));
+        p.root = saved;
+        p.stale = true;
+        assert!(!p.accepts_index(1, &target));
+        p.stale = false;
+        p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0]
+            .patch
+            .push_str("+more\n");
+        assert!(!p.accepts_index(1, &target));
+        p.change_scope = Scope::Staged;
+        assert_eq!(p.index_target(1).unwrap().action, stage::Action::Unstage);
+        p.change_scope = Scope::Tracked;
+        assert!(p.index_target(1).is_none());
+    }
+
+    #[test]
+    fn stale_or_incomplete_comparisons_cannot_authorize_a_commit() {
+        let mut p = reviewing("story.md", diff("old\n", "new\n").2);
+        assert!(p.commit_target(1).is_none());
+        p.change_scope = Scope::Staged;
+        let target = p.commit_target(1).unwrap();
+        let snapshot = p.snapshot.as_mut().unwrap().as_mut().unwrap();
+        assert!(target.matches(snapshot));
+        snapshot.files[0].stamp = Some("unseen change".into());
+        assert!(!target.matches(snapshot));
+        snapshot.truncated = true;
+        assert!(p.commit_target(1).is_none());
+        p.snapshot.as_mut().unwrap().as_mut().unwrap().truncated = false;
+        p.stale = true;
+        assert!(p.commit_target(1).is_none());
     }
 
     #[test]

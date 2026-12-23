@@ -132,6 +132,24 @@ impl Place {
     }
 }
 
+pub(super) fn owned_storage(
+    root: &Path,
+    top_only: bool,
+    deadline: Instant,
+) -> Result<(PathBuf, PathBuf), &'static str> {
+    if root.to_str().is_some_and(network) {
+        return Err(NETWORK);
+    }
+    let place = Place::find(root, deadline)?.ok_or(FOREIGN)?;
+    if top_only && !same(root, &place.top) {
+        return Err("Open the top folder of the working tree to commit.");
+    }
+    if !place.owner().is_some_and(|owner| same(&owner, &place.top)) {
+        return Err(FOREIGN);
+    }
+    Ok((place.admin, place.common))
+}
+
 fn repository(root: &Path, deadline: Instant) -> Result<Place, &'static str> {
     let root = root
         .canonicalize()
@@ -170,7 +188,9 @@ fn scan(project: &Place, deadline: Instant) -> Result<Listing, &'static str> {
         }
     }
     let args = ["worktree", "list", "--porcelain", "-z"];
-    let Run { ok, out, capped } = git(&project.top, &args, None, OUTPUT, deadline)?;
+    let Run {
+        ok, out, capped, ..
+    } = git(&project.top, &args, None, OUTPUT, deadline)?;
     if !ok {
         return Err(
             "Could not list worktrees. Check that Git supports worktree list --porcelain -z.",

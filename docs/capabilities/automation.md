@@ -1031,6 +1031,15 @@ permission modes keep working names until the first terminal release.
       Recheck before writing. Leave the source checkout and index alone.
   54. Compare tracked files with the merge base of a chosen local branch.
       Keep each comparison in its project and refuse stale patch choices.
+  55. Confirm staging or unstaging a whole file in its current comparison.
+      Warn before replacing a separately staged version.
+  56. Confirm a local commit after reviewing the staged paths, message,
+      identity and branch. Leave other changes on disk and never push.
+- **Verification for 55 and 56.** [Staging tests](../../desktop/src/changes/stage.rs)
+  check path scope, partial staging, filters and stale plans. [Commit tests](../../desktop/src/changes/commit.rs)
+  check copied worktree records, hidden changes, hooks and diverging results.
+  The [portable window trial](../../desktop/tests/window/worktrees.rs)
+  cancels and confirms each action in a disposable checkout.
 - **Verification for 53 and 54.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
   cover collisions, changed plans, filters and dirty projects.
   [Branch tests](../../desktop/src/changes/branches.rs) cover divergent

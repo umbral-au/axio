@@ -140,7 +140,11 @@ impl Project {
         Ok(())
     }
     fn removable(&self) -> bool {
-        !self.root.as_os_str().is_empty() && !self.work.busy() && !self.loading && !self.comparing
+        !self.root.as_os_str().is_empty()
+            && !self.work.busy()
+            && !self.loading
+            && !self.comparing
+            && !self.git_writing
     }
     pub(super) fn close_preserving_data(&mut self) -> io::Result<()> {
         if !self.removable() {
