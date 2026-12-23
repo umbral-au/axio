@@ -104,6 +104,9 @@ pub struct Chat {
     pub note: String,
     pub follow_ups: std::collections::VecDeque<FollowUp>,
     pub queue_version: Arc<()>,
+    pub flow: crate::work::queue::Flow,
+    // The draft's former place in the queue, until it is sent or emptied.
+    pub recalled: Option<usize>,
     pub title: String,
     pub unread: bool,
     pub custom_title: String,
@@ -193,8 +196,16 @@ impl Chat {
             return Err("Keep up to eight follow-ups per chat, each at most 64 KiB.");
         }
         let note = std::mem::take(&mut self.note);
-        self.follow_ups
-            .push_back(FollowUp::new(&note, crate::drafts::now()));
+        let end = self.follow_ups.len();
+        // An edited message keeps its turn.
+        let at = self.recalled.take();
+        if end == 0 && at.is_none() {
+            self.flow = Default::default();
+        }
+        self.follow_ups.insert(
+            at.map_or(end, |at| at.min(end)),
+            FollowUp::new(&note, crate::drafts::now()),
+        );
         self.queue_version = Arc::default();
         self.cursor = 0;
         Ok(())
@@ -231,6 +242,7 @@ impl Chat {
             .remove(item.index)
             .ok_or("No follow-ups in this chat.")?;
         self.note = loaded.text.to_string();
+        self.recalled = Some(item.index);
         self.queue_version = Arc::default();
         self.cursor = self.note.encode_utf16().count();
         Ok(loaded)
@@ -792,6 +804,7 @@ impl Project {
         let source = self.chat_mut();
         let note = std::mem::take(&mut source.note);
         let cursor = std::mem::take(&mut source.cursor);
+        source.drop_draft();
         if !source.has_messages()
             && source.agent.session.is_none()
             && source.title.starts_with("Recovered · ")

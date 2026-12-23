@@ -1,3 +1,4 @@
+pub mod queue;
 mod terminals;
 use super::*;
 use crate::{
@@ -92,11 +93,16 @@ impl Project {
     // A review may modify this working tree. Keep it exclusive until its
     // child has exited, including the interval after Stop closes the pipe.
     pub fn allows_turn(&self, mode: agent::Mode) -> bool {
-        let selected = &self.chat().agent;
+        self.allows_turn_in(self.selected, mode)
+    }
+
+    fn allows_turn_in(&self, chat: usize, mode: agent::Mode) -> bool {
+        let chat = &self.work.chats[chat];
+        let selected = &chat.agent;
         if self.git_writing
             || self.root.as_os_str().is_empty()
             || selected.running()
-            || self.chat().archived
+            || chat.archived
         {
             return false;
         }
@@ -284,7 +290,6 @@ impl Axio {
                         && app.picker.is_none()
                         && !app.work().expanded
                         && (app.project().dock.is_none() || !app.compact(window));
-                    let mut busy = false;
                     let mut redraw = false;
                     let mut partner_changed = false;
                     let mut draining = false;
@@ -315,23 +320,24 @@ impl Axio {
                                     transcript::announce("An agent action needs review.");
                                 }
                             }
-                            if running
-                                && !chat.agent.running()
-                                && let Some(_answer) = chat.agent.history.last()
-                            {
+                            if running && !chat.agent.running() {
                                 ended = true;
-                                chat.unread = !visible || i != app.index || n != p.selected;
+                                // The next queued message is the one to answer for.
+                                chat.unread = !chat.turn_ended()
+                                    && (!visible || i != app.index || n != p.selected);
                                 p.stale |= outdates(Activity::TurnEnded);
                                 #[cfg(axio_appkit)]
-                                transcript::announce(
-                                    format!(
-                                        "{}: reply {}. {}",
-                                        chat.label(),
-                                        _answer.status.to_lowercase(),
-                                        _answer.cause
-                                    )
-                                    .trim_end_matches(['.', ' ']),
-                                );
+                                if let Some(answer) = chat.agent.history.last() {
+                                    transcript::announce(
+                                        format!(
+                                            "{}: reply {}. {}",
+                                            chat.label(),
+                                            answer.status.to_lowercase(),
+                                            answer.cause
+                                        )
+                                        .trim_end_matches(['.', ' ']),
+                                    );
+                                }
                             }
                             signal |= !app.quiet
                                 && attention::needed(active, before, chat.waiting())
@@ -351,7 +357,6 @@ impl Axio {
                             }
                             refresh |= update.refresh;
                         }
-                        busy |= work.busy();
                         for n in assigned {
                             unsaved |= !matches!(p.remember_chat(n, drafts::now()), Ok(false));
                         }
@@ -367,6 +372,8 @@ impl Axio {
                     if signal {
                         window.request_attention();
                     }
+                    let waits = app.send_due(window, cx);
+                    let busy = waits || app.projects.iter().any(|p| p.work.busy());
                     app.show_waiting(window, cx);
                     if refresh {
                         app.refresh_visible(window, cx);
@@ -552,11 +559,16 @@ impl Axio {
             let accepted = matches!(decision.await, Ok(1));
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
-                if accepted
-                    && (app.index, app.project().selected) == (project, chat)
-                    && !app.project_mut().chat_mut().agent.stop_target(id)
-                {
-                    app.tell("That turn has already ended.");
+                if accepted && (app.index, app.project().selected) == (project, chat) {
+                    let chat = app.project_mut().chat_mut();
+                    if !chat.agent.stop_target(id) {
+                        let paused = chat.pause_queue();
+                        app.tell(if paused {
+                            "That turn has already ended. Its queue is paused."
+                        } else {
+                            "That turn has already ended."
+                        });
+                    }
                 }
                 cx.notify();
             });
@@ -881,38 +893,12 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let result = executable().and_then(|path| {
-            let model = plan.map(choice::Plan::model);
-            let mut cmd = agent::command(&path, &self.project().root, model, mode);
-            if let Some(plan) = plan {
-                cmd.args(["--reasoning", plan.reasoning()]);
-            }
-            // The engine passes this on to the commands it runs.
-            #[cfg(unix)]
-            if let Some(path) = crate::shell::path() {
-                cmd.env("PATH", path);
-            }
-            let chat = self.project_mut().chat_mut();
-            let agent = &mut chat.agent;
-            #[cfg(feature = "voice-local")]
-            let full = agent.history.len() == agent::HISTORY_LIMIT;
-            agent.start(cmd, prompt)?;
-            if mode == agent::Mode::Alone {
-                agent.leave_alone();
-            }
-            #[cfg(feature = "voice-local")]
-            if full {
-                chat.dialogue.retire_agent_turn();
-            }
-            if let (Some(plan), Some(answer)) = (plan, agent.history.last_mut()) {
-                answer.used = plan.label();
-            }
-            Ok(())
-        });
-        match result {
+        let selected = self.project().selected;
+        match self.launch_turn(self.index, selected, mode, plan, prompt) {
             Ok(()) => {
-                self.project_mut().chat_mut().unread = false;
-                self.project_mut().chat_mut().note.clear();
+                let chat = self.project_mut().chat_mut();
+                chat.note.clear();
+                chat.recalled = None;
                 self.follow_reply();
                 self.display_chat(window, cx);
                 self.watch_work(window, cx);
@@ -922,6 +908,46 @@ impl Axio {
                 cx.notify()
             }
         }
+    }
+
+    // Leaves the draft and the view alone, since the chat can be off screen.
+    fn launch_turn(
+        &mut self,
+        project: usize,
+        chat: usize,
+        mode: agent::Mode,
+        plan: Option<&choice::Plan>,
+        prompt: &str,
+    ) -> std::io::Result<()> {
+        let path = executable()?;
+        let project = &mut self.projects[project];
+        let model = plan.map(choice::Plan::model);
+        let mut cmd = agent::command(&path, &project.root, model, mode);
+        if let Some(plan) = plan {
+            cmd.args(["--reasoning", plan.reasoning()]);
+        }
+        // The engine passes this on to the commands it runs.
+        #[cfg(unix)]
+        if let Some(path) = crate::shell::path() {
+            cmd.env("PATH", path);
+        }
+        let chat = &mut project.work.chats[chat];
+        let agent = &mut chat.agent;
+        #[cfg(feature = "voice-local")]
+        let full = agent.history.len() == agent::HISTORY_LIMIT;
+        agent.start(cmd, prompt)?;
+        if mode == agent::Mode::Alone {
+            agent.leave_alone();
+        }
+        if let (Some(plan), Some(answer)) = (plan, agent.history.last_mut()) {
+            answer.used = plan.label();
+        }
+        #[cfg(feature = "voice-local")]
+        if full {
+            chat.dialogue.retire_agent_turn();
+        }
+        chat.turn_started();
+        Ok(())
     }
 
     /// Changes what this chat's next turns may do. It sends nothing.

@@ -297,6 +297,7 @@ enum Command {
     ReusePrompt(u64, bool),
     QueueFollowUp,
     NextFollowUp,
+    SendQueued,
     FollowUps,
     MoveDraft,
     MoveDraftTo(std::sync::Arc<picker::DraftTarget>),
@@ -824,6 +825,9 @@ impl Axio {
         let chat = self.project_mut().chat_mut();
         chat.note = note;
         chat.cursor = cursor;
+        if chat.note.is_empty() {
+            chat.drop_draft();
+        }
     }
     fn capture(&mut self) {
         self.capture_prompt();
@@ -2190,9 +2194,12 @@ impl Axio {
             Command::Model => self.choose_model(window, cx),
             Command::Access => self.choose_access(window, cx),
             Command::Choose(pick) => self.choose_for_chat(pick, window, cx),
-            Command::QueueFollowUp | Command::NextFollowUp if self.index == 0 => {
+            Command::QueueFollowUp | Command::NextFollowUp | Command::SendQueued
+                if self.index == 0 =>
+            {
                 self.tell("Open a project first.")
             }
+            Command::SendQueued => self.resume_queue(window, cx),
             Command::RemoveFollowUp(item) => self.confirm_removal(item, window, cx),
             Command::MakeNext(item) => {
                 if self.project_mut().chat_mut().make_next(&item) {
@@ -2216,11 +2223,11 @@ impl Axio {
                             self.project().selected
                         ));
                         self.display_chat(window, cx);
-                        self.tell_queue(if queue {
-                            "Queued in this window. Load it to review and send."
+                        if queue {
+                            self.tell_queued(window, cx);
                         } else {
-                            "Follow-up loaded for review."
-                        });
+                            self.tell_queue("Follow-up loaded for review.");
+                        }
                     }
                 }
             }

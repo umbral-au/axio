@@ -1210,20 +1210,24 @@ fn a_refusal_never_hides_why_the_turn_really_ended() {
     assert_eq!(agent.last().status, "Stopped");
     assert_eq!(agent.last().cause, "");
 
-    // A tool that failed is worse news than an action turned down.
-    let mut events = Vec::from(call(1, "shell", serde_json::json!({"command":"ls"})));
-    events.push(serde_json::json!({"type":"item.completed","id":2,"stop":null,"item":{"type":"tool_result","call_id":"c1","status":"failed","output":"exit 7"}}));
-    let fields = serde_json::json!({
-        "refusals":[refusal(DECLINED)],"outcome":"failed","exit_code":1,
-        "error":"Strict mode: 2 of 2 tool calls did not succeed.",
-    });
-    events.extend(ended("completed", Value::Null, fields));
-    let agent = turn(events, "", 1);
-    let answer = agent.last();
-    assert_eq!(
-        (answer.status, answer.label()),
-        ("Finished with errors", "Errors")
-    );
+    // A tool that failed is worse news than an action turned down. Only
+    // the latter leaves something for the user to settle.
+    for refusals in [vec![refusal(DECLINED)], vec![]] {
+        let mut events = Vec::from(call(1, "shell", serde_json::json!({"command":"ls"})));
+        events.push(serde_json::json!({"type":"item.completed","id":2,"stop":null,"item":{"type":"tool_result","call_id":"c1","status":"failed","output":"exit 7"}}));
+        let fields = serde_json::json!({
+            "refusals":refusals,"outcome":"failed","exit_code":1,
+            "error":"Strict mode: 2 of 2 tool calls did not succeed.",
+        });
+        events.extend(ended("completed", Value::Null, fields));
+        let agent = turn(events, "", 1);
+        let answer = agent.last();
+        assert_eq!(
+            (answer.status, answer.label()),
+            ("Finished with errors", "Errors")
+        );
+        assert_eq!(answer.finished(), refusals.is_empty());
+    }
 
     // The reply finished, but the chat was not recorded.
     let unsaved = "Could not record the session: disk full.";
@@ -1631,6 +1635,7 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
         let answer = agent.last();
         assert_eq!(answer.status, status, "exit {code} after {late:?}");
         assert_eq!(answer.complete(), status == "Complete");
+        assert!(!answer.finished(), "the user asked it to stop");
         assert_eq!((answer.cause, answer.text.as_str()), ("", "All done."));
     }
 }

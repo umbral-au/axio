@@ -1378,33 +1378,56 @@ settings when you resume there.
 
 ## Queue follow-ups
 
-While a turn runs, write the next prompt and choose **Queue**. The
-command palette also offers **Queue follow-up in this chat** while idle.
+While a turn runs, write the next prompt and choose **Queue**. Axio
+sends it when the turn finishes, then sends the rest in order, one per
+turn. This goes on while you work in another chat or project, and your
+current draft stays where it is. Each message uses the model and
+permission set for its chat at that moment.
+
+The queue pauses when a turn fails, you stop it or an action is declined
+or blocked. It also pauses if Axio cannot tell whether an action ran, or
+if a message cannot be sent. A tool error that the agent worked past does
+not pause it. Messages wait while an action needs your review, a dialog
+is open or another turn is using the folder.
+
+Choose **Send next** beside the prompt to start a paused queue, or
+**Send next queued follow-up** in the command palette. The row shows
+whether the queue is paused. After a pause, the next turn you send that
+finishes also starts it again. A chat with no remembered permission asks
+before its first message goes.
+
+The command palette also offers **Queue follow-up in this chat** while
+idle. That message waits for the chat’s next turn or **Send next**. If a
+turn in another chat is using the folder, it goes once the folder is free.
+
 Keep up to eight prompts per chat, each up to 64 KiB. **Load next**
-returns the first to an empty composer for editing. To choose another,
-click the queued count or open **Review queued follow-ups**. Search
-within this chat’s queue and select a message. Return loads it into an
-empty composer. **Make next** (Shift+Enter) moves it to the front and
-leaves your draft alone. To discard one follow-up, select **Remove…**
+returns the first to an empty composer for editing. The rest wait until
+you send that message, or queue it again to put it back in its place.
+Clearing it pauses the queue.
+
+To choose another, click the queued count or open **Review queued
+follow-ups**. Search within this chat’s queue and select a message.
+Return loads it into an empty composer. **Make next** (Shift+Enter)
+moves it to the front and leaves your draft alone. To discard one follow-up, select **Remove…**
 (⇧⌘⌫ on macOS or Ctrl+Shift+Delete elsewhere) and confirm. Axio checks
 the selection again and keeps the message if it cannot update queue
-recovery. Sending asks first if the chat has no remembered choice.
-Completing a turn never submits a follow-up. Finish the queue before
-archiving the chat.
+recovery. Finish the queue before archiving the chat.
 
 Queues stay in this window by default. To keep copies for this project,
 choose **Settings → Follow-up recovery… → Keep follow-ups**. This choice
 is separate from draft recovery. Axio updates the copy when you queue,
-reorder, remove or load a message. A draft copied before queueing can remain in
-the previous draft snapshot until the next successful save.
+reorder, remove or load a message, and before it sends one. A draft
+copied before queueing can remain in the previous draft snapshot until
+the next successful save.
 
 When you reopen a project, choose **Recover follow-ups…**. Each queue
 returns to its saved chat when that chat opens. **Load saved chats**
 shows the queued count beside each available matching chat. Settings
 shows how many follow-ups are still waiting. Unsaved chats get
 separate new chats. **Open in new chats** can recover pending messages
-if the original saved chat is unavailable. Axio keeps the current draft
-and never sends a recovered message. If adding older messages would
+if the original saved chat is unavailable. Axio keeps the current draft.
+A queue with recovered messages stays paused until you choose **Send
+next**. If adding older messages would
 exceed eight, make space before trying again.
 
 Copies use the [same storage protections](#opt-in-to-project-recovery)
@@ -1761,7 +1784,9 @@ edits in review, returns to the draft and undoes them. It searches
 changed lines, undoes a patch insertion, filters Activity, visits an unread reply,
 switches between two scripted reviews, rejects a stale decision, declines
 both edits and checks the original files. A follow-up waits through a
-pending review and a declined edit until manually loaded. The trial also
+pending review and a declined edit until manually loaded. Two more send
+themselves in order while another chat is open, without changing either
+draft. A refused action pauses a queue until **Send next**. The trial also
 checks queue ordering, stale selection, the read-only shortcuts list,
 Settings focus and tracked changes after a simulated write. It changes text size
 with a selection, a filtered list and a running shell. On Unix it compares

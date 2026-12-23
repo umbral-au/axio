@@ -1,6 +1,6 @@
 // Queued follow-ups have their own consent, file and lease, so draft recovery
-// never keeps them. Recovery only refills a queue. Nothing here can load a
-// message into the composer or send it.
+// never keeps them. Recovery only refills a queue and pauses it. Nothing here
+// can load a message into the composer or send it.
 use super::*;
 use crate::project::{Chat, FollowUp, MAX_FOLLOW_UPS};
 use crate::{Axio, Context, PromptButton, PromptLevel, Window};
@@ -211,6 +211,11 @@ impl Queues {
 }
 
 fn refill(chat: &mut Chat, items: Vec<FollowUp>) {
+    if items.is_empty() {
+        return;
+    }
+    // These can be days old, so they never go out by themselves.
+    chat.flow = crate::work::queue::Flow::Held;
     for item in items.into_iter().rev() {
         chat.follow_ups.push_front(item);
     }
@@ -344,13 +349,21 @@ impl Project {
         if !self.chat().contains_queued(item) {
             return Err("The queue changed. Review it again.");
         }
-        let removed = self.chat_mut().follow_ups.remove(item.index).unwrap();
-        if self.save_queues(now()).is_err() {
-            self.chat_mut().follow_ups.insert(item.index, removed);
+        self.take_queued(self.selected, item.index).map(drop)
+    }
+
+    // Removes the recovery copy first. After a crash, a message that was sent
+    // must not come back.
+    pub fn take_queued(&mut self, chat: usize, at: usize) -> Result<FollowUp, &'static str> {
+        let taken = self.work.chats[chat].follow_ups.remove(at).unwrap();
+        let saved = self.save_queues(now());
+        let chat = &mut self.work.chats[chat];
+        if saved.is_err() {
+            chat.follow_ups.insert(at, taken);
             return Err("Follow-up kept. Could not update the queue recovery copy.");
         }
-        self.chat_mut().queue_version = Arc::default();
-        Ok(())
+        chat.queue_version = Arc::default();
+        Ok(taken)
     }
 
     // Call before discarding chats. Later saves are refused, so an emptied

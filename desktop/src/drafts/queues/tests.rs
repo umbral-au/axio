@@ -237,7 +237,7 @@ fn every_queue_change_replaces_the_copy_and_the_last_one_removes_it() {
     p.chat_mut().note = "second, edited".into();
     p.chat_mut().queue().unwrap();
     p.save_queues(now()).unwrap();
-    assert_eq!(copies(&path), [["before opting in", "second, edited"]]);
+    assert_eq!(copies(&path), [["second, edited", "before opting in"]]);
     for _ in 0..2 {
         p.chat_mut().recall_next().unwrap();
         p.chat_mut().note.clear();

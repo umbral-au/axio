@@ -2993,6 +2993,8 @@ impl Axio {
             .when(self.queue_row(), |s| {
                 let count = p.chat().follow_ups.len();
                 let empty = p.chat().note.is_empty();
+                let state = p.chat().queue_state();
+                let narrow = width < px(285. + 240. * self.text_size.factor());
                 let summary = if p.allows_turn(agent::Mode::ReadOnly) {
                     "Read only available"
                 } else {
@@ -3013,8 +3015,27 @@ impl Axio {
                                     cx,
                                 )
                                 .aria_label(format!(
-                                    "Review {count} queued follow-ups in this window"
+                                    "Review {count} queued follow-ups in this window. {state}"
                                 )),
+                            )
+                            .when(!narrow, |s| s.child(muted(state)))
+                            .child(div().flex_1())
+                        })
+                        .when(count > 0 && empty && p.chat().queue_paused(), |s| {
+                            let running = p.chat().agent.running();
+                            s.child(
+                                button(
+                                    "send-queued",
+                                    if running { "Resume" } else { "Send next" },
+                                    Icon::Up,
+                                    Command::SendQueued,
+                                    cx,
+                                )
+                                .aria_label(if running {
+                                    "Let the queue go on after this turn"
+                                } else {
+                                    "Send the next follow-up, then the rest in order"
+                                }),
                             )
                         })
                         .child(if empty {
@@ -3028,7 +3049,9 @@ impl Axio {
                             .aria_label("Load next follow-up into the draft for review")
                         } else {
                             button("queue", "Queue", Icon::Chat, Command::QueueFollowUp, cx)
-                                .aria_label("Keep this follow-up in this window for manual sending")
+                                .aria_label(
+                                    "Queue this follow-up to send after the turns before it",
+                                )
                         }),
                 )
             })
