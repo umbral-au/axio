@@ -12,7 +12,7 @@ pub struct Entry {
     time: u64,
 }
 
-fn eligible(path: &Path) -> bool {
+pub(super) fn eligible(path: &Path) -> bool {
     path.is_absolute()
         && path.file_name().is_some()
         && path.to_str().is_some_and(|s| {
@@ -21,6 +21,14 @@ fn eligible(path: &Path) -> bool {
         && !path
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
+}
+
+pub(super) fn chat(row: &Value) -> io::Result<Option<String>> {
+    match &row["chat"] {
+        Value::Null => Ok(None),
+        Value::String(id) if session_key(id) => Ok(Some(id.clone())),
+        _ => Err(reject()),
+    }
 }
 
 fn update(
@@ -51,15 +59,7 @@ fn update(
         for row in rows {
             let path = PathBuf::from(row["path"].as_str().ok_or_else(reject)?);
             let time = row["time"].as_u64().ok_or_else(reject)?;
-            let chat = match &row["chat"] {
-                Value::Null => None,
-                Value::String(id)
-                    if id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit()) =>
-                {
-                    Some(id.clone())
-                }
-                _ => return Err(reject()),
-            };
+            let chat = chat(row)?;
             if !eligible(&path) || entries.iter().any(|e: &Entry| e.path == path) {
                 return Err(reject());
             }
@@ -252,7 +252,7 @@ impl Axio {
             self.display(window, cx);
             return;
         }
-        if !self.open(&entry.path) {
+        if !self.open(&entry.path, window, cx) {
             return;
         }
         self.display(window, cx);
@@ -267,15 +267,24 @@ impl Axio {
             drop(store);
             self.begin_recovery(&data, true, layout, window, cx);
         }
-        if let Some(key) = entry.chat {
-            self.resume_chat(key, window, cx);
+        if let Some(key) = entry.chat.filter(|_| !self.project().loading) {
+            self.resume_chat(self.index, key, window, cx);
         }
     }
 
-    fn resume_chat(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
-        let index = self.index;
-        let p = self.project_mut();
+    pub(super) fn resume_chat(
+        &mut self,
+        index: usize,
+        key: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let p = &mut self.projects[index];
         let selected = p.selected;
+        // Only a draft kept with this chat may return to it.
+        let returning = Some((selected, key.clone()));
+        let own = p.returning == returning;
+        p.returning = returning;
         let root = p.root.clone();
         p.loading = true;
         let fetch = cx.background_executor().spawn(async move {
@@ -297,9 +306,13 @@ impl Axio {
                         && app.input.is_none()
                         && !app.archived
                         && app.find.is_none()
-                        && app.editor.text().is_empty());
+                        && (own || app.editor.text().is_empty()));
+                if visible && own {
+                    app.capture_prompt();
+                }
                 let p = &mut app.projects[index];
                 p.loading = false;
+                p.returning.take_if(|_| reply.is_some() || !own);
                 cx.notify();
                 let Some((row, page)) = reply else {
                     if app.index == index {
@@ -317,7 +330,7 @@ impl Axio {
                 if can_switch
                     && p.selected == selected
                     && !p.work.chats[chat].archived
-                    && p.chat().note.is_empty()
+                    && (own || p.chat().note.is_empty())
                     && p.chat().follow_ups.is_empty()
                     && !p.chat().has_messages()
                     && p.chat().agent.session.is_none()
@@ -325,7 +338,9 @@ impl Axio {
                     && !p.work.panel
                 {
                     let collapsed = p.collapsed;
-                    p.choose_chat(chat);
+                    if !p.move_draft(chat) {
+                        p.choose_chat(chat);
+                    }
                     p.collapsed = collapsed;
                     // A background project shares neither the editor nor its focus.
                     if visible {

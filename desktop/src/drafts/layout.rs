@@ -129,6 +129,10 @@ impl Layout {
         })
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &String> {
+        self.tabs.iter().map(|(name, _)| name)
+    }
+
     pub fn json(&self) -> Value {
         let mut state = self.panes.json();
         state["version"] = json!(1);

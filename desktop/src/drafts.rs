@@ -17,7 +17,9 @@ mod chats;
 pub use chats::Organization;
 mod controls;
 mod layout;
+mod place;
 mod preferences;
+pub use place::{Keep, Place, Row};
 mod queues;
 pub use queues::Queues;
 pub mod recent;
@@ -46,6 +48,10 @@ pub fn fingerprint(bytes: &[u8]) -> String {
         write!(out, "{b:02x}").unwrap();
     }
     out
+}
+
+fn session_key(key: &str) -> bool {
+    key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
 fn reject() -> io::Error {
@@ -89,6 +95,21 @@ fn private(meta: &fs::Metadata, _mask: u32) -> bool {
 #[cfg(unix)]
 fn private(meta: &fs::Metadata, mask: u32) -> bool {
     meta.uid() == unsafe { libc::geteuid() } && meta.mode() & mask == 0
+}
+
+// Copies never go inside the project they describe.
+fn apart(data: &Path, root: &Path) -> io::Result<()> {
+    let nearest = data
+        .ancestors()
+        .find(|p| p.symlink_metadata().is_ok())
+        .ok_or_else(reject)?;
+    let resolved = nearest
+        .canonicalize()?
+        .join(data.strip_prefix(nearest).map_err(|_| reject())?);
+    if resolved.starts_with(root) || root.starts_with(resolved.join("desktop")) {
+        return Err(reject());
+    }
+    Ok(())
 }
 
 fn safe_file(path: &Path, meta: &fs::Metadata) -> bool {
@@ -425,9 +446,19 @@ fn computed(code: &[u8], at: usize) -> bool {
 struct Draft {
     text: String,
     base: Option<String>,
+    // Set on the prompt of the selected chat once the user has chosen to
+    // return to their place. Names its saved session, or none with "".
+    shown: Option<String>,
 }
 impl Draft {
     fn valid(&self, key: &str) -> bool {
+        if self
+            .shown
+            .as_deref()
+            .is_some_and(|s| !key.starts_with("p:") || !(s.is_empty() || session_key(s)))
+        {
+            return false;
+        }
         match &self.base {
             None => {
                 key.strip_prefix("p:")
@@ -500,7 +531,7 @@ impl Batch {
             ..Self::default()
         };
         let mut budget = MAX_BYTES;
-        let mut add = |key: String, text: &str, base: Option<String>| {
+        let mut add = |key: String, text: &str, base: Option<String>, shown: Option<String>| {
             if text.len() > budget || batch.edits.len() >= MAX_COUNT {
                 batch.excluded.add(&key, "over the project limit");
                 return;
@@ -508,6 +539,7 @@ impl Batch {
             let draft = Draft {
                 text: text.to_owned(),
                 base,
+                shown,
             };
             if !draft.valid(&key) {
                 batch.excluded.add(&key, "too large");
@@ -521,7 +553,9 @@ impl Batch {
             let owner = project.prompt_order.get(i).copied().unwrap_or(i);
             let note = &project.work.chats[owner].note;
             if !note.is_empty() {
-                add(format!("p:{i}"), note, None);
+                let shown = (project.keep.is_some() && owner == project.selected)
+                    .then(|| project.chat_key().unwrap_or_default());
+                add(format!("p:{i}"), note, None, shown);
             }
             if let Some(text) = chat.agent.pending_prompt()
                 && text != chat.note
@@ -529,7 +563,7 @@ impl Batch {
                 // Keep a stable, separate prompt slot while the engine has
                 // no session. A real chat index cannot reach the upper half
                 // of usize. Restore still opens each copy as an unsent draft.
-                add(format!("p:{}", usize::MAX - i), text, None);
+                add(format!("p:{}", usize::MAX - i), text, None, None);
             }
         }
         for (name, b) in &project.buffers {
@@ -542,6 +576,7 @@ impl Batch {
                             .clone()
                             .unwrap_or_else(|| fingerprint(b.original.as_bytes())),
                     ),
+                    None,
                 );
             }
         }
@@ -635,16 +670,8 @@ impl Store {
         {
             return Err(reject());
         }
-        let nearest = data
-            .ancestors()
-            .find(|p| p.symlink_metadata().is_ok())
-            .ok_or_else(reject)?;
-        let resolved = nearest
-            .canonicalize()?
-            .join(data.strip_prefix(nearest).map_err(|_| reject())?);
-        if root.is_some_and(|r| resolved.starts_with(r) || r.starts_with(resolved.join("desktop")))
-        {
-            return Err(reject());
+        if let Some(root) = root {
+            apart(data, root)?;
         }
         for p in [data, &data.join("desktop"), &data.join(location.0), &dir] {
             if !p.try_exists()? {
@@ -732,7 +759,11 @@ impl Store {
             } else {
                 Some(row["base"].as_str().ok_or_else(reject)?.to_owned())
             };
-            let edit = Draft { text, base };
+            let shown = match &row["shown"] {
+                Value::Null => None,
+                value => Some(value.as_str().ok_or_else(reject)?.to_owned()),
+            };
+            let edit = Draft { text, base, shown };
             if !edit.valid(key) || total > MAX_BYTES || time > now {
                 return Err(reject());
             }
@@ -851,7 +882,13 @@ impl Store {
         }
         let edits: serde_json::Map<_, _> = entries
             .iter()
-            .map(|(k, (d, t))| (k.clone(), json!({"changed":t,"text":d.text,"base":d.base})))
+            .map(|(k, (d, t))| {
+                let mut row = json!({"changed":t,"text":d.text,"base":d.base});
+                if let Some(shown) = &d.shown {
+                    row["shown"] = json!(shown);
+                }
+                (k.clone(), row)
+            })
             .collect();
         let mut doc = json!({"version":1,"project":self.id(),"edits":edits});
         if let Some((state, time)) = layout {
@@ -902,7 +939,10 @@ impl Store {
         let mut entries = BTreeMap::new();
         self.expired.retain(|k, _| batch.edits.contains_key(k));
         for (key, edit) in batch.edits {
-            let prior = self.entries.get(&key).filter(|(old, _)| *old == edit);
+            let prior = self
+                .entries
+                .get(&key)
+                .filter(|(old, _)| old.text == edit.text && old.base == edit.base);
             let time = prior.map_or(now, |(_, t)| *t);
             if now.saturating_sub(time) >= TTL
                 || self
@@ -996,14 +1036,22 @@ impl Store {
             .iter()
             .map(|k| self.entries.remove(k).unwrap())
             .collect();
+        let mut shown = None;
         for (edit, time) in records {
             p.new_chat();
+            if let Some(key) = &edit.shown {
+                shown = Some(p.selected);
+                p.returning = shown.zip(Some(key.clone()));
+            }
             let chat = p.chat_mut();
             chat.note = edit.text.clone();
             chat.cursor = chat.note.encode_utf16().count();
             chat.title = format!("Recovered · {}", chat.label());
             self.entries
                 .insert(format!("p:{}", p.selected), (edit, time));
+        }
+        if let Some(shown) = shown {
+            p.choose_chat(shown);
         }
         Ok(self.entries.len())
     }

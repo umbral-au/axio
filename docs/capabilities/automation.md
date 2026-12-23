@@ -927,6 +927,7 @@ permission modes keep working names until the first terminal release.
   24. Offer per-folder shortcuts only by request. Resume a project and
       its selected saved chat without starting work or replacing a draft.
       Allow forgetting a shortcut separately from deleting recovery data.
+      Item 65 is a separate choice that covers every open project.
   25. Check edited files for conflicts before saving the batch. Combine
       separate edits in memory and preserve undo. Keep unsaved tabs during
       bulk cleanup. Let users switch wrapping and colour common source tokens.
@@ -1059,6 +1060,19 @@ permission modes keep working names until the first terminal release.
       as login shells with startup files and the user's SSH agent, or as
       clean shells by choice. Keep the app's other variables out of both,
       and the agent out of the PATH lookup and clean shells.
+  65. Offer one choice, off by default, to open each launch where the
+      last window stopped. Return the open projects in order with their
+      saved chat, tabs, layout and unsent drafts. Start no work and write
+      no project file. Say what is kept, where and for how long, and offer
+      to delete it. Survive a crash, skip and name a folder that does not
+      open, and leave the list to the first window.
+- **Verification for 65.** [Place tests](../../desktop/src/drafts/place/tests.rs)
+  cover consent, the lease, expiry, altered lists, order, skipped folders,
+  the link between a draft and its chat, and deletion. The
+  [window trial](../../desktop/tests/window/place.rs) starts the app
+  six times across a quit, a crash, an interrupted launch, a missing
+  folder, a second copy and an explicit folder, then deletes the copies.
+  Folders that hang rather than fail have no automated test.
 - **Verification for 62.** [Shell tests](../../desktop/src/shell/tests.rs)
   cover startup noise, hangs, failures, unusable entries and withheld
   variables with fake and installed shells. [Terminal tests](../../desktop/src/terminal/tests.rs)

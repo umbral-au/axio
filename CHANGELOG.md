@@ -15,6 +15,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Open where you left off](desktop/README.md#open-where-you-left-off) in
+  Desktop. Choose it once and each launch returns to your open projects
+  with their saved chat, tabs, layout and unsent drafts. It is off until
+  you choose it, and Settings can turn it off and delete the copies.
+  ([#235](https://github.com/umbral-au/axio/pull/235))
 - [Use your installed tools](desktop/README.md#find-your-developer-tools)
   in Desktop, even when you open it from Finder or a launcher. Agent
   commands and Git hooks get the PATH your own shell sets. The macOS and

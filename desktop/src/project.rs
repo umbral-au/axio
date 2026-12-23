@@ -9,6 +9,7 @@ mod tree;
 pub use manage::Target;
 pub use merge::combine_at;
 pub use navigation::Selection;
+pub(crate) use tree::Tree as Files;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -45,6 +46,12 @@ pub struct Project {
     // Recovery slot to chat index. New chats initially use their own index.
     pub prompt_order: Vec<usize>,
     pub recoverable: bool,
+    // What the next launch restores, once the user has chosen to return to
+    // their place. A slot can also wait for a folder that has not opened.
+    pub keep: Option<crate::drafts::Keep>,
+    pub absent: Option<crate::drafts::Row>,
+    // The chat that was selected while its saved session loads.
+    pub returning: Option<(usize, String)>,
     pub organization: Option<crate::drafts::Organization>,
     pub organization_unavailable: bool,
     pub organized: Vec<crate::saved::Saved>,
@@ -804,14 +811,23 @@ impl Project {
         true
     }
     pub fn open(root: &Path) -> io::Result<Self> {
-        let mut project = Self {
-            root: root.canonicalize()?,
+        let root = root.canonicalize()?;
+        let files = Self::list(&root)?;
+        Ok(Self::with_files(root, files))
+    }
+    // Separate from the project so a slow folder can be read on a worker.
+    pub fn list(root: &Path) -> io::Result<Files> {
+        Files::default().scan(root).read()
+    }
+    pub fn with_files(root: PathBuf, files: Files) -> Self {
+        let project = Self {
+            root,
+            files,
             ..Self::default()
         };
-        project.browse(Path::new(""))?;
         #[cfg(all(feature = "voice-local", not(axio_apple_voice)))]
         crate::local::exclude_project(&project.root);
-        Ok(project)
+        project
     }
     pub fn create_file(&mut self, name: &str) -> io::Result<()> {
         let path = self.new_path(name)?;
@@ -1053,6 +1069,14 @@ impl Project {
         self.work.chats.iter().any(|c| {
             !c.note.is_empty() || !c.follow_ups.is_empty() || c.agent.pending_prompt().is_some()
         }) || self.buffers.values().any(Buffer::dirty)
+    }
+    // Unsaved work that closing the window would lose.
+    pub fn unkept(&self) -> bool {
+        self.dirty()
+            && (self.keep.is_none()
+                || self.drafts.is_none()
+                || self.loses_follow_ups()
+                || self.expires_soon())
     }
     // Also check background tabs on exit. A clean tab can be the only copy
     // after an external deletion. Avoid reading every file's contents here.

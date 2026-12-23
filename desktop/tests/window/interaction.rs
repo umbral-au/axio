@@ -295,7 +295,7 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
         std::fs::write(&path, "known").unwrap();
         handle
             .update(cx, |app, w, cx| {
-                assert!(app.open(&folder));
+                assert!(app.open(&folder, w, cx));
                 app.display(w, cx);
                 app.act(Command::File("known.txt".into()), w, cx);
                 std::fs::remove_file(path).unwrap();

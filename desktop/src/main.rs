@@ -166,6 +166,8 @@ enum Command {
     Resume(drafts::recent::Entry),
     ResumeAll(Vec<drafts::recent::Entry>),
     ForgetRecent(drafts::recent::Entry),
+    KeepPlace,
+    Reopen,
     Latest,
     QuickOpen,
     InsertPath,
@@ -399,6 +401,9 @@ enum VoiceMessage {
 
 struct Axio {
     recent: Vec<drafts::recent::Entry>,
+    place: Option<drafts::Place>,
+    // Another window holds the list of open projects, or it can't be read.
+    place_unavailable: bool,
     projects: Vec<Project>,
     index: usize,
     #[cfg(feature = "voice-demo")]
@@ -697,12 +702,14 @@ impl Axio {
             app.cancel_voice();
             #[cfg(feature = "voice-local")]
             app.interrupt_reply();
-            if app
-                .projects
-                .iter()
-                .any(|p| p.drafts.is_some() || p.queues.is_some())
+            if app.place.is_some()
+                || app
+                    .projects
+                    .iter()
+                    .any(|p| p.drafts.is_some() || p.queues.is_some())
             {
                 app.capture();
+                app.close_place();
                 for p in &mut app.projects {
                     p.finish_recovery();
                 }
@@ -727,6 +734,8 @@ impl Axio {
             recent: drafts::data_dir()
                 .and_then(|d| drafts::recent::load(&d, drafts::now()))
                 .unwrap_or_default(),
+            place: None,
+            place_unavailable: false,
             projects: vec![Project::default()],
             index: 0,
             #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
@@ -791,18 +800,24 @@ impl Axio {
             watching: false,
             badge: attention::Badge::default(),
         };
+        app.load_preferences();
+        let reopen = app.find_place(cx);
         if let Some(path) = std::env::args_os()
             .skip(1)
             .find(|s| !s.to_string_lossy().starts_with('-'))
+            && app.open(&PathBuf::from(path), window, cx)
+            && let Some(panes) = app.project().panes
         {
-            app.open(&PathBuf::from(path));
+            app.apply_panes(panes);
+        }
+        if reopen {
+            app.reopen(window, cx);
         }
         cx.on_blur(&app.terminal_focus, window, |app, _, cx| {
             app.end_composition();
             cx.notify();
         })
         .detach();
-        app.load_preferences();
         app.display(window, cx);
         app
     }
@@ -1009,8 +1024,9 @@ impl Axio {
             .collect();
         if !incomplete
             && unavailable.is_empty()
-            && !self.projects.iter().any(|p| p.dirty() || p.work.busy())
+            && !self.projects.iter().any(|p| p.unkept() || p.work.busy())
         {
+            self.close_place();
             for project in &mut self.projects {
                 project.finish_recovery();
             }
@@ -1022,7 +1038,7 @@ impl Axio {
             "Close this workspace?",
             Some(if !unavailable.is_empty() {
                 "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost. Active turns and terminals will stop."
-            } else if !incomplete && !self.projects.iter().any(Project::dirty) {
+            } else if !incomplete && !self.projects.iter().any(Project::unkept) {
                 if self.projects.iter().any(|p|p.work.running()) {
                     "Active agent turns and any open terminals will stop."
                 } else {
@@ -1032,6 +1048,8 @@ impl Axio {
                 "Queued follow-ups without a recovery copy will be lost. Unsaved work without a recovery copy will be lost. Active turns and terminals will stop."
             } else if incomplete {
                 "Some drafts could not be backed up. Save a copy before closing to keep them. All active turns and terminals will stop."
+            } else if self.projects.iter().any(|p| p.keep.is_some() && p.dirty() && p.expires_soon()) {
+                "Some drafts are close to their seven-day limit and may be gone when you return. Save or send them to keep them. Work without a recovery copy will be lost. Active turns and terminals will stop."
             } else if self.projects.iter().any(|p|p.drafts.is_some()){
                 "Only projects with recovery enabled keep eligible drafts. Other unsaved edits will be lost. All active turns and terminals will stop."
             } else {
@@ -1056,6 +1074,7 @@ impl Axio {
                     // Finish child cleanup before the platform can terminate the app.
                     #[cfg(unix)]
                     app.close_shells();
+                    app.close_place();
                     for project in &mut app.projects {
                         project.finish_recovery();
                         project.selected = 0;
@@ -1068,7 +1087,7 @@ impl Axio {
         .detach();
         false
     }
-    fn open(&mut self, path: &Path) -> bool {
+    fn open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match Project::open(path) {
             Ok(mut p) => {
                 // Finish both lookups while the previous project still owns them.
@@ -1082,8 +1101,7 @@ impl Axio {
                     i
                 } else {
                     p.check_recovery();
-                    self.projects.push(p);
-                    self.projects.len() - 1
+                    self.add_project(p, window, cx)
                 };
                 self.project_mut().review = false;
                 self.sidebar = true;
@@ -1115,7 +1133,7 @@ impl Axio {
             let _ = this.update_in(cx, move |app, window, cx| match result {
                 Ok(Ok(Some(paths))) if !paths.is_empty() => {
                     app.capture();
-                    let opened = app.open(&paths[0]);
+                    let opened = app.open(&paths[0], window, cx);
                     if move_draft && app.index!=0 && opened {
                         let (scratch,rest)=app.projects.split_at_mut(1);
                         let target=&mut rest[app.index-1];
@@ -2094,6 +2112,8 @@ impl Axio {
             Command::ResumeAll(entries) => self.resume_all(entries, window, cx),
             Command::Resume(entry) => self.resume_project(entry, window, cx),
             Command::ForgetRecent(entry) => self.forget_recent(entry),
+            Command::KeepPlace => self.keep_place(window, cx),
+            Command::Reopen => self.reopen(window, cx),
             Command::Terminal => self.toggle_terminal(window, cx),
             Command::TallerTerminal | Command::ShorterTerminal if self.work().panel => {
                 let height = window.viewport_size().height;
@@ -2408,7 +2428,7 @@ impl Axio {
             }
             Command::Sample => {
                 if let Some(root) = self.sample.clone()
-                    && self.open(&root)
+                    && self.open(&root, window, cx)
                 {
                     match self.project_mut().select("guide.json") {
                         Err(e) => self.fail(e.to_string()),

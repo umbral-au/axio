@@ -303,7 +303,7 @@ impl Axio {
                         app.dismiss_picker(w, cx);
                         app.prepare(&Command::Pick);
                         app.end_composition();
-                        if app.open(&path) {
+                        if app.open(&path, w, cx) {
                             app.display(w, cx);
                             app.tell(format!("Created worktree on {name}."));
                         }

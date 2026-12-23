@@ -869,6 +869,17 @@ impl Axio {
         );
         add("Clear saved preferences", "New windows", ClearPreferences);
         add(
+            "Open where I left off…",
+            if self.place.is_some() {
+                "On"
+            } else if self.place_unavailable {
+                "Unavailable"
+            } else {
+                "Off"
+            },
+            KeepPlace,
+        );
+        add(
             "Signal background reviews and replies",
             if self.quiet { "Off" } else { "On" },
             ToggleAttention,

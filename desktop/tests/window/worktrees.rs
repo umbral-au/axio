@@ -64,7 +64,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
             ));
 
             app.capture();
-            assert!(app.open(&other));
+            assert!(app.open(&other, w, cx));
             app.display(w, cx);
             app.act(Command::Draft, w, cx);
             assert!(

@@ -46,6 +46,11 @@ impl Project {
             }
         }
         self.recoverable = false;
+        self.keep_only(if layout.is_some() {
+            Keep::Layout
+        } else {
+            Keep::Drafts
+        });
         self.drafts = Some(Recovery {
             store: Arc::new(Mutex::new(store)),
             label: "Saving drafts…",
@@ -64,6 +69,12 @@ impl Project {
         match store.update(Batch::collect(self), now()) {
             Ok(n) => {
                 store.layout_enabled = panes.is_some();
+                drop(store);
+                self.keep_only(if panes.is_some() {
+                    Keep::Layout
+                } else {
+                    Keep::Drafts
+                });
                 Ok(n)
             }
             Err(e) => {
@@ -137,6 +148,7 @@ impl Project {
         self.drafts = None;
         self.panes = None;
         self.recoverable = false;
+        self.keep_only(Keep::Nothing);
         Ok(())
     }
     fn removable(&self) -> bool {
@@ -445,7 +457,7 @@ impl Axio {
                 } else {
                     self.tell("Recovery enabled for this project in this window.");
                 }
-                self.watch_drafts(window, cx);
+                self.watch_drafts(self.index, window, cx);
             }
         }
     }
@@ -477,9 +489,8 @@ impl Axio {
         cx.notify();
     }
 
-    pub fn watch_drafts(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let i = self.index;
-        let lease = Arc::downgrade(&self.project().drafts.as_ref().unwrap().store);
+    pub fn watch_drafts(&self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let lease = Arc::downgrade(&self.projects[i].drafts.as_ref().unwrap().store);
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 let Ok(Some(batch)) = this.update_in(cx, |app, _, _| {

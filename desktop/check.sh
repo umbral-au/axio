@@ -278,6 +278,34 @@ if b"Access passed." not in run.stdout:
     sys.exit("The access trial did not finish.")
 if os.name == "posix" and b"Startup files passed." not in run.stdout:
     sys.exit("The terminal startup trial did not finish.")
+# Quit and start again with two projects. Each launch is a new process.
+place, state = root / "place", root / "place-data"
+for folder in [place, state, place / "shore", place / "reef"]:
+    folder.mkdir(mode=0o700)
+(place / "shore/wave.txt").write_bytes(b"high\n")
+(place / "shore/tide.txt").write_bytes(b"low\n")
+found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
+subprocess.run([engine.resolve(), "ask", "--new-session", "low-tide", "when is it?"],
+    cwd=place / "reef", env=dict(found, AXIO_DEV_SCRIPT=str(script)), stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL, check=True, timeout=15)
+log = (state / "sessions/low-tide.jsonl").read_bytes()
+for option, start in [("--choose", "-"), ("--next", "-"), ("--stopped", "-"),
+                      ("--gone", "-"), ("--folder", place / "reef"), ("--off", "-")]:
+    if option == "--gone":
+        (place / "reef").rename(place / "moved")
+    elif option == "--folder":
+        (place / "moved").rename(place / "reef")
+    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-place", option],
+                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    if b"Place passed." not in run.stdout:
+        sys.exit("Opening where the last window stopped did not finish.")
+if ((place / "shore/wave.txt").read_bytes() != b"high\n" or (place / "shore/tide.txt").read_bytes() != b"low\n"
+        or (state / "sessions/low-tide.jsonl").read_bytes() != log
+        or sorted(p.name for p in place.rglob("*")) != ["reef", "shore", "tide.txt", "wave.txt"]):
+    sys.exit("Opening projects again changed a project or a saved chat.")
+if list(state.glob("desktop/**/*.json")):
+    sys.exit("Turning it off left copies behind.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

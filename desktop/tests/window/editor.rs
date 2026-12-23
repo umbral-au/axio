@@ -20,7 +20,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
     handle
         .update(cx, |app, w, cx| {
             app.capture();
-            assert!(app.open(&bulk));
+            assert!(app.open(&bulk, w, cx));
             app.display(w, cx);
             for name in ["a.rs", "b.rs"] {
                 std::fs::write(bulk.join(name), "").unwrap();
@@ -180,7 +180,7 @@ fn reading_position(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::p
     handle
         .update(cx, |app, w, cx| {
             app.capture();
-            assert!(app.open(&folder));
+            assert!(app.open(&folder, w, cx));
             app.display(w, cx);
         })
         .unwrap();
@@ -308,7 +308,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
     handle
         .update(cx, |app, w, cx| {
             app.capture();
-            assert!(app.open(&folder));
+            assert!(app.open(&folder, w, cx));
             app.display(w, cx);
             app.act(Command::File("island.txt".into()), w, cx);
             app.act(Command::ShowReplace, w, cx);
@@ -420,7 +420,7 @@ async fn review_changes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
     handle
         .update(cx, |app, w, cx| {
             app.capture();
-            assert!(app.open(root));
+            assert!(app.open(root, w, cx));
             app.display(w, cx);
             app.act(Command::NewChat, w, cx);
             let mut answer = agent::Answer::default();

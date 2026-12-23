@@ -2,6 +2,7 @@ pub mod access;
 pub mod editor;
 pub mod history;
 pub mod interaction;
+pub mod place;
 use crate::runner::{checked, list_key, prepare_viewport};
 // Dispatch only to the fixture window. No desktop input injection, clipboard
 // access, live provider or microphone is needed.
@@ -143,6 +144,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             history::run(handle, cx).await;
         } else if option == "--test-access" {
             access::run(handle, cx).await;
+        } else if option == "--test-place" {
+            place::run(handle, cx).await;
         } else {
             workspace(handle, cx).await;
             if option == "--test-reopen" {
@@ -1959,7 +1962,7 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
             );
             app.act(Command::CancelField, w, cx);
             app.capture();
-            assert!(app.open(&root.parent().unwrap().join("other")));
+            assert!(app.open(&root.parent().unwrap().join("other"), w, cx));
             app.display(w, cx);
         })
         .unwrap();

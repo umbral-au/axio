@@ -518,7 +518,7 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 .set("private", 11, 7, "", cx);
             let other = app.project().root.join("island");
             app.capture();
-            assert!(app.open(&other));
+            assert!(app.open(&other, w, cx));
             app.display(w, cx);
             app.act(Command::File("other.txt".into()), w, cx);
             app.act(Command::ShowReplace, w, cx);

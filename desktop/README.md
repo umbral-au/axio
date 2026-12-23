@@ -448,7 +448,60 @@ The project list and Files each take one Tab stop. Use ↑ and ↓ to
 browse, Home or End to reach the first or last control and Return to
 open the focused item. Moving focus leaves the open file and chat alone.
 
+## Open where you left off
+
+Choose **Open where I left off…** on the start screen or in Settings.
+After you confirm, each launch opens the projects you had open, in the
+same order and with the same one on screen. Each returns to its open
+saved chat, tabs, layout and unsent drafts. There is nothing to set up
+per project. It is off until you choose it.
+
+Opening never sends a prompt, starts an agent or terminal, runs Git
+writes or saves your edits. A draft in the chat on screen returns to that
+chat. Drafts in other chats open in separate unsent chats. File edits
+follow the [recovery rules](#opt-in-to-project-recovery).
+[Queued follow-ups](#queue-follow-ups) keep their own choice.
+
+This one choice turns on **Drafts + layout** recovery, with its limits
+and expiry, for every project you open. Axio also keeps a list of up to
+32 open projects in `desktop/recent/open` under the Axio data folder. The
+list holds folder paths, a hash of each open chat's session ID, which
+project was on screen and when you last used each one. The draft in an
+open saved chat records the same hash. Axio checks the list
+every two seconds and saves it when it changes, and again when you quit.
+A crash can lose the latest changes.
+A project leaves the list when you close it, or after seven days without
+opening. The list has the same
+[storage protections](#opt-in-to-project-recovery) as recovery copies,
+which are **unencrypted text** on macOS and Linux.
+
+Quitting no longer asks about drafts and edits that have a copy. A copy
+lasts seven days from your last change to that draft, so quitting still
+asks once a draft is three days old. It also asks about the scratchpad,
+skipped drafts, follow-ups without a copy and running tasks.
+
+- **A folder is missing, moved or slow.** The other projects open
+  without it. After ten seconds at most, Axio names the folder it
+  skipped. It tries again at the next launch, or when you choose
+  **Open again** on the start screen.
+- **You start Axio with a folder.** That folder is on screen and your
+  other projects open beside it.
+- **Another copy of Axio is open.** The first window keeps your place.
+  The second opens to the start screen and keeps no list.
+- **Axio stopped while opening your projects.** The next launch waits on
+  the start screen until you choose **Open again**.
+
+To keep less for one project, use [Draft Recovery](#opt-in-to-project-recovery)
+there. That choice lasts until you close the project. To stop, choose
+the setting again. **Turn off, keep copies** deletes the list. **Turn off
+and delete copies** also deletes the drafts and layouts kept for every
+project, including any you turned on yourself. Open work stays in the
+window either way.
+
 ## Resume a project
+
+Use this to keep a shortcut to one project without
+[opening everything where you left off](#open-where-you-left-off).
 
 Open a folder and choose **Settings → Remember this project…**. Confirm
 the folder and, if present, the current saved chat. On the start screen,
@@ -812,7 +865,9 @@ without clearing it, even while a file is open. For file edits use
 **Save Copy…**. Pick a new, nonhidden `.md` or `.txt` file outside the
 project if you want to keep it out of source control. These are plain
 text files created with owner-only permissions. You control their
-location and deletion. Automatic copies are off by default.
+location and deletion. Automatic copies are off by default. To have every
+project come back by itself, choose
+[Open where I left off](#open-where-you-left-off).
 
 Choose **File → Recover Draft…** in an empty prompt or **Recover File
 Edits…** in an unmodified editor. Pick a regular UTF-8 text copy up to
@@ -1292,7 +1347,9 @@ The destination opens with the text and cursor ready for editing. Nothing
 is sent. The draft's undo history replaces any undo history in the empty
 prompt. Each chat keeps its messages, model settings and queued follow-ups.
 To move the text back, repeat the command. Moving a recovered prompt
-doesn't extend its expiry or link its recovery copy to a saved chat.
+doesn't extend its expiry. Its recovery copy names a saved chat only
+while that chat is on screen and you have chosen to
+[open where you left off](#open-where-you-left-off).
 
 ## Return to a chat
 
@@ -1702,8 +1759,8 @@ jobs that ignore hangup may survive closing the window.
   read the first 16 KiB of the engine's error output. Each page of saved
   history displays up to 200 parts and 128 KiB of text. The CLI still
   reads the log for each page. A read taking over 20 seconds times out.
-  To keep drafts across restarts, save copies or opt in to
-  project recovery.
+  To keep drafts across restarts, save copies, opt in to project
+  recovery or choose to open where you left off.
 - Replies show images as links and never load them. Nested lists stop
   indenting after seven levels.
 - Files shows up to 500 entries per folder, 32 expanded folders and
@@ -1813,6 +1870,10 @@ different page, checks recall and discards a late page after switching
 chats. Return and ⇧Return visit matches across pages, skip hidden link
 addresses and count a new reply once. The trial changes the query during
 a search, checks cancellation and compares all session logs byte for byte.
+Six launches in a row quit and start the app with two projects. They
+check the choice, the order, the open saved chat, tabs, file edits and
+drafts, then end one process without closing it, remove a folder, start a
+second copy, start with a folder and delete the copies.
 On macOS and Linux another trial starts the app with only the system
 folders on PATH, sends a prompt whose command needs a tool that a
 disposable startup file adds, then opens a terminal with and without
