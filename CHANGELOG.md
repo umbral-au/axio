@@ -15,6 +15,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Name terminal tabs and view two shells side by side](desktop/README.md#terminal-and-shortcuts).
+  Click to switch input or scroll either side without switching.
+  ([#225](https://github.com/umbral-au/axio/pull/225))
 - [Stage or unstage a file](desktop/README.md#stage-and-commit) in Desktop.
   Review the branch, author, message and files before committing locally.
   ([#224](https://github.com/umbral-au/axio/pull/224))

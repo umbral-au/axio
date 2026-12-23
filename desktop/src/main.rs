@@ -236,6 +236,10 @@ enum Command {
     Expand,
     NewTerminal(usize, Option<u64>),
     SelectTerminal(u64),
+    SplitTerminal(u64, Option<u64>),
+    SingleTerminal(u64, u64),
+    RenameTerminal(u64),
+    SetTerminalName(u64, String),
     CloseTerminal(u64),
     Interrupt(u64),
     Restart(u64),
@@ -1560,6 +1564,7 @@ impl Axio {
         // Focus belongs to the window. A project switch can precede its blur event.
         for project in &mut self.projects {
             if let Some(shell) = project.work.shell_mut() {
+                shell.selected.release();
                 shell.mark = Default::default();
             }
         }
@@ -1837,6 +1842,7 @@ impl Axio {
                     | Command::ProjectEdit(_)
                     | Command::RemoveFollowUp(_)
                     | Command::SwitchWorktree
+                    | Command::RenameTerminal(_)
                     | Command::CommitStaged
                     | Command::Branches(_)
                     | Command::RecentProjects
@@ -2019,6 +2025,7 @@ impl Axio {
             | Command::ReviewTask(..) => unreachable!(),
             Command::IndexFile(target) => self.review_file((*target).clone(), window, cx),
             Command::DeclineNote(..)
+            | Command::RenameTerminal(_)
             | Command::CommitStaged
             | Command::SwitchWorktree
             | Command::Branches(_)
@@ -2076,6 +2083,12 @@ impl Axio {
                 }
             }
             Command::SelectTerminal(id) => self.select_terminal(id, window, cx),
+            Command::SplitTerminal(id, other) => self.split_terminal(id, other, window, cx),
+            Command::SingleTerminal(..) => self.single_terminal(window, cx),
+            Command::SetTerminalName(id, text) => {
+                self.work_mut().terminals.rename(id, &text);
+                self.show_terminal(window, cx);
+            }
             Command::CloseTerminal(id) => self.close_terminal(id, window, cx),
             Command::Ask if self.input == Some(Field::Rename) => self.apply_title(window, cx),
             Command::Ask if self.input.is_some() => self.cancel_field(window, cx),

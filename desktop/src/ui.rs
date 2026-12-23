@@ -6,8 +6,10 @@ mod dock;
 mod picker;
 mod sidebar;
 mod terminal_click;
+mod terminal_panes;
 pub(crate) use sidebar::chat_names;
 pub(super) use terminal_click::TerminalPress;
+use terminal_panes::split_width;
 #[cfg(feature = "voice-demo")]
 mod voice_demo;
 use super::*;
@@ -1244,12 +1246,8 @@ impl Render for Axio {
             prompt,
             self.terminal_height,
         );
-        if self.work().panel
-            && self.output.is_none()
-            && let Some(t) = self.work_mut().shell_mut()
-        {
-            let (rows, cols) = grid_size(area, term_height, terminal_cell(cx, scale));
-            t.resize(rows, cols);
+        if self.work().panel && self.output.is_none() {
+            self.resize_terminals(area, term_height, terminal_cell(cx, scale));
         }
         let p = self.project();
         let space = area + px(30.);
@@ -1962,10 +1960,21 @@ impl Axio {
         };
         let compact = width < px(610.) * self.text_size.factor();
         let tabs = &self.work().terminals;
+        let room = width / self.text_size.factor();
+        let named = tabs
+            .list()
+            .filter(|(_, tab, _)| tabs.label(*tab).is_some())
+            .count();
+        let show_names = named > 0 && room >= px(840. + 80. * named as f32);
         let mut switches = row().flex_shrink_0().gap(px(2.));
         for (n, tab, running) in tabs.list() {
             let state = if running { terminal::SHELL } else { "exited" };
-            let label = if !compact && tabs.list().count() == 1 {
+            let name = tabs
+                .label(tab)
+                .map_or_else(|| n.to_string(), |label| format!("{n} · {label}"));
+            let label = if show_names {
+                name.clone()
+            } else if !compact && tabs.list().count() == 1 && named == 0 {
                 format!("{} {n}", terminal::SHELL)
             } else {
                 n.to_string()
@@ -1978,7 +1987,8 @@ impl Axio {
                     Command::SelectTerminal(tab),
                     cx,
                 )
-                .aria_label(format!("Terminal {n}, {state}"))
+                .max_w(px(110.) * self.text_size.factor())
+                .aria_label(format!("Terminal {name}, {state}"))
                 .aria_toggled(if tab == id {
                     Toggled::True
                 } else {
@@ -2022,6 +2032,48 @@ impl Axio {
             .gap(px(if compact { 5. } else { 7. }))
             .child(icon(Icon::Terminal))
             .child(switches)
+            .when(
+                room >= px(760.) && shell.selected.range().is_none() && !shell.selected.lost(),
+                |s| {
+                    let s = if let Some(other) = tabs.partner() {
+                        s.child(
+                            button(
+                                "unsplit-terminal",
+                                "Unsplit",
+                                None,
+                                Command::SingleTerminal(id, other),
+                                cx,
+                            )
+                            .aria_label("Unsplit terminal and keep both tabs"),
+                        )
+                    } else if !tabs.full()
+                        && split_width(width, terminal_cell(cx, self.text_size.factor())).is_some()
+                    {
+                        s.child(
+                            button(
+                                "split-terminal",
+                                "Split",
+                                None,
+                                Command::SplitTerminal(id, None),
+                                cx,
+                            )
+                            .aria_label("Split terminal with a new shell"),
+                        )
+                    } else {
+                        s
+                    };
+                    s.child(
+                        button(
+                            "rename-terminal",
+                            "Rename",
+                            None,
+                            Command::RenameTerminal(id),
+                            cx,
+                        )
+                        .aria_label("Rename current terminal"),
+                    )
+                },
+            )
             .when(focused && !composing.is_empty(), |s| {
                 s.child(muted(composing).text_color(STATUS_INFO_FG).truncate())
             })
@@ -2034,7 +2086,16 @@ impl Axio {
                     Some(code) => format!("Exited {code}"),
                     None if shell.selected.lost() => "Selection changed · select again".to_owned(),
                     None if screen.scrollback() > 0 => format!("{} lines up", screen.scrollback()),
-                    None => name(&self.project().root),
+                    None if tabs.pair().is_some()
+                        && split_width(width, terminal_cell(cx, self.text_size.factor()))
+                            .is_none() =>
+                    {
+                        "Widen to show both panes".to_owned()
+                    }
+                    None => tabs
+                        .label(id)
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| name(&self.project().root)),
                 })
                 .truncate(),
             )
@@ -2146,6 +2207,9 @@ impl Axio {
         }
         let cell = terminal_cell(cx, self.text_size.factor());
         let origin = self.grid_origin.clone();
+        let live = move |app: &Axio| {
+            app.work().panel && app.output.is_none() && app.work().terminals.current() == Some(id)
+        };
         let app = cx.weak_entity();
         let focus = self.terminal_focus.clone();
         let mark = shell.mark.clone();
@@ -2175,7 +2239,7 @@ impl Axio {
         let hover = frame.clone();
         *grid = Some(frame.clone());
         let content = column()
-            .id("terminal-grid")
+            .id(("terminal-grid", id))
             .track_focus(&self.terminal_focus)
             // Tab goes to the shell here, so ⌃Tab is the way out.
             .key_context("Terminal TerminalGrid")
@@ -2226,6 +2290,9 @@ impl Axio {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |app, e: &gpui::MouseDownEvent, window, cx| {
+                    if !live(app) {
+                        return;
+                    }
                     app.grid_press = None;
                     if e.modifiers == gpui::Modifiers::secondary_key(cx) {
                         if e.click_count == 1 {
@@ -2246,6 +2313,9 @@ impl Axio {
                 }),
             )
             .on_mouse_move(cx.listener(move |app, e: &gpui::MouseMoveEvent, _, cx| {
+                if !live(app) {
+                    return;
+                }
                 if !e.dragging() {
                     hover.hover(app, e.position, e.modifiers, cx);
                     return;
@@ -2267,6 +2337,9 @@ impl Axio {
             .on_mouse_up(
                 gpui::MouseButton::Left,
                 cx.listener(move |app, e: &gpui::MouseUpEvent, window, cx| {
+                    if !live(app) {
+                        return;
+                    }
                     if let Some(press) = app.grid_press.take() {
                         window.prevent_default();
                         cx.stop_propagation();
@@ -2286,7 +2359,10 @@ impl Axio {
             )
             .on_mouse_up_out(
                 gpui::MouseButton::Left,
-                cx.listener(|app, _, _, _| {
+                cx.listener(move |app, _, _, _| {
+                    if !live(app) {
+                        return;
+                    }
                     app.grid_press = None;
                     if let Some(t) = app.work_mut().shell_mut() {
                         t.selected.release();
@@ -2353,6 +2429,9 @@ impl Axio {
                 }
             }))
             .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, _, cx| {
+                if !live(app) {
+                    return;
+                }
                 app.grid_press = None;
                 let dy = f32::from(e.delta.pixel_delta(cell.height).y);
                 if let Some(t) = app.work_mut().shell_mut()
@@ -2363,6 +2442,8 @@ impl Axio {
                 }
             }))
             .children(lines);
+        let content =
+            self.terminal_panes(content.into_any_element(), width, height, cell, window, cx);
         column()
             .w_full()
             .h(height)
@@ -3148,4 +3229,13 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
     over.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap());
     over.dedup();
     assert!(over.is_empty(), "{} overflow: {over:?}", over.len());
+}
+
+#[test]
+fn split_terminal_width_accounts_for_both_gutters_and_zoom() {
+    let cell = size(px(8.), px(18.));
+    assert!(split_width(px(450.), cell).is_none());
+    assert!(split_width(px(700.), size(px(12.), px(27.))).is_none());
+    let width = split_width(px(700.), cell).unwrap();
+    assert!(width >= px(320.) && width * 2. + px(26.) <= px(700.));
 }

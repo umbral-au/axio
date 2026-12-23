@@ -241,8 +241,14 @@ The [shortcut guide](../desktop/src/picker/shortcuts.rs) renders the active
 build’s GPUI bindings. The picker provides no executable choice in this
 view.
 
-The [terminal](../desktop/src/terminal.rs) runs a user-controlled shell in
-each project. macOS and Linux use a pseudoterminal with zsh and Bash
+Each project owns up to four [terminal tabs](../desktop/src/work/terminals.rs).
+A tab keeps its name in memory and owns one [shell](../desktop/src/terminal.rs).
+A split records two shell IDs in display order. Restart replaces the ID on
+the same side and invalidates commands for the previous shell. Both panes
+drain output and can scroll independently. Only the selected grid handles
+keys, composition and selection. The [pane layout](../desktop/src/ui/terminal_panes.rs)
+falls back to one grid below 36 columns per side.
+macOS and Linux use a pseudoterminal with zsh and Bash
 respectively. [Windows](../desktop/src/terminal/windows.rs) uses ConPTY
 with cmd.exe. All three use vt100 for the screen. Terminal output and
 unsaved buffers stay out of agent prompts unless the user adds them.

@@ -26,6 +26,8 @@ jump from a Git patch to a line and return to your previous selection.
 [Start a task in a worktree](desktop/README.md#start-a-task-in-a-worktree)
 and compare your work with a local branch. Review a whole file before
 [staging it and committing locally](desktop/README.md#stage-and-commit).
+[Split the terminal](desktop/README.md#terminal-and-shortcuts) to watch
+one shell while you work in another.
 Add a patch or selection to a draft. Run two read-only turns in
 separate chats or [review individual edits and commands](desktop/README.md#ask-about-a-project)
 in one chat. Try the [sample project](desktop/README.md#try-it-without-a-provider)
