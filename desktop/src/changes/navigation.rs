@@ -7,32 +7,42 @@ pub struct Row<'a> {
 }
 
 pub fn numbered(patch: &str) -> impl Iterator<Item = Row<'_>> {
-    let (mut old, mut new) = (0, 0);
-    let take = |counter: &mut usize| {
-        let value = *counter;
-        *counter += 1;
-        (value != 0).then_some(value)
-    };
-    patch.lines().map(move |text| {
-        let (left, right) = match text.as_bytes().first() {
+    resumed(patch, Numbers::default())
+}
+
+pub(super) fn resumed(patch: &str, mut numbers: Numbers) -> impl Iterator<Item = Row<'_>> {
+    patch.lines().map(move |text| numbers.row(text))
+}
+
+// The next line number on each side, or zero before the first hunk.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Numbers {
+    old: usize,
+    new: usize,
+}
+
+impl Numbers {
+    pub(super) fn row<'a>(&mut self, text: &'a str) -> Row<'a> {
+        let take = |counter: &mut usize| {
+            let value = *counter;
+            *counter += 1;
+            (value != 0).then_some(value)
+        };
+        let (old, new) = match text.as_bytes().first() {
             Some(b'@') => {
                 let start = |part: &str| part.get(1..)?.split_once(',')?.0.parse::<usize>().ok();
                 let mut fields = text.split_ascii_whitespace().skip(1);
-                old = fields.next().and_then(start).unwrap_or(0);
-                new = fields.next().and_then(start).unwrap_or(0);
+                self.old = fields.next().and_then(start).unwrap_or(0);
+                self.new = fields.next().and_then(start).unwrap_or(0);
                 (None, None)
             }
-            Some(b'+') => (None, take(&mut new)),
-            Some(b'-') => (take(&mut old), None),
-            Some(b' ') => (take(&mut old), take(&mut new)),
+            Some(b'+') => (None, take(&mut self.new)),
+            Some(b'-') => (take(&mut self.old), None),
+            Some(b' ') => (take(&mut self.old), take(&mut self.new)),
             _ => (None, None),
         };
-        Row {
-            old: left,
-            new: right,
-            text,
-        }
-    })
+        Row { old, new, text }
+    }
 }
 
 #[derive(Clone)]
@@ -149,7 +159,12 @@ fn scope_label(scope: super::Scope, reference: Option<&super::Reference>) -> Str
 
 impl crate::Project {
     fn expanded_patch(&self) -> Option<&super::Change> {
-        if self.dock != Some(crate::project::Dock::Changes) || self.comparing || self.stale {
+        self.open_patch().filter(|_| !self.stale)
+    }
+
+    // An outdated patch can still be read. Nothing can be done with it.
+    pub(super) fn open_patch(&self) -> Option<&super::Change> {
+        if self.dock != Some(crate::project::Dock::Changes) || self.comparing {
             return None;
         }
         self.snapshot
@@ -206,7 +221,7 @@ impl crate::Project {
     // rest of the patch. A line shortened on screen is not offered.
     pub fn comment_target(&self, owner: usize, row: usize, diff: &Row) -> Option<CommentTarget> {
         let file = self.expanded_patch()?;
-        if row >= PREVIEW_LINES || diff.text.len() > PREVIEW_WIDTH {
+        if row / PREVIEW_LINES != self.patch_page() || diff.text.len() > PREVIEW_WIDTH {
             return None;
         }
         let (line, added) = match (diff.old, diff.new) {

@@ -284,6 +284,7 @@ enum Command {
     ChangedLines,
     OpenChange(usize, changes::Location),
     Patch(usize),
+    PatchPage(changes::PageTarget),
     ReviewDraft(String),
     HideDock,
     Editor,
@@ -2357,9 +2358,14 @@ impl Axio {
             }
             Command::Compare => self.compare(window, cx),
             Command::ReviewDraft(path) => reload = self.project_mut().review_draft(&path),
-            Command::Patch(i) => {
-                let p = self.project_mut();
-                p.patch = if p.patch == Some(i) { None } else { Some(i) };
+            Command::Patch(i) => self.project_mut().toggle_patch(i),
+            Command::PatchPage(target) => {
+                let owner = self.index;
+                if self.project_mut().turn_page(owner, &target) {
+                    self.project().show_patch();
+                } else {
+                    self.tell("The comparison changed. Check the file again.");
+                }
             }
             Command::Editor => {
                 self.project_mut().dock = Some(Dock::Editor);

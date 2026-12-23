@@ -366,6 +366,8 @@ thread_local! {
     static DECISION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static HISTORY: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static PATCH: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -411,6 +413,96 @@ pub async fn history_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 "Git action clipped at {percent}% {buttons:?}"
             );
         }
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.dock_width = width;
+            app.sidebar = sidebar;
+            app.set_text_size(size);
+            cx.notify();
+        })
+        .unwrap();
+    super::prepare_viewport(handle.into(), original, cx).await;
+}
+
+pub fn measure_patch(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    PATCH.set(items);
+}
+
+pub fn measure_turns(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    TURNS.with_borrow_mut(|turns| turns.push(items));
+}
+
+// Draw only the open page. Turning from the end of one page starts the next
+// at its top, and the controls stay put in a narrow panel at either size.
+pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let original = AnyWindowHandle::from(handle)
+        .update(cx, |_, w, _| w.viewport_size())
+        .unwrap();
+    super::prepare_viewport(handle.into(), gpui::size(px(920.), original.height), cx).await;
+    let (width, sidebar, size) = handle
+        .update(cx, |app, _, _| {
+            let old = (app.dock_width, app.sidebar, app.text_size);
+            app.sidebar = false;
+            app.dock_width = px(386.);
+            old
+        })
+        .unwrap();
+    for percent in [100, 150] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.set_text_size(crate::theme::TextSize::read(percent).unwrap());
+                assert!(!app.compact(w));
+                cx.notify();
+            })
+            .unwrap();
+        let mut columns = Vec::new();
+        for (page, rows) in [(0, 400), (1, 400), (2, 101)] {
+            handle
+                .update(cx, |app, _, _| {
+                    app.project().change_scroll.scroll_to_bottom()
+                })
+                .unwrap();
+            draw(handle, cx);
+            handle
+                .update(cx, |app, w, cx| {
+                    let target = app.project().page_target(app.index, page).unwrap();
+                    app.act(Command::PatchPage(target), w, cx);
+                    assert_eq!(app.project().patch_page(), page);
+                })
+                .unwrap();
+            PATCH.take();
+            TURNS.take();
+            draw(handle, cx);
+            let (patch, turns) = (PATCH.take(), TURNS.take());
+            let panel = handle
+                .read_with(cx, |app, _| app.project().change_scroll.bounds())
+                .unwrap();
+            assert_eq!(patch.len(), rows, "drew another page at {percent}%");
+            assert_eq!(turns.len(), 2, "missing page controls");
+            for shown in [&patch[0], &turns[0][0]] {
+                assert!(
+                    shown.top() >= panel.top() && shown.bottom() <= panel.bottom(),
+                    "page {page} opened away from its top at {percent}% {shown:?} in {panel:?}"
+                );
+            }
+            for controls in turns {
+                assert_eq!(controls.len(), 2);
+                for b in &controls {
+                    assert!(
+                        b.left() >= panel.left()
+                            && b.right() <= panel.right()
+                            && b.size.height >= px(30.),
+                        "page control clipped at {percent}% {b:?} in {panel:?}"
+                    );
+                }
+                columns.push((controls[0].left(), controls[1].left()));
+            }
+        }
+        assert!(
+            columns.iter().all(|c| *c == columns[0]),
+            "page controls moved at {percent}% {columns:?}"
+        );
     }
     handle
         .update(cx, |app, _, cx| {

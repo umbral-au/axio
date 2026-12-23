@@ -381,12 +381,14 @@ impl Axio {
     }
     fn changes(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.project();
-        let mut list = column()
-            .id(format!("changes-{}", self.index))
-            .flex_1()
-            .overflow_y_scroll()
-            .p(px(15.))
-            .gap(px(6.));
+        let scroll = |list: Div| {
+            list.id(format!("changes-{}", self.index))
+                .flex_1()
+                .overflow_y_scroll()
+                .p(px(15.))
+                .gap(px(6.))
+        };
+        let mut list = column().gap(px(6.));
         let mut drafts = p.buffers.iter().filter(|(_, b)| b.dirty()).peekable();
         let has_drafts = drafts.peek().is_some();
         if has_drafts {
@@ -446,7 +448,7 @@ impl Axio {
             }
         };
         if p.comparing {
-            return list
+            return scroll(list)
                 .child(muted(format!("Reading {}…", title.to_lowercase())))
                 .into_any_element();
         }
@@ -544,7 +546,7 @@ impl Axio {
         let snapshot = match &p.snapshot {
             Some(Ok(s)) => s,
             Some(Err(e)) => {
-                return list
+                return scroll(list)
                     .child(
                         column()
                             .flex_1()
@@ -575,7 +577,7 @@ impl Axio {
                     )
                     .into_any_element();
             }
-            None => return list.into_any_element(),
+            None => return scroll(list).into_any_element(),
         };
         let (added, removed) = snapshot
             .files
@@ -654,7 +656,7 @@ impl Axio {
                 |s, text| s.child(muted(text)),
             );
         if clean {
-            return list
+            return scroll(list)
                 .child(
                     column()
                         .flex_1()
@@ -735,9 +737,15 @@ impl Axio {
                     )
                 }),
         );
+        // Everything above the files is one child, so file `i` is always
+        // child `i + 1` for show_patch. Only this list keeps its position,
+        // which survives the short list shown while a comparison runs.
+        let mut list = scroll(column())
+            .track_scroll(&p.change_scroll)
+            .child(list.flex_shrink_0());
         for (i, file) in snapshot.files.iter().enumerate() {
             let open = p.patch == Some(i);
-            list = list.child(
+            let mut entry = column().gap(px(6.)).flex_shrink_0().child(
                 button(
                     format!("delta-{i}"),
                     file.path.clone(),
@@ -792,14 +800,19 @@ impl Axio {
                         cx,
                     ));
                 }
-                list = list.child(actions);
+                entry = entry.child(actions);
+                let page = p.patch_page();
+                let summary = file.pages.summary(page);
+                let paged = file.pages.count() > 1;
+                if paged && let Some(text) = summary.clone() {
+                    entry = entry.child(self.patch_pages("top", text, paged, cx));
+                }
                 let mut patch = column()
                     .flex_shrink_0()
                     .font_family("Menlo")
                     .text_size(type_size(12.))
                     .line_height(type_size(19.));
-                let mut lines = changes::numbered(&file.patch).enumerate();
-                for (n, diff) in lines.by_ref().take(changes::PREVIEW_LINES) {
+                for (n, diff) in file.pages.view(&file.patch, page) {
                     let line = diff.text;
                     let (fg, bg) = match line.as_bytes().first() {
                         Some(b'+') => (STATUS_SUCCESS_FG, DIFF_ADDED_BG),
@@ -873,16 +886,78 @@ impl Axio {
                             .children(comment),
                     );
                 }
-                if lines.next().is_some() {
-                    patch = patch.child(muted(format!(
-                        "Showing the first {} lines.",
-                        changes::PREVIEW_LINES
-                    )));
+                #[cfg(feature = "window-trial")]
+                let patch = patch.on_children_prepainted(window_trial::interaction::measure_patch);
+                entry = entry.child(patch);
+                if let Some(text) = summary {
+                    entry = entry.child(self.patch_pages("bottom", text, paged, cx));
                 }
-                list = list.child(patch);
             }
+            list = list.child(entry);
         }
         list.into_any_element()
+    }
+
+    // Both controls keep their place on every page, so clicking Next again
+    // on the last page never turns back.
+    fn patch_pages(
+        &self,
+        end: &'static str,
+        summary: String,
+        paged: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let p = self.project();
+        let page = p.patch_page();
+        let mut controls = row().flex_wrap().gap(px(4.));
+        for (label, name, to) in [
+            (
+                "Previous lines",
+                "Previous patch lines",
+                page.checked_sub(1),
+            ),
+            ("Next lines", "Next patch lines", Some(page + 1)),
+        ] {
+            let control = match to.and_then(|to| p.page_target(self.index, to)) {
+                Some(target) => button(
+                    format!("{name}-{end}"),
+                    label,
+                    None,
+                    Command::PatchPage(target),
+                    cx,
+                )
+                .aria_label(name)
+                .into_any_element(),
+                None => row()
+                    .h(px(32.))
+                    .px(px(7.))
+                    .border_2()
+                    .border_color(CLEAR)
+                    .flex_shrink_0()
+                    .text_color(TEXT_MUTED)
+                    .child(label)
+                    .into_any_element(),
+            };
+            controls = controls.child(control);
+        }
+        #[cfg(feature = "window-trial")]
+        let controls = controls.on_children_prepainted(window_trial::interaction::measure_turns);
+        column()
+            .flex_shrink_0()
+            .gap(px(4.))
+            .child(muted(summary))
+            .when(paged, |s| s.child(controls))
+    }
+}
+
+impl Project {
+    /// Brings the open file's row to the top of the Changes list. A request
+    /// left for the next frame could move a comparison that finishes first.
+    pub fn show_patch(&self) {
+        let list = &self.change_scroll;
+        if let Some(row) = self.patch.and_then(|file| list.bounds_for_item(file + 1)) {
+            list.set_offset(gpui::point(px(0.), list.bounds().top() - row.top()));
+        }
     }
 }
 fn counts(added: usize, removed: usize) -> Div {

@@ -443,8 +443,10 @@ impl Axio {
             let result = task.await;
             let _ = this.update_in(cx, move |app, _, cx| {
                 let p = &mut app.projects[index];
-                p.comparing = false;
-                p.snapshot = Some(result);
+                p.finish_comparison(result);
+                if p.patch.is_none() {
+                    p.change_scroll.set_offset(gpui::Point::default());
+                }
                 cx.notify();
             });
         })

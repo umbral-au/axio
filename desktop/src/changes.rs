@@ -5,13 +5,17 @@ pub mod branches;
 pub mod commit;
 pub mod history;
 mod navigation;
+mod pages;
 pub mod review;
 pub mod stage;
 pub mod worktrees;
 mod write;
-pub use navigation::{
-    CommentTarget, Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget, numbered,
-};
+#[cfg(test)]
+use navigation::numbered;
+pub use navigation::{CommentTarget, Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget};
+#[cfg(test)]
+pub(crate) use pages::long_snapshot;
+pub use pages::{PageTarget, Pages, Place};
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs;
@@ -83,6 +87,20 @@ pub struct Change {
     pub added: usize,
     pub removed: usize,
     pub patch: String,
+    pub pages: Pages,
+}
+
+impl Change {
+    fn note(path: String, note: &str) -> Self {
+        Self {
+            stamp: None,
+            path,
+            added: 0,
+            removed: 0,
+            pages: Pages::new(note),
+            patch: note.into(),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -418,42 +436,44 @@ fn patches(
             continue;
         }
         let change = match (text(&before), text(&disk)) {
-            (Some(a), Some(b)) if scope.is_none() && a == b => Change {
-                stamp: None,
+            // diff-tree lists a regular file with identical bytes only
+            // when its executable bit changed.
+            (Some(a), Some(b)) if scope.is_none() && a == b => Change::note(
                 path,
-                added: 0,
-                removed: 0,
-                // diff-tree lists a regular file with identical bytes only
-                // when its executable bit changed.
-                patch: match (&before, &disk) {
+                match (&before, &disk) {
                     (Side::Missing, _) => "Added an empty file.",
                     (_, Side::Missing) => "Deleted an empty file.",
                     _ => "Changed the executable bit.",
-                }
-                .into(),
-            },
+                },
+            ),
             _ if matches!((&before, &disk), (Side::Bytes(a), Side::Bytes(b)) if a == b) => continue,
             (Some(a), Some(b)) => {
                 if endings.contains(&path) && b.replace("\r\n", "\n") == a {
                     continue;
                 }
                 let (added, removed, patch) = diff(a, b);
+                let mut pages = Pages::new(&patch);
+                // Screen both whole files, since a page can start partway
+                // through a key. Commits already leave these files out.
+                if pages.count() > 1
+                    && scope.is_some()
+                    && [a, b]
+                        .into_iter()
+                        .any(|text| crate::drafts::sensitive(&format!("f:{path}"), text))
+                {
+                    pages.hold();
+                }
                 Change {
                     stamp: (scope.is_some() && matches!(disk, Side::Bytes(_)))
                         .then(|| crate::drafts::fingerprint(b.as_bytes())),
                     path,
                     added,
                     removed,
+                    pages,
                     patch,
                 }
             }
-            _ => Change {
-                stamp: None,
-                path,
-                added: 0,
-                removed: 0,
-                patch: note(&before, &disk).into(),
-            },
+            _ => Change::note(path, note(&before, &disk)),
         };
         if files.len() == FILES || written + change.patch.len() > PATCHES {
             snapshot.truncated = true;
@@ -600,6 +620,7 @@ fn untracked(
             path: name.into(),
             added,
             removed,
+            pages: Pages::new(&patch),
             patch,
         });
     }
@@ -1491,6 +1512,7 @@ mod navigation_tests {
         p.snapshot = Some(Ok(Snapshot {
             files: vec![Change {
                 path: "story.md".into(),
+                pages: Pages::new(&patch),
                 patch: patch.clone(),
                 stamp: None,
                 added: 1,
@@ -1541,6 +1563,7 @@ mod navigation_tests {
         p.snapshot = Some(Ok(Snapshot {
             files: vec![Change {
                 path: path.into(),
+                pages: Pages::new(&patch),
                 patch,
                 stamp: None,
                 added: 1,

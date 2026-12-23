@@ -83,6 +83,8 @@ pub struct Project {
     pub reference: Option<Arc<crate::changes::Reference>>,
     pub snapshot: Option<Result<crate::changes::Snapshot, &'static str>>,
     pub patch: Option<usize>,
+    pub place: Option<crate::changes::Place>,
+    pub change_scroll: gpui::ScrollHandle,
     pub stale: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
