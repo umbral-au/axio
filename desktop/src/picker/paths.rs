@@ -563,6 +563,18 @@ mod file_drops {
         fs::write(&outside, "outside").unwrap();
         let directory = root.join("folder");
         fs::create_dir(&directory).unwrap();
+        // Joining onto a verbatim Windows path normalizes away the parent.
+        let mut traversal = directory.as_os_str().to_owned();
+        traversal.push(std::path::MAIN_SEPARATOR_STR);
+        traversal.push("..");
+        traversal.push(std::path::MAIN_SEPARATOR_STR);
+        traversal.push("a.rs");
+        let traversal = PathBuf::from(traversal);
+        assert!(
+            traversal
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        );
         fs::create_dir(root.join("target")).unwrap();
         for name in [
             ".env",
@@ -580,7 +592,7 @@ mod file_drops {
             root.join("absent"),
             PathBuf::from("a.rs"),
             root.join("target/log"),
-            root.join("folder/../a.rs"),
+            traversal,
             root.join(".env"),
             root.join("secret.txt"),
             root.join("mislead\u{202e}.rs"),
