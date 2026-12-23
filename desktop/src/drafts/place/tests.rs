@@ -49,6 +49,23 @@ fn the_choice_outlives_its_projects_and_a_day_of_use_renews_them() {
 }
 
 #[test]
+fn a_clock_that_moves_back_never_drops_the_list() {
+    let (base, root) = (fixture(), fixture());
+    let mut place = Place::create(&base).unwrap();
+    place.save(vec![row(&root, 9 * TTL)], false).unwrap();
+    drop(place);
+    let mut place = Place::load(&base, 10).unwrap().unwrap();
+    assert_eq!(place.rows, [row(&root, 10)], "a later time counts as now");
+    // The launch writes that before it opens anything, so the project can
+    // still expire.
+    place.save(vec![row(&root, 11)], true).unwrap();
+    drop(place);
+    assert_eq!(Place::load(&base, 12).unwrap().unwrap().rows.len(), 1);
+    let place = Place::load(&base, 10 + TTL).unwrap().unwrap();
+    assert!(place.rows.is_empty());
+}
+
+#[test]
 fn a_launch_that_stops_while_opening_is_noticed_once() {
     let (base, root) = (fixture(), fixture());
     let mut place = Place::create(&base).unwrap();

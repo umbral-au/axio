@@ -106,11 +106,14 @@ impl Place {
             .filter(|rows| rows.len() <= LIMIT)
             .ok_or_else(reject)?;
         for row in rows {
-            let row = Row::read(row)?;
+            let mut row = Row::read(row)?;
             if place.rows.iter().any(|r| r.path == row.path) {
                 return Err(reject());
             }
-            if now.checked_sub(row.time).is_some_and(|age| age < TTL) {
+            // The clock can move back. The next save would lose a row that is
+            // left out here, so a later time counts as now.
+            row.time = row.time.min(now);
+            if now - row.time < TTL {
                 place.rows.push(row);
             }
         }
