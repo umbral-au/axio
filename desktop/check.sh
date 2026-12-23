@@ -255,20 +255,20 @@ for folder in [work, state]:
 # The app starts with only the system folders, as from Finder. The command
 # needs a tool that only this user's startup files can find.
 found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
-sort = "sort"
+copy = "type"
 if os.name == "posix":
-    sort = "tide-sort"
+    copy = "tide-copy"
     found["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     (state / "tools").mkdir()
-    (state / "tools/tide-sort").write_text('#!/bin/sh\n[ -z "$TIDE_SECRET" ] && exec sort "$@"\n')
-    (state / "tools/tide-sort").chmod(0o755)
+    (state / "tools/tide-copy").write_text('#!/bin/sh\n[ -z "$TIDE_SECRET" ] && exec cat "$@"\n')
+    (state / "tools/tide-copy").chmod(0o755)
     for name in [".zshrc", ".bash_profile"]:
         (state / name).write_text("[ -t 0 ] || sleep 2\nexport TIDE_SECRET=1\n"
                                   "export PATH=~/tools:$PATH\nPS1='reef> '\n")
 turn = state / "turn.json"
 turn.write_text(json.dumps({"replies":[
     [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}},
-     {"tool_call":{"id":"s","name":"shell","arguments":{"command":sort + " made.txt > seen.txt"}}}],
+     {"tool_call":{"id":"s","name":"shell","arguments":{"command":copy + " made.txt > seen.txt"}}}],
     [{"text":"Finished."}]]}))
 run = subprocess.run([bin_dir / app.name, "--window-trial", work, "--test-access"], cwd=root,
                      env=dict(found, AXIO_DEV_SCRIPT=str(turn)),
