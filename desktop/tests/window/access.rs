@@ -3,6 +3,9 @@
 use super::interaction::{draw, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::agent::Mode;
+use crate::choice::Catalogue;
+use crate::work::queue::Flow;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) -> bool {
@@ -85,6 +88,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(!send(handle, cx, "second"), "the chat asked again");
     assert_eq!(finish(handle, cx).await, "Complete");
     queue(handle, cx).await;
+    holds(handle, cx).await;
     clear();
 
     handle
@@ -185,6 +189,216 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     clear_draft(handle, cx);
     handle
         .update(cx, |app, w, cx| app.act(Command::Chat(project, 0), w, cx))
+        .unwrap();
+    clear_draft(handle, cx);
+}
+
+async fn until(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    what: &str,
+    done: impl Fn(&Axio) -> bool,
+) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !handle.read_with(cx, |app, _| done(app)).unwrap() {
+        assert!(Instant::now() < end, "waited too long: {what}");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
+}
+
+// Long enough for the work loop to send what it should not.
+async fn stays_put(handle: WindowHandle<Axio>, cx: &mut AsyncApp, state: &str) {
+    cx.background_executor()
+        .timer(Duration::from_millis(300))
+        .await;
+    handle
+        .read_with(cx, |app, _| {
+            let chat = app.project().chat();
+            assert!(!chat.agent.running(), "sent while: {state}");
+            assert_eq!(chat.follow_ups.len(), 1);
+            assert_eq!(chat.queue_state(), state);
+        })
+        .unwrap();
+}
+
+fn models() -> Result<Catalogue, &'static str> {
+    Catalogue::parse(
+        r#"{"spec":"cove:shell","aliases":[],"credentials":"none","default":true,"reasoning":null}"#,
+        r#"{"key":"reasoning","value":null}"#,
+    )
+}
+
+fn agree(app: &mut Axio, provider: &str) {
+    app.project_mut().chat_mut().agent.consent = Some(provider.into());
+}
+
+// What keeps a message back when its turn has come.
+async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    // Stop works on a message that is about to go, not only on a turn.
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("held");
+            app.act(Command::QueueFollowUp, w, cx);
+            app.act(Command::SendQueued, w, cx);
+            assert_eq!(app.project().chat().queue_state(), "Waiting to send");
+            app.act(Command::Stop, w, cx);
+        })
+        .unwrap();
+    stays_put(handle, cx, "Paused").await;
+
+    // The same goes while the engine lists its models. The check can end
+    // with the queue stopped, a dialog open or another provider chosen.
+    handle
+        .update(cx, |app, w, cx| {
+            let token = Arc::new(());
+            let check = |app: &mut Axio| {
+                app.project_mut().chat_mut().flow = Flow::Checking(token.clone());
+                assert_eq!(app.project().chat().queue_state(), "Sending…");
+            };
+            agree(app, "cove");
+            check(app);
+            app.act(Command::Stop, w, cx);
+            app.checked(&token, models(), w, cx);
+            assert_eq!(app.project().chat().queue_state(), "Paused");
+
+            check(app);
+            app.confirming = true;
+            app.checked(&token, models(), w, cx);
+            assert_eq!(app.project().chat().queue_state(), "Waiting to send");
+            app.confirming = false;
+            app.act(Command::Stop, w, cx);
+
+            agree(app, "reef");
+            check(app);
+            app.checked(&token, models(), w, cx);
+            assert_eq!(app.project().chat().queue_state(), "Paused");
+            let problem = app.notice.problem.take().unwrap();
+            assert!(problem.contains("this provider"), "{problem}");
+            assert!(!app.work().running());
+
+            // Nothing is lost if the engine cannot start.
+            agree(app, "cove");
+            check(app);
+            let gone = app.project().root.join("gone");
+            let root = std::mem::replace(&mut app.project_mut().root, gone);
+            app.checked(&token, models(), w, cx);
+            app.project_mut().root = root;
+            let problem = app.notice.problem.take().unwrap();
+            assert!(problem.contains("Could not start"), "{problem}");
+            let chat = app.project().chat();
+            assert_eq!(&*chat.follow_ups[0].text, "held");
+            assert_eq!(chat.queue_state(), "Paused");
+
+            // With nothing in the way it goes, to the model that was checked.
+            check(app);
+            app.checked(&token, models(), w, cx);
+            let chat = app.project().chat();
+            assert!(chat.agent.running() && chat.follow_ups.is_empty());
+            let answer = chat.agent.history.last().unwrap();
+            assert_eq!(&*answer.prompt, "held");
+            assert!(answer.used.contains("cove:shell"), "{}", answer.used);
+        })
+        .unwrap();
+    finish(handle, cx).await;
+
+    // A message waits for an open dialog and goes by itself afterwards.
+    handle
+        .update(cx, |app, w, cx| {
+            agree(app, "");
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("after the dialog");
+            app.act(Command::QueueFollowUp, w, cx);
+            app.act(Command::SendQueued, w, cx);
+            app.confirming = true;
+        })
+        .unwrap();
+    stays_put(handle, cx, "Waiting to send").await;
+    handle
+        .update(cx, |app, _, _| app.confirming = false)
+        .unwrap();
+    until(handle, cx, "a send after a dialog", |app| {
+        app.project().chat().follow_ups.is_empty()
+    })
+    .await;
+    assert_eq!(finish(handle, cx).await, "Complete");
+
+    // Another project can be on screen.
+    type_and(
+        handle,
+        cx,
+        vec![("away", Command::Ask), ("follows", Command::QueueFollowUp)],
+    );
+    let at = handle
+        .update(cx, |app, w, cx| {
+            let at = (app.index, app.project().selected);
+            app.act(Command::Chat(0, 0), w, cx);
+            assert_eq!(app.index, 0);
+            at
+        })
+        .unwrap();
+    until(handle, cx, "a send in another project", |app| {
+        let chat = &app.projects[at.0].work.chats[at.1];
+        !chat.agent.running() && chat.follow_ups.is_empty()
+    })
+    .await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chat(at.0, at.1), w, cx);
+            assert!(prompts(app, at.1).ends_with(&["away", "follows"]));
+        })
+        .unwrap();
+
+    // A chat that never agreed to a provider asks before its first message.
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("held");
+            app.act(Command::QueueFollowUp, w, cx);
+            app.project_mut().chat_mut().agent.consent = None;
+            app.act(Command::SendQueued, w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+            assert_eq!(app.editor.text(), "held");
+        })
+        .unwrap();
+    draw(handle, cx);
+    answer(handle, cx, 0).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.work().running());
+            agree(app, "");
+            app.act(Command::QueueFollowUp, w, cx);
+        })
+        .unwrap();
+
+    // A reply that ends while its queue waits for an edit is news.
+    let (project, chat) = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::NextFollowUp, w, cx);
+            app.act(Command::Ask, w, cx);
+            assert!(app.work().running());
+            app.editor.raw.borrow_mut().insert("edited");
+            app.act(Command::QueueFollowUp, w, cx);
+            app.act(Command::NextFollowUp, w, cx);
+            let at = (app.index, app.project().selected);
+            app.act(Command::NewChat, w, cx);
+            at
+        })
+        .unwrap();
+    until(handle, cx, "the turn beside an edit", |app| {
+        !app.work().running()
+    })
+    .await;
+    handle
+        .update(cx, |app, w, cx| {
+            let from = &app.work().chats[chat];
+            assert_eq!(from.queue_state(), "Waits for your edit");
+            assert!(from.unread, "a finished reply went unnoticed");
+            app.act(Command::Chat(project, chat), w, cx);
+            assert_eq!(app.editor.text(), "edited");
+        })
         .unwrap();
     clear_draft(handle, cx);
 }

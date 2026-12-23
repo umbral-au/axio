@@ -25,7 +25,8 @@ enum Next {
     Ready,
 }
 
-const UNASKED: &str = "Load it and send it yourself to choose what this chat may do.";
+const UNASKED: &str =
+    "Load it and send it yourself, so Axio can ask what this chat may do with this provider.";
 
 impl Chat {
     /// Whether the draft is a queued message that the user took out to edit.
@@ -35,7 +36,7 @@ impl Chat {
 
     /// Lets the queue go on after a turn that finished. Any other end may
     /// change what the next message should say, so that is up to the user.
-    pub fn turn_ended(&mut self) -> bool {
+    pub fn turn_ended(&mut self) {
         let finished = self
             .agent
             .history
@@ -47,7 +48,24 @@ impl Chat {
         {
             self.flow = Flow::Due;
         }
-        matches!(self.flow, Flow::Due)
+    }
+
+    /// Whether the next message has left the queue or is about to.
+    pub fn moves_on(&self) -> bool {
+        self.agent.running() || matches!(self.flow, Flow::Checking(_))
+    }
+
+    /// Stops the turn the user confirmed. If it ended first, what they meant
+    /// to stop is the queue.
+    pub fn stop_turn(&mut self, id: u64) -> Option<&'static str> {
+        if self.agent.stop_target(id) {
+            return None;
+        }
+        Some(if self.pause_queue() {
+            "That turn has already ended. Its queue is paused."
+        } else {
+            "That turn has already ended."
+        })
     }
 
     pub fn turn_started(&mut self) {
@@ -59,11 +77,11 @@ impl Chat {
 
     /// Keeps the next message back. False if it was not about to go.
     pub fn pause_queue(&mut self) -> bool {
-        let going = matches!(self.flow, Flow::Due | Flow::Checking(_));
-        if going {
-            self.flow = Flow::Follows;
+        if !matches!(self.flow, Flow::Due | Flow::Checking(_)) {
+            return false;
         }
-        going
+        self.flow = Flow::Follows;
+        !self.follow_ups.is_empty() || self.edits_queued()
     }
 
     /// Call when the draft is emptied or moves away. A message the user took
@@ -72,6 +90,12 @@ impl Chat {
         if self.recalled.take().is_some() {
             self.pause_queue();
         }
+    }
+
+    pub fn clear_draft(&mut self) {
+        self.note.clear();
+        self.cursor = 0;
+        self.drop_draft();
     }
 
     pub fn queue_paused(&self) -> bool {
@@ -149,7 +173,7 @@ impl Axio {
             for n in 0..self.projects[i].work.chats.len() {
                 match self.projects[i].next_queued(n) {
                     Next::Nothing => {}
-                    Next::Unasked => self.keep_queued(i, n, UNASKED, window),
+                    Next::Unasked => self.keep_queued(i, n, UNASKED, window, cx),
                     Next::Ready if !pending => self.send_next(i, n, window, cx),
                     Next::Ready | Next::Blocked => waits = true,
                 }
@@ -171,32 +195,39 @@ impl Axio {
             .spawn(async move { picker::models::listed(&root, true) });
         cx.spawn_in(window, async move |this, cx| {
             let list = list.await;
-            let _ = this.update_in(cx, |app, window, cx| {
-                // Projects can close and queues can change meanwhile.
-                let found = app.projects.iter().enumerate().find_map(|(i, p)| {
-                    let owns =
-                        |c: &Chat| matches!(&c.flow, Flow::Checking(t) if Arc::ptr_eq(t, &token));
-                    Some((i, p.work.chats.iter().position(owns)?))
-                });
-                let Some((i, n)) = found else { return };
-                app.projects[i].work.chats[n].flow = Flow::Due;
-                if app.on_screen(i, n) {
-                    app.capture_prompt();
-                }
-                cx.notify();
-                if app.decision_pending(window)
-                    || !matches!(app.projects[i].next_queued(n), Next::Ready)
-                {
-                    return app.watch_work(window, cx);
-                }
-                let choice = &app.projects[i].work.chats[n].agent.choice;
-                match list.map_err(str::to_owned).and_then(|l| l.plan(choice)) {
-                    Ok(plan) => app.send_planned(i, n, Some(plan), window, cx),
-                    Err(e) => app.keep_queued(i, n, &e, window),
-                }
-            });
+            let _ = this.update_in(cx, |app, window, cx| app.checked(&token, list, window, cx));
         })
         .detach();
+    }
+
+    /// Goes on after the model check. Projects can close and queues,
+    /// permissions and dialogs can change while it runs.
+    pub fn checked(
+        &mut self,
+        token: &Arc<()>,
+        list: Result<choice::Catalogue, &'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let found = self.projects.iter().enumerate().find_map(|(i, p)| {
+            let owns = |c: &Chat| matches!(&c.flow, Flow::Checking(t) if Arc::ptr_eq(t, token));
+            Some((i, p.work.chats.iter().position(owns)?))
+        });
+        let Some((i, n)) = found else { return };
+        self.projects[i].work.chats[n].flow = Flow::Due;
+        if self.on_screen(i, n) {
+            self.capture_prompt();
+        }
+        cx.notify();
+        if self.decision_pending(window) || !matches!(self.projects[i].next_queued(n), Next::Ready)
+        {
+            return self.watch_work(window, cx);
+        }
+        let choice = &self.projects[i].work.chats[n].agent.choice;
+        match list.map_err(str::to_owned).and_then(|l| l.plan(choice)) {
+            Ok(plan) => self.send_planned(i, n, Some(plan), window, cx),
+            Err(e) => self.keep_queued(i, n, &e, window, cx),
+        }
     }
 
     fn send_planned(
@@ -209,18 +240,18 @@ impl Axio {
     ) {
         let provider = plan.as_ref().map_or("", choice::Plan::provider);
         let Some(mode) = self.projects[i].work.chats[n].agent.agreed(provider) else {
-            return self.keep_queued(i, n, UNASKED, window);
+            return self.keep_queued(i, n, UNASKED, window, cx);
         };
         let item = match self.projects[i].take_queued(n, 0) {
             Ok(item) => item,
-            Err(reason) => return self.keep_queued(i, n, reason, window),
+            Err(reason) => return self.keep_queued(i, n, reason, window, cx),
         };
         if let Err(e) = self.launch_turn(i, n, mode, plan.as_ref(), &item.text) {
             let p = &mut self.projects[i];
             p.work.chats[n].follow_ups.push_front(item);
             let _ = p.save_queues(drafts::now());
             let reason = format!("Could not start the bundled Axio engine. {e}");
-            return self.keep_queued(i, n, &reason, window);
+            return self.keep_queued(i, n, &reason, window, cx);
         }
         if self.on_screen(i, n) {
             self.editor.set_prompts(&self.project().chat().recall());
@@ -230,7 +261,14 @@ impl Axio {
         cx.notify();
     }
 
-    fn keep_queued(&mut self, i: usize, n: usize, reason: &str, window: &mut Window) {
+    fn keep_queued(
+        &mut self,
+        i: usize,
+        n: usize,
+        reason: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let active = window.is_window_active();
         let away = !active || !self.on_screen(i, n);
         let chat = &mut self.projects[i].work.chats[n];
@@ -243,6 +281,7 @@ impl Axio {
         self.fail(format!(
             "A queued message in “{label}” was not sent. {reason}"
         ));
+        cx.notify();
     }
 
     /// Starts this chat's queue, or lets it go on after the running turn.
@@ -258,8 +297,8 @@ impl Axio {
         if chat.agent.running() {
             return self.tell("The queue goes on when this turn finishes.");
         }
-        if chat.agent.access.is_none() && chat.note.is_empty() {
-            // The question what this chat may do is asked about a draft.
+        if chat.agent.consent.is_none() && chat.note.is_empty() {
+            // Sending a draft is what asks about this chat and its provider.
             self.act(Command::NextFollowUp, window, cx);
             return self.act(Command::Ask, window, cx);
         }

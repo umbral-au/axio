@@ -1177,7 +1177,7 @@ impl Axio {
                     Ok(Ok(Some(path))) => match project::save_copy(&path, &text) {
                         Ok(()) => {
                             if clear && app.projects[target].work.chats[chat].note == text {
-                                app.projects[target].work.chats[chat].note.clear();
+                                app.projects[target].work.chats[chat].clear_draft();
                                 if target == app.index && app.project().selected == chat {
                                     app.display_chat(window, cx);
                                 }
@@ -2184,6 +2184,8 @@ impl Axio {
             Command::Stop => {
                 if let Some(id) = self.project().chat().agent.target() {
                     self.confirm_stop(id, window, cx);
+                } else if self.project_mut().chat_mut().pause_queue() {
+                    self.tell("Queue paused. Nothing was sent.");
                 } else if self.projects.iter().any(|p| p.work.running()) {
                     self.tell("This chat is idle. Open Agent activity to find the running turn.");
                 } else {

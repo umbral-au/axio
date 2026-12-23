@@ -14,7 +14,8 @@ fn ended(chat: &mut Chat, status: &'static str) -> bool {
     let mut answer = agent::Answer::default();
     answer.status = status;
     chat.agent.history.push(answer);
-    chat.turn_ended()
+    chat.turn_ended();
+    matches!(chat.flow, Flow::Due)
 }
 
 #[test]
@@ -46,7 +47,23 @@ fn only_a_turn_that_finished_lets_the_next_message_go() {
     answer.status = "Finished with errors";
     answer.notice = "Axio did not report how an action ended.".into();
     chat.agent.history.push(answer);
-    assert!(!chat.turn_ended());
+    chat.turn_ended();
+    assert!(chat.queue_paused());
+}
+
+#[test]
+fn a_stop_that_comes_too_late_stops_the_queue_instead() {
+    let mut chat = Chat::default();
+    let ended_late = "That turn has already ended.";
+    assert_eq!(chat.stop_turn(7), Some(ended_late));
+    queue(&mut chat, "next");
+    assert!(ended(&mut chat, "Complete"));
+    assert!(chat.stop_turn(7).unwrap().contains("queue is paused"));
+    assert!(chat.queue_paused());
+    // Nothing is left to pause once the last message is gone.
+    assert!(ended(&mut chat, "Complete"));
+    chat.follow_ups.clear();
+    assert_eq!(chat.stop_turn(7), Some(ended_late));
 }
 
 #[test]
@@ -74,8 +91,7 @@ fn dropping_an_edited_message_sends_nothing_behind_it() {
     queue(&mut chat, "two");
     chat.recall_next().unwrap();
     assert!(ended(&mut chat, "Complete"));
-    chat.note.clear();
-    chat.drop_draft();
+    chat.clear_draft();
     assert!(chat.queue_paused());
     // A draft that was never queued has no say.
     assert!(ended(&mut chat, "Complete"));

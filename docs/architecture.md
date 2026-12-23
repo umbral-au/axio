@@ -257,20 +257,21 @@ presence without indexing pending messages.
 The work loop [sends the first follow-up](../desktop/src/work/queue.rs)
 of a chat after a turn that finished, on screen or not. A failed or
 stopped turn, a refused action or one with an unknown outcome pauses the
-queue. So does any reason a message cannot go. Before sending, Axio
-checks the model off the main thread, then rechecks the queue, folder,
-open dialogs and the permission agreed for that provider. It never asks
-for or widens a permission in the background. The message leaves the
-queue and its recovery copy before the engine starts, and returns to
-both if the engine cannot start. After a crash it can be lost but not
-sent twice. A message loaded for editing holds back those behind it.
+queue. So does Stop while a message waits, or any reason one cannot go.
+Before sending, Axio checks the model off the main thread, then rechecks
+the queue, folder, open dialogs and the permission agreed for that
+provider. It never asks for or widens a permission in the background.
+The message leaves the queue and its recovery copy before the engine
+starts, and returns to both if the engine cannot start. After a crash it
+can be lost but not sent twice. A message loaded for editing holds back
+those behind it.
 
 [Follow-up recovery](../desktop/src/drafts/queues.rs) has separate consent,
 a separate lease and a seven-day lifetime per item. A saved session hash
 associates pending messages with their chat. Recovery checks capacity
 before merging, leaves the composer alone and keeps the queue paused
-until the user starts it.
-Unsaved queues return in new chats. Draft snapshots exclude the queue.
+until the user starts it. Unsaved queues return in new chats. Draft
+snapshots exclude the queue.
 
 The [model chooser](../desktop/src/choice.rs) reads the CLI's offline
 catalogue. A chat's model and reasoning choice are checked for the send

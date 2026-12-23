@@ -296,6 +296,7 @@ impl Axio {
                     let mut unsaved = false;
                     let mut refresh = false;
                     let mut signal = false;
+                    let mut replies = Vec::new();
                     for (i, p) in app.projects.iter_mut().enumerate() {
                         let mut ended = false;
                         let mut assigned = Vec::new();
@@ -322,9 +323,8 @@ impl Axio {
                             }
                             if running && !chat.agent.running() {
                                 ended = true;
-                                // The next queued message is the one to answer for.
-                                chat.unread = !chat.turn_ended()
-                                    && (!visible || i != app.index || n != p.selected);
+                                chat.turn_ended();
+                                replies.push((i, n, before));
                                 p.stale |= outdates(Activity::TurnEnded);
                                 #[cfg(axio_appkit)]
                                 if let Some(answer) = chat.agent.history.last() {
@@ -339,13 +339,7 @@ impl Axio {
                                     );
                                 }
                             }
-                            signal |= !app.quiet
-                                && attention::needed(active, before, chat.waiting())
-                                && chat
-                                    .agent
-                                    .history
-                                    .last()
-                                    .is_some_and(|answer| answer.status != "Stopped");
+                            signal |= attention::needed(active, before, chat.waiting());
                         }
                         let update = work.terminals.pump();
                         draining |= update.active;
@@ -369,10 +363,22 @@ impl Axio {
                     {
                         redraw = true;
                     }
-                    if signal {
+                    let waits = app.send_due(window, cx);
+                    for (i, n, before) in replies {
+                        let away = !visible || (i, n) != (app.index, app.project().selected);
+                        let chat = &mut app.projects[i].work.chats[n];
+                        // If the queue goes on, the last reply is the news.
+                        chat.unread = away && !chat.moves_on();
+                        signal |= attention::needed(active, before, chat.waiting())
+                            && chat
+                                .agent
+                                .history
+                                .last()
+                                .is_some_and(|answer| answer.status != "Stopped");
+                    }
+                    if signal && !app.quiet {
                         window.request_attention();
                     }
-                    let waits = app.send_due(window, cx);
                     let busy = waits || app.projects.iter().any(|p| p.work.busy());
                     app.show_waiting(window, cx);
                     if refresh {
@@ -559,16 +565,11 @@ impl Axio {
             let accepted = matches!(decision.await, Ok(1));
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
-                if accepted && (app.index, app.project().selected) == (project, chat) {
-                    let chat = app.project_mut().chat_mut();
-                    if !chat.agent.stop_target(id) {
-                        let paused = chat.pause_queue();
-                        app.tell(if paused {
-                            "That turn has already ended. Its queue is paused."
-                        } else {
-                            "That turn has already ended."
-                        });
-                    }
+                if accepted
+                    && (app.index, app.project().selected) == (project, chat)
+                    && let Some(late) = app.project_mut().chat_mut().stop_turn(id)
+                {
+                    app.tell(late);
                 }
                 cx.notify();
             });

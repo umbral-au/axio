@@ -325,8 +325,7 @@ impl Axio {
         chat.dialogue
             .begin(request.id, question, chat.agent.history.len());
         if typed {
-            chat.note.clear();
-            chat.cursor = 0;
+            chat.clear_draft();
             self.display_chat(window, cx);
         } else {
             self.editor.set_prompts(&self.project().chat().recall());

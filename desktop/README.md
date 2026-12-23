@@ -1390,11 +1390,12 @@ if a message cannot be sent. A tool error that the agent worked past does
 not pause it. Messages wait while an action needs your review, a dialog
 is open or another turn is using the folder.
 
-Choose **Send next** beside the prompt to start a paused queue, or
+**Pause** or **Stop** keeps back a message that is waiting or about to
+send. Choose **Send next** beside the prompt to start a paused queue, or
 **Send next queued follow-up** in the command palette. The row shows
 whether the queue is paused. After a pause, the next turn you send that
-finishes also starts it again. A chat with no remembered permission asks
-before its first message goes.
+finishes also starts it again. If the chat has not yet asked what the
+agent may do, **Send next** asks first.
 
 The command palette also offers **Queue follow-up in this chat** while
 idle. That message waits for the chat’s next turn or **Send next**. If a

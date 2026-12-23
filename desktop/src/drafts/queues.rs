@@ -496,7 +496,9 @@ impl Axio {
              Each copy expires seven days after you queue it. Expired copies are removed \
              while this is on or when you next open the project. \
              Large or sensitive follow-ups may be skipped. Some secrets can still be saved.\n\n\
-             Loading a follow-up into the composer removes its copy. Nothing is ever sent for you."
+             Loading or sending a follow-up removes its copy. A queue with recovered \
+             follow-ups stays paused until you start it. Other queued follow-ups still send \
+             in order after a turn finishes."
         );
         let (title, detail, choices) = match held {
             Some(n) => {

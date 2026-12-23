@@ -402,7 +402,9 @@ async fn wait_queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp, state: &str) 
 async fn check_queued(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.project_mut().chat_mut().agent.access = Some(crate::agent::Mode::ReadOnly);
+            let agent = &mut app.project_mut().chat_mut().agent;
+            agent.access = Some(crate::agent::Mode::ReadOnly);
+            agent.consent = Some("openai".into());
             app.act(Command::QueueFollowUp, w, cx);
             assert!(app.editor.text().is_empty());
             app.act(Command::SendQueued, w, cx);
@@ -430,7 +432,8 @@ async fn check_queued(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::Dismiss, w, cx);
             app.act(Command::NextFollowUp, w, cx);
             assert_eq!(app.editor.text(), "lagoon draft two");
-            app.project_mut().chat_mut().agent.access = None;
+            let agent = &mut app.project_mut().chat_mut().agent;
+            (agent.access, agent.consent) = (None, None);
         })
         .unwrap();
 }

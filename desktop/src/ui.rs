@@ -3038,6 +3038,15 @@ impl Axio {
                                 }),
                             )
                         })
+                        .when(
+                            count > 0 && !p.chat().queue_paused() && !p.chat().agent.running(),
+                            |s| {
+                                s.child(
+                                    button("pause-queue", "Pause", Icon::Stop, Command::Stop, cx)
+                                        .aria_label("Keep the next follow-up from sending"),
+                                )
+                            },
+                        )
                         .child(if empty {
                             button(
                                 "load-next",

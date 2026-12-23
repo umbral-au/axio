@@ -1061,7 +1061,8 @@ permission modes keep working names until the first terminal release.
       and the agent out of the PATH lookup and clean shells.
   63. Send queued follow-ups in order, one after each turn that finishes,
       also in chats off screen. Pause after a failed or stopped turn, a
-      refused action, an unknown outcome or a failed send. Wait for
+      refused action, an unknown outcome or a failed send, and when the
+      user stops a message that waits. Wait for
       reviews, dialogs, an edited message and other turns in the folder.
       Never widen a permission, change a draft or send a recovered
       message before the user starts the queue.
@@ -1070,8 +1071,10 @@ permission modes keep working names until the first terminal release.
   queues, a busy folder and a chat without a permission.
   [Agent tests](../../desktop/src/agent/tests.rs) cover a stop that comes
   too late and a refusal hidden by a tool error. The
-  [window trial](../../desktop/tests/window/access.rs) sends two messages
-  off screen beside two drafts, then pauses on a refused action, and the
+  [window trial](../../desktop/tests/window/access.rs) sends off screen
+  beside two drafts and from another project. It also covers Stop, an open
+  dialog, a changed provider, a refused action and an engine that cannot
+  start. The
   [history trial](../../desktop/tests/window/history.rs) keeps a message
   that is taken back or fails the model check.
 - **Verification for 62.** [Shell tests](../../desktop/src/shell/tests.rs)
