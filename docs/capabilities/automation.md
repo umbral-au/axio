@@ -837,10 +837,10 @@ permission modes keep working names until the first terminal release.
 ## AUT-037 · Native desktop application
 
 - **Need.** Ask about a project, review agent actions and edit in one window.
-- **Behaviour.** Keep a conversation, unsaved edits and a terminal per
-  project. Confirm before sending. Use the CLI's session store and show
-  whether a turn completed, stopped or failed, what each tool step acted
-  on and why a turn failed.
+- **Behaviour.** Keep conversations, unsaved edits and up to four terminal
+  tabs per project. Confirm before sending. Use the CLI's session store
+  and show whether a turn completed, stopped or failed, what each tool
+  step acted on and why a turn failed.
 - **Scope.** Local macOS, Windows and Linux source builds and development
   archives. Packaging for distribution is separate. Windows and Linux share the
   [Rust text surfaces](../../desktop/src/portable/mod.rs) and
@@ -1035,6 +1035,13 @@ permission modes keep working names until the first terminal release.
       Warn before replacing a separately staged version.
   56. Confirm a local commit after reviewing the staged paths, message,
       identity and branch. Leave other changes on disk and never push.
+  57. Name terminal tabs and show two shells side by side. Scroll either
+      shell and send input to the selected shell only. Keep both tabs
+      alive when the window narrows or the user leaves the split.
+- **Verification for 57.** [Tab tests](../../desktop/src/work/terminals.rs)
+  check name validation, shell identity, restart, focus order and close.
+  The [terminal trial](../../desktop/tests/window/output.rs) checks
+  naming, pointer focus, marked text, scrolling and narrow layouts.
 - **Verification for 55 and 56.** [Staging tests](../../desktop/src/changes/stage.rs)
   check path scope, partial staging, filters and stale plans. [Commit tests](../../desktop/src/changes/commit.rs)
   check copied worktree records, hidden changes, hooks and diverging results.

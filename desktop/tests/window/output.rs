@@ -7,10 +7,15 @@ use gpui::{
 };
 
 thread_local! {
+    static PANES: std::cell::RefCell<Vec<Bounds<Pixels>>> = const { std::cell::RefCell::new(Vec::new()) };
     static TABS: std::cell::RefCell<Vec<Bounds<Pixels>>> = const { std::cell::RefCell::new(Vec::new()) };
     static ADD: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) };
     static OPEN: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) };
 }
+pub fn terminal_panes(items: Vec<Bounds<Pixels>>, _: &mut gpui::Window, _: &mut gpui::App) {
+    PANES.set(items);
+}
+
 pub fn terminal_tabs(items: Vec<Bounds<Pixels>>, _: &mut gpui::Window, _: &mut gpui::App) {
     TABS.set(items);
 }
@@ -729,6 +734,8 @@ async fn terminal_sessions(
         })
         .unwrap();
     draw(cx);
+    exercise_pair(handle, cx, &draw, first, second).await;
+    draw(cx);
     let buttons = TABS.take();
     assert_eq!(buttons.len(), 4, "two tabs, new and close");
     handle
@@ -761,6 +768,9 @@ async fn terminal_sessions(
             app.act(Command::Restart(second), w, cx);
             let next = app.work().terminals.current();
             assert_ne!(next, Some(second));
+            assert_eq!(app.work().terminals.label(next.unwrap()), Some("Server"));
+            app.act(Command::SetTerminalName(second, "stale".into()), w, cx);
+            assert_eq!(app.work().terminals.label(next.unwrap()), Some("Server"));
             app.act(Command::CloseTerminal(second), w, cx);
             assert!(!app.confirming && app.work().terminals.current() == next);
         })
@@ -886,5 +896,191 @@ async fn terminal_sessions(
         .unwrap();
     eprintln!(
         "Terminal tabs passed. Checked hidden exit, restart, stale actions, IME, capacity and busy state."
+    );
+}
+
+async fn exercise_pair(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    draw: &impl Fn(&mut AsyncApp),
+    first: u64,
+    second: u64,
+) {
+    use gpui::{ScrollDelta, ScrollEvent, point, px};
+    let (sidebar, zoom) = handle
+        .update(cx, |app, w, cx| {
+            let prev = (app.sidebar, app.text_size);
+            app.sidebar = false;
+            app.set_text_size(crate::theme::TextSize::read(85).unwrap());
+            app.act(Command::Commands, w, cx);
+            app.field.set("Rename terminal", 8, 15, "", cx);
+            app.choose(w, cx);
+            assert_eq!(app.picker.as_ref().unwrap().terminal_name, Some(second));
+            app.field
+                .set("overly long name for a terminal", 29, 0, "", cx);
+            app.choose(w, cx);
+            assert!(app.picker.is_some());
+            app.field.set("Server", 29, 6, "", cx);
+            app.act(Command::SetTerminalName(second, "Old".into()), w, cx);
+            assert!(app.picker.is_some());
+            app.choose(w, cx);
+            assert_eq!(app.work().terminals.label(second), Some("Server"));
+            assert!(app.terminal_focus.is_focused(w));
+            app.act(Command::Commands, w, cx);
+            app.field.set("Show terminal 1 beside", 8, 0, "", cx);
+            app.choose(w, cx);
+            assert_eq!(app.work().terminals.pair(), Some([second, first]));
+            assert_eq!(app.work().terminals.current(), Some(first));
+            app.act(Command::SplitTerminal(first, None), w, cx);
+            assert_eq!(app.work().terminals.list().count(), 2);
+            prev
+        })
+        .unwrap();
+    draw(cx);
+    let panes = PANES.take();
+    assert_eq!(panes.len(), 3);
+    assert!((panes[0].size.width - panes[2].size.width).abs() <= px(1.));
+    let before = handle
+        .update(cx, |app, _, _| {
+            let left = app.work_mut().terminals.partner_mut().unwrap();
+            left.parser.process(&b"server\r\n".repeat(60));
+            let size = left.parser.screen().size();
+            let right = app.work().shell().unwrap();
+            assert_eq!(size, right.parser.screen().size());
+            assert!(app.grid_origin.get().x >= panes[2].left());
+            right.mark.borrow_mut().text = "編".into();
+            right.parser.screen().scrollback()
+        })
+        .unwrap();
+    click(handle, cx, panes[0]);
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(
+                app.work().terminals.current(),
+                Some(first),
+                "switched during composition"
+            );
+            app.work().shell().unwrap().mark.borrow_mut().text.clear();
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(
+                PlatformInput::Scroll(ScrollEvent {
+                    position: panes[0].center(),
+                    delta: ScrollDelta::Pixels(point(px(0.), px(124.))),
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.work().terminals.current(), Some(first));
+            assert_eq!(
+                app.work().shell().unwrap().parser.screen().scrollback(),
+                before
+            );
+            assert!(
+                app.work()
+                    .terminals
+                    .partner_shell()
+                    .unwrap()
+                    .parser
+                    .screen()
+                    .scrollback()
+                    > 0
+            );
+        })
+        .unwrap();
+    click(handle, cx, panes[0]);
+    draw(cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.work().terminals.current(), Some(second));
+            assert!(app.grid_origin.get().x < panes[0].right());
+            assert!(app.terminal_focus.is_focused(w));
+            assert!(!app.terminal_action_current(&Command::Interrupt(first), w));
+            assert!(app.terminal_action_current(&Command::Interrupt(second), w));
+            app.act(Command::SingleTerminal(first, second), w, cx);
+            assert_eq!(app.work().terminals.pair(), Some([second, first]));
+            app.sidebar = true;
+            app.set_text_size(crate::theme::TextSize::read(150).unwrap());
+            cx.notify();
+        })
+        .unwrap();
+    PANES.take();
+    draw(cx);
+    assert!(PANES.take().is_empty());
+    handle
+        .update(cx, |app, _, cx| {
+            app.sidebar = false;
+            app.set_text_size(crate::theme::TextSize::read(85).unwrap());
+            cx.notify();
+        })
+        .unwrap();
+    draw(cx);
+    assert_eq!(PANES.take().len(), 3);
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::SingleTerminal(second, first), w, cx);
+            assert!(app.work().terminals.pair().is_none());
+            assert_eq!(app.work().terminals.list().count(), 2);
+            app.act(Command::Commands, w, cx);
+            app.field.set("Split terminal", 8, 0, "", cx);
+            app.choose(w, cx);
+            assert_eq!(app.work().terminals.list().count(), 3);
+            assert_eq!(app.work().terminals.partner(), Some(second));
+            app.act(Command::Commands, w, cx);
+            app.field.set("Focus other terminal pane", 8, 0, "", cx);
+            app.choose(w, cx);
+            assert_eq!(app.work().terminals.current(), Some(second));
+            app.act(Command::FindOutput, w, cx);
+            assert!(app.output.is_some());
+        })
+        .unwrap();
+    PANES.take();
+    draw(cx);
+    assert!(PANES.take().is_empty(), "snapshot must replace both panes");
+    let new = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::CloseFind, w, cx);
+            app.work().terminals.partner().unwrap()
+        })
+        .unwrap();
+    draw(cx);
+    // Dispatch the first key after the click without waiting for a new frame.
+    click(handle, cx, PANES.take()[2]);
+    for key in ["e", "x", "i", "t", "space", "2", "3", "enter"] {
+        list_key(handle, cx, key);
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.work().terminals.current(), Some(new));
+            assert!(app.work().terminals.partner_shell().unwrap().running());
+            app.work().shell().unwrap().running()
+        })
+        .unwrap()
+    {
+        assert!(std::time::Instant::now() < end, "split shell did not exit");
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(20))
+            .await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.work().shell().unwrap().exit, Some(23));
+            app.act(Command::CloseTerminal(new), w, cx);
+            assert_eq!(app.work().terminals.current(), Some(second));
+            assert!(app.work().terminals.pair().is_none());
+            app.sidebar = sidebar;
+            app.set_text_size(zoom);
+            cx.notify();
+        })
+        .unwrap();
+    eprintln!(
+        "Terminal panes passed. Checked names, keyboard input, pointer focus, composition, wheel, zoom, snapshot and close."
     );
 }

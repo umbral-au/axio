@@ -2,7 +2,7 @@
 mod navigation;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
-pub use navigation::output::{grid_controls, snapshot_controls, terminal_tabs};
+pub use navigation::output::{grid_controls, snapshot_controls, terminal_panes, terminal_tabs};
 #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
 pub use navigation::paths::prompt_controls;
 pub use navigation::precision::measure_find;

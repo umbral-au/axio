@@ -2,6 +2,7 @@ mod terminals;
 use super::*;
 use crate::{project::Chat, terminal::Terminal};
 use std::time::Duration;
+pub(super) use terminals::terminal_label;
 
 #[cfg(unix)]
 pub fn shutdown(
@@ -251,6 +252,7 @@ impl Axio {
                         && (app.project().dock.is_none() || !app.compact(window));
                     let mut busy = false;
                     let mut redraw = false;
+                    let mut partner_changed = false;
                     let mut draining = false;
                     let mut unsaved = false;
                     let mut refresh = false;
@@ -303,6 +305,7 @@ impl Axio {
                         let update = work.terminals.pump();
                         draining |= update.active;
                         if i == app.index {
+                            partner_changed = update.partner_changed && work.panel;
                             if update.redraw && work.panel {
                                 app.grid_link = false;
                                 redraw = true;
@@ -316,6 +319,11 @@ impl Axio {
                         if ended {
                             refresh |= i == app.index;
                         }
+                    }
+                    // Output on the other side does not change the hovered location.
+                    if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
+                    {
+                        redraw = true;
                     }
                     if signal {
                         window.request_attention();

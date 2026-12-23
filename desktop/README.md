@@ -1379,6 +1379,23 @@ the current shell and asks first if it is running. **Restart** replaces
 an exited shell. Closing a project or quitting stops its shells.
 Terminal sessions are never restored on startup.
 
+Choose **Rename terminal** in Commands for a short tab name such as
+“Server”. Clear the field and press Return to restore the number.
+Names survive a shell restart and disappear when you close the tab.
+
+To watch a server while running tests, choose **Split terminal** in
+Commands to start a second shell. To use an existing shell instead,
+search Commands for **Show terminal** and choose the other tab. Click
+inside a pane or choose **Focus other terminal pane** to switch input.
+Only the selected shell receives keys, pasted text and **Interrupt**.
+Scroll either pane without changing focus. Find shows a snapshot of
+the selected shell. Return to the live view to see both again.
+
+If the window gets too narrow, only the selected shell is visible.
+Widen the window or hide the sidebar to see both. **Unsplit terminal**
+keeps both tabs running. Opening a new tab or switching to a third
+one also leaves the split view. Closing a pane selects its partner.
+
 Composed text stays in the terminal input preview until committed.
 Moving focus away cancels the composition. At a Unix shell prompt,
 Ctrl or Alt with ← or → moves by word. In a foreground program,
@@ -1596,8 +1613,9 @@ The trial switches between two disposable worktrees, checks separate
 drafts and edits, compares with a local branch and rejects stale choices.
 The portable trial cancels and confirms creation from the selected
 branch, and checks which committed files appear. It opens four terminals,
-observes a background exit, restarts a tab and checks that old controls
-cannot act on its replacement. The portable window also checks confirm
+checks naming, pane focus, marked input, independent scrolling and
+zoom, observes a background exit, restarts a tab and checks that old
+controls cannot act on its replacement. The portable window also checks confirm
 and cancel for opening a worktree and closing a running shell.
 In a disposable terminal, the trial exercises the shortcut and clicks
 the rendered buttons to add live and snapshot selections. It verifies

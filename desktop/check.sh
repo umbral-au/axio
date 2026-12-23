@@ -120,6 +120,7 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
             or b"Filtered project search passed." not in run.stdout
             or b"Separate edits passed." not in run.stdout
             or b"Terminal tabs passed." not in run.stdout
+            or b"Terminal panes passed." not in run.stdout
             or b"Terminal excerpt passed." not in run.stdout
             or b"Terminal location passed." not in run.stdout
             or b"Diagnostic clicks passed." not in run.stdout

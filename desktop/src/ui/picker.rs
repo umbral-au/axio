@@ -94,6 +94,7 @@ impl Axio {
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
             }
+            _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
             } else if self.git_check.is_some() {
@@ -133,6 +134,8 @@ impl Axio {
                     } else {
                         "Enter a line or a line and column, such as 42 or 42:8."
                     }
+                } else if picker.terminal_name.is_some() {
+                    "Use up to 24 visible characters on one line."
                 } else if picker.commit {
                     "Enter a one-line commit message. You’ll review the files before committing."
                 } else if picker.task.is_some() {
@@ -350,6 +353,8 @@ impl Axio {
             "Jump to changed line"
         } else if let Some(purpose) = picker.branches {
             purpose.title()
+        } else if picker.terminal_name.is_some() {
+            "Rename terminal"
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
@@ -424,6 +429,7 @@ impl Axio {
                             })
                             .when(
                                 self.index != 0
+                                    && picker.terminal_name.is_none()
                                     && !picker.commit
                                     && picker.task.is_none()
                                     && picker.branches.is_none()
