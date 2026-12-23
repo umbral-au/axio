@@ -149,6 +149,26 @@ impl Loaded {
         ) && self.found.waiting().next().is_some()
     }
 
+    /// One line naming the files whose rules apply although the folder is
+    /// not trusted, when nothing in them waits for an answer.
+    pub(crate) fn only_rules(&self) -> Option<String> {
+        if !self.narrows() || self.unapplied().next().is_some() {
+            return None;
+        }
+        let mut files: Vec<&str> = self
+            .found
+            .waiting()
+            .filter_map(|entry| entry.file.as_deref())
+            .collect();
+        files.dedup();
+        let review = crate::launcher::hint("Run axio here to review them and decide");
+        Some(format!(
+            "Only the ask and deny rules in {} apply, because this folder is not trusted yet. \
+             {review}.",
+            files.join(" and ")
+        ))
+    }
+
     /// One line naming the project settings that are not applied and why,
     /// when there are any.
     pub(crate) fn untrusted(&self) -> Option<String> {

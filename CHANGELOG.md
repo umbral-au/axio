@@ -284,8 +284,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 - A project's own [ask and deny rules](docs/architecture.md#settings-and-trust)
   now apply before you trust its folder, so a new clone or worktree is no
   longer less strict than the original. They can only make Axio ask or
-  refuse more. A project's model and reasoning level still wait for your
-  trust, and choosing **No** turns its rules off too.
+  refuse more, and a refusal names the file. A project's model and
+  reasoning level still wait for your trust, and choosing **No** turns
+  its rules off too.
   ([#234](https://github.com/umbral-au/axio/pull/234))
 - Block undo when a command changed the same file, another edit came
   between two file writes, or the containing folder now points elsewhere.

@@ -57,6 +57,7 @@ pub struct Rule {
     tool: String,
     pattern: Option<String>,
     exact: bool,
+    file: Option<String>,
 }
 
 impl Rule {
@@ -77,7 +78,14 @@ impl Rule {
             tool: tool.into(),
             pattern: pattern.map(str::to_owned),
             exact: false,
+            file: None,
         })
+    }
+
+    /// Names the file the rule comes from in the reasons it gives.
+    pub fn from_file(mut self, name: &str) -> Rule {
+        self.file = Some(name.into());
+        self
     }
 
     /// A rule for `tool` that matches only `text`, each character as
@@ -90,6 +98,7 @@ impl Rule {
             tool: tool.into(),
             pattern: Some(text.into()),
             exact: true,
+            file: None,
         }
     }
 
@@ -116,9 +125,13 @@ impl Rule {
             Decision::Ask => "asks for approval",
             Decision::Deny => "forbids it",
         };
+        let reason = match &self.file {
+            Some(file) => format!("the rule {self} in {file} {effect}"),
+            None => format!("the rule {self} {effect}"),
+        };
         Verdict {
             decision: self.decision,
-            reason: format!("the rule {self} {effect}"),
+            reason,
         }
     }
 

@@ -114,7 +114,7 @@ live is part of the open data-location decision under
   `project_rules_can_narrow_permissions_but_never_widen_them`;
   `tests/cli/settings.rs`
   `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`,
-  `rules_alone_apply_before_trust_with_nothing_left_out_to_report` and
+  `rules_alone_apply_before_trust_and_say_where_they_come_from` and
   `a_projects_rule_beats_what_the_user_allows_before_trust`;
   `tests/cli/interactive/trust.rs`
   `trusting_a_folder_lists_what_would_apply_and_applies_only_what_narrows`,

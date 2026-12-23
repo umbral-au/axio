@@ -113,6 +113,32 @@ fn declining_keeps_the_settings_off_and_is_not_asked_again() {
     assert!(session.exit().success());
 }
 
+/// Deny rules also decide which files `@` offers, so the list is built
+/// again when an answer turns them off.
+#[test]
+fn declining_offers_the_files_that_the_rules_withheld() {
+    let workspace = Workspace::new();
+    let script = edit_script(&workspace);
+    workspace.put(
+        "work/.axio/project-settings.json",
+        r#"{"permissions": {"deny": ["read_file:tide.txt"]}}"#,
+    );
+    workspace.put("work/tide.txt", "high at noon\n");
+    for (answer, applies, offered) in [
+        (&b"\x1b"[..], "rules apply for now.", "No matching files"),
+        (b"\r", "This folder's settings stay off.", "Enter sends"),
+    ] {
+        let mut session = Session::start(&workspace, Some(&script));
+        session.shows(QUESTION);
+        std::thread::sleep(AFTER_GUARD);
+        session.type_until(answer, applies);
+        session.type_until(b"@tide.txt", offered);
+        session.type_until(b"\x03", "Ask Axio");
+        session.send(b"\x04");
+        assert!(session.exit().success());
+    }
+}
+
 #[test]
 fn escape_keeps_the_rules_and_leaves_the_question_for_the_next_session() {
     let workspace = Workspace::new();

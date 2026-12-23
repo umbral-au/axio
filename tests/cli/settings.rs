@@ -238,7 +238,7 @@ fn an_undecided_folder_only_narrows_and_lists_the_settings_that_wait() {
 }
 
 #[test]
-fn rules_alone_apply_before_trust_with_nothing_left_out_to_report() {
+fn rules_alone_apply_before_trust_and_say_where_they_come_from() {
     let workspace = Workspace::new();
     workspace.put(
         "work/.axio/project-settings.json",
@@ -248,8 +248,23 @@ fn rules_alone_apply_before_trust_with_nothing_left_out_to_report() {
     // The read runs without a rule, so the ask rule applies too.
     let read = r#""read_file" "ask""#;
     assert_eq!(decisions, [&[read][..], &DENIED].concat());
-    assert!(notices(&output).is_empty(), "{:?}", notices(&output));
+    assert_eq!(
+        notices(&output),
+        [
+            "Only the ask and deny rules in .axio/project-settings.json apply, because this \
+             folder is not trusted yet. Run axio here to review them and decide."
+        ]
+    );
     let listed = events(&output);
+    let refusals = result(&listed)["refusals"].as_array().unwrap();
+    let reasons: Vec<_> = refusals.iter().map(|refusal| &refusal["reason"]).collect();
+    assert_eq!(
+        reasons[..2],
+        [
+            "the rule ask read_file in .axio/project-settings.json asks for approval",
+            "the rule deny edit_file in .axio/project-settings.json forbids it",
+        ]
+    );
     let event = settings_event(&listed);
     assert_eq!(event["trusted"], false);
     assert_eq!(event["not_applied"], json!([]));

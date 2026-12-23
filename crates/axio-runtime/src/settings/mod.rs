@@ -1353,7 +1353,13 @@ impl Settings {
         self.entries
             .iter()
             .filter_map(|entry| match schema(entry.key)?.kind {
-                Kind::Rules(decision) => Rule::parse(decision, entry.value.as_str()?).ok(),
+                Kind::Rules(decision) => {
+                    let rule = Rule::parse(decision, entry.value.as_str()?).ok()?;
+                    Some(match &entry.file {
+                        Some(file) if entry.layer >= Layer::Project => rule.from_file(file),
+                        _ => rule,
+                    })
+                }
                 _ => None,
             })
             .collect()

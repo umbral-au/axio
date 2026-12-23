@@ -244,7 +244,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let loaded = crate::settings::load(files.root(), &places, options.flags);
     let trusted = loaded.trusted();
     let mut notices = loaded.notices.clone();
-    notices.extend(loaded.untrusted());
+    notices.extend(loaded.untrusted().or_else(|| loaded.only_rules()));
     for notice in &notices {
         stdio::diagnostic(notice);
     }

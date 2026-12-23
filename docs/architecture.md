@@ -2977,8 +2977,10 @@ could not be kept or trusted.
   a folder without a decision that covers its settings, it applies the
   rules. When that or a declined folder leaves settings out, it writes
   one stderr line naming each file, the settings not applied and why,
-  and reports them in a `settings` event with `--json`. A trusted
-  folder's settings apply.
+  and reports them in a `settings` event with `--json`. If the folder
+  has nothing but rules, the line says that those apply. A trusted
+  folder's settings apply. Everywhere, a refusal by a project's rule
+  names its file.
 
 **Verification.** [Unit tests](../crates/axio-runtime/src/settings/tests.rs)
 cover precedence across every layer, key-by-key merging, rule lists and
