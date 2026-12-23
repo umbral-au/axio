@@ -140,7 +140,8 @@ impl Picker {
             ..Default::default()
         };
         'files: for file in &snapshot.files {
-            for row in changes::numbered(&file.patch) {
+            picker.partial |= file.pages.held();
+            for row in file.readable() {
                 let (Some(content), Some(line)) = (row.text.strip_prefix('+'), row.new) else {
                     continue;
                 };
@@ -1420,6 +1421,19 @@ impl Axio {
                     Command::AddPatch(target),
                 ));
             }
+            let page = self.project().patch_page();
+            for (label, page) in [
+                ("Next patch lines", Some(page + 1)),
+                ("Previous patch lines", page.checked_sub(1)),
+            ] {
+                if let Some(target) =
+                    page.and_then(|page| self.project().page_target(self.index, page))
+                {
+                    picker
+                        .entries
+                        .push(Entry::new(label.into(), "", Command::PatchPage(target)));
+                }
+            }
             if snapshot.is_some() {
                 picker.entries.push(Entry::new(
                     "Jump to changed line".into(),
@@ -2282,6 +2296,15 @@ mod tests {
         assert!(p.choice().is_some());
         p.search("main");
         assert!(p.choice().is_some());
+    }
+
+    #[test]
+    fn jumping_to_a_line_leaves_out_lines_hidden_for_credentials() {
+        for (held, listed) in [(false, 900), (true, changes::PREVIEW_LINES - 1)] {
+            let picker = Picker::changes(1, &changes::long_snapshot(held));
+            assert_eq!(picker.entries.len(), listed);
+            assert_eq!(picker.partial, held);
+        }
     }
 
     #[test]

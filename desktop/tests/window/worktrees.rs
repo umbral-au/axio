@@ -252,6 +252,91 @@ async fn review_history(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!("Commit history passed. Selection, stale click, read-only patch and focus.");
 }
 
+async fn compared(handle: WindowHandle<Axio>, command: Command, cx: &mut AsyncApp) {
+    use std::time::{Duration, Instant};
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(command, w, cx);
+            assert!(app.project().comparing);
+        })
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while handle
+        .read_with(cx, |app, _| app.project().comparing)
+        .unwrap()
+    {
+        assert!(Instant::now() < end, "The comparison did not finish");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+}
+
+// Read a long patch from the keyboard. A refresh returns to the same page,
+// even after an earlier file moves the patch down the list.
+async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::changes::Scope;
+    fn row(app: &Axio) -> Option<usize> {
+        let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+        snapshot.files.iter().position(|f| f.path == "long.txt")
+    }
+    let root = handle
+        .read_with(cx, |app, _| app.project().root.clone())
+        .unwrap();
+    let (long, earlier) = (root.join("long.txt"), root.join("earlier.txt"));
+    assert!(!long.exists() && !earlier.exists());
+    let text: String = (1..=900).map(|n| format!("tide {n}\n")).collect();
+    std::fs::write(&long, text).unwrap();
+    compared(handle, Command::CompareScope(Scope::Untracked), cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Patch(row(app).unwrap()), w, cx);
+            assert_eq!(app.project().patch_page(), 0);
+        })
+        .unwrap();
+    for page in [1, 2] {
+        branches(handle, "Next patch lines", cx).await;
+        handle
+            .read_with(cx, |app, _| assert_eq!(app.project().patch_page(), page))
+            .unwrap();
+    }
+    #[cfg(feature = "window-trial")]
+    crate::window_trial::interaction::patch_pages(handle, cx).await;
+    std::fs::write(&earlier, "one\n").unwrap();
+    let reading = gpui::point(gpui::px(0.), gpui::px(-600.));
+    handle
+        .read_with(cx, |app, _| app.project().change_scroll.set_offset(reading))
+        .unwrap();
+    compared(handle, Command::Compare, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            let p = app.project();
+            assert_eq!((p.patch, p.patch_page()), (row(app), 2));
+            assert_eq!(p.change_scroll.offset(), reading);
+            assert!(p.index_target(app.index).is_none() && p.patch_target(app.index).is_none());
+        })
+        .unwrap();
+    branches(handle, "Previous patch lines", cx).await;
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.project().patch_page(), 1))
+        .unwrap();
+    std::fs::write(&long, "tide\n").unwrap();
+    compared(handle, Command::Compare, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(row(app).is_some() && app.project().patch.is_none());
+            assert_eq!(app.project().change_scroll.offset().y, gpui::px(0.));
+        })
+        .unwrap();
+    std::fs::remove_file(&long).unwrap();
+    std::fs::remove_file(&earlier).unwrap();
+    compared(handle, Command::Compare, cx).await;
+    eprintln!("Long patch review passed. Paging, refresh and a changed file.");
+}
+
 async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
     use std::time::{Duration, Instant};
     handle
@@ -289,6 +374,7 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
         .unwrap();
     eprintln!("Branch review passed.");
     review_history(handle, cx).await;
+    long_review(handle, cx).await;
 
     branches(handle, "New task worktree", cx).await;
     let stale = handle

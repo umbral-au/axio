@@ -992,8 +992,8 @@ require separate confirmation.
 Expand a file to see old and new line numbers. Click a line with a new
 number to open it in the editor. **Jump to line** (or **Jump to changed
 line** in Commands) searches added lines by path, line number or text.
-It searches the first 1,000 additions, using up to 160 characters per
-line, and lists up to 80 matches. A jump requires the saved file to match
+It searches the first 1,000 readable additions, using up to 160 characters
+per line, and lists up to 80 matches. A jump requires the saved file to match
 the right side of the comparison, with no unsaved edits. For a staged
 patch, later edits on disk can prevent a jump.
 
@@ -1017,8 +1017,17 @@ changes. Unstaged ignores a difference consisting only of CRLF conversion
 when the repository settings or text attributes explain it. Other
 comparisons use raw bytes. Personal settings and filters can make Git's
 own diff look different. Large comparisons may be partial. The view lists up
-to 500 changes and shows up to 400 patch lines per file. Binary files
-and files over 1 MiB have no text preview.
+to 500 changes. Binary files and files over 1 MiB have no text preview.
+
+A patch over 400 lines opens in pages. Use **Previous lines** and **Next
+lines** above or below the patch, or **Next patch lines** in Commands.
+You can comment on any line of the page you are reading. **Refresh**
+returns to the same page if the file's patch is the same and closes the
+patch if it changed. **Add patch to draft**, staging and committing still
+need every patch involved to fit on one page. If either version of the
+file may contain credentials, only the first page is shown and **Jump to
+line** leaves out the rest. This check can miss secrets or hide ordinary
+files.
 
 ### Review a commit
 

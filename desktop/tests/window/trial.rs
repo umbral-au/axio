@@ -772,7 +772,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| {
             let p = app.project();
             let file = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files[0];
-            let row = super::changes::numbered(&file.patch).nth(2).unwrap();
+            let row = file.readable().nth(2).unwrap();
             p.comment_target(app.index, 2, &row).unwrap()
         })
         .unwrap();

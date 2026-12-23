@@ -1047,6 +1047,16 @@ permission modes keep working names until the first terminal release.
   60. Search recent commits by title, date or ID. Inspect a commit
       against its first parent without changing the index or working
       tree. Keep historical patch and line choices bound to that commit.
+  61. Read a long patch in pages of 400 lines. Keep an unchanged patch
+      open at its page after a refresh and close a changed one. Limit
+      line comments to the open page and whole-patch actions to patches
+      that fit on one page. Show only the first page of a file that may
+      hold credentials.
+- **Verification for 61.** [Page tests](../../desktop/src/changes/pages.rs)
+  cover line numbers, page limits, late choices, refreshed and moved
+  files and credentials in either version. The [window trial](../../desktop/tests/window/worktrees.rs)
+  pages from the keyboard, refreshes and checks the rows drawn, scroll
+  position and controls at 100% and 150% text size.
 - **Verification for 60.** [History tests](../../desktop/src/changes/history.rs)
   cover merges, initial commits, missing parents, scoped history,
   executable bits, empty files and sensitive text. The [window trial](../../desktop/tests/window/worktrees.rs)

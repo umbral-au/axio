@@ -15,6 +15,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Read long patches in pages](desktop/README.md#work-beside-a-chat) in
+  Desktop. Comment on any page and keep your place after a refresh.
+  ([#229](https://github.com/umbral-au/axio/pull/229))
 - [Review a past commit](desktop/README.md#review-a-commit) in Desktop.
   Search by title, date or ID and add a patch or line to a draft.
   ([#228](https://github.com/umbral-au/axio/pull/228))
