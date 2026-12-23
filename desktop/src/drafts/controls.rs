@@ -101,8 +101,7 @@ impl Project {
             })
         {
             let chat = self.chat_mut();
-            chat.note.clear();
-            chat.cursor = 0;
+            chat.clear_draft();
             chat.follow_ups.insert(item.map_or(0, |i| i.index), loaded);
             return Err("Follow-up kept in the queue. Check draft recovery and try again.");
         }

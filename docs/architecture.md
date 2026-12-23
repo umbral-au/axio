@@ -152,6 +152,16 @@ before unlocking a completed checkout. A late completion
 cannot switch a different project. The picker and comparison never
 create a checkout merely by selecting a branch.
 
+[Sending in a new worktree](../desktop/src/picker/launch.rs) joins the
+model check, task creation and the turn under one confirmation. The
+source chat owns the prompt until the engine process has started. Each
+step first checks that the same chat, model choice and prompt are still
+open, and otherwise sends nothing. The turn uses the model that was
+reviewed. The confirmed permission and provider belong to the new
+folder's chat only. A folder's trust covers one path, so rules in the
+project's own settings do not follow it. Desktop states that and does
+not reuse a remembered permission when such settings exist.
+
 The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
 before switching tabs. Adding an expanded patch to a draft checks the
@@ -266,12 +276,26 @@ chat. Removal rechecks the selection after confirmation and rolls back
 if updating the recovery file fails. Retry links identify the latest
 unfinished turn by its run ID. Loading also requires an empty draft.
 Activity can filter on queue
-presence without indexing pending messages. No worker consumes the queue.
+presence without indexing pending messages.
+
+The work loop [sends the first follow-up](../desktop/src/work/queue.rs)
+of a chat after a turn that finished, on screen or not. A failed or
+stopped turn, a refused action or one with an unknown outcome pauses the
+queue. So does Stop while a message waits, or any reason one cannot go.
+Before sending, Axio checks the model off the main thread, then rechecks
+the queue, folder, open dialogs and the permission agreed for that
+provider. It never asks for or widens a permission in the background.
+The message leaves the queue and its recovery copy before the engine
+starts, and returns to both if the engine cannot start. After a crash it
+can be lost but not sent twice. A message loaded for editing holds back
+those behind it.
+
 [Follow-up recovery](../desktop/src/drafts/queues.rs) has separate consent,
 a separate lease and a seven-day lifetime per item. A saved session hash
 associates pending messages with their chat. Recovery checks capacity
-before merging, leaves the composer alone and cannot submit a message.
-Unsaved queues return in new chats. Draft snapshots exclude the queue.
+before merging, leaves the composer alone and keeps the queue paused
+until the user starts it. Unsaved queues return in new chats. Draft
+snapshots exclude the queue.
 
 The [model chooser](../desktop/src/choice.rs) reads the CLI's offline
 catalogue. A chat's model and reasoning choice are checked for the send

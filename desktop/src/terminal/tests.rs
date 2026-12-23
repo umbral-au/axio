@@ -624,7 +624,11 @@ fn closing_shell_hangs_up_its_managed_background_job() {
     let dir = fixture();
     let mut shell = Terminal::launch(&dir, &dir, 16, 78).unwrap();
     until(&mut shell, "❯");
-    shell.send(b"sleep 3 & echo $! > job.pid\r").unwrap();
+    // The job reports itself. Until it runs its own program, it is a copy of
+    // the shell that can miss the hangup.
+    shell
+        .send(b"sh -c 'echo $$ > job.pid; exec sleep 3' &\r")
+        .unwrap();
     let pid = job(&mut shell, &dir);
     drop(shell);
     let end = Instant::now() + Duration::from_millis(800);

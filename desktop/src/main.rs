@@ -299,8 +299,10 @@ enum Command {
     ReusePrompt(u64, bool),
     QueueFollowUp,
     NextFollowUp,
+    SendQueued,
     FollowUps,
     MoveDraft,
+    SendInWorktree,
     MoveDraftTo(std::sync::Arc<picker::DraftTarget>),
     LoadFollowUp(project::Queued),
     MakeNext(project::Queued),
@@ -839,6 +841,9 @@ impl Axio {
         let chat = self.project_mut().chat_mut();
         chat.note = note;
         chat.cursor = cursor;
+        if chat.note.is_empty() {
+            chat.drop_draft();
+        }
     }
     fn capture(&mut self) {
         self.capture_prompt();
@@ -1191,7 +1196,7 @@ impl Axio {
                     Ok(Ok(Some(path))) => match project::save_copy(&path, &text) {
                         Ok(()) => {
                             if clear && app.projects[target].work.chats[chat].note == text {
-                                app.projects[target].work.chats[chat].note.clear();
+                                app.projects[target].work.chats[chat].clear_draft();
                                 if target == app.index && app.project().selected == chat {
                                     app.display_chat(window, cx);
                                 }
@@ -1718,7 +1723,10 @@ impl Axio {
         {
             return;
         }
-        if matches!(cmd, Command::MoveDraft | Command::MoveDraftTo(_)) {
+        if matches!(
+            cmd,
+            Command::MoveDraft | Command::MoveDraftTo(_) | Command::SendInWorktree
+        ) {
             if self.decision_pending(window)
                 || !self.project_composer()
                 || self.checking.is_some()
@@ -2072,6 +2080,7 @@ impl Axio {
             }
             Command::OpenHit(_) => self.open_result(0, window, cx),
             Command::ProjectEdit(action) => self.project_edit(action, window, cx),
+            Command::SendInWorktree => self.send_in_worktree(window, cx),
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
             Command::DropPaths(_) => unreachable!(),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
@@ -2200,6 +2209,8 @@ impl Axio {
             Command::Stop => {
                 if let Some(id) = self.project().chat().agent.target() {
                     self.confirm_stop(id, window, cx);
+                } else if self.project_mut().chat_mut().pause_queue() {
+                    self.tell("Queue paused. Nothing was sent.");
                 } else if self.projects.iter().any(|p| p.work.running()) {
                     self.tell("This chat is idle. Open Agent activity to find the running turn.");
                 } else {
@@ -2210,9 +2221,12 @@ impl Axio {
             Command::Model => self.choose_model(window, cx),
             Command::Access => self.choose_access(window, cx),
             Command::Choose(pick) => self.choose_for_chat(pick, window, cx),
-            Command::QueueFollowUp | Command::NextFollowUp if self.index == 0 => {
+            Command::QueueFollowUp | Command::NextFollowUp | Command::SendQueued
+                if self.index == 0 =>
+            {
                 self.tell("Open a project first.")
             }
+            Command::SendQueued => self.resume_queue(window, cx),
             Command::RemoveFollowUp(item) => self.confirm_removal(item, window, cx),
             Command::MakeNext(item) => {
                 if self.project_mut().chat_mut().make_next(&item) {
@@ -2236,11 +2250,11 @@ impl Axio {
                             self.project().selected
                         ));
                         self.display_chat(window, cx);
-                        self.tell_queue(if queue {
-                            "Queued in this window. Load it to review and send."
+                        if queue {
+                            self.tell_queued(window, cx);
                         } else {
-                            "Follow-up loaded for review."
-                        });
+                            self.tell_queue("Follow-up loaded for review.");
+                        }
                     }
                 }
             }

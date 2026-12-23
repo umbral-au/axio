@@ -2514,10 +2514,11 @@ impl Axio {
     }
 
     #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
-    fn agent_controls(&self, _window: &Window, cx: &mut Context<Self>) -> Div {
+    fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
         let p = self.project();
         let a = &p.chat().agent;
         let work = self.work();
+        let scale = self.text_size.factor();
         let mut controls = row().pb(px(3.)).px(px(5.)).gap(px(6.));
         if self.project_composer() {
             #[cfg(feature = "navigation-trial")]
@@ -2545,6 +2546,24 @@ impl Axio {
             .when(can_send && !p.chat().note.trim().is_empty(), |s| {
                 s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
             })
+            .when(
+                p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
+                |s| {
+                    // The composer is never wider than its column.
+                    let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
+                    let label = if roomy { "New worktree…" } else { "" };
+                    s.child(
+                        button(
+                            "send-worktree",
+                            label,
+                            Icon::Branch,
+                            Command::SendInWorktree,
+                            cx,
+                        )
+                        .aria_label("Send in a new worktree"),
+                    )
+                },
+            )
             .child(if a.running() {
                 button("stop", "Stop", Icon::Stop, Command::Stop, cx).bg(ACTION_DANGER)
             } else if work.active_count() > 1 {
@@ -2653,12 +2672,12 @@ impl Axio {
         let Some((run, r)) = self.project().chat().agent.pending_review() else {
             #[cfg(feature = "voice-local")]
             if !self.voice_controls {
-                return self.agent_controls(window, cx);
+                return self.agent_controls(width, window, cx);
             }
             #[cfg(feature = "voice-demo")]
             return self.prompt_controls(window, cx);
             #[cfg(not(feature = "voice-demo"))]
-            return self.agent_controls(window, cx);
+            return self.agent_controls(width, window, cx);
         };
         let request = r.request;
         let compact = width < px(285. + 240. * self.text_size.factor());
@@ -3014,6 +3033,8 @@ impl Axio {
             .when(self.queue_row(), |s| {
                 let count = p.chat().follow_ups.len();
                 let empty = p.chat().note.is_empty();
+                let state = p.chat().queue_state();
+                let narrow = width < px(285. + 240. * self.text_size.factor());
                 let summary = if p.allows_turn(agent::Mode::ReadOnly) {
                     "Read only available"
                 } else {
@@ -3034,10 +3055,38 @@ impl Axio {
                                     cx,
                                 )
                                 .aria_label(format!(
-                                    "Review {count} queued follow-ups in this window"
+                                    "Review {count} queued follow-ups in this window. {state}"
                                 )),
                             )
+                            .when(!narrow, |s| s.child(muted(state)))
+                            .child(div().flex_1())
                         })
+                        .when(count > 0 && empty && p.chat().queue_paused(), |s| {
+                            let running = p.chat().agent.running();
+                            s.child(
+                                button(
+                                    "send-queued",
+                                    if running { "Resume" } else { "Send next" },
+                                    Icon::Up,
+                                    Command::SendQueued,
+                                    cx,
+                                )
+                                .aria_label(if running {
+                                    "Let the queue go on after this turn"
+                                } else {
+                                    "Send the next follow-up, then the rest in order"
+                                }),
+                            )
+                        })
+                        .when(
+                            count > 0 && !p.chat().queue_paused() && !p.chat().agent.running(),
+                            |s| {
+                                s.child(
+                                    button("pause-queue", "Pause", Icon::Stop, Command::Stop, cx)
+                                        .aria_label("Keep the next follow-up from sending"),
+                                )
+                            },
+                        )
                         .child(if empty {
                             button(
                                 "load-next",
@@ -3049,7 +3098,9 @@ impl Axio {
                             .aria_label("Load next follow-up into the draft for review")
                         } else {
                             button("queue", "Queue", Icon::Chat, Command::QueueFollowUp, cx)
-                                .aria_label("Keep this follow-up in this window for manual sending")
+                                .aria_label(
+                                    "Queue this follow-up to send after the turns before it",
+                                )
                         }),
                 )
             })

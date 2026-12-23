@@ -931,17 +931,17 @@ permission modes keep working names until the first terminal release.
   25. Check edited files for conflicts before saving the batch. Combine
       separate edits in memory and preserve undo. Keep unsaved tabs during
       bulk cleanup. Let users switch wrapping and colour common source tokens.
-  26. Queue follow-ups within a chat, leave them unsent after a turn
-      finishes and require the usual review before sending a loaded draft.
-      Filter Activity by queue presence. Search and reorder only within
-      the current queue, reject stale choices and protect nonempty drafts.
+  26. Queue follow-ups within a chat and require the usual review before
+      sending a loaded draft. Filter Activity by queue presence. Search
+      and reorder only within the current queue, reject stale choices and
+      protect nonempty drafts.
   27. Show a searchable, read-only list of keyboard shortcuts from this
       build. Preserve Settings focus and filtering when switching wrapping.
   28. Offer a fresh tracked comparison after the latest turn writes a file.
       Ignore links for old turns, pending writes or other chats.
   29. Close a project without removing shortcuts or recovery copies. Keep
       presentation preferences, draft recovery and queued messages under
-      independent controls. Restore queues without sending or overwriting
+      independent controls. Restore queues paused, without overwriting
       a draft. Resolve a missing editor file without replacing new content.
   30. Create a folder, move a file with its unsaved buffer or permanently
       delete a clean file after confirmation. Check paths and file identity.
@@ -1060,6 +1060,19 @@ permission modes keep working names until the first terminal release.
       as login shells with startup files and the user's SSH agent, or as
       clean shells by choice. Keep the app's other variables out of both,
       and the agent out of the PATH lookup and clean shells.
+  63. Send queued follow-ups in order, one after each turn that finishes,
+      also in chats off screen. Pause after a failed or stopped turn, a
+      refused action, an unknown outcome or a failed send, and when the
+      user stops a message that waits. Wait for
+      reviews, dialogs, an edited message and other turns in the folder.
+      Never widen a permission, change a draft or send a recovered
+      message before the user starts the queue.
+  64. Send an unsent prompt in a new task worktree after one review of
+      the branch, commit, folder and permission. Suggest a free name
+      that holds no path or likely credential. Say when changes stay
+      behind or the project's own rules will not apply. Keep the prompt
+      in its chat until the engine starts, and send nothing if the user
+      moved on.
   65. Offer one choice, off by default, to open each launch where the
       last window stopped. Return the open projects in order with their
       saved chat, tabs, layout and unsent drafts. Start no work and write
@@ -1073,6 +1086,24 @@ permission modes keep working names until the first terminal release.
   six times across a quit, a crash, an interrupted launch, a missing
   folder, a second copy and an explicit folder, then deletes the copies.
   Folders that hang rather than fail have no automated test.
+- **Verification for 64.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
+  cover suggested names, names in use and uncommitted changes. [Review tests](../../desktop/src/picker/launch.rs)
+  check the text and when a remembered permission is dropped. The
+  [window trial](../../desktop/tests/window/launch.rs) runs a scripted
+  engine through sending, cancelling, renaming, a name taken late, a
+  missing engine and moving to another chat. The [history trial](../../desktop/tests/window/history.rs)
+  covers a failed model check.
+- **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
+  cover each kind of ending, edited and dropped messages, recovered
+  queues, a busy folder and a chat without a permission.
+  [Agent tests](../../desktop/src/agent/tests.rs) cover a stop that comes
+  too late and a refusal hidden by a tool error. The
+  [window trial](../../desktop/tests/window/access.rs) sends off screen
+  beside two drafts and from another project. It also covers Stop, an open
+  dialog, a changed provider, a refused action and an engine that cannot
+  start. The
+  [history trial](../../desktop/tests/window/history.rs) keeps a message
+  that is taken back or fails the model check.
 - **Verification for 62.** [Shell tests](../../desktop/src/shell/tests.rs)
   cover startup noise, hangs, failures, unusable entries and withheld
   variables with fake and installed shells. [Terminal tests](../../desktop/src/terminal/tests.rs)

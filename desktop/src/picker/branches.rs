@@ -4,6 +4,8 @@ use super::*;
 use changes::worktrees::task;
 use changes::{Reference, branches, history};
 
+pub(super) const CHECKOUT: &str = "Only committed files are checked out. Submodule folders stay empty. System and global Git settings are ignored, so line endings may differ.\n\nOnly proceed if you trust this repository. If Git stops, the branch and folder may remain.";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     NewTask,
@@ -27,6 +29,12 @@ pub struct Choice {
 }
 
 impl Choice {
+    pub(super) fn current(root: &Path) -> Arc<Self> {
+        Arc::new(Self {
+            root: root.to_owned(),
+            reference: None,
+        })
+    }
     pub fn label(&self) -> &str {
         match &self.reference {
             None => "Current commit",
@@ -178,6 +186,11 @@ impl Axio {
         if p.loading.is_some() {
             return;
         }
+        if let Some(launch) = p.launch.clone() {
+            self.dismiss_picker(window, cx);
+            self.review_launch(launch, Some(name), window, cx);
+            return;
+        }
         if self.creating_worktree {
             p.task_error = Some((name, "Wait for Git to finish creating the other worktree."));
             cx.notify();
@@ -242,7 +255,7 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let detail = format!(
-            "New branch   {}\nStart from   {} · {}\nFolder   {}\n\nOnly committed files are checked out. Submodule folders stay empty. System and global Git settings are ignored, so line endings may differ.\n\nOnly proceed if you trust this repository. If Git stops, the branch and folder may remain.",
+            "New branch   {}\nStart from   {} · {}\nFolder   {}\n\n{CHECKOUT}",
             plan.branch,
             at.label(),
             plan.head,

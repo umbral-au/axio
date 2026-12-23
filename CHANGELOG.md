@@ -20,6 +20,16 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   with their saved chat, tabs, layout and unsent drafts. It is off until
   you choose it, and Settings can turn it off and delete the copies.
   ([#235](https://github.com/umbral-au/axio/pull/235))
+- [Send a prompt in a new worktree](desktop/README.md#send-a-prompt-in-a-new-worktree)
+  from Desktop. One review shows the suggested branch, starting commit,
+  folder and what the agent may do. The prompt stays in its chat until
+  the agent starts.
+  ([#233](https://github.com/umbral-au/axio/pull/233))
+- [Queued messages now send themselves](desktop/README.md#queue-follow-ups)
+  in Desktop when the current turn finishes, one at a time and in order.
+  The queue pauses if a turn fails, you stop it or an action is refused.
+  Choose Send next to go on.
+  ([#232](https://github.com/umbral-au/axio/pull/232))
 - [Use your installed tools](desktop/README.md#find-your-developer-tools)
   in Desktop, even when you open it from Finder or a launcher. Agent
   commands and Git hooks get the PATH your own shell sets. The macOS and
