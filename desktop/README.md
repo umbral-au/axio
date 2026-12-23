@@ -984,8 +984,9 @@ Axio’s data folder and linked, binary, oversized or sensitive-looking
 files. The view counts omissions. Secret detection can miss sensitive text
 or hide ordinary files.
 Use the command palette to switch comparisons from the keyboard.
-**Open working copy** opens the file on disk. These views never stage
-files or write the Git index.
+**Open working copy** opens the file on disk. Browsing comparisons
+leaves the Git index alone. [Stage and commit](#stage-and-commit)
+require separate confirmation.
 
 Expand a file to see old and new line numbers. Click a line with a new
 number to open it in the editor. **Jump to line** (or **Jump to changed
@@ -1011,11 +1012,44 @@ another program has since changed the file. Check for sensitive content
 before sending. Axio can miss secrets.
 
 The comparison skips hidden paths and can miss submodule or mode-only
-changes. It compares raw bytes without running filters, so line endings
-and filtered files can differ
-from Git's own diff. Large comparisons may be partial. The view lists up
+changes. Unstaged ignores a difference consisting only of CRLF conversion
+when the repository settings or text attributes explain it. Other
+comparisons use raw bytes. Personal settings and filters can make Git's
+own diff look different. Large comparisons may be partial. The view lists up
 to 500 changes and shows up to 400 patch lines per file. Binary files
 and files over 1 MiB have no text preview.
+
+### Stage and commit
+
+1. In **Changes**, choose **Unstaged** or **Untracked**. Expand a file
+   and choose **Stage file…**. This takes the entire saved file, including a
+   deletion. To undo staging, expand it in **Staged** and choose
+   **Unstage file…**. Both actions leave your working copy alone.
+   If the staged version has its own edits, either action can lose them.
+   Cancel to keep that version.
+2. Read **Staged** to see what would go into the commit. Choose
+   **Commit staged changes…** and enter a one-line message of up to
+   200 characters. Review the branch, identity and list of files. Return
+   cancels at the confirmation and keeps your message. Choose
+   **Commit locally** to proceed. Axio does not push.
+3. These commands also appear in **Commands** in the same views.
+   Refresh after external changes. Finish active agent turns and save
+   edits to the files you want to review. Use a terminal for individual
+   hunks, unresolved conflicts, a detached HEAD, long or incomplete
+   previews, hidden paths, new executables and binary changes. Before
+   the first commit, Git must support `show-ref --exists`.
+
+Only confirm in repositories you trust. Confirmed actions use Git's
+normal settings. Filters, hooks and signing programs can run, change
+the result or refuse the operation. Interactive signing may require
+a terminal. Credential detection can miss secrets or flag ordinary
+code. Check the patch yourself.
+
+Axio checks the selection before confirmation and the Git state again
+before writing. Other programs can still make changes while Git runs.
+If Git times out or the result is uncertain, check `git status` and
+`git log` before retrying. Axio never retries a write automatically or
+removes an existing lock.
 
 ## Ask about a project
 

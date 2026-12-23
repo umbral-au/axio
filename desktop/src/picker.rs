@@ -73,6 +73,8 @@ pub struct Picker {
     pub worktrees: bool,
     pub branches: Option<branches::Purpose>,
     pub task: Option<Arc<branches::Choice>>,
+    pub commit: bool,
+    pub commit_error: Option<(u64, &'static str)>,
     pub task_error: Option<(String, &'static str)>,
     pub decline: Option<(u64, u64)>,
     pub matches: Vec<usize>,
@@ -446,6 +448,21 @@ impl Picker {
     }
 
     fn search(&mut self, query: &str) {
+        if self.commit {
+            self.entries.clear();
+            self.matches.clear();
+            self.selected = 0;
+            if !query.trim().is_empty() && !query.chars().any(char::is_control) {
+                self.entries.push(Entry::new(
+                    "Review staged changes…".into(),
+                    "Confirm first",
+                    Command::ReviewCommit(query.to_owned()),
+                ));
+                self.matches.push(0);
+            }
+            self.total = self.matches.len();
+            return;
+        }
         if let Some(base) = &self.task {
             self.entries.clear();
             if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
@@ -1009,7 +1026,17 @@ impl Axio {
             .as_ref()
             .and_then(|s| s.as_ref().ok())
             .filter(|s| !self.project().comparing && s.files.iter().any(|f| f.added > 0));
-        let mut picker = if let Command::DeclineNote(run, request) = kind {
+        let mut picker = if matches!(kind, Command::CommitStaged) {
+            if !self.project().can_commit() {
+                self.tell("Open Staged in Changes and review the files first.");
+                self.focus_surface(window, cx);
+                return;
+            }
+            Picker {
+                commit: true,
+                ..Default::default()
+            }
+        } else if let Command::DeclineNote(run, request) = kind {
             Picker {
                 decline: Some((run, request)),
                 ..Default::default()
@@ -1271,6 +1298,20 @@ impl Axio {
                     Command::RecentProjects,
                 ));
             }
+            if self.project().can_commit() {
+                picker.entries.push(Entry::new(
+                    "Commit staged changes…".into(),
+                    "Local",
+                    Command::CommitStaged,
+                ));
+            }
+            if let Some(target) = self.project().index_target(self.index) {
+                picker.entries.push(Entry::new(
+                    target.label().into(),
+                    "Whole file",
+                    Command::IndexFile(Arc::new(target)),
+                ));
+            }
             if let Some(target) = self.project().patch_target(self.index) {
                 picker.entries.push(Entry::new(
                     "Add patch to draft".into(),
@@ -1328,6 +1369,8 @@ impl Axio {
                 17
             } else if matches!(kind, Command::DeclineNote(..)) {
                 25
+            } else if matches!(kind, Command::CommitStaged) {
+                28
             } else if matches!(kind, Command::Branches(_)) {
                 26
             } else if matches!(kind, Command::SwitchWorktree) {
@@ -1593,7 +1636,9 @@ impl Axio {
     }
 
     pub fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.as_ref().is_some_and(|p| p.decline.is_some()) {
+        if self.picker.as_ref().is_some_and(|p| p.commit) {
+            self.field.set("", 28, 0, "", cx);
+        } else if self.picker.as_ref().is_some_and(|p| p.decline.is_some()) {
             self.field.set("", 25, 0, "", cx);
         }
         if let Some(restore) = self.finish_picker() {
@@ -2124,6 +2169,19 @@ mod tests {
         assert!(p.choice().is_some());
         p.search("main");
         assert!(p.choice().is_some());
+    }
+
+    #[test]
+    fn a_commit_subject_only_opens_review() {
+        let mut p = Picker {
+            commit: true,
+            ..Picker::default()
+        };
+        p.search("fix: spare the next draft");
+        assert_eq!(p.matches.len(), 1);
+        assert!(matches!(p.choice(), Some(Command::ReviewCommit(_))));
+        p.search("");
+        assert!(p.choice().is_none());
     }
 
     #[test]

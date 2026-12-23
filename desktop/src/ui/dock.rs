@@ -593,6 +593,19 @@ impl Axio {
                     .child(div().flex_1())
                     .when(!clean, |r| r.child(counts(added, removed))),
             )
+            .when(p.git_writing, |s| s.child(muted("Updating Git…")))
+            .when(self.git_check.is_some(), |s| {
+                s.child(muted("Checking changes…"))
+            })
+            .when(p.can_commit(), |s| {
+                s.child(button(
+                    "commit-staged",
+                    "Commit staged changes…",
+                    Icon::Check,
+                    Command::CommitStaged,
+                    cx,
+                ))
+            })
             .when(p.stale && !clean, |s| {
                 s.child(
                     muted("Snapshot may be out of date. Refresh to compare again.")
@@ -719,6 +732,15 @@ impl Axio {
                         },
                         Icon::Pen,
                         Command::File(file.path.clone()),
+                        cx,
+                    ));
+                }
+                if let Some(target) = p.index_target(self.index) {
+                    actions = actions.child(button(
+                        "stage-file",
+                        target.label(),
+                        None,
+                        Command::IndexFile(std::sync::Arc::new(target)),
                         cx,
                     ));
                 }

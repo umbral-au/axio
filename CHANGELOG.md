@@ -15,6 +15,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Stage or unstage a file](desktop/README.md#stage-and-commit) in Desktop.
+  Review the branch, author, message and files before committing locally.
+  ([#224](https://github.com/umbral-au/axio/pull/224))
 - [Start a task in a new worktree](desktop/README.md#start-a-task-in-a-worktree)
   from a local branch or the current commit. Review the starting commit
   and folder before creation. Use **Compare with branch** to see tracked

@@ -70,7 +70,11 @@ impl Project {
     // child has exited, including the interval after Stop closes the pipe.
     pub fn allows_turn(&self, mode: agent::Mode) -> bool {
         let selected = &self.chat().agent;
-        if self.root.as_os_str().is_empty() || selected.running() || self.chat().archived {
+        if self.git_writing
+            || self.root.as_os_str().is_empty()
+            || selected.running()
+            || self.chat().archived
+        {
             return false;
         }
         let mut running = self

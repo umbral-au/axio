@@ -107,6 +107,19 @@ the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
 
+The [Git confirmation flow](../desktop/src/changes/review.rs) checks
+a fresh comparison against the project, scope and file contents on
+screen. [Staging](../desktop/src/changes/stage.rs) changes one index
+entry. A [local commit](../desktop/src/changes/commit.rs) covers the
+entire staged set, including paths the inspector could have omitted.
+It refuses a set that cannot be shown. Both operations repeat their
+checks on a worker before calling the [writer](../desktop/src/changes/write.rs).
+No agent action or speech command can confirm them. Unlike comparison,
+confirmed Git operations allow normal hooks, filters and signing.
+These programs are trusted. Git takes its own locks after the final
+check, so a concurrent edit is still possible. Check the result,
+report uncertainty and never retry a write automatically.
+
 [Task creation](../desktop/src/changes/worktrees/task.rs) runs only
 after the user confirms a new branch, resolved commit and sibling
 folder. It repeats the plan before writing, verifies the new Git
