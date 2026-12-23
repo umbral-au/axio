@@ -144,6 +144,8 @@ to include local voice controls. The script builds for this machine, packs
 the app, matching CLI and Nocturne sample, then unpacks the archive and
 checks its contents and helper. Add `--check-launch` in a graphical
 session to start the unpacked app with disposable settings for 15 seconds.
+On macOS this uses the short PATH that Finder provides and fails if the app
+does not ask the shell for the rest.
 
 Find the archive in `desktop/target/packages` or the selected Cargo target
 folder's `packages` directory. Extract the entire folder. Open **Axio.app**
@@ -424,7 +426,7 @@ text size, resize the sidebar and terminal or reset the layout. The same
 menu offers the chat model when it can be changed and spoken replies in
 voice builds. Choose **Save window and editor preferences** (also labelled
 with voice when included) to keep pane sizes, sidebar visibility, text
-size and wrapping for new windows. Voice builds also save mute, reply
+size, wrapping and terminal startup files for new windows. Voice builds also save mute, reply
 length and whether to wait through playback. **Clear saved preferences**
 returns new windows to defaults. Neither action changes microphone access,
 starts a conversation or saves chat text.
@@ -1098,6 +1100,8 @@ enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 default. Choosing a model sends nothing. The buttons under the
 prompt show the choice for the next turn, and so does the confirmation. The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
+Axio finds the [tools you installed](#find-your-developer-tools) for
+commands and Git hooks.
 The conversation shows retries, compaction, token counts and estimated
 cost when the engine reports them. Estimates are not a billing record.
 
@@ -1194,9 +1198,33 @@ an unreachable provider. **Show details** reveals the engine's error
 output with credentials, keys, tokens, email addresses and home folder
 paths removed, up to 24 lines or 2,000 bytes. Removal relies on
 patterns, so read the text before you share it. **Check setup in the
-terminal** opens the terminal. On macOS and Linux, Axio types `axio doctor`
-at an idle prompt and waits for you to press Return. On Windows or if
-the shell is busy, type the command yourself once the prompt is ready.
+terminal** opens the terminal. On macOS and Linux, Axio types the full
+path of its bundled `axio` and `doctor` at an idle prompt, then waits for
+you to press Return. The full path matters because your startup files can
+put another installed copy first. If the shell is busy, check again once
+it is free. On Windows, type `axio doctor` yourself.
+
+### Find your developer tools
+
+An app opened from Finder or a Linux launcher starts with only the
+system folders on PATH. When that happens, Axio starts your own shell
+once in the background as the app opens and asks for its PATH. Agent
+commands and Git hooks then find the tools you use in a terminal, such
+as those from Homebrew, Cargo or mise.
+
+- This runs your shell's startup files as an interactive login shell,
+  with no input and no terminal. Axio takes only PATH from them. No other
+  variable they set reaches the agent or a hook.
+- The window opens without waiting. A prompt you send first waits for
+  the answer, and so does a confirmed Git change.
+- Axio ignores relative and empty PATH entries. Git hooks also skip
+  folders inside the project.
+- After five seconds, or if the shell gives no answer, Axio stops it and
+  uses the usual folders for Cargo, mise, Homebrew and local programs.
+- An app started from a shell keeps that shell's PATH and asks nothing.
+  Windows also keeps the PATH it was given.
+
+Axio asks once each time it opens. Restart it after you change PATH.
 
 ### Insert a file path
 
@@ -1448,14 +1476,29 @@ inspect new files. The link expires when another turn starts in that chat.
 
 ## Terminal and shortcuts
 
-**Terminal** starts zsh on macOS, Bash on Linux and cmd.exe on Windows in
-the project folder. Commands
+**Terminal** starts your own shell in the project folder on macOS and
+Linux, and cmd.exe on Windows. Commands
 run with your user permissions and can change files and access the network.
-The shell receives a minimal environment, your home directory and
-the bundled `axio` first on PATH. Axio uses `-f` for zsh,
-`--noprofile --norc` for Bash and `/D` to disable AutoRun for cmd.exe.
-The shell skips user startup scripts and inherited API keys. Hiding or
-expanding the pane keeps the shell alive.
+
+On macOS and Linux it is a normal interactive login shell. It loads your
+startup files, so your prompt, aliases and tools work, and it saves
+command history the way you set it up. Startup files run as programs and
+can set any variable, including API keys, in that shell. Axio itself
+passes on only your user name, home folder, language, temporary folder
+and the locations of your shell settings. API keys and other variables
+in the app's environment stay out, and so do the SSH agent and display
+variables. The bundled `axio` starts first on PATH, but your startup files
+can put another copy ahead of it.
+
+For a clean shell, turn off **Load shell startup files in the terminal**
+in Settings. New terminals then use zsh with `-f` on macOS or Bash with
+`--noprofile --norc` on Linux, a plain prompt, no saved history and a
+short fixed PATH with the bundled `axio` first. Use this if a startup
+file stops the shell from opening. Save preferences to keep the choice
+for new windows. Shells that are already open do not change.
+
+On Windows the shell also gets a minimal environment, and `/D` disables
+AutoRun. Hiding or expanding the pane keeps the shell alive.
 
 Use **+** or **New terminal** in Commands to open up to four shells
 per project. Choose a numbered tab or **Switch to terminal** in
@@ -1768,6 +1811,10 @@ different page, checks recall and discards a late page after switching
 chats. Return and ⇧Return visit matches across pages, skip hidden link
 addresses and count a new reply once. The trial changes the query during
 a search, checks cancellation and compares all session logs byte for byte.
+On macOS and Linux another trial starts the app with only the system
+folders on PATH, sends a prompt whose command needs a tool that a
+disposable startup file adds, then opens a terminal with and without
+startup files.
 The trial also verifies that a saved reply appears only when requested,
 that opening it selects the right page and that closing the search
 clears the excerpt.

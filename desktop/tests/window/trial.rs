@@ -701,6 +701,26 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
     }
+    #[cfg(unix)]
+    for off in [true, false] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.field.set("startup files", 15, 13, "", cx);
+                app.update_picker(0, w, cx);
+            })
+            .unwrap();
+        key(cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                assert_eq!(app.bare_shell, off);
+                let picker = app.picker.as_ref().unwrap();
+                assert_eq!(
+                    picker.entries[picker.matches[picker.selected]].hint,
+                    if off { "Off" } else { "On" }
+                );
+            })
+            .unwrap();
+    }
     handle
         .update(cx, |app, w, cx| {
             app.field.set("Wrap editor", 15, 11, "", cx);

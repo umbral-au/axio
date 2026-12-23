@@ -195,7 +195,14 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
+        #[cfg(unix)]
+        let sends = check.sends();
         let task = cx.background_executor().spawn(async move {
+            // The turn needs this. Wait here rather than hold up the window.
+            #[cfg(unix)]
+            if sends {
+                shell::path();
+            }
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
             Catalogue::load(&exe, &root)
         });

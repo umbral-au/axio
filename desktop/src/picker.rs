@@ -873,6 +873,12 @@ impl Axio {
             if self.quiet { "Off" } else { "On" },
             ToggleAttention,
         );
+        #[cfg(unix)]
+        add(
+            "Load shell startup files in the terminal",
+            if self.bare_shell { "Off" } else { "On" },
+            ToggleStartup,
+        );
         add(
             "Wrap editor lines",
             if self.unwrapped { "Off" } else { "On" },
@@ -1335,7 +1341,11 @@ impl Axio {
                         Command::SplitTerminal(current, Some(id)),
                     ));
                 }
-                let hint = if running { terminal::SHELL } else { "Exited" };
+                let hint = if running {
+                    tabs.shell_name(id)
+                } else {
+                    "Exited"
+                };
                 picker.entries.push(Entry::new(
                     format!("Switch to terminal {name}"),
                     hint,

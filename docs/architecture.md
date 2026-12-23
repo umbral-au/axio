@@ -279,9 +279,13 @@ the same side and invalidates commands for the previous shell. Both panes
 drain output and can scroll independently. Only the selected grid handles
 keys, composition and selection. The [pane layout](../desktop/src/ui/terminal_panes.rs)
 falls back to one grid below 36 columns per side.
-macOS and Linux use a pseudoterminal with zsh and Bash
-respectively. [Windows](../desktop/src/terminal/windows.rs) uses ConPTY
-with cmd.exe. All three use vt100 for the screen. Terminal output and
+macOS and Linux use a pseudoterminal with the user's login shell, or a
+clean zsh or Bash if the user turns startup files off. Both start from a
+cleared environment. The [shell lookup](../desktop/src/shell.rs) also
+supplies PATH to agent turns and confirmed Git writes when the app
+inherits only system folders. It runs once on its own thread and takes
+nothing else from the shell. [Windows](../desktop/src/terminal/windows.rs)
+uses ConPTY with cmd.exe. All three use vt100 for the screen. Terminal output and
 unsaved buffers stay out of agent prompts unless the user adds them.
 
 Local voice setup reads existing configuration and grants without opening

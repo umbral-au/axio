@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use crate::shell::Shell;
 use gpui::Keystroke;
 #[cfg(unix)]
 use std::{
@@ -7,7 +9,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::process::CommandExt,
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -515,6 +517,7 @@ pub struct Terminal {
     child: Child,
     pub exit: Option<i32>,
     pending: Vec<u8>,
+    name: String,
 }
 
 #[cfg(unix)]
@@ -527,9 +530,67 @@ fn dimensions(rows: u16, cols: u16) -> libc::winsize {
     }
 }
 
+// The folder with the bundled `axio`.
+#[cfg(unix)]
+fn helper() -> Option<PathBuf> {
+    let engine = crate::work::executable().ok().filter(|p| p.is_file())?;
+    engine.parent().map(Path::to_owned)
+}
+
 #[cfg(unix)]
 impl Terminal {
+    /// A clean shell that skips the user's startup files.
     pub fn launch(root: &Path, home: &Path, rows: u16, cols: u16) -> io::Result<Self> {
+        #[cfg(target_os = "macos")]
+        let mut cmd = Command::new("/bin/zsh");
+        #[cfg(target_os = "macos")]
+        cmd.args(["-f", "-i"]);
+        #[cfg(target_os = "linux")]
+        let mut cmd = Command::new("/bin/bash");
+        #[cfg(target_os = "linux")]
+        cmd.args(["--noprofile", "--norc", "-i"]);
+        let path = std::env::join_paths(helper().into_iter().chain([
+            home.join(".cargo/bin"),
+            "/opt/homebrew/bin".into(),
+            "/usr/local/bin".into(),
+            "/usr/bin".into(),
+            "/bin".into(),
+            "/usr/sbin".into(),
+            "/sbin".into(),
+        ]))
+        .map_err(io::Error::other)?;
+        cmd.current_dir(root)
+            .env_clear()
+            .env("PATH", path)
+            .env("HOME", home)
+            .env(
+                "LANG",
+                if cfg!(target_os = "linux") {
+                    "C.UTF-8"
+                } else {
+                    "en_US.UTF-8"
+                },
+            )
+            .env("PS1", "\\W ❯ ")
+            .env("TERM", "xterm-256color")
+            .env("PROMPT", "%F{75}%1~%f ❯ ")
+            .env("HISTFILE", "/dev/null");
+        Self::start(cmd, SHELL.into(), rows, cols)
+    }
+    /// The user's own shell, started as a normal interactive login shell.
+    pub fn launch_login(root: &Path, shell: &Shell, rows: u16, cols: u16) -> io::Result<Self> {
+        // Startup files add to these folders and may reorder them.
+        let system = crate::shell::SYSTEM.iter().map(PathBuf::from);
+        let path =
+            std::env::join_paths(helper().into_iter().chain(system)).map_err(io::Error::other)?;
+        let mut cmd = shell.login(path);
+        cmd.current_dir(root);
+        Self::start(cmd, shell.name(), rows, cols)
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    fn start(mut cmd: Command, name: String, rows: u16, cols: u16) -> io::Result<Self> {
         let mut master = -1;
         let mut slave = -1;
         let size = dimensions(rows, cols);
@@ -560,45 +621,7 @@ impl Terminal {
         if unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        #[cfg(target_os = "macos")]
-        let mut cmd = Command::new("/bin/zsh");
-        #[cfg(target_os = "macos")]
-        cmd.args(["-f", "-i"]);
-        #[cfg(target_os = "linux")]
-        let mut cmd = Command::new("/bin/bash");
-        #[cfg(target_os = "linux")]
-        cmd.args(["--noprofile", "--norc", "-i"]);
-        let helper = crate::work::executable()
-            .ok()
-            .filter(|p| p.is_file())
-            .and_then(|p| p.parent().map(Path::to_owned));
-        let path = std::env::join_paths(helper.into_iter().chain([
-            home.join(".cargo/bin"),
-            "/opt/homebrew/bin".into(),
-            "/usr/local/bin".into(),
-            "/usr/bin".into(),
-            "/bin".into(),
-            "/usr/sbin".into(),
-            "/sbin".into(),
-        ]))
-        .map_err(io::Error::other)?;
-        cmd.current_dir(root)
-            .env_clear()
-            .env("PATH", path)
-            .env("HOME", home)
-            .env(
-                "LANG",
-                if cfg!(target_os = "linux") {
-                    "C.UTF-8"
-                } else {
-                    "en_US.UTF-8"
-                },
-            )
-            .env("PS1", "\\W ❯ ")
-            .env("TERM", "xterm-256color")
-            .env("PROMPT", "%F{75}%1~%f ❯ ")
-            .env("HISTFILE", "/dev/null")
-            .stdin(Stdio::from(slave.try_clone()?))
+        cmd.stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));
         // Only async-signal-safe operations between fork and exec. std has
@@ -616,6 +639,7 @@ impl Terminal {
         Ok(Self {
             child,
             master,
+            name,
             exit: None,
             mark: Default::default(),
             selected: Selected::default(),

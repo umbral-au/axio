@@ -77,8 +77,9 @@ fn setup_check_is_typed_at_an_idle_prompt_and_left_for_the_user_to_run() {
     t.send(b"sleep 1\r").unwrap();
     until_idle(&mut t, false);
     until_idle(&mut t, true);
-    t.send(crate::work::DOCTOR).unwrap();
-    until(&mut t, "❯ axio doctor");
+    let typed = crate::work::doctor(Path::new("/opt/axio")).unwrap();
+    t.send(&typed).unwrap();
+    until(&mut t, "❯ /opt/axio doctor");
     // Long enough for anything that ran to print or end the prompt.
     let end = Instant::now() + Duration::from_millis(500);
     while Instant::now() < end {
@@ -86,8 +87,138 @@ fn setup_check_is_typed_at_an_idle_prompt_and_left_for_the_user_to_run() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let screen = t.parser.screen().contents();
-    assert!(screen.trim_end().ends_with("❯ axio doctor"), "{screen}");
+    assert!(
+        screen.trim_end().ends_with("❯ /opt/axio doctor"),
+        "{screen}"
+    );
     assert!(t.idle());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_login_shell_reads_the_users_startup_files() {
+    for (program, files) in [
+        ("/bin/zsh", [".zprofile", ".zshrc"]),
+        ("/bin/bash", [".bash_profile", ".bashrc"]),
+    ] {
+        if !Path::new(program).exists() {
+            continue;
+        }
+        let (dir, home) = (fixture(), fixture());
+        std::fs::write(
+            home.join(files[0]),
+            "export FROM_LOGIN=lagoon\n[ -z \"$BASH\" ] || . ~/.bashrc\n",
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(files[1]),
+            "PS1='reef> '\nalias tide='echo $FROM_LOGIN-high'\n",
+        )
+        .unwrap();
+        let shell = Shell::new(program, &*home);
+        let mut t = Terminal::launch_login(&dir, &shell, 16, 86).unwrap();
+        assert_eq!(t.name(), &program[5..]);
+        until(&mut t, "reef>");
+        t.send(b"tide; cat README.md; echo $HOME\r").unwrap();
+        until(&mut t, "lagoon-high");
+        until(&mut t, "read me");
+        until(&mut t, home.file_name().unwrap().to_str().unwrap());
+        until_idle(&mut t, true);
+        t.send(b"exit 4\r").unwrap();
+        let end = Instant::now() + Duration::from_secs(4);
+        while t.running() && Instant::now() < end {
+            t.pump();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(t.exit, Some(4), "{program}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_clean_shell_still_skips_startup_files() {
+    let dir = fixture();
+    for file in [".zshenv", ".zshrc", ".bashrc", ".bash_profile", ".profile"] {
+        std::fs::write(dir.join(file), "echo star\"\"ted\nPS1='reef> '\n").unwrap();
+    }
+    let mut t = Terminal::launch(&dir, &dir, 16, 86).unwrap();
+    until(&mut t, "❯");
+    let screen = t.parser.screen().contents();
+    assert!(
+        !screen.contains("started") && !screen.contains("reef"),
+        "{screen}"
+    );
+    assert_eq!(t.name(), SHELL);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_login_shell_gets_none_of_the_apps_other_variables() {
+    let (dir, home) = (fixture(), fixture());
+    let default = if cfg!(target_os = "macos") {
+        "/bin/zsh"
+    } else {
+        "/bin/bash"
+    };
+    // A startup file, so that no prompt or terminal echo gets in the way.
+    let names = "/usr/bin/env | /usr/bin/cut -d= -f1 > ~/names; mv ~/names ~/done\n";
+    for file in [".zshrc", ".bash_profile"] {
+        std::fs::write(home.join(file), names).unwrap();
+    }
+    let mut t = Terminal::launch_login(&dir, &Shell::new(default, &*home), 16, 86).unwrap();
+    let end = Instant::now() + Duration::from_secs(4);
+    while !home.join("done").exists() {
+        assert!(Instant::now() < end, "the startup file did not run");
+        t.pump();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let set = std::fs::read_to_string(home.join("done")).unwrap();
+    for name in set.lines() {
+        assert!(
+            std::env::var_os(name).is_none()
+                || [
+                    "HOME", "LANG", "PATH", "PWD", "OLDPWD", "SHELL", "SHLVL", "TERM", "_",
+                    "LOGNAME"
+                ]
+                .contains(&name),
+            "{name} reached the terminal"
+        );
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn the_setup_check_runs_the_bundled_engine_whatever_startup_files_put_first() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, home) = (fixture(), fixture());
+    let program = |folder: &str, says: &str| {
+        std::fs::create_dir(home.join(folder)).unwrap();
+        let file = home.join(folder).join("axio");
+        std::fs::write(&file, format!("#!/bin/sh\necho {says} \"$1\"\n")).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        file
+    };
+    program("installed", "another");
+    // Folders people drop apps into have spaces and apostrophes.
+    let bundled = program("a friend's $HOME", "bundled");
+    let startup = "PATH=~/installed:$PATH\nalias axio='echo alias'\nPS1='reef> '\n";
+    for file in [".zshrc", ".bash_profile"] {
+        std::fs::write(home.join(file), startup).unwrap();
+    }
+    let typed = crate::work::doctor(&bundled).unwrap();
+    assert!(!typed.iter().any(|b| b.is_ascii_control()), "it would run");
+    for shell in ["/bin/zsh", "/bin/bash"] {
+        if !Path::new(shell).exists() {
+            continue;
+        }
+        let mut t = Terminal::launch_login(&dir, &Shell::new(shell, &*home), 16, 86).unwrap();
+        until(&mut t, "reef>");
+        t.send(&typed).unwrap();
+        t.send(b"\r").unwrap();
+        until(&mut t, "bundled doctor");
+        t.send(b"axio doctor\r").unwrap();
+        until(&mut t, "alias doctor");
+    }
 }
 
 // The shell only reads on while its output is read, so wait by pumping.

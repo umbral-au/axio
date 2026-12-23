@@ -112,4 +112,66 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(finish(handle, cx).await, "Tool refused");
     assert!(!made.exists() && !seen.exists());
     eprintln!("Access passed.");
+    #[cfg(unix)]
+    startup(handle, cx).await;
+}
+
+#[cfg(unix)]
+async fn shows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let screen = handle
+            .read_with(cx, |app, _| {
+                app.work().shell().unwrap().parser.screen().contents()
+            })
+            .unwrap();
+        if screen.contains(text) {
+            return;
+        }
+        assert!(Instant::now() < end, "missing {text:?} on {screen:?}");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
+// The fixture's startup files set this prompt. A clean shell has its own.
+#[cfg(unix)]
+async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Doctor, w, cx))
+        .unwrap();
+    shows(handle, cx, "reef> ").await;
+    let engine = crate::work::executable().unwrap();
+    let typed = crate::work::doctor(&engine).unwrap();
+    shows(handle, cx, std::str::from_utf8(&typed).unwrap()).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::ToggleStartup, w, cx);
+            app.act(Command::SavePreferences, w, cx);
+            app.act(Command::ToggleStartup, w, cx);
+            assert!(!app.bare_shell);
+            app.load_preferences();
+            assert!(app.bare_shell);
+            let id = app.work().terminals.current();
+            app.act(Command::NewTerminal(app.index, id), w, cx);
+        })
+        .unwrap();
+    shows(handle, cx, "❯").await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                !app.work()
+                    .shell()
+                    .unwrap()
+                    .parser
+                    .screen()
+                    .contents()
+                    .contains("reef")
+            );
+            app.act(Command::ClearPreferences, w, cx);
+            app.close_shells();
+        })
+        .unwrap();
+    eprintln!("Startup files passed.");
 }

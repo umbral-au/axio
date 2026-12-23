@@ -70,7 +70,7 @@ impl Axio {
         let screen = shell.parser.screen();
         let label = |tab| {
             let (n, _, running) = tabs.list().find(|(_, key, _)| *key == tab).unwrap();
-            let name = tabs.label(tab).unwrap_or(terminal::SHELL);
+            let name = tabs.label(tab).unwrap_or_else(|| tabs.shell_name(tab));
             format!("{n} · {name}{}", if running { "" } else { " · Exited" })
         };
         let current = move |app: &Axio| {

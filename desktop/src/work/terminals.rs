@@ -47,6 +47,13 @@ impl Terminals {
         (!name.is_empty()).then_some(name)
     }
 
+    /// What the shell in this tab is called.
+    pub fn shell_name(&self, id: u64) -> &str {
+        self.slot(id)
+            .and_then(|slot| self.slots[slot].as_ref())
+            .map_or(crate::terminal::SHELL, |t| t.shell.name())
+    }
+
     pub fn rename(&mut self, id: u64, text: &str) -> bool {
         let Some(t) = &mut self.slots[self.active] else {
             return false;
@@ -287,6 +294,10 @@ impl Axio {
             return false;
         };
         let root = &self.project().root;
+        let (rows, cols) = self.work().shell().map_or((12, 80), |s| {
+            let (rows, cols) = s.parser.screen().size();
+            (rows.get(), cols.get())
+        });
         #[cfg(feature = "navigation-trial")]
         let Some(home) = std::env::var_os("AXIO_DIR").map(PathBuf::from) else {
             self.fail("A window trial needs a disposable data folder.");
@@ -294,11 +305,15 @@ impl Axio {
         };
         #[cfg(not(feature = "navigation-trial"))]
         let home = std::env::home_dir().unwrap_or_else(|| root.clone());
-        let (rows, cols) = self.work().shell().map_or((12, 80), |s| {
-            let (rows, cols) = s.parser.screen().size();
-            (rows.get(), cols.get())
-        });
-        match Terminal::launch(root, &home, rows, cols) {
+        #[cfg(windows)]
+        let shell = Terminal::launch(root, &home, rows, cols);
+        #[cfg(unix)]
+        let shell = if self.bare_shell {
+            Terminal::launch(root, &home, rows, cols)
+        } else {
+            Terminal::launch_login(root, &crate::shell::Shell::current(), rows, cols)
+        };
+        match shell {
             Ok(shell) => {
                 self.end_composition();
                 self.work_mut().terminals.install(slot, shell);

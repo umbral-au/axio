@@ -12,6 +12,15 @@ const IDENTITY: &str = "Set a Git author and email for this repository before co
 const FAILED: &str = "Git declined the change. Check hooks, signing and the index before retrying.";
 const UNCERTAIN: &str = "Git did not finish normally. Check the branch and index before retrying.";
 
+// Hooks may run any program outside the project, never one it contains.
+#[cfg(any(test, not(feature = "navigation-trial")))]
+fn search(cmd: &mut Command, root: &Path, path: &std::ffi::OsStr) {
+    let folders = std::env::split_paths(path).filter(|p| external(root, p));
+    if let Ok(safe) = std::env::join_paths(folders) {
+        cmd.env("PATH", safe);
+    }
+}
+
 #[cfg(any(test, not(feature = "navigation-trial")))]
 fn external(root: &Path, p: &Path) -> bool {
     p.is_absolute()
@@ -44,11 +53,12 @@ fn command(root: &Path) -> Command {
                 cmd.env(key, value);
             }
         }
-        if let Some(path) = std::env::var_os("PATH")
-            && let Ok(safe) =
-                std::env::join_paths(std::env::split_paths(&path).filter(|p| external(root, p)))
-        {
-            cmd.env("PATH", safe);
+        #[cfg(unix)]
+        let path = crate::shell::path();
+        #[cfg(windows)]
+        let path = std::env::var_os("PATH");
+        if let Some(path) = path {
+            search(&mut cmd, root, &path);
         }
     }
     #[cfg(any(test, feature = "navigation-trial"))]
@@ -331,6 +341,32 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
         #[cfg(unix)]
         assert!(!r.0.join(".git/index.lock").exists());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn hooks_find_the_users_tools_but_not_a_projects_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let (r, tools) = (fixture(), Repo::new());
+        for (folder, says) in [(&r, "project"), (&tools, "user")] {
+            folder.write("bin/tide-lint", &format!("#!/bin/sh\necho {says} > ran\n"));
+            let tool = folder.0.join("bin/tide-lint");
+            std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        install_hook(&r, "#!/bin/sh\ntide-lint\n");
+        assert!(run(&r.0, &["commit", "-m", "test: no tools"], None).is_err());
+        let path = std::env::join_paths([
+            r.0.join("bin"),
+            tools.0.join("bin"),
+            "/usr/bin".into(),
+            "/bin".into(),
+        ]);
+        let mut cmd = command(&r.0);
+        search(&mut cmd, &r.0, &path.unwrap());
+        let done = cmd
+            .args(["commit", "--quiet", "-m", "test: found"])
+            .status();
+        assert!(done.unwrap().success());
+        assert_eq!(std::fs::read_to_string(r.0.join("ran")).unwrap(), "user\n");
     }
     #[test]
     fn hooks_cannot_find_programs_from_project_path_entries() {

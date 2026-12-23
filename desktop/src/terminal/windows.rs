@@ -201,10 +201,8 @@ impl Terminal {
     pub fn running(&self) -> bool {
         self.exit.is_none()
     }
-    pub fn idle(&self) -> bool {
-        // ConPTY doesn't expose the foreground process group. Never inject
-        // a setup command into a process that could be reading a password.
-        false
+    pub fn name(&self) -> &str {
+        super::SHELL
     }
     pub fn reader(&self) -> Reader {
         // ConPTY decodes every sequence for the shell and programs alike.

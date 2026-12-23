@@ -252,18 +252,32 @@ work = root / "work"
 state = root / "work-data"
 for folder in [work, state]:
     folder.mkdir(mode=0o700)
+# The app starts with only the system folders, as from Finder. The command
+# needs a tool that only this user's startup files can find.
+found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
+sort = "sort"
+if os.name == "posix":
+    sort = "tide-sort"
+    found["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    (state / "tools").mkdir()
+    (state / "tools/tide-sort").write_text('#!/bin/sh\n[ -z "$TIDE_SECRET" ] && exec sort "$@"\n')
+    (state / "tools/tide-sort").chmod(0o755)
+    for name in [".zshrc", ".bash_profile"]:
+        (state / name).write_text("[ -t 0 ] || sleep 2\nexport TIDE_SECRET=1\n"
+                                  "export PATH=~/tools:$PATH\nPS1='reef> '\n")
 turn = state / "turn.json"
 turn.write_text(json.dumps({"replies":[
     [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}},
-     {"tool_call":{"id":"s","name":"shell","arguments":{"command":"sort made.txt > seen.txt"}}}],
+     {"tool_call":{"id":"s","name":"shell","arguments":{"command":sort + " made.txt > seen.txt"}}}],
     [{"text":"Finished."}]]}))
 run = subprocess.run([bin_dir / app.name, "--window-trial", work, "--test-access"], cwd=root,
-                     env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
-                              AXIO_DEV_SCRIPT=str(turn)),
+                     env=dict(found, AXIO_DEV_SCRIPT=str(turn)),
                      timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 verify(run)
 if b"Access passed." not in run.stdout:
     sys.exit("The access trial did not finish.")
+if os.name == "posix" and b"Startup files passed." not in run.stdout:
+    sys.exit("The terminal startup trial did not finish.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
