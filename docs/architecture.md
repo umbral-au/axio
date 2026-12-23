@@ -1873,7 +1873,9 @@ sees changes nothing about the outcome.
   `setsid` before it executes, so it and everything it starts share a
   new process group and have no controlling terminal. A command that
   prompts on the terminal fails instead of stopping, and cannot write
-  over Axio's display.
+  over Axio's display. It also starts with the default action for SIGINT,
+  which it would otherwise inherit as ignored when a script runs Axio in
+  the background.
 - [Windows](../crates/axio-runtime/src/process/windows.rs): the child
   starts suspended and without a window, joins a job object that kills
   every process in it when its handle closes, and only then runs. Its

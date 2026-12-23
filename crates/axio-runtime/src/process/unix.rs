@@ -19,11 +19,16 @@ pub(super) fn prepare(command: &mut Command) -> io::Result<Ticket> {
     let ticket = Ticket::new()?;
     let registration = ticket.registration();
     // SAFETY: the closure runs in the child between fork and exec and calls
-    // only setsid, getpid and send, which are async-signal-safe. The
+    // only setsid, signal, getpid and send, which are async-signal-safe. The
     // ticket keeps the socket it sends on open until after the spawn.
     unsafe {
         command.pre_exec(move || {
             if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            // Axio may have started with interrupts ignored, which a child
+            // inherits. A command that relies on them would never stop.
+            if libc::signal(libc::SIGINT, libc::SIG_DFL) == libc::SIG_ERR {
                 return Err(io::Error::last_os_error());
             }
             registration.send()

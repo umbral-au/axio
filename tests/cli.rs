@@ -1198,10 +1198,12 @@ fn a_script_can_run_ask_in_the_background_where_interrupts_stay_ignored() {
     use std::time::{Duration, Instant};
 
     let workspace = Workspace::new();
-    // Bounded, so a failed assertion below leaves nothing running.
+    // Bounded, so a failed assertion below leaves nothing running. The
+    // commands Axio runs have interrupts of their own, so the inner shell
+    // ends before it can write.
     workspace.put(
         "work/wait.sh",
-        "touch started\nn=0\nwhile [ ! -e go ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n + 1)); done\n",
+        "sh -c 'kill -INT $$; touch ignored'\ntouch started\nn=0\nwhile [ ! -e go ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n + 1)); done\n",
     );
     workspace.put(
         "wait.json",
@@ -1238,6 +1240,10 @@ fn a_script_can_run_ask_in_the_background_where_interrupts_stay_ignored() {
     let output = child.0.take().unwrap().wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), "Done.\n");
+    assert!(
+        !workspace.work().join("ignored").exists(),
+        "a command ignored interrupts"
+    );
 }
 
 /// Kills a run and the command group it left, unless the test saw the
