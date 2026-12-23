@@ -26,6 +26,7 @@ APPS = {"macos": "Axio.app/Contents/MacOS/Axio", "linux": "app/axio-desktop",
         "windows": "app/axio-desktop.exe"}
 HELPERS = {"macos": "Axio.app/Contents/Helpers/axio", "linux": "app/axio",
            "windows": "app/axio.exe"}
+ASKED = "asked-for-path"
 STARTS = {"macos": APPS["macos"], "linux": "Axio", "windows": "Axio.cmd"}
 
 LINUX_LAUNCHER = """#!/bin/sh
@@ -195,7 +196,7 @@ def create(build, system, arch, commit, voice=False, modified=False):
 
 
 @contextlib.contextmanager
-def opened(archive):
+def opened(archive, system=None):
     """The unpacked package and an environment with only private, empty state."""
     # Windows can hold a stopped program's files for a moment.
     retry = {"ignore_cleanup_errors": True} if sys.platform == "win32" else {}
@@ -212,6 +213,11 @@ def opened(archive):
         env.update(HOME=str(data), USERPROFILE=str(data), LOCALAPPDATA=str(data),
                    APPDATA=str(data), TMPDIR=str(data), TEMP=str(data), TMP=str(data),
                    AXIO_DIR=str(data))
+        if system == "macos":
+            # Finder gives an app only these folders. The app must ask the
+            # user's shell for the rest, and this file shows that it did.
+            env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", SHELL="/bin/zsh")
+            (data / ".zshrc").write_text(f': > "$HOME/{ASKED}"\n')
         yield root / "unpacked" / FOLDER, env
 
 
@@ -245,6 +251,9 @@ def check_launch(top, system, env, seconds=15):
         try:
             code = process.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
+            if system == "macos" and not (Path(env["HOME"]) / ASKED).exists():
+                raise SystemExit("The packaged app did not ask the user's shell where to find "
+                                 "developer tools.") from None
             return
         finally:
             stop(process)
@@ -271,7 +280,7 @@ def main():
         platform.machine().lower(), platform.machine().lower())
     archive = create(args.build.resolve(), args.system, arch, git("rev-parse", "HEAD"),
                      voice=args.with_voice, modified=bool(git("status", "--porcelain")))
-    with opened(archive) as (top, env):
+    with opened(archive, args.system) as (top, env):
         if args.system == "macos":
             subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                             str(top / "Axio.app")], check=True)

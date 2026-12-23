@@ -1971,14 +1971,15 @@ impl Axio {
         let show_names = named > 0 && room >= px(840. + 80. * named as f32);
         let mut switches = row().flex_shrink_0().gap(px(2.));
         for (n, tab, running) in tabs.list() {
-            let state = if running { terminal::SHELL } else { "exited" };
+            let shell = tabs.shell_name(tab);
+            let state = if running { shell } else { "exited" };
             let name = tabs
                 .label(tab)
                 .map_or_else(|| n.to_string(), |label| format!("{n} · {label}"));
             let label = if show_names {
                 name.clone()
             } else if !compact && tabs.list().count() == 1 && named == 0 {
-                format!("{} {n}", terminal::SHELL)
+                format!("{shell} {n}")
             } else {
                 n.to_string()
             };

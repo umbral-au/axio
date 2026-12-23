@@ -1052,6 +1052,20 @@ permission modes keep working names until the first terminal release.
       line comments to the open page and whole-patch actions to patches
       that fit on one page. Show only the first page of a file that may
       hold credentials.
+  62. On macOS and Linux, give agent commands and Git hooks the PATH of
+      the user's own shell when the app inherits only system folders.
+      Take no other variable, never hold up the window and never run a
+      turn with the short PATH before the shell answers. Open terminals
+      as login shells with startup files and the user's SSH agent, or as
+      clean shells by choice. Keep the app's other variables out of both,
+      and the agent out of the PATH lookup and clean shells.
+- **Verification for 62.** [Shell tests](../../desktop/src/shell/tests.rs)
+  cover startup noise, hangs, failures, unusable entries and withheld
+  variables with fake and installed shells. [Terminal tests](../../desktop/src/terminal/tests.rs)
+  check startup files, the clean shell and the bundled setup check. The
+  [window trial](../../desktop/tests/window/access.rs) runs a turn that
+  needs a tool from a startup file. The [package check](../../desktop/package.py)
+  starts the Mac app with Finder's PATH.
 - **Verification for 61.** [Page tests](../../desktop/src/changes/pages.rs)
   cover line numbers, page limits, late choices, refreshed and moved
   files and credentials in either version. The [window trial](../../desktop/tests/window/worktrees.rs)

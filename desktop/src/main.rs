@@ -28,6 +28,8 @@ mod picker;
 mod project;
 mod recovery;
 mod saved;
+#[cfg(unix)]
+mod shell;
 #[cfg(feature = "voice-local")]
 mod speech;
 mod symbols;
@@ -315,6 +317,8 @@ enum Command {
     CloseOtherSaved,
     ToggleWrap,
     ToggleAttention,
+    #[cfg(unix)]
+    ToggleStartup,
     CopyTo,
     ActivityList,
     ActivityFilter(picker::Filter),
@@ -432,6 +436,8 @@ struct Axio {
     sidebar: bool,
     unwrapped: bool,
     quiet: bool,
+    // New terminals skip the startup files of the user's shell.
+    bare_shell: bool,
     text_size: theme::TextSize,
     sidebar_width: gpui::Pixels,
     notice: Notice,
@@ -702,7 +708,10 @@ impl Axio {
                 }
             }
             #[cfg(unix)]
-            app.close_shells();
+            {
+                app.close_shells();
+                shell::cancel();
+            }
             std::future::ready(())
         })
         .detach();
@@ -756,6 +765,7 @@ impl Axio {
             sidebar: true,
             unwrapped: false,
             quiet: false,
+            bare_shell: false,
             text_size: theme::TextSize::default(),
             sidebar_width: px(242.),
             notice: Notice::default(),
@@ -1837,6 +1847,8 @@ impl Axio {
         let keep_settings = self.picker.as_ref().is_some_and(|p| p.settings)
             && match cmd {
                 Command::ToggleWrap | Command::ToggleAttention => true,
+                #[cfg(unix)]
+                Command::ToggleStartup => true,
                 #[cfg(feature = "voice-local")]
                 Command::ToggleReplies
                 | Command::ToggleInterruption
@@ -2612,6 +2624,15 @@ impl Axio {
                 }
             }
             Command::ToggleAttention => self.quiet = !self.quiet,
+            #[cfg(unix)]
+            Command::ToggleStartup => {
+                self.bare_shell = !self.bare_shell;
+                self.tell(if self.bare_shell {
+                    "New terminals will skip your shell startup files."
+                } else {
+                    "New terminals will load your shell startup files."
+                });
+            }
             Command::ToggleWrap => {
                 self.unwrapped = !self.unwrapped;
                 if self.project().editing() && !self.project().review {
@@ -2760,6 +2781,8 @@ impl Axio {
 
 fn main() -> std::process::ExitCode {
     use std::{cell::Cell, process::ExitCode, rc::Rc};
+    #[cfg(unix)]
+    shell::start();
     let result = Rc::new(Cell::new(ExitCode::FAILURE));
     let startup = result.clone();
     let trial = cfg!(feature = "navigation-trial")

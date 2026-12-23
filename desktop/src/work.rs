@@ -185,8 +185,20 @@ pub fn outdates(activity: Activity) -> bool {
 }
 
 /// Typed at the shell prompt for the user to read and run. It ends without
-/// Return, so nothing runs until they press it.
-pub const DOCTOR: &[u8] = b"axio doctor";
+/// Return, so nothing runs until they press it. Startup files can put another
+/// `axio` first on PATH or behind an alias, so this names the bundled one.
+#[cfg(unix)]
+pub fn doctor(engine: &Path) -> Option<Vec<u8>> {
+    let path = engine
+        .to_str()
+        .filter(|p| !p.chars().any(char::is_control))?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+    Some(if path.chars().all(plain) {
+        format!("{path} doctor").into_bytes()
+    } else {
+        format!("'{}' doctor", path.replace('\'', r"'\''")).into_bytes()
+    })
+}
 
 /// Gives a child the default SIGINT. An ignored signal stays ignored across
 /// exec, and a script's background job starts the app that way. The engine
@@ -449,11 +461,20 @@ impl Axio {
         }
         self.show_terminal(window, cx);
         match self.work().shell() {
-            Some(shell) if shell.idle() => self.send_keys(DOCTOR, window, cx),
+            // ConPTY doesn't expose the foreground process group. Never type
+            // into a program that could be reading a password.
             #[cfg(windows)]
             Some(_) => self.tell("At the shell prompt, type axio doctor to check your setup."),
             #[cfg(unix)]
-            Some(_) => self.fail("The terminal is busy. Type axio doctor there once it is free."),
+            Some(shell) if shell.idle() => {
+                let engine = executable().ok().filter(|p| p.is_file());
+                match engine.and_then(|p| doctor(&p)) {
+                    Some(typed) => self.send_keys(&typed, window, cx),
+                    None => self.fail("Could not find the bundled engine."),
+                }
+            }
+            #[cfg(unix)]
+            Some(_) => self.fail("The terminal is busy. Check setup again once it is free."),
             None => {}
         }
     }
@@ -866,6 +887,11 @@ impl Axio {
             if let Some(plan) = plan {
                 cmd.args(["--reasoning", plan.reasoning()]);
             }
+            // The engine passes this on to the commands it runs.
+            #[cfg(unix)]
+            if let Some(path) = crate::shell::path() {
+                cmd.env("PATH", path);
+            }
             let chat = self.project_mut().chat_mut();
             let agent = &mut chat.agent;
             #[cfg(feature = "voice-local")]
@@ -1022,11 +1048,17 @@ fn consent_detail(root: &std::path::Path) -> String {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn the_setup_check_is_typed_but_never_submitted() {
-    assert_eq!(DOCTOR, b"axio doctor");
-    assert!(!DOCTOR.iter().any(|b| b.is_ascii_control()));
-    assert!(!outdates(Activity::Typed(DOCTOR)));
+    let typed = doctor(Path::new("/opt/Axio.app/axio")).unwrap();
+    assert_eq!(typed, b"/opt/Axio.app/axio doctor");
+    assert!(!outdates(Activity::Typed(&typed)));
+    let quoted = doctor(Path::new("/a friend's/$x/axio")).unwrap();
+    assert_eq!(quoted, br"'/a friend'\''s/$x/axio' doctor");
+    for hidden in ["/a\nb/axio", "/a\x1bb/axio"] {
+        assert!(doctor(Path::new(hidden)).is_none(), "{hidden:?}");
+    }
 }
 
 #[test]

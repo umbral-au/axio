@@ -200,6 +200,28 @@ class PackageTests(unittest.TestCase):
                 package.helper_version(top, "linux", env)
 
     @POSIX
+    def test_a_mac_package_is_checked_with_only_finders_folders(self):
+        self.built("macos", helper='#!/bin/sh\necho "axio $PATH"\n')
+        with package.opened(self.make("macos"), "macos") as (top, env):
+            self.assertEqual(package.helper_version(top, "macos", env),
+                             "axio /usr/bin:/bin:/usr/sbin:/sbin")
+        self.built("linux")
+        with package.opened(self.make("linux"), "linux") as (top, env):
+            self.assertEqual(env["PATH"], os.environ["PATH"])
+
+    @POSIX
+    def test_the_launch_check_notices_a_mac_app_that_never_asks_for_the_users_path(self):
+        self.built("macos", app="#!/bin/sh\nsleep 60\n")
+        with package.opened(self.make("macos"), "macos") as (top, env):
+            with self.assertRaisesRegex(SystemExit, "developer tools"):
+                package.check_launch(top, "macos", env, seconds=1)
+        # A stand-in for the shell the app starts, which reads this file.
+        self.built("macos", app='#!/bin/sh\n. "$HOME/.zshrc"\nsleep 60\n')
+        with package.opened(self.make("macos"), "macos") as (top, env):
+            self.assertEqual(env["SHELL"], "/bin/zsh")
+            package.check_launch(top, "macos", env, seconds=1)
+
+    @POSIX
     def test_the_launch_check_requires_the_app_to_stay_open(self):
         for app, reason in (("echo 'no graphics device'; exit 1", "no graphics device"),
                             ("exit 0", "closed")):
