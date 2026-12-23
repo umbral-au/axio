@@ -1396,7 +1396,19 @@ mod tests {
         outside.write("secret.txt", "secret\n");
         fs::remove_file(repo.0.join("link.txt")).unwrap();
         #[cfg(windows)]
-        fs::create_dir(repo.0.join("link.txt")).unwrap();
+        {
+            // A plain folder replacing a tracked file is a deletion. A junction
+            // exercises the reparse-point guard without symlink privileges.
+            let target = Path::new("..").join(outside.0.file_name().unwrap());
+            let result = Command::new("cmd.exe")
+                .current_dir(&repo.0)
+                .args(["/d", "/c", "mklink", "/J", "link.txt"])
+                .arg(target)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            assert_eq!(repo.0.join("link.txt").canonicalize().unwrap(), outside.0);
+        }
         #[cfg(unix)]
         std::os::unix::fs::symlink(outside.0.join("secret.txt"), repo.0.join("link.txt")).unwrap();
 
