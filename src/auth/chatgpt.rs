@@ -98,8 +98,8 @@ pub(super) fn run(login: bool, args: &[&str]) -> u8 {
     };
     let cancel = Cancel::new();
     let interrupt = cancel.clone();
-    if ctrlc::try_set_handler(move || interrupt.cancel()).is_err() {
-        return report(1, "Could not register the interrupt handler.");
+    if let Err(code) = crate::on_interrupt(move || interrupt.cancel()) {
+        return code;
     }
     let Ok(runtime) = Runtime::start(Config::default()) else {
         return report(1, "Could not start the network runtime.");

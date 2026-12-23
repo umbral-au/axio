@@ -1189,6 +1189,57 @@ fn interrupted_command(strict: bool) {
     }
 }
 
+/// A shell starts a script's background jobs with interrupts ignored, so
+/// that Ctrl+C stops what is in front and leaves them running.
+#[cfg(unix)]
+#[test]
+fn a_script_can_run_ask_in_the_background_where_interrupts_stay_ignored() {
+    use std::os::unix::process::CommandExt;
+    use std::time::{Duration, Instant};
+
+    let workspace = Workspace::new();
+    // Bounded, so a failed assertion below leaves nothing running.
+    workspace.put(
+        "work/wait.sh",
+        "touch started\nn=0\nwhile [ ! -e go ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n + 1)); done\n",
+    );
+    workspace.put(
+        "wait.json",
+        r#"{"replies": [
+            [{"tool_call": {"id": "wait", "name": "shell", "arguments": {"command": "sh wait.sh"}}}],
+            [{"text": "Done.\n"}]
+        ]}"#,
+    );
+    let mut command = ask_command(
+        &workspace,
+        Some(&workspace.0.join("wait.json")),
+        &["--allow", "shell:sh wait.sh", "Wait"],
+    );
+    // SAFETY: signal is async-signal-safe, as code between fork and exec
+    // must be.
+    unsafe {
+        command.pre_exec(|| match libc::signal(libc::SIGINT, libc::SIG_IGN) {
+            libc::SIG_ERR => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+    let mut child = Interrupt(Some(start(&mut command)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !workspace.work().join("started").exists() {
+        if let Some(status) = child.0.as_mut().unwrap().try_wait().unwrap() {
+            let output = child.0.take().unwrap().wait_with_output().unwrap();
+            panic!("the run ended early, {status}: {}", text(&output.stderr));
+        }
+        assert!(Instant::now() < deadline, "the command did not start");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.signal();
+    workspace.put("work/go", "");
+    let output = child.0.take().unwrap().wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "Done.\n");
+}
+
 /// Kills a run and the command group it left, unless the test saw the
 /// group end.
 #[cfg(unix)]

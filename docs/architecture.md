@@ -3735,7 +3735,10 @@ interrupt returns 130. A broken response pipe that wins first returns 1
 quietly. Bytes accepted by the OS cannot be recalled.
 
 The process-wide `ctrlc` dispatcher holds only a weak reference to the
-turn. Before registration, Ctrl+C has native behavior. A weak observation
+turn. Before registration, Ctrl+C has native behavior. On Unix, a process
+that starts with SIGINT ignored, as a script's background job does,
+registers nothing and keeps ignoring it. Desktop gives its engine the
+default SIGINT, so Stop works however the app was started. A weak observation
 token lets the caller register one wake at a time. Registration and the
 stop check share the outcome mutex. Cancellation takes the wake and
 releases the mutex before calling it. Each guard owns its own callback.

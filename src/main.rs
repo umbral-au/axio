@@ -209,9 +209,30 @@ fn print(text: &str) -> u8 {
 
 fn start_turn() -> Result<Turn, u8> {
     let (turn, cancel) = axio_core::turn();
-    ctrlc::try_set_handler(move || cancel.request())
-        .map_err(|_| report(1, "Could not register the interrupt handler."))?;
+    on_interrupt(move || cancel.request())?;
     Ok(turn)
+}
+
+/// Calls `stop` when the user interrupts Axio, unless it started with
+/// interrupts ignored. A shell does that to a script's background jobs, so
+/// that Ctrl+C leaves them running.
+fn on_interrupt(stop: impl FnMut() + Send + 'static) -> Result<(), u8> {
+    #[cfg(unix)]
+    if interrupts_ignored() {
+        return Ok(());
+    }
+    ctrlc::try_set_handler(stop).map_err(|_| report(1, "Could not register the interrupt handler."))
+}
+
+#[cfg(unix)]
+fn interrupts_ignored() -> bool {
+    // SAFETY: a null action only reads the current one into the local
+    // record, for which all zeros is a valid value.
+    unsafe {
+        let mut action = std::mem::zeroed::<libc::sigaction>();
+        libc::sigaction(libc::SIGINT, std::ptr::null(), &mut action) == 0
+            && action.sa_sigaction == libc::SIG_IGN
+    }
 }
 
 fn report(code: u8, message: &str) -> u8 {

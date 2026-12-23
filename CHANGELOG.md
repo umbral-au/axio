@@ -271,6 +271,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- `axio ask` now runs as a [background job of a script](README.md#run-one-task)
+  (`axio ask … &`) instead of stopping with "Could not register the
+  interrupt handler". Ctrl+C leaves it running, as it does other
+  background jobs.
+  ([#236](https://github.com/umbral-au/axio/pull/236))
 - Block undo when a command changed the same file, another edit came
   between two file writes, or the containing folder now points elsewhere.
   ([#226](https://github.com/umbral-au/axio/pull/226))

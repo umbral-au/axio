@@ -137,6 +137,8 @@ permission modes keep working names until the first terminal release.
   `ask_refuses_unusable_prompts_without_echoing_them` for 2,
   `interrupting_a_command_stops_its_process_tree_and_still_reports` and
   `interrupting_a_streaming_reply_exits_130_with_a_result` for 130,
+  `a_script_can_run_ask_in_the_background_where_interrupts_stay_ignored`
+  for a job whose shell ignores SIGINT,
   `provider_errors_are_reported_in_one_line_with_exit_code_1` for
   provider failures, and
   `no_arguments_without_a_terminal_and_help_show_the_same_usage` for the

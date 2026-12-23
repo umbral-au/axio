@@ -351,7 +351,9 @@ axio ask --allow edit_file --allow "shell:cargo test *" "Fix the failing test"
 `--ask` and `--deny` add the other kinds of rule, and deny wins over ask
 and ask over allow. `--json` writes events as JSON Lines (experimental).
 Exit codes are 0 for success, 1 for a failure, 2 for a usage or input
-error and 130 when interrupted.
+error and 130 when interrupted. A script can also run tasks in the
+background with `&`. On macOS and Linux, Ctrl+C leaves those running, so
+use `kill` to stop one.
 
 By default a completed turn can exit 0 even if a tool failed or was
 refused. Use `axio ask --strict` or `axio -p --strict` to exit 1 if any
