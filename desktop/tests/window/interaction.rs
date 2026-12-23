@@ -365,12 +365,62 @@ thread_local! {
     static SCROLL: std::cell::Cell<(Pixels,Pixels)> = const { std::cell::Cell::new((px(0.),px(0.))) };
     static DECISION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static HISTORY: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn measure_page(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     PAGE.set(items);
+}
+
+pub fn measure_history(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    HISTORY.set(items);
+}
+
+pub async fn history_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let original = AnyWindowHandle::from(handle)
+        .update(cx, |_, w, _| w.viewport_size())
+        .unwrap();
+    super::prepare_viewport(handle.into(), gpui::size(px(920.), original.height), cx).await;
+    let (width, sidebar, size) = handle
+        .update(cx, |app, _, _| {
+            let old = (app.dock_width, app.sidebar, app.text_size);
+            app.sidebar = false;
+            app.dock_width = px(386.);
+            old
+        })
+        .unwrap();
+    for percent in [100, 150] {
+        handle
+            .update(cx, |app, _, cx| {
+                app.set_text_size(crate::theme::TextSize::read(percent).unwrap());
+                cx.notify();
+            })
+            .unwrap();
+        handle
+            .update(cx, |app, w, _| assert!(!app.compact(w)))
+            .unwrap();
+        HISTORY.take();
+        draw(handle, cx);
+        let buttons = HISTORY.take();
+        assert_eq!(buttons.len(), 3);
+        for b in &buttons {
+            assert!(
+                b.right() <= buttons[0].left() + px(356.) && b.size.height >= px(30.),
+                "Git action clipped at {percent}% {buttons:?}"
+            );
+        }
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.dock_width = width;
+            app.sidebar = sidebar;
+            app.set_text_size(size);
+            cx.notify();
+        })
+        .unwrap();
+    super::prepare_viewport(handle.into(), original, cx).await;
 }
 
 pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {

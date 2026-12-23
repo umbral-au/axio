@@ -107,7 +107,7 @@ pub struct PatchTarget {
     owner: usize,
     chat: usize,
     scope: super::Scope,
-    since: Option<std::sync::Arc<super::branches::Branch>>,
+    reference: Option<std::sync::Arc<super::Reference>>,
     path: String,
     digest: String,
 }
@@ -117,7 +117,7 @@ pub struct CommentTarget {
     owner: usize,
     chat: usize,
     scope: super::Scope,
-    since: Option<std::sync::Arc<super::branches::Branch>>,
+    reference: Option<std::sync::Arc<super::Reference>>,
     path: String,
     row: usize,
     line: usize,
@@ -132,9 +132,11 @@ impl CommentTarget {
     }
 }
 
-fn scope_label(scope: super::Scope, since_branch: bool) -> &'static str {
-    if since_branch {
-        return "Branch";
+fn scope_label(scope: super::Scope, reference: Option<&super::Reference>) -> String {
+    match reference {
+        Some(super::Reference::Commit(c)) => return format!("Commit {}", &c.id[..10]),
+        Some(super::Reference::Branch(_)) => return "Branch".into(),
+        None => {}
     }
     match scope {
         super::Scope::Tracked => "Tracked",
@@ -142,6 +144,7 @@ fn scope_label(scope: super::Scope, since_branch: bool) -> &'static str {
         super::Scope::Unstaged => "Unstaged",
         super::Scope::Untracked => "Untracked",
     }
+    .into()
 }
 
 impl crate::Project {
@@ -173,7 +176,7 @@ impl crate::Project {
             owner,
             chat: self.selected,
             scope: self.change_scope,
-            since: self.since.clone(),
+            reference: self.reference.clone(),
             path: file.path.clone(),
             digest: crate::drafts::fingerprint(file.patch.as_bytes()),
         })
@@ -189,7 +192,7 @@ impl crate::Project {
             return Err(changed);
         }
         let file = self.expanded_patch().ok_or(changed)?;
-        let label = scope_label(self.change_scope, self.since.is_some());
+        let label = scope_label(self.change_scope, self.reference.as_deref());
         crate::work::context_block(
             &file.path,
             &file.patch,
@@ -215,7 +218,7 @@ impl crate::Project {
             owner,
             chat: self.selected,
             scope: self.change_scope,
-            since: self.since.clone(),
+            reference: self.reference.clone(),
             path: file.path.clone(),
             row,
             line,
@@ -248,7 +251,7 @@ impl crate::Project {
             &target.text,
             &format!(
                 " · {} · {side} line {} (snapshot)",
-                scope_label(target.scope, target.since.is_some()),
+                scope_label(target.scope, target.reference.as_deref()),
                 target.line
             ),
             "",

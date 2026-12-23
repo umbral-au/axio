@@ -971,6 +971,7 @@ Choose what to review in Changes.
 | Unstaged | Saved working files with the Git index |
 | Untracked | New text files Git lists after applying ignore rules |
 | Compare… | Tracked files on disk with the commit shared with a local branch |
+| History… | One saved commit with its first parent, or an initial commit with an empty tree |
 
 Choose **Compare with branch…** in Commands to see the same comparison.
 It includes your branch's commits and saved edits. Changes made only on
@@ -1018,6 +1019,29 @@ comparisons use raw bytes. Personal settings and filters can make Git's
 own diff look different. Large comparisons may be partial. The view lists up
 to 500 changes and shows up to 400 patch lines per file. Binary files
 and files over 1 MiB have no text preview.
+
+### Review a commit
+
+Choose **History…** in Changes or **Review a commit…** in Commands.
+Search up to 100 recent commits by title, date or commit ID. Type part
+of a title or move the selection, then press Return. You can also
+click a result. Opening a subfolder limits history to that folder.
+
+Changes shows the selected commit and its first parent. For a merge
+this shows what the merge brought into the first parent. An initial
+commit shows new files. If a shallow checkout lacks the parent, Axio
+asks you to check the checkout. It never downloads history.
+
+Expand a file to read its patch. **Add patch to draft** and line comments put
+a labelled snapshot in the draft for review. Staged changes, later
+edits and unsaved buffers stay separate. Choose **Tracked** to return
+to your working files. History never checks out a commit, stages a file
+or creates a commit.
+
+The picker hides long, sensitive-looking or misleading titles. The
+preview skips hidden paths and screens both sides for likely secrets.
+Review the text before sharing it. Detection can miss sensitive text.
+If the selected commit leaves the recent list, reopen History.
 
 ### Stage and commit
 
@@ -1644,6 +1668,8 @@ It also checks scrolling and selecting words across chat and project
 switches, inserted tool steps, streaming replies and Find jumps.
 The trial switches between two disposable worktrees, checks separate
 drafts and edits, compares with a local branch and rejects stale choices.
+It also reviews a past commit, checks that Git writes are unavailable
+and measures the History controls in a narrow split at two text sizes.
 The portable trial cancels and confirms creation from the selected
 branch, and checks which committed files appear. It opens four terminals,
 checks naming, pane focus, marked input, independent scrolling and

@@ -80,7 +80,7 @@ pub struct Project {
     pub comparing: bool,
     pub git_writing: bool,
     pub change_scope: crate::changes::Scope,
-    pub since: Option<Arc<crate::changes::branches::Branch>>,
+    pub reference: Option<Arc<crate::changes::Reference>>,
     pub snapshot: Option<Result<crate::changes::Snapshot, &'static str>>,
     pub patch: Option<usize>,
     pub stale: bool,

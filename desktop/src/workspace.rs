@@ -428,13 +428,14 @@ impl Axio {
         let p = self.project_mut();
         let root = p.root.clone();
         let scope = p.change_scope;
-        let since = p.since.clone();
+        let reference = p.reference.clone();
         p.comparing = true;
         p.patch = None;
         p.stale = false;
         let task = cx.background_executor().spawn(async move {
-            match since {
-                Some(branch) => changes::inspect_since(&root, &branch),
+            match reference.as_deref() {
+                Some(changes::Reference::Branch(b)) => changes::inspect_since(&root, b),
+                Some(changes::Reference::Commit(c)) => changes::history::inspect(&root, c),
                 None => changes::inspect_scope(&root, scope),
             }
         });

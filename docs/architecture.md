@@ -121,6 +121,15 @@ the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
 
+[Commit history](../desktop/src/changes/history.rs) lists up to 100
+commits reachable from HEAD and rechecks the selected full ID. For a
+subfolder, both the log and the diff are scoped to that folder. A raw
+commit header distinguishes an initial commit from a missing parent.
+The reader compares the selected tree with its first parent using
+object IDs and the inspector’s bounded blob reads. A historical patch
+and its comments carry their commit identity. They have no working
+file stamp and cannot become staging or commit targets.
+
 The [Git confirmation flow](../desktop/src/changes/review.rs) checks
 a fresh comparison against the project, scope and file contents on
 screen. [Staging](../desktop/src/changes/stage.rs) changes one index

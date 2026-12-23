@@ -337,6 +337,11 @@ impl Picker {
                         "Since split",
                         Branches(branches::Purpose::Compare),
                     ),
+                    (
+                        "Review a commit…",
+                        "Recent history",
+                        Branches(branches::Purpose::History),
+                    ),
                     ("Quick open file", keys::hint("⌘P", "Ctrl+P"), QuickOpen),
                     (
                         "Find in project",
@@ -620,6 +625,11 @@ impl Picker {
                 // and source text, can assemble an unrelated match.
                 let score = if exact {
                     exact_title(e).then_some(quick::Score::default())
+                } else if self.branches == Some(branches::Purpose::History) {
+                    search
+                        .split_whitespace()
+                        .all(|word| e.searchable.contains(word))
+                        .then_some(quick::Score::default())
                 } else if self.branches.is_some() {
                     e.searchable.contains(search).then_some((
                         u8::from(!search.is_empty() && search != e.searchable),
@@ -655,7 +665,7 @@ impl Picker {
             .collect();
         hits.sort_unstable();
         self.total = hits.len();
-        let limit = if self.shortcuts {
+        let limit = if self.shortcuts || self.branches == Some(branches::Purpose::History) {
             self.total
         } else {
             ROW_LIMIT
@@ -746,7 +756,11 @@ impl Picker {
     fn choice(&self) -> Option<Command> {
         // Held Return from Commands must not move a draft or pick a branch.
         if self.shortcuts
-            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
+            || ((self.moving_draft
+                || matches!(
+                    self.branches,
+                    Some(branches::Purpose::Compare | branches::Purpose::History)
+                ))
                 && !self.moved
                 && self.query.as_deref().is_none_or(str::is_empty))
         {
@@ -1468,6 +1482,8 @@ impl Axio {
                 29
             } else if matches!(kind, Command::CommitStaged) {
                 28
+            } else if matches!(kind, Command::Branches(branches::Purpose::History)) {
+                30
             } else if matches!(kind, Command::Branches(_)) {
                 26
             } else if matches!(kind, Command::SwitchWorktree) {

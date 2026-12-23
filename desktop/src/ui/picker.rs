@@ -91,6 +91,11 @@ impl Axio {
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
             _ if picker.project_search && self.field.text().is_empty() => String::new(),
+            _ if picker.branches == Some(crate::picker::branches::Purpose::History)
+                && picker.loading.is_some() =>
+            {
+                "Reading commits…".into()
+            }
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
             }
@@ -140,6 +145,8 @@ impl Axio {
                     "Enter a one-line commit message. You’ll review the files before committing."
                 } else if picker.task.is_some() {
                     "Name the new branch. Git will use the same name for a folder beside this project."
+                } else if picker.branches == Some(crate::picker::branches::Purpose::History) {
+                    "No match in the most recent 100 commits. Search by title, date or ID."
                 } else if picker.branches.is_some() && picker.entries.is_empty() {
                     "No local branches yet. Make a commit first."
                 } else if picker.worktrees && picker.entries.is_empty() {
