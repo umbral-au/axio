@@ -384,6 +384,60 @@ async fn wait_notice(handle: WindowHandle<Axio>, cx: &mut AsyncApp, start: &str)
     }
 }
 
+async fn wait_queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp, state: &str) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while handle
+        .read_with(cx, |app, _| app.project().chat().queue_state() != state)
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "the queue never said: {state}");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
+// A queued message gets the same check. One taken back meanwhile stays, and
+// one that cannot go returns to a paused queue with the reason.
+async fn check_queued(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            let agent = &mut app.project_mut().chat_mut().agent;
+            agent.access = Some(crate::agent::Mode::ReadOnly);
+            agent.consent = Some("openai".into());
+            app.act(Command::QueueFollowUp, w, cx);
+            assert!(app.editor.text().is_empty());
+            app.act(Command::SendQueued, w, cx);
+        })
+        .unwrap();
+    wait_queue(handle, cx, "Sending…").await;
+    handle
+        .update(cx, |app, w, cx| app.act(Command::NextFollowUp, w, cx))
+        .unwrap();
+    wait_queue(handle, cx, "Waits for your edit").await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.editor.text(), "lagoon draft two");
+            assert!(app.notice.problem.is_none() && !app.work().running());
+            app.act(Command::QueueFollowUp, w, cx);
+        })
+        .unwrap();
+    wait_queue(handle, cx, "Paused").await;
+    handle
+        .update(cx, |app, w, cx| {
+            let problem = app.notice.problem.clone().unwrap_or_default();
+            assert!(problem.contains("was not sent."), "{problem}");
+            assert!(!app.work().running() && !app.confirming);
+            assert_eq!(app.project().chat().follow_ups.len(), 1);
+            app.act(Command::Dismiss, w, cx);
+            app.act(Command::NextFollowUp, w, cx);
+            assert_eq!(app.editor.text(), "lagoon draft two");
+            let agent = &mut app.project_mut().chat_mut().agent;
+            (agent.access, agent.consent) = (None, None);
+        })
+        .unwrap();
+}
+
 // Send asks the bundled CLI for its models first. The fixture has no keys, so
 // a check that finishes in its own chat reports that and never opens a prompt.
 async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -497,6 +551,7 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.projects.pop();
         })
         .unwrap();
+    check_queued(handle, cx).await;
     eprintln!(
         "Model check passed. Declined in another chat during a check and explained each send that was dropped."
     );

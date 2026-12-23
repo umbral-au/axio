@@ -122,6 +122,19 @@ impl Picker {
 
 type Listed = Result<Catalogue, &'static str>;
 
+/// Asks the engine for the models that apply in `root`. It can take seconds.
+pub fn listed(root: &std::path::Path, sends: bool) -> Listed {
+    // The turn needs this. Wait here rather than hold up the window.
+    #[cfg(unix)]
+    if sends {
+        shell::path();
+    }
+    #[cfg(windows)]
+    let _ = sends;
+    let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
+    Catalogue::load(&exe, root)
+}
+
 const CHECKING: &str = "Checking the model…";
 const REPLACED: &str = "Checking the model… Your earlier send was cancelled. Nothing was sent.";
 
@@ -195,17 +208,10 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
-        #[cfg(unix)]
         let sends = check.sends();
-        let task = cx.background_executor().spawn(async move {
-            // The turn needs this. Wait here rather than hold up the window.
-            #[cfg(unix)]
-            if sends {
-                shell::path();
-            }
-            let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
-            Catalogue::load(&exe, &root)
-        });
+        let task = cx
+            .background_executor()
+            .spawn(async move { listed(&root, sends) });
         cx.spawn_in(window, async move |this, cx| {
             let list = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {

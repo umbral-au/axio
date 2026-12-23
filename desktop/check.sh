@@ -276,6 +276,8 @@ run = subprocess.run([bin_dir / app.name, "--window-trial", work, "--test-access
 verify(run)
 if b"Access passed." not in run.stdout:
     sys.exit("The access trial did not finish.")
+if b"Queued sends passed." not in run.stdout:
+    sys.exit("The queued sends trial did not finish.")
 if os.name == "posix" and b"Startup files passed." not in run.stdout:
     sys.exit("The terminal startup trial did not finish.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
