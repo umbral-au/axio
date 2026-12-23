@@ -138,6 +138,12 @@ pub fn bindings() -> Vec<KeyBinding> {
             Some("ProjectReplace"),
         ),
         bind(shortcut!("shift-o"), GoToLine, Some("!Terminal && !Picker")),
+        bind(
+            shortcut!("shift-x"),
+            SwitchWorktree,
+            Some("!Terminal && !Picker"),
+        ),
+        bind(shortcut!("r"), GoToSymbol, Some("!Terminal && !Picker")),
         bind("f4", NextResult, Some("!Terminal && !Picker")),
         bind("shift-f4", PreviousResult, Some("!Terminal && !Picker")),
         bind(shortcut!("shift-p"), Commands, None),
@@ -516,6 +522,8 @@ mod tests {
     fn location_keys_leave_tabs_the_terminal_and_pickers_alone() {
         for (key, action_name) in [
             ("cmd-shift-o", "GoToLine"),
+            ("cmd-r", "GoToSymbol"),
+            ("cmd-shift-x", "SwitchWorktree"),
             (hint("cmd-[", "alt-left"), "LocationBack"),
             (hint("cmd-]", "alt-right"), "LocationForward"),
         ] {

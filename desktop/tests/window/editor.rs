@@ -1024,8 +1024,8 @@ async fn terminal_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
             app.act(Command::FileAt("docs/pulse.txt".into(), 2, 3), w, cx);
             assert_eq!(app.document.text(), "old\ncoast");
             let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
-            app.work_mut().shell =
-                Some(crate::terminal::Terminal::launch(root, &data, 16, 80).unwrap());
+            let terminal = crate::terminal::Terminal::launch(root, &data, 16, 80).unwrap();
+            app.work_mut().terminals.fixture(terminal);
             app.show_terminal(w, cx);
             app.send_keys(
                 b"sleep 0.4 && printf 'longer\\ncoast' > docs/pulse.txt\r",
@@ -1053,7 +1053,7 @@ async fn terminal_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
             assert_eq!((app.document.line(), app.document.column()), (2, 3));
             assert!(!app.project().current().unwrap().dirty());
             app.toggle_terminal(w, cx);
-            app.work_mut().shell = None;
+            app.work_mut().terminals = Default::default();
         })
         .unwrap();
     eprintln!("Terminal refresh passed. Reloaded a clean editor without moving focus.");

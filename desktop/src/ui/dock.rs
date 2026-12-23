@@ -491,7 +491,16 @@ impl Axio {
                             .justify_center()
                             .items_center()
                             .gap(px(12.))
-                            .child(icon(Icon::Branch))
+                            .child(
+                                button(
+                                    "switch-worktree",
+                                    "",
+                                    Icon::Branch,
+                                    Command::SwitchWorktree,
+                                    cx,
+                                )
+                                .aria_label("Switch Git worktree"),
+                            )
                             .child(muted(*e))
                             .child(
                                 button(
@@ -706,28 +715,55 @@ impl Axio {
                     };
                     let location = diff.new.and_then(|line| file.location(line));
                     let owner = self.index;
+                    let comment = p.comment_target(owner, n, &diff).map(|target| {
+                        let label = target.label();
+                        button(
+                            ("comment-line", n),
+                            "",
+                            Icon::Chat,
+                            Command::CommentLine(target),
+                            cx,
+                        )
+                        .aria_label(label)
+                        .justify_center()
+                        .w(px(28.))
+                        .h(type_size(19.))
+                        .px(px(0.))
+                    });
+                    // Siblings, so a comment never also opens the line.
                     patch = patch.child(
                         row()
-                            .id(("diff-row", n))
                             .bg(bg)
-                            .text_color(fg)
                             .items_start()
-                            .when(diff.new.is_some() || diff.old.is_some(), |s| {
-                                s.child(gutter(diff.old)).child(gutter(diff.new))
-                            })
-                            .child(div().min_w_0().flex_1().px(px(5.)).child(shown))
-                            .when_some(location, |s, at| {
-                                s.cursor_pointer()
-                                    .hover(|s| s.bg(SURFACE_HOVER))
-                                    .role(Role::Button)
-                                    .aria_label(format!(
-                                        "Open {} at line {} · {line}",
-                                        at.path, at.line
-                                    ))
-                                    .on_click(cx.listener(move |app, _, window, cx| {
-                                        app.act(Command::OpenChange(owner, at.clone()), window, cx)
-                                    }))
-                            }),
+                            .child(
+                                row()
+                                    .id(("diff-row", n))
+                                    .min_w_0()
+                                    .flex_1()
+                                    .text_color(fg)
+                                    .items_start()
+                                    .when(diff.new.is_some() || diff.old.is_some(), |s| {
+                                        s.child(gutter(diff.old)).child(gutter(diff.new))
+                                    })
+                                    .child(div().min_w_0().flex_1().px(px(5.)).child(shown))
+                                    .when_some(location, |s, at| {
+                                        s.cursor_pointer()
+                                            .hover(|s| s.bg(SURFACE_HOVER))
+                                            .role(Role::Button)
+                                            .aria_label(format!(
+                                                "Open {} at line {} · {line}",
+                                                at.path, at.line
+                                            ))
+                                            .on_click(cx.listener(move |app, _, window, cx| {
+                                                app.act(
+                                                    Command::OpenChange(owner, at.clone()),
+                                                    window,
+                                                    cx,
+                                                )
+                                            }))
+                                    }),
+                            )
+                            .children(comment),
                     );
                 }
                 if lines.next().is_some() {

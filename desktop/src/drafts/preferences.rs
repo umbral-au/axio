@@ -9,6 +9,7 @@ const CAP: u64 = 8192;
 struct Preferences {
     panes: Panes,
     unwrapped: bool,
+    quiet: bool,
     muted: bool,
     short: bool,
     wait: bool,
@@ -17,6 +18,7 @@ struct Preferences {
 impl Preferences {
     fn json(&self) -> Value {
         let mut doc = self.panes.json();
+        doc["quiet"] = json!(self.quiet);
         doc["unwrapped"] = json!(self.unwrapped);
         doc["muted"] = json!(self.muted);
         doc["short"] = json!(self.short);
@@ -26,6 +28,10 @@ impl Preferences {
     fn parse(doc: &Value) -> Option<Self> {
         Some(Self {
             panes: Panes::parse(doc)?,
+            quiet: match doc.get("quiet") {
+                None => false,
+                Some(value) => value.as_bool()?,
+            },
             unwrapped: doc["unwrapped"].as_bool()?,
             muted: doc["muted"].as_bool()?,
             short: doc["short"].as_bool()?,
@@ -71,6 +77,7 @@ impl crate::Axio {
         };
         self.apply_panes(settings.panes);
         self.unwrapped = settings.unwrapped;
+        self.quiet = settings.quiet;
         #[cfg(feature = "voice-local")]
         {
             self.replies.muted = settings.muted;
@@ -99,6 +106,7 @@ impl crate::Axio {
                 Some(&Preferences {
                     panes: self.current_panes(),
                     unwrapped: self.unwrapped,
+                    quiet: self.quiet,
                     ..voice
                 }),
             )
@@ -117,6 +125,18 @@ mod tests {
     use crate::project::fixture;
 
     #[test]
+    fn attention_setting_is_optional_but_never_mistakes_text_for_a_boolean() {
+        let mut doc = Preferences::default().json();
+        doc.as_object_mut().unwrap().remove("quiet");
+        let old = Preferences::parse(&doc).unwrap();
+        assert_eq!(old.json()["quiet"], false);
+        doc["quiet"] = json!(true);
+        assert_eq!(Preferences::parse(&doc).unwrap().json()["quiet"], true);
+        doc["quiet"] = json!("false");
+        assert!(Preferences::parse(&doc).is_none());
+    }
+
+    #[test]
     fn preferences_round_trip_without_workspace_or_device_state() {
         let base = fixture();
         assert!(read(&base).unwrap().is_none());
@@ -124,6 +144,7 @@ mod tests {
         let wanted = Preferences {
             panes: Panes::default(),
             unwrapped: true,
+            quiet: true,
             muted: true,
             short: true,
             wait: true,

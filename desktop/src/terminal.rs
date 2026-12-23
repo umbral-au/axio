@@ -32,6 +32,159 @@ pub const SHELL: &str = if cfg!(windows) {
 };
 pub type Position = (u16, u16);
 
+// A width change can erase a soft wrap or cut off the tail of a line
+// number. Keep the old boundaries only for rows that could have been
+// affected. No output text is retained.
+fn resize_grid(parser: &mut Parser, rows: u16, cols: u16) {
+    let (screen, history) = parser.screen_and_callbacks_mut();
+    let (old_rows, old_cols) = screen.size();
+    if old_cols.get() != cols || screen.cursor_position().1 >= old_cols.get() {
+        let until =
+            history.evicted + screen.scrollback_len() + usize::from(old_rows.get().max(rows));
+        history.edges.retain(|_, last| *last > history.evicted);
+        for edge in [old_cols.get(), cols] {
+            history.edges.insert(edge, until);
+        }
+    }
+    parser.set_size(rows.try_into().unwrap(), cols.try_into().unwrap());
+}
+
+/// Geometry and line breaks of the painted grid. GPUI can deliver a
+/// pointer event after new output has arrived but before the next paint.
+pub struct Grid {
+    width: u16,
+    view: usize,
+    wraps: Vec<bool>,
+    alternate: bool,
+}
+
+impl Grid {
+    pub fn new(screen: &vt100::Screen) -> Self {
+        let (rows, cols) = screen.size();
+        Self {
+            width: cols.get(),
+            view: screen.scrollback(),
+            wraps: (0..rows.get()).map(|y| screen.row_wrapped(y)).collect(),
+            alternate: screen.alternate_screen(),
+        }
+    }
+
+    pub fn diagnostic(
+        &self,
+        parser: &mut Parser,
+        row: u16,
+        byte: usize,
+        painted: impl Fn(u16) -> String,
+    ) -> Option<String> {
+        let (screen, history) = parser.screen_and_callbacks_mut();
+        let (rows, cols) = screen.size();
+        if row >= rows.get()
+            || self.width != cols.get()
+            || self.wraps.len() != usize::from(rows.get())
+            || screen.scrollback() != self.view
+            || self.alternate
+            || screen.alternate_screen()
+        {
+            return None;
+        }
+        let mut first = row;
+        while first > 0 && self.wraps[usize::from(first - 1)] {
+            first -= 1;
+        }
+        if !self.complete_start(screen, first, history) {
+            return None;
+        }
+        let mut line = String::new();
+        let mut index = None;
+        for (y, text) in (0..rows.get())
+            .zip(screen.rows(0, self.width))
+            .skip(first.into())
+        {
+            let wrapped = self.wraps[usize::from(y)];
+            if wrapped != screen.row_wrapped(y)
+                || screen.cell(y, self.width).is_some()
+                || line.len() + text.len() > 4096
+                || painted(y).trim_end_matches(' ') != text.trim_end_matches(' ')
+            {
+                return None;
+            }
+            if row == y && byte < text.len() {
+                index = Some(line.len() + byte);
+            }
+            line.push_str(&text);
+            if !wrapped {
+                let token = crate::project::diagnostic_at(&line, index?)?;
+                // Narrowing can drop digits and erase the wrap flag. The
+                // last cell is ambiguous unless a delimiter survived.
+                if (line.ends_with(token)
+                    || line.strip_suffix(':').is_some_and(|s| s.ends_with(token)))
+                    && self.may_be_cut(screen, y, history, false)
+                {
+                    return None;
+                }
+                return Some(token.to_owned());
+            }
+        }
+        None
+    }
+
+    fn may_be_cut(
+        &self,
+        screen: &vt100::Screen,
+        row: u16,
+        history: &input::Callbacks,
+        wide: bool,
+    ) -> bool {
+        let absolute =
+            history.evicted + screen.scrollback_len() - screen.scrollback() + usize::from(row);
+        let boundary = |edge| {
+            edge == self.width
+                || history
+                    .edges
+                    .get(&edge)
+                    .is_some_and(|until| absolute < *until)
+        };
+        (0..self.width)
+            .rev()
+            .find(|&x| occupied(screen, row, x))
+            .is_some_and(|last| boundary(last + 1) || (wide && boundary(last + 2)))
+    }
+
+    fn complete_start(
+        &self,
+        screen: &mut vt100::Screen,
+        first: u16,
+        history: &input::Callbacks,
+    ) -> bool {
+        // Check the preceding row, even when it is just above the viewport.
+        // A full row can lose its wrap flag on resize. A wide character
+        // can wrap with one unused cell left on the previous row.
+        let wide = screen.cell(first, 0).is_some_and(vt100::Cell::is_wide);
+        let previous = if first == 0 {
+            if self.view == screen.scrollback_len() {
+                return history.evicted == 0 && self.view < screen.scrollback_capacity();
+            }
+            screen.set_scrollback(self.view + 1);
+            0
+        } else {
+            first - 1
+        };
+        let complete = !screen.row_wrapped(previous)
+            && screen.cell(previous, self.width).is_none()
+            && !self.may_be_cut(screen, previous, history, wide);
+        if first == 0 {
+            screen.set_scrollback(self.view);
+        }
+        complete
+    }
+}
+
+fn occupied(screen: &vt100::Screen, row: u16, col: u16) -> bool {
+    screen
+        .cell(row, col)
+        .is_some_and(|c| c.has_contents() || c.is_wide_continuation())
+}
+
 /// Cells of the terminal. Rows count from the top of the live screen, so
 /// history is negative and scrolling the view changes nothing here.
 #[derive(Clone, Copy, PartialEq)]
@@ -310,9 +463,8 @@ impl Selected {
         if self.text.is_none() {
             self.text = self.range.and_then(|s| s.read(parser.screen_mut()));
         }
-        parser.callbacks_mut().evicted = 0;
         Some(History {
-            rows: parser.screen().scrollback_len(),
+            rows: parser.screen().scrollback_len() + parser.callbacks().evicted,
             alternate: parser.screen().alternate_screen(),
         })
     }
@@ -514,10 +666,7 @@ impl Terminal {
         if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &size) } == 0 {
             self.selected.lose();
             self.scroll_remainder = 0.;
-            self.parser.set_size(
-                size.ws_row.try_into().unwrap(),
-                size.ws_col.try_into().unwrap(),
-            );
+            resize_grid(&mut self.parser, size.ws_row, size.ws_col);
         }
     }
     pub fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -528,7 +677,7 @@ impl Terminal {
         self.scroll_remainder = 0.;
         if self.idle() {
             // A program that crashed cannot turn its keyboard mode off.
-            *self.parser.callbacks_mut() = input::Callbacks::default();
+            self.parser.callbacks_mut().reset_keyboard();
         }
         if bytes == [3] {
             // Ctrl+C must bypass a paste even when the foreground job is
@@ -608,29 +757,53 @@ impl Terminal {
 }
 #[cfg(unix)]
 impl Terminal {
-    /// Signals the shell and waits up to `limit` for it to end.
-    fn end(&mut self, signal: i32, limit: Duration) -> bool {
-        let deadline = Instant::now() + limit;
-        if matches!(self.child.try_wait(), Ok(None)) {
-            // A child that has not been reaped still owns this PID.
-            unsafe { libc::kill(self.child.id() as i32, signal) };
+    // Share each grace period across all tabs. A hung shell must not
+    // cost one timeout per tab on the window thread.
+    pub fn close_together<'a>(shells: impl Iterator<Item = &'a mut Self>) {
+        let mut pending: Vec<_> = shells.filter(|t| t.running()).collect();
+        for t in &mut pending {
+            let shell = t.child.id() as i32;
+            if let Some(fg) = t.foreground()
+                && fg != shell
+            {
+                unsafe { libc::kill(-fg, libc::SIGHUP) };
+            }
+            // Drop may run after the shared shutdown has already reaped
+            // this child or handed it to the reaper.
+            t.exit = Some(-1);
         }
-        let mut bytes = [0; 8192];
-        loop {
-            // macOS holds an exiting shell until its last output is read.
-            // The cap keeps a job that never stops writing from holding us.
-            for _ in 0..64 {
-                if !matches!(self.master.read(&mut bytes), Ok(1..)) {
-                    break;
+        for (signal, ms) in [(libc::SIGHUP, 450), (libc::SIGKILL, 250)] {
+            let deadline = Instant::now() + Duration::from_millis(ms);
+            for t in &mut pending {
+                if matches!(t.child.try_wait(), Ok(None)) {
+                    // An unreaped child still owns this PID.
+                    unsafe { libc::kill(t.child.id() as i32, signal) };
                 }
             }
-            if !matches!(self.child.try_wait(), Ok(None)) {
-                return true;
+            loop {
+                pending.retain_mut(|t| {
+                    // macOS may hold a child until its final output is read.
+                    // Bound each drain so a noisy job cannot starve the rest.
+                    let mut bytes = [0; 8192];
+                    for _ in 0..64 {
+                        if !matches!(t.master.read(&mut bytes), Ok(1..)) {
+                            break;
+                        }
+                    }
+                    matches!(t.child.try_wait(), Ok(None))
+                });
+                if pending.is_empty() {
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(8));
             }
-            if Instant::now() >= deadline {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(8));
+        }
+        // Paused output can keep a child alive until we close its PTY.
+        for t in pending {
+            reap_later(t.child.id() as i32);
         }
     }
 }
@@ -648,23 +821,8 @@ fn reap_later(pid: i32) {
 #[cfg(unix)]
 impl Drop for Terminal {
     fn drop(&mut self) {
-        if self.exit.is_some() {
-            return;
-        }
-        let shell = self.child.id() as i32;
-        // End the foreground job and the shell even when they are in separate groups.
-        if let Some(fg) = self.foreground()
-            && fg != shell
-        {
-            unsafe { libc::kill(-fg, libc::SIGHUP) };
-        }
-        // zsh forwards hangup to its job table on a normal shutdown.
-        if !self.end(libc::SIGHUP, Duration::from_millis(450))
-            && !self.end(libc::SIGKILL, Duration::from_millis(250))
-        {
-            // Output paused with Ctrl+S cannot be read. Closing the terminal
-            // discards it, which happens once this returns.
-            reap_later(shell);
+        if self.running() {
+            Self::close_together(std::iter::once(self));
         }
     }
 }

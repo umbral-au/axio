@@ -26,6 +26,7 @@ impl Axio {
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
             _ if picker.project_search && self.field.text().is_empty() => String::new(),
+            _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
@@ -46,6 +47,10 @@ impl Axio {
                     } else {
                         "Enter a line or a line and column, such as 42 or 42:8."
                     }
+                } else if picker.worktrees && picker.entries.is_empty() {
+                    "No available worktrees for this repository."
+                } else if picker.symbols.is_some() && picker.entries.is_empty() {
+                    "No declarations or headings found in this file."
                 } else if picker.creating.is_some() {
                     "Enter a file name or a project path in an existing folder."
                 } else if let Some(naming) = &picker.naming {
@@ -75,6 +80,7 @@ impl Axio {
                         Filter::Queued => "No chats with queued follow-ups.",
                         Filter::All => "No agent turns in this window yet.",
                         Filter::Unread => "All replies have been read.",
+                        Filter::Failed => "No failed or blocked turns.",
                         Filter::Running => "No agents are running.",
                         Filter::Review => "No actions are waiting for review.",
                     }
@@ -96,6 +102,8 @@ impl Axio {
             let e = &picker.entries[*i];
             let (dir, title) = if let Command::OpenHit(hit) = &e.command {
                 (hit.at.path.as_str(), hit.preview.as_str())
+            } else if let Command::VisitWorktree(at) = &e.command {
+                (at.row.path.to_str().unwrap_or(""), at.title.as_str())
             } else if let Command::Resume(entry) = &e.command
                 && picker.recent
             {
@@ -142,6 +150,7 @@ impl Axio {
                 | Command::PlacePath(_)
                 | Command::OpenHit(_)
                 | Command::FocusFile => Icon::File,
+                Command::SwitchWorktree | Command::VisitWorktree(_) => Icon::Branch,
                 Command::RecentProjects
                 | Command::NewFolder
                 | Command::CreateFolder(..)
@@ -168,7 +177,10 @@ impl Axio {
                 Command::Sidebar => Icon::Sidebar,
                 Command::Draft => Icon::Chat,
                 Command::Latest => Icon::Down,
-                Command::GoToLine | Command::JumpTo(..) => Icon::Location,
+                Command::GoToLine
+                | Command::JumpTo(..)
+                | Command::GoToSymbol
+                | Command::JumpToSymbol(_) => Icon::Location,
                 Command::LocationBack => Icon::Back,
                 Command::LocationForward => Icon::Forward,
                 Command::Rename | Command::MoveFile | Command::MoveTo(..) => Icon::Pen,
@@ -202,7 +214,13 @@ impl Axio {
                             .child(title.to_owned()),
                     )
                     .when(!dir.is_empty(), |s| {
-                        s.child(muted(dir.to_owned()).min_w_0().max_w(px(210.)).truncate())
+                        s.child(
+                            muted(dir.to_owned())
+                                .min_w_0()
+                                .max_w(px(210.))
+                                .truncate()
+                                .when(picker.worktrees, |s| s.text_ellipsis_start()),
+                        )
                     })
                     .child(div().flex_1())
                     .child(muted(hint).flex_shrink_0())
@@ -223,6 +241,8 @@ impl Axio {
             list.title()
         } else if picker.go_to.is_some() {
             "Go to line and column"
+        } else if picker.symbols.is_some() {
+            "Go to symbol in file"
         } else if picker.creating.is_some() {
             "New file"
         } else if let Some(naming) = &picker.naming {
@@ -232,6 +252,8 @@ impl Axio {
             }
         } else if picker.changed_lines {
             "Jump to changed line"
+        } else if picker.worktrees {
+            "Switch Git worktree"
         } else if picker.recent {
             "Recent projects"
         } else if picker.moving_draft {
@@ -388,6 +410,7 @@ impl Axio {
                             (Filter::Running, "Running", Icon::Chat),
                             (Filter::Review, "Needs review", Icon::Diff),
                             (Filter::Unread, "Unread", Icon::Down),
+                            (Filter::Failed, "Failed", Icon::Stop),
                             (Filter::Queued, "Queued", Icon::History),
                         ] {
                             let selected = active == filter;
@@ -421,7 +444,8 @@ impl Axio {
                                     .when(!picker.shortcuts, |s| {
                                         s.child(muted(if picker.inserting_path() {
                                             "↵  Insert name only"
-                                        } else if picker.go_to.is_some() {
+                                        } else if picker.go_to.is_some() || picker.symbols.is_some()
+                                        {
                                             "↵  Go"
                                         } else if picker.moving_draft {
                                             "↵  Move draft"

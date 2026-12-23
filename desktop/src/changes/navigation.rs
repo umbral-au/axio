@@ -111,6 +111,34 @@ pub struct PatchTarget {
     digest: String,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct CommentTarget {
+    owner: usize,
+    chat: usize,
+    scope: super::Scope,
+    path: String,
+    row: usize,
+    line: usize,
+    added: bool,
+    text: String,
+}
+
+impl CommentTarget {
+    pub fn label(&self) -> String {
+        let side = if self.added { "added" } else { "removed" };
+        format!("Comment on {side} line {} of {}", self.line, self.path)
+    }
+}
+
+fn scope_label(scope: super::Scope) -> &'static str {
+    match scope {
+        super::Scope::Tracked => "Tracked",
+        super::Scope::Staged => "Staged",
+        super::Scope::Unstaged => "Unstaged",
+        super::Scope::Untracked => "Untracked",
+    }
+}
+
 impl crate::Project {
     fn expanded_patch(&self) -> Option<&super::Change> {
         if self.dock != Some(crate::project::Dock::Changes) || self.comparing || self.stale {
@@ -155,17 +183,68 @@ impl crate::Project {
             return Err(changed);
         }
         let file = self.expanded_patch().ok_or(changed)?;
-        let label = match self.change_scope {
-            super::Scope::Tracked => "Tracked",
-            super::Scope::Staged => "Staged",
-            super::Scope::Unstaged => "Unstaged",
-            super::Scope::Untracked => "Untracked",
-        };
+        let label = scope_label(self.change_scope);
         crate::work::context_block(
             &file.path,
             &file.patch,
             &format!(" · {label} patch (snapshot)"),
             "diff",
+            self.chat().note.len(),
+        )
+    }
+
+    // Rendering asks this for every visible row, so it never reads the
+    // rest of the patch. A line shortened on screen is not offered.
+    pub fn comment_target(&self, owner: usize, row: usize, diff: &Row) -> Option<CommentTarget> {
+        let file = self.expanded_patch()?;
+        if row >= PREVIEW_LINES || diff.text.len() > PREVIEW_WIDTH {
+            return None;
+        }
+        let (line, added) = match (diff.old, diff.new) {
+            (None, Some(line)) => (line, true),
+            (Some(line), None) => (line, false),
+            _ => return None,
+        };
+        Some(CommentTarget {
+            owner,
+            chat: self.selected,
+            scope: self.change_scope,
+            path: file.path.clone(),
+            row,
+            line,
+            added,
+            text: diff.text.get(1..)?.to_owned(),
+        })
+    }
+
+    pub fn comment_context(
+        &self,
+        owner: usize,
+        target: &CommentTarget,
+    ) -> Result<String, &'static str> {
+        let current = self
+            .expanded_patch()
+            .and_then(|file| numbered(&file.patch).nth(target.row))
+            .and_then(|diff| self.comment_target(owner, target.row, &diff));
+        if current.as_ref() != Some(target) {
+            return Err("The chat or line changed. Check the comparison again.");
+        }
+        let side = if target.added {
+            "added, new"
+        } else {
+            "removed, old"
+        };
+        // The side is named above the quote. A leading marker would alter
+        // the text and could hide a credential prefix from screening.
+        crate::work::context_block(
+            &target.path,
+            &target.text,
+            &format!(
+                " · {} · {side} line {} (snapshot)",
+                scope_label(target.scope),
+                target.line
+            ),
+            "",
             self.chat().note.len(),
         )
     }

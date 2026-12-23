@@ -719,6 +719,11 @@ impl Page {
     fn copy(&mut self) -> Result<String, &'static str> {
         self.selected.copy(self.parser.screen_mut())
     }
+    fn link(&mut self, row: u16) -> Option<String> {
+        let screen = self.parser.screen();
+        let painted: Vec<_> = screen.rows(0, screen.size().1.get()).collect();
+        Grid::new(screen).diagnostic(&mut self.parser, row, 0, |y| painted[y as usize].clone())
+    }
     fn highlighted(&self) -> Vec<Position> {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
@@ -933,6 +938,96 @@ fn a_burst_can_fill_history_and_still_retain_the_selected_line() {
     assert_eq!(page.copy().unwrap(), "d");
     page.print("\r\nline\r\nline\r\nline");
     assert_eq!(page.copy(), Err(SELECTION_LOST));
+}
+
+#[test]
+fn diagnostic_grid_joins_soft_wraps_and_checks_the_painted_bytes() {
+    let mut page = Page::new(6, 10, 8, "  --> 📂/e\u{301}xample.rs:2:4: see other.rs:1");
+    let screen = page.parser.screen_mut();
+    let painted: Vec<_> = screen.rows(0, 10).collect();
+    let view = Grid::new(screen);
+    let get = |parser: &mut Parser, row, byte| {
+        view.diagnostic(parser, row, byte, |y| painted[y as usize].clone())
+    };
+    let token = "📂/e\u{301}xample.rs:2:4";
+    for (row, byte) in [(0, 6), (1, 0), (2, 0)] {
+        assert_eq!(
+            get(&mut page.parser, row, byte).as_deref(),
+            Some(token),
+            "{painted:?}"
+        );
+    }
+    assert!(get(&mut page.parser, 0, 3).is_none());
+    assert!(
+        get(&mut page.parser, 3, 0).is_none(),
+        "linked the explanation"
+    );
+    assert!(
+        get(&mut page.parser, 1, 12).is_none(),
+        "hit beyond a displayed row"
+    );
+    page.parser.process(b"\x1b[2;1Hchanged");
+    assert!(
+        get(&mut page.parser, 0, 6).is_none(),
+        "accepted a stale continuation"
+    );
+}
+
+#[test]
+fn diagnostic_grid_refuses_clipped_rows_and_preserves_scrollback() {
+    let mut page = Page::new(3, 10, 10, "some line\r\nsrc/clock.rs:1:2\r\nthree\r\nfour");
+    assert!(page.link(0).is_none(), "opened a suffix off the top");
+    page.parser.screen_mut().set_scrollback(1);
+    assert_eq!(page.link(1).as_deref(), Some("src/clock.rs:1:2"));
+    assert_eq!(page.parser.screen().scrollback(), 1);
+    let mut cut = Page::new(4, 16, 2, "src/a.rs:123");
+    cut.parser
+        .set_size(4.try_into().unwrap(), 11.try_into().unwrap());
+    assert!(cut.link(0).is_none(), "truncated line number");
+    for sample in ["1234567890\r\nabc.rs:1", "123456789界.rs:1"] {
+        let mut page = Page::new(3, 10, 10, sample);
+        assert!(page.link(1).is_none(), "{sample}");
+    }
+    let mut old = Page::new(2, 10, 1, "gone\r\nabc.rs:1\r\nb\r\nc");
+
+    old.parser.screen_mut().set_scrollback(1);
+    assert!(old.link(0).is_none());
+    assert_eq!(old.parser.screen().scrollback(), 1);
+}
+
+#[test]
+fn diagnostic_grid_refuses_fragments_after_resize_and_erased_history() {
+    let mut jumps = vec![];
+    for (text, rows, cols, widths, view, row) in [
+        ("src/a.rs:123", 4, 10, &[20][..], 0, 0),
+        ("crates/x/a.rs:2", 4, 9, &[20], 0, 1),
+        ("src/a.rs:123", 4, 16, &[11, 16], 0, 0),
+        ("src/a.rs:123:4\r\nb\r\nc\r\nd", 2, 10, &[9], 3, 0),
+        ("crates/x/a.rs:2\r\nb\x1b[3J", 2, 9, &[], 0, 0),
+    ] {
+        let mut page = Page::new(rows, cols, 10, text);
+        for &width in widths {
+            resize_grid(&mut page.parser, rows, width);
+        }
+        page.parser.screen_mut().set_scrollback(view);
+        if let Some(token) = page.link(row) {
+            jumps.push((text, token));
+        }
+        assert_eq!(page.parser.screen().scrollback(), view);
+    }
+    assert!(
+        jumps.is_empty(),
+        "truncated locations were actionable: {jumps:?}"
+    );
+    // A height-only resize can move a pending wrap back one cell.
+    let mut page = Page::new(4, 11, 10, "src/a.rs:12");
+    resize_grid(&mut page.parser, 5, 11);
+    page.print(":");
+    assert_eq!(page.link(0), None);
+    let mut page = Page::new(4, 10, 10, "src/a.rs:123");
+    resize_grid(&mut page.parser, 4, 20);
+    page.print("\r\n\r\n\r\n\r\nsrc/b.rs:5");
+    assert_eq!(page.link(3).as_deref(), Some("src/b.rs:5"));
 }
 
 #[test]

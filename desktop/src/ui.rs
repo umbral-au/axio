@@ -5,7 +5,9 @@ mod choice;
 mod dock;
 mod picker;
 mod sidebar;
+mod terminal_click;
 pub(crate) use sidebar::chat_names;
+pub(super) use terminal_click::TerminalPress;
 #[cfg(feature = "voice-demo")]
 mod voice_demo;
 use super::*;
@@ -573,6 +575,10 @@ fn button(
                     && matches!(
                         cmd,
                         Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
+                            | Command::NewTerminal(..)
+                            | Command::CloseTerminal(_)
+                            | Command::Restart(_)
+                            | Command::Interrupt(_)
                     )
                 {
                     return;
@@ -1202,6 +1208,7 @@ impl Render for Axio {
         {
             self.project_mut().chat_mut().unread = false;
         }
+        self.show_waiting(window, cx);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);
         self.sync_transcript();
@@ -1239,7 +1246,7 @@ impl Render for Axio {
         );
         if self.work().panel
             && self.output.is_none()
-            && let Some(t) = self.work_mut().shell.as_mut()
+            && let Some(t) = self.work_mut().shell_mut()
         {
             let (rows, cols) = grid_size(area, term_height, terminal_cell(cx, scale));
             t.resize(rows, cols);
@@ -1327,14 +1334,9 @@ impl Render for Axio {
             )
             .aria_toggled(on(p.work.panel))
             .when(p.work.panel, |s| s.bg(SURFACE_SELECTED))
-            .when(
-                !p.work.panel
-                    && p.work
-                        .shell
-                        .as_ref()
-                        .is_some_and(terminal::Terminal::running),
-                |s| s.child(dot(STATUS_SUCCESS_FG)),
-            ),
+            .when(!p.work.panel && p.work.terminals.running(), |s| {
+                s.child(dot(STATUS_SUCCESS_FG))
+            }),
         );
         let tools = row()
             .flex_shrink_0()
@@ -1415,6 +1417,7 @@ impl Render for Axio {
                 .bg(STATUS_INFO_BG)
                 .child(self.notice.text.clone())
         };
+        let mut grid = None;
         let page = column()
             .flex_1()
             .h_full()
@@ -1591,7 +1594,7 @@ impl Render for Axio {
                 )
             })
             .when(self.picker.is_none() && p.work.panel, |d| {
-                d.child(self.terminal_panel(term_height, area, window, cx))
+                d.child(self.terminal_panel(term_height, area, window, cx, &mut grid))
             })
             .when(rows.notice && !fit.beside, |d| {
                 d.child(notice().max_h(fit.notice).px(px(18.)).py(fit.notice_pad))
@@ -1606,6 +1609,17 @@ impl Render for Axio {
         row()
             .size_full()
             .key_context("Axio")
+            // The editor can own keyboard focus while the pointer is over the grid.
+            .when_some(grid, |s, frame: std::rc::Rc<terminal_click::Frame>| {
+                s.on_modifiers_changed(cx.listener(
+                    move |app, e: &gpui::ModifiersChangedEvent, window, cx| {
+                        if e.modifiers != gpui::Modifiers::secondary_key(cx) {
+                            app.grid_press = None;
+                        }
+                        frame.hover(app, window.mouse_position(), e.modifiers, cx);
+                    },
+                ))
+            })
             .bg(SURFACE_CANVAS)
             .text_color(TEXT_PRIMARY)
             .text_size(type_size(13.))
@@ -1658,6 +1672,7 @@ impl Render for Axio {
                 }
             }))
             .on_action(handle!(QuickOpen, QuickOpen))
+            .on_action(handle!(SwitchWorktree, SwitchWorktree))
             .on_action(handle!(InsertPath, InsertPath))
             .on_action(handle!(ProjectSearch, ProjectSearch))
             .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
@@ -1742,6 +1757,7 @@ impl Render for Axio {
             .on_action(handle!(RecoverDraft, RecoverDraft))
             .on_action(handle!(Recover, Recover))
             .on_action(handle!(GoToLine, GoToLine))
+            .on_action(handle!(GoToSymbol, GoToSymbol))
             .on_action(handle!(LocationBack, LocationBack))
             .on_action(handle!(LocationForward, LocationForward))
             .on_action(handle!(NextFile, NextFile))
@@ -1900,8 +1916,10 @@ impl Axio {
         width: gpui::Pixels,
         window: &Window,
         cx: &mut Context<Self>,
+        grid: &mut Option<std::rc::Rc<terminal_click::Frame>>,
     ) -> AnyElement {
-        let shell = self.work().shell.as_ref().unwrap();
+        let shell = self.work().shell().unwrap();
+        let id = self.work().terminals.current().unwrap();
         let screen = shell.parser.screen();
         let focused = self.terminal_focus.is_focused(window) && shell.running();
         let composing = shell.mark.borrow().text.clone();
@@ -1935,24 +1953,77 @@ impl Axio {
             )
             .aria_label("Add selected terminal output to the draft")
         };
-        let compact = width < px(430.) * self.text_size.factor();
+        let compact = width < px(610.) * self.text_size.factor();
+        let tabs = &self.work().terminals;
+        let mut switches = row().flex_shrink_0().gap(px(2.));
+        for (n, tab, running) in tabs.list() {
+            let state = if running { terminal::SHELL } else { "exited" };
+            let label = if !compact && tabs.list().count() == 1 {
+                format!("{} {n}", terminal::SHELL)
+            } else {
+                n.to_string()
+            };
+            switches = switches.child(
+                button(
+                    ("shell", tab),
+                    label,
+                    None,
+                    Command::SelectTerminal(tab),
+                    cx,
+                )
+                .aria_label(format!("Terminal {n}, {state}"))
+                .aria_toggled(if tab == id {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .px(px(6.))
+                .when(tab == id, |s| s.bg(SURFACE_SELECTED))
+                .when(!running, |s| s.text_color(TEXT_MUTED)),
+            );
+        }
+        if !tabs.full() {
+            switches = switches.child(
+                button(
+                    "new-terminal",
+                    "+",
+                    None,
+                    Command::NewTerminal(self.index, Some(id)),
+                    cx,
+                )
+                .aria_label("New terminal")
+                .px(px(6.)),
+            );
+        }
+        switches = switches.child(
+            button(
+                "close-terminal",
+                "",
+                Icon::Close,
+                Command::CloseTerminal(id),
+                cx,
+            )
+            .aria_label("Close current terminal")
+            .px(px(4.)),
+        );
+        #[cfg(feature = "navigation-trial")]
+        let switches = switches.on_children_prepainted(runner::terminal_tabs);
         let mut title = row()
             .px(px(12.))
             .h(px(40.))
             .flex_shrink_0()
             .gap(px(if compact { 5. } else { 7. }))
             .child(icon(Icon::Terminal))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(terminal::SHELL),
-            )
+            .child(switches)
             .when(focused && !composing.is_empty(), |s| {
                 s.child(muted(composing).text_color(STATUS_INFO_FG).truncate())
             })
             .child(
                 muted(match shell.exit {
+                    _ if self.grid_link => {
+                        keys::hint("⌘-click to open location", "Ctrl-click to open location")
+                            .to_owned()
+                    }
                     Some(code) => format!("Exited {code}"),
                     None if shell.selected.lost() => "Selection changed · select again".to_owned(),
                     None if screen.scrollback() > 0 => format!("{} lines up", screen.scrollback()),
@@ -2031,9 +2102,23 @@ impl Axio {
                 .aria_label("Find and copy terminal output"),
             )
             .child(if shell.running() {
-                button("int", "Interrupt", Icon::Stop, Command::Interrupt, cx)
+                button(
+                    "int",
+                    if compact { "" } else { "Interrupt" },
+                    Icon::Stop,
+                    Command::Interrupt(id),
+                    cx,
+                )
+                .aria_label("Interrupt the current command")
             } else {
-                button("newsh", "Restart", Icon::Reload, Command::Restart, cx)
+                button(
+                    "newsh",
+                    if compact { "" } else { "Restart" },
+                    Icon::Reload,
+                    Command::Restart(id),
+                    cx,
+                )
+                .aria_label("Restart this shell")
             })
             .child(
                 button("max", "", Icon::Expand, Command::Expand, cx).aria_label(
@@ -2066,6 +2151,22 @@ impl Axio {
                 ((delta.x / cell.width) as u16).min(cols.get() - 1),
             )
         };
+        let mut layouts = Vec::with_capacity(usize::from(rows.get()));
+        let lines = (0..rows.get())
+            .map(|y| {
+                let line = terminal_line(screen, y, focused, shell.selected.range());
+                layouts.push(line.layout().clone());
+                div()
+                    .h(cell.height)
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .child(line)
+            })
+            .collect::<Vec<_>>();
+        let frame = std::rc::Rc::new(terminal_click::Frame::new(self, layouts, cx));
+        let down = frame.clone();
+        let hover = frame.clone();
+        *grid = Some(frame.clone());
         let content = column()
             .id("terminal-grid")
             .track_focus(&self.terminal_focus)
@@ -2081,6 +2182,13 @@ impl Axio {
             .text_size(type_size(13.))
             .line_height(cell.height)
             .cursor_text()
+            .when(self.grid_link, |s| s.cursor_pointer())
+            .on_hover(cx.listener(|app, over: &bool, _, cx| {
+                if !*over && app.grid_link {
+                    app.grid_link = false;
+                    cx.notify();
+                }
+            }))
             .child(
                 canvas(
                     move |bounds, _, _| origin.set(bounds.origin),
@@ -2111,8 +2219,19 @@ impl Axio {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |app, e: &gpui::MouseDownEvent, window, cx| {
+                    app.grid_press = None;
+                    if e.modifiers == gpui::Modifiers::secondary_key(cx) {
+                        if e.click_count == 1 {
+                            app.grid_press = down.press(app, e.position, cx);
+                        }
+                        if e.click_count != 1 || app.grid_press.is_some() {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            return;
+                        }
+                    }
                     let at = locate(app, e.position);
-                    if let Some(t) = &mut app.work_mut().shell {
+                    if let Some(t) = app.work_mut().shell_mut() {
                         t.selected.press(t.parser.screen(), at, e.click_count >= 2);
                     }
                     window.focus(&app.terminal_focus, cx);
@@ -2121,10 +2240,18 @@ impl Axio {
             )
             .on_mouse_move(cx.listener(move |app, e: &gpui::MouseMoveEvent, _, cx| {
                 if !e.dragging() {
+                    hover.hover(app, e.position, e.modifiers, cx);
+                    return;
+                }
+                if let Some(press) = &app.grid_press {
+                    if e.modifiers != gpui::Modifiers::secondary_key(cx) || !press.near(e.position)
+                    {
+                        app.grid_press = None;
+                    }
                     return;
                 }
                 let at = locate(app, e.position);
-                if let Some(t) = &mut app.work_mut().shell
+                if let Some(t) = app.work_mut().shell_mut()
                     && t.selected.drag(t.parser.screen(), at)
                 {
                     cx.notify();
@@ -2132,8 +2259,20 @@ impl Axio {
             }))
             .on_mouse_up(
                 gpui::MouseButton::Left,
-                cx.listener(|app, _, _, _| {
-                    if let Some(t) = &mut app.work_mut().shell {
+                cx.listener(move |app, e: &gpui::MouseUpEvent, window, cx| {
+                    if let Some(press) = app.grid_press.take() {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        if e.modifiers == gpui::Modifiers::secondary_key(cx)
+                            && frame
+                                .press(app, e.position, cx)
+                                .is_some_and(|up| press.matches(&up))
+                        {
+                            app.act(press.command(), window, cx);
+                        }
+                        return;
+                    }
+                    if let Some(t) = app.work_mut().shell_mut() {
                         t.selected.release();
                     }
                 }),
@@ -2141,13 +2280,14 @@ impl Axio {
             .on_mouse_up_out(
                 gpui::MouseButton::Left,
                 cx.listener(|app, _, _, _| {
-                    if let Some(t) = &mut app.work_mut().shell {
+                    app.grid_press = None;
+                    if let Some(t) = app.work_mut().shell_mut() {
                         t.selected.release();
                     }
                 }),
             )
             .on_key_down(cx.listener(|app, e: &gpui::KeyDownEvent, window, cx| {
-                if let Some(t) = &mut app.work_mut().shell
+                if let Some(t) = app.work_mut().shell_mut()
                     && !t.mark.borrow().text.is_empty()
                 {
                     if e.keystroke.key == "escape"
@@ -2159,19 +2299,14 @@ impl Axio {
                     }
                     return;
                 }
-                if let Some(t) = &mut app.work_mut().shell
+                if let Some(t) = app.work_mut().shell_mut()
                     && t.scroll_key(&e.keystroke)
                 {
                     cx.notify();
                     cx.stop_propagation();
                     return;
                 }
-                if let Some(bytes) = app
-                    .work()
-                    .shell
-                    .as_ref()
-                    .and_then(|t| t.key_bytes(&e.keystroke))
-                {
+                if let Some(bytes) = app.work().shell().and_then(|t| t.key_bytes(&e.keystroke)) {
                     app.send_keys(&bytes, window, cx);
                     cx.stop_propagation();
                 }
@@ -2180,7 +2315,7 @@ impl Axio {
                 app.act(Command::SelectOutput, window, cx)
             }))
             .on_action(cx.listener(|app, _: &Paste, window, cx| {
-                let Some(t) = &app.work().shell else {
+                let Some(t) = app.work().shell() else {
                     return;
                 };
                 let bytes = cx
@@ -2200,7 +2335,7 @@ impl Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &Copy, _, cx| {
-                if let Some(t) = &mut app.work_mut().shell {
+                if let Some(t) = app.work_mut().shell_mut() {
                     match t.selected.copy(t.parser.screen_mut()) {
                         Ok(text) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)),
                         Err(reason) => {
@@ -2211,20 +2346,16 @@ impl Axio {
                 }
             }))
             .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, _, cx| {
+                app.grid_press = None;
                 let dy = f32::from(e.delta.pixel_delta(cell.height).y);
-                if let Some(t) = &mut app.work_mut().shell
+                if let Some(t) = app.work_mut().shell_mut()
                     && t.scroll_pixels(dy, cell.height.into())
                 {
+                    app.grid_link = false;
                     cx.notify();
                 }
             }))
-            .children((0..screen.size().0.get()).map(|y| {
-                div()
-                    .h(cell.height)
-                    .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .child(terminal_line(screen, y, focused, shell.selected.range()))
-            }));
+            .children(lines);
         column()
             .w_full()
             .h(height)

@@ -1,4 +1,5 @@
 mod agent;
+mod attention;
 mod changes;
 mod choice;
 #[cfg(feature = "voice-local")]
@@ -29,6 +30,7 @@ mod recovery;
 mod saved;
 #[cfg(feature = "voice-local")]
 mod speech;
+mod symbols;
 mod syntax;
 mod terminal;
 mod theme;
@@ -56,6 +58,7 @@ actions!(
         OpenOutput,
         SubmitField,
         QuickOpen,
+        SwitchWorktree,
         InsertPath,
         ProjectSearch,
         PreviewProjectReplace,
@@ -120,6 +123,7 @@ actions!(
         RecoverDraft,
         Recover,
         GoToLine,
+        GoToSymbol,
         LocationBack,
         LocationForward,
         NextFile,
@@ -172,6 +176,8 @@ enum Command {
     Settings,
     Shortcuts,
     RecentProjects,
+    SwitchWorktree,
+    VisitWorktree(std::sync::Arc<picker::worktrees::Destination>),
     NewFile,
     CreateFile(usize, String),
     NewFolder,
@@ -222,13 +228,18 @@ enum Command {
     ShorterTerminal,
     ResetTerminal,
     Expand,
-    Interrupt,
-    Restart,
+    NewTerminal(usize, Option<u64>),
+    SelectTerminal(u64),
+    CloseTerminal(u64),
+    Interrupt(u64),
+    Restart(u64),
     Ask,
     AddSelection,
     AddOutput(work::OutputTarget),
     OpenOutput(work::OutputTarget),
+    OpenOutputAt(work::OutputTarget, String),
     AddPatch(changes::PatchTarget),
+    CommentLine(changes::CommentTarget),
     ReviewAction(u64, u64, bool),
     DecideAction(u64, u64, bool),
     Stop,
@@ -285,6 +296,7 @@ enum Command {
     SaveAll,
     CloseOtherSaved,
     ToggleWrap,
+    ToggleAttention,
     CopyTo,
     ActivityList,
     ActivityFilter(picker::Filter),
@@ -296,6 +308,8 @@ enum Command {
     Recover,
     GoToLine,
     JumpTo(usize, String, usize, usize),
+    GoToSymbol,
+    JumpToSymbol(picker::SymbolJump),
     LocationBack,
     LocationForward,
     NextFile,
@@ -399,6 +413,7 @@ struct Axio {
     dock_width: gpui::Pixels,
     sidebar: bool,
     unwrapped: bool,
+    quiet: bool,
     text_size: theme::TextSize,
     sidebar_width: gpui::Pixels,
     notice: Notice,
@@ -408,6 +423,8 @@ struct Axio {
     terminal_focus: gpui::FocusHandle,
     terminal_height: Option<gpui::Pixels>,
     grid_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
+    grid_press: Option<ui::TerminalPress>,
+    grid_link: bool,
     sidebar_focus: gpui::FocusHandle,
     chat_browser: ui::Browser,
     file_browser: ui::Browser,
@@ -416,6 +433,7 @@ struct Axio {
     // The newest model check. Unlike a prompt, it blocks nothing.
     checking: Option<std::sync::Arc<picker::models::Check>>,
     watching: bool,
+    badge: attention::Badge,
 }
 
 impl Axio {
@@ -431,6 +449,7 @@ impl Axio {
     fn reserve(native: &gpui::NativeView) {
         native.reserve_action::<JumpLatest>();
         native.reserve_action::<QuickOpen>();
+        native.reserve_action::<SwitchWorktree>();
         native.reserve_action::<InsertPath>();
         native.reserve_action::<ProjectSearch>();
         native.reserve_action::<NextResult>();
@@ -478,6 +497,7 @@ impl Axio {
         native.reserve_action::<RecoverDraft>();
         native.reserve_action::<Recover>();
         native.reserve_action::<GoToLine>();
+        native.reserve_action::<GoToSymbol>();
         native.reserve_action::<LocationBack>();
         native.reserve_action::<LocationForward>();
         native.reserve_action::<NextFile>();
@@ -528,6 +548,10 @@ impl Axio {
         cx.observe_window_activation(window, |app, window, cx| {
             if window.is_window_active() {
                 app.refresh_visible(window, cx);
+            } else {
+                app.grid_link = false;
+                app.grid_press = None;
+                cx.notify();
             }
         })
         .detach();
@@ -648,6 +672,8 @@ impl Axio {
                     p.finish_recovery();
                 }
             }
+            #[cfg(unix)]
+            app.close_shells();
             std::future::ready(())
         })
         .detach();
@@ -700,6 +726,7 @@ impl Axio {
             dock_width: px(400.),
             sidebar: true,
             unwrapped: false,
+            quiet: false,
             text_size: theme::TextSize::default(),
             sidebar_width: px(242.),
             notice: Notice::default(),
@@ -709,6 +736,8 @@ impl Axio {
             terminal_focus: cx.focus_handle().tab_stop(true),
             terminal_height: None,
             grid_origin: Default::default(),
+            grid_press: None,
+            grid_link: false,
             sidebar_focus: cx.focus_handle(),
             chat_browser: ui::Browser::new(cx),
             file_browser: ui::Browser::new(cx),
@@ -716,6 +745,7 @@ impl Axio {
             confirming: false,
             checking: None,
             watching: false,
+            badge: attention::Badge::default(),
         };
         if let Some(path) = std::env::args_os()
             .skip(1)
@@ -970,6 +1000,8 @@ impl Axio {
                         return;
                     }
                     // Finish child cleanup before the platform can terminate the app.
+                    #[cfg(unix)]
+                    app.close_shells();
                     for project in &mut app.projects {
                         project.finish_recovery();
                         project.selected = 0;
@@ -1405,6 +1437,8 @@ impl Axio {
     }
 
     fn prepare(&mut self, cmd: &Command) {
+        self.grid_press = None;
+        self.grid_link = false;
         if cmd.changes_text_size() || matches!(cmd, Command::MatchCase | Command::WholeWord) {
             return;
         }
@@ -1492,9 +1526,11 @@ impl Axio {
     }
 
     fn end_composition(&mut self) {
+        self.grid_press = None;
+        self.grid_link = false;
         // Focus belongs to the window. A project switch can precede its blur event.
         for project in &mut self.projects {
-            if let Some(shell) = &mut project.work.shell {
+            if let Some(shell) = project.work.shell_mut() {
                 shell.mark = Default::default();
             }
         }
@@ -1512,6 +1548,22 @@ impl Axio {
         })
     }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.terminal_action_current(&cmd, window) {
+            return;
+        }
+        if let Command::VisitWorktree(row) = cmd {
+            self.visit_worktree(row, window, cx);
+            return;
+        }
+        if matches!(cmd, Command::SwitchWorktree)
+            && (self.index == 0 || self.decision_pending(window))
+        {
+            if self.index == 0 {
+                self.tell("Open a Git project to switch worktrees.");
+                cx.notify();
+            }
+            return;
+        }
         if matches!(cmd, Command::CancelField)
             && self
                 .picker
@@ -1523,6 +1575,21 @@ impl Axio {
             return;
         }
         // Check before prepare can cancel a hold, clear the input or silence a reply.
+        if let Command::JumpToSymbol(jump) = &cmd
+            && !self.check_symbol(jump, window, cx)
+        {
+            return;
+        }
+        if matches!(cmd, Command::GoToSymbol) {
+            if self.decision_pending(window) {
+                return;
+            }
+            if self.line_target().is_none() {
+                self.tell("Open a file and finish composing text to go to a symbol.");
+                cx.notify();
+                return;
+            }
+        }
         if let Command::EditLines(_, target) = &cmd
             && (self.decision_pending(window) || self.line_target().as_ref() != Some(target))
         {
@@ -1550,6 +1617,23 @@ impl Axio {
                 return;
             }
         }
+        if matches!(cmd, Command::CommentLine(_)) {
+            if self.index == 0 || self.work().expanded || self.decision_pending(window) {
+                return;
+            }
+            #[cfg(feature = "voice-demo")]
+            if self.voice.active.is_some() {
+                self.tell("Finish the voice input before commenting on a line.");
+                cx.notify();
+                return;
+            }
+            #[cfg(feature = "voice-local")]
+            if self.recording || self.voice.hands_free.is_some() {
+                self.tell("Finish the voice input before commenting on a line.");
+                cx.notify();
+                return;
+            }
+        }
         if matches!(cmd, Command::InsertPath)
             && (!self.project_composer()
                 || self.decision_pending(window)
@@ -1569,7 +1653,10 @@ impl Axio {
             self.tell("Agent sends need an enabled, idle draft.");
             return;
         }
-        if let Command::AddOutput(target) | Command::OpenOutput(target) = &cmd {
+        if let Command::AddOutput(target)
+        | Command::OpenOutput(target)
+        | Command::OpenOutputAt(target, _) = &cmd
+        {
             if *target != self.output_target(cx)
                 || self.index == 0
                 || !self.work().panel
@@ -1578,8 +1665,7 @@ impl Axio {
                 || self.decision_pending(window)
                 || self
                     .work()
-                    .shell
-                    .as_ref()
+                    .shell()
                     .is_none_or(|shell| !shell.mark.borrow().text.is_empty())
             {
                 return;
@@ -1659,7 +1745,7 @@ impl Axio {
         .filter(|s| !s.is_empty());
         let keep_settings = self.picker.as_ref().is_some_and(|p| p.settings)
             && match cmd {
-                Command::ToggleWrap => true,
+                Command::ToggleWrap | Command::ToggleAttention => true,
                 #[cfg(feature = "voice-local")]
                 Command::ToggleReplies
                 | Command::ToggleInterruption
@@ -1680,6 +1766,8 @@ impl Axio {
                     | Command::MoveTo(..)
                     | Command::JumpTo(..)
                     | Command::GoToLine
+                    | Command::GoToSymbol
+                    | Command::JumpToSymbol(_)
                     | Command::Settings
                     | Command::Shortcuts
                     | Command::FollowUps
@@ -1689,6 +1777,7 @@ impl Axio {
                     | Command::WholeWord
                     | Command::ProjectEdit(_)
                     | Command::RemoveFollowUp(_)
+                    | Command::SwitchWorktree
                     | Command::RecentProjects
                     | Command::QuickOpen
                     | Command::InsertPath
@@ -1724,7 +1813,9 @@ impl Axio {
             | Command::ReopenFile
             | Command::FileAt(..)
             | Command::OpenOutput(_)
+            | Command::OpenOutputAt(..)
             | Command::JumpTo(..)
+            | Command::JumpToSymbol(_)
             | Command::CreateFile(..)
             | Command::OpenChange(..)
             | Command::OpenHit(_)
@@ -1835,6 +1926,16 @@ impl Axio {
             Command::NextResult | Command::PreviousResult if self.index == 0 => {
                 self.tell("Open a project to find text across files.");
             }
+            Command::JumpToSymbol(jump) => {
+                let selection = self.project().current().and_then(|buffer| {
+                    project::Selection::from_bytes(&buffer.text, jump.range, false)
+                });
+                self.dismiss_picker(window, cx);
+                if !selection.is_some_and(|at| self.document.restore_location(at)) {
+                    self.tell("Couldn’t select that symbol. Try Find in File.");
+                }
+                self.focus_surface(window, cx);
+            }
             Command::JumpTo(_, _, line, column) => {
                 if self.document.jump_to(line, column) {
                     self.dismiss_picker(window, cx);
@@ -1850,11 +1951,14 @@ impl Axio {
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
-            Command::QuickOpen
+            Command::VisitWorktree(_) => unreachable!(),
+            Command::SwitchWorktree
+            | Command::QuickOpen
             | Command::MoveDraft
             | Command::InsertPath
             | Command::ProjectSearch
             | Command::GoToLine
+            | Command::GoToSymbol
             | Command::Commands
             | Command::Settings
             | Command::Shortcuts
@@ -1896,13 +2000,14 @@ impl Axio {
                 self.work_mut().expanded = !self.work().expanded;
                 window.focus(&self.terminal_focus, cx);
             }
-            Command::Interrupt => self.send_keys(&[3], window, cx),
-            Command::Restart => {
-                if self.work().shell.as_ref().is_some_and(|t| !t.running()) {
-                    self.work_mut().shell = None;
+            Command::Interrupt(_) => self.send_keys(&[3], window, cx),
+            Command::NewTerminal(..) | Command::Restart(_) => {
+                if self.launch_shell(matches!(cmd, Command::Restart(_))) {
                     self.show_terminal(window, cx);
                 }
             }
+            Command::SelectTerminal(id) => self.select_terminal(id, window, cx),
+            Command::CloseTerminal(id) => self.close_terminal(id, window, cx),
             Command::Ask if self.input == Some(Field::Rename) => self.apply_title(window, cx),
             Command::Ask if self.input.is_some() => self.cancel_field(window, cx),
             #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
@@ -1924,11 +2029,18 @@ impl Axio {
             }
             Command::AddSelection => self.add_selection(window, cx),
             Command::AddOutput(_) => self.add_output(window, cx),
-            Command::OpenOutput(_) => self.open_output(window, cx),
+            Command::OpenOutput(_) => self.open_output(None, window, cx),
+            Command::OpenOutputAt(_, location) => self.open_output(Some(location), window, cx),
             Command::AddPatch(target) => {
                 if !self.confirming && !self.work().expanded && self.index != 0 {
                     let block = self.project().patch_context(self.index, &target);
                     self.append_to_draft(block, "Patch added", window, cx);
+                }
+            }
+            Command::CommentLine(target) => {
+                let block = self.project().comment_context(self.index, &target);
+                if self.append_to_draft(block, "Line added", window, cx) {
+                    self.tell("Line added to the draft. Type your comment below it.");
                 }
             }
             Command::Ask => self.confirm_agent(window, cx),
@@ -2380,6 +2492,7 @@ impl Axio {
                     reload = true
                 }
             }
+            Command::ToggleAttention => self.quiet = !self.quiet,
             Command::ToggleWrap => {
                 self.unwrapped = !self.unwrapped;
                 if self.project().editing() && !self.project().review {
@@ -2553,6 +2666,7 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Rename or Move File…", MoveFile),
                     MenuItem::action("Delete File…", DeleteFile),
                     MenuItem::action("Quick Open…", QuickOpen),
+                    MenuItem::action("Switch Worktree…", SwitchWorktree),
                     MenuItem::action("Find in Project…", ProjectSearch),
                     MenuItem::action("Next Project Result", NextResult),
                     MenuItem::action("Previous Project Result", PreviousResult),
@@ -2575,6 +2689,7 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Reload from Disk…", Reload),
                     MenuItem::separator(),
                     MenuItem::action("Go to Line and Column…", GoToLine),
+                    MenuItem::action("Go to Symbol…", GoToSymbol),
                     MenuItem::action("Go Back in Editor", LocationBack),
                     MenuItem::action("Go Forward in Editor", LocationForward),
                     MenuItem::action("Next File", NextFile),

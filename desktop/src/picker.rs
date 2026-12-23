@@ -3,11 +3,14 @@
 use super::*;
 use std::sync::Arc;
 pub mod models;
+mod outline;
 mod paths;
 mod quick;
 pub mod search;
 mod shortcuts;
+pub use outline::SymbolJump;
 mod transfer;
+pub mod worktrees;
 pub use transfer::DraftTarget;
 
 const ROW_LIMIT: usize = 80;
@@ -18,6 +21,7 @@ pub enum Filter {
     Running,
     Review,
     Unread,
+    Failed,
     Queued,
 }
 
@@ -28,6 +32,7 @@ impl Filter {
             Self::Running => chat.agent.running(),
             Self::Review => chat.agent.pending_review().is_some(),
             Self::Unread => chat.unread,
+            Self::Failed => chat.failed(),
             Self::Queued => !chat.follow_ups.is_empty(),
         }
     }
@@ -63,6 +68,7 @@ pub enum Pending {
 pub struct Picker {
     pub entries: Vec<Entry>,
     pub recent: bool,
+    pub worktrees: bool,
     pub matches: Vec<usize>,
     pub selected: usize,
     moved: bool,
@@ -86,6 +92,7 @@ pub struct Picker {
     pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
     pub go_to: Option<(usize, String)>,
+    pub symbols: Option<Arc<project::lines::Target>>,
     pub project_search: bool,
     pub preview: Option<search::replace::Panel>,
     pub replace_error: Option<&'static str>,
@@ -281,6 +288,11 @@ impl Picker {
                 ActivityFilter(Filter::Unread),
             ),
             (
+                "Activity: failed or blocked turns",
+                "",
+                ActivityFilter(Filter::Failed),
+            ),
+            (
                 "Activity: queued follow-ups",
                 "",
                 ActivityFilter(Filter::Queued),
@@ -301,6 +313,11 @@ impl Picker {
                     ("Load next follow-up for review", "", NextFollowUp),
                     ("Toggle line wrapping", "", ToggleWrap),
                     ("Close Other Saved Tabs", "", CloseOtherSaved),
+                    (
+                        "Switch worktree…",
+                        keys::hint("⇧⌘X", "Ctrl+Shift+X"),
+                        SwitchWorktree,
+                    ),
                     ("Quick open file", keys::hint("⌘P", "Ctrl+P"), QuickOpen),
                     (
                         "Find in project",
@@ -461,13 +478,26 @@ impl Picker {
             return;
         }
         self.offer_typed(query);
-        let query = query.trim().to_lowercase();
+        let query = if self.symbols.is_some() || self.worktrees {
+            outline::folded(query)
+        } else {
+            query.trim().to_lowercase()
+        };
         if self.query.as_ref() == Some(&query) {
             return;
         }
         self.position = None;
         let normalized;
         let mut search = query.as_str();
+        let mut symbol_line = None;
+        if self.symbols.is_some()
+            && let Some((name, suffix)) = search.rsplit_once(':')
+            && let Ok(line) = suffix.parse::<usize>()
+            && !self.entries.iter().any(|e| e.searchable == search)
+        {
+            symbol_line = Some(line);
+            search = name.trim_end();
+        }
         if self.files {
             normalized = query.replace('\\', "/");
             search = normalized.strip_prefix("./").unwrap_or(&normalized);
@@ -491,6 +521,9 @@ impl Picker {
                 return;
             }
             self.file_query = Some(search.into());
+        } else if self.worktrees {
+            normalized = search.replace('\\', "/");
+            search = &normalized;
         }
         let current_only = self.position.is_some() && search.is_empty();
         let exact_title = |entry: &Entry| {
@@ -508,10 +541,24 @@ impl Picker {
                 !e.hidden && (!current_only || self.active_file.as_ref() == Some(&e.label))
             })
             .filter_map(|(i, e)| {
+                if let (Some(line), Command::JumpToSymbol(jump)) = (symbol_line, &e.command)
+                    && line != jump.line
+                {
+                    return None;
+                }
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
                 let score = if exact {
                     exact_title(e).then_some(quick::Score::default())
+                } else if let Command::VisitWorktree(at) = &e.command {
+                    let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
+                    search
+                        .split_whitespace()
+                        .all(|word| {
+                            e.searchable.contains(word)
+                                || (word.len() >= 4 && at.row.head.starts_with(word))
+                        })
+                        .then_some((u8::from(!exact), 0, false, 0))
                 } else if self.shortcuts || self.choosing.is_some() {
                     search
                         .split_whitespace()
@@ -588,7 +635,12 @@ impl Picker {
     #[cfg(axio_appkit)]
     fn announce_selection(&self) {
         if let Some(index) = self.matches.get(self.selected) {
-            transcript::announce(&self.entries[*index].label);
+            let entry = &self.entries[*index];
+            if self.symbols.is_some() {
+                transcript::announce(&format!("{}, {}", entry.label, entry.hint));
+            } else {
+                transcript::announce(&entry.label);
+            }
         }
     }
 
@@ -722,6 +774,11 @@ impl Axio {
             SavePreferences,
         );
         add("Clear saved preferences", "New windows", ClearPreferences);
+        add(
+            "Signal background reviews and replies",
+            if self.quiet { "Off" } else { "On" },
+            ToggleAttention,
+        );
         add(
             "Wrap editor lines",
             if self.unwrapped { "Off" } else { "On" },
@@ -887,7 +944,8 @@ impl Axio {
         let row = self.focused_row(window, cx);
         let mut restore = self.finish_picker().or_else(|| window.focused(cx));
         let jumping = matches!(kind, Command::GoToLine);
-        if jumping {
+        let outline = matches!(kind, Command::GoToSymbol);
+        if jumping || outline {
             if !self.project().editing() || self.project().review || self.work().expanded {
                 self.tell("Open a file in the editor to go to a line.");
                 if let Some(handle) = restore {
@@ -915,6 +973,18 @@ impl Axio {
                 return;
             };
             Picker::changes(self.index, snapshot)
+        } else if outline {
+            let Some(target) = self.line_target() else {
+                return;
+            };
+            let Some(list) = Picker::outline(target, &self.document.text()) else {
+                self.tell(
+                    "Symbol search supports Rust, Python, JavaScript, TypeScript and Markdown.",
+                );
+                self.focus_surface(window, cx);
+                return;
+            };
+            list
         } else if jumping {
             Picker {
                 go_to: Some((self.index, self.project().active.clone().unwrap())),
@@ -930,6 +1000,8 @@ impl Axio {
                 naming: naming.clone(),
                 ..Default::default()
             }
+        } else if matches!(kind, Command::SwitchWorktree) {
+            self.worktree_picker(window, cx)
         } else if matches!(kind, Command::RecentProjects) {
             let mut picker = Picker {
                 recent: true,
@@ -1061,6 +1133,29 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            let tabs = &self.work().terminals;
+            if self.index != 0 && !tabs.full() {
+                picker.entries.push(Entry::new(
+                    "New terminal".into(),
+                    "",
+                    Command::NewTerminal(self.index, tabs.current()),
+                ));
+            }
+            for (n, id, running) in tabs.list() {
+                let hint = if running { terminal::SHELL } else { "Exited" };
+                picker.entries.push(Entry::new(
+                    format!("Switch to terminal {n}"),
+                    hint,
+                    Command::SelectTerminal(id),
+                ));
+                if tabs.current() == Some(id) {
+                    picker.entries.push(Entry::new(
+                        format!("Close terminal {n}…"),
+                        hint,
+                        Command::CloseTerminal(id),
+                    ));
+                }
+            }
             if let Some(batch) = &self.project().undo_replace {
                 picker.entries.push(Entry::new(
                     "Undo project replacement".into(),
@@ -1069,6 +1164,13 @@ impl Axio {
                 ));
             }
             if let Some(target) = self.line_target() {
+                if symbols::supported(&target.path) {
+                    picker.entries.push(Entry::new(
+                        "Go to symbol…".into(),
+                        keys::hint("⌘R", "Ctrl+R"),
+                        Command::GoToSymbol,
+                    ));
+                }
                 use project::lines::Action::*;
                 for (name, hint, action) in [
                     ("Move lines up", keys::hint("⌃⌘↑", "Alt+↑"), Up),
@@ -1168,6 +1270,10 @@ impl Axio {
                 18
             } else if jumping {
                 17
+            } else if matches!(kind, Command::SwitchWorktree) {
+                24
+            } else if outline {
+                23
             } else if matches!(kind, Command::ChangedLines) {
                 16
             } else if creating {
@@ -1522,6 +1628,53 @@ mod tests {
         assert!(matches!(queue.choice(), Some(Command::LoadFollowUp(_))));
         queue.search("composer");
         assert_eq!(queue.total, 0);
+    }
+
+    #[test]
+    fn failed_activity_includes_read_failures_and_excludes_stopped_and_archived() {
+        let folder = project::fixture();
+        let mut projects = vec![Project::default(), Project::open(&folder).unwrap()];
+        for (n, status) in [
+            "Incomplete reply",
+            "Tool refused",
+            "Finished with errors",
+            "Stopped",
+            "Complete",
+            "Incomplete reply",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if n > 0 {
+                projects[1].new_chat();
+            }
+            let chat = projects[1].chat_mut();
+            let mut answer = agent::Answer::default();
+            answer.prompt = format!("review {n}");
+            answer.status = status;
+            chat.agent.history.push(answer);
+            chat.unread = n == 0;
+            chat.archived = n == 5;
+        }
+        let mut menu = Picker::commands(true);
+        menu.search("activity failed");
+        let Some(Command::ActivityFilter(filter)) = menu.choice() else {
+            panic!("missing failed activity filter")
+        };
+        let mut activity = Picker::activity(&projects);
+        activity.filter_activity(filter, &projects);
+        assert_eq!(activity.total, 3);
+        activity.search("review 1");
+        assert_eq!(activity.total, 1);
+        assert!(matches!(activity.choice(), Some(Command::Chat(1, 1))));
+        projects[1].work.chats[1]
+            .agent
+            .history
+            .last_mut()
+            .unwrap()
+            .status = "Complete";
+        activity.filter_activity(filter, &projects);
+        assert_eq!(activity.total, 0);
     }
 
     #[test]
@@ -1889,5 +2042,14 @@ mod tests {
         assert_eq!(names, ["README.md", "src/clock.rs"]);
         assert!(!partial);
         assert!(files(&root, || true).0.is_empty());
+    }
+
+    #[test]
+    fn worktree_switching_is_discoverable_only_in_a_project() {
+        for active in [true, false] {
+            let mut menu = Picker::commands(active);
+            menu.search("worktree");
+            assert_eq!(menu.total, usize::from(active));
+        }
     }
 }

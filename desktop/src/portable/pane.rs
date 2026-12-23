@@ -636,6 +636,8 @@ impl Render for Pane {
             15 => "Search settings",
             16 => "Search changed lines",
             22 => "Search choices for this chat",
+            23 => "Search symbols in this file",
+            24 => "Branch, folder or commit",
             19 => "Search queued follow-ups",
             18 => "Search keyboard shortcuts",
             17 => "Line and optional column",

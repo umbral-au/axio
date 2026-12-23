@@ -599,16 +599,25 @@ fn chat_states(chat: &project::Chat) -> Vec<(String, gpui::Rgba)> {
 // running, but counts once.
 fn project_states(chats: &[project::Chat]) -> Vec<(String, gpui::Rgba)> {
     let (mut waiting, mut running, mut queued) = (0, 0, 0);
+    let (mut failed, mut unread) = (0, 0);
     for chat in chats.iter().filter(|c| !c.archived) {
         if chat.agent.pending_review().is_some() {
             waiting += 1;
         } else if chat.agent.running() {
             running += 1;
+        } else if chat.unread {
+            if chat.failed() {
+                failed += 1;
+            } else {
+                unread += 1;
+            }
         }
         queued += chat.follow_ups.len();
     }
     [
         (waiting, "to review", STATUS_WARNING_FG),
+        (failed, "failed", STATUS_DANGER_FG),
+        (unread, "new", STATUS_INFO_FG),
         (running, "running", STATUS_SUCCESS_FG),
         (queued, "queued", STATUS_INFO_FG),
     ]
@@ -740,4 +749,31 @@ fn a_collapsed_project_counts_reviews_first_then_running_and_queued() {
     assert_eq!(labels(chat_states(&chats[1])), ["Review", "2 queued"]);
     chats[1].archived = true;
     assert_eq!(labels(project_states(&chats)), ["1 running"]);
+}
+
+#[test]
+fn collapsed_projects_separate_unread_failures_from_other_replies() {
+    let mut chats: Vec<_> = [
+        "Incomplete reply",
+        "Finished with errors",
+        "Complete",
+        "Stopped",
+        "Tool refused",
+    ]
+    .into_iter()
+    .map(|status| {
+        let mut chat = project::Chat::default();
+        let mut answer = agent::Answer::default();
+        answer.status = status;
+        chat.agent.history.push(answer);
+        chat.unread = true;
+        chat
+    })
+    .collect();
+    chats[3].archived = true;
+    chats[4].unread = false;
+    assert_eq!(labels(project_states(&chats)), ["2 failed", "1 new"]);
+    chats[0].unread = false;
+    chats[1].archived = true;
+    assert_eq!(labels(project_states(&chats)), ["1 new"]);
 }

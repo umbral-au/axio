@@ -317,7 +317,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 assert_eq!(app.sidebar_width, px(287.));
                 assert_eq!(app.dock_width, px(463.));
                 assert_eq!(app.text_size.percent(), 110);
-                assert!(!p.work.busy() && p.work.shell.is_none());
+                assert!(!p.work.busy() && p.work.shell().is_none());
                 assert!(p.work.chats.iter().all(|c| c.agent.history.is_empty()));
             })
             .unwrap();
@@ -680,6 +680,26 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
+            app.field.set("background reviews", 15, 18, "", cx);
+            app.update_picker(0, w, cx);
+        })
+        .unwrap();
+    for off in [true, false] {
+        key(cx, "enter");
+        handle
+            .update(cx, |app, w, cx| {
+                assert_eq!(app.quiet, off);
+                assert!(app.field.focused(w, cx));
+                let picker = app.picker.as_ref().unwrap();
+                assert_eq!(
+                    picker.entries[picker.matches[picker.selected]].hint,
+                    if off { "Off" } else { "On" }
+                );
+            })
+            .unwrap();
+    }
+    handle
+        .update(cx, |app, w, cx| {
             app.field.set("Wrap editor", 15, 11, "", cx);
             app.update_picker(0, w, cx);
         })
@@ -748,6 +768,49 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let patch_target = handle
         .read_with(cx, |app, _| app.project().patch_target(app.index).unwrap())
         .unwrap();
+    let comment = handle
+        .read_with(cx, |app, _| {
+            let p = app.project();
+            let file = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files[0];
+            let row = super::changes::numbered(&file.patch).nth(2).unwrap();
+            p.comment_target(app.index, 2, &row).unwrap()
+        })
+        .unwrap();
+    act(cx, Command::CommentLine(comment.clone()));
+    let quote = "wave.txt · Untracked · added, new line 2 (snapshot)\n```\nx\n```\n";
+    assert_eq!(draft(cx), quote);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx));
+            app.editor.raw.borrow_mut().insert("Why this value?");
+        })
+        .unwrap();
+    let first = draft(cx);
+    assert_eq!(first, format!("{quote}Why this value?"));
+    let reopen_changes = |cx: &mut AsyncApp| {
+        if handle
+            .read_with(cx, |app, _| app.project().dock.is_none())
+            .unwrap()
+        {
+            // In a narrow window adding a line reveals the composer. A
+            // hidden patch must not respond to a delayed click.
+            let before = draft(cx);
+            act(cx, Command::CommentLine(comment.clone()));
+            assert_eq!(draft(cx), before);
+            act(cx, Command::Changes);
+        }
+    };
+    reopen_changes(cx);
+    act(cx, Command::CommentLine(comment.clone()));
+    assert_eq!(draft(cx), format!("{first}\n\n{quote}"));
+    key(cx, undo);
+    assert_eq!(draft(cx), first);
+    key(cx, undo);
+    assert_eq!(draft(cx), quote);
+    key(cx, undo);
+    assert_eq!(draft(cx), "");
+    eprintln!("Line feedback passed. Quoted one change twice with independent undo and no send.");
+    reopen_changes(cx);
     act(cx, Command::AddPatch(patch_target.clone()));
     assert_eq!(
         draft(cx),
@@ -789,6 +852,8 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!((app.document.line(), app.document.column()), (2, 1));
         })
         .unwrap();
+    act(cx, Command::CommentLine(comment));
+    assert_eq!(draft(cx), "");
     act(cx, Command::AddPatch(patch_target));
     assert_eq!(draft(cx), "");
     let (run, request) = handle
@@ -949,6 +1014,17 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| {
             assert_eq!(app.field.text(), "other");
             assert_eq!(app.picker.as_ref().unwrap().total, 0);
+        })
+        .unwrap();
+    act(cx, Command::ActivityFilter(Filter::Failed));
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.field.text(), "other");
+            assert_eq!(
+                app.picker.as_ref().unwrap().total,
+                0,
+                "waiting for a decision is not a failure"
+            );
         })
         .unwrap();
     act(cx, Command::ActivityFilter(Filter::Running));
@@ -1114,7 +1190,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .update(cx, |app, w, cx| {
                 let shell =
                     super::terminal::Terminal::launch(&app.project().root, &data, 16, 80).unwrap();
-                app.work_mut().shell = Some(shell);
+                app.work_mut().terminals.fixture(shell);
                 app.work_mut().panel = true;
                 w.focus(&app.terminal_focus, cx);
             })
@@ -1122,7 +1198,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         use gpui::InputHandler;
         let mut ime = handle
             .update(cx, |app, _, cx| {
-                let shell = app.work_mut().shell.as_mut().unwrap();
+                let shell = app.work_mut().shell_mut().unwrap();
                 shell.send(b"printf 'ime[%s]\\n' '").unwrap();
                 super::terminal::composition::Input {
                     app: cx.weak_entity(),
@@ -1141,7 +1217,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         handle
             .update(cx, |app, _, _| {
-                let shell = app.work_mut().shell.as_mut().unwrap();
+                let shell = app.work_mut().shell_mut().unwrap();
                 shell.send(b"'\r").unwrap();
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 while !shell.parser.screen().contents().contains("ime[日本]") {
@@ -1176,7 +1252,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 .update(cx, |app, w, _| {
                     assert!(app.terminal_focus.is_focused(w));
                     assert_eq!(app.text_size.percent(), percent);
-                    let shell = app.work_mut().shell.as_mut().unwrap();
+                    let shell = app.work_mut().shell_mut().unwrap();
                     let (rows, cols) = shell.parser.screen().size();
                     columns.push(cols.get());
                     let expected = format!("size{n} {rows} {cols}");
@@ -1201,13 +1277,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 let terminal = accessible(handle, cx, "Project shell");
                 let visible = handle
                     .read_with(cx, |app, _| {
-                        app.work()
-                            .shell
-                            .as_ref()
-                            .unwrap()
-                            .parser
-                            .screen()
-                            .contents()
+                        app.work().shell().unwrap().parser.screen().contents()
                     })
                     .unwrap();
                 assert!(visible.contains(&format!("size{n} ")));
@@ -1236,7 +1306,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .update(cx, |app, w, cx| {
                 app.work_mut().panel = false;
-                app.work_mut().shell = None;
+                app.work_mut().terminals = Default::default();
                 app.act(Command::FocusFile, w, cx);
             })
             .unwrap();
@@ -1555,8 +1625,8 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 app.sidebar_width = px(420.);
                 assert!(app.compact(w));
                 let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
-                app.work_mut().shell =
-                    Some(super::terminal::Terminal::launch(&root, &data, 16, 80).unwrap());
+                let terminal = super::terminal::Terminal::launch(&root, &data, 16, 80).unwrap();
+                app.work_mut().terminals.fixture(terminal);
                 app.show_terminal(w, cx);
                 app.send_keys(b"sleep 0.4 && printf moon > docs/late.md\r", w, cx);
                 sidebar
@@ -1571,7 +1641,7 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     "moon"
                 );
                 app.toggle_terminal(w, cx);
-                app.work_mut().shell = None;
+                app.work_mut().terminals = Default::default();
                 assert!(
                     app.dock_focus.contains_focused(w, cx),
                     "Closing the terminal must leave focus in the visible dock"

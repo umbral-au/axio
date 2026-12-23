@@ -29,6 +29,7 @@ async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let original = handle.read_with(cx, |app, _| app.index).unwrap();
     paths::run(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
@@ -121,8 +122,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     output::run(handle, cx).await;
     transfer::run(handle, cx);
     precision::run(handle, cx).await;
+    symbols::run(handle, cx);
     lines::run(handle, cx).await;
     project_replace::run(handle, cx).await;
+    worktrees::run(handle, original, cx).await;
 }
 
 fn combine(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -543,8 +546,14 @@ mod transfer;
 #[path = "precision.rs"]
 pub mod precision;
 
+#[path = "symbols.rs"]
+mod symbols;
+
 #[path = "lines.rs"]
 mod lines;
 
 #[path = "project_replace.rs"]
 pub mod project_replace;
+
+#[path = "worktrees.rs"]
+mod worktrees;
