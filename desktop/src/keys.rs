@@ -127,6 +127,16 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("p"), QuickOpen, None),
         bind(shortcut!("shift-m"), InsertPath, Some("AgentComposer")),
         bind(shortcut!("shift-f"), ProjectSearch, None),
+        bind(
+            shortcut!("alt-f"),
+            PreviewProjectReplace,
+            Some("ProjectFind"),
+        ),
+        bind(
+            shortcut!("enter"),
+            ApplyProjectReplace,
+            Some("ProjectReplace"),
+        ),
         bind(shortcut!("shift-o"), GoToLine, Some("!Terminal && !Picker")),
         bind("f4", NextResult, Some("!Terminal && !Picker")),
         bind("shift-f4", PreviousResult, Some("!Terminal && !Picker")),
@@ -160,7 +170,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(
             shortcut!("enter"),
             PickSelected,
-            Some("Picker && !DraftPicker"),
+            Some("Picker && !DraftPicker && !ProjectReplace"),
         ),
         bind("tab", PickNext, Some("Picker")),
         bind("shift-tab", PickPrevious, Some("Picker")),
@@ -586,6 +596,19 @@ mod tests {
                 action("ActivityList")
             );
         }
+    }
+
+    #[test]
+    fn project_replace_keys_only_operate_from_the_correct_picker() {
+        let find = &["Axio", "Picker ProjectFind"];
+        let preview = &["Axio", "Picker ProjectReplace"];
+        assert_eq!(bound("cmd-alt-f", find), action("PreviewProjectReplace"));
+        assert_eq!(bound("cmd-enter", find), action("PickSelected"));
+        assert_eq!(bound("enter", preview), action("PickSelected"));
+        assert_eq!(bound("cmd-enter", preview), action("ApplyProjectReplace"));
+        assert_eq!(bound("escape", preview), action("CancelField"));
+        assert_eq!(bound("cmd-alt-f", &["Axio", "Picker"]), None);
+        assert_eq!(bound("cmd-enter", &["Axio", "Picker DraftPicker"]), None);
     }
 
     #[test]

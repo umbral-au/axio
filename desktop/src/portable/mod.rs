@@ -1,6 +1,7 @@
 //! GPUI text surfaces shared by Linux and Windows. The owner keeps a handle
 //! to the document so a command can snapshot a selection before changing focus.
 mod model;
+pub(crate) use model::filtered_matches;
 mod pane;
 
 use crate::markdown::{BOLD, Block, CODE, Kind};

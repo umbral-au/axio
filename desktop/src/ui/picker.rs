@@ -6,12 +6,22 @@ impl Axio {
         picker: &crate::picker::Picker,
         cx: &mut Context<Self>,
     ) -> Div {
+        if let Some(panel) = &picker.preview {
+            return self.project_replace_panel(picker, panel, cx);
+        }
         let count = match picker.total {
             _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
                 String::new()
             }
             _ if picker.pending_open.is_some() && picker.inserting_path() => {
                 "Inserting when ready…".to_owned()
+            }
+            _ if matches!(
+                picker.pending_open,
+                Some((_, crate::picker::Pending::Replace))
+            ) =>
+            {
+                "Preview when ready…".to_owned()
             }
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
@@ -289,7 +299,10 @@ impl Axio {
                                 )
                             })
                             .when(
-                                self.index != 0 && !picker.queue && !picker.moving_draft,
+                                self.index != 0
+                                    && !picker.queue
+                                    && !picker.moving_draft
+                                    && !picker.project_search,
                                 |s| {
                                     s.child(
                                         button("mode", other, Icon::Search, cmd, cx)
@@ -297,6 +310,12 @@ impl Axio {
                                     )
                                 },
                             )
+                            .when_some(picker.start_replace(), |s, cmd| {
+                                s.child(
+                                    button("project-replace", "Replace…", Icon::Pen, cmd, cx)
+                                        .child(muted(keys::hint("⌥⌘F", "Ctrl+Alt+F"))),
+                                )
+                            })
                             .child(
                                 button("dismiss-picker", "", Icon::Close, Command::CancelField, cx)
                                     .aria_label("Close picker"),
@@ -352,6 +371,9 @@ impl Axio {
                         }))
                     })
                     .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
+                    .when_some(picker.replace_error, |s, msg| {
+                        s.child(muted(msg).text_color(STATUS_WARNING_FG))
+                    })
                     .when(picker.outdated, |s| {
                         s.child(
                             muted("That result changed. Choose a line from the new search.")
@@ -422,6 +444,18 @@ impl Axio {
                                         "Esc  Cancel"
                                     }))
                                     .child(div().flex_1())
+                                    .when(picker.project_search, |s| {
+                                        s.child(
+                                            button(
+                                                "project-quick-open",
+                                                "Quick open",
+                                                Icon::Search,
+                                                Command::QuickOpen,
+                                                cx,
+                                            )
+                                            .child(muted(keys::hint("⌘P", "Ctrl+P"))),
+                                        )
+                                    })
                                     .when_some(picker.prioritize(), |s, cmd| {
                                         s.child(
                                             button("make-next", "Make next", Icon::Up, cmd, cx)
@@ -434,5 +468,192 @@ impl Axio {
                             ),
                     ),
             )
+    }
+}
+
+impl Axio {
+    fn project_replace_panel(
+        &self,
+        picker: &crate::picker::Picker,
+        panel: &crate::picker::search::replace::Panel,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut rows = column()
+            .id("replacement-rows")
+            .track_scroll(&picker.scroll)
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap(px(3.))
+            .p(px(5.))
+            .rounded(px(9.))
+            .bg(SURFACE_SUNKEN);
+        for (n, line) in panel.rows.iter().enumerate() {
+            let entry = &picker.entries[n];
+            let cmd = entry.command.clone();
+            let diff = |sign: &'static str, text: &str, color| {
+                row()
+                    .gap(px(8.))
+                    .text_color(if line.included { color } else { TEXT_MUTED })
+                    .child(sign)
+                    .child(div().min_w_0().truncate().child(text.to_owned()))
+            };
+            rows = rows.child(
+                column()
+                    .id(("replace-line", n))
+                    .flex_shrink_0()
+                    .px(px(10.))
+                    .py(px(6.))
+                    .gap(px(3.))
+                    .rounded(px(6.))
+                    .role(Role::Button)
+                    .aria_label(entry.label.clone())
+                    .aria_toggled(if line.included {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
+                    .aria_selected(picker.selected == n)
+                    .when(picker.selected == n, |s| s.bg(SURFACE_SELECTED))
+                    .when(!panel.confirming(), |s| {
+                        s.cursor_pointer()
+                            .hover(|s| s.bg(SURFACE_HOVER))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
+                            .on_click(cx.listener(move |app, _, w, cx| app.act(cmd.clone(), w, cx)))
+                    })
+                    .child(
+                        row()
+                            .gap(px(7.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(line.path.clone()),
+                            )
+                            .child(muted(if line.included {
+                                "✓ Included"
+                            } else {
+                                "Excluded"
+                            })),
+                    )
+                    .child(diff("−", &line.before, STATUS_DANGER_FG))
+                    .child(diff("+", &line.after, STATUS_SUCCESS_FG)),
+            );
+        }
+        let (toggle, all) = panel.toggle_all();
+        let empty = self.field.text().is_empty();
+        let helper = if panel.confirming() {
+            if empty {
+                "Delete matches from unsaved buffers?"
+            } else {
+                "Edits stay unsaved."
+            }
+        } else if empty {
+            "Empty text deletes matches."
+        } else {
+            "↵  Include or exclude a file"
+        };
+        let submit = if let Some(cmd) = panel.apply() {
+            primary(button(
+                "apply-project",
+                if empty {
+                    "Delete matches ↵"
+                } else {
+                    "Apply edits ↵"
+                },
+                None,
+                cmd,
+                cx,
+            ))
+        } else {
+            primary(
+                button("review-project", "Review", None, panel.review(), cx)
+                    .child(keys::hint("⌘↵", "Ctrl+Enter")),
+            )
+        };
+        let footer = row()
+            .gap(px(8.))
+            .flex_shrink_0()
+            .child(
+                muted(panel.error.unwrap_or(helper))
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .when(empty || panel.error.is_some(), |m| {
+                        m.text_color(STATUS_WARNING_FG)
+                    }),
+            )
+            .when(!panel.confirming(), |s| {
+                s.child(button("toggle-replacements", toggle, None, all, cx))
+            })
+            .when(panel.confirming(), |s| {
+                s.child(button(
+                    "change-replacement",
+                    "Back",
+                    None,
+                    Command::CancelField,
+                    cx,
+                ))
+            })
+            .child(submit.on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default()));
+        #[cfg(feature = "navigation-trial")]
+        let footer = footer.on_children_prepainted(runner::replace_controls);
+        column().flex_1().items_center().p(px(18.)).child(
+            column()
+                .w_full()
+                .max_w(px(670.))
+                .max_h(px(520.))
+                .min_h_0()
+                .gap(px(9.))
+                .child(
+                    row()
+                        .gap(px(8.))
+                        .flex_shrink_0()
+                        .child(button("back-to-find", "Find", Icon::Back, panel.back(), cx))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("Replace “{}”", panel.query())),
+                        )
+                        .child(div().flex_1())
+                        .child(muted(panel.summary()).flex_shrink_0())
+                        .child(
+                            button("close-preview", "", Icon::Close, Command::Close, cx)
+                                .aria_label("Cancel replacement"),
+                        ),
+                )
+                .child(
+                    row()
+                        .gap(px(10.))
+                        .px(px(10.))
+                        .h(px(44.))
+                        .flex_shrink_0()
+                        .border_2()
+                        .border_color(FOCUS_RING)
+                        .rounded(px(9.))
+                        .bg(SURFACE_INPUT)
+                        .child(muted("With"))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h(px(32.))
+                                .key_context("Picker ProjectReplace")
+                                .child(self.field.view.clone()),
+                        ),
+                )
+                .when_some(panel.warning(picker.partial), |s, warning| {
+                    s.child(
+                        muted(warning)
+                            .truncate()
+                            .text_color(STATUS_WARNING_FG)
+                            .flex_shrink_0(),
+                    )
+                })
+                .child(rows)
+                .child(footer),
+        )
     }
 }

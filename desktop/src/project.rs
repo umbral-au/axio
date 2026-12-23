@@ -63,6 +63,7 @@ pub struct Project {
     pub recent: Vec<String>,
     pub navigation: navigation::History,
     pub results: Option<crate::picker::search::Results>,
+    pub undo_replace: Option<Arc<crate::picker::search::replace::Batch>>,
     pub last_replace: Option<(String, String)>,
     pub selected: usize,
     pub collapsed: bool,
@@ -864,8 +865,18 @@ impl Project {
         });
         Ok(())
     }
+    fn forget_replacement(&mut self, name: &str) {
+        if self
+            .undo_replace
+            .as_ref()
+            .is_some_and(|batch| batch.contains(name))
+        {
+            self.undo_replace = None;
+        }
+    }
     fn retire_tab(&mut self, i: usize) {
         let name = self.tabs.remove(i);
+        self.forget_replacement(&name);
         self.recent.retain(|tab| tab != &name);
         self.remember_closed(name, i);
     }
@@ -921,7 +932,9 @@ impl Project {
             .active
             .clone()
             .ok_or_else(|| problem("Select a file first."))?;
-        self.load(&name, |_| Ok(()))
+        self.load(&name, |_| Ok(()))?;
+        self.forget_replacement(&name);
+        Ok(())
     }
     pub fn current(&self) -> Option<&Buffer> {
         self.buffers.get(self.active.as_ref()?)
@@ -1040,6 +1053,7 @@ impl Project {
         }
         result?;
         buf.original.clone_from(&buf.text);
+        self.forget_replacement(name);
         Ok(())
     }
 }

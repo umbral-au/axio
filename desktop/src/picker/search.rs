@@ -1,3 +1,4 @@
+pub mod replace;
 use super::*;
 use std::collections::BTreeMap;
 
@@ -307,6 +308,7 @@ impl Axio {
             return;
         }
         picker.outdated = false;
+        picker.replace_error = None;
         picker.pending_open = None;
         picker.entries.clear();
         picker.matches.clear();

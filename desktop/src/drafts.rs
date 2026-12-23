@@ -27,9 +27,9 @@ pub use layout::Panes;
 mod tests;
 
 const TTL: u64 = 7 * 24 * 3600;
-const MAX_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DISK: u64 = 26 * 1024 * 1024;
-const MAX_COUNT: usize = 128;
+pub(crate) const MAX_COUNT: usize = 128;
 
 pub(super) fn now() -> u64 {
     SystemTime::now()

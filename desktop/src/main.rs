@@ -58,6 +58,8 @@ actions!(
         QuickOpen,
         InsertPath,
         ProjectSearch,
+        PreviewProjectReplace,
+        ApplyProjectReplace,
         NextResult,
         PreviousResult,
         Commands,
@@ -165,6 +167,7 @@ enum Command {
     NextResult,
     PreviousResult,
     OpenHit(picker::search::Hit),
+    ProjectEdit(picker::search::replace::Action),
     Commands,
     Settings,
     Shortcuts,
@@ -559,6 +562,8 @@ impl Axio {
                 native.reserve_action::<PickPageUp>();
                 native.reserve_action::<PickPageDown>();
                 native.reserve_action::<PickSelected>();
+                native.reserve_action::<PreviewProjectReplace>();
+                native.reserve_action::<ApplyProjectReplace>();
                 native.reserve_action::<PrioritizeFollowUp>();
                 native.reserve_action::<RemoveFollowUp>();
             }
@@ -1507,6 +1512,16 @@ impl Axio {
         })
     }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(cmd, Command::CancelField)
+            && self
+                .picker
+                .as_ref()
+                .and_then(|p| p.preview.as_ref())
+                .is_some_and(|panel| panel.confirming())
+        {
+            self.cancel_project_review(window, cx);
+            return;
+        }
         // Check before prepare can cancel a hold, clear the input or silence a reply.
         if let Command::EditLines(_, target) = &cmd
             && (self.decision_pending(window) || self.line_target().as_ref() != Some(target))
@@ -1672,6 +1687,7 @@ impl Axio {
                     | Command::MoveDraftTo(_)
                     | Command::MatchCase
                     | Command::WholeWord
+                    | Command::ProjectEdit(_)
                     | Command::RemoveFollowUp(_)
                     | Command::RecentProjects
                     | Command::QuickOpen
@@ -1829,6 +1845,7 @@ impl Axio {
                 }
             }
             Command::OpenHit(_) => self.open_result(0, window, cx),
+            Command::ProjectEdit(action) => self.project_edit(action, window, cx),
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
