@@ -339,6 +339,9 @@ mod tests {
             let out = git_command()
                 .current_dir(folder)
                 .env("GIT_CONFIG_NOSYSTEM", "1")
+                // Detached maintenance after a fixture commit can race the
+                // byte-for-byte snapshots of the entire repository.
+                .args(["-c", "maintenance.auto=false"])
                 .args(["-c", "user.name=Test", "-c", "commit.gpgsign=false"])
                 .args(["-c", "user.email=test@example.invalid"])
                 .args(args)
@@ -375,15 +378,27 @@ mod tests {
             found.sort();
             found
         }
+        fn assert_unchanged(&self, before: &[(PathBuf, Vec<u8>)]) {
+            let after = self.files();
+            if before != after {
+                let changed: std::collections::BTreeSet<_> = before
+                    .iter()
+                    .filter(|entry| !after.contains(entry))
+                    .chain(after.iter().filter(|entry| !before.contains(entry)))
+                    .map(|(path, _)| path.strip_prefix(&self.0).unwrap())
+                    .collect();
+                panic!("fixture paths changed: {changed:?}");
+            }
+        }
         fn refuses(&self, branch: &str, base: &str, why: &str) {
             let before = self.files();
             assert_eq!(self.prepare(branch, base), Err(why), "{branch:?} {base:?}");
-            assert!(before == self.files(), "{branch:?} changed something");
+            self.assert_unchanged(&before);
         }
         fn refuses_plan(&self, plan: &Plan, why: &str) {
             let before = self.files();
             assert_eq!(create(plan), Err(why), "{plan:?}");
-            assert!(before == self.files(), "{plan:?} changed something");
+            self.assert_unchanged(&before);
         }
     }
 
