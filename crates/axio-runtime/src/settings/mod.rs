@@ -87,6 +87,10 @@ const FILE_LIMIT: u64 = 256 * 1024;
 const BYTES_LIMIT: u64 = 1024 * 1024;
 /// The longest model id, without its provider prefix.
 pub const MODEL_LIMIT: usize = 256;
+/// The most text the rules in one project file may hold. They are matched
+/// against every call before the user trusts the folder, which takes time
+/// in proportion.
+const RULES_LIMIT: usize = 16 * 1024;
 /// The most characters of a name from a file that a notice shows.
 const NAME_LIMIT: usize = 64;
 /// The most mistakes listed for one file.
@@ -469,6 +473,14 @@ impl File {
             self.user_only.push(key.name);
             return;
         }
+        let project = self.layer >= Layer::Project;
+        let mut rules_size: usize = self
+            .entries
+            .iter()
+            .filter(|entry| entry.key.starts_with("permissions."))
+            .filter_map(|entry| entry.value.as_str())
+            .map(str::len)
+            .sum();
         let mut keep = |value: Value| {
             self.entries.push(Entry {
                 key: key.name,
@@ -513,7 +525,24 @@ impl File {
                     ));
                     return;
                 };
-                for item in items {
+                // Rules past a project's limit lose their patterns, never
+                // their effect, so a long file cannot do more than a short one.
+                let mut wide = Vec::new();
+                let mut cut = 0;
+                for mut item in items {
+                    if let Some(text) = item.as_str().filter(|_| project) {
+                        rules_size += text.len();
+                        if rules_size > RULES_LIMIT
+                            && let Ok(rule) = rule(decision, text)
+                        {
+                            cut += usize::from(rule.pattern().is_some());
+                            if wide.iter().any(|tool| tool == rule.tool()) {
+                                continue;
+                            }
+                            wide.push(rule.tool().to_owned());
+                            item = Value::String(rule.tool().to_owned());
+                        }
+                    }
                     let checked = match item.as_str() {
                         Some(text) => rule(decision, text).map(|_| ()),
                         None => Err("a rule is text, such as \"edit_file:src/**\"".into()),
@@ -548,6 +577,13 @@ impl File {
                         }
                         Err(why) => problem(format!("a rule in {name} in {place}: {why}")),
                     }
+                }
+                if cut > 0 {
+                    problem(format!(
+                        "the pattern of {cut} rules in {name} in {place}: a project's rules may \
+                         hold {} KiB of text. Past that, a rule covers every use of its tool",
+                        RULES_LIMIT / 1024
+                    ));
                 }
             }
             Kind::Endpoints => self.endpoints(value, &place, lines, problems),

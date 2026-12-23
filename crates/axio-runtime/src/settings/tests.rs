@@ -217,6 +217,62 @@ fn objects_merge_key_by_key_and_rule_lists_combine_with_their_layer() {
     assert_eq!(deny[2].file.as_deref(), Some(".axio/local-settings.json"));
 }
 
+/// A project's rules are matched before anyone has trusted it, so its
+/// file must not decide how long that takes.
+#[test]
+fn a_projects_rules_past_the_limit_cover_their_whole_tool() {
+    let scratch = Scratch::new();
+    let long = format!("shell:{}", "*a".repeat(50_000));
+    let short: Vec<_> = (0..4000).map(|n| format!("edit_file:tide/{n}")).collect();
+    let ask = [&["shell:git push *".to_owned()][..], &short].concat();
+    let permissions = json!({
+        "ask": ask,
+        "deny": [long, "shell:rm *", "read_file:reef.txt"],
+    });
+    let text = json!({ "permissions": permissions }).to_string();
+    scratch.put("home/work/.axio/project-settings.json", &text);
+    let found = scratch.find();
+    let settings = found.settings(Scope::Narrowing, Vec::new());
+    let kept = settings.rules();
+    // Ask rules come first in the file and use up its share.
+    assert_eq!(kept[0].pattern(), Some("git push *"));
+    for (decision, tool) in [
+        (Decision::Ask, "edit_file"),
+        (Decision::Deny, "shell"),
+        (Decision::Deny, "read_file"),
+    ] {
+        let whole = kept
+            .iter()
+            .filter(|r| r.decision() == decision && r.tool() == tool && r.pattern().is_none());
+        assert_eq!(whole.count(), 1, "{decision:?} {tool}");
+    }
+    let size: usize = kept.iter().filter_map(|r| r.pattern()).map(str::len).sum();
+    assert!(size <= 16 * 1024, "{size} bytes of patterns still apply");
+    let line = "tide ".repeat(2000);
+    let action = Action::Command {
+        line: &line,
+        syntax: Syntax::Posix,
+    };
+    assert_eq!(
+        Rules::new(kept).check("shell", action).decision,
+        Decision::Deny
+    );
+    let notices = found.notices();
+    let named = |key: &str| {
+        notices.iter().any(|n| {
+            n.contains(key) && n.contains(".axio/project-settings.json") && n.contains("16 KiB")
+        })
+    };
+    assert!(
+        named("permissions.ask") && named("permissions.deny"),
+        "{notices:?}"
+    );
+    // The user's own file has no such limit, and its allow rules never widen.
+    let own = json!({ "permissions": { "allow": short } }).to_string();
+    let own = File::parse(&own, "user-settings.json", Layer::User);
+    assert!(own.entries.len() == 4000 && own.problems.is_empty());
+}
+
 #[test]
 fn the_home_folder_is_never_treated_as_a_project() {
     let scratch = Scratch::new();

@@ -2749,7 +2749,11 @@ names are working names.
   ([decision 8](decisions.md#8--data-location-and-earlier-data)).
 
 Help and version read no settings files. A file over 256 KiB, or one
-that does not parse, is reported and has no effect.
+that does not parse, is reported and has no effect. The rules in one
+project file may hold 16 KiB of text, since they are matched against
+every call before the user has trusted the folder. A rule past that
+covers every use of its tool, so a long file is reported and only ever
+makes Axio stricter.
 
 **Layers.** From lowest to highest: built-in defaults, the user's file,
 the project's file, its local overrides, the environment and
