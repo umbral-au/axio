@@ -276,4 +276,4 @@ fn usual(home: &Path) -> Option<OsString> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

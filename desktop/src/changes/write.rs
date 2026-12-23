@@ -13,7 +13,7 @@ const FAILED: &str = "Git declined the change. Check hooks, signing and the inde
 const UNCERTAIN: &str = "Git did not finish normally. Check the branch and index before retrying.";
 
 // Hooks may run any program outside the project, never one it contains.
-#[cfg(any(test, not(feature = "navigation-trial")))]
+#[cfg(any(all(test, unix), not(any(test, feature = "navigation-trial"))))]
 fn search(cmd: &mut Command, root: &Path, path: &std::ffi::OsStr) {
     let folders = std::env::split_paths(path).filter(|p| external(root, p));
     if let Ok(safe) = std::env::join_paths(folders) {

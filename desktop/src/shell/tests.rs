@@ -9,7 +9,7 @@ const FINDER: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 const LIMIT: Duration = Duration::from_secs(5);
 
 // A shell that runs `startup`, then the command it was asked to run.
-fn fake(home: &Fixture, startup: &str) -> Shell {
+pub fn fake(home: &Fixture, startup: &str) -> Shell {
     let (text, program) = (home.join("text"), home.join("fake"));
     std::fs::write(&text, format!("#!/bin/sh\n{startup}\neval \"$3\"\n")).unwrap();
     std::fs::set_permissions(&text, std::fs::Permissions::from_mode(0o700)).unwrap();

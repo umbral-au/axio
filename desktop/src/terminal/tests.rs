@@ -157,22 +157,17 @@ fn a_clean_shell_still_skips_startup_files() {
 #[cfg(unix)]
 fn a_login_shell_gets_the_ssh_agent_and_none_of_the_apps_other_variables() {
     let (dir, home) = (fixture(), fixture());
-    let default = if cfg!(target_os = "macos") {
-        "/bin/zsh"
-    } else {
-        "/bin/bash"
-    };
-    // A startup file, so that no prompt or terminal echo gets in the way.
-    let names = "/usr/bin/env | /usr/bin/cut -d= -f1 > ~/names; mv ~/names ~/done\n";
-    for file in [".zshrc", ".bash_profile"] {
-        std::fs::write(home.join(file), names).unwrap();
-    }
-    let mut shell = Shell::new(default, &*home);
+    // A real login shell also reads the system's startup files, which can set
+    // a variable that the app has too. This one adds nothing of its own.
+    let mut shell = crate::shell::tests::fake(
+        &home,
+        "/usr/bin/env | /usr/bin/cut -d= -f1 > ~/names; mv ~/names ~/done",
+    );
     shell.agent = Some("/made/up/agent".into());
     let mut t = Terminal::launch_login(&dir, &shell, 16, 86).unwrap();
     let end = Instant::now() + Duration::from_secs(4);
     while !home.join("done").exists() {
-        assert!(Instant::now() < end, "the startup file did not run");
+        assert!(Instant::now() < end, "the shell did not run");
         t.pump();
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -180,21 +175,19 @@ fn a_login_shell_gets_the_ssh_agent_and_none_of_the_apps_other_variables() {
     assert!(set.lines().any(|name| name == "SSH_AUTH_SOCK"), "{set}");
     for name in set.lines() {
         assert!(
-            std::env::var_os(name).is_none()
-                || [
-                    "HOME",
-                    "LANG",
-                    "PATH",
-                    "PWD",
-                    "OLDPWD",
-                    "SHELL",
-                    "SHLVL",
-                    "TERM",
-                    "_",
-                    "LOGNAME",
-                    "SSH_AUTH_SOCK"
-                ]
-                .contains(&name),
+            [
+                "HOME",
+                "LANG",
+                "PATH",
+                "PWD",
+                "OLDPWD",
+                "SHELL",
+                "SHLVL",
+                "TERM",
+                "_",
+                "SSH_AUTH_SOCK"
+            ]
+            .contains(&name),
             "{name} reached the terminal"
         );
     }
