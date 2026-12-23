@@ -221,9 +221,22 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
     let data = crate::drafts::data_dir().unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.project_mut().chat_mut().agent.access = Some(Mode::ReadOnly);
+            let agent = &mut app.project_mut().chat_mut().agent;
+            agent.access = Some(Mode::ReadOnly);
+            agent.consent = Some("reef".into());
             app.begin_recovery(&data, false, false, w, cx);
             assert!(app.project().drafts.is_some());
+        })
+        .unwrap();
+    // It was made for another provider, so all three choices are back.
+    review(handle, cx).await;
+    answer(handle, cx, 4).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.creating_worktree, "a choice for another provider held");
+            assert_eq!(app.field.text(), "fix-the-tide-table-4");
+            app.act(Command::Dismiss, w, cx);
+            app.project_mut().chat_mut().agent.consent = Some("".into());
         })
         .unwrap();
     review(handle, cx).await;

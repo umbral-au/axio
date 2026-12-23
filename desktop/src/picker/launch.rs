@@ -7,7 +7,7 @@ use changes::worktrees::task;
 
 const KEPT: &str = "Nothing sent. Your prompt is still in this chat.";
 const WAIT: &str = "Wait for Git to finish creating the other worktree.";
-const OWN_RULES: &str = "This project has its own Axio settings. They do not apply in the new folder until you trust it there. That includes any deny and ask rules. Rules in your user settings still apply.";
+const OWN_RULES: &str = "This project has its own Axio settings. They do not apply in the new folder until you trust it there, so any deny and ask rules in them are off. Only rules in your user settings still apply.";
 
 pub(super) struct Launch {
     // The chat and the model choice that the review speaks for.
@@ -41,9 +41,9 @@ fn own_settings(root: &Path) -> bool {
 
 /// A remembered choice was made with the project's own rules in force.
 /// Without them the user chooses again.
-fn modes(access: Option<agent::Mode>, own_rules: bool) -> Vec<agent::Mode> {
+fn modes(agreed: Option<agent::Mode>, own_rules: bool) -> Vec<agent::Mode> {
     use agent::Mode::*;
-    match access {
+    match agreed {
         Some(mode) if !own_rules => vec![mode],
         _ => vec![ReadOnly, Review, Alone],
     }
@@ -71,10 +71,10 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
     if facts.changed {
         parts.push("This project has uncommitted or unsaved changes. They stay here and are not in the new worktree.".into());
     }
+    parts.push(work::ACCESS.into());
     if facts.own_rules {
         parts.push(OWN_RULES.into());
     }
-    parts.push(work::ACCESS.into());
     match plan {
         Some(plan) => parts.extend([plan.detail(), work::PROVIDER.into()]),
         None => {
@@ -257,7 +257,9 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let modes = modes(self.project().chat().agent.access, facts.own_rules);
+        let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
+        let agreed = self.project().chat().agent.agreed(provider);
+        let modes = modes(agreed, facts.own_rules);
         let title = match &launch.plan {
             Some(plan) => format!("Send via {} in a new worktree?", plan.model()),
             None => "Run the offline fixture in a new worktree?".into(),

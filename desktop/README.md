@@ -941,8 +941,8 @@ Axio checks the model and Git, then shows one review:
   usable words or looks like it holds a credential. **Change name…** lets
   you type another name and review again.
 - What the agent may do in the new folder. It follows what this chat may
-  do. If the chat has no choice yet, pick one here. Other chats keep
-  their own choice.
+  do. If the chat has no choice yet, or you changed its provider, pick
+  one here. Other chats keep their own choice.
 - A warning if the project has uncommitted changes or unsaved edits.
   They stay here and the agent will not see them.
 
