@@ -918,13 +918,53 @@ needs checkout filters, custom hooks, a partial clone or setup scripts.
 Axio checks for repository programs before writing. It uses local Git
 without system and global configuration, so line endings may differ.
 Submodule folders stay empty. Axio does not install dependencies,
-copy ignored files or start an agent.
+copy ignored files or start an agent. To start one with a prompt you
+have written, [send it in a new worktree](#send-a-prompt-in-a-new-worktree).
 
 Axio locks the new worktree until Git finishes checking out the files.
 If Git stops early, look for **Incomplete checkout** in **Switch worktree**
 and inspect `git worktree list`. Check the index and any files before
 unlocking it in Git. Switching to an incomplete checkout is blocked.
 Axio does not delete the folder or branch.
+
+### Send a prompt in a new worktree
+
+Write a prompt in an idle chat, then choose **Send in a new worktree…**
+in Commands. Where there is room, the branch button beside **Send** does
+the same. Other chats in the project can keep running.
+
+Axio checks the model and Git, then shows one review:
+
+- The new branch, the current commit it starts from and the new folder.
+  Axio suggests a free branch name from the first words of the prompt,
+  without paths, links or addresses. It uses `task` if the prompt has no
+  usable words or looks like it holds a credential. **Change name…** lets
+  you type another name and review again.
+- What the agent may do in the new folder. It follows what this chat may
+  do. If the chat has no choice yet, or you changed its provider, pick
+  one here. Other chats keep their own choice.
+- A warning if the project has uncommitted changes or unsaved edits.
+  They stay here and the agent will not see them.
+
+Return alone cancels. Confirming creates the worktree, opens it and
+starts the turn there. The [limits above](#start-a-task-in-a-worktree)
+apply, so Axio still runs no setup scripts and installs nothing.
+
+If the prompt came from this chat’s [queue](#queue-follow-ups), sending
+it this way pauses the messages behind it. Choose **Send next** to go on.
+
+The prompt stays in its chat until the agent starts. If the name is
+taken, Git stops, the project does not open or the agent does not start,
+you are back at the prompt and a message says what was created. If you
+move to another chat or project while Axio works, it does not pull you
+back and sends nothing.
+
+A project's own `.axio` settings, including its deny and ask rules, do
+not apply in the new folder until you run `axio` there and trust it. If
+the project has such settings, the review says so and always asks what
+the agent may do. Personal settings files that Git ignores are not
+copied. If [draft recovery](#opt-in-to-project-recovery) is on for the
+project, the review says that it turns on for the new folder too.
 
 ## Work beside a chat
 
@@ -1139,7 +1179,7 @@ change a file with unsaved edits, and goes on once you save them. Hidden
 paths, changes over 32 KiB, background processes and commands over one
 line are refused. **Review this turn** can undo its file edits but not
 the effects of its commands. For work you may want to throw away,
-[start a task in a worktree](#start-a-task-in-a-worktree) first.
+[send the prompt in a new worktree](#send-a-prompt-in-a-new-worktree).
 
 With **Review actions**:
 
@@ -1378,33 +1418,57 @@ settings when you resume there.
 
 ## Queue follow-ups
 
-While a turn runs, write the next prompt and choose **Queue**. The
-command palette also offers **Queue follow-up in this chat** while idle.
+While a turn runs, write the next prompt and choose **Queue**. Axio
+sends it when the turn finishes, then sends the rest in order, one per
+turn. This goes on while you work in another chat or project, and your
+current draft stays where it is. Each message uses the model and
+permission set for its chat at that moment.
+
+The queue pauses when a turn fails, you stop it or an action is declined
+or blocked. It also pauses if Axio cannot tell whether an action ran, or
+if a message cannot be sent. A tool error that the agent worked past does
+not pause it. Messages wait while an action needs your review, a dialog
+is open or another turn is using the folder.
+
+**Pause** or **Stop** keeps back a message that is waiting or about to
+send. Choose **Send next** beside the prompt to start a paused queue, or
+**Send next queued follow-up** in the command palette. The row shows
+whether the queue is paused. After a pause, the next turn you send that
+finishes also starts it again. If the chat has not yet asked what the
+agent may do, **Send next** asks first.
+
+The command palette also offers **Queue follow-up in this chat** while
+idle. That message waits for the chat’s next turn or **Send next**. If a
+turn in another chat is using the folder, it goes once the folder is free.
+
 Keep up to eight prompts per chat, each up to 64 KiB. **Load next**
-returns the first to an empty composer for editing. To choose another,
-click the queued count or open **Review queued follow-ups**. Search
-within this chat’s queue and select a message. Return loads it into an
-empty composer. **Make next** (Shift+Enter) moves it to the front and
-leaves your draft alone. To discard one follow-up, select **Remove…**
+returns the first to an empty composer for editing. The rest wait until
+you send that message, or queue it again to put it back in its place.
+Clearing it pauses the queue.
+
+To choose another, click the queued count or open **Review queued
+follow-ups**. Search within this chat’s queue and select a message.
+Return loads it into an empty composer. **Make next** (Shift+Enter)
+moves it to the front and leaves your draft alone. To discard one follow-up, select **Remove…**
 (⇧⌘⌫ on macOS or Ctrl+Shift+Delete elsewhere) and confirm. Axio checks
 the selection again and keeps the message if it cannot update queue
-recovery. Sending asks first if the chat has no remembered choice.
-Completing a turn never submits a follow-up. Finish the queue before
-archiving the chat.
+recovery. Finish the queue before archiving the chat.
 
 Queues stay in this window by default. To keep copies for this project,
 choose **Settings → Follow-up recovery… → Keep follow-ups**. This choice
 is separate from draft recovery. Axio updates the copy when you queue,
-reorder, remove or load a message. A draft copied before queueing can remain in
-the previous draft snapshot until the next successful save.
+reorder, remove or load a message, and before it sends one. A draft
+copied before queueing can remain in the previous draft snapshot until
+the next successful save.
 
 When you reopen a project, choose **Recover follow-ups…**. Each queue
 returns to its saved chat when that chat opens. **Load saved chats**
 shows the queued count beside each available matching chat. Settings
 shows how many follow-ups are still waiting. Unsaved chats get
 separate new chats. **Open in new chats** can recover pending messages
-if the original saved chat is unavailable. Axio keeps the current draft
-and never sends a recovered message. If adding older messages would
+if the original saved chat is unavailable. Axio keeps the current draft.
+A queue with recovered messages stays paused until you choose **Send
+next**. If adding older messages would
 exceed eight, make space before trying again.
 
 Copies use the [same storage protections](#opt-in-to-project-recovery)
@@ -1761,7 +1825,9 @@ edits in review, returns to the draft and undoes them. It searches
 changed lines, undoes a patch insertion, filters Activity, visits an unread reply,
 switches between two scripted reviews, rejects a stale decision, declines
 both edits and checks the original files. A follow-up waits through a
-pending review and a declined edit until manually loaded. The trial also
+pending review and a declined edit until manually loaded. Two more send
+themselves in order while another chat is open, without changing either
+draft. A refused action pauses a queue until **Send next**. The trial also
 checks queue ordering, stale selection, the read-only shortcuts list,
 Settings focus and tracked changes after a simulated write. It changes text size
 with a selection, a filtered list and a running shell. On Unix it compares

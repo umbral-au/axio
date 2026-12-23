@@ -1,0 +1,224 @@
+use super::*;
+use crate::project::fixture;
+
+fn queue(chat: &mut Chat, text: &str) {
+    chat.note = text.into();
+    chat.queue().unwrap();
+}
+
+fn texts(chat: &Chat) -> Vec<&str> {
+    chat.follow_ups.iter().map(|f| &*f.text).collect()
+}
+
+fn ended(chat: &mut Chat, status: &'static str) -> bool {
+    let mut answer = agent::Answer::default();
+    answer.status = status;
+    chat.agent.history.push(answer);
+    chat.turn_ended();
+    matches!(chat.flow, Flow::Due)
+}
+
+#[test]
+fn only_a_turn_that_finished_lets_the_next_message_go() {
+    let mut chat = Chat::default();
+    assert!(!ended(&mut chat, "Complete"), "there is nothing to send");
+    queue(&mut chat, "next");
+    assert!(chat.queue_paused(), "queueing alone sent something");
+    for status in [
+        "Stopped",
+        "Turn failed",
+        "Incomplete reply",
+        "Engine failed",
+        "Could not start",
+        "Invalid engine stream",
+        "Tool refused",
+    ] {
+        assert!(!ended(&mut chat, status), "{status}");
+        assert_eq!(chat.queue_state(), "Paused");
+    }
+    for status in ["Complete", "Finished with errors"] {
+        assert!(ended(&mut chat, status), "{status}");
+        assert_eq!(chat.queue_state(), "Waiting to send");
+        chat.turn_started();
+        assert!(chat.queue_paused());
+    }
+    // An action that may still have run needs the user first.
+    let mut answer = agent::Answer::default();
+    answer.status = "Finished with errors";
+    answer.notice = "Axio did not report how an action ended.".into();
+    chat.agent.history.push(answer);
+    chat.turn_ended();
+    assert!(chat.queue_paused());
+}
+
+#[test]
+fn a_stop_that_comes_too_late_stops_the_queue_instead() {
+    let mut chat = Chat::default();
+    let ended_late = "That turn has already ended.";
+    assert_eq!(chat.stop_turn(7), Some(ended_late));
+    queue(&mut chat, "next");
+    assert!(ended(&mut chat, "Complete"));
+    assert!(chat.stop_turn(7).unwrap().contains("queue is paused"));
+    assert!(chat.queue_paused());
+    // Nothing is left to pause once the last message is gone.
+    assert!(ended(&mut chat, "Complete"));
+    chat.follow_ups.clear();
+    assert_eq!(chat.stop_turn(7), Some(ended_late));
+}
+
+#[test]
+fn an_edited_message_keeps_its_turn_and_holds_back_the_rest() {
+    let mut chat = Chat::default();
+    for text in ["one", "two", "three"] {
+        queue(&mut chat, text);
+    }
+    chat.load_queued(&chat.queued(1)).unwrap();
+    assert!(ended(&mut chat, "Complete"));
+    assert_eq!(chat.queue_state(), "Waits for your edit");
+    chat.note = "two, edited".into();
+    chat.queue().unwrap();
+    assert_eq!(texts(&chat), ["one", "two, edited", "three"]);
+    assert_eq!(chat.queue_state(), "Waiting to send");
+    // Later drafts join at the end again.
+    queue(&mut chat, "four");
+    assert_eq!(texts(&chat).last(), Some(&"four"));
+}
+
+#[test]
+fn dropping_an_edited_message_sends_nothing_behind_it() {
+    let mut chat = Chat::default();
+    queue(&mut chat, "one");
+    queue(&mut chat, "two");
+    chat.recall_next().unwrap();
+    assert!(ended(&mut chat, "Complete"));
+    chat.clear_draft();
+    assert!(chat.queue_paused());
+    // A draft that was never queued has no say.
+    assert!(ended(&mut chat, "Complete"));
+    chat.drop_draft();
+    assert_eq!(chat.queue_state(), "Waiting to send");
+    assert!(chat.pause_queue());
+    assert!(!chat.pause_queue(), "it was already paused");
+}
+
+#[test]
+fn a_message_taken_to_another_chat_sends_nothing_behind_it() {
+    let mut chat = Chat::default();
+    queue(&mut chat, "one");
+    queue(&mut chat, "two");
+    chat.recall_next().unwrap();
+    assert!(ended(&mut chat, "Complete"));
+    assert_eq!(chat.release_draft().0, "one");
+    assert!(chat.queue_paused());
+}
+
+#[test]
+fn an_emptied_queue_forgets_what_it_was_waiting_for() {
+    let mut chat = Chat::default();
+    queue(&mut chat, "one");
+    assert!(ended(&mut chat, "Complete"));
+    chat.follow_ups.clear();
+    queue(&mut chat, "later");
+    assert!(chat.queue_paused(), "a new message went at once");
+}
+
+#[test]
+fn a_recovered_queue_stays_paused_until_the_user_starts_it() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, drafts::now()).unwrap();
+    queue(p.chat_mut(), "from before");
+    p.close_queues(drafts::now()).unwrap();
+    drop(p);
+
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, true, drafts::now()).unwrap();
+    let n = p
+        .work
+        .chats
+        .iter()
+        .position(|c| !c.follow_ups.is_empty())
+        .unwrap();
+    let chat = &mut p.work.chats[n];
+    assert_eq!(texts(chat), ["from before"]);
+    queue(chat, "and this");
+    assert!(!ended(chat, "Complete"), "an old message went by itself");
+    chat.turn_started();
+    assert!(!ended(chat, "Complete"));
+    chat.recall_next().unwrap();
+    chat.queue().unwrap();
+    assert!(!ended(chat, "Complete"), "looking at it was enough");
+    assert_eq!(chat.queue_state(), "Paused");
+}
+
+#[test]
+fn a_message_that_leaves_the_queue_leaves_no_copy_behind() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, drafts::now()).unwrap();
+    queue(p.chat_mut(), "sent");
+    queue(p.chat_mut(), "kept");
+    p.new_chat();
+    p.save_queues(drafts::now()).unwrap();
+    let before = p.work.chats[0].queued(0);
+    assert_eq!(&*p.take_queued(0, 0).unwrap().text, "sent");
+    assert!(!p.work.chats[0].contains_queued(&before));
+    p.close_queues(drafts::now()).unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, true, drafts::now()).unwrap();
+    let left: Vec<_> = p.work.chats.iter().flat_map(texts).collect();
+    assert_eq!(left, ["kept"]);
+}
+
+// Stands in for an engine until its input closes.
+#[cfg(unix)]
+fn busy(root: &Path) -> agent::Agent {
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.env_clear().current_dir(root).args([
+        "-c",
+        "exec /bin/cat >/dev/null",
+        "sh",
+        "--desktop-review",
+    ]);
+    let mut agent = agent::Agent::default();
+    agent.start(cmd, "check").unwrap();
+    agent
+}
+
+#[cfg(unix)]
+#[test]
+fn a_message_waits_for_the_folder_and_for_the_users_choice() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.chat_mut().agent = busy(&root);
+    p.new_chat();
+    let n = p.selected;
+    queue(p.chat_mut(), "in the second chat");
+    p.follow_other_chat();
+    assert!(
+        p.chat().queue_paused(),
+        "nobody chose what this chat may do"
+    );
+    p.chat_mut().agent.access = Some(agent::Mode::Alone);
+    p.follow_other_chat();
+    assert!(matches!(p.next_queued(n), Next::Blocked));
+    p.work.chats[0].agent = Default::default();
+    assert!(matches!(p.next_queued(n), Next::Ready));
+    p.git_writing = true;
+    assert!(matches!(p.next_queued(n), Next::Blocked));
+    p.git_writing = false;
+    p.chat_mut().agent.access = None;
+    assert!(matches!(p.next_queued(n), Next::Unasked));
+
+    // With the folder free, queueing is not sending.
+    p.chat_mut().agent.access = Some(agent::Mode::Alone);
+    p.chat_mut().pause_queue();
+    p.follow_other_chat();
+    assert!(matches!(p.next_queued(n), Next::Nothing));
+    // Nor does it go on by itself after this chat's own turn failed.
+    p.work.chats[0].agent = busy(&root);
+    ended(p.chat_mut(), "Turn failed");
+    p.follow_other_chat();
+    assert!(p.chat().queue_paused());
+}

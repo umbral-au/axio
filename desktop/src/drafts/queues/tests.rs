@@ -237,7 +237,7 @@ fn every_queue_change_replaces_the_copy_and_the_last_one_removes_it() {
     p.chat_mut().note = "second, edited".into();
     p.chat_mut().queue().unwrap();
     p.save_queues(now()).unwrap();
-    assert_eq!(copies(&path), [["before opting in", "second, edited"]]);
+    assert_eq!(copies(&path), [["second, edited", "before opting in"]]);
     for _ in 0..2 {
         p.chat_mut().recall_next().unwrap();
         p.chat_mut().note.clear();
@@ -585,8 +585,10 @@ fn recovery_handoff_keeps_the_queue_when_the_draft_cannot_be_written() {
     let item = p.chat().queued(1);
     let path = DRAFT_FILE.path(&data, &p.root);
     fs::create_dir(&path).unwrap();
+    p.chat_mut().flow = crate::work::queue::Flow::Due;
     assert!(p.load_follow_up(Some(&item)).is_err());
     assert!(p.chat().note.is_empty());
+    assert!(p.chat().queue_paused(), "the user tried to take it back");
     assert_eq!(texts(p.chat()), ["first", "second"]);
     p.save_queues(now()).unwrap();
     assert_eq!(copies(&FILE.path(&data, &p.root)), [["first", "second"]]);
