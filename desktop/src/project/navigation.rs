@@ -34,7 +34,7 @@ impl Selection {
         Self::from_bytes(after, start..start + range.len(), backward)
     }
 
-    pub(super) fn from_bytes(text: &str, range: Range<usize>, backward: bool) -> Option<Self> {
+    pub(crate) fn from_bytes(text: &str, range: Range<usize>, backward: bool) -> Option<Self> {
         let offset = |i| {
             let prefix = text.get(..i)?;
             let mut cursor = unicode_segmentation::GraphemeCursor::new(i, text.len(), true);

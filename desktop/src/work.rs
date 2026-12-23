@@ -1,3 +1,4 @@
+mod terminals;
 use super::*;
 use crate::{project::Chat, terminal::Terminal};
 use std::time::Duration;
@@ -44,23 +45,22 @@ pub fn ignoring_interrupts<T>(start: impl FnOnce() -> T) -> T {
 pub struct OutputTarget {
     project: usize,
     chat: usize,
+    terminal: Option<u64>,
     snapshot: Option<gpui::FocusHandle>,
 }
 
 pub struct Work {
     pub chats: Vec<Chat>,
-    pub shell: Option<Terminal>,
+    pub terminals: terminals::Terminals,
     pub panel: bool,
-    submitted: Option<std::time::Instant>,
     pub expanded: bool,
 }
 impl Default for Work {
     fn default() -> Self {
         Self {
             chats: vec![Chat::default()],
-            shell: None,
+            terminals: Default::default(),
             panel: false,
-            submitted: None,
             expanded: false,
         }
     }
@@ -104,6 +104,31 @@ impl Project {
     }
 }
 
+impl Chat {
+    pub fn failed(&self) -> bool {
+        !self.agent.running()
+            && self
+                .agent
+                .history
+                .last()
+                .is_some_and(|answer| matches!(answer.label(), "Errors" | "Failed" | "Blocked"))
+    }
+
+    /// Archived chats wait for nothing, as in the sidebar's Activity counts.
+    pub fn waiting(&self) -> attention::Waiting {
+        if self.archived {
+            return attention::Waiting::default();
+        }
+        attention::Waiting {
+            review: self
+                .agent
+                .pending_review()
+                .map(|(run, review)| (run, review.request)),
+            unread: self.unread,
+        }
+    }
+}
+
 impl Work {
     pub fn active_count(&self) -> usize {
         self.chats.iter().filter(|c| c.agent.running()).count()
@@ -112,7 +137,7 @@ impl Work {
         self.chats.iter().any(|c| c.agent.running())
     }
     pub fn busy(&self) -> bool {
-        self.running() || self.shell.as_ref().is_some_and(Terminal::running)
+        self.running() || self.terminals.running()
     }
 }
 
@@ -189,6 +214,20 @@ impl Axio {
         window.focus(&self.editor.view.focus_handle(cx), cx);
         self.editor.focus_text();
     }
+    /// Keeps the count in the window title current. A covered window may not
+    /// draw, so the work loop calls this as well as each draw.
+    pub fn show_waiting(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let count = self
+            .projects
+            .iter()
+            .flat_map(|p| &p.work.chats)
+            .filter(|c| c.waiting().any())
+            .count();
+        if let Some(title) = self.badge.show(count) {
+            // Setting a native title in the middle of a draw could re-enter it.
+            cx.defer_in(window, move |_, window, _| window.set_window_title(&title));
+        }
+    }
     fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return;
@@ -201,20 +240,24 @@ impl Axio {
                     .timer(Duration::from_millis(delay))
                     .await;
                 let Ok(next) = this.update_in(cx, |app, window, cx| {
-                    let visible = window.is_window_active()
+                    let active = window.is_window_active();
+                    let visible = active
                         && app.picker.is_none()
                         && !app.work().expanded
                         && (app.project().dock.is_none() || !app.compact(window));
                     let mut busy = false;
                     let mut redraw = false;
+                    let mut draining = false;
                     let mut unsaved = false;
                     let mut refresh = false;
+                    let mut signal = false;
                     for (i, p) in app.projects.iter_mut().enumerate() {
                         let mut ended = false;
                         let mut assigned = Vec::new();
                         let work = &mut p.work;
                         for (n, chat) in work.chats.iter_mut().enumerate() {
                             let running = chat.agent.running();
+                            let before = chat.waiting();
                             #[cfg(axio_appkit)]
                             let waiting = chat.agent.pending_review().is_some();
                             if chat.agent.pump() {
@@ -245,25 +288,22 @@ impl Axio {
                                     .trim_end_matches(['.', ' ']),
                                 );
                             }
+                            signal |= !app.quiet
+                                && attention::needed(active, before, chat.waiting())
+                                && chat
+                                    .agent
+                                    .history
+                                    .last()
+                                    .is_some_and(|answer| answer.status != "Stopped");
                         }
-                        if let Some(shell) = &mut work.shell
-                            && shell.pump()
-                            && i == app.index
-                            && work.panel
-                        {
-                            redraw = true;
-                        }
-                        if let Some(since) = work.submitted {
-                            // Give the foreground job time to start. Unix can also
-                            // wait for the shell to regain its process group.
-                            let ready = since.elapsed() >= Duration::from_millis(300);
-                            #[cfg(unix)]
-                            let ready = ready
-                                && work.shell.as_ref().is_none_or(|s| !s.running() || s.idle());
-                            if ready || !work.busy() {
-                                work.submitted = None;
-                                refresh |= i == app.index;
+                        let update = work.terminals.pump();
+                        draining |= update.active;
+                        if i == app.index {
+                            if update.redraw && work.panel {
+                                app.grid_link = false;
+                                redraw = true;
                             }
+                            refresh |= update.refresh;
                         }
                         busy |= work.busy();
                         for n in assigned {
@@ -273,6 +313,10 @@ impl Axio {
                             refresh |= i == app.index;
                         }
                     }
+                    if signal {
+                        window.request_attention();
+                    }
+                    app.show_waiting(window, cx);
                     if refresh {
                         app.refresh_visible(window, cx);
                     }
@@ -291,7 +335,7 @@ impl Axio {
                     app.watching = busy;
                     if !busy {
                         0
-                    } else if redraw {
+                    } else if redraw || draining {
                         16
                     } else {
                         delay.saturating_mul(2).min(80)
@@ -312,17 +356,9 @@ impl Axio {
             self.pick(true, window, cx);
             return;
         }
-        if self.work().shell.is_none() {
-            let root = &self.project().root;
-            let home = std::env::home_dir().unwrap_or_else(|| root.clone());
-            match Terminal::launch(root, &home, 12, 80) {
-                Ok(shell) => self.work_mut().shell = Some(shell),
-                Err(e) => {
-                    self.fail(format!("Could not start the shell. {e}"));
-                    cx.notify();
-                    return;
-                }
-            }
+        if self.work().shell().is_none() && !self.launch_shell(false) {
+            cx.notify();
+            return;
         }
         self.work_mut().panel = true;
         window.focus(&self.terminal_focus, cx);
@@ -353,13 +389,13 @@ impl Axio {
     pub fn send_keys(&mut self, input: &[u8], window: &mut Window, cx: &mut Context<Self>) {
         let submitted = outdates(Activity::Typed(input));
         self.project_mut().stale |= submitted;
-        if let Some(shell) = self.work_mut().shell.as_mut() {
+        if let Some(shell) = self.work_mut().shell_mut() {
             if let Err(e) = shell.send(input) {
                 self.fail(e.to_string())
             } else {
                 shell.pump();
                 if submitted && matches!(self.project().dock, Some(Dock::Files | Dock::Editor)) {
-                    self.work_mut().submitted = Some(std::time::Instant::now());
+                    self.work_mut().terminals.submitted();
                 }
                 self.notice.settle();
             }
@@ -369,11 +405,11 @@ impl Axio {
     }
     // Opens the terminal with the setup check typed at an idle prompt.
     pub fn check_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.work().shell.as_ref().is_some_and(|t| !t.running()) {
-            self.work_mut().shell = None;
+        if self.work().shell().is_some_and(|t| !t.running()) && !self.launch_shell(true) {
+            return;
         }
         self.show_terminal(window, cx);
-        match &self.work().shell {
+        match self.work().shell() {
             Some(shell) if shell.idle() => self.send_keys(DOCTOR, window, cx),
             #[cfg(windows)]
             Some(_) => self.tell("At the shell prompt, type axio doctor to check your setup."),
@@ -545,6 +581,7 @@ impl Axio {
         OutputTarget {
             project: self.index,
             chat: self.project().selected,
+            terminal: self.work().terminals.current(),
             snapshot: self.output.as_ref().map(|view| view.view.focus_handle(cx)),
         }
     }
@@ -553,17 +590,24 @@ impl Axio {
         self.close_find();
         // Revealing the editor or composer may resize the grid. Don't
         // report a successfully used selection as lost.
-        self.work_mut().shell.as_mut().unwrap().selected.clear();
+        self.work_mut().shell_mut().unwrap().selected.clear();
     }
 
-    pub fn open_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = if let Some(reader) = &self.output {
+    pub fn open_output(
+        &mut self,
+        location: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = if let Some(token) = location {
+            Ok(token)
+        } else if let Some(reader) = &self.output {
             reader
                 .selection()
                 .and_then(|range| reader.text().get(range).map(str::to_owned))
                 .ok_or("Select a file location in the terminal snapshot first.")
         } else {
-            let t = self.work_mut().shell.as_mut().unwrap();
+            let t = self.work_mut().shell_mut().unwrap();
             t.selected
                 .excerpt(t.parser.screen_mut())
                 .map(|(_, text)| text)
@@ -600,7 +644,7 @@ impl Axio {
                 .ok_or("Select text in the terminal snapshot first.")
                 .and_then(|range| terminal::snapshot_draft(&reader.text(), range, draft))
         } else {
-            let Some(t) = self.work_mut().shell.as_mut() else {
+            let Some(t) = self.work_mut().shell_mut() else {
                 return;
             };
             t.selected.draft(t.parser.screen_mut(), draft)

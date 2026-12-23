@@ -6,7 +6,7 @@ use gpui::{
     ScrollDelta, ScrollEvent, WindowHandle, point, px,
 };
 
-fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| w.draw(cx).clear(cx))
         .unwrap();
@@ -80,7 +80,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             let shell = terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
-            app.work_mut().shell = Some(shell);
+            app.work_mut().terminals.fixture(shell);
             app.work_mut().panel = true;
             w.focus(&app.terminal_focus, cx);
         })
@@ -88,7 +88,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     let position = handle
         .update(cx, |app, _, _| {
-            let term = app.work_mut().shell.as_mut().unwrap();
+            let term = app.work_mut().shell_mut().unwrap();
             for i in 0..120 {
                 term.parser.process(format!("row{i}\r\n").as_bytes());
             }
@@ -100,7 +100,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let selected = |cx: &mut AsyncApp| {
         handle
             .update(cx, |app, _, _| {
-                let term = app.work_mut().shell.as_mut().unwrap();
+                let term = app.work_mut().shell_mut().unwrap();
                 term.selected.copy(term.parser.screen_mut()).unwrap()
             })
             .unwrap()
@@ -128,13 +128,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let offset = |cx: &AsyncApp| {
         handle
             .read_with(cx, |app, _| {
-                app.work()
-                    .shell
-                    .as_ref()
-                    .unwrap()
-                    .parser
-                    .screen()
-                    .scrollback()
+                app.work().shell().unwrap().parser.screen().scrollback()
             })
             .unwrap()
     };
@@ -149,13 +143,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             assert!(
-                app.work()
-                    .shell
-                    .as_ref()
-                    .unwrap()
-                    .selected
-                    .range()
-                    .is_some(),
+                app.work().shell().unwrap().selected.range().is_some(),
                 "a sub-row movement cleared the selection"
             )
         })
@@ -188,7 +176,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Terminal, w, cx);
-            app.work_mut().shell = None;
+            app.work_mut().terminals = Default::default();
         })
         .unwrap();
     eprintln!("Precise terminal scrolling passed.");
@@ -426,8 +414,8 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
             app.fail("Long file error. ".repeat(80));
             app.tell("Edits kept. ".repeat(30));
             let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
-            app.work_mut().shell =
-                Some(terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap());
+            let terminal = terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
+            app.work_mut().terminals.fixture(terminal);
             app.work_mut().panel = true;
         })
         .unwrap();

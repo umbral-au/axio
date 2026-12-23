@@ -70,8 +70,7 @@ impl Input {
                 || !app.work().panel
                 || !app
                     .work()
-                    .shell
-                    .as_ref()
+                    .shell()
                     .is_some_and(|shell| shell.running() && Rc::ptr_eq(&shell.mark, &self.mark))
             {
                 return;

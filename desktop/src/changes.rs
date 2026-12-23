@@ -2,7 +2,10 @@
 // and prints stored blobs, so no filter, diff driver, monitor or hook in
 // the project can run. Axio compares raw bytes on disk itself.
 mod navigation;
-pub use navigation::{Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget, numbered};
+pub mod worktrees;
+pub use navigation::{
+    CommentTarget, Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget, numbered,
+};
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs;
@@ -734,7 +737,7 @@ fn git(
         Ok(Err(_)) | Err(_) => {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Git took too long to list the changes.");
+            return Err("Git took too long to respond.");
         }
     };
     let capped = out.len() > cap;
@@ -756,7 +759,7 @@ fn git(
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Git took too long to list the changes.");
+                return Err("Git took too long to respond.");
             }
         }
     }
@@ -1364,6 +1367,134 @@ mod navigation_tests {
                 assert!(p.patch_context(1, &new).is_err());
             }
         }
+    }
+
+    fn reviewing(path: &str, patch: String) -> crate::Project {
+        let mut p = crate::Project::open(&crate::project::fixture()).unwrap();
+        p.dock = Some(crate::project::Dock::Changes);
+        p.change_scope = Scope::Unstaged;
+        p.patch = Some(0);
+        p.snapshot = Some(Ok(Snapshot {
+            files: vec![Change {
+                path: path.into(),
+                patch,
+                stamp: None,
+                added: 1,
+                removed: 1,
+            }],
+            branch: String::new(),
+            base: String::new(),
+            truncated: false,
+            withheld: 0,
+            unsupported: 0,
+        }));
+        p
+    }
+    fn comments(p: &crate::Project, owner: usize) -> Vec<CommentTarget> {
+        let patch = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files[0].patch;
+        numbered(patch)
+            .enumerate()
+            .filter_map(|(n, row)| p.comment_target(owner, n, &row))
+            .collect()
+    }
+
+    #[test]
+    fn a_line_comment_quotes_one_changed_line_with_its_side_and_number() {
+        let patch = diff("one\ntwo\nthree\n", "one\nnew\n  ```rust\n\nthree").2;
+        let mut p = reviewing("story.md", patch);
+        let targets = comments(&p, 1);
+        let blocks: Vec<_> = targets
+            .iter()
+            .map(|t| p.comment_context(1, t).unwrap())
+            .collect();
+        assert_eq!(
+            blocks,
+            [
+                "story.md · Unstaged · removed, old line 2 (snapshot)\n```\ntwo\n```\n",
+                "story.md · Unstaged · removed, old line 3 (snapshot)\n```\nthree\n```\n",
+                "story.md · Unstaged · added, new line 2 (snapshot)\n```\nnew\n```\n",
+                "story.md · Unstaged · added, new line 3 (snapshot)\n````\n  ```rust\n````\n",
+                "story.md · Unstaged · added, new line 4 (snapshot)\n```\n\n```\n",
+                "story.md · Unstaged · added, new line 5 (snapshot)\n```\nthree\n```\n",
+            ]
+        );
+        assert_eq!(targets[0].label(), "Comment on removed line 2 of story.md");
+        assert_eq!(targets[2].label(), "Comment on added line 2 of story.md");
+        // A second note starts apart from the first and its comment.
+        p.chat_mut().note = format!("{}Why?", blocks[0]);
+        assert_eq!(
+            p.comment_context(1, &targets[2]).unwrap(),
+            format!("\n\n{}", blocks[2])
+        );
+    }
+
+    #[test]
+    fn a_line_comment_is_refused_once_its_chat_or_comparison_changes() {
+        let patch = diff("same\nold\n", "same\nnew\n").2;
+        let mut p = reviewing("story.md", patch.clone());
+        let target = comments(&p, 1).pop().unwrap();
+        assert!(p.comment_context(1, &target).is_ok());
+        assert!(p.comment_context(2, &target).is_err());
+        p.new_chat();
+        assert!(p.comment_context(1, &target).is_err());
+        p.choose_chat(0);
+        p.stale = true;
+        assert!(comments(&p, 1).is_empty());
+        assert!(p.comment_context(1, &target).is_err());
+        p.stale = false;
+        p.comparing = true;
+        assert!(p.comment_context(1, &target).is_err());
+        p.comparing = false;
+        p.change_scope = Scope::Staged;
+        assert!(p.comment_context(1, &target).is_err());
+        p.change_scope = Scope::Unstaged;
+        p.patch = None;
+        assert!(p.comment_context(1, &target).is_err());
+        p.patch = Some(0);
+        p.dock = None;
+        assert!(p.comment_context(1, &target).is_err());
+        p.dock = Some(crate::project::Dock::Changes);
+        for replaced in [
+            diff("same\nold\n", "same\nother\n").2,
+            diff("same\nextra\nold\n", "same\nextra\nnew\n").2,
+            String::new(),
+        ] {
+            p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].patch = replaced;
+            assert!(p.comment_context(1, &target).is_err());
+        }
+        let file = &mut p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0];
+        file.patch = patch;
+        file.path = "other.md".into();
+        assert!(p.comment_context(1, &target).is_err());
+        p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].path = "story.md".into();
+        assert!(p.comment_context(1, &target).is_ok());
+    }
+
+    #[test]
+    fn a_line_comment_never_quotes_partial_private_or_oversized_text() {
+        for unavailable in [
+            "Binary file".to_string(),
+            diff("", &"x".repeat(PREVIEW_WIDTH)).2,
+        ] {
+            assert!(comments(&reviewing("a.txt", unavailable), 1).is_empty());
+        }
+        // Later lines are hidden, so only the ones on screen are offered.
+        let long = reviewing("a.txt", diff("", &"a\n".repeat(PREVIEW_LINES + 5)).2);
+        assert_eq!(comments(&long, 1).len(), PREVIEW_LINES - 1);
+        for (path, old, new) in [
+            ("a.txt", "", "password=private\n"),
+            ("a.txt", "", "b\u{202e}\n"),
+            ("a.txt", "sk-synthetic\n", ""),
+            ("secrets.json", "", "plain\n"),
+        ] {
+            let p = reviewing(path, diff(old, new).2);
+            let target = comments(&p, 1).pop().unwrap();
+            assert!(p.comment_context(1, &target).is_err(), "{path} {old}{new}");
+        }
+        let mut p = reviewing("a.txt", diff("", "plain\n").2);
+        let target = comments(&p, 1).pop().unwrap();
+        p.chat_mut().note = "x".repeat(65500);
+        assert!(p.comment_context(1, &target).is_err());
     }
 
     #[test]

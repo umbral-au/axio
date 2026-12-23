@@ -883,7 +883,10 @@ permission modes keep working names until the first terminal release.
       Open or a file link. Count composed characters. Return to earlier
       selections across tabs within a project, including intact lines
       shifted by edits elsewhere. Reject stale or ambiguous locations
-      without switching files. In the Rust editor, move and
+      without switching files. Filter declarations and headings in
+      the open buffer, including unsaved edits. Select the symbol by
+      keyboard or mouse and refuse choices from an earlier revision.
+      In the Rust editor, move and
       select across wrapped rows, group consecutive typing and deletion,
       and keep paste and dictation separate in the undo history.
   13. For an explicitly reviewed turn, show the exact command or full
@@ -978,6 +981,8 @@ permission modes keep working names until the first terminal release.
       clipboard operations. Refuse a missing, lost or stale selection,
       likely credentials, invisible formatting and oversized prompts.
   41. Open a selected terminal location from the grid or a Find snapshot.
+      Support a modifier click on a leading diagnostic in the live grid.
+      Check the painted text and reject stale or clipped locations.
       Validate the file and position before leaving the current editor.
       Preserve the draft, file edits, Undo and editor navigation history.
   42. Insert a project-relative file name at the prompt caret, over
@@ -1002,6 +1007,34 @@ permission modes keep working names until the first terminal release.
       exclude files and review the edit count before applying. Check all
       selected drafts and files again. Keep changes in unsaved tabs with
       per-file undo and a way to reverse the latest batch.
+  47. Switch existing local Git worktrees as separate projects. Confirm
+      before opening another folder and recheck its repository, branch
+      and commit. Keep drafts, tabs and running work in their project.
+  48. Quote an added or removed line in the current draft with its
+      comparison, file and line number. Refuse stale choices, preserve
+      Undo and require a separate send.
+  49. Count chats needing attention in the window title. Signal new
+      reviews and unread results when inactive, with an option to
+      silence the signal. Count unread failures in collapsed projects.
+      Filter Activity by failed or blocked turns, including read results.
+  50. Keep up to four terminal tabs per project. Drain hidden shells,
+      count all running shells when closing and confirm before stopping
+      a running tab. Reject actions for a replaced or inactive shell.
+- **Verification for 50.** The [terminal trial](../../desktop/tests/window/output.rs)
+  exercises selection, background exit, restart, stale controls, marked
+  input, closing and the four-tab limit.
+- **Verification for 49.** [Attention tests](../../desktop/src/attention.rs)
+  cover transitions and title counts. [Preference tests](../../desktop/src/drafts/preferences.rs)
+  and the [window trial](../../desktop/tests/window/trial.rs) exercise
+  the setting. The desktop controls how a signal appears.
+- **Verification for 48.** [Change tests](../../desktop/src/changes.rs)
+  check the line and chat identity and screen the text.
+  The [window trial](../../desktop/tests/window/trial.rs) quotes both
+  sides, rejects a hidden line and undoes the insertions without sending.
+- **Verification for 47.** [Repository tests](../../desktop/src/changes/worktrees.rs)
+  exercise Git records and changed destinations. The
+  [window trial](../../desktop/tests/window/worktrees.rs) covers branch
+  search, confirmation, cancellation and switching with unsaved edits.
 - **Verification for 46.** [Replacement tests](../../desktop/src/picker/search/replace.rs)
   exercise stale and linked files, filters, Unicode, line endings and
   size limits. The [window trial](../../desktop/tests/window/project_replace.rs)
@@ -1036,8 +1069,10 @@ permission modes keep working names until the first terminal release.
 - **Verification for 41.** [Project tests](../../desktop/src/project/diagnostic.rs)
   cover diagnostic formats, Unicode columns, unsaved content, unavailable
   positions, linked files and project boundaries. [Terminal tests](../../desktop/src/terminal/tests.rs)
-  exercise wrapped and evicted selections. The [window trial](../../desktop/tests/window/output.rs)
-  opens a location from an expanded shell, checks the visible row, uses
+  exercise wrapped and evicted selections, resizing, erased history and
+  Unicode positions. The [window trial](../../desktop/tests/window/output.rs)
+  checks direct clicks, pointer movement and changed terminal output.
+  It opens a location from an expanded shell, checks the visible row, uses
   Back and Forward and opens a snapshot match while the live selection
   points elsewhere. It checks Undo and clicks both controls at 150%
   text size in a 730 × 470 window. It checks that the buttons fit
@@ -1221,6 +1256,11 @@ permission modes keep working names until the first terminal release.
   [window test](../../desktop/tests/window/editor.rs) drives the Rust
   editor with a disposable project, including Back, Forward and the
   line and column control at 150% text size.
+  The [symbol trial](../../desktop/tests/window/symbols.rs) checks
+  keyboard and mouse choices, unsaved text, Unicode selections,
+  duplicate names, stale rows, Back and Undo in both editors.
+  The [scanner tests](../../desktop/src/symbols.rs) cover declarations,
+  literals, incomplete input, Markdown headings and size limits.
   [Location tests](../../desktop/src/project/navigation.rs) check the
   history limit, closed tabs and changed or missing files. The
   [native undo test](../../desktop/tests/TextViewUndo.m) checks selection

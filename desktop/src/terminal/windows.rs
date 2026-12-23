@@ -224,10 +224,7 @@ impl Terminal {
         if status >= 0 || status == E_NOTIMPL {
             self.selected.lose();
             self.scroll_remainder = 0.;
-            self.parser.set_size(
-                (size.Y as u16).try_into().unwrap(),
-                (size.X as u16).try_into().unwrap(),
-            );
+            super::resize_grid(&mut self.parser, size.Y as u16, size.X as u16);
         }
     }
     pub fn send(&mut self, bytes: &[u8]) -> io::Result<()> {

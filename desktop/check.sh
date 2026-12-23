@@ -84,6 +84,15 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
         continue
     folder = root / backend
     folder.mkdir()
+    def local_git(*args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        *args], cwd=folder, env=env, check=True, timeout=15)
+
+    local_git("init", "-q", "--template=", "-b", "shore-main")
+    local_git("commit", "--allow-empty", "-qm", "start")
+    local_git("worktree", "add", "-q", "-b", "reef-branch", str(root / (backend + "-linked")))
     (folder / "wave.txt").write_bytes(original)
     (folder / "domain.rs").write_bytes(b"ocean")
     (folder / "main.rs").write_bytes(b"one\nfind me\nthree")
@@ -99,10 +108,14 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
             or b"Precise Find passed." not in run.stdout
             or b"Line commands passed." not in run.stdout
             or b"Project replacement passed." not in run.stdout
+            or b"Worktree switching passed." not in run.stdout
+            or b"Symbol navigation passed." not in run.stdout
             or b"Filtered project search passed." not in run.stdout
             or b"Separate edits passed." not in run.stdout
+            or b"Terminal tabs passed." not in run.stdout
             or b"Terminal excerpt passed." not in run.stdout
             or b"Terminal location passed." not in run.stdout
+            or b"Diagnostic clicks passed." not in run.stdout
             or (folder / "wave.txt").read_bytes() != original):
         sys.exit(f"The {backend} navigation trial did not finish or saved an edit.")
 for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
@@ -167,6 +180,8 @@ for option, marker in [("--test-save", b"Window trial passed."),
         sys.exit("Bulk editing and conflict resolution did not finish.")
     if option == "--test-reopen" and b"Replace and close passed." not in run.stdout:
         sys.exit("Replace, undo and closing edited files did not finish.")
+    if option == "--test-save" and b"Line feedback passed." not in run.stdout:
+        sys.exit("Line feedback trial did not finish.")
     if option == "--test-save" and b"Shortcuts passed." not in run.stdout:
         sys.exit("The keyboard shortcut trial did not finish.")
     if option == "--test-save" and b"Queue selection passed." not in run.stdout:

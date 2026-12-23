@@ -297,7 +297,7 @@ impl Axio {
                 self.replacement = Some(field);
             }
         } else if refresh || (grid && self.output.is_none()) {
-            let Some(shell) = &self.work().shell else {
+            let Some(shell) = self.work().shell() else {
                 return;
             };
             let text = terminal::output(shell.parser.screen());

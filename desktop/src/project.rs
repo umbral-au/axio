@@ -1,4 +1,5 @@
 mod diagnostic;
+pub(crate) use diagnostic::diagnostic_at;
 pub mod lines;
 mod manage;
 mod merge;

@@ -146,6 +146,7 @@ fn function_key(key: &str, mods: u8, screen: &vt100::Screen) -> Option<String> {
 #[derive(Default)]
 pub struct Callbacks {
     pub evicted: usize,
+    pub edges: std::collections::BTreeMap<u16, usize>,
     #[cfg(unix)]
     flags: u16,
     #[cfg(unix)]
@@ -157,6 +158,12 @@ pub struct Callbacks {
 #[cfg(unix)]
 impl Callbacks {
     const DISAMBIGUATE: u16 = 1;
+
+    pub fn reset_keyboard(&mut self) {
+        self.flags = 0;
+        self.pushed.clear();
+        self.reply.clear();
+    }
 
     pub fn disambiguates(&self) -> bool {
         self.flags != 0

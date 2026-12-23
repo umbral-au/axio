@@ -1,4 +1,4 @@
-//! Explicitly selected terminal locations. Never interpret a terminal string
+//! Explicitly chosen terminal locations. Never interpret a terminal string
 //! as a URL, shell expression or fuzzy file search.
 use super::{Dock, Project, Selection, position};
 use crate::{agent::review_text, disk, drafts};
@@ -10,7 +10,7 @@ const UNAVAILABLE: &str =
 const MISSING: &str =
     "That line or column is unavailable. Check the location or select just the path and line.";
 
-fn location(text: &str) -> Option<(&str, usize, usize)> {
+fn leading_token(text: &str) -> Option<&str> {
     let text = text
         .strip_suffix("\r\n")
         .or_else(|| text.strip_suffix('\n'))
@@ -23,7 +23,10 @@ fn location(text: &str) -> Option<(&str, usize, usize)> {
     // A diagnostic can refer to more files in its explanation. Only
     // the location at the start of the selected line is actionable.
     let text = text.split_once(": ").map_or(text, |(head, _)| head);
-    let text = text.strip_suffix(':').unwrap_or(text);
+    Some(text.strip_suffix(':').unwrap_or(text))
+}
+
+fn location(text: &str) -> Option<(&str, usize, usize)> {
     if let Some(position) = super::position_suffix(text) {
         return Some(position);
     }
@@ -34,6 +37,32 @@ fn location(text: &str) -> Option<(&str, usize, usize)> {
     let (path, coords) = text.strip_suffix(')')?.rsplit_once('(')?;
     let (line, col) = coords.split_once(',').unwrap_or((coords, "1"));
     Some((path, number(line)?, number(col)?))
+}
+
+pub(crate) fn diagnostic_at(line: &str, byte: usize) -> Option<&str> {
+    let token = leading_token(line)?;
+    let start = line.find(token)?;
+    if !line.is_char_boundary(byte) || !(start..start + token.len()).contains(&byte) {
+        return None;
+    }
+    let (path, _, _) = location(token)?;
+    let path = path.replace('\\', "/");
+    let local = if cfg!(windows)
+        && path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && path[1..].starts_with(":/")
+    {
+        &path[2..]
+    } else {
+        &path
+    };
+    if local.is_empty()
+        || local.contains([':', '?'])
+        || local.starts_with("//")
+        || local.ends_with('/')
+    {
+        return None;
+    }
+    Some(token)
 }
 
 fn file(root: &Path, path: &str) -> Option<String> {
@@ -63,7 +92,7 @@ fn file(root: &Path, path: &str) -> Option<String> {
 
 impl Project {
     pub fn open_diagnostic(&mut self, selected: &str) -> Result<Selection, &'static str> {
-        let (path, line, column) = location(selected).ok_or(SELECT)?;
+        let (path, line, column) = leading_token(selected).and_then(location).ok_or(SELECT)?;
         let name = file(&self.root, path).ok_or(UNAVAILABLE)?;
         if drafts::data_root().is_some_and(|d| self.root.join(&name).starts_with(d)) {
             return Err(UNAVAILABLE);
@@ -234,5 +263,132 @@ mod tests {
             assert!(p.work.expanded);
             assert_eq!(p.tabs, ["README.md"]);
         }
+    }
+
+    #[test]
+    fn diagnostic_clicks_return_the_whole_leading_location_and_nothing_else() {
+        let check = |line: &str, token: &str| {
+            let start = line.find(token).unwrap();
+            let span = start..start + token.len();
+            for byte in (0..=line.len()).chain([line.len() + 1, usize::MAX]) {
+                let hit = span.contains(&byte) && line.is_char_boundary(byte);
+                assert_eq!(
+                    diagnostic_at(line, byte),
+                    hit.then_some(token),
+                    "{line:?} at {byte}"
+                );
+            }
+        };
+        for (line, token) in [
+            ("src/main.rs:12", "src/main.rs:12"),
+            ("src/main.rs:12:4", "src/main.rs:12:4"),
+            ("src/main.rs:12:4:", "src/main.rs:12:4"),
+            ("src/main.rs(12)", "src/main.rs(12)"),
+            ("src/main.rs#L12", "src/main.rs#L12"),
+            ("./src/main.rs:12:4\r\n", "./src/main.rs:12:4"),
+            ("  --> src/main.rs:12:4  ", "src/main.rs:12:4"),
+            ("\t--> with space.rs:2:4", "with space.rs:2:4"),
+            (
+                "src/with space.rs:2:4: error: missing argument",
+                "src/with space.rs:2:4",
+            ),
+            (
+                r"src\main.rs(12,4): warning C123: check README.md:1:2",
+                r"src\main.rs(12,4)",
+            ),
+            (
+                "src/main.rs:12:4: error: src/main.rs:12:4 is repeated",
+                "src/main.rs:12:4",
+            ),
+            (
+                "src/main.rs:12:4: note: see https://example.invalid/a.rs:1",
+                "src/main.rs:12:4",
+            ),
+            (
+                "src/の/🦀 e\u{301}.rs:12:4: error: の is unknown",
+                "src/の/🦀 e\u{301}.rs:12:4",
+            ),
+            // The project itself can be inside a hidden folder.
+            (
+                "/work/.trees/project/src/main.rs:12:4: error: no such name",
+                "/work/.trees/project/src/main.rs:12:4",
+            ),
+        ] {
+            check(line, token);
+        }
+        #[cfg(windows)]
+        check(
+            r"C:\project\src\main.rs:12:4: error: no such name",
+            r"C:\project\src\main.rs:12:4",
+        );
+    }
+
+    #[test]
+    fn diagnostic_clicks_refuse_text_that_is_not_a_leading_project_location() {
+        for line in [
+            "",
+            "   ",
+            "--> ",
+            "src/main.rs",
+            "src/main.rs: error: no line",
+            ":12:4",
+            "(12,4)",
+            "src/:12",
+            "src/main.rs:0",
+            "src/main.rs:12:0",
+            "src/main.rs#L0",
+            "src/main.rs(+12,4)",
+            "src/main.rs:18446744073709551616",
+            "src/main.rs:1:1:2",
+            "src/main.rs:stream:1",
+            "src/main.rs:1:2 src/lib.rs:3:4",
+            "error: src/main.rs:12:4",
+            "not a location: src/main.rs:12:4",
+            "http://localhost:3000",
+            "https://example.invalid/src/main.rs:12:4",
+            "see https://example.invalid/src/main.rs:12:4",
+            "file:///src/main.rs:1",
+            "//server/share/src/main.rs:1",
+            r"\\server\share\src\main.rs:1",
+            r"\\?\C:\src\main.rs:1",
+            "src/main.rs?raw:1",
+            "src/main.rs:1:3: error\nREADME.md:1:3",
+            "\u{1b}[31msrc/main.rs:1:3",
+            "src/\u{200b}main.rs:1",
+            "src/main.rs:1:3: hidden\u{202e} words",
+            &format!("{}:1", "a".repeat(4096)),
+        ] {
+            for byte in (0..=line.len()).chain([line.len() + 1, usize::MAX]) {
+                assert_eq!(diagnostic_at(line, byte), None, "{line:?} at {byte}");
+            }
+        }
+    }
+
+    #[test]
+    fn clicked_diagnostics_open_through_the_existing_project_checks() {
+        let root = fixture();
+        let other = fixture();
+        let mut p = Project::open(&root).unwrap();
+        p.select("README.md").unwrap();
+        fs::write(root.join(".env"), "private").unwrap();
+        fs::write(root.join("secret.txt"), "private").unwrap();
+        for line in [
+            ".env:1",
+            "secret.txt:1",
+            "src/../README.md:1",
+            "missing:1",
+            &format!("{}:1", other.join("README.md").display()),
+        ] {
+            assert!(
+                diagnostic_at(line, 0).is_none_or(|token| p.open_diagnostic(token).is_err()),
+                "{line}"
+            );
+            assert_eq!(p.active.as_deref(), Some("README.md"));
+            assert_eq!(p.tabs, ["README.md"]);
+        }
+        let line = "  --> src/clock.rs:1:3";
+        let token = diagnostic_at(line, line.find("clock").unwrap()).unwrap();
+        assert_eq!(p.open_diagnostic(token).unwrap(), at(2));
+        assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
     }
 }

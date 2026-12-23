@@ -15,6 +15,28 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Switch Git worktrees](desktop/README.md#switch-worktrees) with
+  ⇧⌘X or Ctrl+Shift+X. Keep edits, drafts and terminals in each project.
+  ([#221](https://github.com/umbral-au/axio/pull/221))
+- [Open up to four terminals](desktop/README.md#terminal-and-shortcuts)
+  per project. Switch tabs without stopping a job and confirm before
+  closing a running shell.
+  ([#221](https://github.com/umbral-au/axio/pull/221))
+- [Quote a changed line](desktop/README.md#work-beside-a-chat) in a
+  draft with its file and line number. Undo or add a question before sending.
+  ([#221](https://github.com/umbral-au/axio/pull/221))
+- [See which chats need attention](desktop/README.md#check-on-a-running-turn)
+  in the window title and sidebar. Filter failed turns in Activity and
+  silence background signals in Settings.
+  ([#221](https://github.com/umbral-au/axio/pull/221))
+- [Open a terminal location](desktop/README.md#open-a-location-from-terminal-output)
+  with ⌘-click on macOS or Ctrl-click on Windows and Linux. Jump to
+  the file and line, then use Back to return to your previous edit.
+  ([#221](https://github.com/umbral-au/axio/pull/221))
+- [Go to a symbol](desktop/README.md#go-to-a-symbol) in the open file
+  with ⌘R or Ctrl+R. Search declarations and Markdown headings in
+  unsaved edits, choose a line and use Back to return to your selection.
+  ([#221](https://github.com/umbral-au/axio/pull/221))
 - [Preview replacements across files](desktop/README.md#replace-across-files)
   in Desktop project search. Choose which files to edit, check the count
   and apply to unsaved tabs. Undo in one file or reverse the latest batch.

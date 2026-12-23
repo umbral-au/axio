@@ -591,6 +591,27 @@ keywords, strings, comments and numbers in Rust, Python, JavaScript,
 TypeScript, JSX, TSX and JSON. This is a lexical aid. Files over 256 KiB
 or with more than 16,384 coloured tokens use plain text.
 
+### Go to a symbol
+
+In the editor, press **⌘R** on macOS or **Ctrl+R** on Windows and Linux,
+or choose **Go to Symbol…** from Commands. Axio lists declarations in
+file order, including unsaved edits. It searches only the open buffer.
+The terminal keeps its own Ctrl+R binding.
+
+Type a name or its letters in order. For example, `fw` finds
+`ferry_wait`. Each result shows its kind and line. To distinguish
+repeated names, try `fw:119` or `:119`. Use the arrow keys and Return
+or click a row to select the name. **Back** returns to your previous
+selection. Escape cancels. If the file changes under the list, reopen
+it to use the new positions.
+
+Axio recognizes common declarations in Rust, Python, JavaScript,
+TypeScript, JSX and TSX, plus Markdown headings. It uses text patterns
+and can miss declarations such as JavaScript class methods. An unclosed
+string or comment can hide later entries. The picker shows up to 80
+matches at a time. Filtering searches the first 2,048 symbols in up to
+1 MiB of text. **Partial list** indicates a limit or a skipped label.
+
 ### Edit whole lines
 
 Put the cursor on a line or select part of a block. Use the shortcuts
@@ -853,6 +874,27 @@ follow-up copies, recent shortcut and saved chat organization after confirmation
 work and exit its shell first.
 Project files, manually saved copies and saved sessions stay on disk.
 
+## Switch worktrees
+
+Open the top folder of a Git working tree, then press ⇧⌘X on macOS or
+Ctrl+Shift+X on Windows and Linux. You can also choose **Switch worktree**
+in Commands or the branch button in Changes. Search by branch, folder
+or the first four or more characters of a commit ID. An exact branch
+name comes first. The list includes up to 128 usable entries and shows
+up to 80 matches at a time.
+
+**Current** stays here. **In window** switches to an open project with
+its own tabs, drafts and terminals. **Open project…** shows the folder
+for confirmation. Check the path before accepting. Return alone cancels.
+Axio checks that the entry still belongs to the same repository and
+still points to the selected commit before opening it. Refresh the list
+if it changed.
+
+This uses Git with support for `worktree list --porcelain -z`. It skips
+missing or unusable entries and refuses network share paths. Switching
+doesn't create, remove or check out branches, run project setup or start
+an agent.
+
 ## Work beside a chat
 
 Use **Files** or **Changes** to open a pane beside the conversation.
@@ -916,6 +958,13 @@ It searches the first 1,000 additions, using up to 160 characters per
 line, and lists up to 80 matches. A jump requires the saved file to match
 the right side of the comparison, with no unsaved edits. For a staged
 patch, later edits on disk can prevent a jump.
+
+To ask about one change, click the chat bubble on an added or removed
+line. Axio quotes the text in your draft with the file, comparison and
+old or new line number. Add your question, quote another line or undo
+the insertion. Nothing is sent. Shortened lines have no button. Refresh
+an outdated comparison first. Check the quote before sending because
+sensitive text detection can miss things.
 
 Choose **Add patch to draft** on an expanded file to append a labelled
 snapshot of that file's patch, including deletions and context. Undo
@@ -1194,8 +1243,11 @@ followed by other running turns and unread results. The sidebar counts
 waiting reviews even in collapsed projects. Press ⌥⌘A (Ctrl+Alt+A)
 to cycle directly through pending proposals. This only opens a preview.
 Approving or declining still takes a separate action. Filter by **Running**,
-**Needs review**, **Unread** or **Queued**, or use the Activity command
-in the command palette. Running includes turns waiting for review.
+**Needs review**, **Unread**, **Failed** or **Queued**, or use the
+Activity commands in the command palette. Running includes turns
+waiting for review. Failed shows chats whose latest turn failed, was
+blocked or finished with errors, even after you read the result.
+Stopping a turn or declining a request keeps it out of Failed.
 Search for a phrase in the project name or chat title, then press Return
 to open that chat. Changing filters keeps your search. The list stays
 in order as statuses update. It
@@ -1205,6 +1257,14 @@ engine event. A quiet turn may still be working.
 Press ⌥⌘U (Ctrl+Alt+U) to jump to the next unread reply, including
 in a collapsed project. Returning to the chat clears its unread mark.
 Stop still asks for confirmation and checks the selected turn.
+
+The window title counts chats with unread results or pending reviews
+without including names or text. A collapsed project also shows how
+many unread turns failed or were blocked. When the window is inactive,
+Axio asks the desktop to draw attention to new reviews and unread
+results. The signal depends on your window manager. Switch off **Signal
+background reviews and replies** in Settings to keep
+just the counts. Save preferences to carry that choice to new windows.
 
 After a turn writes a file, **Review tracked changes** in its reply
 opens a fresh comparison of saved tracked files against HEAD. This can
@@ -1221,6 +1281,16 @@ the bundled `axio` first on PATH. Axio uses `-f` for zsh,
 `--noprofile --norc` for Bash and `/D` to disable AutoRun for cmd.exe.
 The shell skips user startup scripts and inherited API keys. Hiding or
 expanding the pane keeps the shell alive.
+
+Use **+** or **New terminal** in Commands to open up to four shells
+per project. Choose a numbered tab or **Switch to terminal** in
+Commands. Each shell keeps its own output, scroll position and
+selection. Switching leaves jobs running in the other tabs. The
+down arrow hides the panel. The **×** next to the tabs closes only
+the current shell and asks first if it is running. **Restart** replaces
+an exited shell. Closing a project or quitting stops its shells.
+Terminal sessions are never restored on startup.
+
 Composed text stays in the terminal input preview until committed.
 Moving focus away cancels the composition. At a Unix shell prompt,
 Ctrl or Alt with ← or → moves by word. In a foreground program,
@@ -1250,7 +1320,19 @@ page. ⌘↑ and ⌘↓ jump to the oldest retained row and back to the prompt.
 
 ### Open a location from terminal output
 
-Drag across a location like `src/main.rs:12:4` and choose **Open location**
+In the live terminal, hold ⌘ on macOS or Ctrl on Windows and Linux
+and point at `src/main.rs:12:4`. A hand cursor marks a recognized
+location. Click to open line 12, column 4. Release the modifier or
+drag away before releasing the button to cancel. Axio checks the
+project path and line when you click.
+
+The location must lead the line, optionally after `--> `. Soft wraps
+can span several visible rows. If the output changes, a resize may
+have cut off part of a path, or the line extends outside the view,
+select the exact location yourself. Direct clicks are unavailable
+on the alternate screen used by full-screen terminal programs.
+
+Drag across a location and choose **Open location**
 in the terminal header. In a narrow pane, use the location icon. The
 shortcut is **⇧⌘K** on macOS or **Ctrl+Shift+K** on Windows and Linux.
 You can also use terminal Find to select a location and press the
@@ -1259,7 +1341,8 @@ shortcut. Use [Back and Forward](#browse-files) to retrace the jump.
 Select a path with a line number and an optional column. Axio understands
 `file:12`, `file:12:4`, `file(12,4)` and `file#L12`. You can select a
 whole line like `src/main.rs:12:4: error: missing argument` or
-`--> src/main.rs:12:4`. Only the leading location is used.
+`--> src/main.rs:12:4`. Only the leading location is used. If a tool
+prints a match count as `file:count`, Axio reads it as a line number.
 
 Relative paths start at the **project folder**, even after you change
 directories in the shell. Absolute paths must point inside that project.
@@ -1298,6 +1381,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Quick Open or search commands | ⌘P or ⇧⌘P |
 | Switch back to the previous open tab | ⌘P then Return |
 | Go to a line and optional column | ⇧⌘O |
+| Go to a symbol in the open file | ⌘R (Ctrl+R on Windows and Linux) |
 | Go back or forward in the editor | ⌘[ or ⌘] (Alt+← or Alt+→ on Windows and Linux) |
 | Next or previous project result | F4 or Shift+F4 |
 | Jump to the latest reply | ⇧⌘L |
@@ -1311,6 +1395,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Move to the next or previous region | ⌃Tab or ⌃⇧Tab |
 | Close the open pane, or the window | ⌘W or ⇧⌘W |
 | Toggle Files or Changes | ⌘1 or ⌘2 |
+| Switch Git worktrees | ⇧⌘X or Ctrl+Shift+X |
 | Review a prompt before sending | ⌘Return |
 | See agent activity | ⇧⌘A |
 | Visit the next pending review | ⌥⌘A |
@@ -1348,7 +1433,7 @@ reading order through the sidebar, header, conversation, prompt, side
 pane and terminal, and Return or Space activates the focused control.
 A light ring marks it. Tab indents in a file you are editing and goes to
 the shell in the terminal, so use ⌃Tab to leave either. The regions are
-the sidebar, chat, side pane and terminal. ⌘W closes the terminal when
+the sidebar, chat, side pane and terminal. ⌘W hides the terminal when
 it has the keyboard, then the side pane, then a terminal that is still
 open, and only then the window. When the side pane fills a narrow
 workspace, hiding the terminal returns keyboard focus to that pane.
@@ -1419,6 +1504,11 @@ checks early Return, cancellation, stale clicks, page keys, typing as
 Find opens, replacing the selected occurrence and undoing that change.
 It also checks scrolling and selecting words across chat and project
 switches, inserted tool steps, streaming replies and Find jumps.
+The trial switches between two disposable worktrees, checks separate
+drafts and edits, and rejects stale choices. It opens four terminals,
+observes a background exit, restarts a tab and checks that old controls
+cannot act on its replacement. The portable window also checks confirm
+and cancel for opening a worktree and closing a running shell.
 In a disposable terminal, the trial exercises the shortcut and clicks
 the rendered buttons to add live and snapshot selections. It verifies
 focus and Undo, then checks refusals for unsafe and stale selections.
@@ -1441,7 +1531,9 @@ and a removed row. It switches between open tabs, preserves a manual
 selection during a scan, steps through project results, discards stale
 clicks and checks search isolation across projects. It follows jumps
 back and forward, checks undo after returning to a selection and clicks
-the line and column control at 150% text size. It checks the toolbar
+the line and column control at 150% text size. Both editors test
+symbol jumps by mouse and keyboard, stale choices after an edit
+or tab switch, selection history and Undo. The trial checks the toolbar
 in a narrow pane, searches a Unicode selection and changes a file
 while typing, reviewing and switching tabs. On Unix delayed shell
 commands create a file and update an open file while the terminal
