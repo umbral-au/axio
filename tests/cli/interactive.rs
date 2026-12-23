@@ -368,12 +368,14 @@ impl Session {
     }
 
     /// Waits until `done` holds for the contents, reading output meanwhile.
+    /// Autowrap is off while Axio paints, so a read that ends there shows
+    /// only part of a frame.
     fn until(&mut self, what: &str, done: impl Fn(&str) -> bool) {
         let deadline = Instant::now() + WATCHDOG;
         loop {
             self.pump();
             let contents = self.contents();
-            if done(&contents) {
+            if self.model.mode(7) != Some(false) && done(&contents) {
                 return;
             }
             if let Some(status) = self.child.try_wait().unwrap() {
