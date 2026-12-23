@@ -52,6 +52,9 @@ pub struct Project {
     pub absent: Option<crate::drafts::Row>,
     // The chat that was selected while its saved session loads.
     pub returning: Option<(usize, String)>,
+    // The chat on screen that the one being loaded takes the place of. A
+    // prompt sent from it would leave the earlier conversation out.
+    pub awaiting: Option<usize>,
     pub organization: Option<crate::drafts::Organization>,
     pub organization_unavailable: bool,
     pub organized: Vec<crate::saved::Saved>,

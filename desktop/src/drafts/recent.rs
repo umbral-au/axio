@@ -285,6 +285,7 @@ impl Axio {
         let returning = Some((selected, key.clone()));
         let own = p.returning == returning;
         p.returning = returning;
+        p.awaiting = own.then_some(selected);
         let root = p.root.clone();
         p.loading = true;
         let fetch = cx.background_executor().spawn(async move {
@@ -312,6 +313,7 @@ impl Axio {
                 }
                 let p = &mut app.projects[index];
                 p.loading = false;
+                p.awaiting = None;
                 p.returning.take_if(|_| reply.is_some() || !own);
                 cx.notify();
                 let Some((row, page)) = reply else {

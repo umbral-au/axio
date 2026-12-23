@@ -247,6 +247,20 @@ impl Project {
     }
 }
 
+impl Project {
+    /// The saved chat to load, from the draft kept with it or from the list.
+    fn left_in(&mut self, row: Option<Row>) -> Option<String> {
+        if let Some(row) = row.filter(|_| self.returning.is_none()) {
+            // The selected chat had no draft. Others may have. A prompt
+            // written here before the saved chat loads goes with it.
+            self.selected = 0;
+            self.returning = row.chat.map(|key| (0, key));
+        }
+        let (_, key) = self.returning.clone()?;
+        Some(key).filter(|key| !key.is_empty())
+    }
+}
+
 impl Axio {
     // Reserves a slot for each project so they keep their order however long
     // each folder takes. Returns whether to open them now.
@@ -416,14 +430,7 @@ impl Axio {
             window,
             cx,
         );
-        let p = &mut self.projects[slot];
-        let kept = p.returning.clone().map(|(_, key)| key);
-        if row.is_some() && kept.is_none() {
-            // The selected chat had no draft. Others may have.
-            p.selected = 0;
-        }
-        let key = kept.or_else(|| row?.chat).filter(|key| !key.is_empty());
-        if let Some(key) = key {
+        if let Some(key) = self.projects[slot].left_in(row) {
             self.resume_chat(slot, key, window, cx);
         }
         slot

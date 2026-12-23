@@ -169,6 +169,32 @@ fn the_shown_draft_names_its_chat_only_after_the_choice() {
 }
 
 #[test]
+fn text_written_before_the_saved_chat_loads_belongs_to_it() {
+    let (root, base) = (fixture(), fixture());
+    let last = Some("a".repeat(64));
+    let mut p = Project::open(&root).unwrap();
+    // Another chat's draft must not go along.
+    p.chat_mut().note = "elsewhere".into();
+    p.enable_recovery(&base, true, None).unwrap();
+    p.finish_recovery();
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&base, true, None).unwrap();
+    assert_eq!(p.chat().note, "elsewhere");
+    assert_eq!(p.left_in(Some(row(&root, 10))), last);
+    assert_eq!(p.returning, last.clone().map(|key| (0, key)));
+    assert!(p.selected == 0 && p.chat().note.is_empty());
+    // A draft that names its chat wins, and an empty name is a new chat.
+    for key in ["b".repeat(64), String::new()] {
+        p.returning = Some((1, key.clone()));
+        let found = p.left_in(Some(row(&root, 10)));
+        assert_eq!(found, Some(key.clone()).filter(|k| !k.is_empty()));
+        assert_eq!(p.returning, Some((1, key)));
+    }
+    p.returning = None;
+    assert_eq!(p.left_in(None), None);
+}
+
+#[test]
 fn quitting_asks_only_about_work_without_a_copy() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();

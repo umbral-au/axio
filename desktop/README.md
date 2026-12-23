@@ -485,6 +485,8 @@ and running tasks.
   without it. After ten seconds at most, Axio names the folder it
   skipped. It tries again at the next launch, or when you choose
   **Open again** on the start screen.
+- **You write before the saved chat has loaded.** Axio keeps the draft
+  and won't send or queue it yet. It moves into the chat once that loads.
 - **You start Axio with a folder.** That folder is on screen and your
   other projects open beside it.
 - **Another copy of Axio is open.** The first window keeps your place.

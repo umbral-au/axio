@@ -178,6 +178,36 @@ async fn stopped(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.index, 1);
             check_shore(app, 1);
             check_reef(app, 2);
+            app.act(Command::Project(2), w, cx);
+            app.close_project(w, cx);
+        })
+        .unwrap();
+    // Opened again, the chat takes a moment to load. A prompt sent before
+    // then would start another chat, without what came before it.
+    answer(handle, cx, 1).await;
+    let reef = crate::drafts::data_dir()
+        .unwrap()
+        .with_file_name("place")
+        .join("reef");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.open(&reef, w, cx));
+            app.display(w, cx);
+            assert!(app.project().loading && app.project().chat().agent.session.is_none());
+            for command in [Command::Ask, Command::QueueFollowUp] {
+                app.act(command, w, cx);
+                assert_eq!(app.notice.text, "Draft kept. The chat is still loading.");
+            }
+            assert!(!app.decision_pending(w), "offered to send without the chat");
+            assert!(app.project().chat().follow_ups.is_empty());
+        })
+        .unwrap();
+    history::wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            check_reef(app, app.index);
+            assert!(app.can_confirm(w), "still refused once loaded");
+            app.act(Command::Project(1), w, cx);
             assert!(app.may_close(w, cx));
         })
         .unwrap();
