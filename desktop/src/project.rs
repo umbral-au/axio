@@ -54,6 +54,12 @@ pub struct Project {
     pub panes: Option<crate::drafts::Panes>,
     pub work: crate::work::Work,
     pub root: PathBuf,
+    /// Git kept its records at the top of this folder when it was opened.
+    #[cfg_attr(
+        all(feature = "voice-demo", not(feature = "voice-local")),
+        allow(dead_code)
+    )]
+    pub git: bool,
     pub files: tree::Tree,
     pub file_scan: Option<gpui::Task<()>>,
     pub editor_scan: Option<gpui::Task<()>>,
@@ -104,6 +110,9 @@ pub struct Chat {
     pub note: String,
     pub follow_ups: std::collections::VecDeque<FollowUp>,
     pub queue_version: Arc<()>,
+    pub flow: crate::work::queue::Flow,
+    // The draft's former place in the queue, until it is sent or emptied.
+    pub recalled: Option<usize>,
     pub title: String,
     pub unread: bool,
     pub custom_title: String,
@@ -155,6 +164,18 @@ impl Chat {
             && self.agent.pending_prompt().is_none()
             && self.agent.pending_review().is_none()
     }
+    /// Takes the text out of this chat, for another chat to hold.
+    pub fn release_draft(&mut self) -> (String, usize) {
+        if !self.has_messages()
+            && self.agent.session.is_none()
+            && self.title.starts_with("Recovered · ")
+        {
+            self.title.clear();
+        }
+        self.drop_draft();
+        let note = std::mem::take(&mut self.note);
+        (note, std::mem::take(&mut self.cursor))
+    }
     // A saved snapshot cannot replace a turn seen only in this window, or
     // establish which of the live turns made it to disk.
     pub fn can_refresh(&self) -> bool {
@@ -193,8 +214,16 @@ impl Chat {
             return Err("Keep up to eight follow-ups per chat, each at most 64 KiB.");
         }
         let note = std::mem::take(&mut self.note);
-        self.follow_ups
-            .push_back(FollowUp::new(&note, crate::drafts::now()));
+        let end = self.follow_ups.len();
+        // An edited message keeps its turn.
+        let at = self.recalled.take();
+        if end == 0 && at.is_none() {
+            self.flow = Default::default();
+        }
+        self.follow_ups.insert(
+            at.map_or(end, |at| at.min(end)),
+            FollowUp::new(&note, crate::drafts::now()),
+        );
         self.queue_version = Arc::default();
         self.cursor = 0;
         Ok(())
@@ -231,6 +260,7 @@ impl Chat {
             .remove(item.index)
             .ok_or("No follow-ups in this chat.")?;
         self.note = loaded.text.to_string();
+        self.recalled = Some(item.index);
         self.queue_version = Arc::default();
         self.cursor = self.note.encode_utf16().count();
         Ok(loaded)
@@ -789,15 +819,7 @@ impl Project {
         self.prompt_order
             .extend(self.prompt_order.len()..self.work.chats.len());
         self.prompt_order.swap(a, b);
-        let source = self.chat_mut();
-        let note = std::mem::take(&mut source.note);
-        let cursor = std::mem::take(&mut source.cursor);
-        if !source.has_messages()
-            && source.agent.session.is_none()
-            && source.title.starts_with("Recovered · ")
-        {
-            source.title.clear();
-        }
+        let (note, cursor) = self.chat_mut().release_draft();
         self.choose_chat(target);
         self.chat_mut().note = note;
         self.chat_mut().cursor = cursor;
@@ -808,6 +830,7 @@ impl Project {
             root: root.canonicalize()?,
             ..Self::default()
         };
+        project.git = project.root.join(".git").symlink_metadata().is_ok();
         project.browse(Path::new(""))?;
         #[cfg(all(feature = "voice-local", not(axio_apple_voice)))]
         crate::local::exclude_project(&project.root);

@@ -160,6 +160,10 @@ pub struct Answer {
     pub review: Option<Review>,
     last_request: u64,
     receipt: Option<String>,
+    // An action was refused, by the user or by a rule.
+    refused: bool,
+    // The user asked for a stop, even if the turn completed first.
+    stopped: bool,
     // Why a turn that did not complete ended, in one plain line.
     pub cause: &'static str,
     // The engine's error output after `redact`.
@@ -188,6 +192,14 @@ pub struct Answer {
 impl Answer {
     pub fn complete(&self) -> bool {
         self.status == "Complete"
+    }
+    /// Whether the agent got to the end with nothing left for the user to
+    /// settle. A tool that failed on the way is the agent's own business.
+    pub fn finished(&self) -> bool {
+        matches!(self.status, "Complete" | "Finished with errors")
+            && !self.refused
+            && !self.stopped
+            && self.notice.is_empty()
     }
     /// How the turn ended, in the word a chat's row has room for.
     pub fn label(&self) -> &'static str {
@@ -440,6 +452,7 @@ impl Answer {
                 let error = v["error"].as_str().unwrap_or_default();
                 let refusals = v["refusals"].as_array().map_or(&[][..], Vec::as_slice);
                 let declined = refusals.iter().filter(|r| declined(&r["reason"])).count();
+                self.refused = !refusals.is_empty();
                 // A refusal explains only a turn that otherwise completed. One
                 // that failed, was not recorded or had a tool fail has a cause
                 // of its own.
@@ -1223,6 +1236,7 @@ impl Agent {
             answer.review = None;
             answer.notice.clear();
             answer.status = "Stopping";
+            answer.stopped = true;
         }
     }
     pub fn pump(&mut self) -> bool {
