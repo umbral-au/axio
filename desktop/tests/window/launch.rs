@@ -279,8 +279,12 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
 async fn layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     write(handle, cx, PROMPT);
     let mut shown = 0;
-    for width in [1180., 900., 560.] {
-        let size = gpui::size(gpui::px(width), gpui::px(720.));
+    // From the widest this display allows to the smallest window Axio allows.
+    let widest = handle
+        .update(cx, |_, w, _| w.viewport_size().width)
+        .unwrap();
+    for width in [widest, gpui::px(900.), gpui::px(730.)] {
+        let size = gpui::size(width, gpui::px(720.));
         super::prepare_viewport(handle.into(), size, cx).await;
         for scale in [85, 100, 150] {
             handle
@@ -304,5 +308,8 @@ async fn layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             }
         }
     }
-    assert!(shown >= 6, "the button showed at {shown} of 9 sizes");
+    assert!(
+        (6..9).contains(&shown),
+        "the button showed at {shown} of 9 sizes"
+    );
 }
