@@ -76,7 +76,7 @@ fn deny(reason: &str) -> Verdict {
 pub(super) use crate::review_text::{DECLINED, NOTED};
 use crate::review_text::{NOTE_LIMIT, note, visible};
 
-fn local(files: &Files, raw: &str) -> bool {
+pub(super) fn local(files: &Files, raw: &str) -> bool {
     let path = Path::new(raw);
     visible(raw,false) && raw.len() <= 512 &&
     path.components().all(|part| matches!(part, Component::Normal(name) if !name.to_string_lossy().starts_with('.')))
@@ -85,7 +85,7 @@ fn local(files: &Files, raw: &str) -> bool {
 
 // The hunk normalizes line breaks for display. Retain changes a reader
 // otherwise could not distinguish, including the last trailing newline.
-fn hunk(diff: files::ReviewDiff) -> String {
+pub(super) fn hunk(diff: files::ReviewDiff) -> String {
     use files::LineEnding::*;
     let mut rows = diff.text.split_inclusive('\n');
     let mut shown: String = rows.by_ref().take(3).collect();

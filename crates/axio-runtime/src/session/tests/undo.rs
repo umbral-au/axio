@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use axio_core::permission::Rules;
 use serde_json::json;
 
-use super::super::{Checkpoint, CommandChanges, FileChange, FileEdit, TurnChanges, UndoRecord};
+use super::super::{
+    Checkpoint, CommandChanges, FileChange, FileEdit, Store, TurnChanges, UndoRecord, Writer,
+};
 use super::Scratch;
 use crate::Cancel;
 use crate::files::{self, EDIT, Files, READ, Snapshot, UndoChoice, UndoPlan, UndoStatus, WRITE};
@@ -235,16 +237,8 @@ fn undo_refuses_to_overwrite_manual_edit_and_selective_restore_keeps_it() {
     let turn = TurnChanges {
         turn: 1,
         files: vec![
-            FileEdit {
-                path: ca.path,
-                before: ca.before,
-                after: ca.after,
-            },
-            FileEdit {
-                path: cb.path,
-                before: cb.before,
-                after: cb.after,
-            },
+            FileEdit::new(ca.path, ca.before, ca.after),
+            FileEdit::new(cb.path, cb.before, cb.after),
         ],
         command_paths: vec![root.join("cmd.txt")],
         command_incomplete: false,
@@ -429,6 +423,7 @@ fn undo_refuses_symlinks_hardlinks_and_corrupt_or_missing_blobs() {
             path: root.join("a.txt"),
             before: Some(before),
             after,
+            interrupted: false,
         }],
         command_paths: Vec::new(),
         command_incomplete: false,
@@ -455,6 +450,7 @@ fn undo_refuses_symlinks_hardlinks_and_corrupt_or_missing_blobs() {
                 path: root.join("b.txt"),
                 before: Some(before),
                 after,
+                interrupted: false,
             }],
             command_paths: Vec::new(),
             command_incomplete: false,
@@ -635,4 +631,149 @@ fn undo_keeps_command_paths_and_incomplete_scans_on_resume() {
     assert!(changes.iter().all(|set| set.files.is_empty()));
     assert_eq!(changes[0].command_paths, [root.join("cmd.txt")]);
     assert!(changes[1].command_incomplete);
+}
+
+/// Stores the bytes of a file call's change and records it on the turn, as
+/// the host does.
+fn record(store: &Store, writer: &mut Writer, done: files::Done) {
+    let applied = done.change.unwrap();
+    if let Some(prior) = &applied.prior {
+        store.put_blob(applied.before.unwrap(), prior).unwrap();
+    }
+    store.put_blob(applied.after, &applied.written).unwrap();
+    writer
+        .file_change(&FileChange {
+            call_id: "file".into(),
+            path: applied.path,
+            before: applied.before,
+            after: applied.after,
+        })
+        .unwrap();
+}
+
+#[test]
+fn undo_blocks_a_file_changed_outside_between_two_edits_of_a_turn() {
+    // The last write leaves new content, or returns to the turn's first
+    // bytes, which must not hide the outside edit as a net no-op.
+    for last in ["D\n", "A\n"] {
+        let scratch = Scratch::new();
+        let root = work(&scratch, &[("a.txt", b"A\n"), ("b.txt", b"b0\n")]);
+        let store = scratch.store();
+        let mut writer = store.create(&root.to_string_lossy()).unwrap();
+        let id = writer.id().to_owned();
+        let mut files = Files::new(&root).unwrap();
+        writer.prompt("Edit around the user").unwrap();
+
+        call_file(&mut files, READ, json!({"path": "a.txt"}));
+        call_file(&mut files, READ, json!({"path": "b.txt"}));
+        for (path, content) in [("a.txt", "B\n"), ("b.txt", "b1\n")] {
+            let done = call_file(&mut files, WRITE, json!({"path": path, "content": content}));
+            record(&store, &mut writer, done);
+        }
+        fs::write(root.join("a.txt"), b"C\n").unwrap();
+        call_file(&mut files, READ, json!({"path": "a.txt"}));
+        // A later unbroken edit does not mend the chain.
+        for content in ["between\n", last] {
+            let done = call_file(
+                &mut files,
+                WRITE,
+                json!({"path": "a.txt", "content": content}),
+            );
+            record(&store, &mut writer, done);
+        }
+        writer.commit().unwrap();
+        drop(writer);
+
+        let changes = store.read(&id).unwrap().branch().changes;
+        let plan = files::inspect_undo(&store, &changes[0]);
+        assert_eq!(plan.items.len(), 2, "{last:?}");
+        assert_eq!(plan.items[0].path, root.join("a.txt"));
+        assert!(
+            matches!(plan.items[0].status, UndoStatus::Blocked(_)),
+            "{last:?}: {:?}",
+            plan.items[0].status
+        );
+        assert_eq!(plan.items[1].status, UndoStatus::Ready);
+
+        assert!(files::apply_undo(&store, &plan, UndoChoice::All).is_err());
+        assert_eq!(fs::read(root.join("b.txt")).unwrap(), b"b1\n");
+        let outcome = files::apply_undo(&store, &plan, UndoChoice::RestoreClean).unwrap();
+        assert_eq!(outcome.restored, [root.join("b.txt")]);
+        assert_eq!(outcome.kept, [root.join("a.txt")]);
+        assert_eq!(fs::read(root.join("a.txt")).unwrap(), last.as_bytes());
+    }
+}
+
+#[test]
+fn undo_blocks_a_file_a_command_changed_in_the_same_turn() {
+    let scratch = Scratch::new();
+    let root = work(&scratch, &[("a.txt", b"a0\n"), ("b.txt", b"b0\n")]);
+    let store = scratch.store();
+    let mut writer = store.create(&root.to_string_lossy()).unwrap();
+    let id = writer.id().to_owned();
+    let mut files = Files::new(&root).unwrap();
+    writer.prompt("Run a command, then edit").unwrap();
+
+    // The paths come from a real snapshot, so this also covers their format.
+    let rules = Rules::default();
+    let before = Snapshot::capture(&root, &rules, &[], &Cancel::new());
+    fs::write(root.join("a.txt"), b"from shell\n").unwrap();
+    let after = Snapshot::capture(&root, &rules, &[], &Cancel::new());
+    let diff = before.diff(&after, &root, &rules);
+    writer
+        .command_changes(&CommandChanges {
+            call_id: "command".into(),
+            paths: diff.paths,
+            incomplete: diff.incomplete,
+        })
+        .unwrap();
+    for path in ["a.txt", "b.txt"] {
+        call_file(&mut files, READ, json!({"path": path}));
+        let done = call_file(
+            &mut files,
+            WRITE,
+            json!({"path": path, "content": "edited\n"}),
+        );
+        record(&store, &mut writer, done);
+    }
+    writer.commit().unwrap();
+    drop(writer);
+
+    let changes = store.read(&id).unwrap().branch().changes;
+    let plan = files::inspect_undo(&store, &changes[0]);
+    assert!(
+        matches!(plan.items[0].status, UndoStatus::Blocked(_)),
+        "{:?}",
+        plan.items[0].status
+    );
+    assert_eq!(plan.items[1].status, UndoStatus::Ready);
+    let outcome = files::apply_undo(&store, &plan, UndoChoice::RestoreClean).unwrap();
+    assert_eq!(outcome.restored, [root.join("b.txt")]);
+    assert_eq!(fs::read(root.join("a.txt")).unwrap(), b"edited\n");
+}
+
+#[test]
+#[cfg(unix)]
+fn undo_rechecks_the_parent_after_preview() {
+    let scratch = Scratch::new();
+    let root = work(&scratch, &[("dir/created", b"mine")]);
+    let store = scratch.store();
+    let turn = TurnChanges {
+        turn: 1,
+        files: vec![FileEdit::new(
+            root.join("dir/created"),
+            None,
+            files::digest(b"mine"),
+        )],
+        command_paths: vec![],
+        command_incomplete: false,
+    };
+    let preview = files::inspect_undo(&store, &turn);
+    assert!(!preview.has_conflicts());
+    let outside = scratch.0.join("outside");
+    fs::rename(root.join("dir"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("dir")).unwrap();
+    let result = files::apply_undo(&store, &preview, UndoChoice::All);
+    assert!(result.is_err());
+    assert_eq!(fs::read(outside.join("created")).unwrap(), b"mine");
 }

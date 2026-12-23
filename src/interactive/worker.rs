@@ -1582,13 +1582,13 @@ impl TurnCollector {
 
     fn file(&mut self, applied: &files::Applied) {
         if let Some(existing) = self.files.iter_mut().find(|edit| edit.path == applied.path) {
-            existing.after = applied.after;
+            existing.extend(applied.before, applied.after);
         } else {
-            self.files.push(FileEdit {
-                path: applied.path.clone(),
-                before: applied.before,
-                after: applied.after,
-            });
+            self.files.push(FileEdit::new(
+                applied.path.clone(),
+                applied.before,
+                applied.after,
+            ));
         }
     }
 
@@ -1600,7 +1600,7 @@ impl TurnCollector {
     }
 
     fn finish(mut self) -> Option<TurnChanges> {
-        self.files.retain(|edit| edit.before != Some(edit.after));
+        self.files.retain(|edit| !edit.is_no_op());
         if self.files.is_empty() && self.command_paths.is_empty() && !self.command_incomplete {
             return None;
         }

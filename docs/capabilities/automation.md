@@ -1038,6 +1038,14 @@ permission modes keep working names until the first terminal release.
   57. Name terminal tabs and show two shells side by side. Scroll either
       shell and send input to the selected shell only. Keep both tabs
       alive when the window narrows or the user leaves the split.
+  58. Review file edits from the latest saved turn in an open chat.
+      Confirm the listed restores and deletions, refuse a stale session
+      or changed target and keep commands and staged changes separate.
+- **Verification for 58.** [Engine tests](../../tests/cli/desktop.rs)
+  cover stale versions, later edits, a replaced folder, line endings
+  and torn logs. [Agent tests](../../desktop/src/agent/tests.rs) check
+  that a new turn expires the link. The [window trial](../../desktop/tests/window/editor.rs)
+  checks preview, cancellation, a concurrent edit and confirmed removal.
 - **Verification for 57.** [Tab tests](../../desktop/src/work/terminals.rs)
   check name validation, shell identity, restart, focus order and close.
   The [terminal trial](../../desktop/tests/window/output.rs) checks

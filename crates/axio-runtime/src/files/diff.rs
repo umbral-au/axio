@@ -18,6 +18,17 @@ pub struct ReviewDiff {
     pub endings: Vec<LineEnding>,
 }
 
+impl ReviewDiff {
+    /// An unabridged hunk, including the original line endings.
+    pub fn between(path: &str, before: &str, after: &str) -> Self {
+        let full = render(path, before, after, usize::MAX);
+        Self {
+            text: full.text,
+            endings: full.endings,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineEnding {
     Lf,

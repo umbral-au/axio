@@ -52,6 +52,11 @@ impl Axio {
         } else {
             chat.note.is_empty().hash(&mut state);
             (chat.agent.latest_id, chat.agent.running()).hash(&mut state);
+            chat.agent
+                .turn_review
+                .as_ref()
+                .map(std::sync::Arc::as_ptr)
+                .hash(&mut state);
             chat.transcript.as_ref().map(Vec::len).hash(&mut state);
             chat.saved_start().hash(&mut state);
             chat.saved_cursor.hash(&mut state);
@@ -124,6 +129,11 @@ impl Axio {
             let mut parts = action.split('/');
             let (name, a, b) = (parts.next(), number(parts.next()), number(parts.next()));
             let chat = self.project().chat();
+            if let Some(target) = chat.agent.turn_files()
+                && let Some(action) = crate::turn_files::Action::parse(href, target.run)
+            {
+                return self.act(Command::TurnFiles(action, target.run), window, cx);
+            }
             if name == Some("changes") {
                 if self.index != 0 && chat.agent.changes_link().as_deref() == Some(href) {
                     self.act(Command::CompareScope(changes::Scope::Tracked), window, cx);

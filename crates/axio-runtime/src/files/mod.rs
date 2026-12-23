@@ -682,11 +682,7 @@ impl Files {
                     ),
                     None => ("", arguments.text("content")?),
                 };
-                let full = diff::render(path, before, after, usize::MAX);
-                Some(ReviewDiff {
-                    text: full.text,
-                    endings: full.endings,
-                })
+                Some(ReviewDiff::between(path, before, after))
             } else if review && !plan.diff.text.is_empty() {
                 Some(ReviewDiff {
                     text: plan.diff.text.clone(),

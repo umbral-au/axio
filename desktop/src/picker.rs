@@ -1234,6 +1234,30 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            let chat = self.project().chat();
+            if self.index != 0
+                && !chat.archived
+                && let Some(target) = chat.agent.turn_files()
+            {
+                use crate::turn_files::Action;
+                picker.entries.push(Entry::new(
+                    "Review this turn".into(),
+                    "File edits",
+                    Command::TurnFiles(Action::Review, target.run),
+                ));
+                if chat
+                    .agent
+                    .turn_review
+                    .as_ref()
+                    .is_some_and(|r| r.can_undo())
+                {
+                    picker.entries.push(Entry::new(
+                        "Undo file edits…".into(),
+                        "Latest turn",
+                        Command::TurnFiles(Action::Undo, target.run),
+                    ));
+                }
+            }
             if let Some((run, r)) = self.project().chat().agent.pending_review() {
                 picker.entries.push(Entry::new(
                     "Decline with note…".into(),
