@@ -1059,6 +1059,19 @@ permission modes keep working names until the first terminal release.
       as login shells with startup files and the user's SSH agent, or as
       clean shells by choice. Keep the app's other variables out of both,
       and the agent out of the PATH lookup and clean shells.
+  64. Send an unsent prompt in a new task worktree after one review of
+      the branch, commit, folder and permission. Suggest a free name
+      that holds no path or likely credential. Say when changes stay
+      behind or the project's own rules will not apply. Keep the prompt
+      in its chat until the engine starts, and send nothing if the user
+      moved on.
+- **Verification for 64.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
+  cover suggested names, names in use and uncommitted changes. [Review tests](../../desktop/src/picker/launch.rs)
+  check the text and when a remembered permission is dropped. The
+  [window trial](../../desktop/tests/window/launch.rs) runs a scripted
+  engine through sending, cancelling, renaming, a name taken late, a
+  missing engine and moving to another chat. The [history trial](../../desktop/tests/window/history.rs)
+  covers a failed model check.
 - **Verification for 62.** [Shell tests](../../desktop/src/shell/tests.rs)
   cover startup noise, hangs, failures, unusable entries and withheld
   variables with fake and installed shells. [Terminal tests](../../desktop/src/terminal/tests.rs)

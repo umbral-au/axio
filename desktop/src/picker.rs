@@ -4,6 +4,7 @@ use super::*;
 use std::sync::Arc;
 pub mod branches;
 mod decline;
+mod launch;
 pub mod models;
 mod outline;
 mod paths;
@@ -73,6 +74,8 @@ pub struct Picker {
     pub worktrees: bool,
     pub branches: Option<branches::Purpose>,
     pub task: Option<Arc<branches::Choice>>,
+    // The prompt that waits for this task's name.
+    launch: Option<Arc<launch::Launch>>,
     pub terminal_name: Option<u64>,
     pub commit: bool,
     pub commit_error: Option<(u64, &'static str)>,
@@ -1402,6 +1405,11 @@ impl Axio {
                     "Move draft to another chat…".into(),
                     "",
                     Command::MoveDraft,
+                ));
+                picker.entries.push(Entry::new(
+                    "Send in a new worktree…".into(),
+                    "Review first",
+                    Command::SendInWorktree,
                 ));
             }
             if self.project().chat().can_refresh() && !self.project().loading {

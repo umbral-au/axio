@@ -2493,10 +2493,11 @@ impl Axio {
     }
 
     #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
-    fn agent_controls(&self, _window: &Window, cx: &mut Context<Self>) -> Div {
+    fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
         let p = self.project();
         let a = &p.chat().agent;
         let work = self.work();
+        let scale = self.text_size.factor();
         let mut controls = row().pb(px(3.)).px(px(5.)).gap(px(6.));
         if self.project_composer() {
             #[cfg(feature = "navigation-trial")]
@@ -2524,6 +2525,24 @@ impl Axio {
             .when(can_send && !p.chat().note.trim().is_empty(), |s| {
                 s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
             })
+            .when(
+                p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
+                |s| {
+                    // The composer is never wider than its column.
+                    let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
+                    let label = if roomy { "New worktree…" } else { "" };
+                    s.child(
+                        button(
+                            "send-worktree",
+                            label,
+                            Icon::Branch,
+                            Command::SendInWorktree,
+                            cx,
+                        )
+                        .aria_label("Send in a new worktree"),
+                    )
+                },
+            )
             .child(if a.running() {
                 button("stop", "Stop", Icon::Stop, Command::Stop, cx).bg(ACTION_DANGER)
             } else if work.active_count() > 1 {
@@ -2632,12 +2651,12 @@ impl Axio {
         let Some((run, r)) = self.project().chat().agent.pending_review() else {
             #[cfg(feature = "voice-local")]
             if !self.voice_controls {
-                return self.agent_controls(window, cx);
+                return self.agent_controls(width, window, cx);
             }
             #[cfg(feature = "voice-demo")]
             return self.prompt_controls(window, cx);
             #[cfg(not(feature = "voice-demo"))]
-            return self.agent_controls(window, cx);
+            return self.agent_controls(width, window, cx);
         };
         let request = r.request;
         let compact = width < px(285. + 240. * self.text_size.factor());

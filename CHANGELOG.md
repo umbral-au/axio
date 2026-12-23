@@ -15,6 +15,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Send a prompt in a new worktree](desktop/README.md#send-a-prompt-in-a-new-worktree)
+  from Desktop. One review shows the suggested branch, starting commit,
+  folder and what the agent may do. The prompt stays in its chat until
+  the agent starts.
+  ([#233](https://github.com/umbral-au/axio/pull/233))
 - [Use your installed tools](desktop/README.md#find-your-developer-tools)
   in Desktop, even when you open it from Finder or a launcher. Agent
   commands and Git hooks get the PATH your own shell sets. The macOS and

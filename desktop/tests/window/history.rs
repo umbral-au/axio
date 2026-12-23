@@ -489,6 +489,36 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .timer(Duration::from_millis(10))
             .await;
     }
+    let count = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Dismiss, w, cx);
+            app.act(Command::SendInWorktree, w, cx);
+            assert!(app.checking.is_some());
+            app.projects.len()
+        })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while handle
+        .read_with(cx, |app, _| app.notice.problem.is_none())
+        .unwrap()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the worktree check did not report"
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    handle
+        .read_with(cx, |app, _| {
+            let problem = app.notice.problem.as_ref().unwrap();
+            assert!(problem.ends_with("Your prompt is still in this chat."));
+            assert_eq!(app.projects.len(), count);
+            assert_eq!(app.editor.text(), "lagoon draft two");
+            assert!(!app.creating_worktree);
+        })
+        .unwrap();
     handle
         .update(cx, |app, w, cx| {
             assert!(app.notice.text.is_empty() && !app.confirming);

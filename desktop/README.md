@@ -918,13 +918,50 @@ needs checkout filters, custom hooks, a partial clone or setup scripts.
 Axio checks for repository programs before writing. It uses local Git
 without system and global configuration, so line endings may differ.
 Submodule folders stay empty. Axio does not install dependencies,
-copy ignored files or start an agent.
+copy ignored files or start an agent. To start one with a prompt you
+have written, [send it in a new worktree](#send-a-prompt-in-a-new-worktree).
 
 Axio locks the new worktree until Git finishes checking out the files.
 If Git stops early, look for **Incomplete checkout** in **Switch worktree**
 and inspect `git worktree list`. Check the index and any files before
 unlocking it in Git. Switching to an incomplete checkout is blocked.
 Axio does not delete the folder or branch.
+
+### Send a prompt in a new worktree
+
+Write a prompt in an idle chat, then choose **Send in a new worktree…**
+in Commands. Where there is room, the branch button beside **Send** does
+the same. Other chats in the project can keep running.
+
+Axio checks the model and Git, then shows one review:
+
+- The new branch, the current commit it starts from and the new folder.
+  Axio suggests a free branch name from the first words of the prompt,
+  without paths, links or addresses. It uses `task` if the prompt has no
+  usable words or looks like it holds a credential. **Change name…** lets
+  you type another name and review again.
+- What the agent may do in the new folder. It follows what this chat may
+  do. If the chat has no choice yet, pick one here. Other chats keep
+  their own choice.
+- A warning if the project has uncommitted changes or unsaved edits.
+  They stay here and the agent will not see them.
+
+Return alone cancels. Confirming creates the worktree, opens it and
+starts the turn there. The [limits above](#start-a-task-in-a-worktree)
+apply, so Axio still runs no setup scripts and installs nothing.
+
+The prompt stays in its chat until the agent starts. If the name is
+taken, Git stops, the project does not open or the agent does not start,
+you are back at the prompt and a message says what was created. If you
+move to another chat or project while Axio works, it does not pull you
+back and sends nothing.
+
+A project's own `.axio` settings, including its deny and ask rules, do
+not apply in the new folder until you run `axio` there and trust it. If
+the project has such settings, the review says so and always asks what
+the agent may do. Personal settings files that Git ignores are not
+copied. If [draft recovery](#opt-in-to-project-recovery) is on for the
+project, the review says that it turns on for the new folder too.
 
 ## Work beside a chat
 
@@ -1139,7 +1176,7 @@ change a file with unsaved edits, and goes on once you save them. Hidden
 paths, changes over 32 KiB, background processes and commands over one
 line are refused. **Review this turn** can undo its file edits but not
 the effects of its commands. For work you may want to throw away,
-[start a task in a worktree](#start-a-task-in-a-worktree) first.
+[send the prompt in a new worktree](#send-a-prompt-in-a-new-worktree).
 
 With **Review actions**:
 
