@@ -351,3 +351,224 @@ fn review_shows_line_endings_and_all_changed_lines_or_refuses() {
     assert!(events.iter().any(|e| e["type"] == "desktop.review"));
     assert!(!w.work().join("task.txt").exists());
 }
+
+fn turn_request(w: &Workspace, frame: Value) -> Output {
+    let mut child = start(axio_in(w, &["--desktop-turn"]).stdin(Stdio::piped()));
+    writeln!(child.stdin.take().unwrap(), "{frame}").unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn written_turn(w: &Workspace) -> (String, String) {
+    let events = run(w, json!([write()]), &[], |e| {
+        Some(json!({"request":e["request"],"allow":true}))
+    });
+    let result = events.last().unwrap();
+    assert_eq!(result["type"], "result");
+    let receipt = result["desktop_turn"]
+        .as_str()
+        .expect("bind review to the recorded turn");
+    assert_eq!(receipt.len(), 64);
+    (result["session"].as_str().unwrap().into(), receipt.into())
+}
+
+#[test]
+fn turn_review_and_confirmed_undo_touch_only_the_recorded_file() {
+    let w = Workspace::new();
+    w.put("work/other.txt", "my work");
+    let (id, receipt) = written_turn(&w);
+    let path = w.work().join("task.txt");
+    let before = fs::read(w.data().join(format!("sessions/{id}.jsonl"))).unwrap();
+    let query = json!(["review", id, receipt]);
+    let review = turn_request(&w, query.clone());
+    assert!(
+        review.status.success(),
+        "{}",
+        String::from_utf8_lossy(&review.stderr)
+    );
+    let data: Value = serde_json::from_slice(&review.stdout).unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), 1);
+    let file = &data["files"][0];
+    assert_eq!(file["path"], "task.txt");
+    assert_eq!(file["created"], true);
+    assert_eq!(file["ready"], true);
+    assert!(file["diff"].as_str().unwrap().contains("+green"));
+    let confirm = data["confirm"].as_str().unwrap();
+    assert_eq!(confirm.len(), 64);
+    assert!(
+        !turn_request(&w, json!(["restore", id, receipt, receipt]))
+            .status
+            .success()
+    );
+    assert_eq!(
+        fs::read(w.data().join(format!("sessions/{id}.jsonl"))).unwrap(),
+        before
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"green\n");
+    let apply = json!(["restore", id, receipt, confirm]);
+    let restored = turn_request(&w, apply.clone());
+    assert!(
+        restored.status.success(),
+        "{}",
+        String::from_utf8_lossy(&restored.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&restored.stdout).unwrap(),
+        json!({"restored":1})
+    );
+    assert!(!path.exists());
+    assert_eq!(fs::read(w.work().join("other.txt")).unwrap(), b"my work");
+    w.put("work/task.txt", "green\n");
+    assert!(!turn_request(&w, apply).status.success());
+    assert!(!turn_request(&w, query).status.success());
+    assert!(path.exists());
+}
+
+#[test]
+fn turn_restore_refuses_later_edits_and_a_torn_log_without_repair() {
+    let w = Workspace::new();
+    let (id, receipt) = written_turn(&w);
+    let query = json!(["review", id, receipt]);
+    let review: Value = serde_json::from_slice(&turn_request(&w, query.clone()).stdout).unwrap();
+    let apply = json!(["restore", id, receipt, review["confirm"].as_str().unwrap()]);
+    w.put("work/task.txt", "later");
+    let stale: Value = serde_json::from_slice(&turn_request(&w, query.clone()).stdout).unwrap();
+    assert_eq!(stale["files"][0]["ready"], false);
+    assert!(stale["confirm"].is_null());
+    assert!(!turn_request(&w, apply.clone()).status.success());
+    assert_eq!(fs::read(w.work().join("task.txt")).unwrap(), b"later");
+    w.put("work/task.txt", "green\n");
+    let log = w.data().join(format!("sessions/{id}.jsonl"));
+    let mut bytes = fs::read(&log).unwrap();
+    bytes.extend(b"{");
+    fs::write(&log, &bytes).unwrap();
+    assert!(!turn_request(&w, query).status.success());
+    assert!(!turn_request(&w, apply).status.success());
+    assert_eq!(fs::read(&log).unwrap(), bytes);
+    assert!(w.work().join("task.txt").exists());
+}
+
+#[test]
+fn turn_review_expires_after_a_no_edit_ask_and_rejects_another_folder() {
+    let w = Workspace::new();
+    let (id, receipt) = written_turn(&w);
+    let query = json!(["review", id, receipt]);
+    let mut child = start(
+        axio_in(&w, &["--desktop-turn"])
+            .current_dir(&w.0)
+            .stdin(Stdio::piped()),
+    );
+    writeln!(child.stdin.take().unwrap(), "{query}").unwrap();
+    assert!(!child.wait().unwrap().success());
+    assert!(
+        !turn_request(&w, json!(["review", &id[..id.len() - 1], receipt]))
+            .status
+            .success()
+    );
+    let events = run(
+        &w,
+        json!([{"text":"nothing to edit"}]),
+        &["--session", &id],
+        |_| panic!(),
+    );
+    let next = events.last().unwrap();
+    assert_eq!(next["session"], id);
+    assert!(next.get("desktop_turn").is_none());
+    assert!(!turn_request(&w, query).status.success());
+    assert!(w.work().join("task.txt").is_file());
+}
+
+#[test]
+fn turn_restore_refuses_the_entire_group_on_conflict_and_preserves_endings() {
+    let w = Workspace::new();
+    w.put("work/existing.txt", "red\r\n");
+    let events = run(
+        &w,
+        json!([
+            {"tool_call":{"id":"read","name":"read_file","arguments":{"path":"existing.txt"}}},
+            {"tool_call":{"id":"edit","name":"edit_file","arguments":{"path":"existing.txt","old_text":"red","new_text":"blue"}}},write()
+        ]),
+        &[],
+        |e| Some(json!({"request":e["request"],"allow":true})),
+    );
+    let result = events.last().unwrap();
+    let (id, receipt) = (&result["session"], &result["desktop_turn"]);
+    let review: Value =
+        serde_json::from_slice(&turn_request(&w, json!(["review", id, receipt])).stdout).unwrap();
+    assert_eq!(review["files"].as_array().unwrap().len(), 2);
+    assert!(
+        review["files"][0]["diff"]
+            .as_str()
+            .unwrap()
+            .contains("\\ CRLF")
+    );
+    let apply = json!(["restore", id, receipt, review["confirm"]]);
+    w.put("work/task.txt", "mine");
+    assert!(!turn_request(&w, apply.clone()).status.success());
+    assert_eq!(
+        fs::read(w.work().join("existing.txt")).unwrap(),
+        b"blue\r\n"
+    );
+    w.put("work/task.txt", "green\n");
+    assert!(turn_request(&w, apply).status.success());
+    assert_eq!(fs::read(w.work().join("existing.txt")).unwrap(), b"red\r\n");
+    assert!(!w.work().join("task.txt").exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn turn_review_refuses_a_parent_replaced_by_a_link() {
+    let w = Workspace::new();
+    let nested = w.work().join("nested");
+    fs::create_dir(&nested).unwrap();
+    let events = run(
+        &w,
+        json!([{"tool_call":{"id":"write","name":"write_file","arguments":{"path":"nested/item","content":"x"}}}]),
+        &[],
+        |e| Some(json!({"request":e["request"],"allow":true})),
+    );
+    let result = events.last().unwrap();
+    let (id, receipt) = (&result["session"], &result["desktop_turn"]);
+    let query = json!(["review", id, receipt]);
+    let review: Value = serde_json::from_slice(&turn_request(&w, query.clone()).stdout).unwrap();
+    let moved = w.0.join("moved");
+    fs::rename(&nested, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &nested).unwrap();
+    assert!(!turn_request(&w, query).status.success());
+    assert!(
+        !turn_request(&w, json!(["restore", id, receipt, review["confirm"]]))
+            .status
+            .success()
+    );
+    assert_eq!(fs::read(moved.join("item")).unwrap(), b"x");
+}
+
+#[test]
+fn turn_review_and_restore_refuse_a_busy_session_and_bad_frames() {
+    let w = Workspace::new();
+    let (id, receipt) = written_turn(&w);
+    let query = json!(["review", id, receipt]);
+    let review: Value = serde_json::from_slice(&turn_request(&w, query.clone()).stdout).unwrap();
+    let apply = json!(["restore", id, receipt, review["confirm"]]);
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(w.data().join(format!("sessions/{id}.lock")))
+        .unwrap();
+    lock.try_lock().unwrap();
+    for request in [query.clone(), apply] {
+        let reply = turn_request(&w, request);
+        assert!(!reply.status.success());
+        assert!(reply.stdout.is_empty());
+    }
+    lock.unlock().unwrap();
+    for frame in [
+        json!(["review", id, receipt, "task.txt"]),
+        json!(["restore", id, receipt]),
+        json!(["restore", id, receipt, review["confirm"], "other.txt"]),
+        json!(["review", id, "a".repeat(513)]),
+    ] {
+        assert!(!turn_request(&w, frame).status.success());
+    }
+    assert!(turn_request(&w, query).status.success());
+    assert_eq!(fs::read(w.work().join("task.txt")).unwrap(), b"green\n");
+}

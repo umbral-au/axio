@@ -33,6 +33,7 @@ use crate::{context, report, stdio};
 
 mod desktop;
 pub(crate) mod json;
+pub(crate) mod turn_files;
 
 const SYNTAX: Syntax = if cfg!(windows) {
     Syntax::Cmd
@@ -707,6 +708,17 @@ impl Run {
                 &self.provider,
             );
             result["max_steps"] = self.max_steps.into();
+            if host.review.is_some()
+                && host
+                    .calls
+                    .iter()
+                    .any(|call| matches!(call.name.as_str(), files::EDIT | files::WRITE))
+                && host.session_error.is_none()
+                && !lingering
+                && let Some(receipt) = turn_files::receipt(&host.store, host.session.id(), self.seq)
+            {
+                result["desktop_turn"] = receipt.into();
+            }
             result["strict"] = output.strict.into();
             result["turn_outcome"] = json::outcome_name(ended.outcome).into();
             result["cleanup"] = if lingering { "lingering" } else { "complete" }.into();

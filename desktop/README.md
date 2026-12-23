@@ -1354,6 +1354,28 @@ results. The signal depends on your window manager. Switch off **Signal
 background reviews and replies** in Settings to keep
 just the counts. Save preferences to carry that choice to new windows.
 
+## Review this turn
+
+After an approved file edit, choose **Review this turn** below the latest
+reply or in Commands. The preview shows the net changes from that turn’s
+file tools, including new files. It works outside Git too. Inspect the
+diff, then choose **Undo file edits…** to see which files Axio will restore
+or delete. Cancel leaves them alone. A confirmed undo writes to disk.
+It leaves folders, staged changes and command effects alone.
+
+The preview belongs to the latest turn in the open chat. Starting another
+turn clears the shortcut. Saved chats opened from history have no undo
+button. The preview needs a complete saved record and readable versions
+of the files. It accepts up to 32 files, 32 KiB of visible paths and diffs
+and a 32 MiB session log. It can show file contents, so review privately.
+
+Save or resolve edits to the same files before undoing. **Refresh**
+checks the files again. Axio refuses the group if a file has changed,
+a recorded command touched it, a command scan was incomplete, or the
+session changed. Each restore is atomic for one file. A disk error or
+a concurrent write after the last check can leave a partial result.
+Check the files before continuing if Axio cannot verify the outcome.
+
 After a turn writes a file, **Review tracked changes** in its reply
 opens a fresh comparison of saved tracked files against HEAD. This can
 include edits from other sources. Choose **Untracked** in Changes to

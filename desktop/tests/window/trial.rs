@@ -1407,10 +1407,14 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 fn start_review(project: &mut super::Project) -> (u64, u64) {
+    scripted_review(project, "review.json")
+}
+
+fn scripted_review(project: &mut super::Project, fixture: &str) -> (u64, u64) {
     let engine =
         std::path::PathBuf::from(std::env::var_os("AXIO_TEST_ENGINE").expect("test engine"));
     let data = std::env::var_os("AXIO_DIR").unwrap();
-    let script = std::path::Path::new(&data).join("review.json");
+    let script = std::path::Path::new(&data).join(fixture);
     assert!(script.is_file());
     let mut cmd = super::agent::command(&engine, &project.root, None, super::agent::Mode::Review);
     cmd.env_clear()

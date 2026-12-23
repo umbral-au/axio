@@ -18,7 +18,8 @@ pub enum UndoStatus {
     Changed,
     /// File was removed on disk since Axio wrote it.
     Removed,
-    /// File cannot be safely restored (symlink, hardlink, protected, too large, missing/corrupt prior bytes, or I/O error).
+    /// File cannot be safely restored (symlink, hardlink, protected, too large, missing/corrupt prior bytes, I/O error,
+    /// or a change by a command or outside Axio during the turn that restoring would erase).
     Blocked(String),
 }
 
@@ -132,7 +133,15 @@ pub fn inspect_undo(store: &Store, turn: &TurnChanges) -> UndoPlan {
         .files
         .iter()
         .map(|edit| {
-            let status = inspect_one(store, &edit.path, edit.before, edit.after);
+            let status = match inspect_one(store, &edit.path, edit.before, edit.after) {
+                UndoStatus::Ready if turn.command_paths.contains(&edit.path) => {
+                    UndoStatus::Blocked("also changed by a command in this turn".into())
+                }
+                UndoStatus::Ready if edit.interrupted => {
+                    UndoStatus::Blocked("changed between Axio's edits in this turn".into())
+                }
+                status => status,
+            };
             UndoItem {
                 path: edit.path.clone(),
                 before: edit.before,
@@ -149,8 +158,18 @@ pub fn inspect_undo(store: &Store, turn: &TurnChanges) -> UndoPlan {
     }
 }
 
+// Recorded paths are canonical. A directory can become a link while a
+// preview is open, even when the final file still has the expected bytes.
+fn unchanged_parent(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|p| fs::canonicalize(p).is_ok_and(|actual| actual == p))
+}
+
 fn inspect_one(store: &Store, path: &Path, before: Option<Digest>, after: Digest) -> UndoStatus {
     let shown = path.to_string_lossy();
+    if !unchanged_parent(path) {
+        return UndoStatus::Blocked("the containing folder changed or is unavailable".into());
+    }
     if let Err(failure) = ledger::check_protected(&shown, path) {
         return UndoStatus::Blocked(failure.message);
     }
@@ -190,8 +209,8 @@ fn blocked_from_failure(failure: super::Failure) -> UndoStatus {
 }
 
 /// Applies `plan` according to `choice`. Every eligible file is re-checked
-/// immediately before its atomic rename or unlink, so a concurrent edit is
-/// never overwritten.
+/// immediately before its atomic rename or unlink. Concurrent writers can
+/// still race that final check. There is no transaction across files.
 ///
 /// With [`UndoChoice::All`], returns `Err` without modifying any file if any
 /// item in `plan` has a conflict (including a file that changed since
@@ -274,6 +293,9 @@ fn restore_one(
     expected_after: Digest,
 ) -> Result<bool, RestoreProblem> {
     let shown = path.to_string_lossy();
+    if !unchanged_parent(path) {
+        return Err(RestoreProblem::Changed);
+    }
     ledger::check_protected(&shown, path).map_err(|f| RestoreProblem::Failed(f.message))?;
     let target = ledger::load(&shown, path).map_err(|f| RestoreProblem::Failed(f.message))?;
     let Some(current) = target.current else {
@@ -290,6 +312,9 @@ fn restore_one(
         // Re-check immediately before unlinking a created file.
         let now = ledger::load(&shown, path).map_err(|f| RestoreProblem::Failed(f.message))?;
         if now.current.map(|c| c.digest) != Some(expected_after) {
+            return Err(RestoreProblem::Changed);
+        }
+        if !unchanged_parent(path) {
             return Err(RestoreProblem::Changed);
         }
         fs::remove_file(path).map_err(|error| {
@@ -333,6 +358,9 @@ fn restore_one(
     // Narrow the TOCTOU window: verify the on-disk file still matches Axio's write.
     let now = ledger::load(&shown, path).map_err(|f| RestoreProblem::Failed(f.message))?;
     if now.current.map(|c| c.digest) != Some(expected_after) {
+        return Err(RestoreProblem::Changed);
+    }
+    if !unchanged_parent(path) {
         return Err(RestoreProblem::Changed);
     }
     temp.commit(path)

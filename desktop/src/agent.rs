@@ -147,6 +147,7 @@ pub struct Answer {
     pub tools: Vec<Step>,
     pub review: Option<Review>,
     last_request: u64,
+    receipt: Option<String>,
     // Why a turn that did not complete ended, in one plain line.
     pub cause: &'static str,
     // The engine's error output after `redact`.
@@ -419,6 +420,9 @@ impl Answer {
                 }
                 self.used = crate::choice::used(&v);
                 self.stop = stop(&v["stop"]).or(self.stop);
+                if v["cleanup"] == "complete" {
+                    self.receipt = crate::turn_files::digest(&v["desktop_turn"]);
+                }
                 self.usage = spent(&v["usage"], &v["cost"]);
                 self.messages = Vec::new();
                 let error = v["error"].as_str().unwrap_or_default();
@@ -885,6 +889,7 @@ impl Drop for Flight {
 #[derive(Default)]
 pub struct Agent {
     pub latest_id: u64,
+    pub turn_review: Option<std::sync::Arc<crate::turn_files::Review>>,
     elapsed_seconds: u64,
     last_update: u64,
     pub history: Vec<Answer>,
@@ -897,6 +902,26 @@ fn elapsed(seconds: u64) -> String {
 }
 
 impl Agent {
+    pub fn turn_files(&self) -> Option<crate::turn_files::Target> {
+        if self.latest_id == 0 || self.running() {
+            return None;
+        }
+        let last = self.history.last()?;
+        Some(crate::turn_files::Target {
+            run: self.latest_id,
+            root: last.root.clone(),
+            session: last.session.clone()?,
+            receipt: last.receipt.clone()?,
+        })
+    }
+
+    pub fn forget_turn_files(&mut self) {
+        self.turn_review = None;
+        if let Some(answer) = self.history.last_mut() {
+            answer.receipt = None;
+        }
+    }
+
     pub fn changes_link(&self) -> Option<String> {
         if self.latest_id == 0 || self.running() {
             return None;
@@ -1033,6 +1058,7 @@ impl Agent {
                     }
                 }
             })?;
+        self.forget_turn_files();
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
         self.last_update = 0;
@@ -1202,6 +1228,9 @@ impl Agent {
                     // result may only describe the interruption.
                     let finished =
                         status && f.error.is_none() && answer.outcome == Some("Complete");
+                    if f.error.is_some() || f.replies.is_none() {
+                        answer.receipt = None;
+                    }
                     answer.status = if f.stopped.is_some() && !finished {
                         "Stopped"
                     } else if let Some(e) = f.error {

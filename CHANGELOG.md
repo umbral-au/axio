@@ -15,6 +15,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Review one turn’s file edits](desktop/README.md#review-this-turn) in
+  Desktop. Check the diff and confirm before restoring earlier contents
+  or deleting files the turn created. ([#226](https://github.com/umbral-au/axio/pull/226))
 - [Name terminal tabs and view two shells side by side](desktop/README.md#terminal-and-shortcuts).
   Click to switch input or scroll either side without switching.
   ([#225](https://github.com/umbral-au/axio/pull/225))
@@ -246,6 +249,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- Block undo when a command changed the same file, another edit came
+  between two file writes, or the containing folder now points elsewhere.
+  ([#226](https://github.com/umbral-au/axio/pull/226))
 - [Combine several independent file edits](desktop/README.md#save-all-files-and-resolve-conflicts)
   without losing your selection. Undo restores the previous selection
   instead of selecting the whole file on macOS. Desktop recognizes

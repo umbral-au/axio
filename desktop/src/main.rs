@@ -35,6 +35,7 @@ mod syntax;
 mod terminal;
 mod theme;
 mod transcript;
+mod turn_files;
 mod ui;
 #[cfg(any(test, feature = "voice-demo"))]
 mod voice;
@@ -235,6 +236,7 @@ enum Command {
     ResetTerminal,
     Expand,
     NewTerminal(usize, Option<u64>),
+    TurnFiles(turn_files::Action, u64),
     SelectTerminal(u64),
     SplitTerminal(u64, Option<u64>),
     SingleTerminal(u64, u64),
@@ -443,6 +445,7 @@ struct Axio {
     file_browser: ui::Browser,
     dock_focus: gpui::FocusHandle,
     confirming: bool,
+    restoring_files: bool,
     creating_worktree: bool,
     git_check: Option<std::sync::Arc<()>>,
     // The newest model check. Unlike a prompt, it blocks nothing.
@@ -758,6 +761,7 @@ impl Axio {
             file_browser: ui::Browser::new(cx),
             dock_focus: cx.focus_handle(),
             confirming: false,
+            restoring_files: false,
             creating_worktree: false,
             git_check: None,
             checking: None,
@@ -953,7 +957,7 @@ impl Axio {
         }
     }
     fn decision_pending(&self, window: &Window) -> bool {
-        self.closing || self.confirming || window.has_active_prompt()
+        self.closing || self.confirming || self.restoring_files || window.has_active_prompt()
     }
     fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.projects.iter().any(|p| p.git_writing) {
@@ -1582,7 +1586,12 @@ impl Axio {
         })
     }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        // A different command cancels pending Git reads, never an approved write.
+        if self.restoring_files {
+            self.tell("Wait for the file restore to finish.");
+            cx.notify();
+            return;
+        }
+        // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         if let Command::ReviewCommit(message) = cmd {
             self.review_commit(message, window, cx);
@@ -2082,6 +2091,7 @@ impl Axio {
                     self.show_terminal(window, cx);
                 }
             }
+            Command::TurnFiles(action, run) => self.turn_files(action, run, window, cx),
             Command::SelectTerminal(id) => self.select_terminal(id, window, cx),
             Command::SplitTerminal(id, other) => self.split_terminal(id, other, window, cx),
             Command::SingleTerminal(..) => self.single_terminal(window, cx),

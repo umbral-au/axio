@@ -369,6 +369,16 @@ impl Out {
     }
 }
 
+fn snapshot_bytes(file: &File) -> Result<Vec<u8>, Error> {
+    const LIMIT: u64 = 32 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(Error::NoRecord);
+    }
+    Ok(bytes)
+}
+
 /// The only writer of one session. Dropping it releases the lock.
 pub struct Writer {
     id: String,
@@ -576,13 +586,33 @@ impl Store {
     /// and removes a torn final record. Damage before the final record, or
     /// a newer format, is reported without changing the file.
     pub fn open(&self, id: &str) -> Result<(Log, Writer), Error> {
+        self.open_checked(id, None)
+    }
+
+    /// Open only the exact committed log that was reviewed. Never repair it
+    /// on behalf of a delayed confirmation.
+    pub fn open_snapshot(&self, id: &str, expected: Digest) -> Result<(Log, Writer), Error> {
+        self.open_checked(id, Some(expected))
+    }
+
+    fn open_checked(&self, id: &str, expected: Option<Digest>) -> Result<(Log, Writer), Error> {
         let path = self.path(id, "jsonl")?;
         storage::directory(&self.dir, false)?;
         let mut file = storage::open(&path, Access::Existing)?;
         let lock = self.lock(id)?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+        if let Some(version) = expected {
+            bytes = snapshot_bytes(&file)?;
+            if crate::files::digest(&bytes) != version {
+                return Err(Error::NoRecord);
+            }
+        } else {
+            file.read_to_end(&mut bytes)?;
+        }
         let (log, valid) = Self::log(&bytes)?;
+        if expected.is_some() && (log.torn != 0 || log.committed != log.records.len()) {
+            return Err(Error::NoRecord);
+        }
         if log.header.format > FORMAT {
             return Err(Error::ReadOnly {
                 format: log.header.format,
@@ -613,6 +643,24 @@ impl Store {
             line: Vec::new(),
         };
         Ok((log, writer))
+    }
+
+    /// A bounded, read-only version of a complete saved log. The caller may
+    /// already hold the writer lock while issuing a receipt for a finished turn.
+    pub fn snapshot(&self, id: &str) -> Result<(Log, Digest), Error> {
+        let path = self.path(id, "jsonl")?;
+        storage::directory(&self.dir, false)?;
+        let bytes = snapshot_bytes(&storage::open(&path, Access::Read)?)?;
+        let (log, _) = Self::log(&bytes)?;
+        if log.header.id != id
+            || log.header.format != FORMAT
+            || log.torn != 0
+            || log.damage.is_some()
+            || log.committed != log.records.len()
+        {
+            return Err(Error::NoRecord);
+        }
+        Ok((log, crate::files::digest(&bytes)))
     }
 
     /// Reads a session without the lock and without changing it. A torn
@@ -740,7 +788,7 @@ impl Store {
 
     /// Whether a writer holds the session's lock. Taking a shared lock
     /// for a moment, without creating the lock file, tells.
-    fn locked(&self, id: &str) -> bool {
+    pub fn locked(&self, id: &str) -> bool {
         let Ok(file) = self
             .path(id, "lock")
             .and_then(|path| Ok(storage::open(&path, Access::Read)?))

@@ -30,7 +30,8 @@ and compare your work with a local branch. Review a whole file before
 one shell while you work in another.
 Add a patch or selection to a draft. Run two read-only turns in
 separate chats or [review individual edits and commands](desktop/README.md#ask-about-a-project)
-in one chat. Try the [sample project](desktop/README.md#try-it-without-a-provider)
+in one chat. [Review and undo the latest turn’s file edits](desktop/README.md#review-this-turn)
+before asking the next question. Try the [sample project](desktop/README.md#try-it-without-a-provider)
 without signing in.
 
 [Find](desktop/README.md#find-in-a-file-review-or-conversation) can reach

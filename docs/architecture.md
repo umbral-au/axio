@@ -68,6 +68,20 @@ invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
 
+A saved review turn with file edits can return a digest of the complete
+committed session log. Desktop keeps it with the run in memory. Its
+[turn review](../desktop/src/turn_files.rs) sends the session ID and
+digest to the bundled [engine](../src/ask/turn_files.rs) on a private
+pipe. The engine checks the workspace and last prompt on the active
+branch, then builds the preview from verified before and after blobs.
+Desktop treats diffs as plain text. Only the generated controls can
+request a confirmation. A confirmed restore also supplies the digest of
+the reviewed file list and diff. The engine verifies the same committed
+log under the writer lock, repeats the review and applies the shared
+undo checks before recording the outcome. A stale request cannot repair
+a torn log. Each file has a separate final check and rename or unlink.
+A concurrent filesystem change can still race that last operation.
+
 Stop asks for confirmation and checks the turn ID again.
 On macOS and Linux it sends SIGINT and allows a bounded wait for cleanup.
 On Windows it terminates the selected child, which can leave a partial
@@ -1403,6 +1417,9 @@ undoable changes. Prior and written file bytes are stored atomically in
 private content-addressed files under `blobs/<sha256>` (0700 directory,
 0600 files, no symlinks) beside `sessions/`. Resuming never opens blob
 files, and `/undo` verifies each blob's SHA-256 before restoring it.
+Live turns and replay both track whether each write started with the
+previous write's exact bytes. A broken chain or a command touching the
+same file prevents restoring it, even if the final bytes match.
 A partial undo removes only the edits it restored. Skipped files and
 failed writes remain eligible for retry, including after resume.
 A turn that also recorded shell changes keeps its command paths and

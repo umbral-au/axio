@@ -1742,3 +1742,47 @@ fn a_note_on_stderr_is_neither_shown_nor_taken_for_the_cause() {
         "Before.\nRefused shell (c1): Declined in Desktop.\nAfter."
     );
 }
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn turn_files_bind_to_the_reviewed_result_and_expire_on_new_input() {
+    let dir = fixture();
+    let data = fixture();
+    let mut agent = review_turn(
+        &dir,
+        &data,
+        serde_json::json!([
+            {"tool_call":{"id":"file","name":"write_file","arguments":{"path":"test.txt","content":"new file\n"}}}
+        ]),
+    );
+    let (run, first) = wait_review(&mut agent);
+    assert!(agent.turn_files().is_none());
+    agent.show_review(run, first, true);
+    assert!(agent.decide(run, first, true));
+    finish(&mut agent);
+    let target = agent.turn_files().unwrap();
+    assert_eq!(target.run, run);
+    let mut chat = crate::project::Chat {
+        agent,
+        ..Default::default()
+    };
+    let blocks = crate::transcript::blocks(&chat, true);
+    assert!(blocks.iter().any(|b| b.text().contains("Review this turn")));
+    let mut cmd = command(
+        Path::new(&std::env::var_os("AXIO_TEST_ENGINE").unwrap()),
+        &dir,
+        None,
+        Mode::Review,
+    );
+    let next = data.join("next.json");
+    std::fs::write(&next, r#"{"replies":[[{"text":"no changes"}]]}"#).unwrap();
+    cmd.env_clear()
+        .env("HOME", &*data)
+        .env("AXIO_DIR", &*data)
+        .env("AXIO_DEV_SCRIPT", next)
+        .env("PATH", "/usr/bin:/bin");
+    chat.agent.start(cmd, "what changed?").unwrap();
+    assert!(chat.agent.turn_files().is_none());
+    finish(&mut chat.agent);
+    assert!(chat.agent.turn_files().is_none());
+}

@@ -67,6 +67,21 @@ impl Default for Work {
     }
 }
 impl Project {
+    pub fn has_pending_edit(&self, target: &Path) -> bool {
+        let resolved = std::cell::OnceCell::new();
+        self.buffers.iter().any(|(name, buffer)| {
+            if !buffer.dirty() && buffer.conflict.is_none() {
+                return false;
+            }
+            let path = self.root.join(name);
+            path == target
+                || resolved
+                    .get_or_init(|| target.canonicalize().ok())
+                    .as_ref()
+                    .is_some_and(|file| path.canonicalize().is_ok_and(|actual| &actual == file))
+        })
+    }
+
     // A review may modify this working tree. Keep it exclusive until its
     // child has exited, including the interval after Stop closes the pipe.
     pub fn allows_turn(&self, mode: agent::Mode) -> bool {
@@ -900,18 +915,7 @@ pub(super) fn ready_action(p: &Project, id: u64, request: u64) -> Option<&agent:
     if !r.open || run != id || r.request != request {
         return None;
     }
-    if !r.shell()
-        && p.buffers.iter().any(|(path, buf)| {
-            (buf.dirty() || buf.conflict.is_some())
-                && (Path::new(path) == Path::new(&r.path)
-                    || p.root.join(path).canonicalize().is_ok_and(|file| {
-                        p.root
-                            .join(&r.path)
-                            .canonicalize()
-                            .is_ok_and(|other| file == other)
-                    }))
-        })
-    {
+    if !r.shell() && p.has_pending_edit(&p.root.join(&r.path)) {
         return None;
     }
     Some(r)

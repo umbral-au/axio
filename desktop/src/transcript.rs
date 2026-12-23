@@ -469,6 +469,12 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             }
         }
         out.extend(reply(&answer.text, |n| format!("axio:code/{i}/{n}")));
+        if i == last
+            && !chat.archived
+            && let Some(target) = chat.agent.turn_files()
+        {
+            crate::turn_files::blocks(&mut out, target.run, chat.agent.turn_review.as_deref());
+        }
         for line in [&answer.notice, &answer.usage] {
             if !line.is_empty() {
                 out.push(label(line.clone(), markdown::MUTED));

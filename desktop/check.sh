@@ -188,6 +188,8 @@ for option, marker in [("--test-save", b"Window trial passed."),
         sys.exit("The shell write trial did not finish.")
     if option == "--test-reopen" and b"Selection Find passed." not in run.stdout:
         sys.exit("The selected text search trial did not finish.")
+    if option == "--test-reopen" and b"Turn file restore passed." not in run.stdout:
+        sys.exit("The reviewed file restore trial did not finish.")
     if option == "--test-reopen" and b"Turn review passed." not in run.stdout:
         sys.exit("The tracked changes shortcut trial did not finish.")
     if option == "--test-reopen" and b"Bulk edit passed." not in run.stdout:

@@ -71,6 +71,33 @@ pub struct FileEdit {
     /// `None` when the file did not exist before the turn.
     pub before: Option<Digest>,
     pub after: Digest,
+    /// Whether something other than a file tool changed the file between
+    /// two of the turn's edits. Restoring `before` would lose that change.
+    pub interrupted: bool,
+}
+
+impl FileEdit {
+    pub fn new(path: PathBuf, before: Option<Digest>, after: Digest) -> FileEdit {
+        FileEdit {
+            path,
+            before,
+            after,
+            interrupted: false,
+        }
+    }
+
+    /// Folds in the turn's next edit of the same file, which found `before`
+    /// on disk.
+    pub fn extend(&mut self, before: Option<Digest>, after: Digest) {
+        self.interrupted |= before != Some(self.after);
+        self.after = after;
+    }
+
+    /// Whether the turn left the file as it found it. An interrupted edit
+    /// never counts, since matching bytes would hide the change it lost.
+    pub fn is_no_op(&self) -> bool {
+        !self.interrupted && self.before == Some(self.after)
+    }
 }
 
 /// Net file-tool changes and untracked command changes recorded in one turn.
@@ -399,13 +426,13 @@ impl Changes {
             .iter_mut()
             .find(|edit| edit.path == change.path)
         {
-            existing.after = change.after;
+            existing.extend(change.before, change.after);
         } else {
-            current.files.push(FileEdit {
-                path: change.path.clone(),
-                before: change.before,
-                after: change.after,
-            });
+            current.files.push(FileEdit::new(
+                change.path.clone(),
+                change.before,
+                change.after,
+            ));
         }
     }
 
@@ -431,7 +458,7 @@ impl Changes {
         self.turns
             .into_iter()
             .filter_map(|mut entry| {
-                entry.files.retain(|edit| edit.before != Some(edit.after));
+                entry.files.retain(|edit| !edit.is_no_op());
                 if entry.files.is_empty()
                     && entry.command_paths.is_empty()
                     && !entry.command_incomplete

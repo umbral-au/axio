@@ -766,7 +766,7 @@ in the target architecture. The user-facing behaviour is in
   file tool change, and the prior bytes. `/undo` lists the files in the
   latest change set and restores each only if it still matches the hash
   Axio recorded after its own write. If any file has changed, nothing is
-  restored until the user chooses. Restores are atomic.
+  restored until the user chooses. Each file is restored atomically.
 - **Scope.** Changes made by Axio's file tools. Files changed by commands
   are listed as untracked and never restored automatically.
 - **Depends on.** TOOL-005, TOOL-010, SES-001
@@ -781,8 +781,11 @@ in the target architecture. The user-facing behaviour is in
      for confirmation. A newer turn touching a target path or reporting
      an incomplete command scan blocks that restore, even after undoing
      the newer turn's file edits and resuming.
+  5. Block a file if its recorded edits do not form an unbroken chain,
+     a command also changed it that turn or its parent now resolves
+     elsewhere. Check the parent again before applying.
 - **Verification.** Unit test; PTY script
-- **Stage.** 06 · **Status.** Implemented. Statements 1 to 4 hold. Every
+- **Stage.** 06 · **Status.** Implemented. Statements 1 to 5 hold. Every
   `edit_file` and `write_file` call stores its prior and written bytes
   atomically as private content-addressed blobs beside `sessions/` and
   records `file_change` hashes in the session log; shell commands snapshot
@@ -816,6 +819,9 @@ in the target architecture. The user-facing behaviour is in
   `snapshot_detects_created_modified_same_length_and_deleted_files_skipping_ignored`,
   `undo_refuses_symlinks_hardlinks_and_corrupt_or_missing_blobs`,
   `conflict_diff_shows_unified_diff_and_handles_removed_and_binary_files`,
+  `undo_blocks_a_file_changed_outside_between_two_edits_of_a_turn`,
+  `undo_blocks_a_file_a_command_changed_in_the_same_turn`,
+  `undo_rechecks_the_parent_after_preview`,
   `undo_history_survives_compaction_and_branches_keep_their_own_changes`,
   `undo_records_forget_restored_files_from_seen_on_resume`) and
   `tests/cli/interactive/undo.rs`

@@ -163,6 +163,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
         .unwrap();
     eprintln!("Combine, undo, save conflict, redo and recovery passed.");
     review_changes(handle, cx, root).await;
+    turn_restore(handle, cx, root).await;
     replace_and_close(handle, cx, root);
     eprintln!(
         "Bulk edit passed. Toggled wrap, saved two Unicode files by shortcut and reopened a closed tab."
@@ -462,6 +463,118 @@ async fn review_changes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
         .unwrap();
     eprintln!(
         "Turn review passed. Only the latest completed write opened tracked project changes."
+    );
+}
+
+async fn turn_restore(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path::Path) {
+    use super::interaction::{draw, wait_for_answer};
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    let path = root.join("from-turn.txt");
+    let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
+    fs::write(data.join("turn.json"),serde_json::json!({"replies":[[
+        {"tool_call":{"id":"t1","name":"write_file","arguments":{"path":"from-turn.txt","content":"test\n"}}}
+    ],[{"text":"created"}]]}).to_string()).unwrap();
+    let run = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::NewChat, w, cx);
+            let (run, request) = super::scripted_review(app.project_mut(), "turn.json");
+            let a = &mut app.project_mut().chat_mut().agent;
+            a.show_review(run, request, true);
+            assert!(a.decide(run, request, true));
+            super::pump_until(a, |a| !a.running());
+            assert_eq!(a.turn_files().unwrap().run, run);
+            app.follow(&format!("axio:turn-files/{run}/extra"), w, cx);
+            app.follow(&format!("axio:undo-files/{run}"), w, cx);
+            assert!(!app.confirming && app.git_check.is_none());
+            run
+        })
+        .unwrap();
+    let settle = |cx: &mut AsyncApp| {
+        handle
+            .read_with(cx, |app, _| !app.restoring_files && app.git_check.is_none())
+            .unwrap()
+    };
+    for attempt in 0..4 {
+        assert_eq!(fs::read(&path).unwrap(), b"test\n");
+        handle
+            .update(cx, |app, w, cx| {
+                if attempt == 0 {
+                    app.work_mut().expanded = true;
+                    app.act(
+                        Command::TurnFiles(crate::turn_files::Action::Review, run),
+                        w,
+                        cx,
+                    );
+                    assert!(!app.work().expanded, "the terminal still hides the preview");
+                } else {
+                    app.follow(&format!("axio:turn-files/{run}"), w, cx);
+                }
+            })
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(8);
+        while !settle(cx) {
+            assert!(Instant::now() < until, "turn preview didn't finish");
+            cx.background_executor()
+                .timer(Duration::from_millis(10))
+                .await;
+        }
+        handle
+            .update(cx, |app, w, cx| {
+                let chat = app.project().chat();
+                assert!(chat.agent.turn_review.as_ref().unwrap().can_undo());
+                let blocks = crate::transcript::blocks(chat, true);
+                assert!(blocks.iter().any(|b| b.text().contains("+test")));
+                assert!(blocks.iter().any(|b| b.text().contains("Undo file edits")));
+                app.follow(&format!("axio:undo-files/{run}"), w, cx);
+                assert!(app.confirming && w.has_active_prompt());
+                if attempt == 2 {
+                    let p = app.project_mut();
+                    p.install_text("from-turn.txt", "test\n".into());
+                    p.buffers.get_mut("from-turn.txt").unwrap().text = "unsaved".into();
+                }
+            })
+            .unwrap();
+        draw(handle, cx);
+        if attempt == 1 {
+            fs::write(&path, b"later edit\n").unwrap();
+        }
+        if attempt != 0 {
+            list_key(handle, cx, "tab");
+        }
+        list_key(handle, cx, "enter");
+        wait_for_answer(handle, cx).await;
+        while !settle(cx) {
+            assert!(Instant::now() < until, "file restore didn't finish");
+            cx.background_executor()
+                .timer(Duration::from_millis(10))
+                .await;
+        }
+        if attempt == 1 {
+            assert_eq!(fs::read(&path).unwrap(), b"later edit\n");
+            fs::write(&path, b"test\n").unwrap();
+        }
+        if attempt == 2 {
+            handle
+                .update(cx, |app, _, _| {
+                    let buffer = app.project_mut().buffers.remove("from-turn.txt").unwrap();
+                    assert_eq!(buffer.text, "unsaved");
+                    assert!(app.project().chat().agent.turn_files().is_some());
+                })
+                .unwrap();
+        }
+    }
+    assert!(!path.exists());
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.project().chat().agent.turn_files().is_none());
+            app.follow(&format!("axio:undo-files/{run}"), w, cx);
+            assert!(!app.confirming);
+        })
+        .unwrap();
+    eprintln!(
+        "Turn file restore passed. Preview, Cancel, later edit, unsaved tab, confirmed removal and stale link."
     );
 }
 

@@ -94,6 +94,13 @@ fn main() -> ExitCode {
     let first = args.next();
     let command = first.as_deref().and_then(|arg| arg.to_str());
     match command {
+        Some("--desktop-turn") => {
+            return if args.next().is_none() {
+                ask::turn_files::main().into()
+            } else {
+                2.into()
+            };
+        }
         Some("ask") => return ask::main(args, false).into(),
         Some("-p" | "--print") => return ask::main(args, true).into(),
         Some("auth") => {
