@@ -476,9 +476,10 @@ opening. The list has the same
 which are **unencrypted text** on macOS and Linux.
 
 Quitting no longer asks about drafts and edits that have a copy. A copy
-lasts seven days from your last change to that draft, so quitting still
-asks once a draft is three days old. It also asks about the scratchpad,
-skipped drafts, follow-ups without a copy and running tasks.
+lasts seven days from your last change to that draft, or from when you
+queued a follow-up, so quitting still asks once one is three days old. It
+also asks about the scratchpad, skipped drafts, follow-ups without a copy
+and running tasks.
 
 - **A folder is missing, moved or slow.** The other projects open
   without it. After ten seconds at most, Axio names the folder it

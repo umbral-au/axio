@@ -194,6 +194,22 @@ fn quitting_asks_only_about_work_without_a_copy() {
 }
 
 #[test]
+fn quitting_asks_about_a_queued_message_that_could_expire() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.keep = Some(Keep::Drafts);
+    p.enable_recovery(&base, true, None).unwrap();
+    p.chat_mut().note = "later".into();
+    p.chat_mut().queue().unwrap();
+    assert!(p.unkept(), "it has no copy yet");
+    p.enable_queues(&base, true, now()).unwrap();
+    p.save_queues(now()).unwrap();
+    assert!(!p.unkept());
+    p.chat_mut().follow_ups[0].queued = now() - 4 * DAY;
+    assert!(p.unkept(), "it could be gone before the next launch");
+}
+
+#[test]
 fn a_later_choice_for_one_project_is_remembered_for_it() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();

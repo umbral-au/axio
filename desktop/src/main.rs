@@ -1049,7 +1049,7 @@ impl Axio {
             } else if incomplete {
                 "Some drafts could not be backed up. Save a copy before closing to keep them. All active turns and terminals will stop."
             } else if self.projects.iter().any(|p| p.keep.is_some() && p.dirty() && p.expires_soon()) {
-                "Some drafts are close to their seven-day limit and may be gone when you return. Save or send them to keep them. Work without a recovery copy will be lost. Active turns and terminals will stop."
+                "Some drafts or queued follow-ups are close to their seven-day limit and may be gone when you return. Save or send them to keep them. Work without a recovery copy will be lost. Active turns and terminals will stop."
             } else if self.projects.iter().any(|p|p.drafts.is_some()){
                 "Only projects with recovery enabled keep eligible drafts. Other unsaved edits will be lost. All active turns and terminals will stop."
             } else {

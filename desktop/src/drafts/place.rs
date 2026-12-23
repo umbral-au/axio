@@ -228,11 +228,12 @@ impl Project {
 
     // Whether a copy could expire before the person comes back to it.
     pub fn expires_soon(&self) -> bool {
+        let now = now();
+        let soon = |time: u64| now.saturating_sub(time) >= TTL - SOON;
+        let mut queues = self.work.chats.iter().map(|c| &c.follow_ups);
         let store = self.drafts.as_ref().and_then(|d| d.store.lock().ok());
-        store.is_some_and(|store| {
-            let mut times = store.entries.values().map(|(_, time)| *time);
-            times.any(|time| now().saturating_sub(time) >= TTL - SOON)
-        })
+        queues.any(|items| items.iter().any(|i| soon(i.queued)))
+            || store.is_some_and(|s| s.entries.values().any(|(_, time)| soon(*time)))
     }
 
     pub(super) fn chat_key(&self) -> Option<String> {
