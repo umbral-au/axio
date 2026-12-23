@@ -2559,12 +2559,56 @@ impl Axio {
                     .child(icon(Icon::Up))
                     .child("Send")
             } else {
-                primary(button("send", "Send", Icon::Up, Command::Ask, cx)).aria_label(keys::hint(
-                    "Send for confirmation, Command Return",
-                    "Send for confirmation, Control Enter",
-                ))
+                primary(button("send", "Send", Icon::Up, Command::Ask, cx)).aria_label(
+                    if a.consent.is_some() {
+                        keys::hint("Send, Command Return", "Send, Control Enter")
+                    } else {
+                        keys::hint(
+                            "Send for confirmation, Command Return",
+                            "Send for confirmation, Control Enter",
+                        )
+                    },
+                )
             });
         controls
+    }
+
+    /// What the chat's turns may do. It is a button while that can change.
+    fn access_status(&self, cx: &mut Context<Self>) -> Div {
+        let agent = &self.project().chat().agent;
+        let color = if agent.alone() || agent.access == Some(agent::Mode::Alone) {
+            STATUS_WARNING_FG
+        } else {
+            STATUS_INFO_FG
+        };
+        let fixed = if agent.alone() {
+            Some("Working without asking")
+        } else if agent.reviewing() {
+            Some("Review each action")
+        } else if agent.running() {
+            Some("Read-only agent")
+        } else if self.local_composer() {
+            Some("On this device")
+        } else if self.index == 0 {
+            Some("Read only by default")
+        } else {
+            None
+        };
+        let status = row().gap(px(7.)).flex_shrink_0().child(dot(color));
+        match fixed {
+            Some(text) => status.child(muted(text).text_color(color).flex_shrink_0()),
+            None => {
+                let label = agent
+                    .access
+                    .map_or("Asks when you send", agent::Mode::label);
+                status.child(
+                    button("access", label, Icon::Down, Command::Access, cx)
+                        .text_size(type_size(12.))
+                        .text_color(color)
+                        .aria_label(format!("What this chat may do, {label}")),
+                )
+            }
+        }
     }
 
     pub(super) fn local_composer(&self) -> bool {
@@ -2776,20 +2820,7 @@ impl Axio {
                     && window.viewport_size().width > px(840.) * self.text_size.factor(),
                 |s| s.child(muted("↑  Recall prompt").mr(px(8.))),
             )
-            .child(dot(STATUS_INFO_FG))
-            .child(
-                muted(if p.chat().agent.reviewing() {
-                    "Review each action"
-                } else if p.chat().agent.running() {
-                    "Read-only agent"
-                } else if self.local_composer() {
-                    "On this device"
-                } else {
-                    "Read only by default"
-                })
-                .text_color(STATUS_INFO_FG)
-                .flex_shrink_0(),
-            );
+            .child(self.access_status(cx));
         #[cfg(feature = "voice-demo")]
         let context = {
             let status;

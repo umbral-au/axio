@@ -266,7 +266,7 @@ impl Axio {
                 | Command::RememberProject(_) => Icon::Folder,
                 Command::ForgetRecent(_) | Command::DeleteFile => Icon::Close,
                 Command::Terminal => Icon::Terminal,
-                Command::Choose(_) => Icon::Chat,
+                Command::Choose(_) | Command::Access => Icon::Chat,
                 Command::NewChat => Icon::Note,
                 Command::Chat(..)
                 | Command::NextUnread

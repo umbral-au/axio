@@ -247,6 +247,23 @@ for n in range(53):
                 cwd=history, env=dict(env, AXIO_DEV_SCRIPT=str(long_script)), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, check=True, timeout=15)
     os.utime(data / "sessions" / f"{session}.jsonl", (1700000000 + n,) * 2)
+# Its own data folder keeps the saved chats above unchanged.
+work = root / "work"
+state = root / "work-data"
+for folder in [work, state]:
+    folder.mkdir(mode=0o700)
+turn = state / "turn.json"
+turn.write_text(json.dumps({"replies":[
+    [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}},
+     {"tool_call":{"id":"s","name":"shell","arguments":{"command":"sort made.txt > seen.txt"}}}],
+    [{"text":"Finished."}]]}))
+run = subprocess.run([bin_dir / app.name, "--window-trial", work, "--test-access"], cwd=root,
+                     env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                              AXIO_DEV_SCRIPT=str(turn)),
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Access passed." not in run.stdout:
+    sys.exit("The access trial did not finish.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

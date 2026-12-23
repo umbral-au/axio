@@ -1,3 +1,4 @@
+pub mod access;
 pub mod editor;
 pub mod history;
 pub mod interaction;
@@ -140,6 +141,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             eprintln!("Recent project passed.");
         } else if option == "--test-history" {
             history::run(handle, cx).await;
+        } else if option == "--test-access" {
+            access::run(handle, cx).await;
         } else {
             workspace(handle, cx).await;
             if option == "--test-reopen" {

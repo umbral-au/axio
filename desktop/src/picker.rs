@@ -908,6 +908,14 @@ impl Axio {
             };
             add("Saved chat organization…", state, ChatOrganization);
             add("Follow-up recovery…", &p.queue_summary(), FollowUpRecovery);
+            if !p.chat().agent.running() {
+                let access = p.chat().agent.access;
+                add(
+                    "What this chat may do…",
+                    access.map_or("Asks when you send", agent::Mode::label),
+                    Access,
+                );
+            }
             #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
             if !work::scripted() && !p.chat().agent.running() {
                 let choice = &p.chat().agent.choice;

@@ -25,6 +25,18 @@ const LIMIT: usize = 4 * 1024 * 1024;
 pub enum Mode {
     ReadOnly,
     Review,
+    // Review's channel, answered by Axio instead of the user.
+    Alone,
+}
+
+impl Mode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::ReadOnly => "Read only",
+            Mode::Review => "Asks before each action",
+            Mode::Alone => "Works without asking",
+        }
+    }
 }
 
 pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Command {
@@ -40,7 +52,7 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
             "--deny",
             "edit_file",
         ]),
-        Mode::Review => cmd.arg("--desktop-review"),
+        Mode::Review | Mode::Alone => cmd.arg("--desktop-review"),
     };
     if let Some(model) = model {
         cmd.args(["--model", model]);
@@ -862,6 +874,7 @@ struct Flight {
     child: Child,
     events: Receiver<Output>,
     replies: Option<mpsc::SyncSender<Value>>,
+    alone: bool,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
@@ -895,6 +908,10 @@ pub struct Agent {
     pub history: Vec<Answer>,
     pub session: Option<String>,
     pub choice: crate::choice::Choice,
+    /// What the user last let this chat's turns do.
+    pub access: Option<Mode>,
+    /// The provider the user agreed to send this folder's work to.
+    pub consent: Option<String>,
     flight: Option<Flight>,
 }
 fn elapsed(seconds: u64) -> String {
@@ -992,6 +1009,7 @@ impl Agent {
         let (replies, decisions) = mpsc::sync_channel::<Value>(1);
         let flight = Flight {
             replies: review.then_some(replies),
+            alone: false,
             started: Instant::now(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             child,
@@ -1083,6 +1101,39 @@ impl Agent {
     }
     pub fn reviewing(&self) -> bool {
         self.flight.as_ref().is_some_and(|f| f.replies.is_some())
+    }
+
+    /// What a turn may do without asking again, for the same provider only.
+    pub fn agreed(&self, provider: &str) -> Option<Mode> {
+        self.access
+            .filter(|_| self.consent.as_deref() == Some(provider))
+    }
+
+    /// Lets Axio approve the running turn's actions as they arrive.
+    pub fn leave_alone(&mut self) {
+        if let Some(f) = &mut self.flight {
+            f.alone = f.replies.is_some();
+        }
+    }
+    pub fn alone(&self) -> bool {
+        self.flight.as_ref().is_some_and(|f| f.alone)
+    }
+
+    /// Approves the waiting action of a turn that works alone. A change to a
+    /// file with unsaved edits stays with the user, who can lose them.
+    pub fn approve_alone(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
+        if !self.alone() {
+            return false;
+        }
+        let Some((run, review)) = self.pending_review() else {
+            return false;
+        };
+        if !review.shell() && unsaved(&review.path) {
+            return false;
+        }
+        let request = review.request;
+        self.show_review(run, request, true);
+        self.decide(run, request, true)
     }
 
     pub fn pending_review(&self) -> Option<(u64, &Review)> {

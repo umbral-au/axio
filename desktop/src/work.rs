@@ -1,7 +1,10 @@
 mod terminals;
 use super::*;
-use crate::{project::Chat, terminal::Terminal};
-use std::time::Duration;
+use crate::{
+    project::{Buffer, Chat},
+    terminal::Terminal,
+};
+use std::{collections::BTreeMap, time::Duration};
 pub(super) use terminals::terminal_label;
 
 #[cfg(unix)]
@@ -66,20 +69,24 @@ impl Default for Work {
         }
     }
 }
+fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, target: &Path) -> bool {
+    let resolved = std::cell::OnceCell::new();
+    buffers.iter().any(|(name, buffer)| {
+        if !buffer.dirty() && buffer.conflict.is_none() {
+            return false;
+        }
+        let path = root.join(name);
+        path == target
+            || resolved
+                .get_or_init(|| target.canonicalize().ok())
+                .as_ref()
+                .is_some_and(|file| path.canonicalize().is_ok_and(|actual| &actual == file))
+    })
+}
+
 impl Project {
     pub fn has_pending_edit(&self, target: &Path) -> bool {
-        let resolved = std::cell::OnceCell::new();
-        self.buffers.iter().any(|(name, buffer)| {
-            if !buffer.dirty() && buffer.conflict.is_none() {
-                return false;
-            }
-            let path = self.root.join(name);
-            path == target
-                || resolved
-                    .get_or_init(|| target.canonicalize().ok())
-                    .as_ref()
-                    .is_some_and(|file| path.canonicalize().is_ok_and(|actual| &actual == file))
-        })
+        pending_edit(&self.root, &self.buffers, target)
     }
 
     // A review may modify this working tree. Keep it exclusive until its
@@ -281,7 +288,12 @@ impl Axio {
                             let before = chat.waiting();
                             #[cfg(axio_appkit)]
                             let waiting = chat.agent.pending_review().is_some();
-                            if chat.agent.pump() {
+                            let changed = chat.agent.pump();
+                            // Before anything counts or announces a review.
+                            let approved = chat.agent.approve_alone(|path| {
+                                pending_edit(&p.root, &p.buffers, &p.root.join(path))
+                            });
+                            if changed || approved {
                                 if chat.remember_pending && chat.agent.session.is_some() {
                                     assigned.push(n);
                                 }
@@ -770,6 +782,12 @@ impl Axio {
         let index = self.index;
         let selected = self.project().selected;
         let session = self.project().chat().agent.session.clone();
+        let provider = plan.as_ref().map_or("", choice::Plan::provider).to_owned();
+        let agreed = self.project().chat().agent.agreed(&provider);
+        if let Some(mode) = agreed.filter(|&mode| self.project().allows_turn(mode)) {
+            self.start_turn(mode, plan.as_ref(), &prompt, window, cx);
+            return;
+        }
         let can_review = self.project().allows_turn(agent::Mode::Review);
         let (title, mut detail) = match &plan {
             None => (
@@ -791,6 +809,8 @@ impl Axio {
         ];
         if can_review {
             choices.push(PromptButton::new("Review actions"));
+            choices.push(PromptButton::new("Work without asking"));
+            detail.push_str(&format!("\n\n{REMEMBERED}"));
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
@@ -800,6 +820,7 @@ impl Axio {
             let mode = match decision.await {
                 Ok(1) => Some(agent::Mode::ReadOnly),
                 Ok(2) if can_review => Some(agent::Mode::Review),
+                Ok(3) if can_review => Some(agent::Mode::Alone),
                 _ => None,
             };
             let _ = this.update_in(cx, move |app, window, cx| {
@@ -818,44 +839,117 @@ impl Axio {
                 {
                     return;
                 }
-                let result = executable().and_then(|path| {
-                    let model = plan.as_ref().map(choice::Plan::model);
-                    let mut cmd = agent::command(&path, &app.project().root, model, mode);
-                    if let Some(plan) = &plan {
-                        cmd.args(["--reasoning", plan.reasoning()]);
-                    }
-                    let chat = app.project_mut().chat_mut();
-                    let agent = &mut chat.agent;
-                    #[cfg(feature = "voice-local")]
-                    let full = agent.history.len() == agent::HISTORY_LIMIT;
-                    agent.start(cmd, &prompt)?;
-                    #[cfg(feature = "voice-local")]
-                    if full {
-                        chat.dialogue.retire_agent_turn();
-                    }
-                    if let (Some(plan), Some(answer)) = (&plan, agent.history.last_mut()) {
-                        answer.used = plan.label();
-                    }
-                    Ok(())
-                });
-                match result {
-                    Ok(()) => {
-                        app.project_mut().chat_mut().unread = false;
-                        app.project_mut().chat_mut().note.clear();
-                        app.follow_reply();
-                        app.display_chat(window, cx);
-                        app.watch_work(window, cx);
-                    }
-                    Err(e) => {
-                        app.fail(format!("Could not start the bundled Axio engine. {e}"));
-                        cx.notify()
-                    }
+                // Read only was the one choice while another chat runs, so it
+                // says nothing about the turns after this one.
+                if can_review {
+                    let agent = &mut app.project_mut().chat_mut().agent;
+                    agent.access = Some(mode);
+                    agent.consent = Some(provider);
                 }
+                app.start_turn(mode, plan.as_ref(), &prompt, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn start_turn(
+        &mut self,
+        mode: agent::Mode,
+        plan: Option<&choice::Plan>,
+        prompt: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let result = executable().and_then(|path| {
+            let model = plan.map(choice::Plan::model);
+            let mut cmd = agent::command(&path, &self.project().root, model, mode);
+            if let Some(plan) = plan {
+                cmd.args(["--reasoning", plan.reasoning()]);
+            }
+            let chat = self.project_mut().chat_mut();
+            let agent = &mut chat.agent;
+            #[cfg(feature = "voice-local")]
+            let full = agent.history.len() == agent::HISTORY_LIMIT;
+            agent.start(cmd, prompt)?;
+            if mode == agent::Mode::Alone {
+                agent.leave_alone();
+            }
+            #[cfg(feature = "voice-local")]
+            if full {
+                chat.dialogue.retire_agent_turn();
+            }
+            if let (Some(plan), Some(answer)) = (plan, agent.history.last_mut()) {
+                answer.used = plan.label();
+            }
+            Ok(())
+        });
+        match result {
+            Ok(()) => {
+                self.project_mut().chat_mut().unread = false;
+                self.project_mut().chat_mut().note.clear();
+                self.follow_reply();
+                self.display_chat(window, cx);
+                self.watch_work(window, cx);
+            }
+            Err(e) => {
+                self.fail(format!("Could not start the bundled Axio engine. {e}"));
+                cx.notify()
+            }
+        }
+    }
+
+    /// Changes what this chat's next turns may do. It sends nothing.
+    pub fn choose_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.project().chat().agent.running() || self.decision_pending(window)
+        {
+            return;
+        }
+        let (index, selected) = (self.index, self.project().selected);
+        let now = self.project().chat().agent.access;
+        let decision = window.prompt(
+            PromptLevel::Info,
+            "What may this chat do?",
+            Some(&format!(
+                "Now: {}\n\n{ACCESS}\n\nThis sends nothing.",
+                now.map_or("Asks when you send", agent::Mode::label)
+            )),
+            &[
+                PromptButton::cancel("Cancel"),
+                PromptButton::new("Read only"),
+                PromptButton::new("Review actions"),
+                PromptButton::new("Work without asking"),
+            ],
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let mode = match decision.await {
+                Ok(1) => Some(agent::Mode::ReadOnly),
+                Ok(2) => Some(agent::Mode::Review),
+                Ok(3) => Some(agent::Mode::Alone),
+                _ => None,
+            };
+            let _ = this.update(cx, move |app, cx| {
+                app.confirming = false;
+                let Some(mode) = mode else { return };
+                if app.index != index || app.project().selected != selected {
+                    return;
+                }
+                let agent = &mut app.project_mut().chat_mut().agent;
+                if agent.running() {
+                    return;
+                }
+                agent.access = Some(mode);
+                app.tell(format!("This chat: {}. Nothing sent.", mode.label()));
+                cx.notify();
             });
         })
         .detach();
     }
 }
+
+const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
 
 fn excerpt(
     path: &str,
@@ -923,7 +1017,7 @@ pub(super) fn ready_action(p: &Project, id: u64, request: u64) -> Option<&agent:
 
 fn consent_detail(root: &std::path::Path) -> String {
     format!(
-        "Project on this device\n{}\n\nThe provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Read only blocks edits and commands. Review actions asks before each file change or shell command. Tool results go back to the provider.",
+        "Project on this device\n{}\n\nThe provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.\n\n{ACCESS}",
         root.display()
     )
 }

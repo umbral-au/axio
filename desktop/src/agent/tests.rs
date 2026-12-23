@@ -1786,3 +1786,123 @@ fn turn_files_bind_to_the_reviewed_result_and_expire_on_new_input() {
     finish(&mut chat.agent);
     assert!(chat.agent.turn_files().is_none());
 }
+
+fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) -> Agent {
+    let script = data.join("script.json");
+    std::fs::write(
+        &script,
+        serde_json::json!({"replies":[calls,[{"text":"finished"}]]}).to_string(),
+    )
+    .unwrap();
+    let mut cmd = command(
+        Path::new(&std::env::var_os("AXIO_TEST_ENGINE").unwrap()),
+        dir,
+        None,
+        Mode::Alone,
+    );
+    cmd.args(flags)
+        .env_clear()
+        .env("HOME", data)
+        .env("AXIO_DIR", data)
+        .env("AXIO_DEV_SCRIPT", script)
+        .env("PATH", "/usr/bin:/bin");
+    let mut a = Agent::default();
+    a.start(cmd, "work").unwrap();
+    a.leave_alone();
+    a
+}
+
+fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
+    let end = Instant::now() + Duration::from_secs(8);
+    while a.running() {
+        a.pump();
+        a.approve_alone(&unsaved);
+        assert!(Instant::now() < end, "{}", a.last().status);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn a_turn_that_works_alone_edits_and_runs_commands_without_a_decision() {
+    let (dir, data) = (fixture(), fixture());
+    let mut a = alone_turn(
+        &dir,
+        &data,
+        serde_json::json!([
+            {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}},
+            {"tool_call":{"id":"s","name":"shell","arguments":{"command":"echo $(cat made.txt) > seen.txt"}}}
+        ]),
+        &[],
+    );
+    assert!(a.alone());
+    finish_alone(&mut a, |_| false);
+    assert_eq!(a.last().status, "Complete", "{}", a.last().cause);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("seen.txt")).unwrap(),
+        "tide\n"
+    );
+    assert!(a.last().tools.iter().all(|s| s.result == "Done"));
+    assert!(!a.alone(), "the next turn starts without this one's access");
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn working_alone_keeps_deny_rules_and_waits_for_unsaved_edits() {
+    let (dir, data) = (fixture(), fixture());
+    let mut a = alone_turn(
+        &dir,
+        &data,
+        serde_json::json!([
+            {"tool_call":{"id":"s","name":"shell","arguments":{"command":"touch denied"}}},
+            {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"open.txt","content":"agent"}}}
+        ]),
+        &["--deny", "shell"],
+    );
+    let end = Instant::now() + Duration::from_secs(6);
+    while a.pending_review().is_none() {
+        a.pump();
+        assert!(!a.approve_alone(|path| path == "open.txt"));
+        assert!(a.running() && Instant::now() < end, "{}", a.last().status);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!dir.join("open.txt").exists());
+    assert!(a.approve_alone(|_| false), "saving the edits lets it go on");
+    finish_alone(&mut a, |_| false);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("open.txt")).unwrap(),
+        "agent"
+    );
+    assert!(!dir.join("denied").exists());
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn a_reviewed_turn_is_never_approved_for_the_user() {
+    let (dir, data) = (fixture(), fixture());
+    let mut a = review_turn(
+        &dir,
+        &data,
+        serde_json::json!([{"tool_call":{"id":"s","name":"shell","arguments":{"command":"touch no"}}}]),
+    );
+    let (run, _) = wait_review(&mut a);
+    assert!(!a.approve_alone(|_| false));
+    assert!(a.pending_review().is_some());
+    assert!(a.stop_target(run));
+    finish(&mut a);
+    assert!(!dir.join("no").exists());
+}
+
+#[test]
+fn agreed_access_covers_one_provider_and_carries_to_a_new_chat() {
+    let mut p = crate::Project::default();
+    assert!(p.chat().agent.agreed("openai").is_none());
+    let agent = &mut p.chat_mut().agent;
+    agent.access = Some(Mode::Alone);
+    assert!(agent.agreed("openai").is_none(), "access is not consent");
+    agent.consent = Some("openai".into());
+    p.new_chat();
+    let agent = &p.chat().agent;
+    assert!(agent.agreed("openai") == Some(Mode::Alone));
+    assert!(agent.agreed("anthropic").is_none());
+}

@@ -1113,8 +1113,29 @@ line and exact selection. Undo removes it in one step. The whole draft
 must fit in 64 KiB. Axio skips likely secrets, but detection is imperfect.
 Read the draft before sending.
 
-Choose **Read only** to block file changes and shell commands for the
-turn. Choose **Review actions** to consider each proposal individually.
+Choose what the agent may do:
+
+- **Read only** blocks file changes and shell commands.
+- **Review actions** asks you about each proposal.
+- **Work without asking** lets the agent change files in the project
+  folder and run commands until the turn ends.
+
+Axio remembers the choice for this chat and for new chats in the same
+folder until you close the project. Later prompts then go straight to
+the agent. Axio asks again if you change provider or open a saved chat.
+To change it, use the button under the prompt or **What this chat may
+do…** in Commands. That sends nothing.
+
+**Work without asking** runs commands with your account permissions.
+They can change files outside the project and use the network. Deny rules
+in your settings still apply. The turn pauses for you if it wants to
+change a file with unsaved edits, and goes on once you save them. Hidden
+paths, changes over 32 KiB, background processes and commands over one
+line are refused. **Review this turn** can undo its file edits but not
+the effects of its commands. For work you may want to throw away,
+[start a task in a worktree](#start-a-task-in-a-worktree) first.
+
+With **Review actions**:
 
 - **Review change** shows the full hunk for a project file. Choose
   **Apply…** and confirm **Apply once** to write it to disk. Save any
@@ -1148,7 +1169,7 @@ such a change by hand.
 
 Two read-only turns can run in separate chats in the same open project.
 Each requires its own confirmation, uses a separate session and can
-incur provider charges. A turn with **Review actions** needs the project
+incur provider charges. A turn that can change files needs the project
 to itself until the engine exits. You can type a follow-up while waiting.
 **View run** returns to the only running chat. With two turns running,
 use **Activity** to choose one.
@@ -1337,7 +1358,8 @@ empty composer. **Make next** (Shift+Enter) moves it to the front and
 leaves your draft alone. To discard one follow-up, select **Remove…**
 (⇧⌘⌫ on macOS or Ctrl+Shift+Delete elsewhere) and confirm. Axio checks
 the selection again and keeps the message if it cannot update queue
-recovery. Sending still requires the usual confirmation.
+recovery. Sending asks first if
+the chat has no remembered choice.
 Completing a turn never submits a follow-up. Finish the queue before
 archiving the chat.
 
