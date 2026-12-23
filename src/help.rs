@@ -70,11 +70,11 @@ the repository root to the working directory.
 
 Settings are JSON files: user-settings.json in that same folder, then
 the project's .axio/project-settings.json and .axio/local-settings.json.
-AXIO_MODEL and flags override them. A project's ask and deny rules apply
-at once, unless you decline its folder. Its model and reasoning level
-wait until you trust the folder. It can never add allow rules or
-endpoints. axio asks about a folder once, and again when what those
-files would apply changes.
+AXIO_MODEL and flags override them. A project's settings can add ask and
+deny rules, which apply at once unless you decline its folder. They can
+choose the model and reasoning level, which wait until you trust it, but
+never allow rules or endpoints. axio asks about a folder once, and again
+when what those files would apply changes.
 
 Exit status: 0 success, 1 failure, 2 usage or input error, 130 interrupted.";
 
