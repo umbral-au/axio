@@ -62,7 +62,9 @@ impl Picker {
                     "Open project…"
                 }
                 .to_owned();
-                if row.locked {
+                if row.incomplete {
+                    hint = "Incomplete checkout".into();
+                } else if row.locked {
                     hint.push_str(" · Locked");
                 }
                 if open.is_some_and(Project::dirty) {
@@ -141,6 +143,14 @@ impl Axio {
                 .as_ref()
                 .is_some_and(|p| p.loading.is_none() && p.shows(&at, &self.field.text()))
         {
+            return;
+        }
+        if at.row.incomplete {
+            self.dismiss_picker(window, cx);
+            self.fail(
+                "This worktree has not finished checking out. Check it in Git before opening it.",
+            );
+            cx.notify();
             return;
         }
         if worktrees::same(&at.row.path, &at.root) {
@@ -272,6 +282,7 @@ mod tests {
             path: Path::new("repositories").join("group").join(suffix),
             head: "abcde12345".repeat(4),
             locked: false,
+            incomplete: false,
         });
         p.fill_worktrees(
             Path::new("root"),

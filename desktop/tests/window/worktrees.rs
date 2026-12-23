@@ -169,7 +169,175 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
             app.capture();
         })
         .unwrap();
+    task_workflow(handle, original, cx).await;
     eprintln!(
         "Worktree switching passed. Checked branch filtering, cancellation, stale clicks and independent drafts."
     );
+}
+
+async fn branches(handle: WindowHandle<Axio>, command: &str, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Commands, w, cx);
+            app.field.set(command, 8, command.len(), "", cx);
+            app.update_picker(0, w, cx);
+            let p = app.picker.as_ref().unwrap();
+            assert!(
+                p.matches
+                    .first()
+                    .is_some_and(|&i| p.entries[i].label.starts_with(command)),
+                "Missing {command} in Commands"
+            );
+            app.choose(w, cx);
+        })
+        .unwrap();
+    settle(handle, cx).await;
+}
+
+async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
+    use std::time::{Duration, Instant};
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Project(original), w, cx))
+        .unwrap();
+    branches(handle, "Compare with branch", cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.choose(w, cx);
+            assert!(!app.project().comparing);
+            assert!(app.picker.is_some());
+            app.field.set("reef-branch", 26, 11, "", cx);
+            app.choose(w, cx);
+            assert!(app.project().comparing);
+            assert!(app.editor.focused(w, cx));
+        })
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while handle
+        .read_with(cx, |app, _| app.project().comparing)
+        .unwrap()
+    {
+        assert!(Instant::now() < end);
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    handle
+        .read_with(cx, |app, _| {
+            let snap = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+            assert_eq!(snap.files.len(), 1);
+            assert_eq!(snap.files[0].path, "wave.txt");
+            assert_eq!(snap.files[0].added, 3);
+        })
+        .unwrap();
+    eprintln!("Branch review passed.");
+
+    branches(handle, "New task worktree", cx).await;
+    let stale = handle
+        .update(cx, |app, w, cx| {
+            let p = app.picker.as_ref().unwrap();
+            let old = p.entries[p.matches[0]].command.clone();
+            app.act(Command::CancelField, w, cx);
+            old
+        })
+        .unwrap();
+    branches(handle, "New task worktree", cx).await;
+    let name = if cfg!(axio_appkit) {
+        "mac-tide"
+    } else {
+        "new-tide"
+    };
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set("reef-branch", 26, 11, "", cx);
+            app.update_picker(0, w, cx);
+            app.act(stale, w, cx);
+            assert_eq!(app.field.text(), "reef-branch");
+            app.choose(w, cx);
+            assert!(app.field.text().is_empty());
+            let used = "shutdown";
+            assert!(app.project().root.with_file_name(used).exists());
+            app.field.set(used, 27, used.len(), "", cx);
+            app.choose(w, cx);
+        })
+        .unwrap();
+    settle(handle, cx).await;
+    let destination = handle
+        .update(cx, |app, w, cx| {
+            assert!(!w.has_active_prompt());
+            assert!(
+                app.picker
+                    .as_ref()
+                    .unwrap()
+                    .task_error
+                    .as_ref()
+                    .is_some_and(|(text, m)| text == "shutdown" && m.contains("exists"))
+            );
+            app.field.set(name, 27, name.len(), "", cx);
+            app.update_picker(0, w, cx);
+            let path = app.project().root.with_file_name(name);
+            assert!(!path.exists());
+            app.choose(w, cx);
+            app.act(Command::CancelField, w, cx);
+            path
+        })
+        .unwrap();
+    settle(handle, cx).await;
+    assert!(!destination.exists());
+    #[cfg(feature = "window-trial")]
+    {
+        use crate::window_trial::interaction::{draw, wait_for_answer};
+        branches(handle, "New task worktree", cx).await;
+        handle
+            .update(cx, |app, w, cx| {
+                app.field.set("reef-branch", 26, 11, "", cx);
+                app.choose(w, cx);
+                app.field.set(name, 27, name.len(), "", cx);
+            })
+            .unwrap();
+        for allow in [false, true] {
+            handle.update(cx, |app, w, cx| app.choose(w, cx)).unwrap();
+            settle(handle, cx).await;
+            draw(handle, cx);
+            handle
+                .update(cx, |app, w, _| {
+                    assert!(w.has_active_prompt(), "{}", app.notice.text)
+                })
+                .unwrap();
+            if allow {
+                list_key(handle, cx, "tab");
+            }
+            list_key(handle, cx, "enter");
+            wait_for_answer(handle, cx).await;
+            if allow {
+                handle
+                    .update(cx, |app, w, cx| {
+                        if app.picker.as_ref().is_some_and(|p| p.loading.is_some()) {
+                            assert!(!app.decision_pending(w), "Git must not block Stop");
+                            assert!(!app.may_close(w, cx));
+                            assert!(app.notice.text.contains("worktree"));
+                        }
+                    })
+                    .unwrap();
+            }
+            settle(handle, cx).await;
+            handle
+                .read_with(cx, |app, _| {
+                    assert_eq!(destination.exists(), allow, "{}", app.notice.text);
+                    assert_eq!(app.index != original, allow);
+                    if allow {
+                        assert_eq!(app.project().root, destination);
+                        assert!(destination.join(".git").is_file());
+                        assert!(
+                            !destination.join("wave.txt").exists(),
+                            "must start at the chosen base"
+                        );
+                        assert!(!app.work().busy());
+                    } else {
+                        assert_eq!(app.field.text(), name);
+                    }
+                })
+                .unwrap();
+        }
+        eprintln!("New task worktree passed.");
+    }
 }

@@ -426,14 +426,18 @@ impl Axio {
             );
         }
         use changes::Scope::*;
-        let (title, description) = match p.change_scope {
-            Tracked => ("Tracked changes", "Saved files compared with HEAD"),
-            Staged => ("Staged changes", "Index compared with HEAD"),
-            Unstaged => ("Unstaged changes", "Saved files compared with the index"),
-            Untracked => (
-                "Untracked files",
-                "Visible new text files, filtered for secrets",
-            ),
+        let (title, description) = if p.since.is_some() {
+            ("Branch changes", "Tracked files since the branches split")
+        } else {
+            match p.change_scope {
+                Tracked => ("Tracked changes", "Saved files compared with HEAD"),
+                Staged => ("Staged changes", "Index compared with HEAD"),
+                Unstaged => ("Unstaged changes", "Saved files compared with the index"),
+                Untracked => (
+                    "Untracked files",
+                    "Visible new text files, filtered for secrets",
+                ),
+            }
         };
         if p.comparing {
             return list
@@ -452,7 +456,7 @@ impl Axio {
             (Unstaged, "Unstaged"),
             (Untracked, "Untracked"),
         ] {
-            let selected = p.change_scope == scope;
+            let selected = p.since.is_none() && p.change_scope == scope;
             scopes = scopes.child(
                 div()
                     .id(label)
@@ -480,7 +484,42 @@ impl Axio {
                     })),
             );
         }
-        list = list.child(scopes).child(muted(description).mb(px(6.)));
+        use crate::picker::branches::Purpose;
+        list = list
+            .child(scopes)
+            .child(
+                row()
+                    .gap(px(6.))
+                    .flex_shrink_0()
+                    .child(
+                        button(
+                            "compare-branch",
+                            "Compare…",
+                            Icon::Branch,
+                            Command::Branches(Purpose::Compare),
+                            cx,
+                        )
+                        .aria_label("Compare with branch"),
+                    )
+                    .child(
+                        button(
+                            "task-worktree",
+                            "New worktree…",
+                            None,
+                            Command::Branches(Purpose::NewTask),
+                            cx,
+                        )
+                        .aria_label("New task worktree"),
+                    ),
+            )
+            .when_some(p.since.as_ref(), |s, base| {
+                s.child(
+                    muted(format!("Since {}", base.name))
+                        .truncate()
+                        .text_color(STATUS_INFO_FG),
+                )
+            })
+            .child(muted(description).mb(px(6.)));
         let snapshot = match &p.snapshot {
             Some(Ok(s)) => s,
             Some(Err(e)) => {
@@ -521,7 +560,9 @@ impl Axio {
             .files
             .iter()
             .fold((0, 0), |(a, r), c| (a + c.added, r + c.removed));
-        let base = if matches!(p.change_scope, Untracked | Unstaged) {
+        let base = if p.since.is_some() {
+            format!("Base · {}", snapshot.base)
+        } else if matches!(p.change_scope, Untracked | Unstaged) {
             String::new()
         } else if snapshot.base.is_empty() {
             "Empty tree".into()
@@ -594,6 +635,9 @@ impl Axio {
                                     "Refresh to check for changes"
                                 } else {
                                     match p.change_scope {
+                                        Tracked if p.since.is_some() => {
+                                            "No tracked changes since the split"
+                                        }
                                         Tracked => "No tracked changes",
                                         Staged => "No staged changes",
                                         Unstaged => "No unstaged changes",
@@ -603,6 +647,8 @@ impl Axio {
                         )
                         .child(muted(if has_drafts {
                             "Review your unsaved edits above."
+                        } else if p.since.is_some() {
+                            "Choose Untracked to check new files."
                         } else {
                             "Refresh to check again."
                         }))

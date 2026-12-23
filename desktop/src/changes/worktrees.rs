@@ -1,6 +1,7 @@
 //! Existing worktrees of the open repository. Listing reads only the
 //! repository's own records. Axio opens a listed folder only in `verify`,
-//! once it has been chosen, and never changes the repository.
+//! once it has been chosen. Only the separate task command writes to Git.
+pub mod task;
 use super::{Run, TIME, git};
 use std::io::{ErrorKind, Read};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
@@ -25,6 +26,7 @@ pub struct Worktree {
     /// Full commit ID, or empty before the first commit.
     pub head: String,
     pub locked: bool,
+    pub incomplete: bool,
 }
 pub struct Listing {
     pub rows: Vec<Worktree>,
@@ -42,6 +44,15 @@ pub fn list(root: &Path) -> Result<Listing, &'static str> {
 
 /// Checks a chosen worktree again and returns its canonical folder.
 pub fn verify(root: &Path, selected: &Worktree) -> Result<PathBuf, &'static str> {
+    if selected.incomplete {
+        return Err(
+            "This worktree has not finished checking out. Check it in Git before opening it.",
+        );
+    }
+    registered(root, selected)
+}
+
+fn registered(root: &Path, selected: &Worktree) -> Result<PathBuf, &'static str> {
     let deadline = Instant::now() + TIME;
     let project = repository(root, deadline)?;
     if !scan(&project, deadline)?.rows.contains(selected) {
@@ -250,6 +261,7 @@ fn worktree(record: &[&[u8]]) -> Option<Worktree> {
         branch: branch.to_owned(),
         head: if unborn { "" } else { head }.to_owned(),
         locked: locked.is_some(),
+        incomplete: locked == Some(task::PREPARING.as_bytes()),
     })
 }
 

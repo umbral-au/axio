@@ -15,6 +15,10 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Start a task in a new worktree](desktop/README.md#start-a-task-in-a-worktree)
+  from a local branch or the current commit. Review the starting commit
+  and folder before creation. Use **Compare with branch** to see tracked
+  changes since the branches split. ([#223](https://github.com/umbral-au/axio/pull/223))
 - Search saved questions and replies together with **Include saved
   replies** in Desktop or `axio sessions --search-in messages` with a
   search phrase. See who said it and open the matching page.

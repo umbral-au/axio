@@ -91,6 +91,19 @@ impl Axio {
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
             _ if picker.project_search && self.field.text().is_empty() => String::new(),
+            _ if picker.branches.is_some() && picker.loading.is_some() => {
+                "Reading branches…".into()
+            }
+            _ if picker.task.is_some() => if picker.loading.is_some() {
+                if self.creating_worktree {
+                    "Creating worktree…"
+                } else {
+                    "Checking worktree…"
+                }
+            } else {
+                ""
+            }
+            .into(),
             _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
@@ -112,6 +125,10 @@ impl Axio {
                     } else {
                         "Enter a line or a line and column, such as 42 or 42:8."
                     }
+                } else if picker.task.is_some() {
+                    "Name the new branch. Git will use the same name for a folder beside this project."
+                } else if picker.branches.is_some() && picker.entries.is_empty() {
+                    "No local branches yet. Make a commit first."
                 } else if picker.worktrees && picker.entries.is_empty() {
                     "No available worktrees for this repository."
                 } else if picker.symbols.is_some() && picker.entries.is_empty() {
@@ -215,7 +232,11 @@ impl Axio {
                 | Command::PlacePath(_)
                 | Command::OpenHit(_)
                 | Command::FocusFile => Icon::File,
-                Command::SwitchWorktree | Command::VisitWorktree(_) => Icon::Branch,
+                Command::SwitchWorktree
+                | Command::VisitWorktree(_)
+                | Command::Branches(_)
+                | Command::PickBase(_)
+                | Command::ReviewTask(..) => Icon::Branch,
                 Command::RecentProjects
                 | Command::NewFolder
                 | Command::CreateFolder(..)
@@ -317,6 +338,10 @@ impl Axio {
             }
         } else if picker.changed_lines {
             "Jump to changed line"
+        } else if let Some(purpose) = picker.branches {
+            purpose.title()
+        } else if picker.task.is_some() {
+            "New branch name"
         } else if picker.worktrees {
             "Switch Git worktree"
         } else if picker.recent {
@@ -387,6 +412,8 @@ impl Axio {
                             })
                             .when(
                                 self.index != 0
+                                    && picker.task.is_none()
+                                    && picker.branches.is_none()
                                     && !picker.queue
                                     && !picker.moving_draft
                                     && !picker.project_search,
@@ -458,6 +485,19 @@ impl Axio {
                         }))
                     })
                     .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
+                    .when_some(picker.task.as_ref(), |s, base| {
+                        let error = picker
+                            .task_error
+                            .as_ref()
+                            .filter(|(name, _)| name == &self.field.text());
+                        let hint = error.map_or_else(
+                            || format!("Start from {}", base.label()),
+                            |(_, m)| m.to_string(),
+                        );
+                        s.child(
+                            muted(hint).when(error.is_some(), |s| s.text_color(STATUS_WARNING_FG)),
+                        )
+                    })
                     .when_some(picker.replace_error, |s, msg| {
                         s.child(muted(msg).text_color(STATUS_WARNING_FG))
                     })

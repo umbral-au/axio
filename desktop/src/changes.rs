@@ -1,6 +1,7 @@
-// Read-only view of saved Git changes. Git lists paths and objects
-// and prints stored blobs, so no filter, diff driver, monitor or hook in
-// the project can run. Axio compares raw bytes on disk itself.
+// The change inspector only lists paths and objects and reads stored blobs.
+// Axio compares raw bytes on disk itself, without project filters, diff
+// drivers, monitors or hooks. Worktree creation is a separate command.
+pub mod branches;
 mod navigation;
 pub mod worktrees;
 pub use navigation::{
@@ -12,7 +13,7 @@ use std::fs;
 use std::io::{Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -94,7 +95,17 @@ fn inspect(root: &Path) -> Result<Snapshot, &'static str> {
 }
 
 pub fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str> {
-    let deadline = Instant::now() + TIME;
+    compare(root, scope, None)
+}
+
+/// Reviews tracked files on disk against the commit where HEAD split from
+/// `branch`, so it covers this branch's commits and its current edits.
+pub fn inspect_since(root: &Path, branch: &branches::Branch) -> Result<Snapshot, &'static str> {
+    compare(root, Scope::Tracked, Some(branch))
+}
+
+// The canonical project folder and Git's path to its index.
+fn working_tree(root: &Path, deadline: Instant) -> Result<(PathBuf, String), &'static str> {
     let root = root
         .canonicalize()
         .ok()
@@ -112,6 +123,16 @@ pub fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str
     let (Some("true"), Some(index_path)) = (lines.next(), lines.next()) else {
         return Err("This project is not a Git working tree.");
     };
+    Ok((root, index_path.to_owned()))
+}
+
+fn compare(
+    root: &Path,
+    scope: Scope,
+    since: Option<&branches::Branch>,
+) -> Result<Snapshot, &'static str> {
+    let deadline = Instant::now() + TIME;
+    let (root, index_path) = working_tree(root, deadline)?;
     #[cfg(windows)]
     let saved = {
         let _ = index_path;
@@ -133,15 +154,23 @@ pub fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str
     } else {
         String::new()
     };
+    let start = match since {
+        Some(branch) => branches::split(&root, branch, deadline)?,
+        None => "HEAD".into(),
+    };
+    let commit = format!("{start}^{{commit}}");
     let base = git(
         &root,
-        &["rev-parse", "-q", "--verify", "--short", "HEAD^{commit}"],
+        &["rev-parse", "-q", "--verify", "--short", &commit],
         None,
         256,
         deadline,
     )?;
     let base = if base.ok {
         line(&base.out)
+    } else if since.is_some() {
+        // Without a base every tracked file would look new.
+        return Err("Git could not read the commit shared with this branch.");
     } else {
         String::new()
     };
@@ -154,7 +183,7 @@ pub fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str
     if !base.is_empty() && scope != Scope::Unstaged {
         let tree = git(
             &root,
-            &["ls-tree", "-r", "-l", "-z", "HEAD", "--", "."],
+            &["ls-tree", "-r", "-l", "-z", &start, "--", "."],
             None,
             LISTING,
             deadline,
@@ -887,18 +916,17 @@ fn diff(old: &str, new: &str) -> (usize, usize, String) {
 mod tests {
     use super::*;
     use std::fs;
-    use std::path::PathBuf;
     #[cfg(unix)]
     use std::process::Command;
 
-    struct Repo(PathBuf);
+    pub(super) struct Repo(pub(super) PathBuf);
     impl Drop for Repo {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
     impl Repo {
-        fn new() -> Repo {
+        pub(super) fn new() -> Repo {
             static ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let path = std::env::temp_dir().join(format!(
                 "axio-changes-{}-{}",
@@ -910,7 +938,7 @@ mod tests {
             repo.git(&["init", "-q", "-b", "main"]);
             repo
         }
-        fn git(&self, args: &[&str]) -> String {
+        pub(super) fn git(&self, args: &[&str]) -> String {
             let out = git_command()
                 .current_dir(&self.0)
                 .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -927,20 +955,20 @@ mod tests {
             assert!(out.status.success(), "{args:?}: {out:?}");
             String::from_utf8(out.stdout).unwrap().trim().to_owned()
         }
-        fn write(&self, name: &str, text: &str) {
+        pub(super) fn write(&self, name: &str, text: &str) {
             let path = self.0.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        fn commit(&self) {
+        pub(super) fn commit(&self) {
             self.git(&["add", "-A"]);
             self.git(&["commit", "-q", "-m", "fixture"]);
         }
     }
-    fn find<'a>(snap: &'a Snapshot, path: &str) -> &'a Change {
+    pub(super) fn find<'a>(snap: &'a Snapshot, path: &str) -> &'a Change {
         snap.files.iter().find(|c| c.path == path).unwrap()
     }
-    fn paths(snap: &Snapshot) -> Vec<&str> {
+    pub(super) fn paths(snap: &Snapshot) -> Vec<&str> {
         snap.files.iter().map(|c| c.path.as_str()).collect()
     }
 
@@ -1183,6 +1211,8 @@ mod tests {
         for scope in [Scope::Untracked, Scope::Staged, Scope::Unstaged] {
             inspect_scope(&repo.0, scope).unwrap();
         }
+        let main = &branches::list(&repo.0).unwrap()[0];
+        assert_eq!(paths(&inspect_since(&repo.0, main).unwrap()), ["a.txt"]);
         assert!(!marker.exists());
         assert_eq!(
             (
@@ -1426,6 +1456,32 @@ mod navigation_tests {
             p.comment_context(1, &targets[2]).unwrap(),
             format!("\n\n{}", blocks[2])
         );
+    }
+
+    #[test]
+    fn identical_patch_text_does_not_keep_a_previous_branch_choice_live() {
+        let mut p = reviewing("story.md", diff("shore\n", "coast\n").2);
+        p.change_scope = Scope::Tracked;
+        let branch = |name: &str| {
+            std::sync::Arc::new(branches::Branch {
+                name: name.into(),
+                head: "a".repeat(40),
+            })
+        };
+        p.since = Some(branch("first"));
+        let line = comments(&p, 1).pop().unwrap();
+        let patch = p.patch_target(1).unwrap();
+        assert!(p.patch_context(1, &patch).unwrap().contains("Branch patch"));
+        assert!(
+            p.comment_context(1, &line)
+                .unwrap()
+                .contains("Branch · added")
+        );
+        for next in [Some(branch("other")), None] {
+            p.since = next;
+            assert!(p.comment_context(1, &line).is_err());
+            assert!(p.patch_context(1, &patch).is_err());
+        }
     }
 
     #[test]

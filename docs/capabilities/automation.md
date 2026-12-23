@@ -1026,6 +1026,16 @@ permission modes keep working names until the first terminal release.
   52. Include saved replies only on explicit request. Identify the speaker
       and show a short redacted excerpt. Discard stale results and
       navigate to the matching page on the active branch.
+  53. Let the user choose a local branch or current commit for a new
+      task worktree. Confirm the exact branch, commit and destination.
+      Recheck before writing. Leave the source checkout and index alone.
+  54. Compare tracked files with the merge base of a chosen local branch.
+      Keep each comparison in its project and refuse stale patch choices.
+- **Verification for 53 and 54.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
+  cover collisions, changed plans, filters and dirty projects.
+  [Branch tests](../../desktop/src/changes/branches.rs) cover divergent
+  histories and stale branches. The [window trial](../../desktop/tests/window/worktrees.rs)
+  checks branch selection, cancellation and opening the confirmed folder.
 - **Verification for 51 and 52.** [Review tests](../../tests/cli/desktop.rs)
   cover decisions and tool results. The [workspace trial](../../desktop/tests/window/trial.rs)
   exercises cancellation and stale confirmations. [Search tests](../../desktop/src/saved/matches.rs)
