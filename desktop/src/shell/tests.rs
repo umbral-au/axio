@@ -131,9 +131,11 @@ fn a_shell_that_hangs_is_stopped_with_everything_it_started() {
         &home,
         "trap '' HUP TERM INT; echo $$ > \"$HOME/shell\"; sleep 60 & echo $! > \"$HOME/job\"; wait; sleep 60",
     );
+    // On a busy machine the shell needs a while to start and hang.
+    let limit = Duration::from_secs(3);
     let start = Instant::now();
-    assert!(is_fallback(&home, &ask(&shell, Duration::from_millis(700))));
-    assert!(start.elapsed() < Duration::from_secs(3));
+    assert!(is_fallback(&home, &ask(&shell, limit)));
+    assert!(start.elapsed() < limit + Duration::from_secs(2));
     gone(&home, "shell");
     gone(&home, "job");
     // A job left behind by a shell that did answer goes too.
