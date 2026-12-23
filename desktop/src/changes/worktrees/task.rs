@@ -1,0 +1,757 @@
+//! Creates a worktree for a task once the user has confirmed its plan.
+//! `prepare` only reads. `create` prepares again and continues only if the
+//! plan is unchanged. Git can run hooks and filters here, so a repository that
+//! has them is refused, never created with them turned off. A failure is
+//! reported and nothing is removed.
+use super::{
+    BRANCH, FAILED, OUTPUT, Place, Worktree, folder, key, network, repository, same, scan, verify,
+    visible,
+};
+use crate::changes::{LISTING, Run, TIME, git, line};
+use std::io::ErrorKind;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+pub(super) const PREPARING: &str = "Axio checkout incomplete";
+const CHECKOUT: Duration = Duration::from_secs(120);
+const NAME: usize = 100;
+/// Hooks that adding a worktree or checking out its files can run.
+const HOOKS: [&str; 3] = [
+    "post-checkout",
+    "post-index-change",
+    "reference-transaction",
+];
+
+const BAD_NAME: &str = "Use a short name of letters, digits, '-', '_' or '.', such as fix-help.";
+const NO_BASE: &str = "Choose an existing local branch to start from.";
+const NO_COMMIT: &str = "Make a first commit before creating a worktree.";
+const NO_PLACE: &str = "A worktree cannot be created beside this project.";
+const FOREIGN: &str = "This project's Git records belong to another folder.";
+const BRANCH_USED: &str = "A branch with this name already exists.";
+const PATH_USED: &str = "A file or folder with this name already exists beside the project.";
+const RECORD_USED: &str = "Git already has a worktree with this name.";
+const CONFIG: &str = "Git could not read this repository's settings.";
+const PROGRAMS: &str =
+    "This repository can run its own programs here. Create the worktree in a terminal instead.";
+const PARTIAL: &str =
+    "This is a partial clone, so files may be missing. Create the worktree in a terminal instead.";
+const FILTERS: &str =
+    "Some files need a Git filter, such as Git LFS. Create the worktree in a terminal instead.";
+const UNCHECKED: &str = "Git could not check file filters. Creating a worktree needs Git with check-attr --source support.";
+const MOVED: &str = "The project changed. Review the new worktree again.";
+const NOTHING: &str = "Git could not create the worktree. No branch or folder was added.";
+const UNFINISHED: &str = "The worktree is not ready. Its branch or folder may exist but be incomplete. Nothing was removed.";
+
+/// What `create` will do, for the user to confirm.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Plan {
+    pub branch: String,
+    /// The local branch asked for, or empty for the current commit.
+    pub base: String,
+    /// Full ID of the commit the new branch starts from.
+    pub head: String,
+    pub path: PathBuf,
+    root: PathBuf,
+    common: PathBuf,
+    store: (u64, u64),
+}
+
+/// Plans a new branch in a new folder of the same name beside the project.
+pub fn prepare(root: &Path, branch: &str, base: &str) -> Result<Plan, &'static str> {
+    if !portable(branch) {
+        return Err(BAD_NAME);
+    }
+    if !base.is_empty() && (base.len() > BRANCH || !visible(base)) {
+        return Err(NO_BASE);
+    }
+    let deadline = Instant::now() + TIME;
+    let project = repository(root, deadline)?;
+    if !project.owner().is_some_and(|o| same(&o, &project.top)) {
+        return Err(FOREIGN);
+    }
+    let path = project
+        .top
+        .parent()
+        .and_then(|p| folder(p.join(branch).to_str()?.as_bytes()))
+        .ok_or(NO_PLACE)?;
+    if !absent(&path) {
+        return Err(PATH_USED);
+    }
+    settings(&project, deadline)?;
+    unused(&project, branch, &path, deadline)?;
+    let head = commit(&project.top, base, deadline)?;
+    filters(&project.top, &head, deadline)?;
+    Ok(Plan {
+        branch: branch.into(),
+        base: base.into(),
+        head,
+        path,
+        store: identity(&project.common).ok_or(FAILED)?,
+        root: project.top,
+        common: project.common,
+    })
+}
+
+/// Creates the confirmed worktree and returns its canonical folder.
+pub fn create(plan: &Plan) -> Result<PathBuf, &'static str> {
+    if prepare(&plan.root, &plan.branch, &plan.base)? != *plan {
+        return Err(MOVED);
+    }
+    let deadline = Instant::now() + CHECKOUT;
+    let path = plan.path.to_str().ok_or(NO_PLACE)?;
+    // Keep unfinished checkouts recognisable across restarts, even when
+    // the app stops between registration and population of the index.
+    let add = [
+        "worktree",
+        "add",
+        "--quiet",
+        "--no-checkout",
+        "--no-track",
+        "--lock",
+        "--reason",
+        PREPARING,
+    ];
+    let add = [&add[..], &["-b", &plan.branch, "--", path, &plan.head]].concat();
+    match git(&plan.root, &add, None, OUTPUT, deadline) {
+        Ok(Run { ok: true, .. }) => {}
+        // Git has exited, so what it left behind can be checked.
+        Ok(_) if absent(&plan.path) && !exists(plan, deadline) => return Err(NOTHING),
+        _ => return Err(UNFINISHED),
+    }
+    let mut row = Worktree {
+        path: plan.path.clone(),
+        branch: plan.branch.clone(),
+        head: plan.head.clone(),
+        locked: true,
+        incomplete: true,
+    };
+    // A separate checkout is one process that the time limit can stop. Without
+    // --reset it never replaces a file that is already in the folder.
+    let real = super::registered(&plan.root, &row).map_err(|_| UNFINISHED)?;
+    let fill = ["-c", "checkout.workers=1", "read-tree", "-m", "-u"];
+    let fill = [&fill[..], &["--no-recurse-submodules", &plan.head]].concat();
+    let finish = |folder: &Path, args: &[&str]| {
+        git(folder, args, None, OUTPUT, deadline)
+            .ok()
+            .filter(|r| r.ok && !r.capped)
+            .map(|_| ())
+            .ok_or(UNFINISHED)
+    };
+    finish(&real, &fill)?;
+    // Do not remove a lock the user has replaced.
+    super::registered(&plan.root, &row).map_err(|_| UNFINISHED)?;
+    finish(&plan.root, &["worktree", "unlock", "--", path])?;
+    row.locked = false;
+    row.incomplete = false;
+    verify(&plan.root, &row).map_err(|_| UNFINISHED)
+}
+
+// The name is both a branch and a folder, on any system the project is used.
+fn portable(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    name.len() <= NAME
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        && crate::disk::windows_name(name)
+        && !name.contains("..")
+        && !lower.ends_with(".lock")
+        && lower != "head"
+        // Git would read this as a commit ID.
+        && !(matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+// Anything that cannot be ruled out counts as present.
+fn absent(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_err_and(|e| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
+}
+
+fn exists(plan: &Plan, deadline: Instant) -> bool {
+    let name = format!("refs/heads/{}", plan.branch);
+    let args = ["for-each-ref", "--format=%(refname)", &name];
+    !git(&plan.root, &args, None, OUTPUT, deadline).is_ok_and(|run| run.ok && run.out.is_empty())
+}
+
+fn settings(project: &Place, deadline: Instant) -> Result<(), &'static str> {
+    let args = ["config", "--list", "-z"];
+    let run = git(&project.top, &args, None, OUTPUT, deadline)?;
+    if !run.ok || run.capped {
+        return Err(CONFIG);
+    }
+    let mut hooks = project.common.join("hooks");
+    for entry in run.out.split(|b| *b == 0) {
+        let entry = String::from_utf8_lossy(entry);
+        let (key, value) = entry.split_once('\n').unwrap_or((&entry, ""));
+        if key == "core.hookspath" {
+            // Git looks for a relative folder in the new worktree, where the
+            // base branch decides what it holds.
+            if !Path::new(value).is_absolute() || network(value) {
+                return Err(PROGRAMS);
+            }
+            hooks = value.into();
+        }
+        // A conditional include can apply to the new worktree alone.
+        if key.starts_with("filter.")
+            || key.starts_with("includeif.")
+            || (key.starts_with("hook.") && HOOKS.contains(&value))
+        {
+            return Err(PROGRAMS);
+        }
+        if key == "extensions.partialclone"
+            || (key.starts_with("remote.") && key.ends_with(".promisor"))
+        {
+            return Err(PARTIAL);
+        }
+    }
+    let clear =
+        |name: &str| absent(&hooks.join(name)) && absent(&hooks.join(name).with_extension("exe"));
+    HOOKS.into_iter().all(clear).then_some(()).ok_or(PROGRAMS)
+}
+
+fn unused(
+    project: &Place,
+    branch: &str,
+    path: &Path,
+    deadline: Instant,
+) -> Result<(), &'static str> {
+    // Some disks ignore case, and a branch cannot share its name with a group
+    // of branches such as name/one.
+    let name = format!("refs/heads/{branch}");
+    let group = format!("{name}/**");
+    let args = ["for-each-ref", "--ignore-case", "--count=1"];
+    let args = [&args[..], &["--format=%(refname)", &name, &group]].concat();
+    let run = git(&project.top, &args, None, OUTPUT, deadline)?;
+    if !run.ok || !run.out.is_empty() {
+        return Err(if run.ok { BRANCH_USED } else { FAILED });
+    }
+    // The listing leaves out missing folders, which Git still keeps records
+    // of. It also refuses network records before Git looks for them.
+    scan(project, deadline)?;
+    let args = ["worktree", "list", "--porcelain", "-z"];
+    let run = git(&project.top, &args, None, OUTPUT, deadline)?;
+    if !run.ok || run.capped {
+        return Err(FAILED);
+    }
+    let path = key(path);
+    let used = run.out.split(|b| *b == 0).any(|field| {
+        let field = String::from_utf8_lossy(field);
+        let place = field.strip_prefix("worktree ");
+        let head = field.strip_prefix("branch refs/heads/");
+        place.is_some_and(|p| key(Path::new(p)).as_os_str().eq_ignore_ascii_case(&path))
+            || head
+                .and_then(|h| h.split('/').next())
+                .is_some_and(|h| h.eq_ignore_ascii_case(branch))
+    });
+    if used { Err(RECORD_USED) } else { Ok(()) }
+}
+
+// show-ref takes the name literally, so main~1 is not a branch.
+fn commit(top: &Path, base: &str, deadline: Instant) -> Result<String, &'static str> {
+    let (name, missing) = match base {
+        "" => ("HEAD".to_owned(), NO_COMMIT),
+        base => (format!("refs/heads/{base}"), NO_BASE),
+    };
+    let args = ["show-ref", "--verify", "--hash", &name];
+    let run = git(top, &args, None, 128, deadline)?;
+    let head = line(&run.out);
+    let full = matches!(head.len(), 40 | 64) && head.bytes().all(|b| b.is_ascii_hexdigit());
+    (run.ok && full).then_some(head).ok_or(missing)
+}
+
+// Axio does not read the user's global settings, where Git LFS usually is. Its
+// files would be left as pointers without a word.
+fn filters(top: &Path, head: &str, deadline: Instant) -> Result<(), &'static str> {
+    let args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", head];
+    let names = git(top, &args, None, LISTING, deadline)?;
+    if !names.ok || names.capped {
+        return Err(UNCHECKED);
+    }
+    let args = ["check-attr", "--source", head, "--stdin", "-z", "filter"];
+    let run = git(top, &args, Some(names.out), 4 * LISTING, deadline)?;
+    if !run.ok || run.capped {
+        return Err(UNCHECKED);
+    }
+    // Each file gives its path, the attribute's name and its value.
+    let mut values = run.out.split(|b| *b == 0).skip(2).step_by(3);
+    let plain = values.all(|v| matches!(v, b"unspecified" | b"unset" | b"set"));
+    plain.then_some(()).ok_or(FILTERS)
+}
+
+// Tells a repository from another one put in its place.
+fn identity(folder: &Path) -> Option<(u64, u64)> {
+    let file = crate::disk::read(folder).ok()?;
+    #[cfg(unix)]
+    let found = file.metadata().map(|m| (m.dev(), m.ino()));
+    #[cfg(windows)]
+    let found = crate::disk::info(&file).map(|(volume, index, _)| (volume, index));
+    found.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::changes::git_command;
+    use std::fs;
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    impl Fixture {
+        fn empty() -> Fixture {
+            static ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "axio-task-worktree-{}-{}",
+                std::process::id(),
+                ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).unwrap();
+            let f = Fixture(path.canonicalize().unwrap());
+            fs::create_dir_all(f.main()).unwrap();
+            f.git(&["init", "-q", "-b", "main"]);
+            f
+        }
+        fn new() -> Fixture {
+            let f = Fixture::empty();
+            f.write("a file.txt", "one\n");
+            f.write("folder/b.txt", "two\n");
+            f.commit();
+            f
+        }
+        fn main(&self) -> PathBuf {
+            self.0.join("two words").join("main")
+        }
+        fn beside(&self, name: &str) -> PathBuf {
+            self.main().with_file_name(name)
+        }
+        fn write(&self, name: &str, text: &str) {
+            let path = self.main().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fn at(&self, folder: &Path, args: &[&str]) -> String {
+            let out = git_command()
+                .current_dir(folder)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .args(["-c", "user.name=Test", "-c", "commit.gpgsign=false"])
+                .args(["-c", "user.email=test@example.invalid"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+        }
+        fn git(&self, args: &[&str]) -> String {
+            self.at(&self.main(), args)
+        }
+        fn commit(&self) {
+            self.git(&["add", "."]);
+            self.git(&["commit", "-q", "--allow-empty", "-m", "fixture"]);
+        }
+        fn prepare(&self, branch: &str, base: &str) -> Result<Plan, &'static str> {
+            prepare(&self.main(), branch, base)
+        }
+        // Every file in the fixture, with its content.
+        fn files(&self) -> Vec<(PathBuf, Vec<u8>)> {
+            let (mut found, mut folders) = (Vec::new(), vec![self.0.clone()]);
+            while let Some(folder) = folders.pop() {
+                for entry in fs::read_dir(&folder).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.symlink_metadata().unwrap().is_dir() {
+                        found.push((path.clone(), Vec::new()));
+                        folders.push(path);
+                    } else {
+                        let data = fs::read(&path).unwrap_or_default();
+                        found.push((path, data));
+                    }
+                }
+            }
+            found.sort();
+            found
+        }
+        fn refuses(&self, branch: &str, base: &str, why: &str) {
+            let before = self.files();
+            assert_eq!(self.prepare(branch, base), Err(why), "{branch:?} {base:?}");
+            assert!(before == self.files(), "{branch:?} changed something");
+        }
+        fn refuses_plan(&self, plan: &Plan, why: &str) {
+            let before = self.files();
+            assert_eq!(create(plan), Err(why), "{plan:?}");
+            assert!(before == self.files(), "{plan:?} changed something");
+        }
+    }
+
+    #[test]
+    fn creates_from_head_and_keeps_staged_and_unstaged_edits() {
+        let f = Fixture::new();
+        f.write("a file.txt", "staged\n");
+        f.git(&["add", "a file.txt"]);
+        f.write("a file.txt", "unstaged\n");
+        f.write("untracked.txt", "mine\n");
+        let before = f.files();
+        let plan = f.prepare("fix-help", "").unwrap();
+        assert!(before == f.files(), "preparing must only read");
+        assert_eq!((plan.branch.as_str(), plan.base.as_str()), ("fix-help", ""));
+        assert_eq!(plan.head, f.git(&["rev-parse", "HEAD"]));
+        assert_eq!(plan.path.file_name().unwrap(), "fix-help");
+        assert!(same(&plan.path, &f.beside("fix-help")));
+
+        let made = create(&plan).unwrap();
+        assert_eq!(made, f.beside("fix-help").canonicalize().unwrap());
+        let listed = super::super::list(&f.main())
+            .unwrap()
+            .rows
+            .into_iter()
+            .find(|row| row.branch == "fix-help")
+            .unwrap();
+        assert!(!listed.locked);
+        assert_eq!(super::super::verify(&f.main(), &listed).unwrap(), made);
+        assert_eq!(fs::read(made.join("a file.txt")).unwrap(), b"one\n");
+        assert_eq!(fs::read(made.join("folder/b.txt")).unwrap(), b"two\n");
+        assert!(!made.join("untracked.txt").exists());
+        assert_eq!(f.at(&made, &["status", "--porcelain"]), "");
+        assert_eq!(
+            f.at(&made, &["symbolic-ref", "HEAD"]),
+            "refs/heads/fix-help"
+        );
+        assert_eq!(f.at(&made, &["rev-parse", "HEAD"]), plan.head);
+
+        // Everything that was there is still there, byte for byte, except
+        // that Git may list the new branch in its own records.
+        let after = f.files();
+        for file in &before {
+            assert!(after.contains(file), "{:?} changed", file.0);
+        }
+        assert_eq!(f.git(&["symbolic-ref", "HEAD"]), "refs/heads/main");
+        let config = f.git(&["config", "--local", "--list"]);
+        assert!(!config.contains("branch."), "{config}");
+        f.refuses_plan(&plan, PATH_USED);
+    }
+
+    #[test]
+    fn creates_from_a_picked_branch_and_from_a_linked_worktree() {
+        let f = Fixture::new();
+        f.git(&["switch", "-q", "-c", "topic/base"]);
+        f.write("a file.txt", "topic\n");
+        let oid = f.git(&["rev-parse", "HEAD"]);
+        let entry = format!("160000,{oid},nested");
+        f.git(&["add", "."]);
+        f.git(&["update-index", "--add", "--cacheinfo", &entry]);
+        f.git(&["commit", "-q", "-m", "topic"]);
+        f.git(&["switch", "-q", "main"]);
+        for (key, value) in [
+            ("submodule.recurse", "true"),
+            ("branch.autoSetupMerge", "always"),
+        ] {
+            f.git(&["config", key, value]);
+        }
+        let plan = f.prepare("one", "topic/base").unwrap();
+        assert_eq!(plan.base, "topic/base");
+        assert_eq!(plan.head, f.git(&["rev-parse", "topic/base"]));
+        let one = create(&plan).unwrap();
+        assert_eq!(fs::read(one.join("a file.txt")).unwrap(), b"topic\n");
+        assert_eq!(fs::read_dir(one.join("nested")).unwrap().count(), 0);
+        assert!(
+            !f.git(&["config", "--local", "--list"])
+                .contains("branch.one")
+        );
+
+        let two = create(&prepare(&one, "two", "").unwrap()).unwrap();
+        assert_eq!(two, f.beside("two").canonicalize().unwrap());
+        assert_eq!(f.at(&two, &["rev-parse", "HEAD"]), plan.head);
+    }
+
+    #[test]
+    fn accepts_only_simple_portable_names() {
+        let f = Fixture::new();
+        let long = "a".repeat(101);
+        let oid = "a1".repeat(20);
+        for name in [
+            "",
+            " ",
+            "a b",
+            " a",
+            "a ",
+            ".",
+            "..",
+            ".a",
+            "-a",
+            "_a",
+            "a/b",
+            r"a\b",
+            "../a",
+            "/a",
+            "a.",
+            "a..b",
+            "a.lock",
+            "a.LOCK",
+            "HEAD",
+            "head",
+            "con",
+            "NUL",
+            "aux.txt",
+            "com1",
+            "a:b",
+            "a~1",
+            "a^",
+            "a*",
+            "a?",
+            "a[b",
+            "@",
+            "a@{1}",
+            "a\nb",
+            "a\0b",
+            "a\u{200b}b",
+            "a\u{202e}b",
+            "\u{e9}",
+            "\u{212a}",
+            "--force",
+            &long,
+            &oid,
+        ] {
+            f.refuses(name, "", BAD_NAME);
+        }
+        for name in ["fix-help", "v1.2_x", "7", &"a".repeat(100)] {
+            assert_eq!(f.prepare(name, "").unwrap().branch, name);
+        }
+    }
+
+    #[test]
+    fn accepts_only_an_existing_local_branch_as_the_base() {
+        let f = Fixture::new();
+        f.git(&["tag", "v1"]);
+        f.git(&["update-ref", "refs/remotes/origin/far", "HEAD"]);
+        let head = f.git(&["rev-parse", "HEAD"]);
+        for base in [
+            "none",
+            "main~0",
+            "main^{commit}",
+            "main@{0}",
+            "refs/heads/main",
+            "HEAD",
+            "v1",
+            "origin/far",
+            "../heads/main",
+            "-main",
+            "--help",
+            " main",
+            "main ",
+            "ma\u{200b}in",
+            "main\n",
+            "main\0",
+            "*",
+            &head,
+        ] {
+            f.refuses("new", base, NO_BASE);
+        }
+        assert_eq!(f.prepare("new", "main").unwrap().head, head);
+        let f = Fixture::empty();
+        f.refuses("new", "", NO_COMMIT);
+        f.refuses("new", "main", NO_BASE);
+    }
+
+    #[test]
+    fn refuses_a_name_that_is_already_in_use() {
+        let f = Fixture::new();
+        for branch in ["topic", "Mixed", "group/one", "Upper/one"] {
+            f.git(&["branch", branch]);
+        }
+        fs::create_dir(f.beside("folder")).unwrap();
+        fs::write(f.beside("file"), "keep").unwrap();
+        for name in ["topic", "Topic", "mixed", "group", "GROUP", "upper"] {
+            f.refuses(name, "", BRANCH_USED);
+        }
+        for name in ["main", "folder", "file"] {
+            f.refuses(name, "", PATH_USED);
+        }
+        f.prepare("top", "").unwrap();
+        // A missing folder that Git still has a record of.
+        let gone = f.beside("gone");
+        f.git(&["worktree", "add", "-q", "--detach", "../gone"]);
+        fs::remove_dir_all(&gone).unwrap();
+        f.refuses("gone", "", RECORD_USED);
+        f.refuses("Gone", "", RECORD_USED);
+        // A branch that is checked out before its first commit.
+        let other = f.beside("other");
+        f.git(&["worktree", "add", "-q", "--detach", "../other"]);
+        f.at(&other, &["symbolic-ref", "HEAD", "refs/heads/unborn"]);
+        f.refuses("unborn", "", RECORD_USED);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("nowhere", f.beside("dangling")).unwrap();
+            f.refuses("dangling", "", PATH_USED);
+        }
+    }
+
+    #[test]
+    fn create_refuses_a_plan_that_no_longer_holds() {
+        let f = Fixture::new();
+        f.git(&["branch", "base"]);
+        let head = f.prepare("new", "").unwrap();
+        let base = f.prepare("new", "base").unwrap();
+        for edit in [
+            |p: &mut Plan| p.branch = "other".into(),
+            |p: &mut Plan| p.head = "1".repeat(40),
+            |p: &mut Plan| p.path = p.path.with_file_name("other"),
+        ] {
+            let mut plan = head.clone();
+            edit(&mut plan);
+            f.refuses_plan(&plan, MOVED);
+        }
+        f.write("a file.txt", "later\n");
+        f.commit();
+        f.refuses_plan(&head, MOVED);
+        f.git(&["branch", "-f", "base", "main"]);
+        f.refuses_plan(&base, MOVED);
+
+        let plan = f.prepare("new", "").unwrap();
+        f.git(&["branch", "new"]);
+        f.refuses_plan(&plan, BRANCH_USED);
+        f.git(&["branch", "-D", "new"]);
+        fs::create_dir(f.beside("new")).unwrap();
+        f.refuses_plan(&plan, PATH_USED);
+        fs::remove_dir(f.beside("new")).unwrap();
+
+        // Another repository with the same commits in the same place.
+        let old = f.beside("old");
+        fs::rename(f.main(), &old).unwrap();
+        let main = f.main();
+        f.at(main.parent().unwrap(), &["clone", "-q", "old", "main"]);
+        assert_eq!(f.git(&["rev-parse", "HEAD"]), plan.head);
+        f.refuses_plan(&plan, MOVED);
+        fs::remove_dir_all(&main).unwrap();
+        f.refuses_plan(&plan, "The project folder is not available.");
+        fs::rename(&old, &main).unwrap();
+        create(&plan).unwrap();
+    }
+
+    #[test]
+    fn requires_the_top_of_a_project_that_owns_its_records() {
+        let f = Fixture::new();
+        let apart = f.beside("apart");
+        fs::create_dir(&apart).unwrap();
+        f.at(&apart, &["init", "-q", "--separate-git-dir", "../store"]);
+        f.at(&apart, &["commit", "-q", "--allow-empty", "-m", "fixture"]);
+        for root in [
+            f.main().join("folder"),
+            f.0.clone(),
+            apart,
+            f.beside("none"),
+        ] {
+            assert!(prepare(&root, "new", "").is_err(), "{root:?}");
+        }
+        // A copied .git file leads to another worktree's records.
+        let copy = f.beside("copy");
+        let made = create(&f.prepare("made", "").unwrap()).unwrap();
+        fs::create_dir(&copy).unwrap();
+        fs::copy(made.join(".git"), copy.join(".git")).unwrap();
+        assert!(prepare(&copy, "new", "").is_err());
+    }
+
+    #[test]
+    fn refuses_repositories_that_would_run_programs() {
+        let f = Fixture::new();
+        let marker = f.0.join("ran");
+        let script = format!("#!/bin/sh\ntouch '{}'\n", marker.display());
+        let program = |path: &Path| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, &script).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
+        let plan = f.prepare("new", "").unwrap();
+        let hooks = f.main().join(".git/hooks");
+        let shared = f.0.join("shared hooks");
+        let run = f.0.join("run.sh");
+        program(&run);
+        for name in [
+            "post-checkout",
+            "post-index-change",
+            "reference-transaction",
+        ] {
+            program(&hooks.join(name));
+            f.refuses("new", "", PROGRAMS);
+            f.refuses_plan(&plan, PROGRAMS);
+            fs::remove_file(hooks.join(name)).unwrap();
+        }
+        program(&shared.join("post-checkout"));
+        for (key, value) in [
+            ("core.hooksPath", shared.to_str().unwrap()),
+            // This would lead into the new worktree, so its files are unknown.
+            ("core.hooksPath", ".githooks"),
+            ("hook.probe.event", "post-checkout"),
+            ("filter.probe.smudge", run.to_str().unwrap()),
+            ("filter.probe.process", run.to_str().unwrap()),
+            ("includeIf.onbranch:new.path", "/nowhere"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.promisor", "true"),
+        ] {
+            let partial = key.starts_with("extensions") || key.starts_with("remote");
+            let why = if partial { PARTIAL } else { PROGRAMS };
+            f.git(&["config", key, value]);
+            f.refuses("new", "", why);
+            f.refuses_plan(&plan, why);
+            f.git(&["config", "--unset", key]);
+        }
+        // Programs that creating a worktree never runs are no obstacle.
+        program(&hooks.join("pre-commit"));
+        f.git(&["config", "hook.probe.event", "pre-commit"]);
+        f.git(&["config", "hook.probe.command", run.to_str().unwrap()]);
+        f.git(&["config", "core.fsmonitor", run.to_str().unwrap()]);
+        create(&plan).unwrap();
+        assert!(!marker.exists(), "a repository program ran");
+    }
+
+    #[test]
+    fn refuses_files_that_need_a_filter() {
+        let f = Fixture::new();
+        f.git(&["branch", "plain"]);
+        f.write("folder/.gitattributes", "*.bin filter=lfs -text\n");
+        f.write("folder/large.bin", "pointer\n");
+        f.commit();
+        f.refuses("new", "", FILTERS);
+        f.prepare("new", "plain").unwrap();
+        f.write(".git/info/attributes", "*.txt filter=other\n");
+        f.refuses("new", "plain", FILTERS);
+    }
+
+    #[test]
+    fn a_failure_reports_what_is_left_and_removes_nothing() {
+        let f = Fixture::new();
+        // Git cannot add the branch while something else holds its lock.
+        let lock = f.main().join(".git/refs/heads/held.lock");
+        let plan = f.prepare("held", "").unwrap();
+        fs::write(&lock, "").unwrap();
+        assert_eq!(create(&plan), Err(NOTHING));
+        assert!(!plan.path.exists() && lock.exists());
+
+        let blob = f.git(&["rev-parse", "HEAD:folder/b.txt"]);
+        let blob = format!(".git/objects/{}/{}", &blob[..2], &blob[2..]);
+        let plan = f.prepare("partial", "").unwrap();
+        fs::remove_file(f.main().join(blob)).unwrap();
+        assert_eq!(create(&plan), Err(UNFINISHED));
+        assert!(plan.path.join(".git").exists());
+        let listed = super::super::list(&f.main())
+            .unwrap()
+            .rows
+            .into_iter()
+            .find(|row| row.branch == "partial")
+            .unwrap();
+        assert!(listed.locked, "an interrupted checkout must stay locked");
+        assert!(
+            super::super::verify(&f.main(), &listed).is_err(),
+            "interrupted worktrees cannot be opened as complete"
+        );
+        assert_eq!(f.git(&["rev-parse", "refs/heads/partial"]), plan.head);
+        f.refuses_plan(&plan, PATH_USED);
+    }
+}

@@ -107,6 +107,7 @@ pub struct PatchTarget {
     owner: usize,
     chat: usize,
     scope: super::Scope,
+    since: Option<std::sync::Arc<super::branches::Branch>>,
     path: String,
     digest: String,
 }
@@ -116,6 +117,7 @@ pub struct CommentTarget {
     owner: usize,
     chat: usize,
     scope: super::Scope,
+    since: Option<std::sync::Arc<super::branches::Branch>>,
     path: String,
     row: usize,
     line: usize,
@@ -130,7 +132,10 @@ impl CommentTarget {
     }
 }
 
-fn scope_label(scope: super::Scope) -> &'static str {
+fn scope_label(scope: super::Scope, since_branch: bool) -> &'static str {
+    if since_branch {
+        return "Branch";
+    }
     match scope {
         super::Scope::Tracked => "Tracked",
         super::Scope::Staged => "Staged",
@@ -168,6 +173,7 @@ impl crate::Project {
             owner,
             chat: self.selected,
             scope: self.change_scope,
+            since: self.since.clone(),
             path: file.path.clone(),
             digest: crate::drafts::fingerprint(file.patch.as_bytes()),
         })
@@ -183,7 +189,7 @@ impl crate::Project {
             return Err(changed);
         }
         let file = self.expanded_patch().ok_or(changed)?;
-        let label = scope_label(self.change_scope);
+        let label = scope_label(self.change_scope, self.since.is_some());
         crate::work::context_block(
             &file.path,
             &file.patch,
@@ -209,6 +215,7 @@ impl crate::Project {
             owner,
             chat: self.selected,
             scope: self.change_scope,
+            since: self.since.clone(),
             path: file.path.clone(),
             row,
             line,
@@ -241,7 +248,7 @@ impl crate::Project {
             &target.text,
             &format!(
                 " · {} · {side} line {} (snapshot)",
-                scope_label(target.scope),
+                scope_label(target.scope, target.since.is_some()),
                 target.line
             ),
             "",

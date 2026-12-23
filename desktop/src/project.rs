@@ -79,6 +79,7 @@ pub struct Project {
     pub loading: bool,
     pub comparing: bool,
     pub change_scope: crate::changes::Scope,
+    pub since: Option<Arc<crate::changes::branches::Branch>>,
     pub snapshot: Option<Result<crate::changes::Snapshot, &'static str>>,
     pub patch: Option<usize>,
     pub stale: bool,

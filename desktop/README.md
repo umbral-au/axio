@@ -895,6 +895,34 @@ missing or unusable entries and refuses network share paths. Switching
 doesn't create, remove or check out branches, run project setup or start
 an agent.
 
+## Start a task in a worktree
+
+From the top folder of a trusted Git project, choose **New worktree…**
+in Changes or **New task worktree…** in Commands. Choose the current
+commit or a local branch. Type a new branch name, such as `fix-menu`.
+Use up to 100 ASCII letters, digits, dots, hyphens and underscores.
+Start with a letter or digit. Git and Windows naming rules also apply.
+
+Review the branch, starting commit and folder. Return alone cancels.
+**Create worktree** creates the branch and a new folder with the same
+name beside your project. It opens as a separate project in this window.
+Your staged files, edits, drafts and running terminals stay in the
+original project. Only committed files go into the new worktree.
+
+Creation requires Git with support for checking attributes against a
+commit (`git check-attr --source`). Use a terminal instead if the project
+needs checkout filters, custom hooks, a partial clone or setup scripts.
+Axio checks for repository programs before writing. It uses local Git
+without system and global configuration, so line endings may differ.
+Submodule folders stay empty. Axio does not install dependencies,
+copy ignored files or start an agent.
+
+Axio locks the new worktree until Git finishes checking out the files.
+If Git stops early, look for **Incomplete checkout** in **Switch worktree**
+and inspect `git worktree list`. Check the index and any files before
+unlocking it in Git. Switching to an incomplete checkout is blocked.
+Axio does not delete the folder or branch.
+
 ## Work beside a chat
 
 Use **Files** or **Changes** to open a pane beside the conversation.
@@ -934,7 +962,7 @@ Windows command can finish later. Returning to the window checks again.
   switching branches or changing files elsewhere, which can go
   undetected.
 
-Use the four views to check exactly what you are about to commit.
+Choose what to review in Changes.
 
 | View | What it compares |
 | --- | --- |
@@ -942,6 +970,14 @@ Use the four views to check exactly what you are about to commit.
 | Staged | The Git index with HEAD, even if later edits cancel out the staged change |
 | Unstaged | Saved working files with the Git index |
 | Untracked | New text files Git lists after applying ignore rules |
+| Compare… | Tracked files on disk with the commit shared with a local branch |
+
+Choose **Compare with branch…** in Commands to see the same comparison.
+It includes your branch's commits and saved edits. Changes made only on
+the other branch after the split stay out. Unsaved editor text stays
+in its tab. Choose **Tracked** to return to a comparison with HEAD.
+Reopen the branch list if the chosen branch moves. Axio needs a single
+merge base and up to 1,000 local branches with visible names.
 
 **Untracked** reads files only when you request that view. It skips
 Axio’s data folder and linked, binary, oversized or sensitive-looking
@@ -1523,7 +1559,9 @@ Find opens, replacing the selected occurrence and undoing that change.
 It also checks scrolling and selecting words across chat and project
 switches, inserted tool steps, streaming replies and Find jumps.
 The trial switches between two disposable worktrees, checks separate
-drafts and edits, and rejects stale choices. It opens four terminals,
+drafts and edits, compares with a local branch and rejects stale choices.
+The portable trial cancels and confirms creation from the selected
+branch, and checks which committed files appear. It opens four terminals,
 observes a background exit, restarts a tab and checks that old controls
 cannot act on its replacement. The portable window also checks confirm
 and cancel for opening a worktree and closing a running shell.

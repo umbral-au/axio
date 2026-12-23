@@ -94,6 +94,8 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
     local_git("commit", "--allow-empty", "-qm", "start")
     local_git("worktree", "add", "-q", "-b", "reef-branch", str(root / (backend + "-linked")))
     (folder / "wave.txt").write_bytes(original)
+    local_git("add", "wave.txt")
+    local_git("commit", "-qm", "record coast")
     (folder / "domain.rs").write_bytes(b"ocean")
     (folder / "main.rs").write_bytes(b"one\nfind me\nthree")
     (folder / "island").mkdir()
@@ -109,6 +111,8 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
             or b"Line commands passed." not in run.stdout
             or b"Project replacement passed." not in run.stdout
             or b"Worktree switching passed." not in run.stdout
+            or b"Branch review passed." not in run.stdout
+            or (backend == "portable" and b"New task worktree passed." not in run.stdout)
             or b"Symbol navigation passed." not in run.stdout
             or b"Filtered project search passed." not in run.stdout
             or b"Separate edits passed." not in run.stdout

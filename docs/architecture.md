@@ -101,8 +101,21 @@ listing. The tree owns no editor text. A buffer stays accessible even
 if its path no longer appears in the listing.
 
 The read-only [change inspector](../desktop/src/changes.rs) compares stored Git blobs
-from HEAD or the index with each other or with files on disk. It sizes
-index objects before fetching them and leaves Git filters disabled.
+from HEAD or the index with each other or with files on disk. A
+[branch comparison](../desktop/src/changes/branches.rs) instead reads
+the tree at the single merge base of HEAD and a chosen local branch.
+The branch and commit stay with each patch and line choice. The inspector
+sizes index objects before fetching them and leaves Git filters disabled.
+
+[Task creation](../desktop/src/changes/worktrees/task.rs) runs only
+after the user confirms a new branch, resolved commit and sibling
+folder. It repeats the plan before writing, verifies the new Git
+registration and fills the worktree separately. A Git lock marks an
+incomplete checkout, including after a restart. Axio checks the lock
+before unlocking a completed checkout. A late completion
+cannot switch a different project. The picker and comparison never
+create a checkout merely by selecting a branch.
+
 The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
 before switching tabs. Adding an expanded patch to a draft checks the

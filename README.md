@@ -23,6 +23,8 @@ On macOS, Linux and Windows, you can also [build Axio Desktop](desktop/README.md
 to [browse folders](desktop/README.md#browse-files), create files,
 [step through search results across files](desktop/README.md#find-in-project),
 jump from a Git patch to a line and return to your previous selection.
+[Start a task in a worktree](desktop/README.md#start-a-task-in-a-worktree)
+and compare your work with a local branch.
 Add a patch or selection to a draft. Run two read-only turns in
 separate chats or [review individual edits and commands](desktop/README.md#ask-about-a-project)
 in one chat. Try the [sample project](desktop/README.md#try-it-without-a-provider)

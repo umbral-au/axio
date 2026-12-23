@@ -418,12 +418,16 @@ impl Axio {
         let p = self.project_mut();
         let root = p.root.clone();
         let scope = p.change_scope;
+        let since = p.since.clone();
         p.comparing = true;
         p.patch = None;
         p.stale = false;
-        let task = cx
-            .background_executor()
-            .spawn(async move { changes::inspect_scope(&root, scope) });
+        let task = cx.background_executor().spawn(async move {
+            match since {
+                Some(branch) => changes::inspect_since(&root, &branch),
+                None => changes::inspect_scope(&root, scope),
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, move |app, _, cx| {

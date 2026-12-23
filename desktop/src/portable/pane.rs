@@ -637,6 +637,8 @@ impl Render for Pane {
             16 => "Search changed lines",
             22 => "Search choices for this chat",
             23 => "Search symbols in this file",
+            27 => "New branch name",
+            26 => "Local branch",
             25 => "Note for the agent",
             24 => "Branch, folder or commit",
             19 => "Search queued follow-ups",

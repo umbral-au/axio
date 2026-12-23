@@ -178,6 +178,9 @@ enum Command {
     RecentProjects,
     SwitchWorktree,
     VisitWorktree(std::sync::Arc<picker::worktrees::Destination>),
+    Branches(picker::branches::Purpose),
+    PickBase(std::sync::Arc<picker::branches::Choice>),
+    ReviewTask(std::sync::Arc<picker::branches::Choice>, String),
     NewFile,
     CreateFile(usize, String),
     NewFolder,
@@ -433,6 +436,7 @@ struct Axio {
     file_browser: ui::Browser,
     dock_focus: gpui::FocusHandle,
     confirming: bool,
+    creating_worktree: bool,
     // The newest model check. Unlike a prompt, it blocks nothing.
     checking: Option<std::sync::Arc<picker::models::Check>>,
     watching: bool,
@@ -746,6 +750,7 @@ impl Axio {
             file_browser: ui::Browser::new(cx),
             dock_focus: cx.focus_handle(),
             confirming: false,
+            creating_worktree: false,
             checking: None,
             watching: false,
             badge: attention::Badge::default(),
@@ -942,6 +947,11 @@ impl Axio {
         self.closing || self.confirming || window.has_active_prompt()
     }
     fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.creating_worktree {
+            self.tell("Wait for Git to finish creating the worktree before closing.");
+            cx.notify();
+            return false;
+        }
         if self.decision_pending(window) {
             return false;
         }
@@ -1578,11 +1588,19 @@ impl Axio {
             self.visit_worktree(row, window, cx);
             return;
         }
-        if matches!(cmd, Command::SwitchWorktree)
+        if let Command::PickBase(at) = cmd {
+            self.pick_base(at, window, cx);
+            return;
+        }
+        if let Command::ReviewTask(at, name) = cmd {
+            self.review_task(at, name, window, cx);
+            return;
+        }
+        if matches!(cmd, Command::SwitchWorktree | Command::Branches(_))
             && (self.index == 0 || self.decision_pending(window))
         {
             if self.index == 0 {
-                self.tell("Open a Git project to switch worktrees.");
+                self.tell("Open a Git project to use branches and worktrees.");
                 cx.notify();
             }
             return;
@@ -1803,6 +1821,7 @@ impl Axio {
                     | Command::ProjectEdit(_)
                     | Command::RemoveFollowUp(_)
                     | Command::SwitchWorktree
+                    | Command::Branches(_)
                     | Command::RecentProjects
                     | Command::QuickOpen
                     | Command::InsertPath
@@ -1976,9 +1995,13 @@ impl Axio {
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
-            Command::VisitWorktree(_) | Command::SendDecline(..) => unreachable!(),
+            Command::VisitWorktree(_)
+            | Command::SendDecline(..)
+            | Command::PickBase(_)
+            | Command::ReviewTask(..) => unreachable!(),
             Command::DeclineNote(..)
             | Command::SwitchWorktree
+            | Command::Branches(_)
             | Command::QuickOpen
             | Command::MoveDraft
             | Command::InsertPath
@@ -2264,7 +2287,9 @@ impl Axio {
                     p.work.expanded = false;
                     p.dock = Some(Dock::Changes);
                     p.change_scope = scope;
+                    p.since = None;
                     self.compare(window, cx);
+                    self.focus_editor(window, cx);
                 } else if self.project().comparing {
                     self.tell("Finish the current comparison first.");
                 }

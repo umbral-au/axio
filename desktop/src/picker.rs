@@ -2,6 +2,7 @@
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
 use std::sync::Arc;
+pub mod branches;
 mod decline;
 pub mod models;
 mod outline;
@@ -70,6 +71,9 @@ pub struct Picker {
     pub entries: Vec<Entry>,
     pub recent: bool,
     pub worktrees: bool,
+    pub branches: Option<branches::Purpose>,
+    pub task: Option<Arc<branches::Choice>>,
+    pub task_error: Option<(String, &'static str)>,
     pub decline: Option<(u64, u64)>,
     pub matches: Vec<usize>,
     pub selected: usize,
@@ -320,6 +324,16 @@ impl Picker {
                         keys::hint("⇧⌘X", "Ctrl+Shift+X"),
                         SwitchWorktree,
                     ),
+                    (
+                        "New task worktree…",
+                        "New branch",
+                        Branches(branches::Purpose::NewTask),
+                    ),
+                    (
+                        "Compare with branch…",
+                        "Since split",
+                        Branches(branches::Purpose::Compare),
+                    ),
                     ("Quick open file", keys::hint("⌘P", "Ctrl+P"), QuickOpen),
                     (
                         "Find in project",
@@ -432,6 +446,20 @@ impl Picker {
     }
 
     fn search(&mut self, query: &str) {
+        if let Some(base) = &self.task {
+            self.entries.clear();
+            if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
+                self.entries.push(Entry::new(
+                    format!("Review new worktree from {}…", base.label()),
+                    "Confirm first",
+                    Command::ReviewTask(base.clone(), query.to_owned()),
+                ));
+            }
+            self.selected = 0;
+            self.total = self.entries.len();
+            self.matches = (0..self.total).collect();
+            return;
+        }
         if self.decline.is_some() {
             return;
         }
@@ -483,7 +511,7 @@ impl Picker {
             return;
         }
         self.offer_typed(query);
-        let query = if self.symbols.is_some() || self.worktrees {
+        let query = if self.symbols.is_some() || self.worktrees || self.branches.is_some() {
             outline::folded(query)
         } else {
             query.trim().to_lowercase()
@@ -555,6 +583,13 @@ impl Picker {
                 // and source text, can assemble an unrelated match.
                 let score = if exact {
                     exact_title(e).then_some(quick::Score::default())
+                } else if self.branches.is_some() {
+                    e.searchable.contains(search).then_some((
+                        u8::from(!search.is_empty() && search != e.searchable),
+                        0,
+                        false,
+                        0,
+                    ))
                 } else if let Command::VisitWorktree(at) = &e.command {
                     let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
                     search
@@ -672,9 +707,11 @@ impl Picker {
     }
 
     fn choice(&self) -> Option<Command> {
-        // Held Return from Commands must not move a draft to the first row.
+        // Held Return from Commands must not move a draft or pick a branch.
         if self.shortcuts
-            || (self.moving_draft && !self.moved && self.query.as_deref().is_none_or(str::is_empty))
+            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
+                && !self.moved
+                && self.query.as_deref().is_none_or(str::is_empty))
         {
             return None;
         }
@@ -1010,6 +1047,8 @@ impl Axio {
                 naming: naming.clone(),
                 ..Default::default()
             }
+        } else if let Command::Branches(purpose) = kind {
+            self.branch_picker(purpose, window, cx)
         } else if matches!(kind, Command::SwitchWorktree) {
             self.worktree_picker(window, cx)
         } else if matches!(kind, Command::RecentProjects) {
@@ -1289,6 +1328,8 @@ impl Axio {
                 17
             } else if matches!(kind, Command::DeclineNote(..)) {
                 25
+            } else if matches!(kind, Command::Branches(_)) {
+                26
             } else if matches!(kind, Command::SwitchWorktree) {
                 24
             } else if outline {
@@ -2071,11 +2112,52 @@ mod tests {
     }
 
     #[test]
+    fn held_return_cannot_choose_an_arbitrary_comparison() {
+        let mut p = Picker {
+            branches: Some(branches::Purpose::Compare),
+            entries: vec![Entry::new("main".into(), "", Command::Compare)],
+            ..Picker::default()
+        };
+        p.search("");
+        assert!(p.choice().is_none());
+        p.step(true);
+        assert!(p.choice().is_some());
+        p.search("main");
+        assert!(p.choice().is_some());
+    }
+
+    #[test]
+    fn branch_actions_are_separate_project_commands() {
+        for active in [true, false] {
+            let mut picker = Picker::commands(active);
+            for label in ["New task worktree…", "Compare with branch…"] {
+                picker.search(label.trim_end_matches('…'));
+                assert_eq!(
+                    picker
+                        .matches
+                        .iter()
+                        .filter(|&&i| picker.entries[i].label == label)
+                        .count(),
+                    usize::from(active),
+                    "{label}",
+                );
+            }
+        }
+    }
+
+    #[test]
     fn worktree_switching_is_discoverable_only_in_a_project() {
         for active in [true, false] {
             let mut menu = Picker::commands(active);
             menu.search("worktree");
-            assert_eq!(menu.total, usize::from(active));
+            assert_eq!(menu.total, 2 * usize::from(active));
+            assert_eq!(
+                menu.matches
+                    .iter()
+                    .filter(|&&i| matches!(menu.entries[i].command, Command::SwitchWorktree))
+                    .count(),
+                usize::from(active)
+            );
         }
     }
 }
