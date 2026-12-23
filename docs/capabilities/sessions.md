@@ -689,6 +689,9 @@ Compaction content and the model's view of history are shared with
 - **Stage.** 06 · **Status.** Partially implemented: `axio sessions`
   lists the current folder's sessions newest first, with `--search`,
   `--search-stdin`, `--select-stdin`, `--offset`, `--limit` and `--json`.
+  Search defaults to prompts. With `--search-in messages`, it searches
+  redacted questions and replies on the active branch, returns an excerpt
+  in JSON and can open the corresponding page of a saved chat.
   It reads the logs offline, omits IDs that need redaction and applies
   the remaining filters before paging. Statements 2 and 3 hold. Statement 1
   has no benchmark yet. Listing every workspace and indexing wait for
@@ -696,6 +699,9 @@ Compaction content and the model's view of history are shared with
   (`sessions_lists_this_folders_sessions_newest_first`,
   `sessions_finds_a_phrase_in_any_prompt_of_this_folder`,
   `searches_saved_prompts_by_pipe_without_putting_text_in_process_arguments`,
+  `message_search_covers_only_questions_and_replies_on_the_active_branch`,
+  `message_excerpts_are_one_short_visible_redacted_line_around_the_match`,
+  `a_page_search_of_messages_opens_the_page_the_listing_matched`,
   `session_pages_skip_only_matching_sessions_in_this_workspace`,
   `session_ids_that_need_redaction_are_omitted_before_paging`,
   `select_saved_sessions_by_fingerprint_is_exact_bounded_and_folder_scoped`,

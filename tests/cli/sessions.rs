@@ -922,3 +922,512 @@ fn session_ids_that_need_redaction_are_omitted_before_paging() {
     assert!(!ordinary.contains(hidden));
     assert!(ordinary.contains("tide"));
 }
+
+/// Runs `axio` with `input` piped to it.
+fn piped(workspace: &Workspace, args: &[&str], input: &str) -> Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut command = axio_in(workspace, args);
+    command.env("OPENAI_API_KEY", "synthetic-known-credential-42");
+    let mut child = start(command.stdin(Stdio::piped()));
+    // A refused command may exit before it reads the phrase.
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+/// The rows a piped search of questions and replies lists.
+fn said(workspace: &Workspace, phrase: &str) -> Vec<Value> {
+    let args = [
+        "sessions",
+        "--json",
+        "--search-stdin",
+        "--search-in",
+        "messages",
+    ];
+    ok(&piped(workspace, &args, phrase))
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn call(name: &str, arguments: Value, output: &str) -> [(&'static str, Value); 2] {
+    [
+        (
+            "item",
+            json!({"type":"tool_call","call_id":"c","name":name,"arguments":arguments.to_string()}),
+        ),
+        (
+            "item",
+            json!({"type":"tool_result","call_id":"c","status":"done","output":output}),
+        ),
+    ]
+}
+
+#[test]
+fn message_search_covers_only_questions_and_replies_on_the_active_branch() {
+    let w = Workspace::new();
+    worked(&w, "worked", 60);
+    let rows = said(&w, "YOU'RE welcome");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0]["match"],
+        json!({"role":"reply","excerpt":"You're welcome."})
+    );
+    assert_eq!(rows[0]["id"], "worked");
+    assert_eq!(rows[0]["first"], "Abandoned prompt");
+    assert_eq!(rows[0]["turns"], 2);
+    assert_eq!(rows[0]["state"], "ready");
+    assert_eq!(
+        said(&w, "read the")[0]["match"],
+        json!({"role":"question","excerpt":"Read the key"})
+    );
+    for absent in [
+        "Abandoned",
+        "Private",
+        "shell",
+        "cat key.pem",
+        "done",
+        "fence",
+        "[redacted]",
+        "title",
+    ] {
+        assert!(said(&w, absent).is_empty(), "{absent}");
+    }
+    // Text sent during a turn is a question too.
+    session(
+        &w,
+        "steered",
+        &here(&w),
+        &[
+            prompt("Start"),
+            message("Working"),
+            ("item", json!({"type":"steer","text":"Use tabs instead"})),
+        ],
+        10,
+    );
+    assert_eq!(
+        said(&w, "tabs")[0]["match"],
+        json!({"role":"question","excerpt":"Use tabs instead"})
+    );
+}
+
+#[test]
+fn prompt_search_is_the_default_and_keeps_its_rows() {
+    let w = Workspace::new();
+    worked(&w, "worked", 60);
+    sessions(&w);
+    for phrase in ["the", "Abandoned", "welcome", "lexer"] {
+        let plain = run(&w, &["sessions", "--json", "--search", phrase]);
+        let named = run(
+            &w,
+            &[
+                "sessions",
+                "--search-in",
+                "prompts",
+                "--json",
+                "--search",
+                phrase,
+            ],
+        );
+        assert_eq!(ok(&named), ok(&plain), "{phrase}");
+        assert!(!ok(&plain).contains("\"match\""));
+        let piped = piped(
+            &w,
+            &[
+                "sessions",
+                "--json",
+                "--search-stdin",
+                "--search-in=prompts",
+            ],
+            phrase,
+        );
+        assert_eq!(ok(&piped), ok(&plain), "{phrase}");
+    }
+    let keys = |row: &Value| row.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(
+        keys(&said(&w, "fixed")[0]),
+        [
+            "first", "id", "match", "modified", "partial", "state", "turns"
+        ]
+    );
+}
+
+#[test]
+fn message_search_shows_the_oldest_match_and_pages_past_unavailable_logs() {
+    let w = Workspace::new();
+    let folder = here(&w);
+    let tide = |first: &str| vec![prompt(first), message("The tide turns"), prompt("tide?")];
+    session(&w, "newest", &folder, &tide("One"), 10);
+    session(&w, "damaged", &folder, &tide("Two"), 20);
+    let path = w.0.join("data/sessions/damaged.jsonl");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.extend_from_slice(b"broken\n");
+    fs::write(&path, bytes).unwrap();
+    w.put("data/sessions/garbage.jsonl", "not a log\n");
+    let newer = json!({"format": 99, "id": "newer", "created": 1, "workspace": folder});
+    let newer = record(0, None, "session", newer) + "tide\n";
+    write(&w, "newer", &newer, 5);
+    session(&w, "cut", &folder, &[], 15);
+    let path = w.0.join("data/sessions/cut.jsonl");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.extend_from_slice(b"tide\n");
+    fs::write(&path, bytes).unwrap();
+    session(&w, "oldest", &folder, &tide("Three"), 300);
+    session(&w, "other", "/another/folder", &tide("Four"), 1);
+
+    let rows = said(&w, "tide");
+    let mut ids: Vec<_> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+    ids.sort();
+    assert_eq!(ids, ["damaged", "newest", "oldest"]);
+    for row in &rows {
+        assert_eq!(
+            row["match"],
+            json!({"role":"reply","excerpt":"The tide turns"})
+        );
+        let damaged = row["id"] == "damaged";
+        assert_eq!(row["state"], if damaged { "damaged" } else { "ready" });
+    }
+    let args = [
+        "sessions",
+        "--json",
+        "--search",
+        "tide",
+        "--search-in=messages",
+        "--limit=1",
+        "--offset=2",
+    ];
+    let last = ok(&run(&w, &args));
+    assert_eq!(last.lines().count(), 1);
+    assert!(last.contains("\"oldest\""), "{last}");
+}
+
+#[test]
+fn message_excerpts_are_one_short_visible_redacted_line_around_the_match() {
+    let w = Workspace::new();
+    let excerpt = |text: &str, phrase: &str| {
+        session(&w, "one", &here(&w), &[prompt("Go"), message(text)], 1);
+        let rows = said(&w, phrase);
+        assert_eq!(rows.len(), 1, "{phrase}");
+        assert_eq!(rows[0]["match"]["role"], "reply");
+        let shown = rows[0]["match"]["excerpt"].as_str().unwrap().to_owned();
+        assert!(shown.chars().count() <= 160, "{shown}");
+        assert!(!shown.chars().any(char::is_control), "{shown:?}");
+        shown
+    };
+    let (before, after) = ("山 ".repeat(400), " 🦀".repeat(400));
+    for (text, start, end) in [
+        (format!("{before}Needle{after}"), true, true),
+        (format!("Needle{after}"), false, true),
+        (format!("{before}Needle"), true, false),
+    ] {
+        let shown = excerpt(&text, "needle");
+        assert!(shown.contains("Needle"), "{shown}");
+        assert!(shown.chars().count() > 150, "{shown}");
+        assert_eq!(shown.starts_with('…'), start, "{shown}");
+        assert_eq!(shown.ends_with('…'), end, "{shown}");
+    }
+    assert_eq!(excerpt(&"x".repeat(160), "xx"), "x".repeat(160));
+    let long = "y".repeat(300);
+    let shown = excerpt(&format!("start {long} end"), &long);
+    assert!(shown.starts_with("…y") && shown.ends_with("y…"), "{shown}");
+    // A letter that lower case makes longer does not move the match.
+    let shown = excerpt(&format!("{} Needle {after}", "İ".repeat(300)), "needle");
+    assert!(shown.contains("Needle"), "{shown}");
+
+    let messy =
+        "\n one\r\n\ttwo\u{1b}[31m red\u{7}\u{a0} \u{200b}thr\u{ad}ee\u{feff} \u{202e}four\n\n";
+    assert_eq!(excerpt(messy, "red"), "one two red three <U+202E>four");
+
+    let secret = "synthetic-known-credential-42";
+    let shown = excerpt(&format!("token {secret} beside"), "beside");
+    assert_eq!(shown, "token [redacted] beside");
+    assert!(said(&w, secret).is_empty());
+    assert!(said(&w, "known-cred").is_empty());
+    // An excerpt drops hidden characters, which must not join up a
+    // credential that they kept apart.
+    let split = secret.replace("known", "kno\u{200b}wn");
+    let shown = excerpt(&format!("token {split} beside"), "beside");
+    assert_eq!(shown, "token [redacted] beside");
+}
+
+#[test]
+fn message_search_takes_the_phrase_literally_and_never_repeats_it() {
+    let w = Workspace::new();
+    session(
+        &w,
+        "flags",
+        &here(&w),
+        &[prompt("Go"), message("Pass --search-in=messages or --help")],
+        1,
+    );
+    for phrase in ["--search-in", "--help", "--search-in=messages", "-in=m"] {
+        let args = [
+            "sessions",
+            "--json",
+            "--search-in",
+            "messages",
+            "--search",
+            phrase,
+        ];
+        assert!(ok(&run(&w, &args)).contains("\"flags\""), "{phrase}");
+        assert_eq!(said(&w, phrase).len(), 1, "{phrase}");
+    }
+    assert_eq!(said(&w, "--help\r\n").len(), 1);
+
+    let messages = ["sessions", "--search-stdin", "--search-in", "messages"];
+    let largest = "é".repeat(2048);
+    assert_eq!(ok(&piped(&w, &messages, &largest)), "");
+    for phrase in [
+        "",
+        " \n",
+        "private\ntwo",
+        "private\u{7}",
+        "\u{200b}\u{feff}",
+        &format!("{largest}x"),
+    ] {
+        for args in [
+            &messages[..],
+            &[
+                "sessions",
+                "export",
+                "flags",
+                "--json",
+                "--page",
+                "latest",
+                "--search-stdin",
+                "--search-in",
+                "messages",
+            ],
+        ] {
+            let output = piped(&w, args, phrase);
+            refused(&output, 2, "one line of up to 4096 bytes");
+            assert!(!text(&output.stderr).contains("private"));
+        }
+        let inline = format!("--search={phrase}");
+        let output = run(&w, &["sessions", "--search-in=messages", &inline]);
+        refused(&output, 2, "--search");
+        assert!(!text(&output.stderr).contains("private"));
+    }
+}
+
+#[test]
+fn search_scope_is_refused_without_a_search_it_applies_to() {
+    let w = Workspace::new();
+    sessions(&w);
+    let page = ["sessions", "export", "old", "--json", "--page"];
+    for args in [
+        &["sessions", "--search-in", "messages"][..],
+        &["sessions", "--search-in", "prompts"],
+        &["sessions", "--search-in"],
+        &["sessions", "--search", "the", "--search-in"],
+        &["sessions", "--search", "the", "--search-in", "private"],
+        &["sessions", "--search", "the", "--search-in="],
+        &["sessions", "--search", "the", "--search-in", "Messages"],
+        &[
+            "sessions",
+            "--search",
+            "the",
+            "--search-in=prompts",
+            "--search-in=messages",
+        ],
+        &["sessions", "--select-stdin", "--search-in", "messages"],
+        &["sessions", "export", "old", "--search-in", "messages"],
+        &[
+            "sessions",
+            "export",
+            "old",
+            "--json",
+            "--search-in",
+            "messages",
+        ],
+        &[&page[..], &["latest", "--search-in", "messages"]].concat(),
+        &[&page[..], &["1", "--search-in", "messages"]].concat(),
+        &[
+            &page[..],
+            &["1", "--search-stdin", "--search-in", "messages"],
+        ]
+        .concat(),
+        &[
+            &page[..],
+            &["latest", "--search", "the", "--search-in", "messages"],
+        ]
+        .concat(),
+    ] {
+        let output = piped(&w, args, "the");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let error = text(&output.stderr);
+        assert_eq!(error.lines().count(), 1, "{error}");
+        assert!(!error.contains("private"), "{error}");
+    }
+}
+
+#[test]
+fn a_page_search_of_messages_opens_the_page_the_listing_matched() {
+    let w = Workspace::new();
+    let limit = 128 * 1024;
+    let mut items = vec![prompt("first")];
+    items.extend(call(
+        "shell",
+        json!({"command":"needle phrase"}),
+        "needle phrase",
+    ));
+    items.push(message("ok"));
+    items.push(prompt("second"));
+    // The page limit falls inside the phrase.
+    items.push(message(&format!(
+        "{}Needle phrase{}",
+        "x".repeat(limit - 4),
+        "y".repeat(1000)
+    )));
+    items.push(prompt("third"));
+    items.push(message("needle phrase again"));
+    items.push(prompt("Where is the needle phrase?"));
+    items.push(message(&"z".repeat(limit - 20)));
+    session(&w, "long", &here(&w), &items, 1);
+    let base = [
+        "sessions",
+        "export",
+        "long",
+        "--json",
+        "--page",
+        "latest",
+        "--search-stdin",
+    ];
+    let page = |scope: &[&str], phrase: &str| -> Value {
+        let args = [&base[..], scope].concat();
+        serde_json::from_str(&ok(&piped(&w, &args, phrase))).unwrap()
+    };
+    let messages = ["--search-in", "messages"];
+    let found = page(&messages, "NEEDLE phrase");
+    let next = found["page"].as_u64().unwrap() + 1;
+    let whole = ok(&export(
+        &w,
+        &["long", "--json", "--page", &next.to_string()],
+    ));
+    let next: Value = serde_json::from_str(&whole).unwrap();
+    let ending = found["parts"].as_array().unwrap().last().unwrap();
+    assert!(ending["text"].as_str().unwrap().ends_with("xNeed"));
+    assert_eq!(ending["continues"], true);
+    assert!(
+        next["parts"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("le phrase")
+    );
+    // The part holds only the start of the match.
+    let last = found["parts"].as_array().unwrap().len() - 1;
+    assert_eq!(
+        found["match"],
+        json!({"part":last,"start":limit - 4,"end":limit,"continues":true})
+    );
+    // The page otherwise keeps its shape, and the listing names the same
+    // message.
+    assert_eq!(found["snapshot"], next["snapshot"]);
+    let keys = |page: &Value| {
+        page.as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let mut plain = found.clone();
+    plain.as_object_mut().unwrap().remove("match");
+    assert_eq!(keys(&plain), keys(&next));
+    let row = &said(&w, "needle phrase")[0]["match"];
+    assert_eq!(row["role"], "reply");
+    assert!(row["excerpt"].as_str().unwrap().contains("xNeedle phrasey"));
+
+    // A match after the split opens the later page.
+    let later = page(&messages, "phraseyy");
+    assert_eq!(later["page"], next["page"]);
+    assert_eq!(matched(&later), Some("phraseyy"));
+    assert_eq!(later["match"]["start"], "le ".len());
+    assert_eq!(page(&messages, "ok")["page"], 1);
+    // Calls are shown on a page but never matched.
+    let unmatched = page(&messages, "shell");
+    assert_eq!(unmatched["page"], found["pages"]);
+    assert!(unmatched.get("match").is_none());
+    let questions = page(&[], "needle phrase");
+    assert_eq!(
+        page(&["--search-in", "prompts"], "needle phrase"),
+        questions
+    );
+    assert!(questions["page"].as_u64() > found["page"].as_u64());
+    assert!(questions.get("match").is_none());
+    assert_eq!(page(&[], "phraseyy")["page"], found["pages"]);
+
+    // The calls a page shows before a reply move the reply's text along,
+    // here past the page limit.
+    let mut items = vec![prompt("first")];
+    items.extend(call("shell", json!({"command":"ls"}), "a"));
+    items.push(message(&format!("{}Needle", "x".repeat(limit - 10))));
+    items.push(prompt("second"));
+    items.push(message(&"z".repeat(limit - 20)));
+    session(&w, "long", &here(&w), &items, 1);
+    let found = page(&messages, "needle");
+    assert!(found["page"].as_u64() < found["pages"].as_u64());
+    let parts = found["parts"].as_array().unwrap();
+    assert!(
+        parts
+            .iter()
+            .any(|part| part["text"].as_str().unwrap().ends_with("xNeedle"))
+    );
+    assert_eq!(matched(&found), Some("Needle"));
+}
+
+/// The text a page says its search matched.
+fn matched(page: &Value) -> Option<&str> {
+    let hit = &page["match"];
+    let at = |name: &str| hit[name].as_u64().map(|n| n as usize);
+    assert_eq!(hit["continues"], false, "{hit}");
+    page["parts"][at("part")?]["text"]
+        .as_str()?
+        .get(at("start")?..at("end")?)
+}
+
+#[test]
+fn a_page_search_of_messages_names_the_reply_and_not_the_calls_around_it() {
+    let w = Workspace::new();
+    let mut items = vec![prompt("When can we land?")];
+    items.extend(call("shell", json!({"command":"rg tide"}), "tide"));
+    items.push(message(
+        "\n\n山 Low **tide** at synthetic-known-credential-42 noon.",
+    ));
+    items.extend(call("shell", json!({"command":"rg noon"}), "noon"));
+    items.push(message("After the tide."));
+    items.push(prompt("Which tide?"));
+    session(&w, "reef", &here(&w), &items, 1);
+    let search = |phrase: &str, extra: &[&str]| -> Value {
+        let base = [
+            "sessions",
+            "export",
+            "reef",
+            "--json",
+            "--page",
+            "latest",
+            "--search-stdin",
+            "--search-in",
+            "messages",
+        ];
+        serde_json::from_str(&ok(&piped(&w, &[&base[..], extra].concat(), phrase))).unwrap()
+    };
+    let found = search("TIDE", &[]);
+    assert_eq!(matched(&found), Some("tide"));
+    assert_eq!(found["match"]["part"], 1);
+    let reply = found["parts"][1]["text"].as_str().unwrap();
+    let start = found["match"]["start"].as_u64().unwrap() as usize;
+    assert!(reply.contains("`rg tide`"), "{reply}");
+    assert!(reply[..start].ends_with("山 Low **"), "{reply}");
+    // Offsets are in the redacted text the page shows.
+    let noon = search("noon", &[]);
+    let start = noon["match"]["start"].as_u64().unwrap() as usize;
+    assert_eq!(matched(&noon), Some("noon"));
+    assert!(reply[..start].ends_with("[redacted] "), "{reply}");
+    let which = search("which", &["--with-recall"]);
+    assert_eq!(matched(&which), Some("Which"));
+    assert_eq!(which["match"]["part"], 2);
+    // The same place answers a search bound to a snapshot.
+    let token = found["snapshot"].as_str().unwrap();
+    assert_eq!(search("tide", &["--snapshot", token]), found);
+}

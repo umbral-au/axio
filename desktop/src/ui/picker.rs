@@ -6,6 +6,71 @@ impl Axio {
         picker: &crate::picker::Picker,
         cx: &mut Context<Self>,
     ) -> Div {
+        if let Some((run, request)) = picker.decline {
+            let input = self.field.text();
+            let error = self.decline_error(run, request, input.trim());
+            let action = self
+                .decline_target(run, request)
+                .unwrap_or("Request closed");
+            return column().flex_1().items_center().p(px(18.)).child(
+                column()
+                    .w_full()
+                    .max_w(px(600.))
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Decline with note"),
+                    )
+                    .child(muted(action.to_owned()).truncate())
+                    .child(
+                        row()
+                            .h(px(42.))
+                            .px(px(10.))
+                            .rounded(px(9.))
+                            .border_2()
+                            .border_color(FOCUS_RING)
+                            .bg(SURFACE_INPUT)
+                            .child(
+                                div()
+                                    .key_context("Picker")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(32.))
+                                    .child(self.field.view.clone()),
+                            ),
+                    )
+                    .child(
+                        muted(error.unwrap_or(
+                            "Your provider receives this note. It stays in the session history.",
+                        ))
+                        .when(error.is_some() && !input.is_empty(), |s| {
+                            s.text_color(STATUS_WARNING_FG)
+                        }),
+                    )
+                    .child(
+                        row()
+                            .gap(px(6.))
+                            .child(div().flex_1())
+                            .child(button(
+                                "cancel-note",
+                                "Cancel",
+                                None,
+                                Command::CancelField,
+                                cx,
+                            ))
+                            .when(error.is_none(), |s| {
+                                s.child(primary(button(
+                                    "confirm-note",
+                                    "Review note…",
+                                    None,
+                                    Command::SendDecline(run, request),
+                                    cx,
+                                )))
+                            }),
+                    ),
+            );
+        }
         if let Some(panel) = &picker.preview {
             return self.project_replace_panel(picker, panel, cx);
         }

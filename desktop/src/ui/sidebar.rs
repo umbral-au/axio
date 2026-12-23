@@ -140,6 +140,27 @@ impl Axio {
                             }),
                     ),
             );
+            // Outside the field's key context, so Return presses this button
+            // instead of opening the first match.
+            if field == Field::Search
+                && self.index != 0
+                && !self.archived
+                && !query.is_empty()
+                && !self.project().loading
+            {
+                top = top.child(
+                    button(
+                        "search-messages",
+                        "Include saved replies",
+                        Icon::Chat,
+                        Command::SearchMessages,
+                        cx,
+                    )
+                    .text_size(type_size(12.))
+                    .text_color(TEXT_SECONDARY)
+                    .aria_label("Search saved questions and replies in this project"),
+                );
+            }
         } else if self.projects.iter().any(|p| !p.root.as_os_str().is_empty()) {
             top = top.child(
                 button("find", "Search chats", Icon::Search, Command::Search, cx)
@@ -308,7 +329,10 @@ impl Axio {
                 // Archived chats only say whether they finished.
                 states.retain(|(label, _)| !self.archived || label == "Done");
                 let title = c.label();
-                let preview = c.prompt_preview(&query);
+                let preview = p
+                    .message_match(c, &query)
+                    .map(saved::Match::summary)
+                    .or_else(|| c.prompt_preview(&query));
                 let selected = i == self.index && n == p.selected;
                 // The macOS adapter drops the selected state of a button, so
                 // the name carries it too.
@@ -391,16 +415,22 @@ impl Axio {
                 }
                 if let Some(page) = page {
                     use saved::Direction::*;
-                    if page.offset != 0 || page.offset_for(Older).is_some() {
-                        items.info(
-                            muted(format!(
-                                "Saved · {}–{}",
+                    let paged = page.offset != 0 || page.offset_for(Older).is_some();
+                    let replies = !page.matches.is_empty();
+                    if paged || replies {
+                        let mut heading = String::from(if replies {
+                            "Questions and replies"
+                        } else {
+                            "Saved"
+                        });
+                        if paged {
+                            heading.push_str(&format!(
+                                " · {}–{}",
                                 page.offset + 1,
                                 page.offset + page.rows.len()
-                            ))
-                            .ml(px(20.))
-                            .mt(px(6.)),
-                        );
+                            ));
+                        }
+                        items.info(muted(heading).ml(px(20.)).mt(px(6.)));
                     }
                     for (direction, label, icon) in [
                         (Newer, "Newer chats", Icon::Up),
@@ -425,10 +455,31 @@ impl Axio {
                         "damaged" => "Damaged".into(),
                         _ => "Newer format".into(),
                     };
+                    let label = p.saved_label(chat).to_owned();
+                    let excerpt = p.saved_match(&chat.id, &query).map(saved::Match::summary);
+                    let mut heard = format!(
+                        "{}{label} · {state}",
+                        if self.archived {
+                            "Restore "
+                        } else if p.is_pinned(&chat.id) {
+                            "Pinned · "
+                        } else {
+                            ""
+                        }
+                    );
+                    if let Some(excerpt) = &excerpt {
+                        heard.push_str(" · ");
+                        heard.push_str(excerpt);
+                    }
                     items.push(
                         button(
                             format!("saved-{i}-{}", chat.id),
-                            p.saved_label(chat).to_owned(),
+                            // With an excerpt, the title sits above it instead.
+                            if excerpt.is_some() {
+                                String::new()
+                            } else {
+                                label.clone()
+                            },
                             if p.is_pinned(&chat.id) {
                                 Icon::Pin
                             } else {
@@ -437,19 +488,17 @@ impl Axio {
                             Command::Restore(i, chat.id.clone()),
                             cx,
                         )
-                        .aria_label(format!(
-                            "{}{} · {state}",
-                            if self.archived {
-                                "Restore "
-                            } else if p.is_pinned(&chat.id) {
-                                "Pinned · "
-                            } else {
-                                ""
-                            },
-                            p.saved_label(chat)
-                        ))
+                        .aria_label(heard)
                         .ml(px(10.))
-                        .child(div().flex_1())
+                        .map(|r| match excerpt {
+                            None => r.child(div().flex_1()),
+                            Some(excerpt) => r.h(px(51.)).child(
+                                column()
+                                    .flex_1()
+                                    .child(div().min_w_0().truncate().child(label))
+                                    .child(muted(excerpt).truncate().text_color(STATUS_INFO_FG)),
+                            ),
+                        })
                         .child(
                             muted(if self.archived && chat.state == "ready" && waiting == 0 {
                                 "Restore".into()

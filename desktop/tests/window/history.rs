@@ -253,10 +253,122 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().work.chats.iter().any(|c| c.archived));
         })
         .unwrap();
+    search_replies(handle, cx, index).await;
     leave_model_check(handle, cx).await;
     eprintln!(
         "History trial passed. Browsed and searched 53 saved sessions, restored an older chat and revealed an early question in 410 fixture parts."
     );
+}
+
+// Replies join a saved search only when it asks for them, and a result opens
+// at its own message rather than the newest page.
+async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usize) {
+    let search = |cx: &mut AsyncApp, text: &str| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::Search, w, cx);
+                app.field.set(text, 4, text.len(), "", cx);
+                assert!(!app.project().reply_search);
+            })
+            .unwrap();
+    };
+    search(cx, "Far tide");
+    load(handle, cx, Command::SearchSaved).await;
+    handle
+        .read_with(cx, |app, _| {
+            let p = app.project();
+            assert!(p.saved_page("far tide").unwrap().rows.is_empty());
+            assert!(p.saved_rows("far tide").is_empty());
+        })
+        .unwrap();
+    load(handle, cx, Command::SearchMessages).await;
+    handle
+        .read_with(cx, |app, _| {
+            let p = app.project();
+            let rows = p.saved_rows("far tide");
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].id, "day-51");
+            let shown = p.saved_match("day-51", "far tide").unwrap().summary();
+            assert!(shown.starts_with("Reply: ") && shown.contains("Far tide"));
+            assert!(p.saved_match("day-51", "far tid").is_none());
+        })
+        .unwrap();
+    load(handle, cx, Command::Restore(index, "day-51".into())).await;
+    let selected = handle
+        .update(cx, |app, w, cx| {
+            let p = app.project();
+            assert_eq!(p.chat().agent.session.as_deref(), Some("day-51"));
+            assert!(p.saved_matches.is_none(), "an excerpt outlived its search");
+            assert_eq!(app.find_pages().unwrap().page, 2);
+            assert_eq!(app.find_count, "1 of 1");
+            let text = app.transcript.raw.borrow();
+            assert_eq!(&text.text[text.range()], "Far tide");
+            drop(text);
+            let selected = app.project().selected;
+            app.act(Command::CloseFind, w, cx);
+            selected
+        })
+        .unwrap();
+    // The same chat, now open, still goes to the page with its match.
+    search(cx, "near tide");
+    load(handle, cx, Command::SearchMessages).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let p = app.project();
+            assert_eq!(p.matching("near tide", false), [selected]);
+            let shown = p.message_match(p.chat(), "near tide").unwrap().summary();
+            assert!(shown.starts_with("Reply: "));
+            app.act(Command::Chat(index, selected), w, cx);
+            assert!(app.project().loading);
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.find_pages().unwrap().page, 1);
+            let text = app.transcript.raw.borrow();
+            assert_eq!(&text.text[text.range()], "Near tide");
+            drop(text);
+            app.act(Command::CloseFind, w, cx);
+        })
+        .unwrap();
+    search(cx, "far tide");
+    load(handle, cx, Command::SearchMessages).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.project().saved_matches.is_some());
+            app.act(Command::Files, w, cx);
+            assert!(app.input.is_none());
+            assert!(
+                app.project().saved_matches.is_none(),
+                "closed searches must release excerpts"
+            );
+            app.act(Command::HideDock, w, cx);
+        })
+        .unwrap();
+    // Cancelling withdraws the request, even if the same text is typed again.
+    search(cx, "far tide");
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::SearchMessages, w, cx);
+            assert!(app.project().loading);
+            app.act(Command::CancelField, w, cx);
+            assert!(
+                !app.project().loading,
+                "cancel must allow another search immediately"
+            );
+        })
+        .unwrap();
+    search(cx, "far tide");
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.project().saved_matches.is_none());
+            assert!(app.project().matching("far tide", false).is_empty());
+            app.act(Command::CancelField, w, cx);
+        })
+        .unwrap();
+    eprintln!("Reply search passed.");
 }
 
 async fn wait_notice(handle: WindowHandle<Axio>, cx: &mut AsyncApp, start: &str) {

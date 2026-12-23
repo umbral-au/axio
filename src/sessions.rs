@@ -2,6 +2,7 @@
 //! `axio sessions export` writes one as Markdown or JSON. Both only read session
 //! logs; neither opens a connection or changes a session.
 
+mod messages;
 mod pages;
 
 use std::collections::{HashMap, HashSet};
@@ -92,10 +93,22 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
     }
 }
 
+/// What a search looks in.
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum Scope {
+    /// Prompts alone: a listing's on every branch, a page's on the active
+    /// one.
+    #[default]
+    Prompts,
+    /// The questions and replies of the active branch.
+    Messages,
+}
+
 /// The options given. Which apply depends on the command.
 #[derive(Default)]
 struct Flags {
     search: Option<String>,
+    search_in: Option<Scope>,
     search_stdin: bool,
     select_stdin: bool,
     page: Option<String>,
@@ -142,6 +155,14 @@ impl Flags {
                         return Err("--search needs a phrase.".into());
                     }
                     flags.search = Some(phrase);
+                }
+                "--search-in" => {
+                    once(flags.search_in.is_some())?;
+                    flags.search_in = Some(match value("prompts or messages")?.as_str() {
+                        "prompts" => Scope::Prompts,
+                        "messages" => Scope::Messages,
+                        _ => return Err("--search-in needs prompts or messages.".into()),
+                    });
                 }
                 "--search-stdin" if inline.is_none() => {
                     once(flags.search.is_some() || flags.search_stdin)?;
@@ -248,11 +269,18 @@ fn read_phrase() -> Result<String, &'static str> {
             phrase.pop();
         }
     }
-    if phrase.len() > 4096 || phrase.trim().is_empty() || phrase.chars().any(char::is_control) {
+    if !one_line_phrase(&phrase) {
         return Err("--search-stdin needs one line of up to 4096 bytes.");
     }
     Ok(phrase)
 }
+
+fn one_line_phrase(phrase: &str) -> bool {
+    phrase.len() <= 4096 && !phrase.trim().is_empty() && !phrase.chars().any(char::is_control)
+}
+
+const UNSEARCHABLE: &str =
+    "--search-in messages needs a visible phrase on one line of up to 4096 bytes.";
 
 fn list(store: &Store, workspace: &str, mut flags: Flags) -> u8 {
     if flags.id.is_some()
@@ -265,11 +293,21 @@ fn list(store: &Store, workspace: &str, mut flags: Flags) -> u8 {
     {
         return report(2, &crate::launcher::hint(UNSUPPORTED));
     }
+    if flags.search_in.is_some() && flags.search.is_none() && !flags.search_stdin {
+        return report(2, "--search-in needs --search or --search-stdin.");
+    }
     if flags.search_stdin {
         flags.search = match read_phrase() {
             Ok(phrase) => Some(phrase),
             Err(message) => return report(2, message),
         };
+    }
+    let scope = flags.search_in.unwrap_or_default();
+    if scope == Scope::Messages
+        && let Some(phrase) = &flags.search
+        && !messages::searchable(phrase)
+    {
+        return report(2, UNSEARCHABLE);
     }
     let limit = flags.limit.unwrap_or(LIMIT);
     let offset = flags.offset.unwrap_or(0);
@@ -303,11 +341,27 @@ fn list(store: &Store, workspace: &str, mut flags: Flags) -> u8 {
         Ok(listing) => listing,
         Err(error) => return report(1, &format!("Could not list the sessions: {error}.")),
     };
+    let mut matches = HashMap::new();
     if let Some(phrase) = &flags.search {
-        let phrase = phrase.to_lowercase();
-        listing
-            .sessions
-            .retain(|summary| prompts_contain(store, &summary.id, &phrase));
+        match scope {
+            Scope::Prompts => {
+                let phrase = phrase.to_lowercase();
+                listing
+                    .sessions
+                    .retain(|summary| prompts_contain(store, &summary.id, &phrase));
+            }
+            // A log that cannot be read has no match, as for prompts.
+            Scope::Messages => listing.sessions.retain(|summary| {
+                let found = store
+                    .read(&summary.id)
+                    .ok()
+                    .and_then(|log| messages::find(&log, phrase, &redactor));
+                found.is_some_and(|found| {
+                    matches.insert(summary.id.clone(), found.json(phrase, &redactor));
+                    true
+                })
+            }),
+        }
         listing.sessions.drain(..offset.min(listing.sessions.len()));
         listing.more = listing.sessions.len().saturating_sub(limit);
         listing.sessions.truncate(limit);
@@ -330,7 +384,7 @@ fn list(store: &Store, workspace: &str, mut flags: Flags) -> u8 {
             } else {
                 "ready"
             };
-            let object = json!({
+            let mut object = json!({
                 "first": row.first,
                 "id": row.id,
                 "modified": timestamp(row.modified, 'T', "Z", true),
@@ -338,6 +392,9 @@ fn list(store: &Store, workspace: &str, mut flags: Flags) -> u8 {
                 "state": state,
                 "turns": row.turns,
             });
+            if let Some(found) = matches.remove(&row.id) {
+                object["match"] = found;
+            }
             out.push_str(&object.to_string());
             out.push('\n');
         }
@@ -414,6 +471,7 @@ fn export(store: &Store, workspace: &str, flags: Flags) -> u8 {
             || flags.limit.is_some()
             || flags.offset.is_some()
             || (flags.search_stdin && at != "latest")
+            || (flags.search_in.is_some() && !flags.search_stdin)
             || (at == "all" && (flags.with_recall || flags.snapshot.is_none()))
             || flags.id.is_none()
         {
@@ -427,17 +485,22 @@ fn export(store: &Store, workspace: &str, flags: Flags) -> u8 {
         } else {
             None
         };
+        let scope = flags.search_in.unwrap_or_default();
+        if scope == Scope::Messages && query.as_deref().is_some_and(|q| !messages::searchable(q)) {
+            return report(2, UNSEARCHABLE);
+        }
         return pages::export(
             store,
             workspace,
             flags.id.as_deref().unwrap(),
             at,
             flags.snapshot.as_deref(),
-            query.as_deref(),
+            query.as_deref().map(|phrase| (phrase, scope)),
             flags.with_recall,
         );
     }
     if flags.search.is_some()
+        || flags.search_in.is_some()
         || flags.search_stdin
         || flags.with_recall
         || flags.snapshot.is_some()
@@ -471,7 +534,7 @@ fn export(store: &Store, workspace: &str, flags: Flags) -> u8 {
         Ok(redactor) => redactor,
         Err(message) => return report(1, &message),
     };
-    let parts = export_parts(&log, flags.full, &redactor);
+    let (parts, _) = export_parts(&log, flags.full, &redactor);
     let id = redactor.redact(&axio_term::sanitize(&log.header.id));
     if flags.json {
         if log.header.workspace != workspace {
@@ -551,13 +614,20 @@ fn answer(parts: &mut Vec<Part>) -> &mut String {
     reply
 }
 
+/// A message as an export shows it.
+fn clean(text: &str, redactor: &Redactor) -> String {
+    let text = redactor.redact(&axio_term::sanitize(text));
+    text.trim_end().to_owned()
+}
+
 /// The active branch of a log: each prompt and the replies
 /// and tool calls that answered it, in order. Reasoning, the session's
 /// environment, instruction files, usage and compaction summaries are
 /// left out. `full` adds each call's arguments and output. All text is
-/// made terminal-safe and passes through `redactor`.
-fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> Vec<Part> {
-    let clean = |text: &str| redactor.redact(&axio_term::sanitize(text));
+/// made terminal-safe and passes through `redactor`. Also gives where each
+/// message starts, in order: its part and the byte offset in that part.
+fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(usize, usize)>) {
+    let safe = |text: &str| redactor.redact(&axio_term::sanitize(text));
     let chain = chain(log);
     let results: HashMap<&str, (&Status, &str)> = chain
         .iter()
@@ -574,14 +644,18 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> Vec<Part> {
         })
         .collect();
     let mut parts = Vec::new();
+    let mut messages = Vec::new();
     for record in &chain {
         match &record.body {
             Body::Prompt { text, .. } | Body::Item(Item::Steer { text }, _) => {
-                parts.push(Part::Question(clean(text).trim_end().to_owned()));
+                messages.push((parts.len(), 0));
+                parts.push(Part::Question(clean(text, redactor)));
             }
             Body::Item(Item::Message { text }, _) => {
                 let out = answer(&mut parts);
-                out.push_str(&format!("\n{}\n", clean(text).trim_end()));
+                let start = out.len() + 1;
+                out.push_str(&format!("\n{}\n", clean(text, redactor)));
+                messages.push((parts.len() - 1, start));
             }
             Body::Item(
                 Item::ToolCall {
@@ -594,16 +668,16 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> Vec<Part> {
                 let out = answer(&mut parts);
                 let result = results.get(call_id.as_str());
                 let outcome = result.map_or("no result", |(status, _)| outcome(status));
-                out.push_str(&format!("\n- {}", code(&clean(name))));
+                out.push_str(&format!("\n- {}", code(&safe(name))));
                 if let Some(argument) = main_argument(arguments) {
                     out.push(' ');
-                    out.push_str(&code(&shorten(&clean(&argument))));
+                    out.push_str(&code(&shorten(&safe(&argument))));
                 }
                 out.push_str(&format!(" · {outcome}\n"));
                 if full {
-                    out.push_str(&fenced(&clean(arguments), "json"));
+                    out.push_str(&fenced(&safe(arguments), "json"));
                     if let Some((_, output)) = result {
-                        out.push_str(&fenced(&clean(output), ""));
+                        out.push_str(&fenced(&safe(output), ""));
                     }
                 }
             }
@@ -611,7 +685,7 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> Vec<Part> {
             _ => {}
         }
     }
-    parts
+    (parts, messages)
 }
 
 fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {

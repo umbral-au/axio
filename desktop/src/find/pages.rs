@@ -255,6 +255,16 @@ impl Axio {
         .detach();
     }
 
+    // Select one numbered message match, then count as typing would.
+    pub fn show_message(&mut self, query: &str, ordinal: usize) -> bool {
+        self.find_revision = self.find_box.revision();
+        let (_, current) = self.message_hit(query, ordinal);
+        self.update_find(2);
+        #[cfg(axio_appkit)]
+        transcript::announce(&self.find_count);
+        current != 0
+    }
+
     fn show_page_hit(&mut self, query: &str, ordinal: usize) {
         let (count, current) = self.page_matches(query, ordinal);
         self.show_matches(count, current, true);

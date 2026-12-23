@@ -1,6 +1,10 @@
 //! Saved chats of one project, read only through the bundled CLI's
 //! `sessions` commands, which scope them to the folder and redact output.
 
+mod matches;
+pub use matches::{Hit, Match, Scope, Search};
+
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -37,6 +41,8 @@ pub enum Direction {
 pub struct Page {
     pub rows: Vec<Saved>,
     pub offset: usize,
+    // By session ID. Empty unless the search covered replies.
+    pub matches: BTreeMap<String, Match>,
     next: Option<String>,
 }
 
@@ -74,28 +80,32 @@ impl Page {
 pub fn list(
     exe: &Path,
     root: &Path,
-    query: Option<&str>,
+    search: Option<&Search>,
     offset: usize,
 ) -> Result<Page, &'static str> {
-    listing(&|| base(exe, root), query, offset)
+    listing(&|| base(exe, root), search, offset)
 }
 
 pub fn transcript(
     exe: &Path,
     root: &Path,
     id: &str,
-    query: Option<&str>,
+    search: Option<&Search>,
     offset: usize,
 ) -> Result<Transcript, &'static str> {
-    transcript_by(&|| base(exe, root), id, query, offset)
+    transcript_by(&|| base(exe, root), id, search, offset)
 }
 
 pub fn selected(exe: &Path, root: &Path, keys: &[String]) -> Result<Vec<Saved>, &'static str> {
+    selection(&|| base(exe, root), keys)
+}
+
+fn selection(make: &dyn Fn() -> Command, keys: &[String]) -> Result<Vec<Saved>, &'static str> {
     if keys.is_empty() {
         return Ok(Vec::new());
     }
     let out = run(
-        base(exe, root),
+        make(),
         &["sessions", "--json", "--select-stdin", "--limit", "128"],
         LIST_BYTES,
         Some(&keys.join("\n")),
@@ -120,10 +130,10 @@ pub fn transcript_selected(
     exe: &Path,
     root: &Path,
     id: &str,
-    query: Option<&str>,
+    search: Option<&Search>,
 ) -> Result<Transcript, &'static str> {
     let rows = selected(exe, root, &[crate::drafts::fingerprint(id.as_bytes())])?;
-    export(&|| base(exe, root), id, rows, query)
+    export(&|| base(exe, root), id, rows, search)
 }
 
 pub(crate) fn base(exe: &Path, root: &Path) -> Command {
@@ -135,9 +145,19 @@ pub(crate) fn base(exe: &Path, root: &Path) -> Command {
 
 fn listing(
     make: &dyn Fn() -> Command,
-    query: Option<&str>,
+    search: Option<&Search>,
     offset: usize,
 ) -> Result<Page, &'static str> {
+    listing_until(make, search, offset, None)
+}
+
+pub fn listing_until(
+    make: &dyn Fn() -> Command,
+    search: Option<&Search>,
+    offset: usize,
+    cancel: Option<&AtomicBool>,
+) -> Result<Page, &'static str> {
+    let query = search.map(|s| s.query.as_str());
     if query.is_some_and(|text| {
         text.trim().is_empty() || text.len() > 4096 || text.chars().any(char::is_control)
     }) {
@@ -146,38 +166,56 @@ fn listing(
     let limit = (PAGE + 1).to_string();
     let start = offset.to_string();
     let mut args = vec!["sessions", "--json", "--limit", &limit, "--offset", &start];
-    if query.is_some() {
-        args.push("--search-stdin");
+    if let Some(search) = search {
+        args.extend(search.arguments());
     }
-    let out = run(make(), &args, LIST_BYTES, query, None).map_err(|e| {
-        e.unwrap_or(if query.is_some() {
-            "Axio could not search saved prompts."
-        } else {
-            "Axio could not list saved chats."
+    let out = run(make(), &args, LIST_BYTES, query, cancel).map_err(|e| {
+        e.unwrap_or(match search.map(|s| s.scope) {
+            Some(Scope::Messages) => "Axio could not search saved questions and replies.",
+            Some(Scope::Questions) => "Axio could not search saved prompts.",
+            None => "Axio could not list saved chats.",
         })
     })?;
-    parse(&out, offset)
+    page(&out, offset, search)
+}
+
+pub(crate) fn page(
+    out: &str,
+    offset: usize,
+    search: Option<&Search>,
+) -> Result<Page, &'static str> {
+    let mut page = parse(out, offset)?;
+    if search.is_some_and(|s| s.scope == Scope::Messages) {
+        page.matches = matches::read(out, &page.rows)?;
+    }
+    Ok(page)
 }
 
 fn transcript_by(
     make: &dyn Fn() -> Command,
     id: &str,
-    query: Option<&str>,
+    search: Option<&Search>,
     offset: usize,
 ) -> Result<Transcript, &'static str> {
     if !valid(id) {
         return Err("That is not a saved chat id.");
     }
     // An exact id from this folder's listing; export alone also accepts
-    // prefixes and paths.
-    export(make, id, listing(make, query, offset)?.rows, query)
+    // prefixes and paths. Listing a search of replies again would read every
+    // saved chat, so ask for the one row.
+    let rows = if search.is_some_and(|s| s.scope == Scope::Messages) {
+        selection(make, &[crate::drafts::fingerprint(id.as_bytes())])?
+    } else {
+        listing(make, search, offset)?.rows
+    };
+    export(make, id, rows, search)
 }
 
 fn export(
     make: &dyn Fn() -> Command,
     id: &str,
     rows: Vec<Saved>,
-    query: Option<&str>,
+    search: Option<&Search>,
 ) -> Result<Transcript, &'static str> {
     match rows.into_iter().find(|s| s.id == id) {
         None => return Err("That saved chat is not in this project."),
@@ -186,7 +224,7 @@ fn export(
         }
         Some(_) => {}
     }
-    read_page(make(), id, None, query, None)
+    read_page(make(), id, None, search, None)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -216,6 +254,8 @@ pub struct Transcript {
     pub parts: Vec<Part>,
     pub cursor: Cursor,
     pub recall: Vec<String>,
+    // Only a search of replies that found its message has one.
+    pub hit: Option<Hit>,
 }
 
 pub fn turn_page(
@@ -223,24 +263,24 @@ pub fn turn_page(
     root: &Path,
     id: &str,
     target: &Cursor,
-    query: Option<&str>,
+    search: Option<&Search>,
     cancel: Option<&AtomicBool>,
 ) -> Result<Transcript, &'static str> {
-    read_page(base(exe, root), id, Some(target), query, cancel)
+    read_page(base(exe, root), id, Some(target), search, cancel)
 }
 
 fn read_page(
     cmd: Command,
     id: &str,
     target: Option<&Cursor>,
-    query: Option<&str>,
+    search: Option<&Search>,
     cancel: Option<&AtomicBool>,
 ) -> Result<Transcript, &'static str> {
     if !valid(id) {
         return Err("That is not a saved chat id.");
     }
     let page = target
-        .filter(|_| query.is_none())
+        .filter(|_| search.is_none())
         .map_or_else(|| "latest".into(), |c| c.page.to_string());
     let mut args = vec![
         "sessions",
@@ -254,15 +294,16 @@ fn read_page(
     if let Some(c) = target {
         args.extend(["--snapshot", &c.snapshot]);
     }
-    if query.is_some() {
-        args.push("--search-stdin");
+    if let Some(search) = search {
+        args.extend(search.arguments());
     }
+    let query = search.map(|s| s.query.as_str());
     let raw = run(cmd, &args, TRANSCRIPT_BYTES, query, cancel).map_err(|e| {
         e.unwrap_or(
             "Saved chat changed or unavailable. Check for another writer or reopen the chat.",
         )
     })?;
-    decode_page(&raw, id, target, query.is_some())
+    decode_page(&raw, id, target, search)
 }
 
 #[derive(Debug, PartialEq)]
@@ -285,11 +326,17 @@ fn decode_page(
     raw: &str,
     id: &str,
     target: Option<&Cursor>,
-    search: bool,
+    search: Option<&Search>,
 ) -> Result<Transcript, &'static str> {
     let data: serde_json::Value = serde_json::from_str(raw).map_err(|_| BAD)?;
-    let cursor = decode_cursor(&data, target, search)?;
+    let cursor = decode_cursor(&data, target, search.is_some())?;
     let parts = decode_parts(&data, id)?;
+    let hit = match (search, data.get("match")) {
+        (Some(search), Some(found)) if search.scope == Scope::Messages => {
+            Some(Hit::read(found, &parts, &search.query).ok_or(BAD)?)
+        }
+        _ => None,
+    };
     let prompts = data["recall"]
         .as_array()
         .filter(|p| p.len() <= 64)
@@ -308,6 +355,7 @@ fn decode_page(
         parts,
         cursor,
         recall,
+        hit,
     })
 }
 
@@ -441,6 +489,7 @@ fn parse(out: &str, offset: usize) -> Result<Page, &'static str> {
     Ok(Page {
         rows: saved,
         offset,
+        matches: BTreeMap::new(),
         next,
     })
 }
@@ -516,21 +565,8 @@ fn scan_pages(
         let data: serde_json::Value = serde_json::from_str(&line).map_err(|_| BAD)?;
         expected.page = page;
         decode_cursor(&data, Some(&expected), false)?;
-        let mut count = 0;
-        for part in decode_parts(&data, id)? {
-            match part {
-                Part::Reply(text) => {
-                    for block in crate::markdown::parse(&text) {
-                        count += crate::find::message_count(&block.text(), query);
-                    }
-                }
-                Part::Question(text) | Part::Fragment { text, .. } => {
-                    count += crate::find::message_count(&text, query)
-                }
-                Part::Interrupted => {}
-            }
-        }
-        counts.push(count);
+        let parts = decode_parts(&data, id)?;
+        counts.push(parts.iter().map(|part| part.hits(query)).sum());
     }
     if !input.fill_buf().map_err(|_| BAD)?.is_empty() {
         return Err(BAD);
@@ -871,7 +907,7 @@ mod tests {
             isolated(),
             "lagoon",
             Some(&view.cursor),
-            Some("tide 0"),
+            Some(&Search::questions("tide 0")),
             None,
         )
         .unwrap();
@@ -934,17 +970,25 @@ mod tests {
         assert_eq!(saved[0].state, "ready");
         assert_eq!(saved[0].turns, 1);
         assert_eq!(
-            listing(&isolated, Some("SAVED title"), 0).unwrap().rows,
+            listing(&isolated, Some(&Search::questions("SAVED title")), 0)
+                .unwrap()
+                .rows,
             saved
         );
         assert!(
-            listing(&isolated, Some("scripted reply"), 0)
+            listing(&isolated, Some(&Search::questions("scripted reply")), 0)
                 .unwrap()
                 .rows
                 .is_empty()
         );
-        assert!(listing(&isolated, Some("\n"), 0).is_err());
-        let text = transcript_by(&isolated, &saved[0].id, Some("saved title"), 0).unwrap();
+        assert!(listing(&isolated, Some(&Search::questions("\n")), 0).is_err());
+        let text = transcript_by(
+            &isolated,
+            &saved[0].id,
+            Some(&Search::questions("saved title")),
+            0,
+        )
+        .unwrap();
         assert!(
             text.parts.contains(&Part::Reply("scripted reply".into())),
             "{text:?}"
@@ -1074,7 +1118,7 @@ fn history_reader_rejects_stale_or_excessive_pages_and_invalid_fragments() {
         snapshot: token.clone(),
     };
     let read =
-        |data: &serde_json::Value| decode_page(&data.to_string(), "a", Some(&expected), false);
+        |data: &serde_json::Value| decode_page(&data.to_string(), "a", Some(&expected), None);
     let decoded = read(&page).unwrap();
     assert_eq!(decoded.cursor, expected);
     assert!(matches!(
@@ -1106,8 +1150,9 @@ fn history_reader_rejects_stale_or_excessive_pages_and_invalid_fragments() {
         bad[key] = value;
         assert!(read(&bad).is_err(), "{key}");
     }
-    assert!(decode_page(&page.to_string(), "a", None, false).is_err());
-    assert!(decode_page(&page.to_string(), "a", None, true).is_ok());
+    assert!(decode_page(&page.to_string(), "a", None, None).is_err());
+    let search = Search::questions("tide");
+    assert!(decode_page(&page.to_string(), "a", None, Some(&search)).is_ok());
 }
 
 #[test]

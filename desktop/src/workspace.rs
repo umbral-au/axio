@@ -7,7 +7,7 @@ enum History {
 
 pub enum SavedRead {
     Page(usize),
-    Search(String),
+    Search(saved::Search),
     Refresh,
 }
 
@@ -235,6 +235,7 @@ impl Axio {
             self.cancel_field(window, cx);
             return;
         }
+        self.end_message_search();
         self.sidebar = true;
         self.input = Some(field);
         let text = if field == Field::Rename {
@@ -260,6 +261,7 @@ impl Axio {
         });
     }
     pub fn cancel_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_message_search();
         self.input = None;
         self.focus_surface(window, cx);
     }
@@ -445,11 +447,100 @@ impl Axio {
         }
     }
 
-    // Only an explicit request asks the CLI to read and redact local sessions.
+    // Go to the message a reply search listed. The page can hold other
+    // matches, so say why when that one can't be shown.
+    fn find_saved_message(
+        &mut self,
+        query: &str,
+        hit: Option<saved::Hit>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        let found = self.project_mut().chat_mut().reveal_message(query, hit);
+        self.sync_transcript();
+        if hit.is_some_and(|hit| hit.continues) {
+            // The page ends inside the match.
+            self.transcript.latest();
+        }
+        let ordinal = found?;
+        self.find_box.set(query, 6, 0, "", cx);
+        self.find_action(Command::ShowFind, window, cx);
+        if matches!(
+            self.find,
+            Some(find::Surface::Conversation | find::Surface::Prompt)
+        ) && !self.show_message(query, ordinal)
+        {
+            return Err("The conversation changed before the match could be shown.");
+        }
+        Ok(())
+    }
+
+    // Open a chat that is already in this window at its match.
+    pub fn open_match(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        let lower = query.to_lowercase();
+        let p = self.project();
+        let chat = p.chat();
+        if p.message_match(chat, &lower).is_some() {
+            let saved = chat.saved_cursor.is_some();
+            self.end_message_search();
+            if saved {
+                let search = saved::Search::messages(query);
+                self.read_saved_page(SavedRead::Search(search), window, cx);
+            } else if let Err(message) = self.find_saved_message(&query, None, window, cx) {
+                self.tell(message);
+            }
+        } else if p.saved_hit(chat, &lower) && chat.prompt_preview(&lower).is_none() {
+            let search = saved::Search::questions(query);
+            self.read_saved_page(SavedRead::Search(search), window, cx);
+        } else {
+            self.find_saved_prompt(&query, window, cx);
+        }
+    }
+
+    pub fn end_message_search(&mut self) {
+        for project in &mut self.projects {
+            project.end_message_search();
+        }
+    }
+
+    // Replies can hold file contents and command output, so each search of
+    // them is its own request.
+    pub fn search_messages(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.project().loading {
+            return;
+        }
+        self.project_mut().reply_search = true;
+        let search = saved::Search::messages(query.to_lowercase());
+        self.request_saved(None, Some(search), None, window, cx);
+    }
+
     pub fn load_saved(
         &mut self,
         id: Option<String>,
-        search: Option<String>,
+        query: Option<String>,
+        page: Option<saved::Direction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let search = query.map(|text| {
+            let query = text.to_lowercase();
+            // A result or another page belongs to the search that listed it.
+            self.project()
+                .saved_matches
+                .as_ref()
+                .map(|(search, _)| search)
+                .filter(|search| search.query == query && (id.is_some() || page.is_some()))
+                .cloned()
+                .unwrap_or_else(|| saved::Search::questions(query))
+        });
+        self.request_saved(id, search, page, window, cx);
+    }
+
+    // Only an explicit request asks the CLI to read and redact local sessions.
+    fn request_saved(
+        &mut self,
+        id: Option<String>,
+        search: Option<saved::Search>,
         page: Option<saved::Direction>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -460,7 +551,7 @@ impl Axio {
         let index = self.index;
         let selected = self.project().selected;
         let root = self.project().root.clone();
-        let query = search.map(|s| s.to_lowercase());
+        let query = search.as_ref().map(|s| s.query.clone());
         let requested = if let Some(id) = id {
             let Some(row) = self
                 .project()
@@ -481,7 +572,7 @@ impl Axio {
         let filter = if requested.is_some() && listed.is_none() {
             None
         } else {
-            query.clone()
+            search.clone()
         };
         let offset = if let Some(direction) = page {
             let Some(offset) = listed.and_then(|p| p.offset_for(direction)) else {
@@ -501,33 +592,66 @@ impl Axio {
         }
         let keys = self.project().organized_keys();
         let archived = self.archived;
+        // A chat listed for its name alone may hold no match to show.
+        let matched = requested.as_ref().is_some_and(|row| {
+            let query = query.as_deref().unwrap_or_default();
+            self.project().saved_match(&row.id, query).is_some()
+        });
+        if requested.is_some() {
+            self.end_message_search();
+        } else if page.is_none() && search.is_some() {
+            // Results of another scope must not stand in for these.
+            self.project_mut()
+                .saved_matches
+                .take_if(|(old, _)| Some(&*old) != search.as_ref());
+        }
         self.project_mut().loading = true;
         let page_focus = window.focused(cx).filter(|_| {
             requested.is_none() && self.chat_browser.focus.contains_focused(window, cx)
         });
-        let lookup = query.clone();
+        let lookup = search.clone();
+        let replies = search
+            .as_ref()
+            .is_some_and(|s| s.scope == saved::Scope::Messages);
+        let cancel = (replies && requested.is_none())
+            .then(std::sync::Arc::<std::sync::atomic::AtomicBool>::default);
+        self.project_mut().message_scan = cancel.clone();
+        let scan = cancel.clone();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
             match requested {
                 None => {
-                    let rows = saved::list(&exe, &root, filter.as_deref(), offset)?;
+                    let rows = if let Some(cancel) = scan {
+                        saved::listing_until(
+                            &|| saved::base(&exe, &root),
+                            filter.as_ref(),
+                            offset,
+                            Some(&cancel),
+                        )?
+                    } else {
+                        saved::list(&exe, &root, filter.as_ref(), offset)?
+                    };
                     let organized = saved::selected(&exe, &root, &keys)?;
                     Ok(History::List(rows, organized))
                 }
                 Some(s) if keys.contains(&drafts::fingerprint(s.id.as_bytes())) => {
-                    saved::transcript_selected(&exe, &root, &s.id, lookup.as_deref())
+                    saved::transcript_selected(&exe, &root, &s.id, lookup.as_ref())
                         .map(|text| History::Transcript(s, text))
                 }
-                Some(s) => saved::transcript(&exe, &root, &s.id, filter.as_deref(), offset)
+                Some(s) => saved::transcript(&exe, &root, &s.id, filter.as_ref(), offset)
                     .map(|text| History::Transcript(s, text)),
             }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
+                if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+                    return;
+                }
                 app.capture();
                 let pending = app.decision_pending(window);
                 let p = &mut app.projects[index];
+                p.message_scan = None;
                 p.loading = false;
                 match result {
                     Err(e) => {
@@ -538,6 +662,7 @@ impl Axio {
                     Ok(History::List(rows, organized)) => {
                         let current = app.index == index
                             && archived == app.archived
+                            && (!replies || p.reply_search)
                             && query.as_ref().is_none_or(|q| {
                                 app.input == Some(Field::Search)
                                     && app.field.text().trim().to_lowercase() == *q
@@ -560,8 +685,8 @@ impl Axio {
                         let older = rows.offset_for(saved::Direction::Older).is_some();
                         let paged = newer || older;
                         p.organized = organized;
-                        if let Some(q) = &query {
-                            p.saved_matches = Some((q.clone(), rows));
+                        if let Some(search) = search {
+                            p.saved_matches = Some((search, rows));
                         } else {
                             p.catalog = Some(rows);
                         }
@@ -601,6 +726,8 @@ impl Axio {
                         }
                         let count = p.work.chats.len();
                         let restored = p.restore(row, parts.parts);
+                        // A chat that was already open keeps its own page.
+                        let hit = parts.hit.filter(|_| restored == count);
                         if restored == count {
                             let chat = &mut p.work.chats[restored];
                             chat.saved_cursor = Some(parts.cursor);
@@ -613,8 +740,20 @@ impl Axio {
                                 app.remember_current(restored);
                             }
                             app.switch_to_chat(window, cx);
-                            if let Some(query) = query {
-                                app.find_saved_prompt(&query, window, cx);
+                            match search {
+                                Some(search) if search.scope == saved::Scope::Messages => {
+                                    let found =
+                                        app.find_saved_message(&search.query, hit, window, cx);
+                                    if let Err(message) = found
+                                        && matched
+                                    {
+                                        app.tell(message);
+                                    }
+                                }
+                                Some(search) => {
+                                    app.find_saved_prompt(&search.query, window, cx);
+                                }
+                                None => {}
                             }
                         }
                     }
@@ -652,8 +791,8 @@ impl Axio {
         let root = p.root.clone();
         let mut target = current.clone();
         let refresh = matches!(request, SavedRead::Refresh);
-        let query = match request {
-            SavedRead::Search(query) => Some(query),
+        let search = match request {
+            SavedRead::Search(search) => Some(search),
             SavedRead::Page(page) if page > 0 && page <= current.pages && page != current.page => {
                 target.page = page;
                 None
@@ -661,7 +800,7 @@ impl Axio {
             SavedRead::Refresh if chat.can_refresh() => None,
             _ => return,
         };
-        let needle = query.clone();
+        let needle = search.clone();
         let session = id.clone();
         self.project_mut().loading = true;
         self.close_find();
@@ -672,7 +811,7 @@ impl Axio {
             if refresh {
                 saved::transcript_selected(&exe, &root, &session, None)
             } else {
-                saved::turn_page(&exe, &root, &session, &target, needle.as_deref(), None)
+                saved::turn_page(&exe, &root, &session, &target, needle.as_ref(), None)
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -718,8 +857,15 @@ impl Axio {
                 chat.saved_cursor = Some(history.cursor);
                 chat.earlier_parts = 0;
                 app.sync_transcript();
-                if let Some(phrase) = query {
-                    app.find_saved_prompt(&phrase, window, cx);
+                if let Some(search) = search {
+                    if search.scope == saved::Scope::Messages {
+                        let found = app.find_saved_message(&search.query, history.hit, window, cx);
+                        if let Err(message) = found {
+                            app.tell(message);
+                        }
+                        return;
+                    }
+                    app.find_saved_prompt(&search.query, window, cx);
                     if app.find.is_none() {
                         app.tell("No matching question on the saved chat’s active branch.");
                     }

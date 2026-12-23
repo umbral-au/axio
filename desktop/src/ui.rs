@@ -1401,7 +1401,14 @@ impl Render for Axio {
                         - extra
                         - term_height
                         - editor_height;
-                    self.conversation(editor_height, room, fit.margin, window, cx)
+                    self.conversation(
+                        editor_height,
+                        room,
+                        fit.margin,
+                        space - dock_size.filter(|_| split).unwrap_or_default(),
+                        window,
+                        cx,
+                    )
                 })
             })
             .when(split, |s| s.child(dock::divider(cx)))
@@ -2487,7 +2494,12 @@ impl Axio {
         }
     }
 
-    fn composer_actions(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn composer_actions(
+        &self,
+        width: gpui::Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let Some((run, r)) = self.project().chat().agent.pending_review() else {
             #[cfg(feature = "voice-local")]
             if !self.voice_controls {
@@ -2499,6 +2511,12 @@ impl Axio {
             return self.agent_controls(window, cx);
         };
         let request = r.request;
+        let compact = width < px(285. + 240. * self.text_size.factor());
+        let review = if r.shell() {
+            "Review command"
+        } else {
+            "Review change"
+        };
         let primary_action = if r.open {
             button(
                 "approve",
@@ -2510,11 +2528,7 @@ impl Axio {
         } else {
             button(
                 "review-action",
-                if r.shell() {
-                    "Review command"
-                } else {
-                    "Review change"
-                },
+                if compact { "Review" } else { review },
                 if r.shell() {
                     Icon::Terminal
                 } else {
@@ -2523,26 +2537,43 @@ impl Axio {
                 Command::ReviewAction(run, request, true),
                 cx,
             )
+            .aria_label(review)
         };
-        row()
+        let controls = row();
+        #[cfg(feature = "window-trial")]
+        let controls = controls.on_children_prepainted(window_trial::interaction::measure_review);
+        controls
             .h(px(35.))
             .px(px(5.))
             .gap(px(4.))
             .child(button("stop", "", Icon::Stop, Command::Stop, cx).aria_label("Stop turn"))
             .when(r.open, |s| {
-                s.child(button(
-                    "back-chat",
-                    "Chat",
-                    Icon::Chat,
-                    Command::ReviewAction(run, request, false),
-                    cx,
-                ))
+                s.child(
+                    button(
+                        "back-chat",
+                        if compact { "" } else { "Chat" },
+                        Icon::Chat,
+                        Command::ReviewAction(run, request, false),
+                        cx,
+                    )
+                    .aria_label("Back to chat"),
+                )
             })
             .child(div().flex_1())
+            .child(
+                button(
+                    "decline-note",
+                    if compact { "" } else { "Note…" },
+                    Icon::Pen,
+                    Command::DeclineNote(run, request),
+                    cx,
+                )
+                .aria_label("Decline with note"),
+            )
             .child(button(
                 "decline",
                 "Decline",
-                Icon::Close,
+                (!compact).then_some(Icon::Close),
                 Command::DecideAction(run, request, false),
                 cx,
             ))
@@ -2562,6 +2593,7 @@ impl Axio {
         editor_height: gpui::Pixels,
         room: gpui::Pixels,
         margin: gpui::Pixels,
+        width: gpui::Pixels,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2883,7 +2915,7 @@ impl Axio {
                         }),
                 )
             })
-            .child(self.composer_actions(window, cx));
+            .child(self.composer_actions(width, window, cx));
         #[cfg(feature = "window-trial")]
         let composer = composer.on_children_prepainted(window_trial::interaction::measure_composer);
         // The conversation spans the pane so its scroller sits at the edge.

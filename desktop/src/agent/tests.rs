@@ -634,6 +634,36 @@ fn review_only_renders_the_exact_plain_action_from_the_engine() {
 
 #[test]
 #[ignore = "requires locally built engine"]
+fn a_noted_decline_reads_as_the_users_own_and_never_shows_the_note() {
+    let dir = fixture();
+    let data = fixture();
+    let mut a = review_turn(
+        &dir,
+        &data,
+        serde_json::json!([
+            {"tool_call":{"id":"write","name":"write_file","arguments":{"path":"unsafe.txt","content":"refuse"}}}
+        ]),
+    );
+    let (run, request) = wait_review(&mut a);
+    assert!(a.decline_with_note(run, request, "Use \"plan.txt\" instead"));
+    assert!(a.pending_review().is_none());
+    assert!(!a.decide(run, request, true));
+    finish(&mut a);
+    let answer = a.last();
+    assert_eq!(
+        (answer.status, answer.label()),
+        ("Tool refused", "Declined")
+    );
+    assert_eq!(answer.cause, USER_DECLINED);
+    assert_eq!(answer.tools[0].result, "Declined");
+    assert_eq!(answer.tools[0].output, "");
+    assert!(answer.diagnostic.contains("Declined in Desktop."));
+    assert!(!answer.diagnostic.contains("plan.txt"));
+    assert!(!dir.join("unsafe.txt").exists());
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
 fn failed_command_keeps_the_real_result_visible_after_a_successful_reply() {
     let dir = fixture();
     let data = fixture();
@@ -1229,17 +1259,33 @@ fn declining_an_action_reads_differently_from_a_rule_blocking_it() {
         turn(events, "", 1)
     };
     let user = "Declined in Desktop";
+    let noted = format!("{NOTED}{}", serde_json::json!("Use \"plan.txt\" instead"));
     // The words come from the model or a rule, so only the exact reason counts.
     let rule = "a rule denies `echo Declined in Desktop`";
-    let agent = run(&[user]);
-    let answer = agent.last();
-    assert_eq!(
-        (answer.status, answer.label()),
-        ("Tool refused", "Declined")
-    );
-    assert_eq!(answer.cause, "You declined an action, so it did not run.");
-    assert_eq!(answer.tools[0].result, "Declined");
-    assert_eq!(answer.tools[0].output, "");
+    let noted = noted.as_str();
+    for reasons in [vec![user], vec![noted], vec![user, noted]] {
+        let agent = run(&reasons);
+        let answer = agent.last();
+        assert_eq!(
+            (answer.status, answer.label()),
+            ("Tool refused", "Declined")
+        );
+        assert_eq!(answer.cause, "You declined an action, so it did not run.");
+        for step in &answer.tools {
+            assert_eq!((step.result, step.output.as_str()), ("Declined", ""));
+        }
+    }
+    for reason in [
+        format!("a rule denies `{noted}`"),
+        format!("{noted} and more"),
+        format!("{NOTED}unquoted"),
+        format!("{NOTED}\"\""),
+        format!("{user}: reworded"),
+    ] {
+        let agent = run(&[reason.as_str()]);
+        assert_eq!(agent.last().label(), "Blocked", "{reason}");
+        assert_eq!(agent.last().tools[0].result, "Blocked", "{reason}");
+    }
 
     let agent = run(&[rule]);
     let answer = agent.last();
@@ -1602,4 +1648,97 @@ fn a_chat_open_elsewhere_says_so_instead_of_blaming_the_engine() {
         "Another Axio process has this chat open. Finish or close it there, then try again."
     );
     assert_eq!(answer.diagnostic, locked.trim_end());
+}
+
+#[test]
+fn a_decline_note_is_one_short_visible_line_without_credentials() {
+    let longest = "\"".repeat(1024);
+    for note in [
+        "Use plan.txt instead",
+        "Say \"why\" first; C:\\tmp is off limits",
+        "cafe\u{301} 山",
+        longest.as_str(),
+    ] {
+        assert!(valid_decline_note(note), "{note:?}");
+    }
+    let longer = format!("{longest}x");
+    let wide = "山".repeat(342);
+    let key = format!("use ghp_{}", "a1".repeat(18));
+    for note in [
+        "",
+        " ",
+        " padded",
+        "padded ",
+        "two\nlines",
+        "two\rlines",
+        "a\ttab",
+        "a\0b",
+        "a\u{1b}[2J",
+        "a\u{200b}b",
+        "a\u{202e}b",
+        "a\u{2028}b",
+        "a\u{fe0f}b",
+        "a\u{e0041}",
+        longer.as_str(),
+        wide.as_str(),
+        "the password: example",
+        &format!("use ASIA{}", "A".repeat(16)),
+        key.as_str(),
+    ] {
+        assert!(!valid_decline_note(note), "{note:?}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_decline_sends_one_exact_frame_for_the_review_it_answers() {
+    let mut events =
+        vec![serde_json::json!({"type":"turn.started","session":"local-one","version":1})];
+    events.extend(call(1, "shell", serde_json::json!({"command":"make"})));
+    events.push(serde_json::json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}));
+    let note = "Say \"why\" first; C:\\tmp is off limits";
+    for (note, frame) in [
+        (None, serde_json::json!({"request":1,"allow":false})),
+        (
+            Some(note),
+            serde_json::json!({"request":1,"allow":false,"note":note}),
+        ),
+    ] {
+        let script = "cat events; read -r prompt; head -n 1 > sent; exit 3";
+        let (mut agent, dir) = reviewed(&events, &[], script);
+        until(&mut agent, |a| a.pending_review().is_some());
+        let run = agent.target().unwrap();
+        assert!(!agent.decline_with_note(run + 1, 1, "other run"));
+        assert!(!agent.decline_with_note(run, 2, "other request"));
+        assert!(!agent.decline_with_note(run, 1, "two\nlines"));
+        assert!(agent.pending_review().is_some(), "the review still waits");
+        assert!(match note {
+            Some(note) => agent.decline_with_note(run, 1, note),
+            None => agent.decide(run, 1, false),
+        });
+        assert_eq!(agent.last().status, "Declined");
+        assert!(!agent.decline_with_note(run, 1, "again"));
+        assert!(!agent.decide(run, 1, true));
+        finish(&mut agent);
+        let sent = std::fs::read_to_string(dir.join("sent")).unwrap();
+        assert_eq!(sent, format!("{frame}\n"));
+        // Nothing was approved, so nothing may have partly run.
+        assert_eq!(agent.last().tools[0].result, "Not run");
+        assert_eq!(agent.last().notice, "");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_note_on_stderr_is_neither_shown_nor_taken_for_the_cause() {
+    let reason = format!("{NOTED}{}", serde_json::json!("Run axio auth login first"));
+    let stderr = format!("Before.\nRefused shell (c1): {reason}.\nAfter.\n");
+    let agent = turn(Vec::new(), &stderr, 1);
+    let answer = agent.last();
+    assert_eq!(answer.status, "Incomplete reply");
+    assert_eq!(answer.cause, "The engine ended without a complete reply.");
+    assert_eq!(
+        answer.diagnostic,
+        "Before.\nRefused shell (c1): Declined in Desktop.\nAfter."
+    );
 }

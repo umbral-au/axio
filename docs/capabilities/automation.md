@@ -1020,6 +1020,17 @@ permission modes keep working names until the first terminal release.
   50. Keep up to four terminal tabs per project. Drain hidden shells,
       count all running shells when closing and confirm before stopping
       a running tab. Reject actions for a replaced or inactive shell.
+  51. Optionally decline one reviewed action with a confirmed instruction
+      for the agent. Leave the draft and other reviews alone. Reject
+      duplicate fields and refuse notes attached to approvals.
+  52. Include saved replies only on explicit request. Identify the speaker
+      and show a short redacted excerpt. Discard stale results and
+      navigate to the matching page on the active branch.
+- **Verification for 51 and 52.** [Review tests](../../tests/cli/desktop.rs)
+  cover decisions and tool results. The [workspace trial](../../desktop/tests/window/trial.rs)
+  exercises cancellation and stale confirmations. [Search tests](../../desktop/src/saved/matches.rs)
+  and the [history trial](../../desktop/tests/window/history.rs) check
+  excerpts, scope and opening the matching reply.
 - **Verification for 50.** The [terminal trial](../../desktop/tests/window/output.rs)
   exercises selection, background exit, restart, stale controls, marked
   input, closing and the four-tab limit.

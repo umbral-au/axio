@@ -141,7 +141,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         } else if option == "--test-history" {
             history::run(handle, cx).await;
         } else {
-            workspace(handle, cx);
+            workspace(handle, cx).await;
             if option == "--test-reopen" {
                 refresh_files(handle, cx).await;
             }
@@ -280,7 +280,7 @@ async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
 }
 
-fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap())
         .canonicalize()
         .unwrap();
@@ -859,6 +859,7 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (run, request) = handle
         .update(cx, |app, _, _| start_review(app.project_mut()))
         .unwrap();
+    interaction::review_row(handle, cx, run, request);
     handle
         .update(cx, |app, _, _| {
             app.editor.raw.borrow_mut().insert("follow-up 🪸");
@@ -1115,7 +1116,82 @@ fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "Queue passed. A scripted review stayed pending and the follow-up waited for recall."
     );
     act(cx, Command::NextReview);
-    act(cx, Command::DecideAction(other_run, other_request, false));
+    // A note belongs to a particular request, never to a draft or a palette query.
+    act(cx, Command::Commands);
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set("decline with note", 8, 17, "", cx);
+            app.update_picker(0, w, cx);
+            assert_eq!(
+                app.picker.as_ref().unwrap().total,
+                1,
+                "missing review note command"
+            );
+            app.choose(w, cx);
+            assert!(app.field.text().is_empty());
+        })
+        .unwrap();
+    interaction::draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            for invalid in ["", "hidden\u{2069}", &"山".repeat(342)] {
+                app.field.set(invalid, 25, 0, "", cx);
+                app.choose(w, cx);
+                assert!(!app.confirming && !w.has_active_prompt());
+                assert_eq!(app.field.text(), invalid);
+            }
+        })
+        .unwrap();
+    key(cx, "escape");
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.picker.is_none());
+            assert!(app.project().chat().agent.pending_review().is_some());
+        })
+        .unwrap();
+    act(cx, Command::DeclineNote(run, request));
+    handle
+        .read_with(cx, |app, _| assert!(app.picker.is_none()))
+        .unwrap();
+    act(cx, Command::DeclineNote(other_run, other_request));
+    let note = "Please show alternatives instead 🐚";
+    for attempt in 0..3 {
+        handle
+            .update(cx, |app, w, cx| {
+                if attempt != 1 {
+                    app.field.set(note, 25, 0, "", cx);
+                }
+                assert_eq!(app.field.text(), note);
+                app.choose(w, cx);
+                assert!(app.confirming && w.has_active_prompt());
+                if attempt == 1 {
+                    app.field.set("changed during confirmation", 25, 0, "", cx);
+                }
+            })
+            .unwrap();
+        interaction::draw(handle, cx);
+        if attempt != 0 {
+            list_key(handle, cx, "tab");
+        }
+        list_key(handle, cx, "enter");
+        interaction::wait_for_answer(handle, cx).await;
+        handle
+            .read_with(cx, |app, _| {
+                if attempt < 2 {
+                    assert!(app.picker.is_some());
+                    assert!(app.project().chat().agent.pending_review().is_some());
+                } else {
+                    assert!(app.picker.is_none());
+                    assert!(app.field.text().is_empty());
+                    assert_eq!(
+                        std::fs::read(app.project().root.join("wave.txt")).unwrap(),
+                        b"lagoon\nx\nlagoon\n"
+                    );
+                }
+            })
+            .unwrap();
+    }
+    eprintln!("Decline notes passed. Cancel and stale decisions left the action pending.");
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.index, 2);

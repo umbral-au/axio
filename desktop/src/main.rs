@@ -242,6 +242,8 @@ enum Command {
     CommentLine(changes::CommentTarget),
     ReviewAction(u64, u64, bool),
     DecideAction(u64, u64, bool),
+    DeclineNote(u64, u64),
+    SendDecline(u64, u64),
     Stop,
     #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
     Model,
@@ -258,6 +260,7 @@ enum Command {
     CancelField,
     LoadSaved,
     SearchSaved,
+    SearchMessages,
     SavedPage(usize, saved::Direction),
     Restore(usize, String),
     RefreshChat,
@@ -1512,12 +1515,18 @@ impl Axio {
             cmd,
             Command::Ask
                 | Command::SearchSaved
+                | Command::SearchMessages
                 | Command::SavedPage(..)
                 | Command::ApplyTitle
                 | Command::Search
                 | Command::CancelField
                 | Command::Rename
         ) {
+            if self.input == Some(Field::Search)
+                && !matches!(cmd, Command::Chat(..) | Command::Restore(..))
+            {
+                self.end_message_search();
+            }
             self.input = None;
         }
         if !matches!(cmd, Command::Manage | Command::Pin) {
@@ -1548,6 +1557,20 @@ impl Axio {
         })
     }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if let Command::SendDecline(run, request) = cmd {
+            self.confirm_decline(run, request, window, cx);
+            return;
+        }
+        if let Command::DeclineNote(run, request) = cmd {
+            if self.decision_pending(window) {
+                return;
+            }
+            if self.decline_target(run, request).is_none() {
+                self.tell("This request is no longer waiting.");
+                cx.notify();
+                return;
+            }
+        }
         if !self.terminal_action_current(&cmd, window) {
             return;
         }
@@ -1739,6 +1762,7 @@ impl Axio {
             Command::Chat(..)
                 | Command::Restore(..)
                 | Command::SearchSaved
+                | Command::SearchMessages
                 | Command::SavedPage(..)
         ) && self.input == Some(Field::Search))
         .then(|| self.field.text().trim().to_owned())
@@ -1758,6 +1782,7 @@ impl Axio {
             && !matches!(
                 cmd,
                 Command::Commands
+                    | Command::DeclineNote(..)
                     | Command::ChangedLines
                     | Command::NewFile
                     | Command::CreateFile(..)
@@ -1951,8 +1976,9 @@ impl Axio {
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
-            Command::VisitWorktree(_) => unreachable!(),
-            Command::SwitchWorktree
+            Command::VisitWorktree(_) | Command::SendDecline(..) => unreachable!(),
+            Command::DeclineNote(..)
+            | Command::SwitchWorktree
             | Command::QuickOpen
             | Command::MoveDraft
             | Command::InsertPath
@@ -2165,15 +2191,8 @@ impl Axio {
                 }
                 self.switch_to_chat(window, cx);
                 if let Some(query) = search {
-                    let lower = query.to_lowercase();
-                    let chat = self.project().chat();
-                    if self.project().saved_hit(chat, &lower)
-                        && chat.prompt_preview(&lower).is_none()
-                    {
-                        self.read_saved_page(workspace::SavedRead::Search(query), window, cx);
-                    } else {
-                        self.find_saved_prompt(&query, window, cx);
-                    }
+                    self.open_match(query, window, cx);
+                    self.end_message_search();
                 }
             }
             Command::NewChat if self.index == 0 => self.pick(false, window, cx),
@@ -2192,10 +2211,16 @@ impl Axio {
                     self.load_saved(None, Some(query), None, window, cx);
                 }
             }
+            Command::SearchMessages => {
+                if let Some(query) = search {
+                    self.search_messages(query, window, cx);
+                }
+            }
             Command::Restore(index, id) => {
                 if index == self.index {
                     self.load_saved(Some(id), search, None, window, cx);
                 }
+                self.end_message_search();
             }
             Command::Files | Command::Changes if self.index == 0 => self.pick(false, window, cx),
             Command::Files | Command::Changes => {

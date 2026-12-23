@@ -17,6 +17,8 @@ mod models;
 mod provider;
 mod reasoning;
 mod redact;
+#[path = "ask/review_text.rs"]
+mod review_text;
 mod saved;
 mod session;
 mod sessions;
