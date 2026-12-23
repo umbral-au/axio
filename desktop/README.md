@@ -1154,6 +1154,15 @@ Choosing `src/main.rs` replaces that prefix with `src/main.rs:2` in
 backticks. A selection takes precedence over a prefix. Typing an @
 alone never starts a scan.
 
+You can also drop up to 16 files from this project onto the prompt
+text area. Desktop inserts their relative paths at the caret or replaces
+the selection. It keeps the first occurrence of each name in drop order.
+Undo restores the whole selection in one step. If a file is outside the
+project, missing, hidden, linked or looks like a credential, the whole
+drop is refused. Folders and files under node_modules, target, build and
+dist are excluded. If your file manager does not deliver a drop, use
+the picker instead.
+
 The picker uses Quick Open’s list and filters likely credential names.
 Untracked and Git-ignored files may appear. Check the name before
 sending. The path is editable text and stays as written if the file
@@ -1629,6 +1638,8 @@ GPUI windows with disposable projects. The navigation test runs with
 the portable editor and, on macOS, also with AppKit text views. It
 checks early Return, cancellation, stale clicks, page keys, typing as
 Find opens, replacing the selected occurrence and undoing that change.
+Both editors receive synthetic file drops into a selected draft. The
+trial checks path order, Undo, a refused group and a later draft edit.
 It also checks scrolling and selecting words across chat and project
 switches, inserted tool steps, streaming replies and Find jumps.
 The trial switches between two disposable worktrees, checks separate

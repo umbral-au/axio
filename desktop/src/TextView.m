@@ -31,7 +31,17 @@ extern void axio_text_changed(void *context, bool edited);
 @property(nonatomic, copy) NSString *repaired;
 @property(nonatomic, copy) NSString *pendingBase;
 @property(nonatomic, copy) NSString *combineBase;
+@property(nonatomic, copy) NSData *fileDrop;
+@property(nonatomic) uint64_t dropStamp;
 @end
+
+static BOOL fileDrag(id<NSDraggingInfo> info) {
+    NSArray *types=info.draggingPasteboard.types;
+    return [types containsObject:NSPasteboardTypeFileURL] ||
+        [types containsObject:@"NSFilenamesPboardType"] ||
+        [types containsObject:@"com.apple.pasteboard.promised-file-url"] ||
+        [types containsObject:@"com.apple.NSFilePromiseItemMetaData"];
+}
 
 @implementation AxioTextView {
     NSUndoManager *_history;
@@ -41,7 +51,8 @@ extern void axio_text_changed(void *context, bool edited);
     NSUInteger _distance;
     uint64_t _recallStamp;
     NSData *_starts;
-
+    BOOL _draggingFiles;
+    NSInteger _fileSequence;
 }
 - (NSUndoManager *)undoManager {
     // Each editor needs its own history even when the views share a window.
@@ -58,6 +69,8 @@ extern void axio_text_changed(void *context, bool edited);
 // throwaway stack so nothing done while loading is recorded as an edit.
 - (void)setAside {
     _pendingBase=nil;
+    _draggingFiles=NO;
+    _fileDrop=nil;
     _stamp++;
     _revision++;
     _prompts=nil;
@@ -302,8 +315,74 @@ extern void axio_text_changed(void *context, bool edited);
 - (void)moveDown:(id)sender {
     if (![self recall:NO]) [super moveDown:sender];
 }
+// File drags often offer the absolute path as ordinary text too. Keep
+// them out of NSTextView's automatic replacement and preserve the caret.
+- (NSArray<NSPasteboardType> *)acceptableDragTypes {
+    return [[super acceptableDragTypes] arrayByAddingObject:NSPasteboardTypeFileURL];
+}
+- (BOOL)acceptsFiles:(id<NSDraggingInfo>)sender {
+    return _draggingFiles && _agent && self.editable && !_fileDrop &&
+        _fileSequence==sender.draggingSequenceNumber && _dropStamp==self.stamp &&
+        !self.hasMarkedText && self.selectedRanges.count==1 &&
+        (sender.draggingSourceOperationMask & NSDragOperationCopy);
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    if (!fileDrag(sender)) return [super draggingEntered:sender];
+    _draggingFiles=YES;
+    _fileSequence=sender.draggingSequenceNumber;
+    if (!_fileDrop) _dropStamp=self.stamp;
+    if (![self acceptsFiles:sender]) {
+        _draggingFiles=NO;
+        return NSDragOperationNone;
+    }
+    [self setNeedsDisplay:YES];
+    return NSDragOperationCopy;
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    if (_draggingFiles || fileDrag(sender))
+        return [self acceptsFiles:sender]?NSDragOperationCopy:NSDragOperationNone;
+    return [super draggingUpdated:sender];
+}
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    if (!_draggingFiles && !fileDrag(sender)) return [super draggingExited:sender];
+    _draggingFiles=NO;
+    [self setNeedsDisplay:YES];
+}
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
+    if (_draggingFiles || fileDrag(sender)) return [self acceptsFiles:sender];
+    return [super prepareForDragOperation:sender];
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    if (!_draggingFiles && !fileDrag(sender)) return [super performDragOperation:sender];
+    BOOL accept=[self acceptsFiles:sender];
+    _draggingFiles=NO;
+    [self setNeedsDisplay:YES];
+    if (!accept) return NO;
+    NSArray<NSPasteboardItem *> *items=sender.draggingPasteboard.pasteboardItems;
+    NSMutableArray *paths=[NSMutableArray array];
+    if (items.count<=16) {
+        for (NSPasteboardItem *item in items) {
+            NSString *name=[item stringForType:NSPasteboardTypeFileURL];
+            NSURL *url=name.length && name.length<=16384?[NSURL URLWithString:name]:nil;
+            if (!url.isFileURL || (url.host.length && ![url.host isEqualToString:@"localhost"]) ||
+                url.query || url.fragment || !url.path.length || url.path.length>4096) {
+                [paths removeAllObjects];
+                break;
+            }
+            [paths addObject:url.path];
+        }
+    }
+    if (![self isEditable] || self.stamp!=_dropStamp || self.hasMarkedText) return NO;
+    _fileDrop=[NSJSONSerialization dataWithJSONObject:paths options:0 error:NULL];
+    if (_context) axio_text_changed(_context,false);
+    return _fileDrop && paths.count;
+}
 - (void)drawRect:(NSRect)rect {
     [super drawRect:rect];
+    if (_draggingFiles && _dropStamp==self.stamp) {
+        [NSColor.controlAccentColor setFill];
+        NSFrameRectWithWidth(self.visibleRect,2);
+    }
     if (_draft && !self.string.length) {
 #if AXIO_VOICE_LOCAL
         NSString *prompt = @"Write a draft or ask a question…";
@@ -574,6 +653,22 @@ void axio_mark_saved(void *view) {
     if (text.combineBase) text.combineBase=text.string;
 }
 
+// The foreground loop first asks for the length, then consumes the bytes.
+size_t axio_take_drop(void *view, void *buffer, size_t capacity) {
+    AxioTextView *text=textView(view);
+    NSData *drop=text.fileDrop;
+    if (!drop) return 0;
+    if (text.dropStamp!=text.stamp || !text.agent || !text.editable || text.hasMarkedText) {
+        text.fileDrop=nil;
+        return 0;
+    }
+    if (!buffer) return drop.length;
+    text.fileDrop=nil;
+    if (drop.length>capacity) return 0;
+    [drop getBytes:buffer length:drop.length];
+    return drop.length;
+}
+
 const char *axio_take_base(void *view) {
     AxioTextView *text=textView(view);
     NSString *base=text.pendingBase;
@@ -822,6 +917,7 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor
     text.textContainerInset=text.field?NSMakeSize(4,7):NSMakeSize(11,12);
     text.draft=mode==0||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
+    [text updateDragTypeRegistration];
     text.accessibilityLabel=mode==29?@"Terminal name":mode==28?@"Commit message":mode==27?@"New branch name":mode==26?@"Local branch":mode==25?@"Note for the agent":mode==24?@"Branch, folder or commit":mode==23?@"Search symbols in this file":mode==22?@"Search choices for this chat":mode==21?@"New path for this file":mode==20?@"New folder path":mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
     NSColor *bg=text.draft?[NSColor colorWithSRGBRed:27/255. green:29/255. blue:35/255. alpha:1]:
         [NSColor colorWithSRGBRed:18/255. green:20/255. blue:26/255. alpha:1];

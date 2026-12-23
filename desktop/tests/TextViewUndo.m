@@ -1,4 +1,5 @@
 #import "../src/TextView.m"
+#import "window/FileDrag.h"
 
 // Route menu actions to the test window without bringing it on screen.
 @interface TestApplication : NSApplication
@@ -57,6 +58,40 @@ int main(void) {
         [window.contentView addSubview:(__bridge NSView *)chat];
         [window.contentView addSubview:(__bridge NSView *)file];
         [window.contentView addSubview:(__bridge NSView *)field];
+        {
+            load(chat, "before 🪸", 3, "drop");
+            AxioTextView *prompt=textView(chat);
+            [prompt selectAll:nil];
+            NSArray *urls=@[@"file:///project/sea%20salt.rs", @"file:///project/foo"];
+            uint64_t revision=prompt.revision;
+            expect([prompt.acceptableDragTypes containsObject:NSPasteboardTypeFileURL], "file drags must reach the prompt");
+            expect(!trialFileDrop(prompt, urls, NSDragOperationMove), "never move a dropped file");
+            expect(trialFileDrop(prompt, urls, NSDragOperationCopy), "queue file names");
+            expect([prompt.string isEqualToString:@"before 🪸"] && prompt.revision==revision &&
+                prompt.selectedRange.length==prompt.string.length && !prompt.undoManager.canUndo,
+                "AppKit inserted a raw path or changed the selection");
+            size_t bytes=axio_take_drop(chat,NULL,0);
+            expect(bytes>0 && bytes<1024, "missing drop");
+            char buffer[1024];
+            expect(axio_take_drop(chat,buffer,sizeof(buffer))==bytes && !axio_take_drop(chat,NULL,0), "take only once");
+            NSArray *names=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:buffer length:bytes] options:0 error:NULL];
+            expect([names isEqual:@[@"/project/sea salt.rs",@"/project/foo"]], "incorrect path list");
+            expect(!trialFileDrop(prompt, @[urls[0],@"file://elsewhere/share/file"], NSDragOperationCopy),
+                "remote URL should refuse both names");
+            expect(axio_take_drop(chat,buffer,sizeof(buffer))==2 && !memcmp(buffer,"[]",2), "partial path list");
+            [prompt setMarkedText:@"文" selectedRange:NSMakeRange(1,0) replacementRange:NSMakeRange(0,0)];
+            expect(!trialFileDrop(prompt, urls, NSDragOperationCopy), "drop during text composition");
+            [prompt unmarkText];
+            prompt.selectedRange=NSMakeRange(0,0);
+            expect(trialFileDrop(prompt, urls, NSDragOperationCopy), "queue again");
+            prompt.selectedRange=NSMakeRange(1,0);
+            expect(!axio_take_drop(chat,NULL,0), "caret change kept the drop");
+            expect(trialFileDrop(prompt, urls, NSDragOperationCopy), "queue before switching");
+            load(chat, "new chat", 3, "elsewhere");
+            expect(!axio_take_drop(chat,NULL,0), "buffer switch kept the drop");
+            load(chat, "draft", 0, "note");
+            expect(!trialFileDrop(prompt, urls, NSDragOperationCopy), "not a project composer");
+        }
         load(file, "prefix", 1, "surrogate.rs");
         const unichar units[]={0xd83d,0xde00,0xd83d,'x',0xdc00};
         enterText(file,[NSString stringWithCharacters:units length:5]);

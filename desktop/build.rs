@@ -23,6 +23,7 @@ fn main() {
         return;
     }
     if env::var_os("CARGO_FEATURE_NAVIGATION_TRIAL").is_some() {
+        println!("cargo:rerun-if-changed=tests/window/FileDrag.h");
         compile_view("TextInput", "tests/window/TextInput.m", false);
     }
     println!("cargo:rustc-cfg=axio_appkit");

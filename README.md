@@ -28,7 +28,9 @@ and compare your work with a local branch. Review a whole file before
 [staging it and committing locally](desktop/README.md#stage-and-commit).
 [Split the terminal](desktop/README.md#terminal-and-shortcuts) to watch
 one shell while you work in another.
-Add a patch or selection to a draft. Run two read-only turns in
+Add a patch or selection to a draft, or [drop project files into the
+prompt](desktop/README.md#insert-a-file-path) to insert their names.
+Run two read-only turns in
 separate chats or [review individual edits and commands](desktop/README.md#ask-about-a-project)
 in one chat. [Review and undo the latest turn’s file edits](desktop/README.md#review-this-turn)
 before asking the next question. Try the [sample project](desktop/README.md#try-it-without-a-provider)

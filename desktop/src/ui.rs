@@ -1203,6 +1203,9 @@ impl Axio {
 
 impl Render for Axio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !cx.has_active_drag() || !self.project_composer() {
+            self.file_offer.take();
+        }
         if window.is_window_active()
             && self.picker.is_none()
             && !self.work().expanded
@@ -2948,6 +2951,7 @@ impl Axio {
         let prompt = prompt.when(self.project_composer(), |p| p.key_context("AgentComposer"));
         #[cfg(feature = "voice-demo")]
         let prompt = self.voice_prompt(prompt, cx);
+        let prompt = prompt.when(self.project_composer(), |p| self.file_drop_target(p, cx));
         let composer = input(6., self.editor.focused(window, cx))
             .rounded(px(13.))
             .gap(px(2.))

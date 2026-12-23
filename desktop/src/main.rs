@@ -168,6 +168,7 @@ enum Command {
     QuickOpen,
     InsertPath,
     PlacePath(String),
+    DropPaths(Vec<PathBuf>),
     ProjectSearch,
     NextResult,
     PreviousResult,
@@ -447,6 +448,8 @@ struct Axio {
     confirming: bool,
     restoring_files: bool,
     creating_worktree: bool,
+    file_offer: std::rc::Rc<std::cell::RefCell<Option<Vec<PathBuf>>>>,
+    path_drop: Option<gpui::Task<()>>,
     git_check: Option<std::sync::Arc<()>>,
     // The newest model check. Unlike a prompt, it blocks nothing.
     checking: Option<std::sync::Arc<picker::models::Check>>,
@@ -590,6 +593,8 @@ impl Axio {
         for view in [&editor, &document, &field, &find_box] {
             #[cfg(axio_appkit)]
             let is_file = std::ptr::eq(view, &document);
+            #[cfg(axio_appkit)]
+            let is_composer = std::ptr::eq(view, &editor);
             let is_find = std::ptr::eq(view, &find_box);
             #[cfg(axio_appkit)]
             let native = &view.view;
@@ -637,6 +642,10 @@ impl Axio {
                                 }
                                 app.notice.settle();
                                 window.set_window_edited(app.projects.iter().any(Project::dirty));
+                            }
+                            #[cfg(axio_appkit)]
+                            if is_composer && let Some(paths) = app.editor.take_drop() {
+                                app.act(Command::DropPaths(paths), window, cx);
                             }
                             cx.notify();
                         })
@@ -763,6 +772,8 @@ impl Axio {
             confirming: false,
             restoring_files: false,
             creating_worktree: false,
+            file_offer: Default::default(),
+            path_drop: None,
             git_check: None,
             checking: None,
             watching: false,
@@ -1593,6 +1604,12 @@ impl Axio {
         }
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
+        self.file_offer.take();
+        self.path_drop = None;
+        if let Command::DropPaths(paths) = cmd {
+            self.drop_paths(paths, window, cx);
+            return;
+        }
         if let Command::ReviewCommit(message) = cmd {
             self.review_commit(message, window, cx);
             return;
@@ -2024,6 +2041,7 @@ impl Axio {
             Command::OpenHit(_) => self.open_result(0, window, cx),
             Command::ProjectEdit(action) => self.project_edit(action, window, cx),
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
+            Command::DropPaths(_) => unreachable!(),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),

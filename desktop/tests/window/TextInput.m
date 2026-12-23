@@ -53,3 +53,14 @@ double axio_trial_reply(void *view, bool select, int *selected) {
     *selected = !range.length ? 0 : [[text.string substringWithRange:range] isEqual:phrase] ? 1 : -1;
     return scroll.contentView.bounds.origin.y;
 }
+
+#import "FileDrag.h"
+bool axio_trial_drop(void *view, const char *first, const char *second) {
+    NSScrollView *scroll=(__bridge NSScrollView *)view;
+    NSArray *names=@[[NSString stringWithUTF8String:first],[NSString stringWithUTF8String:second]];
+    NSMutableArray *urls=[NSMutableArray array];
+    for (NSString *name in names) {
+        [urls addObject:[NSURL fileURLWithPath:name isDirectory:NO].absoluteString];
+    }
+    return trialFileDrop(scroll.documentView,urls,NSDragOperationCopy);
+}
