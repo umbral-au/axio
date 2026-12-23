@@ -8,6 +8,8 @@ use changes::worktrees::task;
 const KEPT: &str = "Nothing sent. Your prompt is still in this chat.";
 const WAIT: &str = "Wait for Git to finish creating the other worktree.";
 const RULES_STAY: &str = "Some of this project's own Axio settings are not committed as they are now. They stay here, so any deny and ask rules in them do not apply in the new folder.";
+const RULES_MISSING: &str =
+    "this project's own Axio settings are not all there, so its deny and ask rules may not apply.";
 
 pub(super) struct Launch {
     // The chat and the model choice that the review speaks for.
@@ -185,7 +187,7 @@ impl Axio {
             }?;
             Ok::<_, &'static str>(Facts {
                 changed: task::uncommitted(&root)? || unsaved,
-                rules_stay: task::settings_stay(&root)?,
+                rules_stay: task::settings_stay(&task),
                 task,
                 recovery,
             })
@@ -304,10 +306,15 @@ impl Axio {
         self.creating_worktree = true;
         self.tell(format!("Creating worktree {}…", facts.task.branch));
         let task = facts.task.clone();
+        let told = facts.rules_stay;
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { task::create(&task) })
+                .spawn(async move {
+                    let path = task::create(&task)?;
+                    let same = told || !task::settings_missing(&task, &path);
+                    Ok::<_, &'static str>((path, same))
+                })
                 .await;
             let _ = this.update_in(cx, move |app, w, cx| {
                 app.creating_worktree = false;
@@ -316,7 +323,14 @@ impl Axio {
                 let name = &facts.task.branch;
                 match result {
                     Err(message) => app.fail(format!("{message} {}", app.whereabouts(&launch))),
-                    Ok(path) if here => app.start_launch(&launch, &facts, &path, mode, w, cx),
+                    // The answer was given for the rules in force here.
+                    Ok((_, false)) => app.fail(format!(
+                        "Created {name}, but {RULES_MISSING} {} Use Switch worktree to open {name}.",
+                        app.whereabouts(&launch)
+                    )),
+                    Ok((path, _)) if here => {
+                        app.start_launch(&launch, &facts, &path, mode, w, cx)
+                    }
                     Ok(_) => app.tell(format!(
                         "Created {name}. {} Use Switch worktree to open {name}.",
                         app.whereabouts(&launch)

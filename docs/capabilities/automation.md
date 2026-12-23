@@ -1074,11 +1074,12 @@ permission modes keep working names until the first terminal release.
       moved on.
 - **Verification for 64.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
   cover suggested names, names in use, uncommitted changes and settings
-  that stay behind. [Review tests](../../desktop/src/picker/launch.rs)
+  that stay behind, also when Git is told to pass over them. [Review tests](../../desktop/src/picker/launch.rs)
   check the text and when a remembered permission is dropped. The
   [window trial](../../desktop/tests/window/launch.rs) runs a scripted
   engine through sending, cancelling, renaming, a name taken late, a
-  missing engine and moving to another chat. The [history trial](../../desktop/tests/window/history.rs)
+  missing engine, moving to another chat and a remembered permission
+  whose rules stay behind. The [history trial](../../desktop/tests/window/history.rs)
   covers a failed model check.
 - **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
   cover each kind of ending, edited and dropped messages, recovered

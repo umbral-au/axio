@@ -18,6 +18,10 @@ use std::time::{Duration, Instant};
 pub(super) const PREPARING: &str = "Axio checkout incomplete";
 const CHECKOUT: Duration = Duration::from_secs(120);
 const NAME: usize = 100;
+/// The project's own Axio settings: the shared file and the local one.
+const SETTINGS: [&str; 2] = [".axio/project-settings.json", ".axio/local-settings.json"];
+/// The most the engine reads from one of them.
+const SETTINGS_SIZE: usize = 256 * 1024;
 /// Hooks that adding a worktree or checking out its files can run.
 const HOOKS: [&str; 3] = [
     "post-checkout",
@@ -130,28 +134,74 @@ pub fn propose(root: &Path, prompt: &str) -> Result<Plan, &'static str> {
 /// Whether the project has changes that a new worktree will not have. Call it
 /// after `prepare`, which refuses filters that this could run.
 pub fn uncommitted(root: &Path) -> Result<bool, &'static str> {
-    changed(root, &["--ignore-submodules=all"])
-}
-
-/// Whether any of the project's own Axio settings are missing from its last
-/// commit or differ there, also when Git ignores them, so that a new worktree
-/// will not have them. Call it after `prepare`, like `uncommitted`.
-pub fn settings_stay(root: &Path) -> Result<bool, &'static str> {
-    changed(
-        root,
-        &[
-            "--ignored",
-            "--",
-            ":(top).axio/project-settings.json",
-            ":(top).axio/local-settings.json",
-        ],
-    )
-}
-
-fn changed(root: &Path, more: &[&str]) -> Result<bool, &'static str> {
-    let args = [&["status", "--porcelain", "-z"], more].concat();
+    let args = ["status", "--porcelain", "-z", "--ignore-submodules=all"];
     let run = git(root, &args, None, 1, Instant::now() + TIME)?;
     run.ok.then_some(!run.out.is_empty()).ok_or(UNREAD)
+}
+
+/// Whether the new worktree may not hold the project's own Axio settings as
+/// they are now. This compares the files, since Git can be told to pass over
+/// them in its status. Anything that cannot be compared counts.
+pub fn settings_stay(plan: &Plan) -> bool {
+    differ(plan, |name| committed(plan, name))
+}
+
+/// Whether the worktree made from `plan` lacks those settings. A checkout can
+/// leave files out, and they can change after the review.
+pub fn settings_missing(plan: &Plan, made: &Path) -> bool {
+    differ(plan, |name| saved(&made.join(name)))
+}
+
+fn differ(plan: &Plan, there: impl Fn(&str) -> Result<Option<String>, &'static str>) -> bool {
+    !SETTINGS.iter().all(|name| {
+        let here = saved(&plan.root.join(name));
+        here.is_ok() && here == there(name)
+    })
+}
+
+fn saved(path: &Path) -> Result<Option<String>, &'static str> {
+    if absent(path) {
+        return Ok(None);
+    }
+    let kind = path.symlink_metadata().map_err(|_| UNREAD)?;
+    if !kind.is_file() || kind.len() > SETTINGS_SIZE as u64 {
+        return Err(UNREAD);
+    }
+    text(std::fs::read(path).map_err(|_| UNREAD)?).map(Some)
+}
+
+fn committed(plan: &Plan, name: &str) -> Result<Option<String>, &'static str> {
+    let object = format!("{}:{name}", plan.head);
+    let input = format!("{object}\n").into_bytes();
+    let args = ["cat-file", "--batch"];
+    let deadline = Instant::now() + TIME;
+    let run = git(
+        &plan.root,
+        &args,
+        Some(input),
+        SETTINGS_SIZE + 128,
+        deadline,
+    )?;
+    if !run.ok || run.capped {
+        return Err(UNREAD);
+    }
+    if run.out == format!("{object} missing\n").as_bytes() {
+        return Ok(None);
+    }
+    // An ID, the kind and the size on one line, then the file and a newline.
+    let end = run.out.iter().position(|b| *b == b'\n').ok_or(UNREAD)?;
+    let (head, file) = run.out.split_at(end);
+    let file = file[1..].strip_suffix(b"\n").ok_or(UNREAD)?;
+    if !head.ends_with(format!(" blob {}", file.len()).as_bytes()) {
+        return Err(UNREAD);
+    }
+    text(file.to_vec()).map(Some)
+}
+
+// Git may write other line endings, which never change what settings mean.
+fn text(bytes: Vec<u8>) -> Result<String, &'static str> {
+    let text = String::from_utf8(bytes).map_err(|_| UNREAD)?;
+    Ok(text.replace("\r\n", "\n"))
 }
 
 /// A few plain words from the prompt. The name shows in the repository and
@@ -579,29 +629,111 @@ mod tests {
     #[test]
     fn finds_axio_settings_that_a_new_worktree_will_not_have() {
         let f = Fixture::new();
+        let stay = || settings_stay(&f.prepare("task", "").unwrap());
         let (shared, local) = (".axio/project-settings.json", ".axio/local-settings.json");
         fs::create_dir(f.main().join(".axio")).unwrap();
         f.write(".axio/notes.txt", "not settings\n");
         f.write("a file.txt", "edited\n");
-        assert_eq!(settings_stay(&f.main()), Ok(false));
+        assert!(!stay());
         f.write(shared, "{}\n");
-        assert_eq!(settings_stay(&f.main()), Ok(true), "untracked");
+        assert!(stay(), "untracked");
         f.commit();
-        assert_eq!(settings_stay(&f.main()), Ok(false), "committed");
+        assert!(!stay(), "committed");
+        f.write(shared, "{}\r\n");
+        assert!(!stay(), "only the line endings differ");
         f.write(shared, "{ }\n");
-        assert_eq!(settings_stay(&f.main()), Ok(true), "edited");
+        assert!(stay(), "edited");
         f.commit();
         for ignored in [local, ".axio/"] {
             f.write(".gitignore", &format!("{ignored}\n"));
             f.commit();
-            assert_eq!(settings_stay(&f.main()), Ok(false), "{ignored}");
+            assert!(!stay(), "{ignored}");
             f.write(local, "{}\n");
             let before = f.files();
-            assert_eq!(settings_stay(&f.main()), Ok(true), "{ignored}");
+            assert!(stay(), "{ignored}");
             f.assert_unchanged(&before);
             fs::remove_file(f.main().join(local)).unwrap();
         }
-        assert!(settings_stay(&f.0).is_err());
+        fs::remove_file(f.main().join(shared)).unwrap();
+        assert!(stay(), "deleted here but still committed");
+        fs::create_dir(f.main().join(shared)).unwrap();
+        assert!(stay(), "not a file");
+        fs::remove_dir(f.main().join(shared)).unwrap();
+        for text in [&b"\xff\n"[..], &[b' '; SETTINGS_SIZE + 1]] {
+            fs::write(f.main().join(shared), text).unwrap();
+            f.commit();
+            assert!(stay(), "cannot be compared: {} bytes", text.len());
+        }
+        fs::write(f.main().join(shared), [b' '; SETTINGS_SIZE]).unwrap();
+        f.commit();
+        assert!(!stay(), "the largest file the engine reads");
+        let mut plan = f.prepare("task", "").unwrap();
+        plan.head = "0".repeat(40);
+        assert!(settings_stay(&plan), "Git cannot read the commit");
+    }
+
+    #[test]
+    fn finds_axio_settings_that_the_checkout_left_out_or_that_changed() {
+        const SHARED: &str = ".axio/project-settings.json";
+        let f = Fixture::new();
+        f.write(SHARED, "{}\n");
+        f.commit();
+        let make = |name| {
+            let plan = f.prepare(name, "").unwrap();
+            assert!(!settings_stay(&plan), "{name}");
+            let made = create(&plan).unwrap();
+            (plan, made)
+        };
+        let (plan, made) = make("whole");
+        assert!(!settings_missing(&plan, &made));
+        f.write(SHARED, "{ }\n");
+        assert!(settings_missing(&plan, &made), "edited after the review");
+        f.write(SHARED, "{}\n");
+        // New worktrees leave out the same files, but one can be put back here.
+        f.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/.axio/"]);
+        f.write(SHARED, "{}\n");
+        let (plan, made) = make("sparse");
+        assert!(!made.join(SHARED).exists(), "not a test");
+        assert!(settings_missing(&plan, &made), "left out");
+    }
+
+    // Git can be told to pass over a file, so `git status` cannot say what a
+    // new worktree will hold.
+    #[test]
+    fn finds_axio_settings_that_git_status_passes_over() {
+        const SHARED: &str = ".axio/project-settings.json";
+        let deny = "{\"permissions\": {\"deny\": [\"shell\"]}}\n";
+        let mut missed = Vec::new();
+        let mut quiet = |f: &Fixture, case: &'static str| {
+            assert_eq!(uncommitted(&f.main()), Ok(false), "{case}: not a test");
+            if !settings_stay(&f.prepare("task", "").unwrap()) {
+                missed.push(case);
+            }
+        };
+        let f = Fixture::new();
+        f.git(&["config", "status.showUntrackedFiles", "no"]);
+        f.write(".axio/local-settings.json", deny);
+        quiet(&f, "untracked files not shown");
+
+        for flag in ["--skip-worktree", "--assume-unchanged"] {
+            let f = Fixture::new();
+            f.write(SHARED, "{}\n");
+            f.commit();
+            f.write(SHARED, deny);
+            f.git(&["update-index", flag, SHARED]);
+            quiet(&f, flag);
+        }
+
+        let f = Fixture::new();
+        f.write(SHARED, deny);
+        let own = f.main().join(".axio");
+        f.at(&own, &["init", "-q", "-b", "main"]);
+        f.at(&own, &["add", "."]);
+        f.at(&own, &["commit", "-q", "-m", "rules"]);
+        f.git(&["-c", "advice.addEmbeddedRepo=false", "add", ".axio"]);
+        f.git(&["commit", "-q", "-m", "own repository"]);
+        quiet(&f, "own repository");
+        assert!(missed.is_empty(), "{missed:?}");
     }
 
     #[test]

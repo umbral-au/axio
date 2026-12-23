@@ -150,6 +150,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     failures(handle, cx, &root).await;
     renamed(handle, cx, &beside("high-tide")).await;
+    rules(handle, cx, &root).await;
     layout(handle, cx).await;
     eprintln!("Worktree send kept every prompt.");
 }
@@ -274,6 +275,54 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
         .unwrap();
     assert!(!made.join("made.txt").exists());
     home(handle, cx);
+}
+
+// A remembered permission was given with the project's own rules in force, so
+// it holds only while the new folder gets the same rules.
+async fn rules(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
+    let local = root.join(".axio/local-settings.json");
+    let exclude = root.join(".git/info/exclude");
+    std::fs::create_dir_all(local.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(&exclude, ".axio/\n").unwrap();
+    write(handle, cx, PROMPT);
+    handle
+        .update(cx, |app, _, _| {
+            let agent = &mut app.project_mut().chat_mut().agent;
+            agent.access = Some(Mode::Alone);
+            agent.consent = Some("".into());
+        })
+        .unwrap();
+    // The rules appear after the review, which offered the remembered choice.
+    let made = root.with_file_name("fix-the-tide-table-4");
+    review(handle, cx).await;
+    std::fs::write(&local, "{\"permissions\": {\"deny\": [\"shell\"]}}").unwrap();
+    answer(handle, cx, 1).await;
+    until(handle, cx, "no failure", |app| app.notice.problem.is_some()).await;
+    kept(handle, cx);
+    assert!(made.join(".git").is_file() && !made.join("made.txt").exists());
+    problem(
+        handle,
+        cx,
+        &[
+            "Created fix-the-tide-table-4",
+            "deny and ask rules",
+            "still in this chat",
+        ],
+    );
+    // Now the review finds them, so all three choices are back.
+    review(handle, cx).await;
+    answer(handle, cx, 4).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.creating_worktree, "a choice held without its rules");
+            assert_eq!(app.field.text(), "fix-the-tide-table-5");
+            app.act(Command::Dismiss, w, cx);
+            app.project_mut().chat_mut().note.clear();
+            app.display(w, cx);
+        })
+        .unwrap();
+    std::fs::remove_file(&local).unwrap();
 }
 
 async fn layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {

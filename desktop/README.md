@@ -965,7 +965,8 @@ The project's committed ask and deny rules apply in the new folder too.
 Its other `.axio` settings wait until you run `axio` there and trust it.
 Settings files that Git ignores, or that you have changed since the last
 commit, stay behind. The review says so and always asks what the agent
-may do. If [draft recovery](#opt-in-to-project-recovery) is on for the
+may do. Axio checks again once the folder exists, and sends nothing if
+its settings differ in a way the review did not state. If [draft recovery](#opt-in-to-project-recovery) is on for the
 project, the review says that it turns on for the new folder too.
 
 ## Work beside a chat
