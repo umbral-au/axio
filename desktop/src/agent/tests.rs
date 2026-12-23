@@ -1826,12 +1826,18 @@ fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
 #[ignore = "requires locally built engine"]
 fn a_turn_that_works_alone_edits_and_runs_commands_without_a_decision() {
     let (dir, data) = (fixture(), fixture());
+    // An allow rule cannot check a substitution or this redirection.
+    let copy = if cfg!(windows) {
+        "type made.txt > seen.txt"
+    } else {
+        "echo $(cat made.txt) > seen.txt"
+    };
     let mut a = alone_turn(
         &dir,
         &data,
         serde_json::json!([
             {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}},
-            {"tool_call":{"id":"s","name":"shell","arguments":{"command":"echo $(cat made.txt) > seen.txt"}}}
+            {"tool_call":{"id":"s","name":"shell","arguments":{"command":copy}}}
         ]),
         &[],
     );

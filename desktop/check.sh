@@ -253,9 +253,10 @@ state = root / "work-data"
 for folder in [work, state]:
     folder.mkdir(mode=0o700)
 turn = state / "turn.json"
+copy = "type" if os.name == "nt" else "cat"
 turn.write_text(json.dumps({"replies":[
     [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}},
-     {"tool_call":{"id":"s","name":"shell","arguments":{"command":"sort made.txt > seen.txt"}}}],
+     {"tool_call":{"id":"s","name":"shell","arguments":{"command":f"{copy} made.txt > seen.txt"}}}],
     [{"text":"Finished."}]]}))
 run = subprocess.run([bin_dir / app.name, "--window-trial", work, "--test-access"], cwd=root,
                      env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
