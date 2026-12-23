@@ -1041,6 +1041,13 @@ permission modes keep working names until the first terminal release.
   58. Review file edits from the latest saved turn in an open chat.
       Confirm the listed restores and deletions, refuse a stale session
       or changed target and keep commands and staged changes separate.
+  59. Drop up to 16 project files into a project prompt. Insert only
+      relative names in one undoable edit. Reject the entire list if
+      any name is unsafe. Leave newer edits untouched and never send.
+- **Verification for 59.** [Path tests](../../desktop/src/picker/paths.rs)
+  cover links, exclusions, ordering and size limits. [Native tests](../../desktop/tests/TextViewUndo.m)
+  check drag types, marked input and stale selections. The [window trial](../../desktop/tests/window/paths.rs)
+  exercises both editors with synthetic drops, Undo and a newer draft.
 - **Verification for 58.** [Engine tests](../../tests/cli/desktop.rs)
   cover stale versions, later edits, a replaced folder, line endings
   and torn logs. [Agent tests](../../desktop/src/agent/tests.rs) check

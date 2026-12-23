@@ -58,6 +58,7 @@ unsafe extern "C" {
     fn axio_take_base(view: *mut c_void) -> *const c_char;
     fn axio_mark_saved(view: *mut c_void);
     fn axio_selection(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
+    fn axio_take_drop(view: *mut c_void, buffer: *mut u8, capacity: usize) -> usize;
     fn axio_prompt_range(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
     fn axio_complete_path(
         view: *mut c_void,
@@ -249,6 +250,17 @@ impl Editor {
         let (mut start, mut end) = (0, 0);
         // SAFETY: The attached AppKit view writes two UTF-8 offsets synchronously.
         unsafe { axio_selection(self.raw.as_ptr(), &mut start, &mut end) }.then_some(start..end)
+    }
+    pub fn take_drop(&self) -> Option<Vec<std::path::PathBuf>> {
+        // SAFETY: the view holds the bounded JSON until the second call,
+        // which writes at most the requested capacity on the same thread.
+        let size = unsafe { axio_take_drop(self.raw.as_ptr(), std::ptr::null_mut(), 0) };
+        if size == 0 {
+            return None;
+        }
+        let mut bytes = vec![0; size];
+        let len = unsafe { axio_take_drop(self.raw.as_ptr(), bytes.as_mut_ptr(), size) };
+        serde_json::from_slice(&bytes[..len]).ok()
     }
     pub fn prompt_range(&self) -> Option<std::ops::Range<usize>> {
         let (mut start, mut end) = (0, 0);

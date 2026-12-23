@@ -15,6 +15,9 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Drop project files into the prompt](desktop/README.md#insert-a-file-path)
+  to insert their relative paths. Undo removes the whole group in one step.
+  ([#227](https://github.com/umbral-au/axio/pull/227))
 - [Review one turn’s file edits](desktop/README.md#review-this-turn) in
   Desktop. Check the diff and confirm before restoring earlier contents
   or deleting files the turn created. ([#226](https://github.com/umbral-au/axio/pull/226))

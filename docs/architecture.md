@@ -227,6 +227,14 @@ folder. Existing recovery keeps its scope. History loads through the
 bounded saved-session protocol. A delayed result cannot replace a draft,
 take focus from a file or start an agent.
 
+The [project prompt](../desktop/src/picker/paths.rs) accepts file names
+from a file picker or a drop. AppKit intercepts file drags before the
+text view can insert an absolute path. The portable view checks the
+release position even after keyboard input. During a file drag, metadata
+checks wait for the drop. A worker validates the list, then the window
+rechecks the project, chat, editor revision and selection before a single
+undoable replacement. No content enters the draft from these files.
+
 Each open chat can hold eight follow-ups of up to 64 KiB each in memory.
 The [queue picker](../desktop/src/picker.rs) searches only the open chat’s
 entries. Each mutation replaces a shared identity token. Loading or

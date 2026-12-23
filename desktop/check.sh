@@ -108,6 +108,7 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
     verify(run)
     if (b"Picker pages passed." not in run.stdout or b"Conversation reading passed." not in run.stdout
             or b"Insert path passed." not in run.stdout
+            or b"File drop passed." not in run.stdout
             or b"Move draft passed." not in run.stdout
             or b"Precise Find passed." not in run.stdout
             or b"Line commands passed." not in run.stdout

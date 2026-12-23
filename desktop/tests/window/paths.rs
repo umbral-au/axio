@@ -197,7 +197,222 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.display_chat(w, cx);
         })
         .unwrap();
+    file_drops(handle, cx).await;
     eprintln!(
         "Insert path passed. Keyboard, mouse, selection, Undo, cancellation and stale edits."
     );
+}
+
+async fn file_drops(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+    let root = handle
+        .read_with(cx, |app, _| app.project().root.clone())
+        .unwrap();
+    let first = root.join("main.rs");
+    let second = root.join("island/other.txt");
+    let draft = "files 🪸";
+    handle
+        .update(cx, |app, w, cx| {
+            let chat = app.project_mut().chat_mut();
+            chat.note = draft.into();
+            chat.cursor = draft.encode_utf16().count();
+            app.display_chat(w, cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    list_key(handle, cx, keys::hint("cmd-a", "ctrl-a"));
+    handle
+        .update(cx, |app, _, _| {
+            #[cfg(axio_appkit)]
+            unsafe {
+                axio_trial_select_all(app.editor.raw.as_ptr());
+            }
+            #[cfg(not(axio_appkit))]
+            app.editor.select_all();
+            assert_eq!(app.editor.selection(), Some(0..draft.len()));
+        })
+        .unwrap();
+    #[cfg(not(axio_appkit))]
+    {
+        use gpui::{ExternalPaths, FileDropEvent as Event, PlatformInput};
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                assert!(w.last_input_was_keyboard());
+                let position = gpui::point(gpui::px(2.), gpui::px(2.));
+                let paths = ExternalPaths([first.clone()].into_iter().collect());
+                w.dispatch_event(
+                    PlatformInput::FileDrop(Event::Entered { position, paths }),
+                    cx,
+                );
+                w.dispatch_event(PlatformInput::FileDrop(Event::Exited), cx);
+                assert!(!cx.has_active_drag());
+            })
+            .unwrap();
+        handle
+            .read_with(cx, |app, _| {
+                assert!(
+                    app.file_offer.borrow().is_none(),
+                    "cancelled drag kept its paths"
+                );
+                assert!(app.path_drop.is_none());
+            })
+            .unwrap();
+    }
+    let drop_pair = |cx: &mut AsyncApp, other: &PathBuf| {
+        #[cfg(axio_appkit)]
+        handle
+            .update(cx, |app, _, _| {
+                unsafe extern "C" {
+                    fn axio_trial_drop(
+                        view: *mut std::ffi::c_void,
+                        a: *const std::ffi::c_char,
+                        b: *const std::ffi::c_char,
+                    ) -> bool;
+                }
+                let a = std::ffi::CString::new(first.to_str().unwrap()).unwrap();
+                let b = std::ffi::CString::new(other.to_str().unwrap()).unwrap();
+                // SAFETY: the hidden window owns the view and copies both paths synchronously.
+                assert!(unsafe {
+                    axio_trial_drop(app.editor.raw.as_ptr(), a.as_ptr(), b.as_ptr())
+                });
+            })
+            .unwrap();
+        #[cfg(not(axio_appkit))]
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                use gpui::{ExternalPaths, FileDropEvent as Event, PlatformInput};
+                w.draw(cx).clear(cx);
+                let position = INSERT.get().expect("insert button").center()
+                    - gpui::point(gpui::px(0.), gpui::px(28.));
+                let paths = ExternalPaths([first.clone(), other.clone()].into_iter().collect());
+                for event in [
+                    Event::Entered { position, paths },
+                    Event::Pending { position },
+                    Event::Submit { position },
+                    Event::Exited,
+                ] {
+                    w.dispatch_event(PlatformInput::FileDrop(event), cx);
+                }
+            })
+            .unwrap();
+    };
+    #[cfg(not(axio_appkit))]
+    handle
+        .read_with(cx, |app, _| {
+            // A previous drag left while the composer was hidden for review.
+            app.file_offer.replace(Some(vec![second.clone()]));
+        })
+        .unwrap();
+    drop_pair(cx, &second);
+    let until = Instant::now() + Duration::from_secs(4);
+    while handle
+        .read_with(cx, |app, _| app.editor.text() == draft)
+        .unwrap()
+    {
+        assert!(
+            Instant::now() < until,
+            "file drop did not reach the composer, notice {:?}",
+            handle
+                .read_with(cx, |app, _| app.notice.text.clone())
+                .unwrap()
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.editor.text(), "`main.rs` `island/other.txt`");
+            assert_eq!(app.project().chat().note, app.editor.text());
+            assert!(!app.confirming && !app.work().running() && app.project().tabs.is_empty());
+            undo(app);
+            assert_eq!(app.editor.text(), draft);
+            assert_eq!(app.editor.selection(), Some(0..draft.len()));
+        })
+        .unwrap();
+    drop_pair(cx, &root.parent().unwrap().join("outside.txt"));
+    let until = Instant::now() + Duration::from_secs(4);
+    while handle
+        .read_with(cx, |app, _| !app.notice.text.contains("No paths"))
+        .unwrap()
+    {
+        assert!(Instant::now() < until, "unavailable file not refused");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.editor.text(), draft);
+            assert_eq!(app.editor.selection(), Some(0..draft.len()));
+            app.confirming = true;
+            app.act(crate::Command::DropPaths(vec![first.clone()]), w, cx);
+            assert!(app.path_drop.is_none());
+            app.confirming = false;
+            app.act(crate::Command::DropPaths(vec![first.clone()]), w, cx);
+            assert!(app.path_drop.is_some());
+            app.project_mut().chat_mut().note = "A newer draft".into();
+            app.display_chat(w, cx);
+        })
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(4);
+    while handle
+        .read_with(cx, |app, _| app.path_drop.is_some())
+        .unwrap()
+    {
+        assert!(Instant::now() < until, "late drop did not settle");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.editor.text(), "A newer draft");
+            assert_eq!(app.project().chat().note, "A newer draft");
+            app.project_mut().chat_mut().note.clear();
+            app.display_chat(w, cx);
+        })
+        .unwrap();
+    #[cfg(not(axio_appkit))]
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            use gpui::{ExternalPaths, FileDropEvent as Event, PlatformInput};
+            w.draw(cx).clear(cx);
+            let position =
+                INSERT.get().unwrap().center() - gpui::point(gpui::px(0.), gpui::px(28.));
+            let paths = ExternalPaths([first.clone()].into_iter().collect());
+            // A late offer after release must never turn the next click into a drop.
+            w.dispatch_event(PlatformInput::FileDrop(Event::Submit { position }), cx);
+            w.dispatch_event(
+                PlatformInput::FileDrop(Event::Entered { position, paths }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(!cx.has_active_drag());
+            w.dispatch_event(
+                PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.path_drop.is_none() && app.file_offer.borrow().is_none());
+            assert!(app.editor.text().is_empty());
+        })
+        .unwrap();
+    eprintln!("File drop passed. Selection, ordered names, Undo, refused group and stale draft.");
 }
