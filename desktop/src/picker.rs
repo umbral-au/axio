@@ -324,6 +324,7 @@ impl Picker {
                     ("Review queued follow-ups…", "", FollowUps),
                     ("Queue follow-up in this chat", "", QueueFollowUp),
                     ("Load next follow-up for review", "", NextFollowUp),
+                    ("Send next queued follow-up", "", SendQueued),
                     ("Toggle line wrapping", "", ToggleWrap),
                     ("Close Other Saved Tabs", "", CloseOtherSaved),
                     (

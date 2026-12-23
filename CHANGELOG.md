@@ -20,6 +20,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   folder and what the agent may do. The prompt stays in its chat until
   the agent starts.
   ([#233](https://github.com/umbral-au/axio/pull/233))
+- [Queued messages now send themselves](desktop/README.md#queue-follow-ups)
+  in Desktop when the current turn finishes, one at a time and in order.
+  The queue pauses if a turn fails, you stop it or an action is refused.
+  Choose Send next to go on.
+  ([#232](https://github.com/umbral-au/axio/pull/232))
 - [Use your installed tools](desktop/README.md#find-your-developer-tools)
   in Desktop, even when you open it from Finder or a launcher. Agent
   commands and Git hooks get the PATH your own shell sets. The macOS and
