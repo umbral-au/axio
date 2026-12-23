@@ -15,6 +15,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- Search saved questions and replies together with **Include saved
+  replies** in Desktop or `axio sessions --search-in messages` with a
+  search phrase. See who said it and open the matching page.
+  ([#222](https://github.com/umbral-au/axio/pull/222))
+- Decline an agent action with a one-time note in Desktop. Review the
+  note before sending it to the provider. Later actions still need
+  their own decisions. ([#222](https://github.com/umbral-au/axio/pull/222))
 - [Switch Git worktrees](desktop/README.md#switch-worktrees) with
   ⇧⌘X or Ctrl+Shift+X. Keep edits, drafts and terminals in each project.
   ([#221](https://github.com/umbral-au/axio/pull/221))

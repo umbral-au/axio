@@ -12,14 +12,14 @@ use std::{
 
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;
+#[path = "../../src/redact/token.rs"]
+mod token;
+use review_text::{DECLINED, NOTED};
 
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
 const LIMIT: usize = 4 * 1024 * 1024;
-// The reason the engine gives when Desktop's user turned an action down. Any
-// other reason is a rule's or the engine's own.
-const DECLINED: &str = "Declined in Desktop";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -46,6 +46,39 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
         cmd.args(["--model", model]);
     }
     cmd
+}
+
+/// Whether a decline can carry `note`: one visible line of at most 1024 bytes,
+/// with no space around it, that does not look like it holds a credential.
+pub fn valid_decline_note(note: &str) -> bool {
+    review_text::note(note)
+        && !crate::drafts::sensitive("prompt", note)
+        && !note
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+            .any(token::secret)
+}
+
+// Whether the user turned the action down, with or without a note. Any other
+// reason is a rule's or the engine's own, even one that quotes these words.
+fn declined(reason: &Value) -> bool {
+    reason.as_str().is_some_and(|reason| {
+        reason == DECLINED
+            || reason
+                .strip_prefix(NOTED)
+                .and_then(|note| serde_json::from_str::<String>(note).ok())
+                .is_some_and(|note| valid_decline_note(&note))
+    })
+}
+
+// The engine's error output repeats each refusal's reason. The user's note is
+// for the model, so it must not be classified or shown as a diagnostic.
+fn without_notes(text: &str) -> String {
+    text.lines()
+        .map(|line| match line.find(NOTED) {
+            Some(at) => format!("{}{DECLINED}.\n", &line[..at]),
+            None => format!("{line}\n"),
+        })
+        .collect()
 }
 
 /// One tool call of a turn: what it was and what it acted on.
@@ -350,7 +383,7 @@ impl Answer {
                     .rev()
                     .find(|s| s.call_id == call && s.result.is_empty())
                 {
-                    step.declined = v["reason"] == DECLINED;
+                    step.declined = declined(&v["reason"]);
                 }
             }
             // A reply that is sent again voids its text and the calls it
@@ -390,7 +423,7 @@ impl Answer {
                 self.messages = Vec::new();
                 let error = v["error"].as_str().unwrap_or_default();
                 let refusals = v["refusals"].as_array().map_or(&[][..], Vec::as_slice);
-                let declined = refusals.iter().filter(|r| r["reason"] == DECLINED).count();
+                let declined = refusals.iter().filter(|r| declined(&r["reason"])).count();
                 // A refusal explains only a turn that otherwise completed. One
                 // that failed, was not recorded or had a tool fail has a cause
                 // of its own.
@@ -824,7 +857,7 @@ struct Flight {
     started: Instant,
     child: Child,
     events: Receiver<Output>,
-    replies: Option<mpsc::SyncSender<(u64, bool)>>,
+    replies: Option<mpsc::SyncSender<Value>>,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
@@ -931,7 +964,7 @@ impl Agent {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let review = cmd.get_args().any(|arg| arg == "--desktop-review");
-        let (replies, decisions) = mpsc::sync_channel::<(u64, bool)>(1);
+        let (replies, decisions) = mpsc::sync_channel::<Value>(1);
         let flight = Flight {
             replies: review.then_some(replies),
             started: Instant::now(),
@@ -953,8 +986,7 @@ impl Agent {
                     if writeln!(input, "{prompt}").is_err() {
                         return;
                     }
-                    for (request, allow) in decisions {
-                        let reply = serde_json::json!({"request":request,"allow":allow});
+                    for reply in decisions {
                         if writeln!(input, "{reply}").is_err() {
                             break;
                         }
@@ -974,7 +1006,7 @@ impl Agent {
                     let whole = buf.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
                     buf.truncate(whole);
                 }
-                let s = String::from_utf8_lossy(&buf);
+                let s = without_notes(&String::from_utf8_lossy(&buf));
                 let shown = redact(&s, std::env::home_dir().as_deref());
                 let _ = err.send(Output::Diagnostic(hint(&s), shown));
             })?;
@@ -1049,6 +1081,16 @@ impl Agent {
     }
 
     pub fn decide(&mut self, id: u64, request: u64, allow: bool) -> bool {
+        self.answer(id, request, allow, None)
+    }
+
+    /// Declines like `decide` and tells the model `note`. A note that is not
+    /// valid sends nothing and leaves the review waiting.
+    pub fn decline_with_note(&mut self, id: u64, request: u64, note: &str) -> bool {
+        valid_decline_note(note) && self.answer(id, request, false, Some(note))
+    }
+
+    fn answer(&mut self, id: u64, request: u64, allow: bool, note: Option<&str>) -> bool {
         if !self
             .pending_review()
             .is_some_and(|(run, r)| run == id && r.request == request && (!allow || r.open))
@@ -1058,7 +1100,11 @@ impl Agent {
         let Some(sender) = self.flight.as_ref().and_then(|f| f.replies.as_ref()) else {
             return false;
         };
-        if sender.try_send((request, allow)).is_err() {
+        let mut reply = serde_json::json!({"request":request,"allow":allow});
+        if let Some(note) = note {
+            reply["note"] = note.into();
+        }
+        if sender.try_send(reply).is_err() {
             self.stop();
             return false;
         }

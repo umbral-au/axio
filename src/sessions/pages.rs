@@ -1,6 +1,8 @@
 // Bound the wire format and the desktop's rendering work independently of
 // the total log size. Redact complete messages before taking any slices.
-use super::{Part, Store, chain, export_parts, json, output_redactor, report, write_stdout};
+use super::{
+    Part, Scope, Store, chain, export_parts, json, messages, output_redactor, report, write_stdout,
+};
 use axio_runtime::files::digest;
 
 const MAX_PARTS: usize = 200;
@@ -63,6 +65,29 @@ fn pieces(parts: &[Part]) -> Vec<Piece<'_>> {
     pieces
 }
 
+/// The piece that holds the byte at `offset` of part number `part`, and where
+/// that byte is in the piece.
+fn piece_at(
+    parts: &[Part],
+    pieces: &[Piece<'_>],
+    part: usize,
+    offset: usize,
+) -> Option<(usize, usize)> {
+    // The pieces of a reply leave out its leading line feeds.
+    let trimmed = match &parts[part] {
+        Part::Reply(text) => text.len() - text.trim_start_matches('\n').len(),
+        _ => 0,
+    };
+    let mut offset = offset.saturating_sub(trimmed);
+    let starts = pieces.iter().enumerate().filter(|(_, p)| !p.continued);
+    let mut index = starts.map(|(i, _)| i).nth(part)?;
+    while pieces[index].continues && offset >= pieces[index].text.len() {
+        offset -= pieces[index].text.len();
+        index += 1;
+    }
+    Some((index, offset))
+}
+
 // Pack from the end so the first screen gets the most recent full page.
 fn ranges(parts: &[Piece<'_>]) -> Vec<std::ops::Range<usize>> {
     let mut pages = Vec::new();
@@ -118,7 +143,7 @@ pub(super) fn export(
     id: &str,
     at: &str,
     expected: Option<&str>,
-    query: Option<&str>,
+    query: Option<(&str, Scope)>,
     with_recall: bool,
 ) -> u8 {
     let Ok(listing) = store.session_page_matching(workspace, 0, 1, |s| s == id) else {
@@ -166,7 +191,7 @@ pub(super) fn export(
             "A session ID requiring redaction cannot be used for paged export.",
         );
     }
-    let parts = export_parts(&log, false, &redactor);
+    let (parts, starts) = export_parts(&log, false, &redactor);
     let pieces = pieces(&parts);
     let revision = snapshot(id, log.header.created, log.records.len(), &pieces);
     if expected.is_some_and(|s| s != revision) {
@@ -191,15 +216,37 @@ pub(super) fn export(
         }
         return 0;
     }
+    let mut hit = None;
     let page = if at == "latest" {
         query
-            .and_then(|q| {
-                let lower = q.to_lowercase();
-                pages.iter().position(|range| {
-                    pieces[range.clone()]
-                        .iter()
-                        .any(|p| p.kind == "question" && p.text.to_lowercase().contains(&lower))
-                })
+            .and_then(|(q, scope)| match scope {
+                Scope::Prompts => {
+                    let lower = q.to_lowercase();
+                    pages.iter().position(|range| {
+                        pieces[range.clone()]
+                            .iter()
+                            .any(|p| p.kind == "question" && p.text.to_lowercase().contains(&lower))
+                    })
+                }
+                // Search whole messages, since a page can end inside a
+                // match, and open the page where the match starts.
+                Scope::Messages => {
+                    let found = messages::find(&log, q, &redactor)?;
+                    let (part, start) = starts[found.index];
+                    let (piece, start) =
+                        piece_at(&parts, &pieces, part, start + found.range.start)?;
+                    let page = pages.iter().position(|range| range.contains(&piece))?;
+                    // Only the exporter can tell a reply from the calls
+                    // shown beside it, so say which text matched.
+                    let (end, length) = (start + found.range.len(), pieces[piece].text.len());
+                    hit = Some(json!({
+                        "part": piece - pages[page].start,
+                        "start": start,
+                        "end": end.min(length),
+                        "continues": end > length,
+                    }));
+                    Some(page)
+                }
             })
             .unwrap_or(pages.len() - 1)
     } else {
@@ -219,6 +266,9 @@ pub(super) fn export(
     let mut data = frame(page);
     if with_recall {
         data["recall"] = json!(recall(&parts));
+    }
+    if let Some(hit) = hit {
+        data["match"] = hit;
     }
     write_stdout(&format!("{data}\n"))
 }

@@ -2,6 +2,7 @@
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
 use std::sync::Arc;
+mod decline;
 pub mod models;
 mod outline;
 mod paths;
@@ -69,6 +70,7 @@ pub struct Picker {
     pub entries: Vec<Entry>,
     pub recent: bool,
     pub worktrees: bool,
+    pub decline: Option<(u64, u64)>,
     pub matches: Vec<usize>,
     pub selected: usize,
     moved: bool,
@@ -430,6 +432,9 @@ impl Picker {
     }
 
     fn search(&mut self, query: &str) {
+        if self.decline.is_some() {
+            return;
+        }
         if let Some((owner, path)) = &self.go_to {
             if self.query.as_deref() == Some(query) {
                 return;
@@ -967,7 +972,12 @@ impl Axio {
             .as_ref()
             .and_then(|s| s.as_ref().ok())
             .filter(|s| !self.project().comparing && s.files.iter().any(|f| f.added > 0));
-        let mut picker = if matches!(kind, Command::ChangedLines) {
+        let mut picker = if let Command::DeclineNote(run, request) = kind {
+            Picker {
+                decline: Some((run, request)),
+                ..Default::default()
+            }
+        } else if matches!(kind, Command::ChangedLines) {
             let Some(snapshot) = snapshot else {
                 self.tell("Open Changes and select a comparison with added lines first.");
                 return;
@@ -1133,6 +1143,13 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            if let Some((run, r)) = self.project().chat().agent.pending_review() {
+                picker.entries.push(Entry::new(
+                    "Decline with note…".into(),
+                    "Review",
+                    Command::DeclineNote(run, r.request),
+                ));
+            }
             let tabs = &self.work().terminals;
             if self.index != 0 && !tabs.full() {
                 picker.entries.push(Entry::new(
@@ -1270,6 +1287,8 @@ impl Axio {
                 18
             } else if jumping {
                 17
+            } else if matches!(kind, Command::DeclineNote(..)) {
+                25
             } else if matches!(kind, Command::SwitchWorktree) {
                 24
             } else if outline {
@@ -1365,6 +1384,10 @@ impl Axio {
     }
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((run, request)) = self.picker.as_ref().and_then(|p| p.decline) {
+            self.act(Command::SendDecline(run, request), window, cx);
+            return;
+        }
         self.update_picker(0, window, cx);
         if let Some(cmd) = self
             .picker
@@ -1529,6 +1552,9 @@ impl Axio {
     }
 
     pub fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.as_ref().is_some_and(|p| p.decline.is_some()) {
+            self.field.set("", 25, 0, "", cx);
+        }
         if let Some(restore) = self.finish_picker() {
             window.focus(&restore, cx);
         } else {

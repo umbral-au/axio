@@ -1213,9 +1213,15 @@ impl Host<'_> {
     }
 
     /// Reports a refusal to the user and returns what the model is told.
-    fn refuse(&mut self, call_id: String, tool: String, verdict: Verdict) -> String {
+    fn refuse(&mut self, call_id: String, tool: String, mut verdict: Verdict) -> String {
+        // The instruction belongs in the tool result only. Diagnostics and
+        // structured refusal summaries can outlive the conversation.
+        let (mut user, model) = refusal(&call_id, &tool, &verdict);
+        if self.review.is_some() && verdict.reason.starts_with(desktop::NOTED) {
+            verdict.reason = desktop::DECLINED.into();
+            user = refusal(&call_id, &tool, &verdict).0;
+        }
         let reason = &verdict.reason;
-        let (user, model) = refusal(&call_id, &tool, &verdict);
         if self.json {
             let _ = self.replied();
             let _ = self.out.line(&json!({

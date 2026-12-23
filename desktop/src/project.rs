@@ -71,7 +71,11 @@ pub struct Project {
     pub dock: Option<Dock>,
     pub review: bool,
     pub catalog: Option<crate::saved::Page>,
-    pub saved_matches: Option<(String, crate::saved::Page)>,
+    pub saved_matches: Option<(crate::saved::Search, crate::saved::Page)>,
+    // Set while a search for replies is open. A late answer to one that ended
+    // is dropped, even if the same text is typed again.
+    pub reply_search: bool,
+    pub message_scan: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub loading: bool,
     pub comparing: bool,
     pub change_scope: crate::changes::Scope,
@@ -259,8 +263,77 @@ impl Chat {
                 matches!(part, crate::saved::Part::Question(text) if text.to_lowercase().contains(query))
             )
         {
-            self.earlier_parts += ((start - at).div_ceil(RECENT_PARTS) * RECENT_PARTS).min(start);
+            self.reveal_part(at);
         }
+    }
+
+    fn reveal_part(&mut self, at: usize) {
+        let start = self.saved_start();
+        let hidden = start.saturating_sub(at);
+        self.earlier_parts += (hidden.div_ceil(RECENT_PARTS) * RECENT_PARTS).min(start);
+    }
+
+    /// Shows the message at `hit`, which the exporter found on the saved page,
+    /// and returns the number Find gives it. Without one, looks for `query` in
+    /// the live turns, which follow the saved ones.
+    pub fn reveal_message(
+        &mut self,
+        query: &str,
+        hit: Option<crate::saved::Hit>,
+    ) -> Result<usize, &'static str> {
+        if let Some(hit) = hit {
+            self.reveal_part(hit.part);
+            let parts = self.transcript.as_deref().unwrap_or_default();
+            return hit.ordinal(parts, self.saved_start(), query);
+        }
+        let parts = self.transcript.as_deref().unwrap_or_default();
+        let shown = &parts[self.saved_start()..];
+        let prior: usize = shown.iter().map(|part| part.hits(query)).sum();
+        self.live_match(query).map(|position| prior + position)
+    }
+
+    // Search excludes tool output and local dialogue, but Find numbers
+    // visible matches in both before it reaches the agent's reply.
+    fn live_match(&self, query: &str) -> Result<usize, &'static str> {
+        let mut before = 0;
+        let count = |text: &str| crate::find::message_count(text, query);
+        let lower = query.to_lowercase();
+        #[cfg(feature = "voice-local")]
+        let local_hits = |index| {
+            self.dialogue
+                .turns
+                .iter()
+                .filter(|t| t.after == index)
+                .map(|turn| count(&crate::markdown::clean(&turn.question)) + count(&turn.answer))
+                .sum::<usize>()
+        };
+        #[cfg(not(feature = "voice-local"))]
+        let local_hits = |_: usize| 0usize;
+        for (index, answer) in self.agent.history.iter().enumerate() {
+            before += local_hits(index);
+            let questions = count(&answer.prompt);
+            if questions > 0 && answer.prompt.to_lowercase().contains(&lower) {
+                return Ok(before + 1);
+            }
+            before += questions;
+            for step in &answer.tools {
+                before += count(&step.output);
+            }
+            if !answer.cause.is_empty() && answer.details {
+                before += count(&answer.diagnostic);
+            }
+            let replies: usize = crate::markdown::parse(&answer.text)
+                .iter()
+                .map(|b| count(&b.text()))
+                .sum();
+            if answer.text.to_lowercase().contains(&lower) {
+                return (replies > 0).then_some(before + 1).ok_or(
+                    "The match is in a link or formatting that the conversation does not show.",
+                );
+            }
+            before += replies;
+        }
+        Err("No matching message is visible here. Try a shorter phrase or reopen the saved chat.")
     }
 
     // Follow the transcript order, including spoken and restored questions.
@@ -582,12 +655,35 @@ impl Project {
         } else {
             self.saved_matches
                 .as_ref()
-                .filter(|(q, _)| q == query)
+                .filter(|(search, _)| search.query == query)
                 .map(|(_, page)| page)
         }
     }
 
+    // Only the page of a search for replies has excerpts.
+    pub fn saved_match(&self, id: &str, query: &str) -> Option<&crate::saved::Match> {
+        self.saved_page(query)?.matches.get(id)
+    }
+
+    pub fn message_match(&self, chat: &Chat, query: &str) -> Option<&crate::saved::Match> {
+        self.saved_match(chat.agent.session.as_deref()?, query)
+    }
+
+    // Replies stay searchable only as long as the search that asked for them.
+    pub fn end_message_search(&mut self) {
+        if let Some(cancel) = self.message_scan.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.loading = false;
+        }
+        self.reply_search = false;
+        self.saved_matches
+            .take_if(|(search, _)| search.scope == crate::saved::Scope::Messages);
+    }
+
     pub fn saved_hit(&self, chat: &Chat, query: &str) -> bool {
+        if self.message_match(chat, query).is_some() {
+            return true;
+        }
         !query.is_empty()
             && chat.saved_cursor.is_some()
             && self.saved_page(query).is_some_and(|page| {
@@ -1719,6 +1815,153 @@ fn chat_search_shows_the_matching_prompt_in_context_without_answers() {
     assert!(snippet.starts_with('…'));
     assert_eq!(snippet, "…Find TOPAZ island");
 }
+
+#[test]
+fn replies_match_only_in_results_of_a_search_that_asked_for_them() {
+    use crate::saved::{Page, Search, page};
+    let results = |search: &Search| -> Page {
+        let rows = r#"{"id":"open","first":"Reef","turns":1,"state":"ready","match":{"role":"reply","excerpt":"low tide"}}
+{"id":"other","first":"Boat","turns":1,"state":"ready","match":{"role":"question","excerpt":"Is it low tide?"}}"#;
+        page(rows, 0, Some(search)).unwrap()
+    };
+    let mut p = Project::default();
+    p.chat_mut().title = "Reef".into();
+    p.chat_mut().agent.session = Some("open".into());
+    let mut answer = crate::agent::Answer::default();
+    answer.prompt = "Where?".into();
+    answer.text = "At low tide".into();
+    p.chat_mut().agent.history.push(answer);
+
+    // A question search leaves this window's replies out.
+    let search = Search::questions("low tide");
+    p.saved_matches = Some((search.clone(), results(&search)));
+    assert!(p.matching("low tide", false).is_empty());
+    assert!(p.saved_match("other", "low tide").is_none());
+
+    let search = Search::messages("low tide");
+    p.saved_matches = Some((search.clone(), results(&search)));
+    assert_eq!(p.matching("Low tide", false), [0]);
+    assert_eq!(
+        p.message_match(p.chat(), "low tide").unwrap().summary(),
+        "Reply: low tide"
+    );
+    let rows = p.saved_rows("low tide");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        p.saved_match(&rows[0].id, "low tide").unwrap().summary(),
+        "You: Is it low tide?"
+    );
+    // Another phrase, an empty field and a plain listing show no excerpts.
+    p.catalog = Some(
+        page(
+            r#"{"id":"other","first":"Boat","turns":1,"state":"ready"}"#,
+            0,
+            None,
+        )
+        .unwrap(),
+    );
+    for query in ["", "tide", "low tide "] {
+        assert!(p.saved_match("other", query).is_none(), "{query:?}");
+        assert!(p.message_match(p.chat(), query).is_none(), "{query:?}");
+    }
+    assert!(p.matching("tide", false).is_empty());
+
+    p.reply_search = true;
+    p.end_message_search();
+    assert!(p.saved_matches.is_none() && !p.reply_search);
+    assert!(p.matching("low tide", false).is_empty());
+    let search = Search::questions("low tide");
+    p.saved_matches = Some((search.clone(), results(&search)));
+    p.end_message_search();
+    assert!(p.saved_matches.is_some());
+}
+
+#[test]
+fn live_message_search_skips_matching_tool_output_and_hidden_destinations() {
+    let mut chat = Chat::default();
+    let mut answer = crate::agent::Answer::default();
+    answer.prompt = "When?".into();
+    answer.tools.push(crate::agent::Step {
+        output: "tide tide".into(),
+        ..Default::default()
+    });
+    answer.text = "Low **tide** at noon. [here](https://example.invalid/squall)".into();
+    chat.agent.history.push(answer);
+    let mut later = crate::agent::Answer::default();
+    later.prompt = "A squall?".into();
+    chat.agent.history.push(later);
+    assert_eq!(chat.reveal_message("tide", None), Ok(3));
+    assert!(
+        chat.reveal_message("squall", None)
+            .unwrap_err()
+            .contains("link")
+    );
+}
+
+#[test]
+fn a_reply_match_opens_at_its_own_message_not_a_later_one() {
+    use crate::saved::{
+        Hit,
+        Part::{Question, Reply},
+    };
+    let hit = |part, start, text: &str| {
+        Some(Hit {
+            part,
+            start,
+            end: start + text.len(),
+            continues: false,
+        })
+    };
+    let reply = "- `rg tide` · done\n\nLow **tide** is [near](https://example.invalid/tide).";
+    let at = |nth| reply.match_indices("tide").nth(nth).unwrap().0;
+    let mut chat = Chat {
+        transcript: Some(vec![
+            Question("Where is the reef?".into()),
+            Reply(reply.into()),
+            Question("When is low tide?".into()),
+        ]),
+        ..Default::default()
+    };
+    assert_eq!(chat.reveal_message("reef", hit(0, 13, "reef")), Ok(1));
+    // The call before the reply is the first match Find shows.
+    assert_eq!(chat.reveal_message("tide", hit(1, at(1), "tide")), Ok(2));
+    // Formatting splits the phrase in the reply's source but not on screen.
+    assert_eq!(
+        chat.reveal_message("LOW tide", hit(2, 8, "low tide")),
+        Ok(2)
+    );
+    // A hidden address can't be selected, so a visible match can't replace it.
+    let hidden = chat.reveal_message("tide", hit(1, at(2), "tide"));
+    assert!(hidden.unwrap_err().contains("link"));
+    let split = hit(1, at(1), "tide").map(|hit| Hit {
+        continues: true,
+        ..hit
+    });
+    let split = chat.reveal_message("tides", split);
+    assert!(split.unwrap_err().contains("next page"));
+    assert!(chat.reveal_message("tide", hit(9, 0, "tide")).is_err());
+    // Without a position, nothing on the saved page is guessed at.
+    for query in ["squall", "tide"] {
+        let missing = chat.reveal_message(query, None);
+        assert!(missing.unwrap_err().starts_with("No matching"), "{query}");
+    }
+
+    let mut answer = crate::agent::Answer::default();
+    answer.prompt = "And the squall?".into();
+    answer.text = "Beyond the reef".into();
+    chat.agent.history.push(answer);
+    assert_eq!(chat.reveal_message("squall", None), Ok(1));
+    assert_eq!(chat.reveal_message("beyond the reef", None), Ok(1));
+
+    let mut parts: Vec<_> = (0..410).map(|i| Reply(format!("Wave {i}."))).collect();
+    parts[3] = Reply("A calm wave.".into());
+    parts[5] = Reply("Another calm wave.".into());
+    chat.transcript = Some(parts);
+    assert_eq!(chat.saved_start(), 210);
+    assert_eq!(chat.reveal_message("calm", hit(5, 8, "calm")), Ok(2));
+    assert_eq!(chat.saved_start(), 0);
+}
+
 #[test]
 fn editor_refuses_an_outside_hard_link_on_open_and_reload() {
     let root = fixture();

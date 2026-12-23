@@ -9,27 +9,8 @@ const MARK: &str = "[redacted]";
 const KEY_MARK: &str = "[redacted private key]";
 /// Shorter values are too likely to occur by chance to remove by value.
 const SHORTEST_KNOWN: usize = 8;
-/// Prefixes of common keys and tokens. A word that starts with one is
-/// taken for a credential when it is long enough and mixes letters and
-/// digits, which a key nearly always does and an ordinary word rarely.
-const PREFIXES: [&str; 15] = [
-    "sk-",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "glpat-",
-    "xoxa-",
-    "xoxb-",
-    "xoxp-",
-    "xoxr-",
-    "xoxs-",
-    "AIza",
-    "npm_",
-];
-const SHORTEST_TOKEN: usize = 20;
+mod token;
+use token::secret;
 
 pub(crate) struct Redactor {
     /// Longest first, so a value that contains another goes whole.
@@ -129,19 +110,4 @@ fn tokens(text: &str) -> String {
     }
     flush(&mut word, &mut out);
     out
-}
-
-fn secret(word: &str) -> bool {
-    let aws = word.len() == 20
-        && (word.starts_with("AKIA") || word.starts_with("ASIA"))
-        && word
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
-    aws || PREFIXES.iter().any(|prefix| {
-        word.len() >= SHORTEST_TOKEN
-            && word.strip_prefix(prefix).is_some_and(|rest| {
-                rest.bytes().any(|b| b.is_ascii_digit())
-                    && rest.bytes().any(|b| b.is_ascii_alphabetic())
-            })
-    })
 }

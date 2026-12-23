@@ -365,11 +365,70 @@ thread_local! {
     static SCROLL: std::cell::Cell<(Pixels,Pixels)> = const { std::cell::Cell::new((px(0.),px(0.))) };
     static DECISION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn measure_page(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     PAGE.set(items);
+}
+
+pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    REVIEW.set(items);
+}
+
+pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, request: u64) {
+    let (width, sidebar, size) = handle
+        .update(cx, |app, _, _| {
+            let old = (app.dock_width, app.sidebar, app.text_size);
+            app.sidebar = false;
+            app.dock_width = px(2000.);
+            assert!(app.project().dock.is_some());
+            old
+        })
+        .unwrap();
+    for open in [false, true] {
+        for percent in [100, 150] {
+            handle
+                .update(cx, |app, _, cx| {
+                    app.project_mut()
+                        .chat_mut()
+                        .agent
+                        .show_review(run, request, open);
+                    app.set_text_size(crate::theme::TextSize::read(percent).unwrap());
+                    cx.notify();
+                })
+                .unwrap();
+            REVIEW.take();
+            draw(handle, cx);
+            let actions = REVIEW.take();
+            let container = *COMPOSER.take().last().unwrap();
+            assert!(
+                container.size.width <= px(380.),
+                "expected narrow split {container:?}"
+            );
+            assert_eq!(actions.len(), 5 + usize::from(open));
+            for item in actions {
+                assert!(
+                    item.left() >= container.left() && item.right() <= container.right(),
+                    "review clipped at {percent}% open={open} {item:?} in {container:?}"
+                );
+            }
+        }
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.project_mut()
+                .chat_mut()
+                .agent
+                .show_review(run, request, false);
+            app.dock_width = width;
+            app.sidebar = sidebar;
+            app.set_text_size(size);
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
 }
 
 pub fn measure_composer(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {

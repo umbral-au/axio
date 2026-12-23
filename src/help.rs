@@ -268,10 +268,12 @@ Examples:
 
 pub(crate) const SESSIONS: &str =
     "Usage: axio sessions [--search TEXT | --search-stdin | --select-stdin] [--offset N] [--limit N] [--json]
+           [--search-in (prompts | messages)]
        axio sessions export (ID | --latest) [--full] [--output FILE]
        axio sessions export (ID | --latest) --json
        axio sessions export ID --json --page (N | latest)
-           [--snapshot TOKEN] [--search-stdin] [--with-recall]
+           [--snapshot TOKEN] [--search-stdin [--search-in messages]]
+           [--with-recall]
        axio sessions export ID --json --page all --snapshot TOKEN
 
 List this folder's sessions, newest first: id, when each was last
@@ -288,10 +290,14 @@ Examples:
                  ignoring case
   --select-stdin Select 1–128 unique session IDs by lowercase SHA-256 hash, one per line from a pipe
   --search-stdin Read the phrase from a pipe (one line, up to 4096 bytes)
+  --search-in messages
+                 Search the questions and replies of each session's
+                 active branch instead of prompts, the default
   --offset N     Skip N matching sessions before applying the limit
   --limit N      List at most N sessions (default 50)
   --json         One JSON object per line: id, modified, turns,
-                 partial, state and first
+                 partial, state and first. Searching messages adds
+                 match, with the role and an excerpt
   -h, --help     Show this help
   export         Write Markdown or redacted JSON. See
                  axio sessions export --help";
@@ -300,7 +306,8 @@ pub(crate) const EXPORT: &str =
     "Usage: axio sessions export (ID | --latest) [--full] [--output FILE]
        axio sessions export (ID | --latest) --json
        axio sessions export ID --json --page (N | latest)
-           [--snapshot TOKEN] [--search-stdin] [--with-recall]
+           [--snapshot TOKEN] [--search-stdin [--search-in messages]]
+           [--with-recall]
        axio sessions export ID --json --page all --snapshot TOKEN
 
 Write the active branch of a session to stdout as Markdown by default.
@@ -320,6 +327,9 @@ Examples:
   --page all     Stream one JSON line per page with --snapshot and no recall
   --snapshot TOKEN  Keep the same history across page reads
   --search-stdin With --page latest, look for a piped question phrase
+  --search-in messages
+                 With --search-stdin, look in replies too and open the
+                 page with the oldest match
   --with-recall  Include up to 64 recent prompts on a paged read
   --full         Add each call's arguments and output
   -o, --output FILE
@@ -361,7 +371,7 @@ pub(crate) fn asked(command: &str, args: &[Option<&str>]) -> Option<&'static str
         value = command == "sessions"
             && matches!(
                 arg,
-                Some("--search" | "--offset" | "--limit" | "--output" | "-o")
+                Some("--search" | "--search-in" | "--offset" | "--limit" | "--output" | "-o")
             );
         matches!(arg, Some("-h" | "--help"))
     });

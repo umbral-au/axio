@@ -50,7 +50,15 @@ For a turn with individual reviews, the bundled pair uses a private
 --desktop-review`. The first input line is a JSON string containing the
 draft. Each `desktop.review` event carries a numbered request and the full
 file hunk or foreground command. Desktop waits for each request before
-writing exactly one answer. It never pipelines decisions. Both sides
+writing exactly one answer. It never pipelines decisions. The reply
+contains the current integer `request` and boolean `allow`. A refusal
+can also carry a `note`, one visible line of at most 1,024 UTF-8 bytes.
+Duplicate keys, additional fields, stale numbers and notes on approvals
+stop the turn. Desktop screens the note for likely credentials and asks
+for confirmation, then checks the same run, request and input again.
+The model receives the instruction in the refused tool result. Session
+history and full exports can include it. The diagnostic, refusal event
+and final refusal summary give only the decision. Both sides
 [check the text](../src/ask/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
 The adapter checks the active run, open review and editor state. The CLI
@@ -1522,6 +1530,19 @@ still redact them. `--search` reads each eligible log in full and keeps the
 sessions with a prompt on any branch that contains the phrase, ignoring
 case. `--search-stdin` accepts the same phrase as one piped UTF-8 line
 of up to 4096 bytes, keeping Desktop queries out of process arguments.
+
+The default scope is `--search-in prompts`. For one search, add
+`--search-in messages` to include replies. This scope searches the
+redacted questions, mid-turn messages and replies on the active branch
+in order. It excludes tool records and hidden reasoning. It requires
+a visible single-line phrase of at most 4096 bytes. With `--json`, each
+match adds a `match` object with `role` (`question` or `reply`) and
+`excerpt` (up to 160 characters around the oldest match). Removing line
+breaks and invisible characters can rejoin sensitive text, so Axio
+redacts the excerpt again. It can still include sensitive information.
+Desktop keeps excerpts in memory for the requested search.
+
+
 `--select-stdin` instead accepts 1–128 distinct lowercase SHA-256 hashes
 of UTF-8 session IDs, one per line. The selector filters names before
 opening headers and still checks the workspace. Desktop uses it only on
@@ -1595,7 +1616,15 @@ newline, followed by a successful exit. Discard incomplete results.
 
 With `--page latest`, `--search-stdin` selects the first page containing
 a matching question on the active branch, falling back to the latest
-page when none matches. The phrase follows the listing input rules.
+page when none matches. Add `--search-in messages` to use the same
+message search as the listing. A match that spans a page boundary
+selects the page where it starts. When there is a match, the additional
+`match` object gives the zero-based `part` in the page, the UTF-8 byte
+range `start` to `end` (exclusive) in that part's redacted text, and
+`continues` if the range ends at a page split inside the phrase. Desktop
+validates this range before selecting the visible text. This keeps an
+earlier tool summary containing the phrase from taking its place.
+The phrase follows the listing input rules.
 `--with-recall` separately adds `recall`, the last 64 distinct consecutive
 nonempty questions that fit within 64 KiB, oldest first. It stops at
 the first question that would exceed the budget. This keeps the

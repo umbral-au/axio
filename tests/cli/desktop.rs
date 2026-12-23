@@ -8,6 +8,18 @@ fn run(
     options: &[&str],
     mut respond: impl FnMut(&Value) -> Option<Value>,
 ) -> Vec<Value> {
+    run_raw(w, calls, options, |event| {
+        respond(event).map(|answer| answer.to_string())
+    })
+}
+
+/// Answers each review with the exact line `respond` returns.
+fn run_raw(
+    w: &Workspace,
+    calls: Value,
+    options: &[&str],
+    mut respond: impl FnMut(&Value) -> Option<String>,
+) -> Vec<Value> {
     w.put(
         "script.json",
         &json!({"replies":[calls,[{"text":"finished"}]]}).to_string(),
@@ -99,6 +111,138 @@ fn closed_malformed_declined_or_stale_review_cannot_write() {
         assert!(!w.work().join("task.txt").exists());
     }
 }
+/// What the model reads as the result of a call.
+fn output<'a>(events: &'a [Value], call_id: &str) -> &'a str {
+    events
+        .iter()
+        .find(|e| {
+            e["type"] == "item.completed"
+                && e["item"]["type"] == "tool_result"
+                && e["item"]["call_id"] == call_id
+        })
+        .and_then(|e| e["item"]["output"].as_str())
+        .unwrap()
+}
+
+#[test]
+fn a_decline_note_reaches_the_model_and_approves_nothing() {
+    let mut again = write();
+    again["tool_call"]["id"] = json!("again");
+    for note in [
+        r#"Write "notes.txt" instead; C:\tmp is off limits"#.to_owned(),
+        "caf\u{e9} 山".into(),
+        // The longest note, in the characters that take the most room.
+        "\"".repeat(1024),
+    ] {
+        let w = Workspace::new();
+        let mut count = 0;
+        let events = run(&w, json!([write(), again]), &[], |event| {
+            count += 1;
+            assert_eq!(event["request"], count);
+            Some(match count {
+                1 => json!({"request":1,"allow":false,"note":note}),
+                _ => json!({"request":2,"allow":false}),
+            })
+        });
+        assert_eq!(count, 2, "the same action needs its own review");
+        assert!(!w.work().join("task.txt").exists());
+        assert_eq!(
+            output(&events, "file"),
+            format!(
+                "Refused: Declined in Desktop. The user gave this instruction with the decline, \
+                 which approves no action: {}. Do not try the same call again.",
+                json!(note)
+            )
+        );
+        assert_eq!(
+            output(&events, "again"),
+            "Refused: Declined in Desktop. Do not try the same call again."
+        );
+        let result = result(&events);
+        assert_eq!(result["turn_outcome"], "completed");
+        assert_eq!(result["refusals"][0]["reason"], "Declined in Desktop");
+        assert!(
+            events
+                .iter()
+                .filter(|e| e["type"] == "tool.refused")
+                .all(|e| e["reason"] == "Declined in Desktop")
+        );
+        assert_eq!(result["refusals"][1]["reason"], "Declined in Desktop");
+        assert!(!result["error"].as_str().unwrap().contains(&note));
+    }
+}
+
+#[test]
+fn an_inexact_answer_stops_the_run_before_the_action() {
+    let noted = |note: Value| json!({"request":1,"allow":false,"note":note}).to_string();
+    let mut answers: Vec<String> = [
+        r#"{"request":1,"allow":true,"note":"go ahead"}"#,
+        r#"{"request":2,"allow":false,"note":"other request"}"#,
+        r#"{"request":1,"note":"no decision"}"#,
+        r#"{"request":1,"allow":false,"note":"one","extra":1}"#,
+        r#"{"request":1,"allow":false,"reason":"one"}"#,
+        r#"{"request":1,"allow":false,"note":"one","note":"two"}"#,
+        r#"{"request":1,"allow":true,"allow":false,"note":"one"}"#,
+        r#"{"request":1,"allow":false,"allow":true}"#,
+        r#"{"request":2,"request":1,"allow":true}"#,
+        r#"{"request":1,"allow":false,"n\u006fte":"one"}"#,
+        r#"{"request":1,"allow":false,"note":"one"} {"request":2,"allow":true}"#,
+        r#"[1,false,"one"]"#,
+        r#"{"request":1,"allow":false,"note":"one""#,
+    ]
+    .map(String::from)
+    .into();
+    answers.extend(
+        [
+            json!(null),
+            json!(1),
+            json!(["one"]),
+            json!(""),
+            json!(" "),
+            json!(" one"),
+            json!("one "),
+            json!("one\ntwo"),
+            json!("one\ttwo"),
+            json!("one\u{1b}[2J"),
+            json!("one\u{200b}two"),
+            json!("one\u{202e}two"),
+            json!("one\u{2028}two"),
+            json!("one\u{e0041}"),
+            json!("x".repeat(1025)),
+            json!("山".repeat(342)),
+            json!(format!("use ghp_{}", "a1".repeat(18))),
+        ]
+        .map(noted),
+    );
+    for answer in answers {
+        let w = Workspace::new();
+        let events = run_raw(&w, json!([write()]), &[], |_| Some(answer.clone()));
+        assert_eq!(result(&events)["stop"], "input", "{answer}");
+        assert!(events.iter().all(|e| e["type"] != "tool.refused"));
+        assert!(!w.work().join("task.txt").exists(), "{answer}");
+    }
+}
+
+#[test]
+fn plain_answers_keep_their_meaning_in_any_key_order_or_spacing() {
+    for (answer, allowed) in [
+        (r#"{"request":1,"allow":true}"#, true),
+        (r#"{"allow":true,"request":1}"#, true),
+        (r#" { "request" : 1, "allow" : true } "#, true),
+        (r#"{"request":1,"allow":false}"#, false),
+        (r#"{ "allow": false, "request": 1 }"#, false),
+    ] {
+        let w = Workspace::new();
+        let events = run_raw(&w, json!([write()]), &[], |_| Some(answer.into()));
+        assert_eq!(w.work().join("task.txt").exists(), allowed, "{answer}");
+        let result = result(&events);
+        assert_eq!(result["turn_outcome"], "completed", "{answer}");
+        if !allowed {
+            assert_eq!(result["refusals"][0]["reason"], "Declined in Desktop");
+        }
+    }
+}
+
 #[test]
 fn approval_cannot_replace_a_file_created_while_reviewing() {
     let w = Workspace::new();

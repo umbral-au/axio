@@ -1,10 +1,11 @@
 //! Private duplex protocol for a single Desktop turn. Model text, tool
 //! output and the prompt are data, never input to the decision reader.
 use super::*;
+use crate::redact::Redactor;
 use std::io::{BufRead, Read};
 use std::path::Component;
 
-fn frame(token: &StopToken, limit: usize) -> Option<Value> {
+fn frame(token: &StopToken, limit: usize) -> Option<(Value, Vec<u8>)> {
     let mut bytes = Vec::new();
     stdio::input(token)
         .take(limit as u64 + 1)
@@ -13,12 +14,54 @@ fn frame(token: &StopToken, limit: usize) -> Option<Value> {
     if bytes.len() > limit || !bytes.ends_with(b"\n") {
         return None;
     }
-    serde_json::from_slice(&bytes).ok()
+    Some((serde_json::from_slice(&bytes).ok()?, bytes))
+}
+
+// Parsing keeps only the last of two equal keys. A repeated key or an escaped
+// spelling makes the frame longer than its value written out again.
+fn exact(value: &Value, bytes: &[u8]) -> bool {
+    let (mut quoted, mut escaped) = (false, false);
+    let size = bytes
+        .iter()
+        .filter(|&&byte| {
+            let inside = quoted;
+            if escaped {
+                escaped = false;
+            } else if byte == b'"' {
+                quoted = !quoted;
+            } else {
+                escaped = quoted && byte == b'\\';
+            }
+            inside || !byte.is_ascii_whitespace()
+        })
+        .count();
+    size == value.to_string().len()
+}
+
+/// Reads the answer to `request`: an approval, or a decline as the reason
+/// for it. Anything else, such as a note with an approval, is no answer.
+fn decision(token: &StopToken, request: u64) -> Option<Result<(), String>> {
+    // Escaping can double a note.
+    let (reply, bytes) = frame(token, 2 * NOTE_LIMIT + 128)?;
+    if !exact(&reply, &bytes) {
+        return None;
+    }
+    if reply == json!({"request":request,"allow":true}) {
+        return Some(Ok(()));
+    }
+    if reply == json!({"request":request,"allow":false}) {
+        return Some(Err(DECLINED.into()));
+    }
+    let text = reply["note"].as_str()?;
+    (reply == json!({"request":request,"allow":false,"note":text})
+        && note(text)
+        && Redactor::new(None).redact(text) == text)
+        .then(|| Err(format!("{NOTED}{}", reply["note"])))
 }
 
 pub(super) fn prompt(token: &StopToken) -> Result<String, (u8, &'static str)> {
     match frame(token, crate::MAX_PROMPT * 6 + 3) {
-        Some(Value::String(prompt)) => check_prompt(prompt),
+        Some((Value::String(prompt), _)) => check_prompt(prompt),
         _ => Err((2, "Expected a Desktop prompt.")),
     }
 }
@@ -30,9 +73,8 @@ fn deny(reason: &str) -> Verdict {
     }
 }
 
-#[path = "review_text.rs"]
-mod review_text;
-use review_text::visible;
+pub(super) use crate::review_text::{DECLINED, NOTED};
+use crate::review_text::{NOTE_LIMIT, note, visible};
 
 fn local(files: &Files, raw: &str) -> bool {
     let path = Path::new(raw);
@@ -131,12 +173,8 @@ pub(super) fn review(
         "tool":name,"path":target,"preview":text}),
         )
         .map_err(|_| Stop::Output)?;
-    let reply = frame(host.out.token, 128).ok_or(Stop::Input)?;
-    if reply == json!({"request":request,"allow":false}) {
-        return Ok(deny("Declined in Desktop"));
-    }
-    if reply != json!({"request":request,"allow":true}) {
-        return Err(Stop::Input);
+    if let Err(reason) = decision(host.out.token, request).ok_or(Stop::Input)? {
+        return Ok(deny(&reason));
     }
     if let Some(expected) = before
         && (!local(files, path)

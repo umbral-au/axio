@@ -1026,6 +1026,14 @@ turn. Choose **Review actions** to consider each proposal individually.
   skips only that action. **Declined** records your choice. **Blocked**
   identifies a refusal by Axio. An allow rule cannot skip review. **Stop**
   asks to interrupt the turn.
+- To suggest an alternative, choose **Note…** (the pen in a narrow
+  pane) or **Decline with note…**
+  in the command palette. Write one line, choose **Review note…** and
+  confirm **Decline and send**. Cancel keeps the request pending. The
+  action cannot run on that decision. Your provider receives the note
+  as part of the tool result and the session keeps it. Avoid secrets.
+  Desktop rejects likely credentials, invisible characters and notes
+  over 1,024 UTF-8 bytes. Some long paths can trip this check too.
 - Command results include a short, redacted excerpt. Redaction can miss
   secrets. **Finished with errors** means a tool failed during the turn,
   even if a later retry succeeded. Check each result.
@@ -1142,6 +1150,16 @@ include questions on any branch, even when the title differs. Replies
 are excluded. Open a ready result to jump to the first matching question
 on the active branch. Find can then step through replies too.
 
+Choose **Include saved replies** for a single search of questions and
+replies on the active branch. Results show the speaker and a short
+excerpt around the first match. Replies can quote files or command
+output. Redaction can miss secrets. Tool records and hidden reasoning
+are excluded. Opening a result takes you to its page. Find highlights
+matches in visible text. Saved search uses the original Markdown.
+A phrase split by markup may only match in Find. Text in a link address
+or across a page break
+may have no selectable match. Closing the search drops the excerpts.
+
 Use the title menu to pin, rename or archive a chat. Clear a custom
 name and choose **Reset** to use the original title again. Choose a row
 in **Archived chats** to restore it. These choices last only for this
@@ -1180,8 +1198,8 @@ Scrolling through pages leaves your draft alone. A long message that
 spans pages appears as plain text with a continuation label.
 
 Use **Find** and Return for questions and replies across pages of the
-open chat. Use **Search saved** to locate a question across chats in
-this project. Each read checks that the saved
+open chat. Use **Search saved** for questions or **Include saved replies**
+for questions and replies across saved chats in this project. Each read checks that the saved
 conversation still matches. If another writer changes the earlier
 history, Axio keeps the current page. Use **Refresh saved chat** in
 the command palette to read the latest saved messages and update prompt
@@ -1569,6 +1587,9 @@ different page, checks recall and discards a late page after switching
 chats. Return and ⇧Return visit matches across pages, skip hidden link
 addresses and count a new reply once. The trial changes the query during
 a search, checks cancellation and compares all session logs byte for byte.
+The trial also verifies that a saved reply appears only when requested,
+that opening it selects the right page and that closing the search
+clears the excerpt.
 On macOS the trial requests its own accessibility tree to check Send,
 list positions, folder depth and expansion, and terminal text. It leaves
 the system clipboard alone and uses in-memory paste text. On Linux

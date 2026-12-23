@@ -390,6 +390,10 @@ folder unchanged, so Axio asks again next time.
 `axio sessions` lists the current folder's sessions, newest first, with
 their ids, when each was last written, their turns and first prompts.
 `--search TEXT` keeps those with a prompt that contains the text.
+Add `--search-in messages` to search redacted questions and replies on
+the active branch instead. With `--json`, each result then includes the
+speaker and a short excerpt. Use `--search-stdin` in place of
+`--search TEXT` to keep the phrase out of command arguments.
 `--offset N` skips N matching sessions before applying `--limit N`
 (50 by default). For example, `axio sessions --offset 50` lists the next
 page. Add `--json` for one object per session. Lists and paged exports
