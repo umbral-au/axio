@@ -1452,7 +1452,9 @@ fn scripted_review(project: &mut super::Project, fixture: &str) -> (u64, u64) {
         .env("AXIO_DEV_SCRIPT", script)
         .env("PATH", "/usr/bin:/bin");
     let a = &mut project.chat_mut().agent;
-    a.start(cmd, "Check the proposed edit").unwrap();
+    let mode = super::agent::Mode::Review;
+    a.start(cmd, mode, String::new(), "Check the proposed edit")
+        .unwrap();
     pump_until(a, |a| a.pending_review().is_some());
     let (run, r) = a.pending_review().unwrap();
     (run, r.request)

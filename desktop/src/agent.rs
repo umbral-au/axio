@@ -953,7 +953,7 @@ impl Flight {
     }
     /// Stops following the turn and lets it work on.
     #[cfg_attr(
-        not(test),
+        not(all(test, unix)),
         expect(dead_code, reason = "the quit question will call it")
     )]
     fn leave(mut self) {

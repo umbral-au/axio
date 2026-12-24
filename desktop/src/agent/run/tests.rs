@@ -1,7 +1,6 @@
-use super::super::{Agent, command};
+use super::super::Agent;
 use super::*;
-use crate::project::{Fixture, fixture};
-use std::time::Instant;
+use crate::project::fixture;
 
 fn about(mode: Mode) -> About {
     About {
@@ -182,9 +181,12 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
 }
 
 #[cfg(unix)]
-mod stand_ins {
+mod whole_turns {
     use super::*;
+    use crate::agent::command;
     use crate::agent::tests::{awaiting, stand_in};
+    use crate::project::Fixture;
+    use std::time::Instant;
 
     const STARTED: &str = r#"printf '{"type":"turn.started","session":"local-one","version":1}\n'"#;
 
@@ -244,231 +246,224 @@ mod stand_ins {
         assert!(!agent.running() && agent.history.is_empty());
         assert!(turns(&dir.join("data")).is_empty());
     }
-}
 
-fn wait(agent: &mut Agent, what: &str, ready: impl Fn(&Agent) -> bool) {
-    let end = Instant::now() + Duration::from_secs(10);
-    while !ready(agent) {
-        assert!(Instant::now() < end, "{what}: {}", agent.last().status);
-        agent.pump();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-fn finish(agent: &mut Agent) {
-    wait(agent, "the turn to end", |a| !a.running());
-}
-
-fn pending(agent: &mut Agent, request: u64) -> u64 {
-    wait(agent, "a question", |a| {
-        a.pending_review()
-            .is_some_and(|(_, review)| review.request == request)
-    });
-    agent.target().unwrap()
-}
-
-fn approve(agent: &mut Agent, request: u64) -> bool {
-    let run = pending(agent, request);
-    agent.show_review(run, request, true);
-    agent.decide(run, request, true)
-}
-
-struct Real {
-    dir: Fixture,
-    data: Fixture,
-}
-
-impl Real {
-    fn new() -> Self {
-        Self {
-            dir: fixture(),
-            data: fixture(),
+    fn wait(agent: &mut Agent, what: &str, ready: impl Fn(&Agent) -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !ready(agent) {
+            assert!(Instant::now() < end, "{what}: {}", agent.last().status);
+            agent.pump();
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
-    fn start(&self, mode: Mode, calls: Value) -> Agent {
-        let script = self.data.join("script.json");
-        let replies = json!({"replies":[calls, [{"text":"finished"}]]});
-        fs::write(&script, replies.to_string()).unwrap();
-        let engine = std::env::var_os("AXIO_TEST_ENGINE").unwrap();
-        let mut cmd = command(Path::new(&engine), &self.dir, None, mode);
-        cmd.env_clear()
-            .env("HOME", &*self.data)
-            .env("AXIO_DIR", &*self.data)
-            .env("AXIO_DEV_SCRIPT", script)
-            .env("PATH", "/usr/bin:/bin");
-        let mut agent = Agent::default();
-        agent
-            .start(cmd, mode, "Sample model".into(), "work")
-            .unwrap();
-        agent
+    fn finish(agent: &mut Agent) {
+        wait(agent, "the turn to end", |a| !a.running());
     }
 
-    /// What the next launch finds, in a window that started nothing.
-    fn follow(&self) -> Agent {
-        let mut agent = Agent::default();
-        agent.attach(&turns(&self.data)[0]).unwrap();
-        agent
+    fn pending(agent: &mut Agent, request: u64) -> u64 {
+        wait(agent, "a question", |a| {
+            a.pending_review()
+                .is_some_and(|(_, review)| review.request == request)
+        });
+        agent.target().unwrap()
     }
 
-    fn count(&self) -> usize {
-        fs::read_to_string(self.dir.join("count")).map_or(0, |text| text.lines().count())
+    fn approve(agent: &mut Agent, request: u64) -> bool {
+        let run = pending(agent, request);
+        agent.show_review(run, request, true);
+        agent.decide(run, request, true)
     }
-}
 
-fn counted(id: &str) -> Value {
-    json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":"echo ran >> count"}}})
-}
-
-/// As if the app had crashed: its locks go, and nobody stops the engine.
-fn vanish(mut agent: Agent) {
-    agent.flight.take().unwrap().leave();
-}
-
-#[test]
-#[cfg(unix)]
-#[ignore = "requires locally built engine"]
-fn a_turn_outlives_the_app_and_its_question_waits_for_the_next_one() {
-    let real = Real::new();
-    let mut agent = real.start(
-        Mode::Review,
-        json!([{"text":"First."}, counted("a"), counted("b")]),
-    );
-    assert!(approve(&mut agent, 1));
-    pending(&mut agent, 2);
-    vanish(agent);
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(real.count(), 1, "silence let an action run");
-
-    let mut next = real.follow();
-    let run = pending(&mut next, 2);
-    assert_eq!(next.last().prompt, "work");
-    assert_eq!(next.last().used, "Sample model");
-    // The first question had its answer and does not come back.
-    assert_eq!(next.last().tools[0].result, "Done");
-    next.show_review(run, 2, true);
-    assert!(next.decide(run, 2, true));
-    finish(&mut next);
-    assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
-    assert_eq!(next.last().text, "First.\n\nfinished");
-    assert_eq!(real.count(), 2);
-    assert!(turns(&real.data).is_empty());
-}
-
-#[test]
-#[cfg(unix)]
-#[ignore = "requires locally built engine"]
-fn work_without_asking_finishes_without_the_app_and_is_read_afterwards() {
-    let real = Real::new();
-    let mut agent = real.start(
-        Mode::Alone,
-        json!([{"text":"Working."}, {"pause_ms":400}, counted("a"), counted("b")]),
-    );
-    wait(&mut agent, "the first words", |a| !a.last().text.is_empty());
-    vanish(agent);
-    let mut lock = Lock::of(&turns(&real.data)[0]);
-    let end = Instant::now() + Duration::from_secs(10);
-    while lock.state() != State::Ended {
-        assert!(Instant::now() < end, "the turn never ended");
-        std::thread::sleep(Duration::from_millis(20));
+    struct Real {
+        dir: Fixture,
+        data: Fixture,
     }
-    assert_eq!(real.count(), 2);
-    let mut next = real.follow();
-    finish(&mut next);
-    assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
-    assert_eq!(next.last().tools.len(), 2);
-    assert!(next.last().tools.iter().all(|step| step.result == "Done"));
-    assert_eq!(real.count(), 2, "reading a turn ran it again");
-}
 
-#[test]
-#[cfg(unix)]
-#[ignore = "requires locally built engine"]
-fn two_windows_show_one_turn_and_run_each_action_once() {
-    let real = Real::new();
-    let mut first = real.start(Mode::Review, json!([counted("a"), counted("b")]));
-    pending(&mut first, 1);
-    let mut second = real.follow();
-    let run = pending(&mut second, 1);
-    assert!(approve(&mut first, 1));
-    // This window still showed the question when the other one answered.
-    second.show_review(run, 1, true);
-    assert!(!second.decide(run, 1, true));
-    pending(&mut first, 2);
-    assert!(approve(&mut second, 2));
-    wait(&mut first, "the other answer", |a| {
-        a.pending_review().is_none()
-    });
-    finish(&mut first);
-    finish(&mut second);
-    for agent in [&first, &second] {
-        assert_eq!(agent.last().status, "Complete", "{}", agent.last().cause);
-        assert!(agent.last().tools.iter().all(|step| step.result == "Done"));
-    }
-    assert_eq!(real.count(), 2);
-    assert!(turns(&real.data).is_empty());
-}
-
-#[test]
-#[cfg(unix)]
-#[ignore = "requires locally built engine"]
-fn stop_works_from_a_window_that_did_not_start_the_turn() {
-    let real = Real::new();
-    let long = json!({"tool_call":{"id":"a","name":"shell","arguments":{"command":"echo $$ > pid; sleep 60"}}});
-    let agent = real.start(Mode::Alone, json!([long]));
-    vanish(agent);
-    let pid = command_of(&real);
-    let mut next = real.follow();
-    let run = next.target().unwrap();
-    assert!(next.stop_target(run));
-    finish(&mut next);
-    assert_eq!(next.last().status, "Stopped");
-    assert!(gone(pid), "a command outlived its turn");
-}
-
-#[test]
-#[cfg(unix)]
-#[ignore = "requires locally built engine"]
-fn a_killed_turn_is_shown_as_ended_with_what_may_have_partly_run() {
-    let real = Real::new();
-    let long = json!({"tool_call":{"id":"a","name":"shell","arguments":{"command":"echo ran >> count; echo $$ > pid; sleep 60"}}});
-    let mut agent = real.start(Mode::Review, json!([long]));
-    assert!(approve(&mut agent, 1));
-    let pid = command_of(&real);
-    let engine = agent.flight.as_ref().unwrap().child.as_ref().unwrap().id();
-    // SAFETY: the engine has not been reaped, so it still owns its id.
-    unsafe { libc::kill(engine as i32, libc::SIGKILL) };
-    vanish(agent);
-    let mut next = real.follow();
-    finish(&mut next);
-    let answer = next.last();
-    assert_eq!(answer.status, "Incomplete reply");
-    assert_eq!(answer.tools[0].result, "Outcome unknown");
-    assert!(answer.notice.contains("may have partly run"));
-    let end = Instant::now() + Duration::from_secs(5);
-    while !gone(pid) {
-        assert!(Instant::now() < end, "a command outlived its turn");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(real.count(), 1);
-}
-
-#[cfg(unix)]
-fn command_of(real: &Real) -> i32 {
-    let end = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(pid) = fs::read_to_string(real.dir.join("pid"))
-            && let Ok(pid) = pid.trim().parse()
-        {
-            return pid;
+    impl Real {
+        fn new() -> Self {
+            Self {
+                dir: fixture(),
+                data: fixture(),
+            }
         }
-        assert!(Instant::now() < end, "the command never started");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
 
-#[cfg(unix)]
-fn gone(pid: i32) -> bool {
-    // SAFETY: signal 0 only asks whether the process exists.
-    unsafe { libc::kill(pid, 0) == -1 }
+        fn start(&self, mode: Mode, calls: Value) -> Agent {
+            let script = self.data.join("script.json");
+            let replies = json!({"replies":[calls, [{"text":"finished"}]]});
+            fs::write(&script, replies.to_string()).unwrap();
+            let engine = std::env::var_os("AXIO_TEST_ENGINE").unwrap();
+            let mut cmd = command(Path::new(&engine), &self.dir, None, mode);
+            cmd.env_clear()
+                .env("HOME", &*self.data)
+                .env("AXIO_DIR", &*self.data)
+                .env("AXIO_DEV_SCRIPT", script)
+                .env("PATH", "/usr/bin:/bin");
+            let mut agent = Agent::default();
+            agent
+                .start(cmd, mode, "Sample model".into(), "work")
+                .unwrap();
+            agent
+        }
+
+        /// What the next launch finds, in a window that started nothing.
+        fn follow(&self) -> Agent {
+            let mut agent = Agent::default();
+            agent.attach(&turns(&self.data)[0]).unwrap();
+            agent
+        }
+
+        fn count(&self) -> usize {
+            fs::read_to_string(self.dir.join("count")).map_or(0, |text| text.lines().count())
+        }
+    }
+
+    fn counted(id: &str) -> Value {
+        json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":"echo ran >> count"}}})
+    }
+
+    /// As if the app had crashed: its locks go, and nobody stops the engine.
+    fn vanish(mut agent: Agent) {
+        agent.flight.take().unwrap().leave();
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn a_turn_outlives_the_app_and_its_question_waits_for_the_next_one() {
+        let real = Real::new();
+        let mut agent = real.start(
+            Mode::Review,
+            json!([{"text":"First."}, counted("a"), counted("b")]),
+        );
+        assert!(approve(&mut agent, 1));
+        pending(&mut agent, 2);
+        vanish(agent);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(real.count(), 1, "silence let an action run");
+
+        let mut next = real.follow();
+        let run = pending(&mut next, 2);
+        assert_eq!(next.last().prompt, "work");
+        assert_eq!(next.last().used, "Sample model");
+        // The first question had its answer and does not come back.
+        assert_eq!(next.last().tools[0].result, "Done");
+        next.show_review(run, 2, true);
+        assert!(next.decide(run, 2, true));
+        finish(&mut next);
+        assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
+        assert_eq!(next.last().text, "First.\n\nfinished");
+        assert_eq!(real.count(), 2);
+        assert!(turns(&real.data).is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn work_without_asking_finishes_without_the_app_and_is_read_afterwards() {
+        let real = Real::new();
+        let mut agent = real.start(
+            Mode::Alone,
+            json!([{"text":"Working."}, {"pause_ms":400}, counted("a"), counted("b")]),
+        );
+        wait(&mut agent, "the first words", |a| !a.last().text.is_empty());
+        vanish(agent);
+        let mut lock = Lock::of(&turns(&real.data)[0]);
+        let end = Instant::now() + Duration::from_secs(10);
+        while lock.state() != State::Ended {
+            assert!(Instant::now() < end, "the turn never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(real.count(), 2);
+        let mut next = real.follow();
+        finish(&mut next);
+        assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
+        assert_eq!(next.last().tools.len(), 2);
+        assert!(next.last().tools.iter().all(|step| step.result == "Done"));
+        assert_eq!(real.count(), 2, "reading a turn ran it again");
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn two_windows_show_one_turn_and_run_each_action_once() {
+        let real = Real::new();
+        let mut first = real.start(Mode::Review, json!([counted("a"), counted("b")]));
+        pending(&mut first, 1);
+        let mut second = real.follow();
+        let run = pending(&mut second, 1);
+        assert!(approve(&mut first, 1));
+        // This window still showed the question when the other one answered.
+        second.show_review(run, 1, true);
+        assert!(!second.decide(run, 1, true));
+        pending(&mut first, 2);
+        assert!(approve(&mut second, 2));
+        wait(&mut first, "the other answer", |a| {
+            a.pending_review().is_none()
+        });
+        finish(&mut first);
+        finish(&mut second);
+        for agent in [&first, &second] {
+            assert_eq!(agent.last().status, "Complete", "{}", agent.last().cause);
+            assert!(agent.last().tools.iter().all(|step| step.result == "Done"));
+        }
+        assert_eq!(real.count(), 2);
+        assert!(turns(&real.data).is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn stop_works_from_a_window_that_did_not_start_the_turn() {
+        let real = Real::new();
+        let long = json!({"tool_call":{"id":"a","name":"shell","arguments":{"command":"echo $$ > pid; sleep 60"}}});
+        let agent = real.start(Mode::Alone, json!([long]));
+        vanish(agent);
+        let pid = command_of(&real);
+        let mut next = real.follow();
+        let run = next.target().unwrap();
+        assert!(next.stop_target(run));
+        finish(&mut next);
+        assert_eq!(next.last().status, "Stopped");
+        assert!(gone(pid), "a command outlived its turn");
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn a_killed_turn_is_shown_as_ended_with_what_may_have_partly_run() {
+        let real = Real::new();
+        let long = json!({"tool_call":{"id":"a","name":"shell","arguments":{"command":"echo ran >> count; echo $$ > pid; sleep 60"}}});
+        let mut agent = real.start(Mode::Review, json!([long]));
+        assert!(approve(&mut agent, 1));
+        let pid = command_of(&real);
+        let engine = agent.flight.as_ref().unwrap().child.as_ref().unwrap().id();
+        // SAFETY: the engine has not been reaped, so it still owns its id.
+        unsafe { libc::kill(engine as i32, libc::SIGKILL) };
+        vanish(agent);
+        let mut next = real.follow();
+        finish(&mut next);
+        let answer = next.last();
+        assert_eq!(answer.status, "Incomplete reply");
+        assert_eq!(answer.tools[0].result, "Outcome unknown");
+        assert!(answer.notice.contains("may have partly run"));
+        let end = Instant::now() + Duration::from_secs(5);
+        while !gone(pid) {
+            assert!(Instant::now() < end, "a command outlived its turn");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(real.count(), 1);
+    }
+
+    fn command_of(real: &Real) -> i32 {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok(pid) = fs::read_to_string(real.dir.join("pid"))
+                && let Ok(pid) = pid.trim().parse()
+            {
+                return pid;
+            }
+            assert!(Instant::now() < end, "the command never started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn gone(pid: i32) -> bool {
+        // SAFETY: signal 0 only asks whether the process exists.
+        unsafe { libc::kill(pid, 0) == -1 }
+    }
 }
