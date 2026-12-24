@@ -207,10 +207,11 @@ fn print(text: &str) -> u8 {
     }
 }
 
-fn start_turn() -> Result<Turn, u8> {
+fn start_turn() -> Result<(Turn, axio_core::Cancel), u8> {
     let (turn, cancel) = axio_core::turn();
-    on_interrupt(move || cancel.request())?;
-    Ok(turn)
+    let interrupt = cancel.clone();
+    on_interrupt(move || interrupt.request())?;
+    Ok((turn, cancel))
 }
 
 /// Calls `stop` when the user interrupts Axio, unless it started with
@@ -233,6 +234,35 @@ fn interrupts_ignored() -> bool {
         libc::sigaction(libc::SIGINT, std::ptr::null(), &mut action) == 0
             && action.sa_sigaction == libc::SIG_IGN
     }
+}
+
+/// Makes a log-out, or a request to end this process, interrupt the turn as
+/// Ctrl+C does, so that it ends its commands and writes its result. A turn
+/// without a terminal takes interrupts even if it was started ignoring them.
+#[cfg(unix)]
+fn end_as_interrupt() -> io::Result<()> {
+    extern "C" fn interrupt(_: libc::c_int) {
+        // SAFETY: raise is async-signal-safe.
+        unsafe { libc::raise(libc::SIGINT) };
+    }
+    let set = |signal, handler| {
+        // SAFETY: the record is local and valid when zeroed, and the handler
+        // calls only async-signal-safe functions.
+        let done = unsafe {
+            let mut action = std::mem::zeroed::<libc::sigaction>();
+            action.sa_sigaction = handler;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut action.sa_mask);
+            libc::sigaction(signal, &action, std::ptr::null_mut())
+        };
+        match done {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    };
+    set(libc::SIGINT, libc::SIG_DFL)?;
+    set(libc::SIGTERM, interrupt as *const () as libc::sighandler_t)?;
+    set(libc::SIGHUP, interrupt as *const () as libc::sighandler_t)
 }
 
 fn report(code: u8, message: &str) -> u8 {

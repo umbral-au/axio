@@ -1,0 +1,187 @@
+//! The private folder of a turn that Axio Desktop starts and that can work
+//! without it.
+//!
+//! Desktop makes `runs/ID` in the data folder and then starts the engine,
+//! which refuses a folder that others can open. It holds:
+//!
+//! - `about`: what to do, as JSON. [`FORMAT`] says how to read the folder.
+//! - `record` and `errors`: the engine's standard output and error, which
+//!   Desktop opens as files, so nothing is lost when nobody is reading.
+//! - `lock`: held by the engine while it lives. The system lets go of it
+//!   however the process ends, so a dead turn never looks alive. It is
+//!   empty until it is first held, which tells a turn that has yet to
+//!   start from one that ended.
+//! - `desktop`: held, shared, by each Desktop that follows the turn.
+//! - `answer-N`: the answer to question N, put in place whole.
+//! - `stop`: asks the turn to stop.
+//!
+//! A command the user let run can still write there, as it can write any of
+//! the user's files.
+
+use std::fs::{self, File, TryLockError};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::session::storage::{self, Access};
+
+/// The layout of the folder this version reads.
+pub const FORMAT: u64 = 1;
+/// How often a turn looks for an answer or a request to stop.
+pub const POLL: Duration = Duration::from_millis(100);
+
+/// Room for the longest prompt with every byte escaped.
+const ABOUT_LIMIT: u64 = 1024 * 1024;
+/// Reading a lock takes a moment. Only another engine holds it longer.
+const LOCK_TRIES: u32 = 100;
+
+/// Who decides about an action that would change something.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mode {
+    /// Nobody. The turn's rules refuse every change.
+    Read,
+    /// The user, for each action.
+    Review,
+    /// Desktop while it follows the turn, then the turn itself. The user
+    /// chose this when they sent the prompt.
+    Alone,
+}
+
+/// The name of the folder that holds every turn's own.
+const RUNS: &str = "runs";
+
+/// The folder of a turn this process runs, with its lock.
+pub struct Run {
+    dir: PathBuf,
+    mode: Mode,
+    prompt: String,
+    _lock: File,
+}
+
+fn refuse(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+/// Checks that `path` is a real folder that only the user can open.
+fn folder(path: &Path) -> io::Result<()> {
+    storage::directory(path, false)?;
+    let metadata = fs::symlink_metadata(path)?;
+    storage::private(path, &metadata)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.mode() & 0o077 != 0 {
+            return Err(refuse("other users can open the turn's folder"));
+        }
+    }
+    Ok(())
+}
+
+/// At most `limit` bytes of a file only the user can change, or `None`
+/// when it does not exist.
+fn read(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let file = match storage::open(path, Access::Read) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    storage::private(path, &file.metadata()?)?;
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(refuse("a file in the turn's folder is too long"));
+    }
+    Ok(Some(bytes))
+}
+
+/// Takes the lock of a folder no engine has used.
+fn lock(path: &Path) -> io::Result<File> {
+    let used = || refuse("this turn has already run");
+    let mut file = storage::open(path, Access::Lock)?;
+    for _ in 0..LOCK_TRIES {
+        match file.try_lock() {
+            Ok(()) => {
+                if file.metadata()?.len() > 0 {
+                    return Err(used());
+                }
+                file.write_all(b"held\n")?;
+                return Ok(file);
+            }
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+    Err(used())
+}
+
+impl Run {
+    /// Takes over the folder that Desktop made for the turn `id` in the
+    /// data folder `data`.
+    pub fn open(data: &Path, id: &str) -> io::Result<Run> {
+        if !storage::valid_id(id) {
+            return Err(refuse("the turn's id is not valid"));
+        }
+        storage::private_if_present(data)?;
+        let runs = data.join(RUNS);
+        let dir = runs.join(id);
+        folder(&runs)?;
+        folder(&dir)?;
+        let about = read(&dir.join("about"), ABOUT_LIMIT)?
+            .ok_or_else(|| refuse("the turn's folder is not complete"))?;
+        let about: Value = serde_json::from_slice(&about)
+            .map_err(|_| refuse("the turn's folder is not complete"))?;
+        if about["format"] != FORMAT {
+            return Err(refuse(
+                "a different version of Axio made this turn, so this one cannot run it",
+            ));
+        }
+        let mode = match about["mode"].as_str() {
+            Some("read") => Mode::Read,
+            Some("review") => Mode::Review,
+            Some("alone") => Mode::Alone,
+            _ => return Err(refuse("the turn's folder is not complete")),
+        };
+        let prompt = about["prompt"]
+            .as_str()
+            .ok_or_else(|| refuse("the turn's folder is not complete"))?
+            .to_owned();
+        Ok(Run {
+            _lock: lock(&dir.join("lock"))?,
+            dir,
+            mode,
+            prompt,
+        })
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub fn prompt(&self) -> &str {
+        &self.prompt
+    }
+
+    /// Whether someone asked the turn to stop.
+    pub fn stopping(&self) -> bool {
+        fs::symlink_metadata(self.dir.join("stop")).is_ok()
+    }
+
+    /// Whether a Desktop follows the turn. When that cannot be told, the
+    /// answer is yes, so an action waits rather than runs.
+    pub fn attended(&self) -> bool {
+        let file = match storage::open(&self.dir.join("desktop"), Access::Existing) {
+            Ok(file) => file,
+            Err(error) => return error.kind() != io::ErrorKind::NotFound,
+        };
+        file.try_lock().is_err()
+    }
+
+    /// The answer to question `request`, of at most `limit` bytes, or
+    /// `None` while there is none.
+    pub fn answer(&self, request: u64, limit: usize) -> io::Result<Option<Vec<u8>>> {
+        read(&self.dir.join(format!("answer-{request}")), limit as u64)
+    }
+}

@@ -1,0 +1,531 @@
+//! Turns that Axio Desktop starts and that work without it.
+use super::*;
+use serde_json::json;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::time::{Duration, Instant};
+
+/// Longer than the engine takes to look for an answer several times.
+const A_WHILE: Duration = Duration::from_millis(600);
+
+struct Turn {
+    dir: PathBuf,
+    child: Child,
+}
+
+fn about(mode: &str) -> Value {
+    json!({"format":1,"mode":mode,"prompt":"change\nthen verify"})
+}
+
+/// The folder Desktop makes for a turn before it starts the engine.
+fn prepare(w: &Workspace, id: &str, about: &Value) -> PathBuf {
+    let name = format!("data/runs/{id}");
+    w.put(&format!("{name}/about"), &about.to_string());
+    w.put(&format!("{name}/record"), "");
+    w.put(&format!("{name}/errors"), "");
+    w.0.join(name)
+}
+
+fn engine(w: &Workspace, id: &str, dir: &Path) -> Command {
+    let open = |name: &str| OpenOptions::new().append(true).open(dir.join(name));
+    let mut command = axio_in(w, &["--print", "--json", "--strict", "--desktop-run", id]);
+    command
+        .env(SCRIPT, w.0.join("script.json"))
+        .stdout(open("record").unwrap())
+        .stderr(open("errors").unwrap());
+    command
+}
+
+fn begin(w: &Workspace, mode: &str, calls: Value, options: &[&str]) -> Turn {
+    begin_with(w, mode, json!([calls, [{"text":"finished"}]]), |command| {
+        command.args(options);
+    })
+}
+
+fn begin_with(
+    w: &Workspace,
+    mode: &str,
+    replies: Value,
+    change: impl FnOnce(&mut Command),
+) -> Turn {
+    w.put("script.json", &json!({ "replies": replies }).to_string());
+    let dir = prepare(w, "one", &about(mode));
+    let mut command = engine(w, "one", &dir);
+    change(&mut command);
+    let child = start(&mut command);
+    Turn { dir, child }
+}
+
+fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(found) = ready() {
+            return found;
+        }
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Whether an engine holds the turn's lock.
+fn working(dir: &Path) -> bool {
+    match File::open(dir.join("lock")).map(|lock| lock.try_lock_shared()) {
+        Ok(Ok(())) => false,
+        Ok(Err(TryLockError::WouldBlock)) => true,
+        Ok(Err(TryLockError::Error(error))) => panic!("{error}"),
+        Err(_) => false,
+    }
+}
+
+/// Puts a whole answer in place at once, as Desktop does.
+fn answer(dir: &Path, request: u64, text: &str) {
+    let draft = dir.join(format!("draft-{request}"));
+    fs::write(&draft, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&draft, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    fs::rename(draft, dir.join(format!("answer-{request}"))).unwrap();
+}
+
+fn allow(dir: &Path, request: u64) {
+    answer(
+        dir,
+        request,
+        &format!("{}\n", json!({"request":request,"allow":true})),
+    );
+}
+
+impl Turn {
+    fn events(&self) -> Vec<Value> {
+        let text = fs::read_to_string(self.dir.join("record")).unwrap();
+        text.split_inclusive('\n')
+            .filter(|line| line.ends_with('\n'))
+            .map(|line| serde_json::from_str(line).expect(line))
+            .collect()
+    }
+
+    fn asked(&self, request: u64) -> Value {
+        wait_for("a question", || {
+            self.events()
+                .into_iter()
+                .find(|e| e["type"] == "desktop.review" && e["request"] == request)
+        })
+    }
+
+    fn stop(&self) {
+        fs::write(self.dir.join("stop"), "").unwrap();
+    }
+
+    fn end(&mut self) -> Vec<Value> {
+        wait_for("the engine to end", || self.child.try_wait().unwrap());
+        assert!(!working(&self.dir), "a finished turn still looks alive");
+        self.events()
+    }
+
+    fn errors(&self) -> String {
+        fs::read_to_string(self.dir.join("errors")).unwrap()
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn write() -> Value {
+    json!({"tool_call":{"id":"file","name":"write_file","arguments":{"path":"task.txt","content":"green\n"}}})
+}
+
+fn shell(id: &str, line: &str) -> Value {
+    json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":line}}})
+}
+
+#[test]
+fn a_turn_holds_its_lock_while_it_works_and_leaves_its_whole_record() {
+    let w = Workspace::new();
+    let mut turn = begin_with(
+        &w,
+        "read",
+        json!([[{"text":"first"},{"pause_ms":500},{"text":" reply"}]]),
+        |_| {},
+    );
+    wait_for("the first words", || {
+        turn.events()
+            .iter()
+            .any(|e| e["delta"] == "first")
+            .then_some(())
+    });
+    assert!(working(&turn.dir));
+    let events = turn.end();
+    assert_eq!(events[0]["type"], "turn.started");
+    assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
+    // A reader tells a turn that ended from one that has yet to start.
+    assert!(fs::metadata(turn.dir.join("lock")).unwrap().len() > 0);
+}
+
+#[test]
+fn a_question_waits_for_its_answer_and_silence_approves_nothing() {
+    let w = Workspace::new();
+    let mut turn = begin(&w, "review", json!([write()]), &["--allow", "write_file"]);
+    assert_eq!(turn.asked(1)["path"], "task.txt");
+    std::thread::sleep(A_WHILE);
+    assert!(working(&turn.dir), "{}", turn.errors());
+    assert!(!w.work().join("task.txt").exists());
+    assert_eq!(turn.events().last().unwrap()["type"], "desktop.review");
+    allow(&turn.dir, 1);
+    let events = turn.end();
+    assert_eq!(
+        fs::read_to_string(w.work().join("task.txt")).unwrap(),
+        "green\n"
+    );
+    assert_eq!(result(&events)["outcome"], "completed");
+}
+
+#[test]
+fn a_declined_question_does_not_run_and_the_turn_carries_on() {
+    let w = Workspace::new();
+    let mut turn = begin(&w, "review", json!([write()]), &[]);
+    turn.asked(1);
+    answer(&turn.dir, 1, "{\"request\":1,\"allow\":false}\n");
+    let events = turn.end();
+    assert!(!w.work().join("task.txt").exists());
+    let result = result(&events);
+    assert_eq!(result["turn_outcome"], "completed");
+    assert_eq!(result["refusals"][0]["reason"], "Declined in Desktop");
+}
+
+#[test]
+fn an_answer_that_is_not_exact_or_came_too_early_runs_nothing() {
+    for (early, text) in [
+        (true, "{\"request\":1,\"allow\":true}\n"),
+        (false, "{\"request\":2,\"allow\":true}\n"),
+        (false, "{\"request\":1,\"allow\":true,\"allow\":true}\n"),
+        (false, "{\"request\":1,\"allow\":true}"),
+        (false, ""),
+    ] {
+        let w = Workspace::new();
+        w.put(
+            "script.json",
+            &json!({"replies":[[write()],[{"text":"finished"}]]}).to_string(),
+        );
+        let dir = prepare(&w, "one", &about("review"));
+        if early {
+            answer(&dir, 1, text);
+        }
+        let mut turn = Turn {
+            child: start(&mut engine(&w, "one", &dir)),
+            dir,
+        };
+        if !early {
+            turn.asked(1);
+            answer(&turn.dir, 1, text);
+        }
+        let events = turn.end();
+        assert_eq!(result(&events)["stop"], "input", "{text}");
+        assert!(!w.work().join("task.txt").exists(), "{text}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn an_answer_through_a_link_or_open_to_others_runs_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    for linked in [true, false] {
+        let w = Workspace::new();
+        let mut turn = begin(&w, "review", json!([write()]), &[]);
+        turn.asked(1);
+        w.put("elsewhere", "{\"request\":1,\"allow\":true}\n");
+        let answer = turn.dir.join("answer-1");
+        if linked {
+            std::os::unix::fs::symlink(w.0.join("elsewhere"), &answer).unwrap();
+        } else {
+            let elsewhere = w.0.join("elsewhere");
+            fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o622)).unwrap();
+            fs::rename(elsewhere, &answer).unwrap();
+        }
+        let events = turn.end();
+        assert_eq!(result(&events)["stop"], "input");
+        assert!(!w.work().join("task.txt").exists());
+    }
+}
+
+#[test]
+fn working_alone_with_nobody_there_keeps_the_rules_and_the_request_limit() {
+    let w = Workspace::new();
+    let call = |n: u32| {
+        json!([
+            {"tool_call":{"id":format!("w{n}"),"name":"write_file","arguments":{"path":format!("{n}.txt"),"content":"x\n"}}},
+            shell(&format!("s{n}"), "echo no > ran.txt"),
+        ])
+    };
+    let mut turn = begin_with(&w, "alone", json!([call(1), call(2), call(3)]), |command| {
+        command.args(["--deny", "shell", "--max-steps", "2"]);
+    });
+    let events = turn.end();
+    let result = result(&events);
+    assert_eq!(result["stop"], "step_limit", "{}", turn.errors());
+    assert_eq!(result["max_steps"], 2);
+    assert!(w.work().join("1.txt").exists());
+    assert!(!w.work().join("3.txt").exists());
+    assert!(!w.work().join("ran.txt").exists());
+    // The record names each action that ran without a question.
+    let asked: Vec<_> = events
+        .iter()
+        .filter(|e| e["type"] == "desktop.review")
+        .collect();
+    assert!(!asked.is_empty());
+    assert!(
+        asked
+            .iter()
+            .all(|e| e["allowed"] == true && e["tool"] == "write_file")
+    );
+    assert!(!turn.dir.join("answer-1").exists());
+}
+
+#[test]
+fn working_alone_asks_desktop_while_it_is_there_and_still_waits_once_it_leaves() {
+    let w = Workspace::new();
+    w.put(
+        "script.json",
+        &json!({"replies":[[write()],[{"text":"finished"}]]}).to_string(),
+    );
+    let dir = prepare(&w, "one", &about("alone"));
+    w.put("data/runs/one/desktop", "");
+    let present = File::open(dir.join("desktop")).unwrap();
+    present.lock_shared().unwrap();
+    let mut turn = Turn {
+        child: start(&mut engine(&w, "one", &dir)),
+        dir,
+    };
+    assert!(turn.asked(1).get("allowed").is_none());
+    // Desktop may have put this question to the user, so its leaving is
+    // not an answer.
+    drop(present);
+    std::thread::sleep(A_WHILE);
+    assert!(working(&turn.dir));
+    assert!(!w.work().join("task.txt").exists());
+    allow(&turn.dir, 1);
+    assert_eq!(result(&turn.end())["outcome"], "completed");
+    assert!(w.work().join("task.txt").exists());
+}
+
+#[test]
+fn reviewing_never_works_alone() {
+    let w = Workspace::new();
+    let mut turn = begin(&w, "review", json!([write()]), &["--allow", "write_file"]);
+    assert!(turn.asked(1).get("allowed").is_none());
+    std::thread::sleep(A_WHILE);
+    assert!(!w.work().join("task.txt").exists());
+    turn.stop();
+    turn.end();
+    assert!(!w.work().join("task.txt").exists());
+}
+
+#[cfg(unix)]
+fn gone(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    unsafe { libc::kill(pid, 0) == -1 }
+}
+
+#[cfg(unix)]
+fn busy(w: &Workspace) -> i32 {
+    wait_for("the command to start", || {
+        fs::read_to_string(w.work().join("pid"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    })
+}
+
+#[cfg(unix)]
+const LONG: &str = "echo ran >> count; echo $$ > pid; sleep 60; echo late > late";
+
+#[test]
+#[cfg(unix)]
+fn a_stop_file_ends_a_reply_a_question_or_a_command_with_a_result() {
+    for (mode, calls) in [
+        ("read", json!([{"text":"partial"},{"pause_ms":60000}])),
+        ("review", json!([write()])),
+        ("alone", json!([shell("long", LONG)])),
+    ] {
+        let w = Workspace::new();
+        let mut turn = begin(&w, mode, calls, &[]);
+        let command = match mode {
+            "read" => {
+                wait_for("the reply", || {
+                    turn.events()
+                        .iter()
+                        .any(|e| e["delta"] == "partial")
+                        .then_some(())
+                });
+                None
+            }
+            "review" => {
+                turn.asked(1);
+                None
+            }
+            _ => Some(busy(&w)),
+        };
+        turn.stop();
+        let events = turn.end();
+        assert_eq!(result(&events)["turn_outcome"], "interrupted", "{mode}");
+        assert_eq!(result(&events)["cleanup"], "complete", "{mode}");
+        if let Some(pid) = command {
+            assert!(gone(pid), "a command outlived its turn");
+        }
+        assert!(!w.work().join("task.txt").exists());
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_log_out_ends_a_turn_as_a_stop_does() {
+    use std::os::unix::process::CommandExt;
+    for (signal, ignored) in [
+        (libc::SIGTERM, false),
+        (libc::SIGHUP, false),
+        // The app itself may have been started with interrupts ignored.
+        (libc::SIGTERM, true),
+        (libc::SIGINT, true),
+    ] {
+        let w = Workspace::new();
+        let mut turn = begin_with(
+            &w,
+            "alone",
+            json!([[shell("long", LONG)], [{"text":"finished"}]]),
+            |command| {
+                if ignored {
+                    // SAFETY: signal is async-signal-safe.
+                    unsafe {
+                        command.pre_exec(|| {
+                            libc::signal(libc::SIGINT, libc::SIG_IGN);
+                            Ok(())
+                        });
+                    }
+                }
+            },
+        );
+        let pid = busy(&w);
+        // SAFETY: the child has not been reaped, so it still owns its id.
+        unsafe { libc::kill(turn.child.id() as i32, signal) };
+        let events = turn.end();
+        assert_eq!(
+            result(&events)["turn_outcome"],
+            "interrupted",
+            "signal {signal}"
+        );
+        assert!(gone(pid), "a command outlived its turn");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_killed_turn_looks_dead_ends_its_command_and_never_runs_it_again() {
+    let w = Workspace::new();
+    let mut turn = begin(&w, "alone", json!([shell("long", LONG)]), &[]);
+    let pid = busy(&w);
+    assert!(working(&turn.dir));
+    turn.child.kill().unwrap();
+    let events = turn.end();
+    assert!(events.iter().all(|e| e["type"] != "result"));
+    wait_for("the command to end", || gone(pid).then_some(()));
+
+    // The same folder cannot start a second engine, which would act again.
+    let again = start(&mut engine(&w, "one", &turn.dir)).wait().unwrap();
+    assert_eq!(again.code(), Some(2));
+    assert!(turn.errors().contains("already"), "{}", turn.errors());
+
+    // Continuing the chat says so and leaves the command alone.
+    let session = events[0]["session"].as_str().unwrap().to_owned();
+    w.put(
+        "script.json",
+        &json!({"replies":[[{"text":"finished"}]]}).to_string(),
+    );
+    let dir = prepare(&w, "two", &about("alone"));
+    let mut next = Turn {
+        child: start(engine(&w, "two", &dir).args(["--session", &session])),
+        dir,
+    };
+    assert_eq!(result(&next.end())["outcome"], "completed");
+    assert!(
+        next.errors().contains("may have partly run"),
+        "{}",
+        next.errors()
+    );
+    assert_eq!(fs::read_to_string(w.work().join("count")).unwrap(), "ran\n");
+    assert!(!w.work().join("late").exists());
+}
+
+#[test]
+fn a_folder_the_engine_cannot_trust_or_read_is_refused_before_the_turn() {
+    let refused = |w: &Workspace, id: &str, dir: &Path| {
+        let mut turn = Turn {
+            child: start(&mut engine(w, id, dir)),
+            dir: dir.to_path_buf(),
+        };
+        let code = wait_for("the engine to end", || turn.child.try_wait().unwrap());
+        assert_eq!(code.code(), Some(2), "{}", turn.errors());
+        assert!(turn.events().is_empty());
+        assert!(!w.work().join("task.txt").exists());
+        turn.errors()
+    };
+    let w = Workspace::new();
+    w.put(
+        "script.json",
+        &json!({"replies":[[write()],[{"text":"finished"}]]}).to_string(),
+    );
+    let mut newer = about("alone");
+    newer["format"] = json!(2);
+    let dir = prepare(&w, "newer", &newer);
+    let error = refused(&w, "newer", &dir);
+    assert!(error.contains("different version of Axio"), "{error}");
+    for (id, about) in [
+        ("mode", json!({"format":1,"mode":"other","prompt":"go"})),
+        ("empty", json!({"format":1,"mode":"alone","prompt":" "})),
+        ("none", json!({"format":1,"mode":"alone"})),
+    ] {
+        let dir = prepare(&w, id, &about);
+        refused(&w, id, &dir);
+    }
+    let dir = prepare(&w, "good", &about("alone"));
+    for id in ["../runs/good", "", "missing"] {
+        refused(&w, id, &dir);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::os::unix::fs::symlink(&dir, w.data().join("runs/linked")).unwrap();
+        refused(&w, "linked", &dir);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o750)).unwrap();
+        refused(&w, "good", &dir);
+    }
+}
+
+#[test]
+fn a_run_needs_the_event_stream_and_takes_no_other_prompt() {
+    let w = Workspace::new();
+    prepare(&w, "one", &about("read"));
+    for args in [
+        &["--print", "--desktop-run", "one"][..],
+        &["--print", "--json", "--desktop-run", "one"],
+        &["ask", "--json", "--strict", "--desktop-run", "one"],
+        &[
+            "--print",
+            "--json",
+            "--strict",
+            "--desktop-run",
+            "one",
+            "go",
+        ],
+        &["--print", "--json", "--strict", "--desktop-run"],
+    ] {
+        let output = start(&mut axio_in(&w, args)).wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+        assert!(text(&output.stderr).contains("Desktop"), "{args:?}");
+    }
+}

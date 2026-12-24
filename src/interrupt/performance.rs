@@ -209,7 +209,7 @@ fn gated_child() -> ! {
     println!("\nbegin");
     let flushed = Cell::new(None::<Instant>);
     let start = Instant::now();
-    let turn = crate::start_turn().unwrap();
+    let (turn, _) = crate::start_turn().unwrap();
     let token = turn.stop_token();
     let prompt = read_prompt(crate::stdio::input(&token)).unwrap();
     let validated = Instant::now();
