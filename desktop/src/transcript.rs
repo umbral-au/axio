@@ -240,7 +240,7 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
     blocks
 }
 
-const HELD: &str = "Axio closed before anyone chose that this turn may work on without asking. It waits before its next change.";
+const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
 
 /// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
