@@ -88,39 +88,26 @@ fn run(workspace: &Workspace, server: &Server, args: &[&str]) -> Output {
 
 #[test]
 fn desktop_review_describes_the_current_approval_channel_on_resume() {
-    use std::io::Write;
-    use std::process::Stdio;
-
     let workspace = Workspace::new();
     let server = Server::start(vec![Reply::stream(TEXT)]);
     run(&workspace, &server, &["--model", "fixture-model", "Hello"]);
     let original = bodies(server, 1).remove(0);
     let server = Server::start(vec![Reply::stream(TEXT)]);
+    let about = serde_json::json!({"format":1,"mode":"review","prompt":"Review this"});
+    let dir = super::runs::prepare(&workspace, "one", &about);
     let mut child = start(
-        super::axio_in(
-            &workspace,
-            &[
-                "--print",
-                "--json",
-                "--desktop-review",
-                "--strict",
-                "--continue",
-                "--model",
-                "fixture-model",
-            ],
-        )
-        .env(super::DEV_KEY, super::KEY)
-        .env(super::ENDPOINT, server.url())
-        .stdin(Stdio::piped()),
+        super::runs::engine(&workspace, "one", &dir)
+            .args(["--continue", "--model", "fixture-model"])
+            .env_remove(super::SCRIPT)
+            .env(super::DEV_KEY, super::KEY)
+            .env(super::ENDPOINT, server.url()),
     );
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"\"Review this\"\n")
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success(), "{}", text(&output.stderr));
+    let status = child.wait().unwrap();
+    assert!(
+        status.success(),
+        "{}",
+        workspace.get("data/runs/one/errors")
+    );
     let review = bodies(server, 1).remove(0);
     let instructions = review["instructions"].as_str().unwrap();
     assert!(instructions.contains("Desktop will ask"), "{instructions}");

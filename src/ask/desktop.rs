@@ -1,9 +1,8 @@
-//! The questions of a single Desktop turn and their answers, on a private
-//! pipe or in the turn's own folder. Model text, tool output and the prompt
-//! are data, never input to the decision reader.
+//! The questions of a single Desktop turn and their answers, which arrive in
+//! the turn's own folder. Model text, tool output and the prompt are data,
+//! never input to the decision reader.
 use super::*;
 use crate::redact::Redactor;
-use std::io::{BufRead, Read};
 use std::path::Component;
 use std::{process, thread};
 
@@ -44,34 +43,25 @@ pub(super) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result
         .map(drop)
 }
 
+/// How a turn asks before it changes anything.
+pub(super) struct Review {
+    pub(super) folder: Arc<Folder>,
+    /// The last question asked.
+    pub(super) asked: u64,
+}
+
 /// Waits for the answer to `request`, however long it takes. Only the
 /// answer itself or the end of the turn ends the wait.
-fn answered(folder: &Folder, token: &StopToken, request: u64, limit: usize) -> Option<Vec<u8>> {
+fn answered(folder: &Folder, token: &StopToken, request: u64) -> Option<Vec<u8>> {
     loop {
         // A turn that has stopped admits no answer.
         drop(token.register(|| {}).ok()?);
-        match folder.answer(request, limit) {
+        match folder.answer(request, ANSWER_LIMIT) {
             Ok(None) => thread::sleep(runs::POLL),
             Ok(answer) => return answer,
             Err(_) => return None,
         }
     }
-}
-
-fn line(token: &StopToken, limit: usize) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    stdio::input(token)
-        .take(limit as u64 + 1)
-        .read_until(b'\n', &mut bytes)
-        .ok()?;
-    Some(bytes)
-}
-
-fn frame(bytes: Vec<u8>, limit: usize) -> Option<(Value, Vec<u8>)> {
-    if bytes.len() > limit || !bytes.ends_with(b"\n") {
-        return None;
-    }
-    Some((serde_json::from_slice(&bytes).ok()?, bytes))
 }
 
 // Parsing keeps only the last of two equal keys. A repeated key or an escaped
@@ -97,13 +87,10 @@ fn exact(value: &Value, bytes: &[u8]) -> bool {
 
 /// Reads the answer to `request`: an approval, or a decline as the reason
 /// for it. Anything else, such as a note with an approval, is no answer.
-fn decision(host: &Host<'_>, request: u64) -> Option<Result<(), String>> {
-    let bytes = match &host.folder {
-        Some(folder) => answered(folder, host.out.token, request, ANSWER_LIMIT),
-        None => line(host.out.token, ANSWER_LIMIT),
-    }?;
-    let (reply, bytes) = frame(bytes, ANSWER_LIMIT)?;
-    if !exact(&reply, &bytes) {
+fn decision(folder: &Folder, token: &StopToken, request: u64) -> Option<Result<(), String>> {
+    let bytes = answered(folder, token, request)?;
+    let reply: Value = serde_json::from_slice(&bytes).ok()?;
+    if !bytes.ends_with(b"\n") || !exact(&reply, &bytes) {
         return None;
     }
     if reply == json!({"request":request,"allow":true}) {
@@ -117,14 +104,6 @@ fn decision(host: &Host<'_>, request: u64) -> Option<Result<(), String>> {
         && note(text)
         && Redactor::new(None).redact(text) == text)
         .then(|| Err(format!("{NOTED}{}", reply["note"])))
-}
-
-pub(super) fn prompt(token: &StopToken) -> Result<String, (u8, &'static str)> {
-    let limit = crate::MAX_PROMPT * 6 + 3;
-    match line(token, limit).and_then(|bytes| frame(bytes, limit)) {
-        Some((Value::String(prompt), _)) => check_prompt(prompt),
-        _ => Err((2, "Expected a Desktop prompt.")),
-    }
 }
 
 fn deny(reason: &str) -> Verdict {
@@ -170,7 +149,7 @@ pub(super) fn review(
     call_id: &str,
     verdict: Verdict,
 ) -> Result<Verdict, Stop> {
-    let Some(last) = host.review else {
+    let Some(review) = &mut host.review else {
         return Ok(verdict);
     };
     if verdict.decision == Decision::Deny
@@ -225,27 +204,22 @@ pub(super) fn review(
         }
         _ => return Ok(verdict),
     };
-    let request = last + 1;
-    host.review = Some(request);
+    review.asked += 1;
+    let (folder, request) = (review.folder.clone(), review.asked);
     host.replied().map_err(|_| Stop::Output)?;
     let mut event = json!({"type":"desktop.review", "request":request, "call_id":call_id,
         "tool":name,"path":target,"preview":text});
     // Settled before the question is asked. One that Desktop could have put
     // to the user waits for its answer, even if Desktop then goes away.
-    let alone = host
-        .folder
-        .as_ref()
-        .is_some_and(|folder| folder.mode() == runs::Mode::Alone && !folder.attended());
+    let alone = folder.mode() == runs::Mode::Alone && !folder.attended();
     if alone {
         event["allowed"] = true.into();
-    } else if let Some(folder) = &host.folder
-        && !matches!(folder.answer(request, ANSWER_LIMIT), Ok(None))
-    {
+    } else if !matches!(folder.answer(request, ANSWER_LIMIT), Ok(None)) {
         // Nobody can have answered a question that was not asked.
         return Err(Stop::Input);
     }
     host.out.line(&event).map_err(|_| Stop::Output)?;
-    if !alone && let Err(reason) = decision(host, request).ok_or(Stop::Input)? {
+    if !alone && let Err(reason) = decision(&folder, host.out.token, request).ok_or(Stop::Input)? {
         return Ok(deny(&reason));
     }
     if let Some(expected) = before

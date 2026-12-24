@@ -1,7 +1,7 @@
 //! `axio ask`: one task without a terminal. It never prompts. Calls that
 //! the approval rules allow run; calls that need approval are refused,
-//! and reported to the model and the user. The opt-in Desktop pipe can
-//! answer a single request at a time for selected tools.
+//! and reported to the model and the user. A turn that Axio Desktop starts
+//! can instead ask it about selected tools, one request at a time.
 
 use std::cell::{RefCell, RefMut};
 use std::ffi::OsString;
@@ -50,7 +50,6 @@ const FINISH_LIMIT: Duration = Duration::from_secs(1);
 pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 struct Options {
-    desktop_review: bool,
     desktop_run: Option<String>,
     strict: bool,
     help: bool,
@@ -69,7 +68,6 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         .into_owned()
     };
     let mut options = Options {
-        desktop_review: false,
         desktop_run: None,
         strict: false,
         help: false,
@@ -113,10 +111,6 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                 }
                 "--strict" if inline.is_none() => {
                     options.strict = true;
-                    continue;
-                }
-                "--desktop-review" if inline.is_none() => {
-                    options.desktop_review = true;
                     continue;
                 }
                 "--desktop-run" => {
@@ -229,24 +223,10 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         Ok(options) => options,
         Err(message) => return report(2, &message),
     };
-    if options.desktop_review
-        && (!print_mode
-            || !options.json
-            || !options.strict
-            || options.prompt.is_some()
-            || io::stdin().is_terminal()
-            || io::stdout().is_terminal())
-    {
-        return report(
-            2,
-            "Desktop review requires --print --json --strict and piped input and output.",
-        );
-    }
     if options.desktop_run.is_some()
         && (!print_mode
             || !options.json
             || !options.strict
-            || options.desktop_review
             || options.prompt.is_some()
             || io::stdout().is_terminal())
     {
@@ -329,7 +309,6 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         None if io::stdin().is_terminal() => {
             Err((2, "Expected a prompt as an argument or on stdin."))
         }
-        None if options.desktop_review => desktop::prompt(&token),
         None if print_mode => crate::read_print_prompt(stdio::input(&token)),
         None => crate::read_prompt(stdio::input(&token)),
     };
@@ -464,17 +443,16 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         provider: provider.session(session.id()),
         history: branch.history,
     };
-    let review = folder.as_ref().map_or(options.desktop_review, |folder| {
-        folder.mode() != runs::Mode::Read
-    });
-    let instructions = if review {
+    let review = folder
+        .filter(|folder| folder.mode() != runs::Mode::Read)
+        .map(|folder| desktop::Review { folder, asked: 0 });
+    let instructions = if review.is_some() {
         context::review_instructions(&found, environment.as_deref())
     } else {
         context::instructions(&found, environment.as_deref())
     };
     let output = Output {
-        review: review.then_some(0),
-        folder,
+        review,
         strict: options.strict,
         json: options.json,
         listed,
@@ -511,8 +489,7 @@ struct Tools {
 /// How the run reports: as text, or as JSON events starting with `listed`
 /// after `turn.started`. `spent` is what the session spent before.
 struct Output {
-    review: Option<u64>,
-    folder: Option<Arc<Folder>>,
+    review: Option<desktop::Review>,
     strict: bool,
     json: bool,
     listed: Vec<Value>,
@@ -552,10 +529,8 @@ fn strict_error(calls: &[Called], lingering: bool) -> Option<String> {
 /// What the run reports and records, shared by the event sink and the
 /// executor.
 struct Host<'t> {
-    /// The last question asked in Desktop, when it decides.
-    review: Option<u64>,
-    /// Where answers arrive, unless they come on standard input.
-    folder: Option<Arc<Folder>>,
+    /// Set when Desktop decides about each change.
+    review: Option<desktop::Review>,
     json: bool,
     /// The `settings` and `instructions` events, written after
     /// `turn.started`.
@@ -594,7 +569,6 @@ impl Run {
         let json = output.json;
         let host = RefCell::new(Host {
             review: output.review,
-            folder: output.folder,
             json,
             listed: output.listed,
             out: Out {
@@ -800,7 +774,7 @@ pub(crate) fn stopped(stop: Stop, provider: &Provider, max_steps: u32) -> String
             "Reached the step limit of {max_steps} requests; the last reply still called tools."
         ),
         Stop::Tool => "A tool could not run.".into(),
-        Stop::Input => "Could not read stdin.".into(),
+        Stop::Input => "Could not read the answer from Desktop.".into(),
     }
 }
 
