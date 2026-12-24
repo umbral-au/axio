@@ -408,11 +408,11 @@ async fn check_queued(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::QueueFollowUp, w, cx);
             assert!(app.editor.text().is_empty());
             app.act(Command::SendQueued, w, cx);
+            // The check can end between two polls, so start it and act here.
+            app.send_due(w, cx);
+            assert_eq!(app.project().chat().queue_state(), "Sending…");
+            app.act(Command::NextFollowUp, w, cx);
         })
-        .unwrap();
-    wait_queue(handle, cx, "Sending…").await;
-    handle
-        .update(cx, |app, w, cx| app.act(Command::NextFollowUp, w, cx))
         .unwrap();
     wait_queue(handle, cx, "Waits for your edit").await;
     handle
