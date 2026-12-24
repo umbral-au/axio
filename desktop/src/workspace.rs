@@ -60,6 +60,7 @@ impl Axio {
             chat.transcript.as_ref().map(Vec::len).hash(&mut state);
             chat.saved_start().hash(&mut state);
             chat.saved_cursor.hash(&mut state);
+            (chat.earlier, chat.agent.held()).hash(&mut state);
             for answer in &chat.agent.history {
                 (answer.prompt.len(), answer.text.len(), answer.status).hash(&mut state);
                 (answer.cause, answer.details).hash(&mut state);
@@ -152,6 +153,15 @@ impl Axio {
                         self.sync_transcript();
                         self.transcript.start();
                         cx.notify();
+                    }
+                    return;
+                }
+                (Some("go-on"), Some(turn), None) => {
+                    return self.act(Command::GoOn(turn as u64), window, cx);
+                }
+                (Some("stop"), Some(turn), None) => {
+                    if chat.agent.target() == Some(turn as u64) {
+                        self.act(Command::Stop, window, cx);
                     }
                     return;
                 }
@@ -870,9 +880,7 @@ impl Axio {
                     return;
                 }
                 let latest = history.cursor.page == history.cursor.pages;
-                chat.transcript = Some(history.parts);
-                chat.saved_cursor = Some(history.cursor);
-                chat.earlier_parts = 0;
+                chat.show_saved(history.parts, history.cursor);
                 app.sync_transcript();
                 if let Some(search) = search {
                     if search.scope == saved::Scope::Messages {

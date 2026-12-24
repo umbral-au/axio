@@ -1,0 +1,383 @@
+//! Turns that went on, or ended, while no window followed them. The next
+//! launch picks them up, lists them and shows each in its chat.
+use super::*;
+use project::{Chat, Earlier};
+use std::time::{Duration, Instant};
+
+// An engine that has not said anything by then is listed as it is.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+/// A turn whose project is not open in this window.
+pub struct Returned {
+    pub root: PathBuf,
+    pub chat: Chat,
+}
+
+impl Returned {
+    fn pick_up(dir: &Path) -> std::io::Result<Self> {
+        let mut chat = Chat::default();
+        let (root, continues) = chat.agent.attach(dir)?;
+        if continues {
+            chat.earlier = Earlier::Waits;
+        }
+        Ok(Self { root, chat })
+    }
+
+    pub fn project(&self) -> String {
+        let name = self.root.file_name().unwrap_or(self.root.as_os_str());
+        name.to_string_lossy().into_owned()
+    }
+
+    /// Reads what the turn did. True if anything changed.
+    pub fn pump(&mut self) -> bool {
+        let running = self.chat.agent.running();
+        let changed = self.chat.agent.pump();
+        // No file of this project is open here, so none has unsaved edits.
+        let approved = self.chat.agent.approve_alone(|_| false);
+        self.chat.unread |= running && !self.chat.agent.running();
+        changed || approved
+    }
+}
+
+/// The turns found at launch, until they are listed.
+pub struct Arrivals {
+    turns: Vec<u64>,
+    since: Instant,
+}
+
+// Counts turns by how they stand, the ones that need the user first.
+fn summary<'a>(chats: impl Iterator<Item = &'a Chat>) -> String {
+    let mut counts = [0; 6];
+    for chat in chats {
+        let ended = chat.agent.history.last().map_or("", agent::Answer::label);
+        let kind = match ended {
+            _ if chat.agent.pending_review().is_some() => 0,
+            _ if chat.agent.running() => 1,
+            "Done" | "Errors" | "Declined" | "Blocked" => 2,
+            "Stopped" => 3,
+            "Unknown" => 5,
+            _ => 4,
+        };
+        counts[kind] += 1;
+    }
+    let words = [
+        "waiting for your answer",
+        "still working",
+        "finished",
+        "stopped",
+        "did not finish",
+        "from another version of Axio",
+    ];
+    let parts: Vec<_> = counts
+        .iter()
+        .zip(words)
+        .filter(|(count, _)| **count > 0)
+        .map(|(count, words)| format!("{count} {words}"))
+        .collect();
+    format!("While Axio was closed: {}.", parts.join(", "))
+}
+
+impl Axio {
+    /// Follows every turn that no window follows. Call before projects open,
+    /// so each turn is in its chat before another can start there.
+    pub fn pick_up_turns(&mut self) {
+        let found = drafts::data_dir().and_then(|data| agent::left(&data));
+        let dirs = match found {
+            Ok(dirs) => dirs,
+            Err(e) => return self.fail(format!("Could not look for earlier turns. {e}")),
+        };
+        let mut unreadable = 0;
+        let mut turns = Vec::new();
+        for dir in dirs {
+            match Returned::pick_up(&dir) {
+                Ok(turn) => {
+                    turns.push(turn.chat.agent.latest_id);
+                    self.returned.push(turn);
+                }
+                Err(_) => unreadable += 1,
+            }
+        }
+        if unreadable > 0 {
+            self.fail(format!("{unreadable} of the turns that ran while Axio was closed can’t be read. Their files stay in Axio’s data folder for a week."));
+        }
+        if !turns.is_empty() {
+            self.arrivals = Some(Arrivals {
+                turns,
+                since: Instant::now(),
+            });
+        }
+    }
+
+    /// Moves the turns of a project that has just opened into its chats.
+    pub fn place_turns(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let root = &self.projects[i].root;
+        let (here, other) = std::mem::take(&mut self.returned)
+            .into_iter()
+            .partition(|turn| turn.root == *root);
+        self.returned = other;
+        for turn in here {
+            self.projects[i].place_turn(turn.chat);
+        }
+        if self.projects[i].work.running() {
+            self.watch_work(window, cx);
+        }
+    }
+
+    /// Whether the work loop still has something to do here.
+    pub fn expects_turns(&self) -> bool {
+        self.arrivals.is_some() || self.returned.iter().any(|t| t.chat.agent.running())
+    }
+
+    /// Says what happened while Axio was closed, once each turn was read and
+    /// the projects are open. The list opens unless the user is busy.
+    pub fn show_arrivals(&mut self, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(arrivals) = &self.arrivals else {
+            return;
+        };
+        let opening = self.place.as_ref().is_some_and(drafts::Place::reopening)
+            || self.projects.iter().any(|p| p.loading);
+        let starting = |c: &Chat| {
+            c.agent
+                .history
+                .last()
+                .is_some_and(|a| a.status == "Starting")
+        };
+        let here = |c: &&Chat| arrivals.turns.contains(&c.agent.latest_id);
+        let unread = changed || self.chats().filter(here).any(starting);
+        if opening || self.decision_pending(window) {
+            return;
+        }
+        if unread && arrivals.since.elapsed() < PATIENCE {
+            return;
+        }
+        let said = summary(self.chats().filter(here));
+        self.arrivals = None;
+        let idle = self.picker.is_none()
+            && self.input.is_none()
+            && self.find.is_none()
+            && self.editor.text() == self.project().chat().note;
+        if idle {
+            self.tell(said);
+            self.open_picker(Command::ActivityList, window, cx);
+        } else {
+            self.tell(format!("{said} Open Activity to see them."));
+        }
+        cx.notify();
+    }
+
+    /// Opens the project of a turn that is not in any open one.
+    pub fn open_returned(&mut self, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = |r: &Returned| r.chat.agent.latest_id == turn;
+        let Some(root) = self
+            .returned
+            .iter()
+            .find(|r| wanted(r))
+            .map(|r| r.root.clone())
+        else {
+            return;
+        };
+        if !self.open(&root, window, cx) {
+            return self.offer_stop(turn, window, cx);
+        }
+        // The folder can now have another path than when the turn was sent.
+        if let Some(n) = self.returned.iter().position(wanted) {
+            let chat = self.returned.remove(n).chat;
+            self.project_mut().place_turn(chat);
+        }
+        self.display(window, cx);
+        let i = self.index;
+        let chats = &self.projects[i].work.chats;
+        if let Some(n) = chats.iter().position(|c| c.agent.latest_id == turn) {
+            self.act(Command::Chat(i, n), window, cx);
+        }
+        self.watch_work(window, cx);
+    }
+
+    // A turn whose folder is gone can only be stopped from here.
+    fn offer_stop(&mut self, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self
+            .returned
+            .iter()
+            .find(|r| r.chat.agent.target() == Some(turn))
+        else {
+            return;
+        };
+        let detail = format!(
+            "{} could not be opened, so Axio cannot show this chat. Stopping ends the turn now and saves the chat.",
+            at.root.display()
+        );
+        let title = format!("Stop “{}”?", at.chat.label());
+        let choices = [PromptButton::cancel("Cancel"), PromptButton::new("Stop it")];
+        let answer = window.prompt(PromptLevel::Warning, &title, Some(&detail), &choices, cx);
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let stop = matches!(answer.await, Ok(1));
+            let _ = this.update(cx, |app, cx| {
+                app.confirming = false;
+                if stop {
+                    for returned in &mut app.returned {
+                        returned.chat.agent.stop_target(turn);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Loads what came before a turn from an earlier window, once its engine
+    /// has let go of the chat.
+    pub fn read_earlier(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for i in 0..self.projects.len() {
+            let p = &mut self.projects[i];
+            let root = p.root.clone();
+            for chat in &mut p.work.chats {
+                let Some(id) = chat.agent.session.clone() else {
+                    continue;
+                };
+                if chat.earlier != Earlier::Waits || chat.agent.running() {
+                    continue;
+                }
+                chat.earlier = Earlier::Reading;
+                let turns = chat.agent.history.len();
+                let (root, session) = (root.clone(), id.clone());
+                let task = cx.background_executor().spawn(async move {
+                    let exe = work::executable().map_err(|_| "")?;
+                    saved::transcript_selected(&exe, &root, &session, None)
+                });
+                cx.spawn_in(window, async move |this, cx| {
+                    let read = task.await;
+                    let _ = this.update_in(cx, |app, window, cx| {
+                        app.show_earlier(i, &id, turns, read, window, cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    fn show_earlier(
+        &mut self,
+        i: usize,
+        session: &str,
+        turns: usize,
+        read: Result<saved::Transcript, &'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let p = &mut self.projects[i];
+        let Some(n) = p.work.chats.iter().position(|c| {
+            c.earlier == Earlier::Reading && c.agent.session.as_deref() == Some(session)
+        }) else {
+            return;
+        };
+        let shown = n == p.selected && i == self.index;
+        let chat = &mut p.work.chats[n];
+        if chat.agent.running() || chat.agent.history.len() != turns {
+            // Another turn began, which the copy may have in part.
+            chat.earlier = Earlier::Waits;
+            return self.watch_work(window, cx);
+        }
+        let Ok(read) = read else {
+            chat.earlier = Earlier::Failed;
+            return;
+        };
+        chat.earlier = Earlier::Shown;
+        chat.repeats = turns;
+        chat.saved_recall = read.recall;
+        chat.show_saved(read.parts, read.cursor);
+        if shown {
+            self.editor
+                .set_prompts(&self.projects[i].work.chats[n].recall());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{Mode, tests::*};
+    use serde_json::json;
+
+    fn settled(dir: &Path) -> Returned {
+        let mut turn = Returned::pick_up(dir).unwrap();
+        // One look is enough once its reader has caught up.
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(5));
+            turn.pump();
+        }
+        turn
+    }
+
+    #[test]
+    fn every_turn_that_went_on_is_counted_by_what_it_needs() {
+        let data = project::fixture();
+        let started = json!({"type":"turn.started","session":"bay","version":1});
+        let call = json!({"type":"tool_call","call_id":"c","name":"shell","arguments":"{\"command\":\"make\"}"});
+        let asks = [
+            started.clone(),
+            json!({"type":"item.started","id":1,"item":call}),
+            json!({"type":"item.completed","id":1,"item":call}),
+            json!({"type":"desktop.review","request":1,"call_id":"c","tool":"shell","path":"","preview":"make"}),
+        ];
+        let review = Some(Mode::Review);
+        let (done, engine) = left_behind(&data, review, None, &whole_turn("reef", "High."));
+        engine.unlock().unwrap();
+        let (cut, engine) = left_behind(&data, review, None, &asks);
+        engine.unlock().unwrap();
+        std::fs::write(cut.join("answer-1"), "{\"allow\":true}").unwrap();
+        let (waits, _a) = left_behind(&data, review, Some("bay"), &asks);
+        let (alone, _b) = left_behind(&data, Some(Mode::Alone), None, &asks);
+        let (works, _c) = left_behind(&data, Some(Mode::ReadOnly), None, &[started]);
+        let (other, _d) = left_behind(&data, None, None, &[]);
+
+        let turns: Vec<_> = [&done, &cut, &waits, &alone, &works, &other]
+            .map(|dir| settled(dir))
+            .into();
+        assert_eq!(
+            summary(turns.iter().map(|t| &t.chat)),
+            "While Axio was closed: 2 waiting for your answer, 2 still working, 1 finished, 1 did not finish."
+        );
+        assert_eq!(
+            summary(turns[..1].iter().map(|t| &t.chat)),
+            "While Axio was closed: 1 finished."
+        );
+        // The turn that worked without asking did not answer itself.
+        assert!(!alone.join("answer-1").exists());
+        assert!(!waits.join("answer-1").exists());
+        let unread: Vec<_> = turns.iter().map(|t| t.chat.unread).collect();
+        assert_eq!(unread, [true, true, false, false, false, false]);
+        assert!(turns[2].chat.earlier == Earlier::Waits);
+        assert!(turns[3].chat.earlier == Earlier::Shown);
+        assert!(
+            turns[1]
+                .chat
+                .agent
+                .activity()
+                .contains("an action may have partly run")
+        );
+        assert_eq!(
+            turns[0].project(),
+            data.file_name().unwrap().to_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn an_action_goes_on_by_itself_only_after_the_user_chose_that() {
+        let data = project::fixture();
+        let call =
+            json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
+        let start = whole_turn("bay", "").swap_remove(0);
+        for kept in [false, true] {
+            let events = [start.clone(), call.clone()];
+            let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &events);
+            if kept {
+                std::fs::write(dir.join("keep"), "{\"seen\":0}\n").unwrap();
+            }
+            let turn = settled(&dir);
+            assert_eq!(dir.join("answer-1").exists(), kept);
+            assert_eq!(turn.chat.agent.held().is_some(), !kept);
+        }
+    }
+}

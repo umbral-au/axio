@@ -1,0 +1,363 @@
+//! What closing the window asks, and what then happens to agents that are
+//! still at work. Nothing closes, stops or works on without an answer.
+use super::*;
+use project::Chat;
+use std::collections::BTreeSet;
+
+// A longer list would push the buttons off a small screen.
+const LISTED: usize = 8;
+const TERMINALS: &str = "Open terminals will close and their running commands will stop.";
+
+/// An agent at work, as the question names it.
+struct AtWork {
+    turn: u64,
+    project: String,
+    chat: String,
+    stance: &'static str,
+    alone: bool,
+    asks: bool,
+    queued: bool,
+}
+
+impl AtWork {
+    fn new(project: String, chat: &Chat) -> Option<Self> {
+        let agent = &chat.agent;
+        let alone = agent.alone() || agent.held().is_some();
+        Some(Self {
+            turn: agent.target()?,
+            project,
+            chat: chat.label(),
+            stance: agent.stance(),
+            alone,
+            asks: agent.reviewing() && !alone || agent.pending_review().is_some(),
+            queued: !chat.follow_ups.is_empty(),
+        })
+    }
+}
+
+fn question(agents: &[AtWork], terminals: bool) -> (String, String) {
+    let title = match agents {
+        [_] => "Let your agent keep working?".to_owned(),
+        _ => format!("Let your {} agents keep working?", agents.len()),
+    };
+    let mut detail = String::new();
+    for agent in agents.iter().take(LISTED) {
+        detail.push_str(&format!(
+            "{} · {}: {}\n",
+            agent.project, agent.chat, agent.stance
+        ));
+    }
+    if agents.len() > LISTED {
+        detail.push_str(&format!("and {} more\n", agents.len() - LISTED));
+    }
+    detail.push_str("\nKeep working lets each turn go on after Axio closes.");
+    if agents.iter().any(|a| a.asks) {
+        detail.push_str(
+            " An agent that asks first waits with its question until you open Axio again.",
+        );
+    }
+    if agents.iter().any(|a| a.alone) {
+        detail.push_str(" An agent that works without asking goes on changing files and running commands. Your deny rules still apply.");
+    }
+    if agents.iter().any(|a| a.queued) {
+        detail.push_str(" Queued messages are not sent.");
+    }
+    detail.push_str(
+        "\n\nStopping ends each turn now and saves its chat. Logging out or restarting the computer stops them too.",
+    );
+    if terminals {
+        detail.push_str("\n\n");
+        detail.push_str(TERMINALS);
+    }
+    (title, detail)
+}
+
+impl Axio {
+    fn at_work(&self) -> Vec<AtWork> {
+        let open = self.projects.iter().enumerate().flat_map(|(i, p)| {
+            let name = move || ui::project_label(&self.projects, i);
+            let chats = p.work.chats.iter();
+            chats.filter_map(move |chat| AtWork::new(name(), chat))
+        });
+        let away = self.returned.iter();
+        open.chain(away.filter_map(|r| AtWork::new(r.project(), &r.chat)))
+            .collect()
+    }
+
+    fn terminals_open(&self) -> bool {
+        self.projects.iter().any(|p| p.work.terminals.running())
+    }
+
+    // What closing would lose, apart from turns and terminals.
+    fn losses(&self, incomplete: bool, unavailable: bool) -> Option<&'static str> {
+        let any = |of: fn(&Project) -> bool| self.projects.iter().any(of);
+        Some(if unavailable {
+            "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
+        } else if !incomplete && !any(Project::unkept) {
+            return None;
+        } else if any(Project::loses_follow_ups) {
+            "Queued follow-ups without a recovery copy will be lost. Unsaved work without a recovery copy will be lost."
+        } else if incomplete {
+            "Some drafts could not be backed up. Save a copy before closing to keep them."
+        } else if any(|p| p.keep.is_some() && p.dirty() && p.expires_soon()) {
+            "Some drafts or queued follow-ups are close to their seven-day limit and may be gone when you return. Save or send them to keep them. Work without a recovery copy will be lost."
+        } else if any(|p| p.drafts.is_some()) {
+            "Only projects with recovery enabled keep eligible drafts. Other unsaved edits will be lost."
+        } else {
+            "Unsaved edits and drafts will be lost."
+        })
+    }
+
+    pub(super) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.projects.iter().any(|p| p.git_writing) {
+            self.tell("Wait for Git to finish before closing.");
+            cx.notify();
+            return false;
+        }
+        if self.creating_worktree {
+            self.tell("Wait for Git to finish creating the worktree before closing.");
+            cx.notify();
+            return false;
+        }
+        if self.decision_pending(window) {
+            return false;
+        }
+        self.capture();
+        let mut incomplete = false;
+        for project in &mut self.projects {
+            let _ = project.save_queues(drafts::now());
+            incomplete |= !matches!(project.flush_recovery(false), Ok(0));
+        }
+        let unavailable: BTreeSet<_> = self
+            .projects
+            .iter()
+            .flat_map(Project::unavailable_files)
+            .collect();
+        let losses = self.losses(incomplete, !unavailable.is_empty());
+        let agents = !self.at_work().is_empty();
+        let terminals = self.terminals_open();
+        if losses.is_none() && !agents && !terminals {
+            self.shut();
+            return true;
+        }
+        self.closing = true;
+        let first = (losses.is_some() || !agents).then(|| {
+            let mut detail = losses.unwrap_or_default().to_owned();
+            if agents {
+                detail.push_str("\n\nAxio asks about your agents next.");
+            } else if terminals {
+                detail.push_str("\n\n");
+                detail.push_str(TERMINALS);
+            }
+            let accept = if agents {
+                "Continue"
+            } else {
+                "Close workspace"
+            };
+            window.prompt(
+                PromptLevel::Warning,
+                "Close this workspace?",
+                Some(detail.trim_start()),
+                &[PromptButton::cancel("Cancel"), PromptButton::new(accept)],
+                cx,
+            )
+        });
+        let mut next = match first {
+            None => self.ask_about_agents(window, cx),
+            Some(_) => None,
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            // The turns the user was asked about, and whether they work on.
+            let mut answer = Some((BTreeSet::new(), false));
+            if let Some(first) = first {
+                if matches!(first.await, Ok(1)) {
+                    // Some may have ended while that question was open.
+                    let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
+                    next = asked.ok().flatten();
+                } else {
+                    answer = None;
+                }
+            }
+            if let Some((asked, reply)) = next {
+                answer = match reply.await {
+                    Some(1) => Some((asked, false)),
+                    Some(2) => Some((asked, true)),
+                    _ => None,
+                };
+            }
+            let _ = this.update_in(cx, |app, window, cx| {
+                app.closing = false;
+                if let Some((asked, keep)) = answer
+                    && app.finish_closing(&unavailable, &asked, keep)
+                {
+                    window.remove_window();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        false
+    }
+
+    // Asks about the turns at work now, and names them for the answer.
+    fn ask_about_agents(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(BTreeSet<u64>, impl Future<Output = Option<usize>> + use<>)> {
+        let agents = self.at_work();
+        if agents.is_empty() {
+            return None;
+        }
+        let (title, detail) = question(&agents, self.terminals_open());
+        let stop = if agents.len() == 1 {
+            "Stop it"
+        } else {
+            "Stop them"
+        };
+        let choices = [
+            PromptButton::cancel("Cancel"),
+            PromptButton::new(stop),
+            PromptButton::new("Keep working"),
+        ];
+        let reply = window.prompt(PromptLevel::Warning, &title, Some(&detail), &choices, cx);
+        let turns = agents.iter().map(|a| a.turn).collect();
+        Some((turns, async move { reply.await.ok() }))
+    }
+
+    // Does what the user chose. Only the turns in `asked` were part of that.
+    fn finish_closing(
+        &mut self,
+        unavailable: &BTreeSet<PathBuf>,
+        asked: &BTreeSet<u64>,
+        keep: bool,
+    ) -> bool {
+        if self
+            .projects
+            .iter()
+            .flat_map(Project::unavailable_files)
+            .any(|path| !unavailable.contains(&path))
+        {
+            self.fail(
+                "A file became unavailable. Workspace kept open. Save a copy before closing.",
+            );
+            return false;
+        }
+        if keep && !self.keep_agents(asked) {
+            self.fail("Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder.");
+            return false;
+        }
+        for chat in self.chats_mut() {
+            match chat.agent.target().filter(|turn| asked.contains(turn)) {
+                // All of them stop at once, before any is waited for.
+                Some(turn) if !keep => _ = chat.agent.stop_target(turn),
+                _ => chat.agent.leave(),
+            }
+        }
+        self.shut();
+        true
+    }
+
+    // Records the choice for every turn, or for none of them.
+    fn keep_agents(&mut self, asked: &BTreeSet<u64>) -> bool {
+        // Axio still sees here which files have unsaved edits. The engine won't.
+        for p in &mut self.projects {
+            for chat in &mut p.work.chats {
+                chat.agent.pump();
+                chat.agent.approve_alone(|path| {
+                    work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
+                });
+            }
+        }
+        for turn in &mut self.returned {
+            turn.pump();
+        }
+        let kept = self
+            .chats()
+            .filter(|c| c.agent.target().is_some_and(|turn| asked.contains(&turn)))
+            .all(|c| c.agent.keep().is_ok());
+        if !kept {
+            for chat in self.chats_mut() {
+                chat.agent.forget_choice();
+            }
+        }
+        kept
+    }
+
+    // Ends what is left and saves for the last time, before the platform can
+    // end the app.
+    fn shut(&mut self) {
+        #[cfg(unix)]
+        self.close_shells();
+        self.close_place();
+        for project in &mut self.projects {
+            project.finish_recovery();
+            project.selected = 0;
+            project.work = Default::default();
+        }
+        self.returned.clear();
+    }
+
+    /// The platform ends the app without a question, as when the user logs
+    /// out. Nobody chose to let an agent work on, so each one stops. Its
+    /// folder stays, so the next launch can say so.
+    pub(super) fn stop_agents(&mut self) {
+        for chat in self.chats_mut() {
+            chat.agent.quit();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(project: &str, stance: &'static str, alone: bool, asks: bool) -> AtWork {
+        AtWork {
+            turn: 1,
+            project: project.into(),
+            chat: "Check the tide table".into(),
+            stance,
+            alone,
+            asks,
+            queued: false,
+        }
+    }
+
+    #[test]
+    fn the_question_names_each_agent_and_only_what_applies() {
+        let (title, detail) = question(&[agent("shore", "reads only", false, false)], false);
+        assert_eq!(title, "Let your agent keep working?");
+        assert!(detail.starts_with("shore · Check the tide table: reads only\n\n"));
+        for absent in ["asks first", "without asking", "Queued", "terminals"] {
+            assert!(!detail.contains(absent), "{absent}: {detail}");
+        }
+
+        let mut second = agent("reef", "works without asking", true, false);
+        second.queued = true;
+        let first = agent("shore", "waiting for your answer", false, true);
+        let (title, detail) = question(&[first, second], true);
+        assert_eq!(title, "Let your 2 agents keep working?");
+        for present in [
+            "shore · Check the tide table: waiting for your answer\n",
+            "reef · Check the tide table: works without asking\n",
+            "waits with its question until you open Axio again",
+            "goes on changing files and running commands",
+            "Queued messages are not sent",
+            "Open terminals will close",
+        ] {
+            assert!(detail.contains(present), "{present}: {detail}");
+        }
+    }
+
+    #[test]
+    fn a_long_list_of_agents_leaves_room_for_the_buttons() {
+        let agents: Vec<_> = (0..11)
+            .map(|n| agent(&format!("bay-{n}"), "reads only", false, false))
+            .collect();
+        let (title, detail) = question(&agents, false);
+        assert_eq!(title, "Let your 11 agents keep working?");
+        assert!(detail.contains("bay-7 ") && !detail.contains("bay-8 "));
+        assert!(detail.contains("\nand 3 more\n"));
+    }
+}

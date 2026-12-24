@@ -181,20 +181,12 @@ impl Axio {
                 .child(muted(keys::hint("⌘P", "Ctrl+P"))),
             );
         }
-        let waiting = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.work.chats)
-            .filter(|c| !c.archived && c.agent.pending_review().is_some())
-            .count();
-        let running: usize = self.projects.iter().map(|p| p.work.active_count()).sum();
-        let unread = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.work.chats)
-            .filter(|c| c.unread && !c.archived)
-            .count();
-        if self.input.is_none() && self.projects.iter().any(|p| !p.root.as_os_str().is_empty()) {
+        let count = |of: fn(&project::Chat) -> bool| self.chats().filter(|c| of(c)).count();
+        let waiting = count(|c| !c.archived && c.agent.pending_review().is_some());
+        let running = count(|c| c.agent.running());
+        let unread = count(|c| c.unread && !c.archived);
+        let open = self.projects.iter().any(|p| !p.root.as_os_str().is_empty());
+        if self.input.is_none() && (open || !self.returned.is_empty()) {
             top = top.child(
                 button(
                     "activity",

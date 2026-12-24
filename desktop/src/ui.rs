@@ -2624,6 +2624,8 @@ impl Axio {
         };
         let fixed = if agent.alone() {
             Some("Working without asking")
+        } else if agent.held().is_some() {
+            Some("Waits before its next change")
         } else if agent.reviewing() {
             Some("Review each action")
         } else if agent.running() {

@@ -44,7 +44,7 @@ impl Default for Work {
         }
     }
 }
-fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, target: &Path) -> bool {
+pub(super) fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, target: &Path) -> bool {
     let resolved = std::cell::OnceCell::new();
     buffers.iter().any(|(name, buffer)| {
         if !buffer.dirty() && buffer.conflict.is_none() {
@@ -247,6 +247,15 @@ impl Axio {
     pub fn work_mut(&mut self) -> &mut Work {
         &mut self.project_mut().work
     }
+    /// Every chat, also those of turns whose project is not open.
+    pub fn chats(&self) -> impl Iterator<Item = &Chat> {
+        let open = self.projects.iter().flat_map(|p| &p.work.chats);
+        open.chain(self.returned.iter().map(|r| &r.chat))
+    }
+    pub fn chats_mut(&mut self) -> impl Iterator<Item = &mut Chat> {
+        let open = self.projects.iter_mut().flat_map(|p| &mut p.work.chats);
+        open.chain(self.returned.iter_mut().map(|r| &mut r.chat))
+    }
     pub fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.editor.view.focus_handle(cx), cx);
         self.editor.focus_text();
@@ -254,18 +263,13 @@ impl Axio {
     /// Keeps the count in the window title current. A covered window may not
     /// draw, so the work loop calls this as well as each draw.
     pub fn show_waiting(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let count = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.work.chats)
-            .filter(|c| c.waiting().any())
-            .count();
+        let count = self.chats().filter(|c| c.waiting().any()).count();
         if let Some(title) = self.badge.show(count) {
             // Setting a native title in the middle of a draw could re-enter it.
             cx.defer_in(window, move |_, window, _| window.set_window_title(&title));
         }
     }
-    fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return;
         }
@@ -350,6 +354,12 @@ impl Axio {
                             refresh |= i == app.index;
                         }
                     }
+                    for turn in &mut app.returned {
+                        let before = turn.chat.waiting();
+                        redraw |= turn.pump();
+                        signal |= attention::needed(active, before, turn.chat.waiting());
+                    }
+                    app.read_earlier(window, cx);
                     // Output on the other side does not change the hovered location.
                     if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
                     {
@@ -371,7 +381,9 @@ impl Axio {
                     if signal && !app.quiet {
                         window.request_attention();
                     }
-                    let busy = waits || app.projects.iter().any(|p| p.work.busy());
+                    app.show_arrivals(redraw, window, cx);
+                    let busy =
+                        waits || app.expects_turns() || app.projects.iter().any(|p| p.work.busy());
                     app.show_waiting(window, cx);
                     if refresh {
                         app.refresh_visible(window, cx);
@@ -384,7 +396,7 @@ impl Axio {
                             && let Some(filter) = picker.activity
                             && filter != picker::Filter::All
                         {
-                            picker.filter_activity(filter, &app.projects);
+                            picker.filter_activity(filter, &app.projects, &app.returned);
                         }
                         cx.notify();
                     }
@@ -515,6 +527,10 @@ impl Axio {
                 })
                 .min_by_key(|&pos| (pos <= here, pos));
         let Some((i, n)) = target else {
+            let away = self.returned.iter().find(|r| filter.includes(&r.chat));
+            if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
+                return self.open_returned(turn, window, cx);
+            }
             self.tell(if filter == picker::Filter::Unread {
                 "No unread replies."
             } else {

@@ -131,8 +131,22 @@ pub struct Chat {
     pub archived: bool,
     pub transcript: Option<Vec<crate::saved::Part>>,
     pub earlier_parts: usize,
+    pub earlier: Earlier,
+    // How many turns, from the first one here, the saved page has as well.
+    pub repeats: usize,
     pub saved_cursor: Option<crate::saved::Cursor>,
     pub saved_recall: Vec<String>,
+}
+
+/// The messages from before a turn that an earlier window started. Its chat
+/// cannot be read while the turn is at work.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Earlier {
+    #[default]
+    Shown,
+    Waits,
+    Reading,
+    Failed,
 }
 
 pub const MAX_FOLLOW_UPS: usize = 8;
@@ -281,6 +295,38 @@ impl Chat {
             link.push_str(&format!("/{}/{}", c.page, c.snapshot));
         }
         link
+    }
+
+    /// Shows a page of saved messages above the turns of this window. The
+    /// page can end with turns that are shown there too, which it leaves out.
+    pub fn show_saved(&mut self, mut parts: Vec<crate::saved::Part>, page: crate::saved::Cursor) {
+        if page.page == page.pages
+            && let Some(at) = self.repeated(&parts)
+        {
+            parts.truncate(at);
+        }
+        self.transcript = Some(parts);
+        self.saved_cursor = Some(page);
+        self.earlier_parts = 0;
+    }
+
+    // Leaves nothing out unless the page ends with exactly those questions.
+    fn repeated(&self, parts: &[crate::saved::Part]) -> Option<usize> {
+        let turns = self.agent.history.get(..self.repeats)?;
+        let asked: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .filter_map(|(at, part)| match part {
+                crate::saved::Part::Question(text) => Some((at, text.trim())),
+                _ => None,
+            })
+            .collect();
+        let last = asked.get(asked.len().checked_sub(turns.len())?..)?;
+        let same = turns
+            .iter()
+            .zip(last)
+            .all(|(turn, (_, text))| turn.recorded() && turn.prompt.trim() == *text);
+        last.first().filter(|_| same).map(|(at, _)| *at)
     }
 
     pub fn saved_start(&self) -> usize {
@@ -676,6 +722,45 @@ impl Project {
         self.work.chats.push(chat);
         self.work.chats.len() - 1
     }
+    /// Shows a turn that an earlier window started, in the chat it belongs to.
+    pub fn place_turn(&mut self, mut turn: Chat) -> usize {
+        let session = turn.agent.session.clone();
+        let open =
+            self.work.chats.iter_mut().position(|c| {
+                session.is_some() && c.agent.session == session && !c.agent.running()
+            });
+        if let Some(i) = open {
+            let chat = &mut self.work.chats[i];
+            chat.unread |= turn.unread;
+            chat.agent.adopt(turn.agent);
+            return i;
+        }
+        if let Some(id) = session {
+            self.apply_organization(&mut turn, &id);
+            self.attach_queue(&mut turn, &id, crate::drafts::now());
+            turn.archived = false;
+        }
+        self.work.chats.push(turn);
+        self.work.chats.len() - 1
+    }
+
+    /// Selects a chat that is open already, with the draft kept for it.
+    pub fn return_to(&mut self, chat: usize) {
+        let from = self.selected;
+        let own = self.returning.take().is_some_and(|(n, _)| n == from);
+        let collapsed = self.collapsed;
+        if own
+            && from != chat
+            && !self.chat().note.is_empty()
+            && self.work.chats[chat].note.is_empty()
+        {
+            self.shift_draft(chat);
+        } else {
+            self.choose_chat(chat);
+        }
+        self.collapsed = collapsed;
+    }
+
     pub fn new_chat(&mut self) {
         let mut next = Chat::default();
         let agent = &self.chat().agent;
@@ -822,6 +907,12 @@ impl Project {
         {
             return false;
         }
+        self.shift_draft(target);
+        true
+    }
+
+    fn shift_draft(&mut self, target: usize) {
+        let from = self.selected;
         // Keep the original expiry and budget priority. No new recovery
         // record, session identifier or intermediate copy goes to disk.
         let a = self.prompt_slot(from);
@@ -833,7 +924,6 @@ impl Project {
         self.choose_chat(target);
         self.chat_mut().note = note;
         self.chat_mut().cursor = cursor;
-        true
     }
     pub fn open(root: &Path) -> io::Result<Self> {
         let root = root.canonicalize()?;
@@ -1283,6 +1373,94 @@ pub fn diff(original: &str, working: &str) -> Review {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn turn(session: Option<&str>, prompt: &str) -> Chat {
+        let mut chat = Chat::default();
+        chat.agent.session = session.map(str::to_owned);
+        let mut answer = crate::agent::Answer::default();
+        answer.prompt = prompt.into();
+        chat.agent.history.push(answer);
+        chat
+    }
+
+    #[test]
+    fn a_turn_from_an_earlier_window_goes_to_its_chat_or_a_new_one() {
+        let mut p = Project::default();
+        p.chat_mut().note = "half a thought".into();
+        p.work.chats.push(turn(Some("bay"), "first"));
+        let mut later = turn(Some("bay"), "second");
+        later.unread = true;
+        assert_eq!(p.place_turn(later), 1);
+        assert_eq!(p.work.chats[1].prompts(), ["first", "second"]);
+        assert!(p.work.chats[1].unread);
+        // Nothing connects a turn that named no chat to one that has none.
+        assert_eq!(p.place_turn(turn(None, "third")), 2);
+        assert_eq!(p.place_turn(turn(Some("reef"), "fourth")), 3);
+        assert_eq!((p.selected, p.work.chats.len()), (0, 4));
+
+        // The next launch goes back to that chat, and so does its draft.
+        p.returning = Some((0, "key".into()));
+        p.return_to(3);
+        assert_eq!((p.selected, p.chat().note.as_str()), (3, "half a thought"));
+        assert!(p.work.chats[0].note.is_empty() && p.returning.is_none());
+        // A draft that belongs elsewhere stays there.
+        p.return_to(1);
+        assert_eq!(p.selected, 1);
+        assert_eq!(p.work.chats[3].note, "half a thought");
+    }
+
+    #[test]
+    fn saved_messages_leave_out_only_turns_that_are_shown_below_them() {
+        use crate::saved::{Cursor, Part};
+        let ask = |text: &str| Part::Question(text.into());
+        let say = |text: &str| Part::Reply(text.into());
+        let page = |page| Cursor {
+            page,
+            pages: 2,
+            snapshot: "s".into(),
+        };
+        let saved = || {
+            vec![
+                ask("go on"),
+                say("One."),
+                ask("go on\n"),
+                say("Two."),
+                Part::Interrupted,
+            ]
+        };
+        let recorded = |prompts: &[&str]| {
+            let mut chat = Chat::default();
+            for prompt in prompts {
+                chat.agent
+                    .history
+                    .push(crate::agent::tests::recorded(prompt));
+            }
+            chat.repeats = prompts.len();
+            chat
+        };
+        let mut chat = recorded(&["go on"]);
+        chat.show_saved(saved(), page(2));
+        assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..2]);
+        // A turn of this window came later, so no saved page has it.
+        let live = crate::agent::tests::recorded("and then?");
+        chat.agent.history.push(live);
+        chat.show_saved(saved(), page(2));
+        assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..2]);
+        // Another page has nothing of this turn.
+        chat.show_saved(saved(), page(1));
+        assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..]);
+        for mut chat in [
+            recorded(&[]),
+            recorded(&["go back"]),
+            recorded(&["go on", "go back"]),
+            recorded(&["go on", "go on", "go on"]),
+            turn(Some("bay"), "go on"),
+        ] {
+            chat.repeats = chat.repeats.max(usize::from(chat.agent.session.is_some()));
+            chat.show_saved(saved(), page(2));
+            assert_eq!(chat.transcript.unwrap()[..], saved()[..]);
+        }
+    }
 
     #[test]
     fn file_tabs_keep_open_order_wrap_and_cannot_discard_edits() {

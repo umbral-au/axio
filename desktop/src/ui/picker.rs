@@ -224,8 +224,11 @@ impl Axio {
             };
             let hint = if let Command::OpenHit(hit) = &e.command {
                 format!("Line {}", hit.at.line)
-            } else if let Command::Chat(i, n) = e.command {
-                let chat = &self.projects[i].work.chats[n];
+            } else if let Some(chat) = match e.command {
+                Command::Chat(i, n) => Some(&self.projects[i].work.chats[n]),
+                Command::Returned(turn) => crate::picker::turn_chat(&self.returned, turn),
+                _ => None,
+            } {
                 let mut hint = format!(
                     "{}{}",
                     if chat.unread { "New · " } else { "" },
@@ -269,6 +272,7 @@ impl Axio {
                 Command::Choose(_) | Command::Access => Icon::Chat,
                 Command::NewChat => Icon::Note,
                 Command::Chat(..)
+                | Command::Returned(_)
                 | Command::NextUnread
                 | Command::MoveDraft
                 | Command::MoveDraftTo(_) => Icon::Chat,

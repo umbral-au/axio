@@ -281,6 +281,14 @@ impl Axio {
     ) {
         let p = &mut self.projects[index];
         let selected = p.selected;
+        if let Some(chat) = p.work.chats.iter().position(|c| queues::owns(c, &key)) {
+            // A turn went on in it, or ended, while Axio was closed.
+            p.return_to(chat);
+            if self.index == index {
+                self.fill_chat(cx);
+            }
+            return;
+        }
         // Only a draft kept with this chat may return to it.
         let returning = Some((selected, key.clone()));
         let own = p.returning == returning;
