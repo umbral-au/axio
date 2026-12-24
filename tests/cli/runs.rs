@@ -429,6 +429,45 @@ fn a_choice_through_a_link_or_open_to_others_counts_as_no() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_choice_does_not_count_while_it_cannot_be_told_whether_an_app_is_there() {
+    let w = Workspace::new();
+    w.put("elsewhere", "");
+    let mut turn = alone(&w, json!([[write()], [{"text":"finished"}]]), |dir| {
+        keep(dir, 0);
+        std::os::unix::fs::symlink(w.0.join("elsewhere"), dir.join("desktop")).unwrap();
+    });
+    turn.asked(1);
+    std::thread::sleep(A_WHILE);
+    assert!(!w.work().join("task.txt").exists());
+    assert!(!turn.dir.join("answer-1").exists());
+    // An answer from the user still counts.
+    allow(&turn.dir, 1);
+    assert_eq!(result(&turn.end())["outcome"], "completed");
+    assert!(w.work().join("task.txt").exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_data_folder_that_is_a_link_holds_turns_like_any_other() {
+    let w = Workspace::new();
+    let dir = prepare_alone(&w);
+    keep(&dir, 0);
+    let linked = w.0.join("linked");
+    std::os::unix::fs::symlink(w.data(), &linked).unwrap();
+    w.put(
+        "script.json",
+        &json!({"replies":[[write()],[{"text":"finished"}]]}).to_string(),
+    );
+    let mut turn = Turn {
+        child: start(engine(&w, "one", &dir).env("AXIO_DIR", linked)),
+        dir,
+    };
+    assert_eq!(result(&turn.end())["outcome"], "completed");
+    assert!(w.work().join("task.txt").exists());
+}
+
+#[test]
 fn a_choice_covers_the_questions_the_app_had_not_shown() {
     let second = json!({"tool_call":{"id":"two","name":"write_file","arguments":{"path":"two.txt","content":"x\n"}}});
     for seen in [0, 1] {
@@ -719,17 +758,23 @@ fn a_run_needs_the_event_stream_and_takes_no_other_prompt() {
 }
 
 /// Runs `calls` in a project that holds Axio's data folder, with a turn in
-/// it, and returns what the model reads for each call.
+/// it, and returns what the model reads for each call. `{work}` in a call is
+/// the project's whole path and a slash.
 fn inside_the_data_folder(prepare: impl Fn(&Path), calls: &[(&str, Value)]) -> Vec<String> {
     let w = Workspace::new();
     w.put("work/home/runs/one/record", "needle in the record\n");
     w.put("work/home/runs/one/about", "needle about\n");
     w.put("work/notes.txt", "needle in the notes\n");
     prepare(&w.work());
+    let work = format!("{}/", fs::canonicalize(w.work()).unwrap().display());
     let calls: Vec<Value> = calls
         .iter()
         .enumerate()
         .map(|(n, (name, arguments))| {
+            let mut arguments = arguments.clone();
+            if let Some(path) = arguments["path"].as_str() {
+                arguments["path"] = path.replace("{work}", &work).into();
+            }
             json!({"tool_call":{"id":format!("c{n}"),"name":name,"arguments":arguments}})
         })
         .collect();
@@ -748,6 +793,10 @@ fn inside_the_data_folder(prepare: impl Fn(&Path), calls: &[(&str, Value)]) -> V
                 "write_file",
                 "--allow",
                 "edit_file",
+                "--allow",
+                "read_file:/**",
+                "--allow",
+                "write_file:/**",
                 "go",
             ],
         )
@@ -817,6 +866,39 @@ fn file_tools_cannot_name_a_turns_folder() {
         ],
     );
     for (n, result) in results.iter().enumerate() {
+        assert!(result.contains("a turn's own folder"), "{n}: {result}");
+    }
+}
+
+// macOS shows the same files under two paths, and neither resolves to the
+// other.
+#[test]
+#[cfg(target_os = "macos")]
+fn another_path_to_a_turns_folder_does_not_open_it() {
+    let results = inside_the_data_folder(
+        |_| {},
+        &[
+            (
+                "read_file",
+                json!({"path":"/System/Volumes/Data{work}notes.txt"}),
+            ),
+            (
+                "read_file",
+                json!({"path":"/System/Volumes/Data{work}home/runs/one/record"}),
+            ),
+            (
+                "write_file",
+                json!({"path":"/System/Volumes/Data{work}home/runs/one/answer-1","content":"x"}),
+            ),
+            (
+                "write_file",
+                json!({"path":"/System/Volumes/Data{work}home/runs/two/stop","content":""}),
+            ),
+        ],
+    );
+    let (notes, turns) = results.split_first().unwrap();
+    assert!(notes.contains("needle in the notes"), "{notes}");
+    for (n, result) in turns.iter().enumerate() {
         assert!(result.contains("a turn's own folder"), "{n}: {result}");
     }
 }

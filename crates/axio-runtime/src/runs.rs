@@ -61,26 +61,52 @@ const RUNS: &str = "runs";
 
 /// The folder that holds every turn's own, which file tools stay out of so
 /// that a model cannot read a turn's record or answer its questions.
-pub(crate) struct Kept(Option<PathBuf>);
+pub(crate) struct Kept {
+    data: Option<PathBuf>,
+    runs: Option<(u64, u64)>,
+}
+
+/// The device and number of a folder, which stay the same on every path to
+/// it. Only Unix has them here.
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = fs::metadata(path).ok()?;
+        Some((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
 
 impl Kept {
     /// Finds the user's data folder. Without one there are no turns.
     pub(crate) fn find() -> Kept {
         let data = Places::from_env().ok().and_then(|places| places.data);
-        Kept(data.and_then(|data| fs::canonicalize(data).ok()))
+        let data = data.and_then(|data| fs::canonicalize(data).ok());
+        Kept {
+            runs: data.as_deref().and_then(|data| identity(&data.join(RUNS))),
+            data,
+        }
     }
 
     /// Whether `path`, with its links resolved, is that folder or inside
-    /// it. The case of the name is ignored, as some file systems do.
+    /// it. The case of the name is ignored, as some file systems do. A mount
+    /// can give the folder a second path that does not resolve to the first,
+    /// so each folder on the way is also compared with it.
     pub(crate) fn holds(&self, path: &Path) -> bool {
         let inside = self
-            .0
+            .data
             .as_deref()
             .and_then(|data| path.strip_prefix(data).ok());
-        matches!(
+        let named = matches!(
             inside.and_then(|inside| inside.components().next()),
             Some(Component::Normal(name)) if Kept::names(name)
-        )
+        );
+        named || self.runs.is_some() && path.ancestors().any(|folder| identity(folder) == self.runs)
     }
 
     /// Whether a folder called `name` could be that folder.
