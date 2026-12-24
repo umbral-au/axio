@@ -459,10 +459,12 @@ impl Lock {
             Err(TryLockError::WouldBlock) => State::Working,
             Err(TryLockError::Error(_)) => State::Ended,
             Ok(()) => {
+                // The engine writes to it as soon as it holds it. So look before
+                // letting go, or one that starts now would seem to have ended.
+                let written = file.metadata().map(|meta| meta.len());
                 let _ = file.unlock();
-                // The engine writes to it as soon as it holds it.
-                match file.metadata() {
-                    Ok(meta) if meta.len() == 0 => self.unused(),
+                match written {
+                    Ok(0) => self.unused(),
                     _ => State::Ended,
                 }
             }

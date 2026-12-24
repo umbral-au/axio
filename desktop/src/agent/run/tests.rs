@@ -316,6 +316,36 @@ fn a_folder_that_cannot_be_read_stays_a_week_and_an_unsent_one_a_minute() {
 }
 
 #[test]
+fn an_engine_that_is_just_starting_never_looks_dead() {
+    let data = fixture();
+    let run = made(&data);
+    let path = run.file("lock");
+    for _ in 0..1000 {
+        let engine = disk::create(&path).unwrap();
+        let looks = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            // It takes the lock while the app is looking.
+            scope.spawn(|| {
+                while !looks.load(Ordering::Acquire) || engine.try_lock().is_err() {
+                    std::hint::spin_loop();
+                }
+                (&engine).write_all(b"held\n").unwrap();
+            });
+            let mut lock = Lock::of(run.dir(), None);
+            loop {
+                match lock.state() {
+                    State::Starting => looks.store(true, Ordering::Release),
+                    State::Working => break,
+                    State::Ended => panic!("a live engine looked dead"),
+                }
+            }
+        });
+        engine.unlock().unwrap();
+        fs::remove_file(&path).unwrap();
+    }
+}
+
+#[test]
 fn only_a_lock_that_is_held_looks_alive() {
     let data = fixture();
     let run = made(&data);
