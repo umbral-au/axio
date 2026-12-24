@@ -10,11 +10,12 @@
 //! the project's files from `.axio/` in the project folder, which is never
 //! the home folder. The schema says which settings exist and which a
 //! project may set: none that could widen what Axio may do or change the
-//! user's own instructions. A project's
-//! files apply only once the user trusts its folder, and [`Trust`] keeps
-//! those decisions in the data folder, outside every repository, each with
-//! the [`Found::digest`] of the project settings it was made for. The file
-//! names are working names.
+//! user's own instructions. A project's ask and deny rules, which can
+//! only narrow, apply unless the user declines its folder; its other
+//! settings apply only once the user trusts it ([`Scope`]). [`Trust`]
+//! keeps those decisions in the data folder, outside every repository,
+//! each with the [`Found::digest`] of the project settings it was made
+//! for. The file names are working names.
 //!
 //! Model endpoints, and the variables their keys come from, are the user's
 //! alone ([`Settings::endpoint`]). A trusted project may choose a model
@@ -86,6 +87,10 @@ const FILE_LIMIT: u64 = 256 * 1024;
 const BYTES_LIMIT: u64 = 1024 * 1024;
 /// The longest model id, without its provider prefix.
 pub const MODEL_LIMIT: usize = 256;
+/// The most text the rules in one project file may hold. They are matched
+/// against every call before the user trusts the folder, which takes time
+/// in proportion.
+const RULES_LIMIT: usize = 16 * 1024;
 /// The most characters of a name from a file that a notice shows.
 const NAME_LIMIT: usize = 64;
 /// The most mistakes listed for one file.
@@ -468,6 +473,14 @@ impl File {
             self.user_only.push(key.name);
             return;
         }
+        let project = self.layer >= Layer::Project;
+        let mut rules_size: usize = self
+            .entries
+            .iter()
+            .filter(|entry| entry.key.starts_with("permissions."))
+            .filter_map(|entry| entry.value.as_str())
+            .map(str::len)
+            .sum();
         let mut keep = |value: Value| {
             self.entries.push(Entry {
                 key: key.name,
@@ -512,7 +525,24 @@ impl File {
                     ));
                     return;
                 };
-                for item in items {
+                // Rules past a project's limit lose their patterns, never
+                // their effect, so a long file cannot do more than a short one.
+                let mut wide = Vec::new();
+                let mut cut = 0;
+                for mut item in items {
+                    if let Some(text) = item.as_str().filter(|_| project) {
+                        rules_size += text.len();
+                        if rules_size > RULES_LIMIT
+                            && let Ok(rule) = rule(decision, text)
+                        {
+                            cut += usize::from(rule.pattern().is_some());
+                            if wide.iter().any(|tool| tool == rule.tool()) {
+                                continue;
+                            }
+                            wide.push(rule.tool().to_owned());
+                            item = Value::String(rule.tool().to_owned());
+                        }
+                    }
                     let checked = match item.as_str() {
                         Some(text) => rule(decision, text).map(|_| ()),
                         None => Err("a rule is text, such as \"edit_file:src/**\"".into()),
@@ -547,6 +577,13 @@ impl File {
                         }
                         Err(why) => problem(format!("a rule in {name} in {place}: {why}")),
                     }
+                }
+                if cut > 0 {
+                    problem(format!(
+                        "the pattern of {cut} rules in {name} in {place}: a project's rules may \
+                         hold {} KiB of text. Past that, a rule covers every use of its tool",
+                        RULES_LIMIT / 1024
+                    ));
                 }
             }
             Kind::Endpoints => self.endpoints(value, &place, lines, problems),
@@ -949,6 +986,34 @@ fn read(path: &Path, name: String, layer: Layer) -> Option<File> {
     })
 }
 
+/// How much of a project's files applies, by the user's answer for its
+/// folder.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Scope {
+    /// Trusted: everything a project may set.
+    All,
+    /// No answer covers these settings: ask and deny rules only. They can
+    /// only narrow what Axio may do, so leaving them out until the user
+    /// answers would let it do more, not less.
+    Narrowing,
+    /// Declined: nothing.
+    Nothing,
+}
+
+impl Scope {
+    /// Whether `entry`, from a project's file, applies.
+    pub fn covers(self, entry: &Entry) -> bool {
+        match self {
+            Scope::All => true,
+            Scope::Narrowing => SCHEMA.iter().any(|key| {
+                key.name == entry.key
+                    && matches!(key.kind, Kind::Rules(Decision::Ask | Decision::Deny))
+            }),
+            Scope::Nothing => false,
+        }
+    }
+}
+
 /// The settings files for a working directory.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -1020,16 +1085,12 @@ impl Found {
         found
     }
 
-    /// The settings from every file, the project's only when `trusted`,
-    /// below `more` from the environment and flags.
-    pub fn settings(&self, trusted: bool, more: impl IntoIterator<Item = Entry>) -> Settings {
-        let project = self.project.iter().filter(|_| trusted);
-        let files = self.user.iter().chain(project);
-        Settings::new(
-            files
-                .flat_map(|file| file.entries.iter().cloned())
-                .chain(more),
-        )
+    /// The settings from every file, the project's as far as `scope`
+    /// covers them, below `more` from the environment and flags.
+    pub fn settings(&self, scope: Scope, more: impl IntoIterator<Item = Entry>) -> Settings {
+        let user = self.user.iter().flat_map(|file| file.entries.iter());
+        let project = self.waiting().filter(|entry| scope.covers(entry));
+        Settings::new(user.chain(project).cloned().chain(more))
     }
 
     /// The digest of what the project's files would apply, as the trust
@@ -1064,8 +1125,8 @@ impl Found {
         digest
     }
 
-    /// What trusting the folder would apply: every value its files set
-    /// that a project may set.
+    /// What trusting the folder applies: every value its files set that a
+    /// project may set.
     pub fn waiting(&self) -> impl Iterator<Item = &Entry> {
         self.project.iter().flat_map(|file| file.entries.iter())
     }
@@ -1292,7 +1353,13 @@ impl Settings {
         self.entries
             .iter()
             .filter_map(|entry| match schema(entry.key)?.kind {
-                Kind::Rules(decision) => Rule::parse(decision, entry.value.as_str()?).ok(),
+                Kind::Rules(decision) => {
+                    let rule = Rule::parse(decision, entry.value.as_str()?).ok()?;
+                    Some(match &entry.file {
+                        Some(file) if entry.layer >= Layer::Project => rule.from_file(file),
+                        _ => rule,
+                    })
+                }
                 _ => None,
             })
             .collect()

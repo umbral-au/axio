@@ -251,7 +251,7 @@ impl Axio {
                         } else {
                             app.prepare(&Command::Pick);
                             app.end_composition();
-                            app.open(&path);
+                            app.open(&path, w, cx);
                             app.display(w, cx);
                         }
                     }

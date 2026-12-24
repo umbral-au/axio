@@ -158,9 +158,13 @@ source chat owns the prompt until the engine process has started. Each
 step first checks that the same chat, model choice and prompt are still
 open, and otherwise sends nothing. The turn uses the model that was
 reviewed. The confirmed permission and provider belong to the new
-folder's chat only. A folder's trust covers one path, so rules in the
-project's own settings do not follow it. Desktop states that and does
-not reuse a remembered permission when such settings exist.
+folder's chat only. The project's committed ask and deny rules apply in
+the new folder before it is trusted. A remembered permission is offered
+only if the new folder will hold the project's own settings as they are
+now. Desktop compares the files with the commit, because `git status`
+can be told to pass over them. It compares again once the worktree
+exists, before anything is sent. A difference it did not state, or a
+file it cannot read, stops the send there.
 
 The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
@@ -245,6 +249,20 @@ rechecks membership, expiry and the canonical path before opening the
 folder. Existing recovery keeps its scope. History loads through the
 bounded saved-session protocol. A delayed result cannot replace a draft,
 take focus from a file or start an agent.
+
+[Opening where the last window stopped](../desktop/src/drafts/place.rs)
+is one separate opt-in. The file under `desktop/recent/open` is the
+choice, and holds the ordered open projects and what to keep for each.
+Its lease lasts as long as the window, so a second copy can neither read
+nor replace it. Drafts and layouts stay in the draft store. While the
+choice is on, every opened project joins that store, and the draft of the
+selected chat records a hash of its session. That link and the text are
+one atomic write, so a draft can only return to its own chat. At launch
+each project gets its slot first. One thread per folder lists it and
+reads its kept files before the window opens it, and the window waits at
+most ten seconds. A skipped folder keeps its entry until it expires. A
+flag written before opening and cleared by the next save stops a project
+that crashes the app from doing so at every launch.
 
 The [project prompt](../desktop/src/picker/paths.rs) accepts file names
 from a file picker or a drop. AppKit intercepts file drags before the
@@ -2747,7 +2765,11 @@ names are working names.
   ([decision 8](decisions.md#8--data-location-and-earlier-data)).
 
 Help and version read no settings files. A file over 256 KiB, or one
-that does not parse, is reported and has no effect.
+that does not parse, is reported and has no effect. The rules in one
+project file may hold 16 KiB of text, since they are matched against
+every call before the user has trusted the folder. A rule past that
+covers every use of its tool, so a long file is reported and only ever
+makes Axio stricter.
 
 **Layers.** From lowest to highest: built-in defaults, the user's file,
 the project's file, its local overrides, the environment and
@@ -2889,8 +2911,12 @@ name a key variable, so it cannot send a key anywhere the user has not
 already sent it. An id whose prefix names neither a built-in provider
 nor a user endpoint is refused before any key is read or request sent.
 
-**Trust.** A project's files apply only once the user trusts its folder.
-Until then they are listed and not applied. Decisions are kept in
+**Trust.** A project's ask and deny rules apply as soon as Axio finds
+them, because they can only narrow: leaving them out until the user
+answers would let Axio do more in a new folder, such as a new worktree,
+than in one the user trusts. Its other settings are listed and not
+applied until the user trusts the folder. Declining it turns the rules
+off too. Decisions are kept in
 `trusted-folders.json`, a working name, in the data folder, keyed by the
 project folder's canonical path. Each records the digest of the project
 settings it was made for:
@@ -2914,9 +2940,10 @@ layout and the order of keys do not count, a missing file counts as an
 empty one, and the digest is the same from any folder in the project. A
 decision holds only while the digest matches. When what either file
 would apply changes, or the decision was recorded without a digest, the
-folder is undecided again: the interactive session asks again, saying
-why, and `axio ask` leaves both files' settings off with one line that
-says to run `axio` there to decide.
+folder is undecided again, even if the user declined it before: both
+files' rules apply, the interactive session asks again, saying why, and
+`axio ask` leaves their other settings off with one line that says to
+run `axio` there to decide.
 
 The record is read only when a folder has settings waiting, without a
 lock, and reading creates nothing. A writer creates the data folder
@@ -2928,7 +2955,7 @@ the record. A write stopped at any point leaves the old record or the
 new one; a failed write removes its temporary file, and the next writer
 removes one a crash left.
 
-No decision is used, and the folder counts as untrusted with a notice
+No decision is used, and the folder counts as undecided with a notice
 saying why, when:
 
 - the record cannot be read or does not parse; it is never replaced;
@@ -2948,28 +2975,33 @@ The interactive session does not ask in these cases, since its answer
 could not be kept or trusted.
 
 - **Interactive.** When a project has settings and no decision that
-  covers them, the session is set up without them and asks with the
-  first frame. The
+  covers them, the session is set up with only their rules and asks with
+  the first frame. The
   question lists the folder, then each file and every setting it would
-  set, says that trusting also lets Axio run Git there with its
+  set, says that any rules already apply and that `No` turns them off,
+  says that trusting also lets Axio run Git there with its
   fsmonitor and filters off, as the [environment
   section](#instructions-and-compaction) does, and highlights `No`. `y`
   trusts and records the folder, then sets
   the session up again with the model, rules and instruction limits.
-  `n`, or Enter on `No`, records that the folder is not trusted. Esc
-  records nothing, so the next session asks again. The question takes
+  `n`, or Enter on `No`, records that the folder is not trusted and
+  sets the session up again without its rules. Esc records nothing, so
+  the rules stay and the next session asks again. The question takes
   every key until it is answered. A declined folder's settings are
   listed in a notice at each start.
 - **Headless.** `axio ask` never asks and never records a decision. In
-  a folder without a decision that covers its settings, or one the user
-  declined, it writes one stderr line naming each file, the settings not
-  applied and why, and reports them in a `settings` event with `--json`.
-  A trusted folder's settings apply.
+  a folder without a decision that covers its settings, it applies the
+  rules. When that or a declined folder leaves settings out, it writes
+  one stderr line naming each file, the settings not applied and why,
+  and reports them in a `settings` event with `--json`. If the folder
+  has nothing but rules, the line says that those apply. A trusted
+  folder's settings apply. Everywhere, a refusal by a project's rule
+  names its file.
 
 **Verification.** [Unit tests](../crates/axio-runtime/src/settings/tests.rs)
 cover precedence across every layer, key-by-key merging, rule lists and
-their origins, the home folder, user-only keys and settings listed
-before trust. They check project rules against every kind of call to
+their origins, the home folder, user-only keys and what applies before
+trust, after it and once declined. They check project rules against every kind of call to
 show that they narrow and never widen, and cover unknown keys, invalid
 values, the earlier release's file, links and the trust record: kept
 per folder with its digest, refused and left alone when it does not
@@ -2978,13 +3010,16 @@ concurrent writers, private, and whole after a write stopped at each
 step, with no temporary file left. They check that the digest changes
 with what either project file would apply and with nothing else.
 [Command tests](../tests/cli/settings.rs) check that help and version
-read nothing, the model at each layer, untrusted, declined and trusted
-folders with `axio ask`, changed shared settings, local overrides
+read nothing, the model at each layer, undecided, declined and trusted
+folders with `axio ask`, a project rule that beats what the user allows
+before trust, changed shared settings, local overrides
 committed to a Git repository and ignored by it, decisions without a
 digest, unusable and exposed records, a missing `HOME`, the home
 folder, the instruction limits and a mistake in a file.
 [Pseudo-terminal tests](../tests/cli/interactive/trust.rs) answer the
-question with `y`, Enter and Esc. They check what it lists, that it is
+question with `y`, Enter and Esc. They check what it lists, that the
+rules apply after `y` and Esc and with an unusable record but not after
+Enter, that it is
 asked once and again when either file's settings change or the
 decision has no digest, that an unusable record is reported without asking,
 that the decision is kept outside the repository, and that a trusted
@@ -3145,11 +3180,11 @@ diff shown, so each change is approved on its own.
 **Listing rules.** `/permissions`, sent as a prompt or while a turn
 runs, is handled by the interface and never sent to the model. It
 lists every rule that applies, deny first, each with its source: a
-flag, the user's settings file, a trusted project's settings file or
-this session. Then it names, under each project settings file, the
+flag, the user's settings file, a project's settings file or this
+session. Then it names, under each project settings file, the
 rules that do not apply and why: allow rules, which only the user's
-settings may set, and every rule while the folder is not trusted. A
-last line names the calls that run by default, including task updates.
+settings may set, and every rule once the folder is declined. A last
+line names the calls that run by default, including task updates.
 
 **Task progress.** The interactive worker also declares `update_tasks`.
 It replaces up to twelve tasks on this branch, with at most one active.
@@ -3625,7 +3660,7 @@ or input error or while setting up, writes only its stderr line.
 | Type | Fields |
 | --- | --- |
 | `turn.started` | `version` (1), `experimental` (true), `session` |
-| `settings` | Right after `turn.started`, when a settings file needs a word or the project has settings. `notices`: the stderr lines; `trusted`: whether the project's settings apply, or null when it has none; `not_applied`: each setting waiting for trust, with `file`, `key` and `value` |
+| `settings` | Right after `turn.started`, when a settings file needs a word or the project has settings. `notices`: the stderr lines; `trusted`: whether the project's folder is trusted, or null when it has no settings; `not_applied`: each project setting left out, with `file`, `key` and `value`. A project's ask and deny rules apply unless its folder was declined, so they are listed only then |
 | `instructions` | After `turn.started` and any `settings`, when any instruction file was found. `files`: each loaded file's `name`, `source`, `bytes` sent, `size` and `truncated`; `skipped`: each file left out with `name`, `source` and `reason` |
 | `step.started` | `step`: the request number, from 1 |
 | `item.started` | `id`, `item` |

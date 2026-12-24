@@ -548,6 +548,7 @@ fn nested_draft_keys_use_the_project_separator_on_every_platform() {
     let draft = Draft {
         text: "edited".into(),
         base: Some("a".repeat(64)),
+        shown: None,
     };
     assert!(draft.valid("f:main.rs"));
     assert!(draft.valid("f:desktop/src/drafts/controls.rs"));

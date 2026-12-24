@@ -60,24 +60,11 @@ impl Approved {
     }
 }
 
-/// Why a project's settings wait, by where the folder's trust stands, or
-/// `None` once it is trusted and they apply.
-pub(super) fn waiting(standing: Standing) -> Option<&'static str> {
-    match standing {
-        Standing::Trusted => None,
-        Standing::Declined => Some("you chose not to trust this folder"),
-        Standing::Changed => Some("they changed since you last decided"),
-        Standing::Unknown => Some("your decision did not record which settings it covered"),
-        Standing::Unusable => Some("no trust decision can be used here"),
-        Standing::Undecided => Some("this folder is not trusted yet"),
-    }
-}
-
 /// The lines naming the rules of a project's settings `files` that do
 /// not apply, under each file, and why: allow rules, which only the
-/// user's settings may set, and every rule while the files wait for
-/// trust, for the reason `waiting` gives.
-pub(super) fn unapplied(files: &[File], waiting: Option<&str>) -> Vec<String> {
+/// user's settings may set, and every rule once the user declines the
+/// folder.
+pub(super) fn unapplied(files: &[File], standing: Standing) -> Vec<String> {
     let mut lines = Vec::new();
     for file in files {
         let mut rows: Vec<String> = file
@@ -86,13 +73,14 @@ pub(super) fn unapplied(files: &[File], waiting: Option<&str>) -> Vec<String> {
             .filter(|key| key.starts_with(RULES))
             .map(|key| format!("  {key} · only your user settings may set it"))
             .collect();
-        if let Some(why) = waiting {
-            for entry in file.entries.iter() {
-                if let (Some(decision), Some(rule)) =
-                    (entry.key.strip_prefix(RULES), entry.value.as_str())
-                {
-                    rows.push(format!("  {decision} {rule} · {why}"));
-                }
+        let scope = standing.scope();
+        for entry in file.entries.iter().filter(|entry| !scope.covers(entry)) {
+            if let (Some(decision), Some(rule)) =
+                (entry.key.strip_prefix(RULES), entry.value.as_str())
+            {
+                rows.push(format!(
+                    "  {decision} {rule} · you chose not to trust this folder"
+                ));
             }
         }
         if !rows.is_empty() {
@@ -118,7 +106,7 @@ pub(super) fn listing(settings: &Settings, session: &[Rule], unapplied: &[String
             let source = match entry.layer {
                 Layer::User => format!("user settings{}", file.unwrap_or_default()),
                 Layer::Project | Layer::Local => {
-                    format!("trusted project settings{}", file.unwrap_or_default())
+                    format!("project settings{}", file.unwrap_or_default())
                 }
                 Layer::Environment => "environment".into(),
                 Layer::Flag => "flag".into(),

@@ -7,7 +7,9 @@ use changes::worktrees::task;
 
 const KEPT: &str = "Nothing sent. Your prompt is still in this chat.";
 const WAIT: &str = "Wait for Git to finish creating the other worktree.";
-const OWN_RULES: &str = "This project has its own Axio settings. They do not apply in the new folder until you trust it there, so any deny and ask rules in them are off. Only rules in your user settings still apply.";
+const RULES_STAY: &str = "Some of this project's own Axio settings are not committed as they are now. They stay here, so any deny and ask rules in them do not apply in the new folder.";
+const RULES_MISSING: &str =
+    "this project's own Axio settings are not all there, so its deny and ask rules may not apply.";
 
 pub(super) struct Launch {
     // The chat and the model choice that the review speaks for.
@@ -22,29 +24,18 @@ struct Facts {
     task: task::Plan,
     /// The project has changes that stay behind.
     changed: bool,
-    /// The project's own settings do not follow to an untrusted folder.
-    own_rules: bool,
+    /// Some of the project's own Axio settings stay behind too.
+    rules_stay: bool,
     /// Prompts here have recovery copies.
     recovery: bool,
 }
 
-fn own_settings(root: &Path) -> bool {
-    ["project-settings.json", "local-settings.json"]
-        .iter()
-        .any(|name| {
-            root.join(".axio")
-                .join(name)
-                .symlink_metadata()
-                .map_or_else(|e| e.kind() != std::io::ErrorKind::NotFound, |_| true)
-        })
-}
-
-/// A remembered choice was made with the project's own rules in force.
-/// Without them the user chooses again.
-fn modes(agreed: Option<agent::Mode>, own_rules: bool) -> Vec<agent::Mode> {
+/// A remembered choice was made with the project's own rules in force. If
+/// some may stay behind, the user chooses again.
+fn modes(agreed: Option<agent::Mode>, rules_stay: bool) -> Vec<agent::Mode> {
     use agent::Mode::*;
     match agreed {
-        Some(mode) if !own_rules => vec![mode],
+        Some(mode) if !rules_stay => vec![mode],
         _ => vec![ReadOnly, Review, Alone],
     }
 }
@@ -72,8 +63,8 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
         parts.push("This project has uncommitted or unsaved changes. They stay here and are not in the new worktree.".into());
     }
     parts.push(work::ACCESS.into());
-    if facts.own_rules {
-        parts.push(OWN_RULES.into());
+    if facts.rules_stay {
+        parts.push(RULES_STAY.into());
     }
     match plan {
         Some(plan) => parts.extend([plan.detail(), work::PROVIDER.into()]),
@@ -196,7 +187,7 @@ impl Axio {
             }?;
             Ok::<_, &'static str>(Facts {
                 changed: task::uncommitted(&root)? || unsaved,
-                own_rules: own_settings(&root),
+                rules_stay: task::settings_stay(&task),
                 task,
                 recovery,
             })
@@ -259,7 +250,7 @@ impl Axio {
     ) {
         let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
         let agreed = self.project().chat().agent.agreed(provider);
-        let modes = modes(agreed, facts.own_rules);
+        let modes = modes(agreed, facts.rules_stay);
         let title = match &launch.plan {
             Some(plan) => format!("Send via {} in a new worktree?", plan.model()),
             None => "Run the offline fixture in a new worktree?".into(),
@@ -315,10 +306,15 @@ impl Axio {
         self.creating_worktree = true;
         self.tell(format!("Creating worktree {}…", facts.task.branch));
         let task = facts.task.clone();
+        let told = facts.rules_stay;
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { task::create(&task) })
+                .spawn(async move {
+                    let path = task::create(&task)?;
+                    let same = told || !task::settings_missing(&task, &path);
+                    Ok::<_, &'static str>((path, same))
+                })
                 .await;
             let _ = this.update_in(cx, move |app, w, cx| {
                 app.creating_worktree = false;
@@ -327,7 +323,14 @@ impl Axio {
                 let name = &facts.task.branch;
                 match result {
                     Err(message) => app.fail(format!("{message} {}", app.whereabouts(&launch))),
-                    Ok(path) if here => app.start_launch(&launch, &facts, &path, mode, w, cx),
+                    // The answer was given for the rules in force here.
+                    Ok((_, false)) => app.fail(format!(
+                        "Created {name}, but {RULES_MISSING} {} Use Switch worktree to open {name}.",
+                        app.whereabouts(&launch)
+                    )),
+                    Ok((path, _)) if here => {
+                        app.start_launch(&launch, &facts, &path, mode, w, cx)
+                    }
                     Ok(_) => app.tell(format!(
                         "Created {name}. {} Use Switch worktree to open {name}.",
                         app.whereabouts(&launch)
@@ -353,7 +356,7 @@ impl Axio {
         let choice = self.project().chat().agent.choice.clone();
         self.prepare(&Command::Pick);
         self.end_composition();
-        if !self.open(path) {
+        if !self.open(path, window, cx) {
             let why = self.notice.problem.take().unwrap_or_default();
             self.fail(format!("Created {name}, but it did not open. {why} {KEPT}"));
             return;
@@ -419,24 +422,13 @@ mod tests {
     }
 
     #[test]
-    fn finds_shared_and_personal_project_settings() {
-        for name in ["project-settings.json", "local-settings.json"] {
-            let root = project::fixture();
-            std::fs::create_dir(root.join(".axio")).unwrap();
-            assert!(!own_settings(&root));
-            std::fs::write(root.join(".axio").join(name), "{}").unwrap();
-            assert!(own_settings(&root), "{name}");
-        }
-    }
-
-    #[test]
     fn the_review_states_the_place_the_permission_and_what_stays_behind() {
         let repo = task::fixture();
         let main = repo.0.join("two words").join("main");
-        let facts = |changed, own_rules, recovery| Facts {
+        let facts = |changed, rules_stay, recovery| Facts {
             task: task::propose(&main, "Fix the tide").unwrap(),
             changed,
-            own_rules,
+            rules_stay,
             recovery,
         };
         let plain = facts(false, false, false);
@@ -451,11 +443,11 @@ mod tests {
         ] {
             assert!(text.contains(part), "missing {part:?} in {text}");
         }
-        for part in ["uncommitted", OWN_RULES, "recovery"] {
+        for part in ["uncommitted", RULES_STAY, "recovery"] {
             assert!(!text.contains(part), "{part:?} in {text}");
         }
         let text = detail(&facts(true, true, true), &modes(None, true), None);
-        for part in ["Choose what", "uncommitted", OWN_RULES, "recovery"] {
+        for part in ["Choose what", "uncommitted", RULES_STAY, "recovery"] {
             assert!(text.contains(part), "missing {part:?} in {text}");
         }
     }

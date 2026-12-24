@@ -929,6 +929,7 @@ permission modes keep working names until the first terminal release.
   24. Offer per-folder shortcuts only by request. Resume a project and
       its selected saved chat without starting work or replacing a draft.
       Allow forgetting a shortcut separately from deleting recovery data.
+      Item 65 is a separate choice that covers every open project.
   25. Check edited files for conflicts before saving the batch. Combine
       separate edits in memory and preserve undo. Keep unsaved tabs during
       bulk cleanup. Let users switch wrapping and colour common source tokens.
@@ -1071,15 +1072,33 @@ permission modes keep working names until the first terminal release.
   64. Send an unsent prompt in a new task worktree after one review of
       the branch, commit, folder and permission. Suggest a free name
       that holds no path or likely credential. Say when changes stay
-      behind or the project's own rules will not apply. Keep the prompt
+      behind, or settings that may hold the project's own rules. Keep the prompt
       in its chat until the engine starts, and send nothing if the user
       moved on.
+  65. Offer one choice, off by default, to open each launch where the
+      last window stopped. Return the open projects in order with their
+      saved chat, tabs, layout and unsent drafts. Start no work and write
+      no project file. Say what is kept, where and for how long, and offer
+      to delete it. Survive a crash, skip and name a folder that does not
+      open, and leave the list to the first window.
+- **Verification for 65.** [Place tests](../../desktop/src/drafts/place/tests.rs)
+  cover consent, the lease, expiry, altered lists, order, skipped folders,
+  a clock that moves back, the link between a draft and its chat, and
+  deletion. The
+  [window trial](../../desktop/tests/window/place.rs) starts the app
+  six times across a quit, a crash, an interrupted launch, a missing
+  folder, a second copy and an explicit folder. It sends before a chat
+  has loaded, quits with a draft that is not copied and turns the choice
+  off both ways, also for closed projects.
+  Folders that hang rather than fail have no automated test.
 - **Verification for 64.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
-  cover suggested names, names in use and uncommitted changes. [Review tests](../../desktop/src/picker/launch.rs)
+  cover suggested names, names in use, uncommitted changes and settings
+  that stay behind, also when Git is told to pass over them. [Review tests](../../desktop/src/picker/launch.rs)
   check the text and when a remembered permission is dropped. The
   [window trial](../../desktop/tests/window/launch.rs) runs a scripted
   engine through sending, cancelling, renaming, a name taken late, a
-  missing engine and moving to another chat. The [history trial](../../desktop/tests/window/history.rs)
+  missing engine, moving to another chat and a remembered permission
+  whose rules stay behind. The [history trial](../../desktop/tests/window/history.rs)
   covers a failed model check.
 - **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
   cover each kind of ending, edited and dropped messages, recovered
