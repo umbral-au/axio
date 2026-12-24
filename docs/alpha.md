@@ -32,7 +32,7 @@ holds no signing key.
 | --- | --- |
 | Candidate | All three rehearsal jobs pass together on the chosen commit. Review the release notes, migration steps and public guides at that revision. |
 | Mac files | The release run's own files, signed on the owner's Mac, approved by Apple and accepted by `scripts/sign.py ready`. |
-| Installation | Install the signed app and command on a Mac from a browser download, beside an earlier Axio, then remove them. |
+| Installation | On a Mac, install the signed app and command from a browser download beside an earlier Axio, upgrade the command from alpha.1, go back and remove both. |
 | Publication | The owner's approval to run the rehearsal and the release, to sign and send the Mac files to Apple, and to publish. |
 
 See [Before publication](#before-publication) for the checks and approvals.
@@ -134,10 +134,11 @@ Publish `v0.1.0-alpha.2` only when all of these hold:
   release run's own build jobs: each starts on a fresh hosted runner
   and tests the extracted executable as `axio-alpha` beside synthetic
   `axio` and `ax` files, which stay byte-identical. For the Mac files,
-  install the signed copies on a physical Mac from a browser download
-  and remove them again. Follow [decisions 8 and 15](decisions.md).
-  Leave earlier data alone. The command installs as `axio-alpha`, the
-  app as Axio Alpha, and neither replaces anything.
+  install the signed copies on a physical Mac from a browser download,
+  upgrade from the previous alpha, go back and remove them. Follow
+  [decisions 8 and 15](decisions.md). Leave earlier data alone. The
+  command installs as `axio-alpha`, the app as Axio Alpha, and neither
+  replaces anything but an earlier alpha.
 - The [public content contract](public-docs.md) and every source in
   [the allowlist](public.json) are verified at the exact release
   commit. Run `just check`,
@@ -167,8 +168,8 @@ Website rollout is a separate review.
    followed by the version in Cargo, a checkout that is not the
    dispatched commit, a changelog section that is missing, empty,
    marked unreleased or without breaking changes first, a README that
-   installs another version, and a tag or release that already exists. Its token can only read, so it cannot
-   see drafts.
+   installs another version, and a tag or release that already exists.
+   Its token can only read, so it cannot see drafts.
 3. The three build jobs are the rehearsal's, step for step. Each also
    keeps its files and build records as the artifact
    `axio-TARGET-attempt-N`.

@@ -69,7 +69,7 @@ class Apple:
                 shutil.unpack_archive(args[3], temp)
                 if self.answer == "Accepted":
                     self.approved |= {rehearse.digest(p) for p in Path(temp).rglob("*") if p.is_file()}
-            done, out = True, json.dumps(dict(status=self.answer)) if self.answer else ""
+            done, out = True, json.dumps(dict(id="synthetic", status=self.answer)) if self.answer else ""
         elif args[1:3] == ["stapler", "staple"]:
             if self.staples:
                 (path / "Contents/CodeResources").write_bytes(b"ticket")
@@ -182,7 +182,7 @@ class Signing(unittest.TestCase):
         self.refused("does not carry Apple's approval", apple)
 
     def test_a_refusal_from_apple_leaves_nothing_signed(self):
-        for answer, reason in (("Invalid", "answered 'Invalid'"), ("", "gave no answer")):
+        for answer, reason in (("Invalid", "answered 'Invalid'.*log synthetic"), ("", "gave no answer")):
             with self.subTest(answer=answer), self.assertRaisesRegex(ValueError, reason):
                 self.sign(Apple(answer=answer))
             self.assertFalse(self.signed.exists())

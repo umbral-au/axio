@@ -69,11 +69,13 @@ def sign(candidate, signed, sha, identity, profile):
         answer = tool("xcrun", "notarytool", "submit", work / "both.zip", "--keychain-profile",
                       profile, "--wait", "--output-format", "json")
         try:
-            status = json.loads(answer.stdout)["status"]
+            reply = json.loads(answer.stdout)
+            status, submission = reply["status"], reply["id"]
         except (ValueError, KeyError):
             raise ValueError(f"Apple gave no answer. {answer.stderr.strip()}") from None
         if answer.returncode or status != "Accepted":
-            raise ValueError(f"Apple did not approve the Mac files. It answered {status!r}.")
+            raise ValueError(f"Apple did not approve the Mac files. It answered {status!r}. "
+                             f"xcrun notarytool log {submission} says why.")
         must("Could not attach Apple's approval.", "xcrun", "stapler", "staple", app)
         partial = work / "signed"
         rehearse.package(axio, partial, rehearse.MAC, sha)
