@@ -344,6 +344,7 @@ class MarkdownReadTests(unittest.TestCase):
             (".github/ci/changes.py", 'SUFFIX = ".md"'),
             (".github/ci/test_changes.py", 'change("README.md")'),
             ("scripts/release.py", 'ROOT / "CHANGELOG.md"'),
+            ("scripts/sign.py", 'ROOT / "CHANGELOG.md"'),
         ):
             with self.subTest(path=path):
                 self.assertEqual(changes.markdown_reads(path, text), [])

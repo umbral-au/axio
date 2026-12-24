@@ -50,10 +50,11 @@ INCLUDE = re.compile(r"\b(include(?:_str|_bytes)?)\s*!\s*[(\[{]")
 # The classifier and the tests that give it file names name Markdown files
 # without reading them.
 CLASSIFIER = {".github/ci/changes.py", ".github/ci/test_changes.py"}
-# Only the release workflow reads the changelog through this script. Its
-# tests use synthetic changelogs, so a documentation-only change cannot
-# break them.
-RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py"}
+# Only a release reads the changelog and README through these scripts. Their
+# tests use synthetic files, so a documentation-only change cannot break
+# them.
+RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py",
+                 "scripts/sign.py", "scripts/test_sign.py"}
 
 
 def parse(raw):
