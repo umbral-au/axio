@@ -16,7 +16,7 @@
 //!   it, a turn whose Desktop is gone makes no change of its own, so a
 //!   crash is not a choice. The next Desktop to follow the turn removes it.
 //! - `answer-N`: the answer to question N, the first one that is given.
-//! - `stop`: asks the turn to stop.
+//! - `stop`: asks the turn to stop. A turn whose folder is deleted stops too.
 //!
 //! The file tools stay out of the whole `runs` folder. A command the user
 //! let run can still write there, as it can write any of the user's files.
@@ -200,9 +200,13 @@ impl Run {
         &self.prompt
     }
 
-    /// Whether someone asked the turn to stop.
+    /// Whether the turn has to stop, because someone asked for that or
+    /// because its folder is gone and nobody could ask any more.
     pub fn stopping(&self) -> bool {
-        fs::symlink_metadata(self.dir.join("stop")).is_ok()
+        let gone = |path: &Path| {
+            fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        };
+        fs::symlink_metadata(self.dir.join("stop")).is_ok() || gone(&self.dir)
     }
 
     /// Whether a Desktop follows the turn. When that cannot be told, the

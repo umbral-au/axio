@@ -536,6 +536,37 @@ fn a_stop_file_ends_a_reply_a_question_or_a_command_with_a_result() {
     }
 }
 
+// Nobody could answer or stop it any more, so it must not wait for that.
+#[test]
+#[cfg(unix)]
+fn a_turn_whose_folder_was_deleted_ends_and_leaves_nothing_running() {
+    for (mode, calls) in [
+        ("read", json!([{"text":"partial"},{"pause_ms":60000}])),
+        ("review", json!([write()])),
+        ("alone", json!([shell("long", LONG)])),
+    ] {
+        let w = Workspace::new();
+        let mut turn = begin(&w, mode, calls, &[]);
+        let command = match mode {
+            "read" => {
+                wait_for("the engine", || working(&turn.dir).then_some(()));
+                None
+            }
+            "review" => {
+                turn.asked(1);
+                None
+            }
+            _ => Some(busy(&w)),
+        };
+        fs::remove_dir_all(&turn.dir).unwrap();
+        wait_for("the engine to end", || turn.child.try_wait().unwrap());
+        if let Some(pid) = command {
+            assert!(gone(pid), "a command outlived its turn");
+        }
+        assert!(!w.work().join("task.txt").exists() && !w.work().join("late").exists());
+    }
+}
+
 #[test]
 #[cfg(unix)]
 fn a_log_out_ends_a_turn_as_a_stop_does() {

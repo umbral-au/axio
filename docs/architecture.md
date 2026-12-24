@@ -130,9 +130,10 @@ way. Closing this gap needs commands to run in a sandbox.
 
 Stop asks for confirmation and checks the turn ID again. It puts a file
 named `stop` in the turn's folder. The engine ends its commands, saves the
-session and writes its result. Desktop ends an engine it started if that
-takes over 3.5 seconds, and an engine ends itself after five. On macOS and
-Linux a log-out stops a turn in the same way.
+session and writes its result. It does the same if the folder is deleted,
+since nobody could then answer or stop it. Desktop ends an engine it
+started if that takes over 3.5 seconds, and an engine ends itself after
+five. On macOS and Linux a log-out stops a turn in the same way.
 
 Each project owns its chats, file buffers and terminal. On request the
 [history reader](../desktop/src/saved.rs) runs the bundled CLI's
