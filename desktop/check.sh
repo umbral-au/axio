@@ -40,6 +40,7 @@ import shutil
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 def verify(run):
     sys.stdout.buffer.write(run.stdout)
@@ -308,6 +309,58 @@ if ((place / "shore/wave.txt").read_bytes() != b"high\n" or (place / "shore/tide
     sys.exit("Opening projects again changed a project or a saved chat.")
 if list(state.glob("desktop/**/*.json")):
     sys.exit("Turning it off left copies behind.")
+# Leave agents at work and start again, in each way the app can end.
+agents, state = root / "agents", root / "agents-data"
+for folder in [agents, state, agents / "shore", agents / "reef"]:
+    folder.mkdir(mode=0o700)
+turn = state / "turn.json"
+found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(turn))
+made = lambda: sorted(str(p.relative_to(agents).as_posix()) for p in agents.rglob("*.txt"))
+def runs(name):
+    return [p / name for p in sorted((state / "runs").iterdir()) if (p / name).exists()]
+def wait_until(what, ready):
+    end = time.monotonic() + 10
+    while not ready():
+        if time.monotonic() > end:
+            sys.exit(f"Waited too long for {what}.")
+        time.sleep(0.05)
+def agents_trial(start, *options):
+    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-agents", *options],
+                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    sys.stdout.buffer.write(run.stdout)
+    # A closed window can end the process before the script does.
+    for line in [b"Agents passed.", b"Window script completed."]:
+        if line not in run.stdout.splitlines() or b"panicked" in run.stdout:
+            sys.exit(f"Leaving agents at work did not finish: {options}")
+agents_trial("-", "--keep")
+if len(runs("keep")) != 2 or runs("stop"):
+    sys.exit("Keep working was not recorded for both agents.")
+# An update replaces both programs while the turns that they started go on.
+for program in [bin_dir / app.name, helpers / engine.name]:
+    newer = program.with_name("newer")
+    shutil.copy2(program, newer)
+    os.replace(newer, program)
+wait_until("the agent that works alone", lambda: "reef/late.txt" in made())
+if made() != ["reef/early.txt", "reef/late.txt"]:
+    sys.exit("An agent acted while its question was open.")
+agents_trial("-", "--next")
+time.sleep(2)
+if "shore/second.txt" not in made() or "shore/third.txt" in made() or runs("keep"):
+    sys.exit("An agent changed a file after a crash.")
+agents_trial(agents / "shore", "--crashed")
+if len(runs("keep")) != 1:
+    sys.exit("Keep working was not recorded again.")
+agents_trial("-", "--place")
+if list((state / "runs").iterdir()):
+    sys.exit("Stopping an agent on the way out left its turn behind.")
+agents_trial("-", "--after")
+if len(runs("stop")) != 1:
+    sys.exit("The platform ended the app and left an agent at work.")
+agents_trial("-", "--after", "--again")
+if made() != ["reef/early.txt", "reef/late.txt", "shore/made.txt", "shore/second.txt", "shore/third.txt"]:
+    sys.exit("An agent changed a file that nobody approved.")
+if list((state / "runs").iterdir()):
+    sys.exit("Turns that were listed left folders behind.")
 # New worktrees go beside the project, so it gets a folder of its own.
 shore = root / "shore"
 launch = shore / "main"
