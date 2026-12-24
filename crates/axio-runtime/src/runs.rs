@@ -15,17 +15,19 @@
 //! - `answer-N`: the answer to question N, put in place whole.
 //! - `stop`: asks the turn to stop.
 //!
-//! A command the user let run can still write there, as it can write any of
-//! the user's files.
+//! The file tools stay out of the whole `runs` folder. A command the user
+//! let run can still write there, as it can write any of the user's files.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::places::Places;
 use crate::session::storage::{self, Access};
 
 /// The layout of the folder this version reads.
@@ -52,6 +54,36 @@ pub enum Mode {
 
 /// The name of the folder that holds every turn's own.
 const RUNS: &str = "runs";
+
+/// The folder that holds every turn's own, which file tools stay out of so
+/// that a model cannot read a turn's record or answer its questions.
+pub(crate) struct Kept(Option<PathBuf>);
+
+impl Kept {
+    /// Finds the user's data folder. Without one there are no turns.
+    pub(crate) fn find() -> Kept {
+        let data = Places::from_env().ok().and_then(|places| places.data);
+        Kept(data.and_then(|data| fs::canonicalize(data).ok()))
+    }
+
+    /// Whether `path`, with its links resolved, is that folder or inside
+    /// it. The case of the name is ignored, as some file systems do.
+    pub(crate) fn holds(&self, path: &Path) -> bool {
+        let inside = self
+            .0
+            .as_deref()
+            .and_then(|data| path.strip_prefix(data).ok());
+        matches!(
+            inside.and_then(|inside| inside.components().next()),
+            Some(Component::Normal(name)) if Kept::names(name)
+        )
+    }
+
+    /// Whether a folder called `name` could be that folder.
+    pub(crate) fn names(name: &OsStr) -> bool {
+        name.eq_ignore_ascii_case(RUNS)
+    }
+}
 
 /// The folder of a turn this process runs, with its lock.
 pub struct Run {

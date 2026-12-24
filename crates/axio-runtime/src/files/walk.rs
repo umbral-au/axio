@@ -16,7 +16,8 @@
 //!   the working directory down still apply. A folder that holds `.git` is
 //!   a repository's top, so the rules above it stop there. The user's
 //!   global Git excludes are not read. `.git`, `.hg`, `.jj` and `.svn` are
-//!   always skipped. Hidden files are returned unless a rule ignores them.
+//!   always skipped, and so are the folders that hold Desktop's turns.
+//!   Hidden files are returned unless a rule ignores them.
 //!   The walked folder itself is searched even when a rule ignores it.
 //! - **Bounds.** The walk looks at no more than [`Limits::entries`]
 //!   directory entries, ignored ones included, and stops at
@@ -39,9 +40,10 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::ignore::{self, Frame, Stack};
-use super::ledger::{fail, is_protected};
+use super::ledger::{self, fail, is_protected};
 use super::{Class, Failure};
 use crate::Cancel;
+use crate::runs::Kept;
 
 /// Bounds on one walk.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -174,6 +176,7 @@ pub struct Walk {
     stack: Stack,
     exact: bool,
     limits: Limits,
+    kept: Kept,
 }
 
 impl Walk {
@@ -242,6 +245,7 @@ impl Walk {
             stack,
             exact,
             limits,
+            kept: Kept::find(),
         })
     }
 
@@ -333,6 +337,9 @@ pub(crate) fn resolve(root: &Path, argument: &str) -> Result<PathBuf, Failure> {
             format!("{shown} is inside version-control internals, which searches skip"),
         ));
     }
+    if Kept::find().holds(&folder) {
+        return Err(ledger::in_a_turn(shown));
+    }
     if !fs::metadata(&folder).is_ok_and(|metadata| metadata.is_dir()) {
         return Err(fail(
             Class::Invalid,
@@ -423,6 +430,12 @@ impl Walker<'_> {
             let kind = item.kind;
             self.check()?;
             if kind == Kind::Other || is_protected(&name) {
+                continue;
+            }
+            if kind == Kind::Folder
+                && Kept::names(&name)
+                && self.walk.kept.holds(&self.full.join(&name))
+            {
                 continue;
             }
             let bytes = ignore::bytes(&name);
@@ -559,7 +572,8 @@ impl Walker<'_> {
 }
 
 /// Whether the link `link` leads to a file inside the resolved working
-/// directory `root` and outside version-control internals.
+/// directory `root`, outside version-control internals and every turn's own
+/// folder.
 pub(crate) fn reaches_file(root: &Path, link: &Path) -> bool {
     let Ok(target) = fs::canonicalize(link) else {
         return false;
@@ -567,7 +581,9 @@ pub(crate) fn reaches_file(root: &Path, link: &Path) -> bool {
     let Ok(inside) = target.strip_prefix(root) else {
         return false;
     };
-    !protected(inside) && fs::metadata(&target).is_ok_and(|metadata| metadata.is_file())
+    !protected(inside)
+        && !Kept::find().holds(&target)
+        && fs::metadata(&target).is_ok_and(|metadata| metadata.is_file())
 }
 
 #[cfg(test)]

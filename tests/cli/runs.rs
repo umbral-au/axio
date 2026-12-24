@@ -529,3 +529,152 @@ fn a_run_needs_the_event_stream_and_takes_no_other_prompt() {
         assert!(text(&output.stderr).contains("Desktop"), "{args:?}");
     }
 }
+
+/// Runs `calls` in a project that holds Axio's data folder, with a turn in
+/// it, and returns what the model reads for each call.
+fn inside_the_data_folder(prepare: impl Fn(&Path), calls: &[(&str, Value)]) -> Vec<String> {
+    let w = Workspace::new();
+    w.put("work/home/runs/one/record", "needle in the record\n");
+    w.put("work/home/runs/one/about", "needle about\n");
+    w.put("work/notes.txt", "needle in the notes\n");
+    prepare(&w.work());
+    let calls: Vec<Value> = calls
+        .iter()
+        .enumerate()
+        .map(|(n, (name, arguments))| {
+            json!({"tool_call":{"id":format!("c{n}"),"name":name,"arguments":arguments}})
+        })
+        .collect();
+    let ids = calls.len();
+    w.put(
+        "script.json",
+        &json!({"replies":[calls,[{"text":"finished"}]]}).to_string(),
+    );
+    let output = start(
+        ask_command(
+            &w,
+            Some(&w.0.join("script.json")),
+            &[
+                "--json",
+                "--allow",
+                "write_file",
+                "--allow",
+                "edit_file",
+                "go",
+            ],
+        )
+        .env("AXIO_DIR", w.work().join("home")),
+    )
+    .wait_with_output()
+    .unwrap();
+    let events = events(&output);
+    let folder = w.work().join("home/runs/one");
+    let mut names: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["about", "record"]);
+    assert_eq!(w.get("work/home/runs/one/record"), "needle in the record\n");
+    (0..ids)
+        .map(|n| {
+            events
+                .iter()
+                .find(|e| {
+                    e["type"] == "item.completed"
+                        && e["item"]["type"] == "tool_result"
+                        && e["item"]["call_id"] == format!("c{n}")
+                })
+                .and_then(|e| e["item"]["output"].as_str())
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn file_tools_cannot_name_a_turns_folder() {
+    let answer = "{\"request\":1,\"allow\":true}\n";
+    let results = inside_the_data_folder(
+        |_| {},
+        &[
+            ("read_file", json!({"path":"home/runs/one/record"})),
+            ("read_file", json!({"path":"home/x/../runs/one/record"})),
+            (
+                "write_file",
+                json!({"path":"home/runs/one/answer-1","content":answer}),
+            ),
+            (
+                "write_file",
+                json!({"path":"home/runs/two/stop","content":""}),
+            ),
+            (
+                "write_file",
+                json!({"path":"home/RUNS/two/stop","content":""}),
+            ),
+            (
+                "edit_file",
+                json!({"path":"home/runs/one/record","old_text":"needle","new_text":"other"}),
+            ),
+            ("find_files", json!({"pattern":"*","path":"home/runs"})),
+            ("find_files", json!({"pattern":"*","path":"home/runs/one"})),
+            (
+                "search_files",
+                json!({"pattern":"needle","path":"home/runs/one"}),
+            ),
+            (
+                "search_files",
+                json!({"pattern":"needle","path":"home/runs/one/record"}),
+            ),
+        ],
+    );
+    for (n, result) in results.iter().enumerate() {
+        assert!(result.contains("a turn's own folder"), "{n}: {result}");
+    }
+}
+
+#[test]
+fn searching_the_project_passes_over_a_turns_folder() {
+    let results = inside_the_data_folder(
+        |_| {},
+        &[
+            ("find_files", json!({"pattern":"**/*"})),
+            ("search_files", json!({"pattern":"needle"})),
+        ],
+    );
+    for result in results {
+        assert!(result.contains("notes.txt"), "{result}");
+        assert!(!result.contains("runs"), "{result}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn links_do_not_lead_file_tools_into_a_turns_folder() {
+    use std::os::unix::fs::symlink;
+    let results = inside_the_data_folder(
+        |work| {
+            symlink("home/runs/one/record", work.join("file-link")).unwrap();
+            symlink("home/runs/one", work.join("folder-link")).unwrap();
+        },
+        &[
+            ("read_file", json!({"path":"file-link"})),
+            ("read_file", json!({"path":"folder-link/record"})),
+            (
+                "write_file",
+                json!({"path":"folder-link/answer-1","content":"x"}),
+            ),
+            (
+                "search_files",
+                json!({"pattern":"needle","path":"file-link"}),
+            ),
+            ("search_files", json!({"pattern":"needle"})),
+        ],
+    );
+    let (all, named) = results.split_last().unwrap();
+    for (n, result) in named.iter().enumerate() {
+        assert!(result.contains("a turn's own folder"), "{n}: {result}");
+    }
+    assert!(all.contains("needle in the notes"), "{all}");
+    assert!(!all.contains("needle in the record"), "{all}");
+}
