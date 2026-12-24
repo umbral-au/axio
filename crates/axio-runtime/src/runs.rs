@@ -12,7 +12,10 @@
 //!   empty until it is first held, which tells a turn that has yet to
 //!   start from one that ended.
 //! - `desktop`: held, shared, by each Desktop that follows the turn.
-//! - `answer-N`: the answer to question N, put in place whole.
+//! - `keep`: the user chose to let the turn work on as they quit. Without
+//!   it, a turn whose Desktop is gone makes no change of its own, so a
+//!   crash is not a choice. The next Desktop to follow the turn removes it.
+//! - `answer-N`: the answer to question N, the first one that is given.
 //! - `stop`: asks the turn to stop.
 //!
 //! The file tools stay out of the whole `runs` folder. A command the user
@@ -39,6 +42,7 @@ pub const POLL: Duration = Duration::from_millis(100);
 const ABOUT_LIMIT: u64 = 1024 * 1024;
 /// Reading a lock takes a moment. Only another engine holds it longer.
 const LOCK_TRIES: u32 = 100;
+const KEEP_LIMIT: u64 = 64;
 
 /// Who decides about an action that would change something.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,8 +51,8 @@ pub enum Mode {
     Read,
     /// The user, for each action.
     Review,
-    /// Desktop while it follows the turn, then the turn itself. The user
-    /// chose this when they sent the prompt.
+    /// Desktop while it follows the turn, on the user's behalf. Once it is
+    /// gone, the turn itself, if the user chose that as they quit.
     Alone,
 }
 
@@ -209,6 +213,32 @@ impl Run {
             Err(error) => return error.kind() != io::ErrorKind::NotFound,
         };
         file.try_lock().is_err()
+    }
+
+    /// Whether the turn may allow the action in question `request` itself.
+    /// It may only when the user chose to let it work on, no Desktop follows
+    /// it, and Desktop had not shown them this question.
+    pub fn decides(&self, request: u64) -> bool {
+        self.mode == Mode::Alone
+            && !self.attended()
+            && self.kept().is_some_and(|seen| seen < request)
+    }
+
+    /// The last question Desktop had seen when the user let the turn work
+    /// on. A choice that cannot be read is no choice.
+    fn kept(&self) -> Option<u64> {
+        let bytes = read(&self.dir.join("keep"), KEEP_LIMIT).ok()??;
+        let text = std::str::from_utf8(&bytes).ok()?;
+        let seen = text.strip_prefix("{\"seen\":")?.strip_suffix("}\n")?;
+        let seen: u64 = seen.parse().ok()?;
+        (text == format!("{{\"seen\":{seen}}}\n")).then_some(seen)
+    }
+
+    /// Allows the action in question `request`, unless it has an answer.
+    pub fn allow(&self, request: u64) -> io::Result<()> {
+        let path = self.dir.join(format!("answer-{request}"));
+        let mut answer = storage::open(&path, Access::New)?;
+        writeln!(answer, "{{\"request\":{request},\"allow\":true}}")
     }
 
     /// The answer to question `request`, of at most `limit` bytes, or

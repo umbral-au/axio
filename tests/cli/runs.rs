@@ -53,6 +53,9 @@ fn begin_with(
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let id = format!("turn-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let dir = prepare(w, &id, &about(mode));
+    if mode == "alone" {
+        keep(&dir, 0);
+    }
     let mut command = engine(w, &id, &dir);
     change(&mut command);
     let child = start(&mut command);
@@ -98,6 +101,21 @@ fn allow(dir: &Path, request: u64) {
         request,
         &format!("{}\n", json!({"request":request,"allow":true})),
     );
+}
+
+/// The user's choice to let the turn work on without an app, which had shown
+/// them the questions up to `seen`.
+fn keep(dir: &Path, seen: u64) {
+    put_private(&dir.join("keep"), &format!("{{\"seen\":{seen}}}\n"));
+}
+
+fn put_private(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
 }
 
 impl Turn {
@@ -256,8 +274,32 @@ fn an_answer_through_a_link_or_open_to_others_runs_nothing() {
     }
 }
 
+/// Starts a turn that works alone, with `replies` and whatever `prepare`
+/// puts in its folder first.
+fn alone(w: &Workspace, replies: Value, prepare: impl FnOnce(&Path)) -> Turn {
+    w.put("script.json", &json!({"replies":replies}).to_string());
+    let dir = prepare_alone(w);
+    prepare(&dir);
+    Turn {
+        child: start(&mut engine(w, "one", &dir)),
+        dir,
+    }
+}
+
+fn prepare_alone(w: &Workspace) -> PathBuf {
+    prepare(w, "one", &about("alone"))
+}
+
+/// Follows the turn as Desktop does, until the file is unlocked.
+fn follow(dir: &Path) -> File {
+    put_private(&dir.join("desktop"), "");
+    let present = File::open(dir.join("desktop")).unwrap();
+    present.lock_shared().unwrap();
+    present
+}
+
 #[test]
-fn working_alone_with_nobody_there_keeps_the_rules_and_the_request_limit() {
+fn working_alone_with_the_users_choice_keeps_the_rules_and_the_request_limit() {
     let w = Workspace::new();
     let call = |n: u32| {
         json!([
@@ -265,9 +307,16 @@ fn working_alone_with_nobody_there_keeps_the_rules_and_the_request_limit() {
             shell(&format!("s{n}"), "echo no > ran.txt"),
         ])
     };
-    let mut turn = begin_with(&w, "alone", json!([call(1), call(2), call(3)]), |command| {
-        command.args(["--deny", "shell", "--max-steps", "2"]);
-    });
+    w.put(
+        "script.json",
+        &json!({"replies":[call(1), call(2), call(3)]}).to_string(),
+    );
+    let dir = prepare_alone(&w);
+    keep(&dir, 0);
+    let mut turn = Turn {
+        child: start(engine(&w, "one", &dir).args(["--deny", "shell", "--max-steps", "2"])),
+        dir,
+    };
     let events = turn.end();
     let result = result(&events);
     assert_eq!(result["stop"], "step_limit", "{}", turn.errors());
@@ -275,52 +324,154 @@ fn working_alone_with_nobody_there_keeps_the_rules_and_the_request_limit() {
     assert!(w.work().join("1.txt").exists());
     assert!(!w.work().join("3.txt").exists());
     assert!(!w.work().join("ran.txt").exists());
-    // The record names each action that ran without a question.
+    // The folder names each action that ran without a person.
     let asked: Vec<_> = events
         .iter()
         .filter(|e| e["type"] == "desktop.review")
         .collect();
-    assert!(!asked.is_empty());
-    assert!(
-        asked
-            .iter()
-            .all(|e| e["allowed"] == true && e["tool"] == "write_file")
-    );
-    assert!(!turn.dir.join("answer-1").exists());
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["tool"], "write_file");
+    let answer: Value =
+        serde_json::from_slice(&fs::read(turn.dir.join("answer-1")).unwrap()).unwrap();
+    assert_eq!(answer, json!({"request":1,"allow":true}));
 }
 
 #[test]
-fn working_alone_asks_desktop_while_it_is_there_and_still_waits_once_it_leaves() {
+fn working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice() {
     let w = Workspace::new();
-    w.put(
-        "script.json",
-        &json!({"replies":[[write()],[{"text":"finished"}]]}).to_string(),
+    w.put("work/notes.txt", "salt\n");
+    let read = json!({"tool_call":{"id":"r","name":"read_file","arguments":{"path":"notes.txt"}}});
+    let mut turn = alone(
+        &w,
+        json!([[{"text":"Looking."}, read, write()], [{"text":"finished"}]]),
+        |dir| {
+            // The app crashed: its lock is there and nobody holds it.
+            put_private(&dir.join("desktop"), "");
+        },
     );
-    let dir = prepare(&w, "one", &about("alone"));
-    w.put("data/runs/one/desktop", "");
-    let present = File::open(dir.join("desktop")).unwrap();
-    present.lock_shared().unwrap();
-    let mut turn = Turn {
-        child: start(&mut engine(&w, "one", &dir)),
-        dir,
+    turn.asked(1);
+    let done = |events: &[Value], id: &str| {
+        events.iter().any(|e| {
+            e["type"] == "item.completed"
+                && e["item"]["type"] == "tool_result"
+                && e["item"]["call_id"] == id
+                && e["item"]["status"] == "done"
+        })
     };
-    assert!(turn.asked(1).get("allowed").is_none());
-    // Desktop may have put this question to the user, so its leaving is
-    // not an answer.
-    drop(present);
+    assert!(done(&turn.events(), "r"), "reading does not wait");
     std::thread::sleep(A_WHILE);
-    assert!(working(&turn.dir));
+    assert!(working(&turn.dir), "{}", turn.errors());
     assert!(!w.work().join("task.txt").exists());
+    assert!(!turn.dir.join("answer-1").exists());
     allow(&turn.dir, 1);
     assert_eq!(result(&turn.end())["outcome"], "completed");
     assert!(w.work().join("task.txt").exists());
 }
 
 #[test]
+fn a_choice_that_cannot_be_read_counts_as_no() {
+    let damaged = [
+        "",
+        "yes\n",
+        "{}\n",
+        "{\"seen\":0}",
+        "{\"seen\":\"0\"}\n",
+        "{\"seen\":-1}\n",
+        "{\"seen\":00}\n",
+        "{\"seen\":0,\"seen\":0}\n",
+        "{\"seen\":0,\"more\":1}\n",
+        "{\"seen\":0}\n\n",
+    ];
+    let mut turns: Vec<_> = damaged
+        .iter()
+        .map(|text| {
+            let w = Workspace::new();
+            let turn = alone(&w, json!([[write()], [{"text":"finished"}]]), |dir| {
+                put_private(&dir.join("keep"), text);
+            });
+            (w, turn, *text)
+        })
+        .collect();
+    for (_, turn, _) in &turns {
+        turn.asked(1);
+    }
+    std::thread::sleep(A_WHILE);
+    for (w, turn, text) in &mut turns {
+        assert!(working(&turn.dir), "{text:?} {}", turn.errors());
+        assert!(!w.work().join("task.txt").exists(), "{text:?}");
+        turn.stop();
+        turn.end();
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_choice_through_a_link_or_open_to_others_counts_as_no() {
+    use std::os::unix::fs::PermissionsExt;
+    for linked in [true, false] {
+        let w = Workspace::new();
+        w.put("elsewhere", "{\"seen\":0}\n");
+        let elsewhere = w.0.join("elsewhere");
+        let mut turn = alone(&w, json!([[write()], [{"text":"finished"}]]), |dir| {
+            if linked {
+                std::os::unix::fs::symlink(&elsewhere, dir.join("keep")).unwrap();
+            } else {
+                fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o622)).unwrap();
+                fs::rename(&elsewhere, dir.join("keep")).unwrap();
+            }
+        });
+        turn.asked(1);
+        std::thread::sleep(A_WHILE);
+        assert!(!w.work().join("task.txt").exists());
+        turn.stop();
+        turn.end();
+    }
+}
+
+#[test]
+fn a_choice_covers_the_questions_the_app_had_not_shown() {
+    let second = json!({"tool_call":{"id":"two","name":"write_file","arguments":{"path":"two.txt","content":"x\n"}}});
+    for seen in [0, 1] {
+        let w = Workspace::new();
+        let mut present = None;
+        let mut turn = alone(
+            &w,
+            json!([[write()], [second], [{"text":"finished"}]]),
+            |dir| present = Some(follow(dir)),
+        );
+        turn.asked(1);
+        keep(&turn.dir, seen);
+        std::thread::sleep(A_WHILE);
+        // While an app follows the turn, the choice is the app's to make.
+        assert!(!w.work().join("task.txt").exists());
+        present.unwrap().unlock().unwrap();
+        if seen == 1 {
+            // The app had shown this one, so its leaving is no answer.
+            std::thread::sleep(A_WHILE);
+            assert!(!w.work().join("task.txt").exists());
+            assert!(!turn.dir.join("answer-1").exists());
+            allow(&turn.dir, 1);
+        }
+        assert_eq!(result(&turn.end())["outcome"], "completed");
+        assert!(w.work().join("task.txt").exists());
+        assert!(w.work().join("two.txt").exists());
+    }
+}
+
+#[test]
 fn reviewing_never_works_alone() {
     let w = Workspace::new();
-    let mut turn = begin(&w, "review", json!([write()]), &["--allow", "write_file"]);
-    assert!(turn.asked(1).get("allowed").is_none());
+    w.put(
+        "script.json",
+        &json!({"replies":[[write()],[{"text":"finished"}]]}).to_string(),
+    );
+    let dir = prepare(&w, "one", &about("review"));
+    keep(&dir, 0);
+    let mut turn = Turn {
+        child: start(engine(&w, "one", &dir).args(["--allow", "write_file"])),
+        dir,
+    };
+    turn.asked(1);
     std::thread::sleep(A_WHILE);
     assert!(!w.work().join("task.txt").exists());
     turn.stop();
@@ -451,6 +602,7 @@ fn a_killed_turn_looks_dead_ends_its_command_and_never_runs_it_again() {
         &json!({"replies":[[{"text":"finished"}]]}).to_string(),
     );
     let dir = prepare(&w, "two", &about("alone"));
+    keep(&dir, 0);
     let mut next = Turn {
         child: start(engine(&w, "two", &dir).args(["--session", &session])),
         dir,

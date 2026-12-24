@@ -50,17 +50,33 @@ pub(super) struct Review {
     pub(super) asked: u64,
 }
 
-/// Waits for the answer to `request`, however long it takes. Only the
-/// answer itself or the end of the turn ends the wait.
-fn answered(folder: &Folder, token: &StopToken, request: u64) -> Option<Vec<u8>> {
+/// What was decided about an action.
+enum Reply {
+    Approved,
+    /// The turn decided for itself, as the user chose when they quit.
+    Alone,
+    Declined(String),
+}
+
+/// Waits for a decision on `request`, however long it takes. Only an
+/// answer, the user's choice to let the turn work on or the end of the turn
+/// ends the wait. Anything that is not exactly an answer is none.
+fn decision(folder: &Folder, token: &StopToken, request: u64) -> Option<Reply> {
     loop {
         // A turn that has stopped admits no answer.
         drop(token.register(|| {}).ok()?);
-        match folder.answer(request, ANSWER_LIMIT) {
-            Ok(None) => thread::sleep(runs::POLL),
-            Ok(answer) => return answer,
-            Err(_) => return None,
+        if let Some(bytes) = folder.answer(request, ANSWER_LIMIT).ok()? {
+            return reply(&bytes, request);
         }
+        if folder.decides(request) {
+            match folder.allow(request) {
+                Ok(()) => return Some(Reply::Alone),
+                // A window that opened just now answered first.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(_) => return None,
+            }
+        }
+        thread::sleep(runs::POLL);
     }
 }
 
@@ -87,23 +103,22 @@ fn exact(value: &Value, bytes: &[u8]) -> bool {
 
 /// Reads the answer to `request`: an approval, or a decline as the reason
 /// for it. Anything else, such as a note with an approval, is no answer.
-fn decision(folder: &Folder, token: &StopToken, request: u64) -> Option<Result<(), String>> {
-    let bytes = answered(folder, token, request)?;
-    let reply: Value = serde_json::from_slice(&bytes).ok()?;
-    if !bytes.ends_with(b"\n") || !exact(&reply, &bytes) {
+fn reply(bytes: &[u8], request: u64) -> Option<Reply> {
+    let reply: Value = serde_json::from_slice(bytes).ok()?;
+    if !bytes.ends_with(b"\n") || !exact(&reply, bytes) {
         return None;
     }
     if reply == json!({"request":request,"allow":true}) {
-        return Some(Ok(()));
+        return Some(Reply::Approved);
     }
     if reply == json!({"request":request,"allow":false}) {
-        return Some(Err(DECLINED.into()));
+        return Some(Reply::Declined(DECLINED.into()));
     }
     let text = reply["note"].as_str()?;
     (reply == json!({"request":request,"allow":false,"note":text})
         && note(text)
         && Redactor::new(None).redact(text) == text)
-        .then(|| Err(format!("{NOTED}{}", reply["note"])))
+        .then(|| Reply::Declined(format!("{NOTED}{}", reply["note"])))
 }
 
 fn deny(reason: &str) -> Verdict {
@@ -207,21 +222,18 @@ pub(super) fn review(
     review.asked += 1;
     let (folder, request) = (review.folder.clone(), review.asked);
     host.replied().map_err(|_| Stop::Output)?;
-    let mut event = json!({"type":"desktop.review", "request":request, "call_id":call_id,
-        "tool":name,"path":target,"preview":text});
-    // Settled before the question is asked. One that Desktop could have put
-    // to the user waits for its answer, even if Desktop then goes away.
-    let alone = folder.mode() == runs::Mode::Alone && !folder.attended();
-    if alone {
-        event["allowed"] = true.into();
-    } else if !matches!(folder.answer(request, ANSWER_LIMIT), Ok(None)) {
+    if !matches!(folder.answer(request, ANSWER_LIMIT), Ok(None)) {
         // Nobody can have answered a question that was not asked.
         return Err(Stop::Input);
     }
+    let event = json!({"type":"desktop.review", "request":request, "call_id":call_id,
+        "tool":name,"path":target,"preview":text});
     host.out.line(&event).map_err(|_| Stop::Output)?;
-    if !alone && let Err(reason) = decision(&folder, host.out.token, request).ok_or(Stop::Input)? {
-        return Ok(deny(&reason));
-    }
+    let alone = match decision(&folder, host.out.token, request).ok_or(Stop::Input)? {
+        Reply::Declined(reason) => return Ok(deny(&reason)),
+        Reply::Approved => false,
+        Reply::Alone => true,
+    };
     if let Some(expected) = before
         && (!local(files, path)
             || !matches!(files.preview(name, arguments), Some(Ok(current)) if current == expected))
