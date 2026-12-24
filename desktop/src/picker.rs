@@ -2028,11 +2028,19 @@ mod tests {
             c.arg("--list");
             c
         };
-        command.env_clear().current_dir(&*one);
+        command
+            .env_clear()
+            .env("AXIO_DIR", one.join("data"))
+            .current_dir(&*one);
         projects[1]
             .chat_mut()
             .agent
-            .start(command, "Running tests")
+            .start(
+                command,
+                agent::Mode::ReadOnly,
+                String::new(),
+                "Running tests",
+            )
             .unwrap();
         let mut picker = Picker::activity(&projects);
         assert!(matches!(picker.choice(), Some(Command::Chat(1, 1))));

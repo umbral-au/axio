@@ -3,12 +3,18 @@
 use crate::markdown;
 use serde_json::Value;
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
+    io,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::mpsc::{self, Receiver, TryRecvError},
-    time::{Duration, Instant},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{self, Receiver, TryRecvError},
+    },
+    time::{Duration, Instant, SystemTime},
 };
+
+mod run;
 
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;
@@ -52,7 +58,7 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
             "--deny",
             "edit_file",
         ]),
-        Mode::Review | Mode::Alone => cmd.arg("--desktop-review"),
+        Mode::Review | Mode::Alone => &mut cmd,
     };
     if let Some(model) = model {
         cmd.args(["--model", model]);
@@ -359,6 +365,11 @@ impl Answer {
                 }
                 self.last_request = next;
                 self.status = "Needs review";
+                // A turn that works alone went on without a question, since
+                // no app was there to answer it.
+                if v["allowed"] == true {
+                    self.answered(true);
+                }
             }
             "item.completed" if v["item"]["type"] == "tool_result" => {
                 let item = &v["item"];
@@ -493,6 +504,28 @@ impl Answer {
             _ => {}
         }
         Ok(())
+    }
+    // Closes the open question, once it has an answer.
+    fn answered(&mut self, allow: bool) {
+        let Some(review) = self.review.take() else {
+            return;
+        };
+        if allow && let Some(call) = review.call {
+            if let Some(step) = self.tools.iter_mut().rev().find(|s| s.call_id == call) {
+                step.held = false;
+            }
+            self.approved.insert(call);
+        }
+        self.status = if allow { "Running action" } else { "Declined" };
+    }
+    // Another window can answer first, and a turn picked up again may have
+    // been answered long ago.
+    fn see_answer(&mut self, run: &run::Run) -> bool {
+        let Some(allow) = self.review.as_ref().and_then(|r| run.answered(r.request)) else {
+            return false;
+        };
+        self.answered(allow);
+        true
     }
     // Settles the steps whose result never arrived, once the engine is gone.
     // Only a call that provably never started counts as not run.
@@ -655,7 +688,7 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
         }
         (_, Some("tool")) => "A tool stopped before it answered.",
         (_, Some("output")) => "The engine could not write its reply.",
-        (_, Some("input")) => "The engine could not read the prompt.",
+        (_, Some("input")) => "The engine could not read the answer to its question.",
         ("Could not start", _) => "The engine stopped before the turn began.",
         ("Engine failed", _) => "The engine reported a result but exited with an error.",
         _ => "The engine ended without a complete reply.",
@@ -876,40 +909,80 @@ fn tokens(word: &str) -> String {
     out
 }
 
-enum Output {
-    Line(Vec<u8>),
-    Problem(&'static str),
-    Diagnostic(Option<&'static str>, String),
-}
 struct Flight {
     id: u64,
     started: Instant,
-    child: Child,
-    events: Receiver<Output>,
-    replies: Option<mpsc::SyncSender<Value>>,
-    alone: bool,
+    run: run::Run,
+    // The engine, when this app started it. Any other turn is followed only
+    // through its folder.
+    child: Option<Child>,
+    lock: run::Lock,
+    // Tells the thread that reads the record that nothing more will come.
+    over: Arc<AtomicBool>,
+    events: Receiver<run::Output>,
+    mode: Mode,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
     diagnostic: String,
+    left: bool,
+}
+impl Flight {
+    fn alive(&mut self) -> bool {
+        match &mut self.child {
+            Some(child) => matches!(child.try_wait(), Ok(None)),
+            None => self.lock.state() != run::State::Ended,
+        }
+    }
+    // Ends an engine that did not stop in time or cannot be understood. One
+    // that another window started ends by itself soon after it is asked to.
+    fn kill(&mut self) {
+        match &mut self.child {
+            Some(child) => {
+                let _ = child.kill();
+            }
+            None => {
+                let _ = self.run.stop();
+            }
+        }
+    }
+    fn stop(&mut self) {
+        if self.run.stop().is_err() {
+            self.kill();
+        }
+    }
+    /// Stops following the turn and lets it work on.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the quit question will call it")
+    )]
+    fn leave(mut self) {
+        self.run.leave();
+        self.left = true;
+    }
 }
 impl Drop for Flight {
     fn drop(&mut self) {
-        self.replies.take();
-        // Keep draining the channel while the engine flushes the interrupted turn.
-        #[cfg(windows)]
-        {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        self.over.store(true, Ordering::Release);
+        if self.left {
+            return;
         }
-        #[cfg(unix)]
-        crate::work::shutdown(&mut self.child, libc::SIGINT, STOP_GRACE, || {
-            for _ in 0..128 {
-                if self.events.try_recv().is_err() {
-                    break;
-                }
+        if self.alive() {
+            self.stop();
+            let deadline = Instant::now() + STOP_GRACE;
+            while self.alive() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(8));
             }
-        });
+            if self.alive() {
+                self.kill();
+            }
+            if let Some(child) = &mut self.child {
+                let _ = child.wait();
+            }
+        }
+        if !self.alive() {
+            self.run.remove();
+        }
     }
 }
 #[derive(Default)]
@@ -989,7 +1062,15 @@ impl Agent {
     fn last(&self) -> &Answer {
         self.history.last().unwrap()
     }
-    pub fn start(&mut self, mut cmd: Command, prompt: &str) -> io::Result<()> {
+    /// Starts a turn in a folder of its own. `used` names the model and level
+    /// it is sent with.
+    pub fn start(
+        &mut self,
+        mut cmd: Command,
+        mode: Mode,
+        used: String,
+        prompt: &str,
+    ) -> io::Result<()> {
         if self.running()
             || prompt.trim().is_empty()
             || prompt.len() > 65536
@@ -999,105 +1080,84 @@ impl Agent {
                 "Use a non-empty prompt up to 64 KiB and wait for the current turn.",
             ));
         }
+        let about = run::About {
+            mode,
+            prompt: prompt.to_owned(),
+            project: cmd
+                .get_current_dir()
+                .map(Path::to_owned)
+                .unwrap_or_default(),
+            session: self.session.clone(),
+            used,
+            started: SystemTime::now(),
+        };
+        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about)?;
+        cmd.args(["--desktop-run", run.id()]);
         if let Some(id) = &self.session {
             cmd.args(["--session", id]);
         }
         crate::work::default_interrupt(&mut cmd);
-        let root = cmd
-            .get_current_dir()
-            .map(Path::to_owned)
-            .unwrap_or_default();
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let mut input = child.stdin.take().unwrap();
-        let mut output = BufReader::new(child.stdout.take().unwrap());
-        let mut diagnostic = child.stderr.take().unwrap();
-        let (tx, events) = mpsc::sync_channel(64);
-        use std::sync::atomic::{AtomicU64, Ordering};
+        crate::work::own_session(&mut cmd);
+        let child = cmd
+            .stdin(Stdio::null())
+            .stdout(record)
+            .stderr(errors)
+            .spawn();
+        match child {
+            Ok(child) => self.follow(run, Some(child), about),
+            Err(e) => {
+                run.remove();
+                Err(e)
+            }
+        }
+    }
+
+    /// Follows a turn that this app did not start, from its first event.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next launch will call it"))]
+    pub fn attach(&mut self, dir: &Path) -> io::Result<()> {
+        if self.running() {
+            return Err(io::Error::other("Wait for the current turn."));
+        }
+        let (run, about) = run::Run::attach(dir)?;
+        if self.session.is_some() && self.session != about.session {
+            return Err(io::Error::other("This turn belongs to another chat."));
+        }
+        self.follow(run, None, about)
+    }
+
+    fn follow(&mut self, run: run::Run, child: Option<Child>, about: run::About) -> io::Result<()> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let review = cmd.get_args().any(|arg| arg == "--desktop-review");
-        let (replies, decisions) = mpsc::sync_channel::<Value>(1);
+        let (tx, events) = mpsc::sync_channel(64);
+        let (dir, over) = (run.dir().to_owned(), Arc::new(AtomicBool::new(false)));
+        let age = about.started.elapsed().unwrap_or_default();
         let flight = Flight {
-            replies: review.then_some(replies),
-            alone: false,
-            started: Instant::now(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
+            started: Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
+            lock: run::Lock::of(&dir),
+            run,
             child,
+            over: over.clone(),
             events,
+            mode: about.mode,
             stopped: None,
             error: None,
             hint: None,
             diagnostic: String::new(),
+            left: false,
         };
-        let text = prompt.to_owned();
-        let err = tx.clone();
-        std::thread::Builder::new()
-            .name("axio-input".into())
-            .spawn(move || {
-                if review {
-                    let prompt = serde_json::Value::String(text);
-                    if writeln!(input, "{prompt}").is_err() {
-                        return;
-                    }
-                    for reply in decisions {
-                        if writeln!(input, "{reply}").is_err() {
-                            break;
-                        }
-                    }
-                } else {
-                    let _ = input.write_all(text.as_bytes());
-                }
-            })?;
-        std::thread::Builder::new()
-            .name("axio-status".into())
-            .spawn(move || {
-                // Raw stderr is classified and redacted here and never kept.
-                let mut buf = Vec::new();
-                let _ = diagnostic.by_ref().take(16384).read_to_end(&mut buf);
-                if io::copy(&mut diagnostic, &mut io::sink()).is_ok_and(|n| n > 0) {
-                    // The cut can fall inside a secret, so drop the partial line.
-                    let whole = buf.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
-                    buf.truncate(whole);
-                }
-                let s = without_notes(&String::from_utf8_lossy(&buf));
-                let shown = redact(&s, std::env::home_dir().as_deref());
-                let _ = err.send(Output::Diagnostic(hint(&s), shown));
-            })?;
         std::thread::Builder::new()
             .name("axio-stream".into())
-            .spawn(move || {
-                loop {
-                    let mut line = Vec::new();
-                    match output
-                        .by_ref()
-                        .take((LIMIT + 1) as u64)
-                        .read_until(b'\n', &mut line)
-                    {
-                        Ok(0) => break,
-                        Ok(n) if n <= LIMIT && line.last() == Some(&b'\n') => {
-                            if tx.send(Output::Line(line)).is_err() {
-                                break;
-                            }
-                        }
-                        _ => {
-                            let _ = tx.send(Output::Problem("Invalid engine stream"));
-                            break;
-                        }
-                    }
-                }
-            })?;
+            .spawn(move || run::follow(&dir, over, &tx))?;
         self.forget_turn_files();
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
         self.last_update = 0;
         self.flight = Some(flight);
         self.history.push(Answer {
-            prompt: prompt.to_owned(),
+            prompt: about.prompt,
+            used: about.used,
             status: "Starting",
-            root,
+            root: about.project,
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {
@@ -1113,7 +1173,9 @@ impl Agent {
             .map(|f| f.id)
     }
     pub fn reviewing(&self) -> bool {
-        self.flight.as_ref().is_some_and(|f| f.replies.is_some())
+        self.flight
+            .as_ref()
+            .is_some_and(|f| f.mode != Mode::ReadOnly)
     }
 
     /// What a turn may do without asking again, for the same provider only.
@@ -1122,14 +1184,9 @@ impl Agent {
             .filter(|_| self.consent.as_deref() == Some(provider))
     }
 
-    /// Lets Axio approve the running turn's actions as they arrive.
-    pub fn leave_alone(&mut self) {
-        if let Some(f) = &mut self.flight {
-            f.alone = f.replies.is_some();
-        }
-    }
+    /// Whether Axio approves the running turn's actions as they arrive.
     pub fn alone(&self) -> bool {
-        self.flight.as_ref().is_some_and(|f| f.alone)
+        self.flight.as_ref().is_some_and(|f| f.mode == Mode::Alone)
     }
 
     /// Approves the waiting action of a turn that works alone. A change to a
@@ -1150,8 +1207,7 @@ impl Agent {
     }
 
     pub fn pending_review(&self) -> Option<(u64, &Review)> {
-        let id = self.target()?;
-        self.flight.as_ref()?.replies.as_ref()?;
+        let id = self.target().filter(|_| self.reviewing())?;
         Some((id, self.history.last()?.review.as_ref()?))
     }
 
@@ -1187,29 +1243,28 @@ impl Agent {
         {
             return false;
         }
-        let Some(sender) = self.flight.as_ref().and_then(|f| f.replies.as_ref()) else {
+        let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
             return false;
         };
         let mut reply = serde_json::json!({"request":request,"allow":allow});
         if let Some(note) = note {
             reply["note"] = note.into();
         }
-        if sender.try_send(reply).is_err() {
-            self.stop();
-            return false;
-        }
-        let answer = self.history.last_mut().unwrap();
-        if let Some(review) = answer.review.take()
-            && allow
-            && let Some(call) = review.call
-        {
-            if let Some(step) = answer.tools.iter_mut().rev().find(|s| s.call_id == call) {
-                step.held = false;
+        match flight.run.answer(request, &reply) {
+            Ok(()) => {
+                answer.answered(allow);
+                true
             }
-            answer.approved.insert(call);
+            // The first answer counts, and this one came second.
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                answer.see_answer(&flight.run);
+                false
+            }
+            Err(_) => {
+                self.stop();
+                false
+            }
         }
-        answer.status = if allow { "Running action" } else { "Declined" };
-        true
     }
 
     pub fn stop_target(&mut self, id: u64) -> bool {
@@ -1223,14 +1278,8 @@ impl Agent {
         if let Some(f) = &mut self.flight
             && f.stopped.is_none()
         {
-            // This unreaped child still owns its PID. Let the engine flush its session first.
-            #[cfg(windows)]
-            let _ = f.child.kill();
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(f.child.id() as i32, libc::SIGINT);
-            }
-            f.replies.take();
+            // Lets the engine end its commands and save the chat first.
+            f.stop();
             f.stopped = Some(Instant::now());
             let answer = self.history.last_mut().unwrap();
             answer.review = None;
@@ -1244,7 +1293,10 @@ impl Agent {
             return false;
         };
         if f.stopped.is_some_and(|at| at.elapsed() >= STOP_GRACE) {
-            let _ = f.child.kill();
+            f.kill();
+        }
+        if f.child.is_some() && !f.alive() {
+            f.over.store(true, Ordering::Release);
         }
         let seconds = f.started.elapsed().as_secs();
         let mut changed = seconds != self.elapsed_seconds;
@@ -1252,16 +1304,17 @@ impl Agent {
         let answer = self.history.last_mut().unwrap();
         for _ in 0..128 {
             match f.events.try_recv() {
-                Ok(Output::Line(line)) => {
+                Ok(run::Output::Line(line)) => {
                     self.last_update = seconds;
+                    answer.see_answer(&f.run);
                     if answer.event(&line).is_err()
-                        || (answer.review.is_some() && f.replies.is_none())
+                        || (answer.review.is_some() && f.mode == Mode::ReadOnly)
                         || (self.session.is_some()
                             && answer.session.is_some()
                             && self.session != answer.session)
                     {
                         f.error = Some("Invalid engine stream");
-                        let _ = f.child.kill();
+                        f.kill();
                     }
                     if f.stopped.is_some() {
                         answer.notice.clear();
@@ -1272,28 +1325,42 @@ impl Agent {
                     }
                     changed = true;
                 }
-                Ok(Output::Problem(e)) => {
+                Ok(run::Output::Problem(e)) => {
                     f.error = Some(e);
-                    let _ = f.child.kill();
+                    f.kill();
                 }
-                Ok(Output::Diagnostic(hint, text)) => {
-                    f.hint = hint;
-                    f.diagnostic = text;
+                // Raw error output is classified and redacted here and never kept.
+                Ok(run::Output::Printed(mut bytes, whole)) => {
+                    if !whole {
+                        // The cut can fall inside a secret, so drop the partial line.
+                        let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
+                        bytes.truncate(end);
+                    }
+                    let text = without_notes(&String::from_utf8_lossy(&bytes));
+                    f.hint = hint(&text);
+                    f.diagnostic = redact(&text, std::env::home_dir().as_deref());
                 }
-                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Empty) => {
+                    changed |= answer.see_answer(&f.run);
+                    break;
+                }
                 Err(TryRecvError::Disconnected) => {
-                    let status = match f.child.try_wait() {
-                        Ok(None) => break,
-                        Ok(Some(s)) => s.success(),
-                        Err(_) => false,
+                    // The result has to speak for an engine that another app started.
+                    let status = match f.child.as_mut().map(Child::try_wait) {
+                        Some(Ok(None)) => break,
+                        Some(Ok(Some(s))) => s.success(),
+                        Some(Err(_)) => false,
+                        None => true,
                     };
+                    // The engine may have died after an answer let it act.
+                    answer.see_answer(&f.run);
                     answer.review = None;
                     answer.notice.clear();
                     // A turn can finish before Stop reaches it. Any other
                     // result may only describe the interruption.
                     let finished =
                         status && f.error.is_none() && answer.outcome == Some("Complete");
-                    if f.error.is_some() || f.replies.is_none() {
+                    if f.error.is_some() || f.mode == Mode::ReadOnly {
                         answer.receipt = None;
                     }
                     answer.status = if f.stopped.is_some() && !finished {
@@ -1330,4 +1397,4 @@ impl Agent {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

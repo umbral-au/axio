@@ -2,6 +2,26 @@ use super::*;
 use crate::project::fixture;
 use std::time::{Duration, Instant};
 
+/// A shell script in place of the engine. `$run` is the turn's folder. The
+/// app's own arguments follow the script, so `$1` is the turn's id.
+#[cfg(unix)]
+pub(crate) fn stand_in(dir: &Path, script: &str) -> Command {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.env_clear()
+        .current_dir(dir)
+        .env("PATH", "/usr/bin:/bin")
+        .env("AXIO_DIR", dir.join("data"))
+        .arg("-c")
+        .arg(format!("run=\"$AXIO_DIR/runs/$1\"\n{script}"));
+    cmd
+}
+
+/// Script text that waits until the turn's folder holds `name`.
+#[cfg(unix)]
+pub(crate) fn awaiting(name: &str) -> String {
+    format!("until [ -e \"$run/{name}\" ]; do sleep 0.02; done")
+}
+
 #[test]
 fn an_unsent_first_turn_keeps_the_workspace_dirty_until_it_has_a_session() {
     let mut p = crate::project::Project::default();
@@ -22,16 +42,15 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     #[cfg(windows)]
     let mut cmd = {
         let mut c = Command::new(std::env::current_exe().unwrap());
-        c.args(["--exact", "agent::tests::sleeping_process"])
-            .env("AXIO_TEST_SLEEP", "yes");
+        c.args(["--exact", "agent::tests::sleeping_process", "--"])
+            .env("AXIO_TEST_SLEEP", "yes")
+            .env("AXIO_DIR", dir.join("data"));
         c
     };
     #[cfg(unix)]
-    let mut cmd = Command::new("/bin/sleep");
-    #[cfg(unix)]
-    cmd.env_clear().arg("60");
+    let mut cmd = stand_in(&dir, &awaiting("stop"));
     cmd.current_dir(&*dir);
-    a.start(cmd, "wait").unwrap();
+    a.start(cmd, Mode::ReadOnly, String::new(), "wait").unwrap();
     a.flight.as_mut().unwrap().started -= Duration::from_secs(65);
     assert!(a.pump());
     assert_eq!(a.elapsed(), "1:05");
@@ -83,7 +102,8 @@ fn bundled_engine_streams_resumes_and_stops_without_accessing_an_account() {
     let run = |a: &mut Agent, script_text: &str| {
         std::fs::write(&script, script_text).unwrap();
         let cmd = fixture_command(&dir, &data, &script);
-        a.start(cmd, "--test\nsecond line").unwrap();
+        a.start(cmd, Mode::ReadOnly, String::new(), "--test\nsecond line")
+            .unwrap();
     };
     run(
         &mut a,
@@ -148,8 +168,13 @@ fn agent_refuses_shell_and_file_writes_even_if_provider_requests_them() {
     let script = data.join("script.json");
     std::fs::write(&script,r#"{"replies":[[{"tool_call":{"id":"c1","name":"shell","arguments":{"command":"touch marker"}}},{"tool_call":{"id":"c2","name":"write_file","arguments":{"path":"touched.txt","content":"test"}}}],[{"text":"done"}]]}"#).unwrap();
     let mut a = Agent::default();
-    a.start(fixture_command(&dir, &data, &script), "fixture")
-        .unwrap();
+    a.start(
+        fixture_command(&dir, &data, &script),
+        Mode::ReadOnly,
+        String::new(),
+        "fixture",
+    )
+    .unwrap();
     finish(&mut a);
     assert!(!dir.join("marker").exists() && !dir.join("touched.txt").exists());
     assert_eq!(a.last().status, "Tool refused");
@@ -305,13 +330,15 @@ fn redaction_bounds_what_it_shows() {
 #[cfg(unix)]
 fn a_turn_that_cannot_start_says_why_and_keeps_only_redacted_output() {
     let dir = fixture();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear().current_dir(&*dir).arg("-c").arg(
+    let cmd = stand_in(
+        &dir,
         "echo 'No model is configured. Choose one with --model.' >&2; \
          echo 'Authorization: Bearer synthetic-token-0000aaaa1111' >&2; exit 2",
     );
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     finish(&mut agent);
     let answer = agent.last();
     assert_eq!(answer.status, "Could not start");
@@ -334,8 +361,13 @@ fn a_failed_turn_names_the_provider_and_shows_the_engine_error() {
     let script = data.join("script.json");
     std::fs::write(&script, r#"{"replies":[[{"text":"part"},{"fail":true}]]}"#).unwrap();
     let mut a = Agent::default();
-    a.start(fixture_command(&dir, &data, &script), "fixture")
-        .unwrap();
+    a.start(
+        fixture_command(&dir, &data, &script),
+        Mode::ReadOnly,
+        String::new(),
+        "fixture",
+    )
+    .unwrap();
     finish(&mut a);
     assert_eq!(a.last().status, "Turn failed");
     assert!(a.last().cause.contains("provider"), "{}", a.last().cause);
@@ -363,11 +395,21 @@ fn engine_reads_a_project_file_and_refuses_to_replace_a_busy_turn() {
     let script = data.join("script.json");
     std::fs::write(&script,r#"{"replies":[[{"tool_call":{"id":"read-1","name":"read_file","arguments":{"path":"README.md"}}}],[{"text":"checked"}]]}"#).unwrap();
     let mut a = Agent::default();
-    a.start(fixture_command(&dir, &data, &script), "check")
-        .unwrap();
+    a.start(
+        fixture_command(&dir, &data, &script),
+        Mode::ReadOnly,
+        String::new(),
+        "check",
+    )
+    .unwrap();
     assert!(
-        a.start(fixture_command(&dir, &data, &script), "replace")
-            .is_err()
+        a.start(
+            fixture_command(&dir, &data, &script),
+            Mode::ReadOnly,
+            String::new(),
+            "replace"
+        )
+        .is_err()
     );
     finish(&mut a);
     assert!(a.last().complete(), "{:?}", a.last().status);
@@ -385,13 +427,10 @@ fn engine_reads_a_project_file_and_refuses_to_replace_a_busy_turn() {
 #[cfg(unix)]
 fn an_engine_started_while_the_app_ignores_interrupts_can_still_be_interrupted() {
     let dir = fixture();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear()
-        .current_dir(&*dir)
-        .arg("-c")
-        .arg("kill -INT $$; echo survived > survived");
+    let cmd = stand_in(&dir, "kill -INT $$; echo survived > survived");
     let mut agent = Agent::default();
-    crate::work::ignoring_interrupts(|| agent.start(cmd, "check")).unwrap();
+    crate::work::ignoring_interrupts(|| agent.start(cmd, Mode::ReadOnly, String::new(), "check"))
+        .unwrap();
     finish(&mut agent);
     assert!(
         !dir.join("survived").exists(),
@@ -403,10 +442,15 @@ fn an_engine_started_while_the_app_ignores_interrupts_can_still_be_interrupted()
 #[cfg(unix)]
 fn closing_a_running_turn_allows_the_child_to_record_its_interruption() {
     let dir = fixture();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear().current_dir(&*dir).arg("-c").arg("trap '/bin/sleep 0.7; echo saved > interrupted; exit 130' INT; echo started > ready; while :; do /bin/sleep 0.02; done");
+    let stopped = awaiting("stop");
+    let cmd = stand_in(
+        &dir,
+        &format!("echo started > ready; {stopped}; sleep 0.7; echo saved > interrupted; exit 130"),
+    );
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(2);
     while !dir.join("ready").exists() {
         assert!(Instant::now() < end, "child did not start");
@@ -433,7 +477,12 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
             std::fs::write(&script, reply.to_string()).unwrap();
             let question = format!("local {i} request {round}");
             agent
-                .start(fixture_command(&folders[i], &data[i], &script), &question)
+                .start(
+                    fixture_command(&folders[i], &data[i], &script),
+                    Mode::ReadOnly,
+                    String::new(),
+                    &question,
+                )
                 .unwrap();
             assert_eq!(agent.pending_prompt(), Some(question.as_str()));
             if let Some(old) = previous[i] {
@@ -508,7 +557,13 @@ fn review_turn(dir: &Path, data: &Path, calls: Value) -> Agent {
         .env("AXIO_DEV_SCRIPT", script)
         .env("PATH", "/usr/bin:/bin");
     let mut a = Agent::default();
-    a.start(cmd, "first line\nsecond line").unwrap();
+    a.start(
+        cmd,
+        Mode::Review,
+        "Sample model".into(),
+        "first line\nsecond line",
+    )
+    .unwrap();
     a
 }
 
@@ -737,6 +792,8 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
             .agent
             .start(
                 fixture_command(&dir, &data, &script),
+                Mode::ReadOnly,
+                String::new(),
                 &format!("question {i}"),
             )
             .unwrap();
@@ -1150,14 +1207,11 @@ fn scripted(events: &[Value], stderr: &str, code: u8) -> Agent {
     let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
     std::fs::write(dir.join("events"), lines).unwrap();
     std::fs::write(dir.join("errors"), stderr).unwrap();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear()
-        .current_dir(&*dir)
-        .arg("-c")
-        .arg(format!("cat errors >&2; cat events; exit {code}"))
-        .env("PATH", "/usr/bin:/bin");
+    let cmd = stand_in(&dir, &format!("cat errors >&2; cat events; exit {code}"));
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     finish(&mut agent);
     agent
 }
@@ -1422,13 +1476,15 @@ fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
     let late = opened(1, "reasoning");
     std::fs::write(dir.join("events"), format!("{start}\n{wait}\n")).unwrap();
     std::fs::write(dir.join("late"), format!("{late}\n")).unwrap();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear().current_dir(&*dir).arg("-c").arg(
-        "trap 'cat late; /bin/sleep 0.4; exit 130' INT; cat events; while :; do /bin/sleep 0.02; done",
+    let stopped = awaiting("stop");
+    let cmd = stand_in(
+        &dir,
+        &format!("cat events; {stopped}; cat late; sleep 0.4; exit 130"),
     );
-    cmd.env("PATH", "/usr/bin:/bin");
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(3);
     while agent.last().notice.is_empty() {
         assert!(Instant::now() < end, "no wait was shown");
@@ -1449,8 +1505,8 @@ fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
     assert_eq!(agent.last().status, "Stopped");
 }
 
-/// Starts `script` in a shell that takes review decisions on standard input,
-/// with `events` in a file and `late` in another.
+/// Starts `script` in place of an engine that asks before each action, with
+/// `events` in a file and `late` in another.
 #[cfg(unix)]
 fn reviewed(events: &[Value], late: &[Value], script: &str) -> (Agent, crate::project::Fixture) {
     let dir = fixture();
@@ -1458,13 +1514,11 @@ fn reviewed(events: &[Value], late: &[Value], script: &str) -> (Agent, crate::pr
         let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
         std::fs::write(dir.join(name), lines).unwrap();
     }
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear()
-        .current_dir(&*dir)
-        .args(["-c", script, "sh", "--desktop-review"])
-        .env("PATH", "/usr/bin:/bin");
+    let cmd = stand_in(&dir, script);
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::Review, String::new(), "check")
+        .unwrap();
     (agent, dir)
 }
 
@@ -1553,7 +1607,7 @@ fn an_approved_action_past_the_visible_step_limit_still_warns_on_lost_results() 
         let (mut agent, _dir) = reviewed(
             &events,
             &late,
-            "cat events; read -r prompt; read -r decision; cat late; exit 3",
+            &format!("cat events; {}; cat late; exit 3", awaiting("answer-1")),
         );
         until(&mut agent, |a| a.pending_review().is_some());
         let run = agent.target().unwrap();
@@ -1573,9 +1627,8 @@ fn only_an_approved_action_may_have_partly_run() {
     events.extend(call(1, "shell", serde_json::json!({"command":"make"})));
     events.push(serde_json::json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}));
     for approve in [true, false] {
-        // The prompt is the first line and the decision the second.
-        let script = "cat events; read -r prompt; read -r decision; exit 3";
-        let (mut agent, _dir) = reviewed(&events, &[], script);
+        let next = awaiting(if approve { "answer-1" } else { "stop" });
+        let (mut agent, _dir) = reviewed(&events, &[], &format!("cat events; {next}; exit 3"));
         until(&mut agent, |a| a.pending_review().is_some());
         let run = agent.target().unwrap();
         if approve {
@@ -1608,7 +1661,7 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
     ];
     let none = serde_json::json!({});
     let complete = ended("completed", Value::Null, none.clone());
-    let closed = serde_json::json!({"error":"Could not read stdin."});
+    let closed = serde_json::json!({"error":"Could not read the answer from Desktop."});
     for (late, code, status) in [
         (&complete[..], 0, "Complete"),
         // Only a result the engine then exits on counts as confirmed.
@@ -1620,12 +1673,10 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
             130,
             "Stopped",
         ),
-        // Stop closes the reply pipe, which the engine can report first.
+        // The engine can report that it will get no answer first.
         (&ended("failed", "input".into(), closed), 1, "Stopped"),
     ] {
-        let script = format!(
-            "trap 'cat late; exit {code}' INT; cat events; while :; do /bin/sleep 0.02; done"
-        );
+        let script = format!("cat events; {}; cat late; exit {code}", awaiting("stop"));
         let (mut agent, _dir) = reviewed(&start, late, &script);
         until(&mut agent, |a| !a.last().text.is_empty());
         let run = agent.target().unwrap();
@@ -1709,8 +1760,11 @@ fn a_decline_sends_one_exact_frame_for_the_review_it_answers() {
             serde_json::json!({"request":1,"allow":false,"note":note}),
         ),
     ] {
-        let script = "cat events; read -r prompt; head -n 1 > sent; exit 3";
-        let (mut agent, dir) = reviewed(&events, &[], script);
+        let script = format!(
+            "cat events; {}; cat \"$run/answer-1\" > sent; exit 3",
+            awaiting("answer-1")
+        );
+        let (mut agent, dir) = reviewed(&events, &[], &script);
         until(&mut agent, |a| a.pending_review().is_some());
         let run = agent.target().unwrap();
         assert!(!agent.decline_with_note(run + 1, 1, "other run"));
@@ -1786,7 +1840,9 @@ fn turn_files_bind_to_the_reviewed_result_and_expire_on_new_input() {
         .env("AXIO_DIR", &*data)
         .env("AXIO_DEV_SCRIPT", next)
         .env("PATH", "/usr/bin:/bin");
-    chat.agent.start(cmd, "what changed?").unwrap();
+    chat.agent
+        .start(cmd, Mode::Review, String::new(), "what changed?")
+        .unwrap();
     assert!(chat.agent.turn_files().is_none());
     finish(&mut chat.agent);
     assert!(chat.agent.turn_files().is_none());
@@ -1812,8 +1868,7 @@ fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) -> Agent {
         .env("AXIO_DEV_SCRIPT", script)
         .env("PATH", "/usr/bin:/bin");
     let mut a = Agent::default();
-    a.start(cmd, "work").unwrap();
-    a.leave_alone();
+    a.start(cmd, Mode::Alone, String::new(), "work").unwrap();
     a
 }
 

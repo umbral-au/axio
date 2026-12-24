@@ -755,18 +755,15 @@ fn a_chat_shows_a_problem_before_its_draft_and_never_the_queued_words() {
 #[test]
 fn a_collapsed_project_counts_reviews_first_then_running_and_queued() {
     let folder = project::fixture();
-    // Each stands in for an engine until its input closes.
+    // Each stands in for an engine until it is asked to stop.
     let agent = |events: &str| {
-        let mut cmd = std::process::Command::new("/bin/sh");
-        cmd.env_clear().current_dir(&*folder).args([
-            "-c",
-            "printf %s \"$1\"; exec /bin/cat >/dev/null",
-            "sh",
-            events,
-            "--desktop-review",
-        ]);
+        let script = format!("printf %s \"$EVENTS\"; {}", agent::tests::awaiting("stop"));
+        let mut cmd = agent::tests::stand_in(&folder, &script);
+        cmd.env("EVENTS", events);
         let mut agent = agent::Agent::default();
-        agent.start(cmd, "check").unwrap();
+        agent
+            .start(cmd, agent::Mode::Review, String::new(), "check")
+            .unwrap();
         agent
     };
     let review = "{\"type\":\"turn.started\",\"session\":\"one\",\"version\":1}\n\

@@ -8,32 +8,6 @@ use crate::{
 use std::{collections::BTreeMap, time::Duration};
 pub(super) use terminals::terminal_label;
 
-#[cfg(unix)]
-pub fn shutdown(
-    child: &mut std::process::Child,
-    signal: i32,
-    grace: Duration,
-    mut drain: impl FnMut(),
-) {
-    if !matches!(child.try_wait(), Ok(None)) {
-        return;
-    }
-    // A child that has not been reaped still owns this PID.
-    unsafe {
-        libc::kill(child.id() as i32, signal);
-    }
-    let deadline = std::time::Instant::now() + grace;
-    while std::time::Instant::now() < deadline {
-        drain();
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(8));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 // Runs `start` while this process ignores SIGINT, as it does when a script
 // starts the app as a background job. Tests that change it take turns.
 #[cfg(all(unix, test))]
@@ -222,6 +196,24 @@ pub fn default_interrupt(cmd: &mut std::process::Command) {
         });
     }
 }
+
+/// Gives the engine a session of its own, so closing the app, or the terminal
+/// that started it, does not end the turn.
+#[cfg(unix)]
+pub fn own_session(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe.
+    unsafe {
+        cmd.pre_exec(|| match libc::setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
+// A Windows process already outlives the one that started it.
+#[cfg(windows)]
+pub fn own_session(_cmd: &mut std::process::Command) {}
 
 #[cfg(windows)]
 pub fn default_interrupt(cmd: &mut std::process::Command) {
@@ -949,13 +941,8 @@ impl Axio {
         let agent = &mut chat.agent;
         #[cfg(feature = "voice-local")]
         let full = agent.history.len() == agent::HISTORY_LIMIT;
-        agent.start(cmd, prompt)?;
-        if mode == agent::Mode::Alone {
-            agent.leave_alone();
-        }
-        if let (Some(plan), Some(answer)) = (plan, agent.history.last_mut()) {
-            answer.used = plan.label();
-        }
+        let used = plan.map(choice::Plan::label).unwrap_or_default();
+        agent.start(cmd, mode, used, prompt)?;
         #[cfg(feature = "voice-local")]
         if full {
             chat.dialogue.retire_agent_turn();

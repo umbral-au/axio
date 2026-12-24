@@ -171,18 +171,14 @@ fn a_message_that_leaves_the_queue_leaves_no_copy_behind() {
     assert_eq!(left, ["kept"]);
 }
 
-// Stands in for an engine until its input closes.
+// Stands in for an engine until it is asked to stop.
 #[cfg(unix)]
 fn busy(root: &Path) -> agent::Agent {
-    let mut cmd = std::process::Command::new("/bin/sh");
-    cmd.env_clear().current_dir(root).args([
-        "-c",
-        "exec /bin/cat >/dev/null",
-        "sh",
-        "--desktop-review",
-    ]);
+    let cmd = agent::tests::stand_in(root, &agent::tests::awaiting("stop"));
     let mut agent = agent::Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, agent::Mode::Review, String::new(), "check")
+        .unwrap();
     agent
 }
 
