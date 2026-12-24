@@ -478,8 +478,8 @@ which are **unencrypted text** on macOS and Linux.
 Quitting no longer asks about drafts and edits that have a copy. A copy
 lasts seven days from your last change to that draft, or from when you
 queued a follow-up, so quitting still asks once one is three days old. It
-also asks about the scratchpad, skipped drafts, follow-ups without a copy
-and running tasks.
+also asks about the scratchpad, skipped drafts, follow-ups without a copy,
+open terminals and [agents at work](#keep-agents-working-after-you-quit).
 
 - **A folder is missing, moved or slow.** The other projects open
   without it. After ten seconds at most, Axio names the folder it
@@ -1577,6 +1577,54 @@ results. The signal depends on your window manager. Switch off **Signal
 background reviews and replies** in Settings to keep
 just the counts. Save preferences to carry that choice to new windows.
 
+## Keep agents working after you quit
+
+Close the window or quit while an agent works, and Axio names each agent
+with its project and asks what to do:
+
+- **Keep working** lets each turn finish after Axio closes.
+- **Stop them** ends each turn now and saves its chat.
+- **Cancel** keeps Axio open and changes nothing.
+
+Axio asks each time. If you would lose unsaved work, it asks about that
+first. Open terminals always stop.
+
+While Axio is closed:
+
+- **Read only** turns run to the end.
+- **Review actions** turns stop at their next proposal and wait, for as
+  long as it takes. Nothing is approved because nobody answered.
+- **Work without asking** turns go on changing files and running
+  commands. Your deny rules and the limit on requests still apply. Axio
+  no longer knows about unsaved edits in your open files, so save them
+  first.
+- Queued messages are not sent.
+- Nothing appears on screen, and Axio does not keep the computer awake.
+
+The next launch opens **Activity** with every turn that went on or ended
+meanwhile: finished, waiting for your answer, stopped, or cut off. A turn
+that was cut off during an action says that it may have partly run. Axio
+never runs it again by itself. Choose a turn to open its project and chat.
+Earlier messages in that chat appear once the turn ends.
+
+If Axio crashes or is forced to quit, nobody has chosen what happens next.
+A turn that works without asking then finishes its reply and waits before
+its next change. The next launch says so. Choose **Go on without asking**
+or **Stop** in its chat.
+
+Logging out or restarting the computer ends every turn, including one
+you left working. If the system ends Axio without giving it time to ask,
+its agents stop too. The next launch lists them.
+
+After an update, a turn that is still working stays on the version that
+started it. If the new version cannot read it, Axio says so and can only
+stop it.
+
+Each turn keeps its prompt, events and answers in `runs` under the Axio
+data folder until Axio has shown the result. Only your account can open
+it, but it is **unencrypted text**. File tools cannot reach it. A command
+you allowed could, and so approve a later action without you.
+
 ## Review this turn
 
 After an approved file edit, choose **Review this turn** below the latest
@@ -1949,6 +1997,10 @@ Six launches in a row quit and start the app with two projects. They
 check the choice, the order, the open saved chat, tabs, file edits and
 drafts, then end one process without closing it, remove a folder, start a
 second copy, start with a folder and delete the copies.
+Six more leave agents at work. They cancel the question, keep two agents
+working while both programs are replaced, end the app in the middle of a
+turn, stop an agent and let the platform end the app. The script checks
+between launches which files the agents made.
 On macOS and Linux another trial starts the app with only the system
 folders on PATH, sends a prompt whose command needs a tool that a
 disposable startup file adds, then opens a terminal with and without

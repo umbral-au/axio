@@ -42,7 +42,7 @@ in the target architecture. The user-facing behaviour is in
 | SEC-030 | Escalation on denial |  | 09 | Planned |
 | SEC-031 | One policy for commands and file tools |  | 09 | Planned |
 | SEC-032 | Network access per command |  | 09 | Planned |
-| SEC-033 | Pending approvals survive a restart |  | 06 | Planned |
+| SEC-033 | Pending approvals survive a restart |  | 06 | Partially implemented |
 | SEC-034 | Undo for command changes in writable roots |  | 14 | Research required |
 | SEC-035 | Intent-scoped least privilege |  | 14 | Research required |
 
@@ -954,7 +954,16 @@ in the target architecture. The user-facing behaviour is in
      stale notice.
   3. Nothing runs on resume without a new answer.
 - **Verification.** Unit test; PTY script
-- **Stage.** 06 · **Status.** Planned · **Docs.** [Review and permission](../interaction.md#review-and-permission)
+- **Stage.** 06 · **Status.** Partially implemented: in Axio Desktop an
+  approval waits when the app closes or crashes, and the next launch offers
+  it again. Nothing runs without a new answer, unless the user chose to let
+  a turn that works without asking go on as they quit
+  (`working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice`,
+  `a_choice_that_cannot_be_read_counts_as_no` and
+  `a_choice_covers_the_questions_the_app_had_not_shown` in
+  `tests/cli/runs.rs`). The rest is as in
+  [SES-049](sessions.md#ses-049--pending-requests-survive-a-restart). ·
+  **Docs.** [Desktop](../architecture.md#desktop)
 
 ## SEC-034 · Undo for command changes in writable roots
 

@@ -50,9 +50,21 @@ start, whether or not this app started the turn, and ignores a last line
 that was never finished. It deletes the folder once it has read the
 result and no other window is reading it.
 
-Quitting the app stops its turns. If the app ends in any other way they
-carry on, and their chats are saved as usual. The next launch does not
-list them yet.
+A turn does not need the app that started it. [Closing the
+window](../desktop/src/closing.rs) names each turn at work and asks
+whether to keep it working, stop it or cancel. The answer covers only the
+turns it named. Keeping them writes `keep` in each turn's folder, or in
+none of them if one cannot be written, and the window then stays open.
+If the system ends the app without a chance to ask, the app tells its
+turns to stop. After a crash or a forced quit they carry on, but
+nobody chose that, so none of them changes anything by itself.
+
+The next launch [finds each turn](../desktop/src/meanwhile.rs) that no
+window follows, reads it from the start and lists it in Activity with how
+it ended or what it waits for. A turn returns to its chat, or opens its
+project when chosen. The earlier messages load once its engine has let go
+of the session. A folder from another version can be named and stopped but
+not answered. One that is damaged stays for a week.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -100,17 +112,21 @@ a torn log. Each file has a separate final check and rename or unlink.
 A concurrent filesystem change can still race that last operation.
 
 A turn that works without asking still asks Desktop while an app follows
-it, which holds back changes to files with unsaved edits. If no app is
-there when a question comes up, the engine allows the action itself and
-marks the event `allowed`. A question it has asked waits for an answer,
-even if the app then goes away. Deny rules and the request limit apply in
-the engine either way.
+it, which holds back changes to files with unsaved edits. Once the app is
+gone, the engine allows an action itself only if `keep` is there, and
+marks the event `allowed`. `keep` names the last question the app had
+seen, so one that was on screen still waits for its answer. Without
+`keep`, or with one that is damaged, is a link or that others could have
+written, the turn finishes its reply and what only reads, then waits at
+its next change. The next app to follow a turn deletes `keep`, so quitting
+asks again. After a crash it also holds the turn until the user lets it go
+on. Deny rules and the request limit apply in the engine either way.
 
 File tools, searches and mentions refuse or skip every turn's folder, so
 a model cannot answer its own questions with them. A command the user
-allowed can do whatever the user can, so it could write an answer there
-and approve a later action unseen. It gains no access that way. Closing
-this gap needs commands to run in a sandbox.
+allowed can do whatever the user can, so it could write an answer or
+`keep` there and approve a later action unseen. It gains no access that
+way. Closing this gap needs commands to run in a sandbox.
 
 Stop asks for confirmation and checks the turn ID again. It puts a file
 named `stop` in the turn's folder. The engine ends its commands, saves the
