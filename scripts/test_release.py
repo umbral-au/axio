@@ -11,6 +11,7 @@ VERSION = release.VERSION
 TAG = f"v{VERSION}"
 SHA = "c" * 40
 BASE = f"https://github.com/example/axio/blob/{SHA}"
+README = f'version={VERSION}\n$version = "{VERSION}"\n'
 CHANGELOG = f"""# Changelog
 
 ## Unreleased
@@ -39,7 +40,7 @@ The first alpha. See [decision 8](docs/decisions.md#8--data-location-and-earlier
 
 class Notes(unittest.TestCase):
     def test_notes_are_the_version_section_with_links_pinned_to_the_commit(self):
-        text = release.notes(CHANGELOG, VERSION, BASE)
+        text = release.notes(CHANGELOG, VERSION, BASE, ready=True)
         self.assertTrue(text.startswith("The first alpha."))
         self.assertIn(f"[decision 8]({BASE}/docs/decisions.md#8--data-location-and-earlier-data)", text)
         self.assertIn(f"[the guide]({BASE}/docs/guides/first-task.md)", text)
@@ -50,13 +51,22 @@ class Notes(unittest.TestCase):
         self.assertNotIn(f"## {VERSION}", text)
         self.assertTrue(text.endswith("\n"))
 
-    def test_notes_say_the_archives_are_unsigned_and_what_checksums_show(self):
-        text = release.notes(CHANGELOG, VERSION, BASE)
-        notice = text.split("### Verify downloads\n", 1)[1]
-        self.assertIn("unsigned", notice)
-        self.assertIn("`SHA256SUMS` shows that a download matches what this release published, "
-                      "not who built it", " ".join(notice.split()))
-        self.assertIn(f"({BASE}/docs/alpha.md#verify-a-download)", notice)
+    def test_notes_say_what_is_unsigned_and_what_checksums_show(self):
+        for ready in (False, True):
+            text = release.notes(CHANGELOG, VERSION, BASE, ready)
+            notice = " ".join(text.split("### Verify downloads\n", 1)[1].split())
+            self.assertIn("The Linux and Windows archives are unsigned.", notice)
+            self.assertIn("`SHA256SUMS` shows that a download matches what this release published, "
+                          "not who built it", notice)
+            self.assertIn(f"({BASE}/docs/alpha.md#verify-a-download)", notice)
+
+    def test_only_a_ready_release_says_its_mac_files_are_signed(self):
+        draft = release.notes(CHANGELOG, VERSION, BASE)
+        self.assertTrue(draft.startswith("> **Not ready to publish.** The Mac files are missing."))
+        self.assertNotIn("Mac files are signed", draft)
+        final = release.notes(CHANGELOG, VERSION, BASE, ready=True)
+        self.assertNotIn("Not ready", final)
+        self.assertIn("The Mac files are signed with a Developer ID and approved by Apple.", final)
 
     def test_a_missing_unreleased_repeated_or_empty_section_is_refused(self):
         cases = {
@@ -128,6 +138,8 @@ class Check(unittest.TestCase):
         self.root = Path(scratch.name)
         self.changelog = self.root / "CHANGELOG.md"
         self.changelog.write_text(CHANGELOG, encoding="utf-8")
+        self.readme = self.root / "README.md"
+        self.readme.write_text(README, encoding="utf-8")
         self.out = self.root / "notes.md"
         self.env = dict(GITHUB_REF="refs/heads/main", GITHUB_SHA=SHA, TAG=TAG,
                         GITHUB_REPOSITORY="example/axio",
@@ -135,7 +147,7 @@ class Check(unittest.TestCase):
 
     def check(self, run, **env):
         with patch.object(release.subprocess, "run", side_effect=run):
-            release.check(dict(self.env, **env), self.changelog, self.out)
+            release.check(dict(self.env, **env), self.changelog, self.readme, self.out)
 
     def test_a_dispatch_from_main_writes_the_notes(self):
         calls, run = fake()
@@ -162,3 +174,12 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already exists"):
             self.check(run)
         self.assertFalse(self.out.exists())
+
+    def test_a_guide_that_installs_another_release_is_refused(self):
+        for old in (f"version={VERSION}\n", f'$version = "{VERSION}"\n'):
+            self.readme.write_text(README.replace(old, old.replace(VERSION, "0.0.1")),
+                                   encoding="utf-8")
+            _, run = fake()
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "does not install"):
+                self.check(run)
+            self.assertFalse(self.out.exists())

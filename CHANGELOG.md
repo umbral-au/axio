@@ -6,15 +6,26 @@ adds its entry under Unreleased.
 
 ## Unreleased
 
-Changes in [#115](https://github.com/umbral-au/axio/pull/115).
+## 0.1.0-alpha.2 (unreleased candidate)
+
+This alpha adds Axio Desktop for Macs with Apple silicon as its own
+download. It installs beside earlier releases and replaces none of them.
+Names marked as working names, such as `AXIO_DIR`, may still change.
 
 ### Breaking
 
 - Rename any custom endpoint called `chatgpt` and update its model
-  references. Axio reserves this name for ChatGPT plan access.
+  references. Axio reserves this name for ChatGPT plan access
+  ([#115](https://github.com/umbral-au/axio/pull/115)).
 
 ### Added
 
+- [Axio Desktop for Mac](README.md#axio-desktop-on-a-mac) as a download
+  with the matching `axio` inside. It needs Apple silicon and macOS 15 or
+  later, and installs as Axio Alpha beside any earlier Axio app. Mac
+  files are published only once they are signed and Apple has approved
+  them.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Open where you left off](desktop/README.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
   with their saved chat, tabs, layout and unsent drafts. It is off until

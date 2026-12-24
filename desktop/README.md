@@ -2,7 +2,9 @@
 
 Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
-It leaves installed commands alone. The alpha archives contain only the CLI.
+It leaves installed commands alone. From `0.1.0-alpha.2` there is also a
+[Mac app to download](../README.md#axio-desktop-on-a-mac), without voice or
+the sample project.
 
 | To try | Start here |
 | --- | --- |
@@ -154,6 +156,10 @@ the executable bits and use a system with compatible libraries. To remove
 the app, delete the extracted folder. Settings and projects stay separate.
 These are development builds. The Mac signature is local, Windows binaries
 are unsigned and the script publishes nothing.
+
+`./desktop/build.sh --release` builds **Axio Alpha.app** for the
+[release workflows](../docs/alpha.md) around the `axio` that `AXIO_ENGINE`
+names. Its signature is local too, so it is not a release.
 
 ## Local voice in the regular app
 

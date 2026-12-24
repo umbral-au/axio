@@ -1,0 +1,309 @@
+"""Stand-in programs and a fake Apple. Nothing here signs or contacts Apple.
+
+The last class runs this Mac's own codesign on throwaway local signatures.
+"""
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import mac_app
+import rehearse
+import sign
+
+SHA = "a" * 40
+TEAM = "TEAM123456"
+SEAL = b"\nsigned by "
+CHANGELOG = f"## {rehearse.VERSION} (1 January 2027)\n\nThe second alpha.\n"
+
+
+class Apple:
+    """Signatures are a last line in a program. Approval is a list of digests."""
+
+    def __init__(self, team=TEAM, answer="Accepted", staples=True):
+        self.team, self.answer, self.staples = team, answer, staples
+        self.approved = set()
+        self.calls = []
+
+    @staticmethod
+    def program(path):
+        return path / mac_app.PROGRAM if path.suffix == ".app" else path
+
+    def signer(self, path):
+        return self.program(path).read_bytes().partition(SEAL)[2].decode()
+
+    def codesign(self, args, path):
+        program = self.program(path)
+        body = program.read_bytes().partition(SEAL)[0]
+        if "--sign" in args:
+            who = args[args.index("--sign") + 1]
+            program.write_bytes(body + SEAL + (b"-" if who == "-" else self.team.encode()))
+            if path.suffix == ".app":
+                (path / "Contents/_CodeSignature").mkdir(exist_ok=True)
+                (path / "Contents/_CodeSignature/CodeResources").write_bytes(b"seal")
+            return True
+        if "--remove-signature" in args:
+            program.write_bytes(body)
+            return True
+        if "--check-notarization" in args:
+            return rehearse.digest(program) in self.approved
+        wanted = re.search(r'subject\.OU\] = "(\w+)"', " ".join(args))[1]
+        return self.signer(path) == wanted
+
+    def __call__(self, *args):
+        args = [str(arg) for arg in args]
+        self.calls.append(args)
+        path, out = Path(args[-1]), ""
+        if args[0] == "codesign":
+            done = self.codesign(args, path)
+        elif args[0] == "ditto":
+            shutil.make_archive(str(path.with_suffix("")), "zip", args[-2])
+            done = path.is_file()
+        elif args[1:3] == ["notarytool", "submit"]:
+            with tempfile.TemporaryDirectory() as temp:
+                shutil.unpack_archive(args[3], temp)
+                if self.answer == "Accepted":
+                    self.approved |= {rehearse.digest(p) for p in Path(temp).rglob("*") if p.is_file()}
+            done, out = True, json.dumps(dict(status=self.answer)) if self.answer else ""
+        elif args[1:3] == ["stapler", "staple"]:
+            if self.staples:
+                (path / "Contents/CodeResources").write_bytes(b"ticket")
+            done = True
+        elif args[1:3] == ["stapler", "validate"]:
+            done = (path / "Contents/CodeResources").is_file()
+        elif args[0] == "spctl":
+            done = self.signer(path) == TEAM
+        else:
+            raise AssertionError(f"unexpected command {args}")
+        return subprocess.CompletedProcess(args, 0 if done else 1, stdout=out, stderr="refused")
+
+
+class Signing(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.candidate, self.signed = self.root / "candidate", self.root / "signed"
+        self.out = self.root / "out"
+        self.build(self.candidate)
+        for target, name in ((rehearse, "smoke"), (mac_app, "check")):
+            patcher = patch.object(target, name)
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+
+    def build(self, folder, engine=b"engine", inside=None, program=b"window", sha=SHA):
+        """What the release run hands over, or a changed copy of it."""
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            axio = work / "axio"
+            for target in rehearse.TARGETS:
+                axio.write_bytes(engine if target == rehearse.MAC else target.encode())
+                rehearse.package(axio, folder, target, sha)
+            app = work / mac_app.APP
+            for name, data in ((mac_app.PROGRAM, program), (mac_app.ENGINE, inside or engine),
+                               ("Contents/Info.plist", b"plist")):
+                (app / name).parent.mkdir(parents=True, exist_ok=True)
+                (app / name).write_bytes(data)
+            self.pack(folder, app, sha)
+
+    def pack(self, folder, app, sha=SHA):
+        archive = folder / rehearse.filename(rehearse.DESKTOP)
+        mac_app.pack(app, archive, rehearse.VERSION, sha)
+        rehearse.keep_record(archive, rehearse.DESKTOP, sha)
+
+    def sign(self, apple):
+        with patch.object(sign, "tool", apple):
+            sign.sign(self.candidate, self.signed, SHA, "Synthetic Identity", "synthetic-profile")
+
+    def ready(self, apple, team=TEAM, signed=None):
+        with patch.object(sign, "tool", apple):
+            sign.ready(self.candidate, signed or self.signed, self.out, SHA, team, CHANGELOG)
+
+    def refused(self, reason, *args, **options):
+        with self.assertRaisesRegex(ValueError, reason):
+            self.ready(*args, **options)
+        self.assertEqual({p.name for p in self.root.iterdir()} - {"candidate", "signed", "other"}, set())
+
+    def test_signed_and_approved_files_are_ready(self):
+        apple = Apple()
+        self.sign(apple)
+        self.ready(apple)
+        manifest = json.loads((self.out / "release.json").read_text(encoding="utf-8"))
+        self.assertEqual((manifest["status"], manifest["commit"]), ("ready", SHA))
+        names = [rehearse.filename(target) for target in rehearse.ASSETS]
+        self.assertEqual([asset["name"] for asset in manifest["assets"]], names)
+        self.assertEqual({p.name for p in self.out.iterdir()},
+                         {*names, "SHA256SUMS", "release.json", "notes.md"})
+        for target in rehearse.ASSETS:
+            name = rehearse.filename(target)
+            source = self.signed if target in (rehearse.MAC, rehearse.DESKTOP) else self.candidate
+            self.assertEqual((self.out / name).read_bytes(), (source / name).read_bytes())
+            self.assertIn(f"{rehearse.digest(source / name)}  {name}\n",
+                          (self.out / "SHA256SUMS").read_text(encoding="ascii"))
+        notes = (self.out / "notes.md").read_text(encoding="utf-8")
+        self.assertIn("signed with a Developer ID and approved by Apple", notes)
+        self.assertNotIn("Not ready", notes)
+        self.smoke.assert_called_once()
+        self.check.assert_called_once()
+
+    def test_signing_hardens_and_timestamps_and_submits_once(self):
+        apple = Apple()
+        self.sign(apple)
+        signings = [call for call in apple.calls if "Synthetic Identity" in call]
+        self.assertEqual([Path(call[-1]).name for call in signings], ["axio", mac_app.APP])
+        for call in signings:
+            self.assertEqual(call[call.index("--options") + 1], "runtime")
+            self.assertIn("--timestamp", call)
+            self.assertNotIn("--entitlements", call)
+        self.assertEqual(sum("submit" in call for call in apple.calls), 1)
+
+    def test_the_run_s_own_unsigned_files_are_never_ready(self):
+        self.refused("axio has no valid Developer ID signature", Apple(), signed=self.candidate)
+
+    def test_a_local_signature_or_another_team_is_never_ready(self):
+        self.sign(Apple(team="-"))
+        self.refused("no valid Developer ID signature", Apple())
+        shutil.rmtree(self.signed)
+        self.sign(Apple(team="OTHER12345"))
+        self.refused("no valid Developer ID signature", Apple())
+
+    def test_files_apple_has_not_approved_are_never_ready(self):
+        self.sign(Apple())
+        self.refused("Apple has not approved axio", Apple())
+
+    def test_an_app_without_its_approval_attached_is_never_ready(self):
+        apple = Apple(staples=False)
+        self.sign(apple)
+        self.refused("does not carry Apple's approval", apple)
+
+    def test_a_refusal_from_apple_leaves_nothing_signed(self):
+        for answer, reason in (("Invalid", "answered 'Invalid'"), ("", "gave no answer")):
+            with self.subTest(answer=answer), self.assertRaisesRegex(ValueError, reason):
+                self.sign(Apple(answer=answer))
+            self.assertFalse(self.signed.exists())
+
+    def test_signed_files_from_another_build_are_never_ready(self):
+        """Properly signed and approved, but not what the release run tested."""
+        ours = self.candidate
+        for fault in (dict(engine=b"other engine"), dict(program=b"other window")):
+            with self.subTest(fault=fault):
+                self.candidate = self.root / "other"
+                self.build(self.candidate, **fault)
+                apple = Apple()
+                self.sign(apple)
+                self.candidate = ours
+                self.refused("not the ones the release run built", apple)
+                shutil.rmtree(self.signed)
+                shutil.rmtree(self.root / "other")
+
+    def test_an_app_built_around_another_engine_is_never_ready(self):
+        shutil.rmtree(self.candidate)
+        self.build(self.candidate, inside=b"another engine")
+        apple = Apple()
+        self.sign(apple)
+        self.refused("not the ones the release run built", apple)
+
+    def test_a_file_added_to_the_app_is_never_ready(self):
+        apple = Apple()
+        self.sign(apple)
+        with tempfile.TemporaryDirectory() as temp:
+            app = mac_app.unpack(self.signed / rehearse.filename(rehearse.DESKTOP), Path(temp) / "app")
+            (app / "Contents/Resources").mkdir()
+            (app / "Contents/Resources/extra").write_bytes(b"extra")
+            self.pack(self.signed, app)
+        self.refused("not the ones the release run built", apple)
+
+    def test_missing_changed_or_mixed_files_are_never_ready(self):
+        apple = Apple()
+        self.sign(apple)
+        for target in rehearse.ASSETS:
+            mac = target in (rehearse.MAC, rehearse.DESKTOP)
+            for folder in [self.candidate, *([self.signed] if mac else [])]:
+                archive = folder / rehearse.filename(target)
+                data, record = archive.read_bytes(), folder / f"{target}.json"
+                kept = record.read_bytes()
+                with self.subTest(target=target, folder=folder.name):
+                    archive.write_bytes(b"changed")
+                    self.refused(f"candidate mismatch for {target}", apple)
+                    archive.unlink()
+                    self.refused(f"missing candidate for {target}", apple)
+                    archive.write_bytes(data)
+                    rehearse.keep_record(archive, target, "b" * 40)
+                    self.refused(f"candidate mismatch for {target}", apple)
+                    record.write_bytes(kept)
+        self.ready(apple)
+
+    def test_a_program_naming_this_computer_s_home_folder_is_never_ready(self):
+        shutil.rmtree(self.candidate)
+        self.build(self.candidate, program=b"window " + str(Path.home()).encode())
+        apple = Apple()
+        self.sign(apple)
+        self.refused("names this computer's home folder", apple)
+
+    def test_a_program_that_fails_its_tests_is_never_ready(self):
+        apple = Apple()
+        self.sign(apple)
+        for check in (self.smoke, self.check):
+            check.side_effect = ValueError("wrong version")
+            self.refused("wrong version", apple)
+            check.side_effect = None
+
+    def test_an_unset_team_or_an_existing_result_is_refused(self):
+        apple = Apple()
+        self.sign(apple)
+        for team in ("", "short", 'A" or true', "TEAM123456\n"):
+            with self.subTest(team=team):
+                self.refused("Set AXIO_SIGNING_TEAM", apple, team=team)
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.sign(apple)
+        self.out.mkdir()
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.ready(apple)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_an_unreleased_changelog_is_never_ready(self):
+        apple = Apple()
+        self.sign(apple)
+        with patch(f"{__name__}.CHANGELOG", CHANGELOG.replace("1 January 2027", "unreleased")):
+            self.refused("still marks", apple)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "requires macOS")
+class RealTools(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.program = Path(scratch.name) / "program"
+        shutil.copyfile("/usr/bin/true", self.program)
+        self.program.chmod(0o755)
+
+    def codesign(self, *args):
+        subprocess.run(["codesign", *args, str(self.program)], check=True, capture_output=True)
+
+    def test_a_local_signature_and_apple_s_own_tools_are_refused(self):
+        self.codesign("--force", "--sign", "-", "--timestamp=none")
+        for code in (self.program, Path("/usr/bin/true")):
+            with self.subTest(code=code), \
+                    self.assertRaisesRegex(ValueError, "no valid Developer ID signature"):
+                sign.approved(code, TEAM)
+
+    def test_only_the_signature_is_ignored_when_comparing_programs(self):
+        self.codesign("--force", "--sign", "-", "--timestamp=none")
+        plain = sign.bare(self.program)
+        self.codesign("--force", "--sign", "-", "--timestamp=none", "--options", "runtime",
+                      "--identifier", "a.much.longer.identifier" * 40)
+        self.assertEqual(sign.bare(self.program), plain)
+        data = self.program.read_bytes()
+        changed = data.replace(b"libSystem.B", b"libSystem.C")
+        self.assertNotEqual(changed, data)
+        self.program.write_bytes(changed)
+        self.assertNotEqual(sign.bare(self.program), plain)
+
+
+if __name__ == "__main__":
+    unittest.main()

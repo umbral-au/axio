@@ -1,5 +1,7 @@
 #!/bin/bash
 # Build a local development bundle without changing installed commands.
+# --release builds the Mac app for scripts/rehearse.py around the finished
+# axio that AXIO_ENGINE names by its full path. It has a local signature only.
 set -euo pipefail
 cd "$(dirname "$0")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/axio-desktop.XXXXXXXX")
@@ -13,8 +15,47 @@ case "${1:-}" in
     "") cargo build --locked --offline ;;
     --with-voice) cargo build --locked --offline --features voice-integrated ;;
     --voice-local) cargo build --locked --offline --features voice-local ;;
-    *) echo "Usage: $0 [--with-voice | --voice-local]" >&2; exit 2 ;;
+    --release)
+        if [[ $(uname -s) != Darwin || ! -f ${AXIO_ENGINE:-} ]]; then
+            echo "--release needs macOS and AXIO_ENGINE, the full path of a finished axio." >&2
+            exit 2
+        fi
+        export MACOSX_DEPLOYMENT_TARGET=15.0
+        cargo build --locked --offline --profile ship
+        ;;
+    *) echo "Usage: $0 [--with-voice | --voice-local | --release]" >&2; exit 2 ;;
 esac
+
+make_icon() {
+    mkdir "$scratch/Axio.iconset"
+    xcrun clang -fobjc-arc -Wall -Werror -framework AppKit Icon.m -o "$scratch/icon"
+    "$scratch/icon" "$scratch/Axio.iconset"
+    iconutil -c icns "$scratch/Axio.iconset" -o "$scratch/Axio.icns"
+}
+
+if [[ ${1:-} == --release ]]; then
+    make_icon
+    version=$(sed -n '/^version = /{s/.*"\(.*\)"/\1/p;q;}' Cargo.toml)
+    app="$CARGO_TARGET_DIR/ship/Axio Alpha.app"
+    # A file left from an earlier build would be shipped too.
+    rm -rf "$app"
+    mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
+    install -m 755 "$CARGO_TARGET_DIR/ship/axio-desktop" "$app/Contents/MacOS/Axio"
+    install -m 755 "$AXIO_ENGINE" "$app/Contents/Helpers/axio"
+    install -m 644 "$scratch/Axio.icns" "$app/Contents/Resources/"
+    install -m 644 Info.plist "$app/Contents/"
+    # Its own name and identity, so it never replaces an earlier Axio.app.
+    for entry in "CFBundleName=Axio Alpha" "CFBundleDisplayName=Axio Alpha" \
+        CFBundleIdentifier=au.umbral.axio.desktop.alpha \
+        "CFBundleShortVersionString=$version" "CFBundleVersion=${version##*.}" \
+        "LSMinimumSystemVersion=$MACOSX_DEPLOYMENT_TARGET"; do
+        plutil -replace "${entry%%=*}" -string "${entry#*=}" "$app/Contents/Info.plist"
+    done
+    codesign --force --sign - --timestamp=none "$app"
+    codesign --verify --deep --strict "$app"
+    echo "Built $app"
+    exit
+fi
 
 # The two workspaces pin different toolchains. Build the helper from the
 # checkout being tested, including local engine changes.
@@ -37,10 +78,7 @@ Linux|MINGW*|MSYS*)
     install -m 755 "$engine_target/debug/axio$suffix" "$CARGO_TARGET_DIR/debug/axio$suffix"
     ;;
 Darwin)
-mkdir "$scratch/Axio.iconset"
-xcrun clang -fobjc-arc -Wall -Werror -framework AppKit Icon.m -o "$scratch/icon"
-"$scratch/icon" "$scratch/Axio.iconset"
-iconutil -c icns "$scratch/Axio.iconset" -o "$scratch/Axio.icns"
+make_icon
 plutil -lint Info.plist
 app="$CARGO_TARGET_DIR/debug/Axio.app"
 if [[ ${1:-} == --voice-local ]]; then

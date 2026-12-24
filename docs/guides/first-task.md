@@ -1,7 +1,8 @@
 # Your first task
 
-This series is available from source. No installer, shortcut or desktop
-app ships with the candidate. Keep your old executable, settings and
+This guide builds the CLI from source. You can also
+[install an alpha](../../README.md). No installer or
+shortcut ships with it. Keep your old executable, settings and
 sessions. The new CLI does not migrate earlier data from `~/.axio` or
 `AXIO_HOME`. A project's `.axio` folder is separate from that home folder.
 

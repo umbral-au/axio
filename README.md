@@ -50,7 +50,8 @@ Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
 in Settings.
 For [local dictation and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
 build with `--with-voice`. You can [package a local build](desktop/README.md#local-development-packages)
-with its matching CLI. The published alpha archives contain only the CLI.
+with its matching CLI. The first alpha's archives contain only the CLI.
+From `0.1.0-alpha.2` there is also [an app for Mac](#axio-desktop-on-a-mac).
 
 Run `axio --help` for common tasks or `axio COMMAND --help` for
 examples and options, such as `axio sessions export --help`. You can
@@ -58,18 +59,22 @@ also look up a topic with `axio help auth set`.
 
 ## Install the alpha
 
-The first alpha ships on the [releases page](https://github.com/umbral-au/axio/releases)
-as an opt-in prerelease for macOS on Apple silicon, Linux on x86-64
-and Windows on x86-64. Its archives are unsigned. Check each download
-against the release's `SHA256SUMS`, which shows that the file is the
-one the release published, not who built it
+Alphas are opt-in prereleases on the [releases page](https://github.com/umbral-au/axio/releases)
+for macOS on Apple silicon, Linux on x86-64 and Windows on x86-64. These
+steps install `0.1.0-alpha.2`. Until the releases page lists it, use the
+[steps for `0.1.0-alpha.1`](https://github.com/umbral-au/axio/blob/v0.1.0-alpha.1/README.md#install-the-alpha).
+
+Check each download against the release's `SHA256SUMS`, which shows that
+the file is the one the release published, not who built it. From
+`0.1.0-alpha.2`, Mac files are published only once they are signed and
+Apple has approved them. The Linux and Windows archives are unsigned
 ([verify a download](docs/alpha.md#verify-a-download)).
 
 Install it as `axio-alpha`, beside any `axio` or `ax` from an earlier
 release, which it never replaces. On macOS or Linux:
 
 ```sh
-version=0.1.0-alpha.1
+version=0.1.0-alpha.2
 target=aarch64-apple-darwin   # on Linux: x86_64-unknown-linux-gnu
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/axio-$version-$target.tar.gz"
@@ -89,14 +94,14 @@ other build, by adding this line to your shell's startup file, such as
 alias axio-alpha='AXIO_DIR="$HOME/.local/share/axio-alpha" axio-alpha'
 ```
 
-If macOS refuses to open `axio-alpha`, a browser download has marked it
-as quarantined. [The macOS quarantine flag](docs/alpha.md#the-macos-quarantine-flag)
-explains how to clear it and what that gives up.
+The first time you run a copy that a browser downloaded, macOS checks its
+signature and Apple's approval online. If it refuses, see
+[the macOS quarantine flag](docs/alpha.md#the-macos-quarantine-flag).
 
 On Windows, in PowerShell:
 
 ```powershell
-$version = "0.1.0-alpha.1"
+$version = "0.1.0-alpha.2"
 $name = "axio-$version-x86_64-pc-windows-msvc.zip"
 $url = "https://github.com/umbral-au/axio/releases/download/v$version"
 Invoke-WebRequest "$url/$name" -OutFile $name
@@ -122,6 +127,31 @@ function axio-alpha {
 
 Use `axio-alpha` in place of `axio` in every example. Its help and
 resume commands already say `axio-alpha`.
+
+### Axio Desktop on a Mac
+
+You need a Mac with Apple silicon and macOS 15 or later. Download the app
+beside the same `SHA256SUMS`, check it and unpack it:
+
+```sh
+version=0.1.0-alpha.2
+name="axio-desktop-$version-aarch64-apple-darwin.zip"
+url="https://github.com/umbral-au/axio/releases/download/v$version"
+curl -fLO "$url/$name"
+curl -fLO "$url/SHA256SUMS"
+shasum -a 256 --check --ignore-missing SHA256SUMS
+ditto -x -k "$name" .
+```
+
+Open the new `Axio Alpha` folder and move **Axio Alpha** to your
+Applications folder. It replaces no earlier Axio app or command and uses
+the `axio` inside it. Its settings and chats are in Axio's usual folders,
+`~/.config/axio` and `~/.local/share/axio`, apart from the folder that the
+alias above gives the command. [Axio Desktop](desktop/README.md) describes
+what it can do. It has no voice controls or sample project. For those,
+[build it from source](desktop/README.md#build-and-open).
+
+To remove it, delete the app. Your settings and chats stay.
 
 ## Choose a model
 

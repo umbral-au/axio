@@ -1,4 +1,4 @@
-"""Package unsigned alpha candidates for inspection only. Never publishes."""
+"""Package and test unsigned alpha candidates. Never signs or publishes."""
 import argparse
 import hashlib
 import json
@@ -11,13 +11,22 @@ import tempfile
 import tomllib
 import zipfile
 
+import mac_app
+
 ROOT = Path(__file__).resolve().parents[1]
+# The one version this checkout may package. Change it together with Cargo.
+CANDIDATE = "0.1.0-alpha.2"
+REPOSITORY = "umbral-au/axio"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 TARGETS = {
     "aarch64-apple-darwin": "axio",
     "x86_64-unknown-linux-gnu": "axio",
     "x86_64-pc-windows-msvc": "axio.exe",
 }
+# The Mac app, which holds the same axio as the Mac archive.
+MAC = "aarch64-apple-darwin"
+DESKTOP = f"desktop-{MAC}"
+ASSETS = {**TARGETS, DESKTOP: mac_app.APP}
 
 
 def digest(path):
@@ -26,13 +35,25 @@ def digest(path):
 
 
 def filename(target):
+    if target == DESKTOP:
+        return f"axio-desktop-{VERSION}-{MAC}.zip"
     extension = "zip" if target.endswith("msvc") else "tar.gz"
     return f"axio-{VERSION}-{target}.{extension}"
 
 
 def record(archive, target, sha):
-    return dict(target=target, name=archive.name, binary=TARGETS[target],
+    return dict(target=target, name=archive.name, binary=ASSETS[target],
                 bytes=archive.stat().st_size, sha256=digest(archive), commit=sha)
+
+
+def keep_record(archive, target, sha):
+    (archive.parent / f"{target}.json").write_text(json.dumps(record(archive, target, sha)),
+                                                   encoding="utf-8")
+
+
+def check_version(version=VERSION):
+    if version != CANDIDATE:
+        raise SystemExit(f"This checkout may package only {CANDIDATE}, but Cargo says {version}.")
 
 
 def check_revision(sha):
@@ -60,8 +81,25 @@ def package(binary, out, target, sha):
                 info.uname = info.gname = ""
                 with source.open("rb") as stream:
                     bundle.addfile(info, stream)
-    (out / f"{target}.json").write_text(json.dumps(record(archive, target, sha)), encoding="utf-8")
+    keep_record(archive, target, sha)
     return archive
+
+
+def desktop(engine, out, sha, launch=False):
+    """Build the Mac app around the axio already packaged, then test the packed copy."""
+    check_revision(sha)
+    subprocess.run(["./desktop/build.sh", "--release"], cwd=ROOT, check=True,
+                   env=dict(os.environ, AXIO_ENGINE=str(engine)))
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "desktop/target"))
+    archive = out / filename(DESKTOP)
+    mac_app.pack(target / "ship" / mac_app.APP, archive, VERSION, sha)
+    keep_record(archive, DESKTOP, sha)
+    with tempfile.TemporaryDirectory() as temp:
+        app = mac_app.unpack(archive, Path(temp) / "unpacked")
+        if digest(app / mac_app.ENGINE) != digest(engine):
+            raise ValueError("the app holds another axio than the Mac archive")
+        mac_app.check(app, f"axio {VERSION} ({sha})", launch)
+    return record(archive, DESKTOP, sha)
 
 
 def unpack(archive, folder, target):
@@ -204,11 +242,11 @@ def verify(out, target, sha):
     return item
 
 
-def index(out, sha):
+def index(out, sha, status="unsigned-rehearsal"):
     check_revision(sha)
-    assets = [verify(out, target, sha) for target in TARGETS]
-    manifest = dict(schema=1, repository="umbral-au/axio", tag=f"v{VERSION}", commit=sha,
-                    status="unsigned-rehearsal", prerelease=True, assets=assets)
+    assets = [verify(out, target, sha) for target in ASSETS]
+    manifest = dict(schema=1, repository=REPOSITORY, tag=f"v{VERSION}", commit=sha,
+                    status=status, prerelease=True, assets=assets)
     (out / "release.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (out / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['name']}\n" for a in assets),
                                     encoding="ascii", newline="\n")
@@ -216,14 +254,22 @@ def index(out, sha):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["build", "index"])
+    parser.add_argument("action", choices=["build", "desktop", "index"])
     parser.add_argument("out", type=Path)
+    parser.add_argument("--check-launch", action="store_true",
+                        help="open the packaged Mac app for a few seconds")
     args = parser.parse_args()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    if revision != os.environ["GITHUB_SHA"] or VERSION != "0.1.0-alpha.1":
-        raise SystemExit("unexpected release version or checkout")
+    if revision != os.environ["GITHUB_SHA"]:
+        raise SystemExit("The checkout is not the dispatched commit.")
+    check_version()
     if args.action == "index":
         index(args.out, revision)
+    elif args.action == "desktop":
+        evidence = desktop(ROOT / "target/ship" / TARGETS[MAC], args.out, revision,
+                           args.check_launch)
+        print("Verified the Mac app and the axio inside it")
+        print(json.dumps(evidence, sort_keys=True))
     else:
         host = next(line.split(": ")[1] for line in subprocess.check_output(
             ["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
