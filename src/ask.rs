@@ -238,16 +238,17 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         Err(_) => return report(1, "Could not open the working directory."),
     };
     // Settings may name the model, so they are read first. A headless run
-    // never asks about trust: an untrusted folder's settings are listed
-    // and not applied. Nothing is created until a model is set up.
+    // never asks about trust: without it a project's rules can narrow,
+    // and its other settings are listed and not applied. Nothing is
+    // created until a model is set up.
     let loaded = crate::settings::load(files.root(), &places, options.flags);
     let trusted = loaded.trusted();
     let mut notices = loaded.notices.clone();
-    notices.extend(loaded.untrusted());
+    notices.extend(loaded.untrusted().or_else(|| loaded.only_rules()));
     for notice in &notices {
         stdio::diagnostic(notice);
     }
-    let applied = loaded.settings(trusted);
+    let applied = loaded.settings();
     let provider = match provider::choose(&applied) {
         Ok(provider) => provider,
         Err(message) => return report(2, &message),
@@ -378,7 +379,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         listed.push(json::resume_files(files.root(), summary));
     }
     if !notices.is_empty() || loaded.found.waiting().next().is_some() {
-        listed.push(json::settings(&notices, trusted, loaded.found.waiting()));
+        listed.push(json::settings(&notices, &loaded));
     }
     if !found.files.is_empty() || !found.skipped.is_empty() {
         listed.push(json::instructions(&found));

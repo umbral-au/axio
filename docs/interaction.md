@@ -125,7 +125,9 @@ Without a terminal Axio never prompts. It prints one stderr line naming
 the setup command and exits with status 2.
 
 **Repository trust.** Settings, commands, hooks and tool servers that a
-repository supplies stay off until you trust the folder. Axio asks once,
+repository supplies stay off until you trust the folder. Its ask and
+deny rules apply before that, since they only make Axio stricter, unless
+you decline the folder. Axio asks once,
 lists what would run and records the answer outside the repository.
 Headless runs never ask and report ignored items in one line.
 

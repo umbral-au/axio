@@ -129,7 +129,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
         Err(message) => return report(1, &message),
     };
     found.extend(settings_files(&loaded));
-    let applied = loaded.settings(loaded.trusted());
+    let applied = loaded.settings();
     found.extend(model(&applied, catalogue.as_ref()));
     found.extend(endpoints(&applied));
 
@@ -209,6 +209,12 @@ pub(crate) fn settings_files(loaded: &Loaded) -> Vec<Finding> {
         found.push(Finding::pass(
             "trust",
             "This folder is trusted, so its project settings apply.",
+        ));
+    } else if loaded.narrows() {
+        found.push(Finding::pass(
+            "trust",
+            "This folder is not trusted yet. Its ask and deny rules apply, and it sets nothing \
+             else.",
         ));
     }
     found

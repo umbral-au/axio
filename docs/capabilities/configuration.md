@@ -76,23 +76,27 @@ live is part of the open data-location decision under
 - **Behaviour.** Project settings may set only an allowlist of keys that
   are safe to share. Permission mode, approval rules, proxies, trust
   defaults and credentials are honoured only from user scope. Project
-  settings apply only after the folder is trusted, and can narrow
-  permissions but never widen them.
+  rules can narrow permissions but never widen them, so they apply
+  unless the user declines the folder. Other project settings apply only
+  after the folder is trusted.
 - **Scope.** Shareable project settings and local overrides.
 - **Depends on.** CFG-001, SEC-016
 - **Acceptance.**
   1. A project file that sets the permission mode, a proxy or an approval
      rule has those keys ignored, with one notice naming them.
   2. Before the folder is trusted, its settings are listed but not
-     applied.
+     applied, except its ask and deny rules.
   3. A project setting that would widen a permission has no effect; one
-     that narrows it applies.
+     that narrows it applies, before trust too. Declining the folder
+     turns all of its settings off.
 - **Verification.** Unit test; PTY script
 - **Stage.** 07 · **Status.** Partially implemented: statements 2 and 3
   hold, and statement 1 holds for approval rules that widen. A project's
   `permissions.allow` and the instruction limits are ignored with one
   notice naming each file that sets them; its ask and deny rules only
-  narrow, so they apply once the folder is trusted. The permission mode and proxies are not settings
+  narrow, so they apply before the folder is trusted, and when a
+  decision no longer covers its settings or cannot be used. The
+  permission mode and proxies are not settings
   yet, so a project file that names them gets the unknown-key notice
   and they have no effect. Model endpoints, with the variables their
   keys come from, are the user's alone: a project's `endpoints` are
@@ -106,12 +110,16 @@ live is part of the open data-location decision under
   Evidence: `crates/axio-runtime/src/settings/tests.rs`
   `a_project_cannot_set_user_only_keys_and_one_notice_names_them`,
   `a_project_cannot_set_instruction_limits`,
-  `before_trust_project_settings_are_listed_but_not_applied` and
+  `before_trust_only_the_rules_of_project_settings_apply` and
   `project_rules_can_narrow_permissions_but_never_widen_them`;
   `tests/cli/settings.rs`
-  `an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows`;
+  `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`,
+  `rules_alone_apply_before_trust_and_say_where_they_come_from` and
+  `a_projects_rule_beats_what_the_user_allows_before_trust`;
   `tests/cli/interactive/trust.rs`
-  `trusting_a_folder_lists_what_would_apply_and_applies_only_what_narrows`;
+  `trusting_a_folder_lists_what_would_apply_and_applies_only_what_narrows`,
+  `declining_keeps_the_settings_off_and_is_not_asked_again` and
+  `escape_keeps_the_rules_and_leaves_the_question_for_the_next_session`;
   `crates/axio-runtime/src/settings/tests.rs`
   `only_the_user_defines_endpoints_and_a_project_may_choose_among_them`
   `only_the_user_sets_compaction_thresholds_for_each_model`,

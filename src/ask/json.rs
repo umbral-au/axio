@@ -9,13 +9,13 @@ use axio_core::{Event, Item, Kind, Reason, Status, Stop};
 use axio_runtime::files::ResumeSummary;
 use axio_runtime::instructions::Instructions;
 use axio_runtime::provider::{self, Retry};
-use axio_runtime::settings::Entry;
 use axio_runtime::usage::{Spent, Usage};
 use serde_json::{Value, json};
 
 use crate::compaction::{Context, Report, Uncompacted};
 use crate::context;
 use crate::session::display_path;
+use crate::settings::Loaded;
 
 /// The stream's version, in its first event and in the result.
 pub(super) const VERSION: u32 = 1;
@@ -74,23 +74,18 @@ fn kind_name(kind: Kind) -> &'static str {
 }
 
 /// What the run says about settings files: its `notices`, as on stderr,
-/// whether the project folder's settings apply, or null when it has none,
-/// and those that wait for trust.
-pub(super) fn settings<'e>(
-    notices: &[String],
-    trusted: bool,
-    waiting: impl Iterator<Item = &'e Entry>,
-) -> Value {
-    let waiting: Vec<&Entry> = waiting.collect();
-    let not_applied: Vec<Value> = waiting
-        .iter()
-        .filter(|_| !trusted)
+/// whether the project folder is trusted, or null when it has no settings,
+/// and those that do not apply.
+pub(super) fn settings(notices: &[String], loaded: &Loaded) -> Value {
+    let project = loaded.found.waiting().next().is_some();
+    let not_applied: Vec<Value> = loaded
+        .unapplied()
         .map(|entry| json!({ "file": entry.file, "key": entry.key, "value": entry.value }))
         .collect();
     json!({
         "type": "settings",
         "notices": notices,
-        "trusted": (!waiting.is_empty()).then_some(trusted),
+        "trusted": project.then_some(loaded.trusted()),
         "not_applied": not_applied,
     })
 }
