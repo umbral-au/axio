@@ -250,6 +250,20 @@ folder. Existing recovery keeps its scope. History loads through the
 bounded saved-session protocol. A delayed result cannot replace a draft,
 take focus from a file or start an agent.
 
+[Opening where the last window stopped](../desktop/src/drafts/place.rs)
+is one separate opt-in. The file under `desktop/recent/open` is the
+choice, and holds the ordered open projects and what to keep for each.
+Its lease lasts as long as the window, so a second copy can neither read
+nor replace it. Drafts and layouts stay in the draft store. While the
+choice is on, every opened project joins that store, and the draft of the
+selected chat records a hash of its session. That link and the text are
+one atomic write, so a draft can only return to its own chat. At launch
+each project gets its slot first. One thread per folder lists it and
+reads its kept files before the window opens it, and the window waits at
+most ten seconds. A skipped folder keeps its entry until it expires. A
+flag written before opening and cleared by the next save stops a project
+that crashes the app from doing so at every launch.
+
 The [project prompt](../desktop/src/picker/paths.rs) accepts file names
 from a file picker or a drop. AppKit intercepts file drags before the
 text view can insert an absolute path. The portable view checks the

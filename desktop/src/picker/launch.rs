@@ -356,7 +356,7 @@ impl Axio {
         let choice = self.project().chat().agent.choice.clone();
         self.prepare(&Command::Pick);
         self.end_composition();
-        if !self.open(path) {
+        if !self.open(path, window, cx) {
             let why = self.notice.problem.take().unwrap_or_default();
             self.fail(format!("Created {name}, but it did not open. {why} {KEPT}"));
             return;

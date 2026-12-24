@@ -843,6 +843,27 @@ impl Axio {
                             })
                         })
                     })
+                    .when(self.index == 0 && self.absent_projects() > 0, |s| {
+                        s.child(button(
+                            "reopen",
+                            format!("Open again ({})", self.absent_projects()),
+                            Icon::History,
+                            Command::Reopen,
+                            cx,
+                        ))
+                    })
+                    .when(
+                        self.index == 0 && self.place.is_none() && !self.place_unavailable,
+                        |s| {
+                            s.child(button(
+                                "keep-place",
+                                "Open where I left off…",
+                                Icon::History,
+                                Command::KeepPlace,
+                                cx,
+                            ))
+                        },
+                    )
                     .when(self.index == 0 && self.sample.is_some(), |s| {
                         s.child(button(
                             "try",
