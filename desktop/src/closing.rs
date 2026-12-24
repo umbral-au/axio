@@ -225,8 +225,8 @@ impl Axio {
         Some((turns, async move { reply.await.ok() }))
     }
 
-    // Does what the user chose. Only the turns in `asked` were part of that.
-    fn finish_closing(
+    // Does what the user chose for the turns in `asked`.
+    pub(super) fn finish_closing(
         &mut self,
         unavailable: &BTreeSet<PathBuf>,
         asked: &BTreeSet<u64>,
@@ -243,12 +243,16 @@ impl Axio {
             );
             return false;
         }
-        if keep && !self.keep_agents(asked) {
+        if self.at_work().iter().any(|a| !asked.contains(&a.turn)) {
+            self.fail("Another turn started. Workspace kept open. Close it again to choose what your agents do.");
+            return false;
+        }
+        if keep && !self.keep_agents() {
             self.fail("Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder.");
             return false;
         }
         for chat in self.chats_mut() {
-            match chat.agent.target().filter(|turn| asked.contains(turn)) {
+            match chat.agent.target() {
                 // All of them stop at once, before any is waited for.
                 Some(turn) if !keep => _ = chat.agent.stop_target(turn),
                 _ => chat.agent.leave(),
@@ -259,7 +263,7 @@ impl Axio {
     }
 
     // Records the choice for every turn, or for none of them.
-    fn keep_agents(&mut self, asked: &BTreeSet<u64>) -> bool {
+    fn keep_agents(&mut self) -> bool {
         // Axio still sees here which files have unsaved edits. The engine won't.
         for p in &mut self.projects {
             for chat in &mut p.work.chats {
@@ -274,7 +278,7 @@ impl Axio {
         }
         let kept = self
             .chats()
-            .filter(|c| c.agent.target().is_some_and(|turn| asked.contains(&turn)))
+            .filter(|c| c.agent.target().is_some())
             .all(|c| c.agent.keep().is_ok());
         if !kept {
             for chat in self.chats_mut() {
@@ -298,8 +302,8 @@ impl Axio {
         self.returned.clear();
     }
 
-    /// The platform ends the app without a question, as when the user logs
-    /// out. Nobody chose to let an agent work on, so each one stops. Its
+    /// The platform ends the app without a question, as some do when the user
+    /// logs out. Nobody chose to let an agent work on, so each one stops. Its
     /// folder stays, so the next launch can say so.
     pub(super) fn stop_agents(&mut self) {
         for chat in self.chats_mut() {

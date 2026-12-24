@@ -132,6 +132,18 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(!turn.join("keep").exists() && !turn.join("stop").exists());
         }
     }
+    // An answer covers only the turns that the question named.
+    handle
+        .update(cx, |app, _, _| {
+            for keep in [false, true] {
+                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep));
+            }
+            assert!(running(app) == 2 && app.notice.problem.is_some());
+        })
+        .unwrap();
+    for turn in runs() {
+        assert!(!turn.join("keep").exists() && !turn.join("stop").exists());
+    }
     // Work that would be lost is asked about first, and then the agents.
     handle
         .update(cx, |app, w, cx| {
