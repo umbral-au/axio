@@ -163,7 +163,7 @@ impl Axio {
     }
 
     /// Sends every follow-up that is due. True while one has to wait.
-    pub(super) fn send_due(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn send_due(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if matches!(self.project().chat().flow, Flow::Due) {
             self.capture_prompt();
         }
