@@ -208,7 +208,7 @@ pub fn doctor(engine: &Path) -> Option<Vec<u8>> {
 
 /// Gives a child the default SIGINT. An ignored signal stays ignored across
 /// exec, and a script's background job starts the app that way. The engine
-/// then cannot install its interrupt handler and refuses to run.
+/// would then go on ignoring it, and Stop could not end a turn cleanly.
 #[cfg(unix)]
 pub fn default_interrupt(cmd: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
