@@ -514,6 +514,12 @@ command-line archives of [decision 28](#28--stage-07-acceptance-and-the-unsigned
   ([decisions 8 and 15](#8--data-location-and-earlier-data)). It needs
   Apple silicon and macOS 15 or later. It has no voice controls, so it
   never asks for the microphone.
+- **Licences.** Every download carries the licences of the open-source
+  software inside it, written from the locked dependencies. A licence
+  outside the approved list in `scripts/notices.py` stops the release
+  until the owner approves it. The list has permissive licences and the
+  Mozilla Public License 2.0, which asks only for a notice and a link to
+  the source of the unchanged library.
 - **Approval.** Running the release, signing, sending files to Apple and
   publishing each still need the owner's explicit approval at the time.
 

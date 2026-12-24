@@ -130,6 +130,12 @@ trials and open a development package. Linux uses Xvfb. Packages stay
 on the runner and are never attached to the release.
 CLI builds on all platforms remain independent of GPUI.
 
+A new or updated dependency may stop the tests or `./desktop/check.sh`
+with a message about its licence. If the package leaves the text out, copy
+it from the project's repository as the message says. If the licence is
+not approved, ask before changing the list in
+[`scripts/notices.py`](docs/alpha.md#licences).
+
 `just check` runs the formatting, lint and test commands from CI in
 order, with the pinned toolchain, and stops at the first failure:
 

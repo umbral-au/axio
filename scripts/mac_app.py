@@ -5,6 +5,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "desktop"))
+import notices  # noqa: E402
 import package  # noqa: E402
 
 # Its own name and identity, so it never replaces an earlier Axio.app.
@@ -12,6 +13,9 @@ NAME = "Axio Alpha"
 APP = f"{NAME}.app"
 PROGRAM = "Contents/MacOS/Axio"
 ENGINE = "Contents/Helpers/axio"
+NOTICES = f"Contents/Resources/{notices.NAME}"
+# The app keeps its licences when somebody moves it out of the folder.
+PARTS = ("Contents/Info.plist", "Contents/Resources/LICENSE", NOTICES)
 README = """{name} {version}
 
 Move {name}.app to your Applications folder, then open it. It needs a
@@ -20,6 +24,8 @@ Mac with Apple silicon and macOS 15 or later. It replaces no earlier Axio.
 The matching axio command is inside, and the app uses that copy. Settings and
 chats stay in Axio's usual folders, ~/.config/axio and ~/.local/share/axio.
 To remove the app, delete it. Your settings and chats stay.
+
+THIRD-PARTY-NOTICES.txt has the licences of the open-source software inside.
 
 Commit: {commit}
 """
@@ -34,10 +40,11 @@ def pack(app, archive, version, commit):
             name = path.relative_to(app).as_posix()
             mode = 0o755 if name in (PROGRAM, ENGINE) else 0o644
             files[f"{NAME}/{APP}/{name}"] = (path.read_bytes(), mode)
-    for name in (PROGRAM, ENGINE, "Contents/Info.plist"):
+    for name in (PROGRAM, ENGINE, *PARTS):
         if f"{NAME}/{APP}/{name}" not in files:
             raise ValueError(f"The Mac app has no {name}.")
     files[f"{NAME}/LICENSE"] = ((ROOT / "LICENSE").read_bytes(), 0o644)
+    files[f"{NAME}/{notices.NAME}"] = files[f"{NAME}/{APP}/{NOTICES}"]
     text = README.format(name=NAME, version=version, commit=commit)
     files[f"{NAME}/README.txt"] = (text.encode(), 0o644)
     package.write(archive, files)
@@ -48,7 +55,7 @@ def unpack(archive, folder):
     package.unpack(archive, folder)
     top = folder / NAME
     if [p.name for p in folder.iterdir()] != [NAME] or \
-            {p.name for p in top.iterdir()} != {APP, "LICENSE", "README.txt"}:
+            {p.name for p in top.iterdir()} != {APP, "LICENSE", "README.txt", notices.NAME}:
         raise ValueError("unexpected archive contents")
     return top / APP
 

@@ -42,7 +42,9 @@ if [[ ${1:-} == --release ]]; then
     mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
     install -m 755 "$CARGO_TARGET_DIR/ship/axio-desktop" "$app/Contents/MacOS/Axio"
     install -m 755 "$AXIO_ENGINE" "$app/Contents/Helpers/axio"
-    install -m 644 "$scratch/Axio.icns" "$app/Contents/Resources/"
+    install -m 644 "$scratch/Axio.icns" ../LICENSE "$app/Contents/Resources/"
+    python3 -B ../scripts/notices.py axio-desktop axio \
+        >"$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
     install -m 644 Info.plist "$app/Contents/"
     # Its own name and identity, so it never replaces an earlier Axio.app.
     for entry in "CFBundleName=Axio Alpha" "CFBundleDisplayName=Axio Alpha" \

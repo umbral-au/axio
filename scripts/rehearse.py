@@ -12,6 +12,7 @@ import tomllib
 import zipfile
 
 import mac_app
+import notices
 
 ROOT = Path(__file__).resolve().parents[1]
 # The one version this checkout may package. Change it together with Cargo.
@@ -62,12 +63,14 @@ def check_revision(sha):
 
 
 def package(binary, out, target, sha):
+    """Pack the command with the licences beside it."""
     check_revision(sha)
     if target not in TARGETS:
         raise ValueError("unsupported target")
     out.mkdir(parents=True, exist_ok=True)
     archive = out / filename(target)
-    files = [(binary, TARGETS[target]), (ROOT / "LICENSE", "LICENSE")]
+    files = [(binary, TARGETS[target]), (ROOT / "LICENSE", "LICENSE"),
+             (binary.with_name(notices.NAME), notices.NAME)]
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
             for source, name in files:
@@ -85,6 +88,17 @@ def package(binary, out, target, sha):
     return archive
 
 
+def command(built, out, target, sha):
+    """Package the finished axio with its licences, then test the packed copy."""
+    built.with_name(notices.NAME).write_text(notices.collect(["axio"], target),
+                                             encoding="utf-8", newline="\n")
+    archive = package(built, out, target, sha)
+    with tempfile.TemporaryDirectory() as temp:
+        packed = unpack(archive, Path(temp) / "unpacked", target).with_name(notices.NAME)
+        notices.check(packed.read_text(encoding="utf-8"), ["axio"], target)
+    return smoke(archive, target, sha, built)
+
+
 def desktop(engine, out, sha, launch=False):
     """Build the Mac app around the axio already packaged, then test the packed copy."""
     check_revision(sha)
@@ -98,6 +112,8 @@ def desktop(engine, out, sha, launch=False):
         app = mac_app.unpack(archive, Path(temp) / "unpacked")
         if digest(app / mac_app.ENGINE) != digest(engine):
             raise ValueError("the app holds another axio than the Mac archive")
+        notices.check((app / mac_app.NOTICES).read_text(encoding="utf-8"),
+                      ["axio-desktop", "axio"], MAC)
         mac_app.check(app, f"axio {VERSION} ({sha})", launch)
     return record(archive, DESKTOP, sha)
 
@@ -108,19 +124,19 @@ def unpack(archive, folder, target):
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
-            data = bundle.read(name)
-            license_bytes = bundle.read("LICENSE")
+            data = {entry: bundle.read(entry) for entry in names}
     else:
         with tarfile.open(archive, "r:gz") as bundle:
             names = bundle.getnames()
             if not all(entry.isfile() for entry in bundle) or not bundle.getmember(name).mode & 0o111:
                 raise ValueError("expected regular files and an executable")
-            data = bundle.extractfile(name).read()
-            license_bytes = bundle.extractfile("LICENSE").read()
-    if sorted(names) != ["LICENSE", name] or license_bytes != (ROOT / "LICENSE").read_bytes():
+            data = {entry: bundle.extractfile(entry).read() for entry in names}
+    if sorted(names) != ["LICENSE", notices.NAME, name] or \
+            data["LICENSE"] != (ROOT / "LICENSE").read_bytes():
         raise ValueError("unexpected archive contents")
+    (folder / notices.NAME).write_bytes(data[notices.NAME])
     path = folder / name
-    path.write_bytes(data)
+    path.write_bytes(data[name])
     path.chmod(0o755)
     return path
 
@@ -268,17 +284,15 @@ if __name__ == "__main__":
     elif args.action == "desktop":
         evidence = desktop(ROOT / "target/ship" / TARGETS[MAC], args.out, revision,
                            args.check_launch)
-        print("Verified the Mac app and the axio inside it")
+        print("Verified the Mac app, the axio inside it and their licences")
         print(json.dumps(evidence, sort_keys=True))
     else:
-        host = next(line.split(": ")[1] for line in subprocess.check_output(
-            ["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
+        host = notices.host()
         if host != os.environ["EXPECTED_TARGET"] or host not in TARGETS:
             raise SystemExit("unexpected runner architecture")
         subprocess.run(["cargo", "build", "--locked", "--profile", "ship", "--bin", "axio"],
                        check=True, env=dict(os.environ, AXIO_REVISION=revision))
         built = ROOT / "target/ship" / TARGETS[host]
-        archive = package(built, args.out, host, revision)
-        evidence = smoke(archive, host, revision, built)
-        print("Verified version, help, offline task, side-by-side continuation and recovery")
+        evidence = command(built, args.out, host, revision)
+        print("Verified licences, version, help, offline task, side-by-side continuation and recovery")
         print(json.dumps(evidence, sort_keys=True))

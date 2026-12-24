@@ -481,7 +481,11 @@ see [target architecture](../target-architecture.md#distribution).
   `actions/download-artifact` in the release workflow. See
   `test_workflows_are_pinned_uncached_and_only_the_release_job_writes`
   in `.github/ci/test_workflows.py`. Dependabot proposes weekly updates as configured in
-  `.github/dependabot.yml`. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
+  `.github/dependabot.yml`. A disallowed licence fails CI as
+  [OPS-003](operations.md#ops-003--dependency-checks) describes, and
+  each release archive carries the licences of its dependencies. No
+  advisory check runs. · **Docs.** [Verification](../../CONTRIBUTING.md#verification),
+  [licences](../alpha.md#licences)
 
 ## DST-024 · Try Axio in a browser
 

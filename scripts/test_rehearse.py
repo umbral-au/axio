@@ -5,10 +5,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
+import mac_app
+import notices
 import rehearse
 
 
@@ -21,6 +25,7 @@ class Rehearsal(unittest.TestCase):
         self.file = self.root / "binary"
         self.file.write_bytes(b"fixture")
         self.file.chmod(0o644)
+        self.file.with_name(notices.NAME).write_bytes(b"licences")
         self.sha = "a" * 40
 
     def package(self, target, sha=None):
@@ -41,6 +46,7 @@ class Rehearsal(unittest.TestCase):
             binary = rehearse.unpack(archive, self.root / target, target)
             self.assertEqual(binary.read_bytes(), b"fixture")
             self.assertEqual(binary.name, "axio.exe" if target.startswith("x86_64-pc") else "axio")
+            self.assertEqual(binary.with_name(notices.NAME).read_bytes(), b"licences")
         rehearse.index(self.out, self.sha)
         result = json.loads((self.out / "release.json").read_text())
         self.assertEqual(result["repository"], "umbral-au/axio")
@@ -55,6 +61,91 @@ class Rehearsal(unittest.TestCase):
         for line in (self.out / "SHA256SUMS").read_text().splitlines():
             digest, name = line.split()
             self.assertEqual(digest, rehearse.digest(self.out / name))
+
+    def test_nothing_is_packaged_without_its_licences(self):
+        self.file.with_name(notices.NAME).unlink()
+        for target in rehearse.TARGETS:
+            with self.subTest(target=target), self.assertRaises(FileNotFoundError):
+                self.package(target)
+            self.assertFalse((self.out / f"{target}.json").exists())
+
+    def test_an_archive_with_other_files_is_refused(self):
+        for target in rehearse.TARGETS:
+            archive = self.package(target)
+            if archive.suffix == ".zip":
+                with zipfile.ZipFile(archive, "a") as bundle:
+                    bundle.write(self.file, "extra")
+            else:
+                with tarfile.open(archive, "w:gz") as bundle:
+                    for name in ("axio", "LICENSE", notices.NAME, "extra"):
+                        source = rehearse.ROOT / name if name == "LICENSE" else self.file
+                        entry = bundle.gettarinfo(source, name)
+                        entry.mode = 0o755
+                        with source.open("rb") as stream:
+                            bundle.addfile(entry, stream)
+            with self.subTest(target=target), \
+                    self.assertRaisesRegex(ValueError, "unexpected archive contents"):
+                rehearse.unpack(archive, self.root / target, target)
+        archive = self.root / "app.zip"
+        mac_app.pack(self.app(), archive, rehearse.VERSION, self.sha)
+        with zipfile.ZipFile(archive, "a") as bundle:
+            bundle.write(self.file, f"{mac_app.NAME}/extra")
+        with self.assertRaisesRegex(ValueError, "unexpected archive contents"):
+            mac_app.unpack(archive, self.root / "app")
+
+    def test_the_packed_command_must_list_every_dependency(self):
+        target = next(iter(rehearse.TARGETS))
+        with patch.object(notices, "collect", return_value="written for this build") as collect, \
+                patch.object(notices, "check") as check, patch.object(rehearse, "smoke") as smoke:
+            rehearse.command(self.file, self.out, target, self.sha)
+            collect.assert_called_once_with(["axio"], target)
+            check.assert_called_once_with("written for this build", ["axio"], target)
+            check.side_effect = ValueError("The notices leave out serde 1.0.0.")
+            smoke.reset_mock()
+            with self.assertRaisesRegex(ValueError, "leave out serde"):
+                rehearse.command(self.file, self.out, target, self.sha)
+            smoke.assert_not_called()
+
+    def app(self):
+        """A stand-in app, where the build script leaves the real one."""
+        app = self.root / "ship" / mac_app.APP
+        for name in (mac_app.PROGRAM, mac_app.ENGINE, *mac_app.PARTS):
+            (app / name).parent.mkdir(parents=True, exist_ok=True)
+            (app / name).write_bytes(b"fixture" if name == mac_app.ENGINE else name.encode())
+        return app
+
+    def test_the_packed_app_must_list_every_dependency(self):
+        self.app()
+        self.out.mkdir()
+        run = subprocess.run
+
+        def built(argv, **options):
+            return None if argv[0] == "./desktop/build.sh" else run(argv, **options)
+
+        with patch.dict(rehearse.os.environ, CARGO_TARGET_DIR=str(self.root)), \
+                patch.object(rehearse.subprocess, "run", built), patch.object(mac_app, "check"), \
+                patch.object(notices, "check") as check:
+            rehearse.desktop(self.file, self.out, self.sha)
+            check.assert_called_once_with(mac_app.NOTICES, ["axio-desktop", "axio"], rehearse.MAC)
+            check.side_effect = ValueError("The notices leave out gpui 0.3.0.")
+            with self.assertRaisesRegex(ValueError, "leave out gpui"):
+                rehearse.desktop(self.file, self.out, self.sha)
+
+    def test_the_app_and_its_folder_carry_the_same_licences(self):
+        app = self.app()
+        archive = self.root / "app.zip"
+        mac_app.pack(app, archive, rehearse.VERSION, self.sha)
+        top = mac_app.unpack(archive, self.root / "unpacked").parent
+        self.assertEqual({path.name for path in top.iterdir()},
+                         {mac_app.APP, "LICENSE", "README.txt", notices.NAME})
+        self.assertEqual((top / notices.NAME).read_text(encoding="utf-8"), mac_app.NOTICES)
+        for name in mac_app.PARTS:
+            with self.subTest(name=name):
+                data = (app / name).read_bytes()
+                (app / name).unlink()
+                with self.assertRaisesRegex(ValueError, f"has no {name}"):
+                    mac_app.pack(app, archive, rehearse.VERSION, self.sha)
+                (app / name).write_bytes(data)
 
     def test_checksums_are_in_the_sha256sum_format(self):
         self.package_all()
@@ -224,7 +315,7 @@ class Rehearsal(unittest.TestCase):
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=rehearse.ROOT, check=True,
                               capture_output=True, text=True).stdout.strip()
         copy = self.root / "copy"
-        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "desktop/package.py"):
+        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "desktop/package.py"):
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(rehearse.ROOT / name, copy / name)
         cargo = (rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8")

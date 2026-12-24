@@ -159,7 +159,8 @@ are unsigned and the script publishes nothing.
 
 `./desktop/build.sh --release` builds **Axio Alpha.app** for the
 [release workflows](../docs/alpha.md) around the `axio` that `AXIO_ENGINE`
-names. Its signature is local too, so it is not a release.
+names, with the [licences](../docs/alpha.md#licences) of the software
+inside. Its signature is local too, so it is not a release.
 
 ## Local voice in the regular app
 
@@ -1865,8 +1866,8 @@ jobs that ignore hangup may survive closing the window.
 Run `./desktop/check.sh` from the repository root after fetching dependencies.
 It uses a temporary target by default and runs formatting, Clippy, builds
 and tests including the offline voice demo. macOS also verifies the
-development signature and runs the portable text and voice tests. The
-tests use real local shells and a scripted provider with isolated settings.
+development signature and the licences of the app's dependencies, and
+runs the portable text and voice tests. The tests use real local shells and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
 Run `./desktop/check.sh --window` in a graphical session for editor

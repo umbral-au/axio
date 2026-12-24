@@ -26,6 +26,10 @@ Names marked as working names, such as `AXIO_DIR`, may still change.
   files are published only once they are signed and Apple has approved
   them.
   ([#238](https://github.com/umbral-au/axio/pull/238))
+- [Third-party notices](docs/alpha.md#licences) in every download. The new
+  `THIRD-PARTY-NOTICES.txt` lists the open-source software inside, with
+  each licence and a link to the source.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Open where you left off](desktop/README.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
   with their saved chat, tabs, layout and unsent drafts. It is off until

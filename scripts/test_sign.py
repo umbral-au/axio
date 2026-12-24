@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import mac_app
+import notices
 import rehearse
 import sign
 
@@ -96,17 +97,19 @@ class Signing(unittest.TestCase):
             setattr(self, name, patcher.start())
             self.addCleanup(patcher.stop)
 
-    def build(self, folder, engine=b"engine", inside=None, program=b"window", sha=SHA):
+    def build(self, folder, engine=b"engine", inside=None, program=b"window", licences=b"licences",
+              sha=SHA):
         """What the release run hands over, or a changed copy of it."""
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             axio = work / "axio"
+            axio.with_name(notices.NAME).write_bytes(licences)
             for target in rehearse.TARGETS:
                 axio.write_bytes(engine if target == rehearse.MAC else target.encode())
                 rehearse.package(axio, folder, target, sha)
             app = work / mac_app.APP
             for name, data in ((mac_app.PROGRAM, program), (mac_app.ENGINE, inside or engine),
-                               ("Contents/Info.plist", b"plist")):
+                               *((name, b"part") for name in mac_app.PARTS)):
                 (app / name).parent.mkdir(parents=True, exist_ok=True)
                 (app / name).write_bytes(data)
             self.pack(folder, app, sha)
@@ -190,7 +193,8 @@ class Signing(unittest.TestCase):
     def test_signed_files_from_another_build_are_never_ready(self):
         """Properly signed and approved, but not what the release run tested."""
         ours = self.candidate
-        for fault in (dict(engine=b"other engine"), dict(program=b"other window")):
+        for fault in (dict(engine=b"other engine"), dict(program=b"other window"),
+                      dict(licences=b"other licences")):
             with self.subTest(fault=fault):
                 self.candidate = self.root / "other"
                 self.build(self.candidate, **fault)
@@ -213,7 +217,6 @@ class Signing(unittest.TestCase):
         self.sign(apple)
         with tempfile.TemporaryDirectory() as temp:
             app = mac_app.unpack(self.signed / rehearse.filename(rehearse.DESKTOP), Path(temp) / "app")
-            (app / "Contents/Resources").mkdir()
             (app / "Contents/Resources/extra").write_bytes(b"extra")
             self.pack(self.signed, app)
         self.refused("not the ones the release run built", apple)

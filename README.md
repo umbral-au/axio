@@ -529,4 +529,6 @@ Please report sensitive issues [privately](SECURITY.md).
 
 ## Licence
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](LICENSE). From 0.1.0-alpha.2, each download has a
+`THIRD-PARTY-NOTICES.txt` with the licences of the open-source software
+inside it.

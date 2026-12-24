@@ -77,7 +77,7 @@ later releases.
    All requests use a local script.
    No provider is contacted.
 3. The Mac job then builds Axio Desktop around that same executable,
-   packs **Axio Alpha.app** and unpacks it again. The copy inside must
+   packs **Axio Alpha.app** and unpacks it again. The `axio` inside must
    match the archive's executable byte for byte and report the same
    version and revision. The job opens the unpacked app for 15 seconds
    with disposable settings and fails if it closes.
@@ -100,10 +100,13 @@ a version change in Cargo alone cannot start a new release.
 
 | Runner | Target | Contents |
 | --- | --- | --- |
-| macOS ARM64 | `aarch64-apple-darwin` | `axio` and LICENSE in tar.gz |
-| macOS ARM64 | `aarch64-apple-darwin` | `Axio Alpha.app`, LICENSE and README.txt in zip, for macOS 15 or later |
-| Linux x86-64 | `x86_64-unknown-linux-gnu` | `axio` and LICENSE in tar.gz |
-| Windows x86-64 | `x86_64-pc-windows-msvc` | `axio.exe` and LICENSE in zip |
+| macOS ARM64 | `aarch64-apple-darwin` | `axio` in tar.gz |
+| macOS ARM64 | `aarch64-apple-darwin` | `Axio Alpha.app` and README.txt in zip, for macOS 15 or later |
+| Linux x86-64 | `x86_64-unknown-linux-gnu` | `axio` in tar.gz |
+| Windows x86-64 | `x86_64-pc-windows-msvc` | `axio.exe` in zip |
+
+Each archive also holds LICENSE and [THIRD-PARTY-NOTICES.txt](#licences).
+The app has both inside it too.
 
 Windows interactive use remains tier 2. The archived binary runs on the
 build host during rehearsal. Clean-machine compatibility, installation,
@@ -114,6 +117,27 @@ archive test checks that retrying an interrupted extraction leaves the
 partial folder alone and succeeds in a fresh folder. These checks cover
 same-version recovery only. They do not exercise a system installer,
 cross-version rollback, a real earlier executable or shell aliases.
+
+### Licences
+
+`THIRD-PARTY-NOTICES.txt` lists the open-source software inside each
+download, with its licence, a link to its source and the licence texts
+word for word. `scripts/notices.py` writes it while packaging, from the
+locked dependencies of that platform and from the Rust standard library
+of the pinned toolchain. The app's file covers the app and the `axio`
+inside it. To read one without packaging, run:
+
+```sh
+python3 scripts/notices.py axio               # the command on this computer
+python3 scripts/notices.py axio-desktop axio  # the Mac app, on a Mac
+```
+
+Packaging fails if the packed file leaves out a dependency that
+`cargo tree` lists. It also fails if a dependency has a licence outside
+the script's approved list, publishes no licence text or does not come
+from crates.io. For a project that leaves the text out of its package,
+`scripts/licences` has a copy from its repository. Signing keeps the file
+the release run wrote, and `scripts/sign.py ready` refuses another one.
 
 ## Before publication
 

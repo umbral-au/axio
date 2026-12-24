@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 
 import mac_app
+import notices
 import rehearse
 import release
 
@@ -110,7 +111,7 @@ def bare(program):
 
 
 def contents(axio, app):
-    found = {"axio": bare(axio)}
+    found = {"axio": bare(axio), notices.NAME: rehearse.digest(axio.with_name(notices.NAME))}
     for path in app.rglob("*"):
         name = path.relative_to(app).as_posix()
         if path.is_file() and name not in SEALS:
