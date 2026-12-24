@@ -208,7 +208,7 @@ pub fn doctor(engine: &Path) -> Option<Vec<u8>> {
 
 /// Gives a child the default SIGINT. An ignored signal stays ignored across
 /// exec, and a script's background job starts the app that way. The engine
-/// then cannot install its interrupt handler and refuses to run.
+/// would then go on ignoring it, and Stop could not end a turn cleanly.
 #[cfg(unix)]
 pub fn default_interrupt(cmd: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
@@ -785,8 +785,21 @@ impl Axio {
         }
     }
 
+    /// Says so if the chat on screen is only there until its saved one loads.
+    pub fn still_loading(&mut self) -> bool {
+        let p = self.project();
+        let waits = p.awaiting == Some(p.selected);
+        if waits {
+            self.tell("Draft kept. The chat is still loading.");
+        }
+        waits
+    }
+
     pub fn can_confirm(&mut self, window: &Window) -> bool {
         if self.index == 0 || self.work().expanded || self.decision_pending(window) {
+            return false;
+        }
+        if self.still_loading() {
             return false;
         }
         if !self.project().allows_turn(agent::Mode::ReadOnly) {

@@ -15,6 +15,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Open where you left off](desktop/README.md#open-where-you-left-off) in
+  Desktop. Choose it once and each launch returns to your open projects
+  with their saved chat, tabs, layout and unsent drafts. It is off until
+  you choose it, and Settings can turn it off and delete the copies.
+  ([#235](https://github.com/umbral-au/axio/pull/235))
 - [Send a prompt in a new worktree](desktop/README.md#send-a-prompt-in-a-new-worktree)
   from Desktop. One review shows the suggested branch, starting commit,
   folder and what the agent may do. The prompt stays in its chat until
@@ -281,6 +286,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- `axio ask` now runs as a [background job of a script](README.md#run-one-task)
+  (`axio ask … &`) instead of stopping with "Could not register the
+  interrupt handler". Ctrl+C leaves it running, as it does other
+  background jobs.
+  ([#236](https://github.com/umbral-au/axio/pull/236))
 - A project's own [ask and deny rules](docs/architecture.md#settings-and-trust)
   now apply before you trust its folder, so a new clone or worktree is no
   longer less strict than the original. They can only make Axio ask or
