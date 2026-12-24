@@ -1957,7 +1957,7 @@ fn turn_files_bind_to_the_reviewed_result_and_expire_on_new_input() {
     assert!(chat.agent.turn_files().is_none());
 }
 
-fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) -> Agent {
+pub(crate) fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) -> Agent {
     let script = data.join("script.json");
     std::fs::write(
         &script,

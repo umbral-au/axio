@@ -187,10 +187,10 @@ impl Run {
         }
     }
 
-    /// Follows a turn that another window, or an earlier one, started. Also
-    /// says whether the user had let it work on without an app. That choice
-    /// ends here, so quitting asks again.
-    pub fn attach(dir: &Path) -> io::Result<(Self, About, bool)> {
+    /// Follows a turn that another window, or an earlier one, started. If the
+    /// user had let it work on without an app, also returns the last question
+    /// they had seen by then. That choice ends here, so quitting asks again.
+    pub fn attach(dir: &Path) -> io::Result<(Self, About, Option<u64>)> {
         folder(dir, 0o077)?;
         let about = about(dir)?;
         let mut run = Self {
@@ -200,7 +200,7 @@ impl Run {
         };
         if !about.known {
             // Its other files may mean something else.
-            return Ok((run, about, true));
+            return Ok((run, about, Some(0)));
         }
         let present = disk::read(&run.file("desktop"))?;
         present.lock_shared()?;
@@ -289,15 +289,13 @@ impl Run {
     }
 
     // The engine reads the file just as strictly.
-    fn kept(&self) -> bool {
+    fn kept(&self) -> Option<u64> {
         let mut text = String::new();
-        let read = disk::read(&self.file("keep"))
-            .and_then(|file| file.take(ANSWER_LIMIT).read_to_string(&mut text));
-        let seen = text
-            .strip_prefix("{\"seen\":")
-            .and_then(|rest| rest.strip_suffix("}\n"))
-            .and_then(|seen| seen.parse().ok());
-        read.is_ok() && seen.is_some_and(|seen| text == choice(seen))
+        let file = disk::read(&self.file("keep")).ok()?;
+        file.take(ANSWER_LIMIT).read_to_string(&mut text).ok()?;
+        let seen = text.strip_prefix("{\"seen\":")?.strip_suffix("}\n")?;
+        let seen = seen.parse().ok()?;
+        (text == choice(seen)).then_some(seen)
     }
 
     /// Stops following the turn. What it may do then is what `keep` recorded.

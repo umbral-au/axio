@@ -1140,3 +1140,60 @@ fn a_recovered_draft_brings_back_its_own_cursor_and_leaves_other_tabs_alone() {
     assert_eq!(p.positions["README.md"], 12);
     assert_eq!(p.positions["src/clock.rs"], 3);
 }
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn an_agents_change_while_the_project_was_closed_loses_neither_version() {
+    use crate::{
+        agent::tests::alone_turn,
+        meanwhile::Returned,
+        project::{Chat, Conflict},
+    };
+    use std::time::{Duration, Instant};
+    // The change is made with Axio closed, or by a launch that does not have
+    // the project open. Neither can see the unsaved edits.
+    for closed in [true, false] {
+        let (root, base) = (fixture(), fixture());
+        let mut p = Project::open(&root).unwrap();
+        p.enable_recovery(&base, false, None).unwrap();
+        p.select("README.md").unwrap();
+        p.edit("mine".into());
+        assert_eq!(p.flush_recovery(true).unwrap(), 0);
+        drop(p);
+        let calls = serde_json::json!([
+            {"tool_call":{"id":"r","name":"read_file","arguments":{"path":"README.md"}}},
+            {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"README.md","content":"agent"}}}
+        ]);
+        let mut agent = alone_turn(&root, &base, calls, &[]);
+        agent.keep().unwrap();
+        agent.leave();
+        let turn = fs::read_dir(base.join("runs")).unwrap().next().unwrap();
+        let mut next = Chat::default();
+        if !closed {
+            next.agent.attach(&turn.unwrap().path()).unwrap();
+        }
+        let mut away = Returned {
+            root: root.to_path_buf(),
+            chat: next,
+        };
+        let on_disk = || fs::read_to_string(root.join("README.md")).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while on_disk() != "agent" {
+            assert!(Instant::now() < end, "nothing was changed");
+            away.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Closing again without a choice keeps the conflict for next time.
+        for _ in 0..2 {
+            let mut p = Project::open(&root).unwrap();
+            assert_eq!(p.enable_recovery(&base, true, None).unwrap(), 1);
+            let b = p.current().unwrap();
+            assert_eq!(b.text, "mine");
+            assert!(b.dirty() && b.conflict == Some(Conflict::Changed("agent".into())));
+            assert!(p.has_pending_edit(&root.join("README.md")));
+            assert!(p.save().is_err() && p.save_all().is_err());
+            assert_eq!(on_disk(), "agent");
+            assert_eq!(p.flush_recovery(true).unwrap(), 0);
+        }
+    }
+}

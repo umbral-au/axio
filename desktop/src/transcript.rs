@@ -241,6 +241,7 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
 }
 
 const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
+const SEEN: &str = "This question was open when you closed Axio, so it still waits for your answer. After that the turn goes on without asking.";
 
 /// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
@@ -490,10 +491,11 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if i == last
             && let Some(turn) = chat.agent.held()
         {
+            let why = if chat.agent.alone() { SEEN } else { HELD };
             out.push(Block::new(
                 Kind::Label,
                 vec![
-                    Run::new(HELD, markdown::WARNING),
+                    Run::new(why, markdown::WARNING),
                     Run::new("   ", 0),
                     Run::link("Go on without asking", format!("axio:go-on/{turn}")),
                     Run::new("   ", 0),
@@ -811,6 +813,24 @@ mod tests {
         assert!(!text.contains("waits before") && !text.contains("Earlier"));
         assert!(links.is_empty());
         engine.unlock().unwrap();
+
+        // The user had this question on screen when they let the turn work on.
+        let ask = serde_json::json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
+        let (dir, _engine) = tests::left_behind(&data, Some(Mode::Alone), None, &[start, ask]);
+        std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
+        let mut chat = Chat::default();
+        chat.agent.attach(&dir).unwrap();
+        while chat.agent.pending_review().is_none() {
+            chat.agent.pump();
+        }
+        let turn = chat.agent.target().unwrap();
+        let (text, links) = shown(&chat);
+        assert!(text.contains("This question was open when you closed Axio"));
+        assert!(!text.contains("before you chose"));
+        assert_eq!(
+            links,
+            [format!("axio:go-on/{turn}"), format!("axio:stop/{turn}")]
+        );
     }
 }
 

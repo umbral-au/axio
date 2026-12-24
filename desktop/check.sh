@@ -350,6 +350,12 @@ if "shore/second.txt" not in made() or "shore/third.txt" in made() or runs("keep
 agents_trial(agents / "shore", "--crashed")
 if len(runs("keep")) != 1:
     sys.exit("Keep working was not recorded again.")
+time.sleep(1)
+if "shore/third.txt" in made():
+    sys.exit("An agent answered the question that was left for the user.")
+agents_trial("-", "--asked")
+if len(runs("keep")) != 1:
+    sys.exit("Keep working was not recorded for the next agent.")
 agents_trial("-", "--place")
 if list((state / "runs").iterdir()):
     sys.exit("Stopping an agent on the way out left its turn behind.")

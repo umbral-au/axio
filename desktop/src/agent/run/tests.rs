@@ -101,7 +101,7 @@ fn only_the_users_choice_says_that_a_turn_may_work_on() {
     run.leave();
     assert!(!run.file("keep").exists());
     let (mut next, _, kept) = Run::attach(run.dir()).unwrap();
-    assert!(!kept);
+    assert_eq!(kept, None);
     next.keep(3).unwrap();
     assert_eq!(
         fs::read_to_string(next.file("keep")).unwrap(),
@@ -120,10 +120,10 @@ fn only_the_users_choice_says_that_a_turn_may_work_on() {
     free.unlock().unwrap();
     // Following the turn again ends the choice.
     let (again, _, kept) = Run::attach(run.dir()).unwrap();
-    assert!(kept);
+    assert_eq!(kept, Some(4));
     assert!(!again.file("keep").exists());
     drop(again);
-    assert!(!Run::attach(run.dir()).unwrap().2);
+    assert_eq!(Run::attach(run.dir()).unwrap().2, None);
     // Staying open after all takes it back.
     let (stays, ..) = Run::attach(run.dir()).unwrap();
     stays.keep(0).unwrap();
@@ -132,7 +132,7 @@ fn only_the_users_choice_says_that_a_turn_may_work_on() {
     for damaged in ["", "{}\n", "{\"seen\":0}", "{\"seen\":00}\n", "seen\n"] {
         fs::write(run.file("keep"), damaged).unwrap();
         let (_, _, kept) = Run::attach(run.dir()).unwrap();
-        assert!(!kept, "{damaged:?}");
+        assert_eq!(kept, None, "{damaged:?}");
         assert!(!run.file("keep").exists());
     }
 }
@@ -663,18 +663,54 @@ mod whole_turns {
     #[test]
     #[ignore = "requires locally built engine"]
     fn a_question_that_was_on_screen_still_waits_after_keep_working() {
+        for goes_on in [false, true] {
+            let real = Real::new();
+            // Axio kept this one for the user, as for a file with unsaved edits.
+            let mut agent = real.start(Mode::Alone, json!([counted("a"), counted("b")]));
+            pending(&mut agent, 1);
+            quit(agent);
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(real.count(), 0, "it answered a question for the user");
+            let mut next = real.follow();
+            let run = pending(&mut next, 1);
+            // The next window looks again and again, as its work loop does.
+            for _ in 0..40 {
+                next.pump();
+                assert!(!next.approve_alone(|_| false), "it approved the question");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(real.count(), 0);
+            assert_eq!(next.held(), Some(run));
+            if goes_on {
+                assert!(next.go_on(run));
+                assert!(next.approve_alone(|_| false));
+            } else {
+                assert!(approve(&mut next, 1));
+            }
+            // What comes after it was the user's choice when they quit.
+            pending(&mut next, 2);
+            assert!(next.held().is_none() && next.alone());
+            assert!(next.approve_alone(|_| false));
+            quit(next);
+            ended(&real);
+            assert_eq!(real.count(), 2, "it did not work on after that");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn a_question_still_waits_when_the_next_window_closes_before_reading_it() {
         let real = Real::new();
-        // Axio kept this one for the user, as for a file with unsaved edits.
-        let mut agent = real.start(Mode::Alone, json!([counted("a"), counted("b")]));
+        let mut agent = real.start(Mode::Alone, json!([counted("a")]));
         pending(&mut agent, 1);
         quit(agent);
+        quit(real.follow());
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(real.count(), 0, "it answered a question for the user");
-        let mut next = real.follow();
-        assert!(approve(&mut next, 1));
-        quit(next);
-        ended(&real);
-        assert_eq!(real.count(), 2, "it did not work on after that");
+        let mut last = real.follow();
+        assert!(approve(&mut last, 1));
+        finish(&mut last);
+        assert_eq!(real.count(), 1);
     }
 
     #[test]

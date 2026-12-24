@@ -932,9 +932,10 @@ struct Flight {
     mode: Mode,
     // When it was sent, if an earlier window sent it.
     sent: Option<SystemTime>,
-    // It works without asking, but Axio closed before it ended and nobody
-    // chose to let it work on. It waits for the user before its next change.
-    held: bool,
+    // The last question the user had seen when they let the turn work without
+    // asking. Up to it, only they answer. Without a number Axio closed and
+    // nobody chose, so every question waits for them.
+    kept: Option<u64>,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
@@ -1135,7 +1136,7 @@ impl Agent {
             .stderr(errors)
             .spawn();
         match child {
-            Ok(child) => self.follow(run, Some(child), about, true),
+            Ok(child) => self.follow(run, Some(child), about, Some(0)),
             Err(e) => {
                 run.remove();
                 Err(e)
@@ -1180,7 +1181,7 @@ impl Agent {
         run: run::Run,
         child: Option<Child>,
         about: run::About,
-        kept: bool,
+        kept: Option<u64>,
     ) -> io::Result<()> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let (tx, events) = mpsc::sync_channel(64);
@@ -1197,7 +1198,7 @@ impl Agent {
             events,
             mode: about.mode,
             sent,
-            held: about.mode == Mode::Alone && !kept,
+            kept,
             stopped: None,
             error: (!about.known).then_some(UNREADABLE),
             hint: None,
@@ -1250,14 +1251,23 @@ impl Agent {
     pub fn alone(&self) -> bool {
         self.flight
             .as_ref()
-            .is_some_and(|f| f.mode == Mode::Alone && !f.held)
+            .is_some_and(|f| f.mode == Mode::Alone && f.kept.is_some())
     }
 
-    /// The running turn, if it waits for the user before its next change
-    /// because Axio closed without asking them about it.
+    // Whether only the user may answer `request`.
+    fn waits(&self, request: u64) -> bool {
+        let kept = self.flight.as_ref().and_then(|f| f.kept);
+        kept.is_none_or(|seen| request <= seen)
+    }
+
+    /// The running turn, if it works without asking and yet waits for the
+    /// user. Either Axio closed without asking them about it, or its question
+    /// was on screen when they let it work on.
     pub fn held(&self) -> Option<u64> {
+        let flight = self.flight.as_ref().filter(|f| f.mode == Mode::Alone)?;
+        let asked = self.pending_review().map(|(_, review)| review.request);
         self.target()
-            .filter(|_| self.flight.as_ref().is_some_and(|f| f.held))
+            .filter(|_| flight.kept.is_none() || asked.is_some_and(|n| self.waits(n)))
     }
 
     /// Lets a held turn work without asking again.
@@ -1265,7 +1275,7 @@ impl Agent {
         if self.held() != Some(id) {
             return false;
         }
-        self.flight.as_mut().unwrap().held = false;
+        self.flight.as_mut().unwrap().kept = Some(0);
         true
     }
 
@@ -1274,7 +1284,9 @@ impl Agent {
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last()) else {
             return Ok(());
         };
-        flight.run.keep(answer.last_request)
+        // This window may close before it has read what an earlier one showed.
+        let seen = flight.kept.unwrap_or_default().max(answer.last_request);
+        flight.run.keep(seen)
     }
 
     /// Takes that back while the app stays open after all.
@@ -1317,8 +1329,9 @@ impl Agent {
         }
     }
 
-    /// Approves the waiting action of a turn that works alone. A change to a
-    /// file with unsaved edits stays with the user, who can lose them.
+    /// Approves the waiting action of a turn that works alone. A question the
+    /// user was told would wait stays with them, and so does a change to a
+    /// file with unsaved edits, which they can lose.
     pub fn approve_alone(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
         if !self.alone() {
             return false;
@@ -1326,10 +1339,10 @@ impl Agent {
         let Some((run, review)) = self.pending_review() else {
             return false;
         };
-        if !review.shell() && unsaved(&review.path) {
+        let request = review.request;
+        if self.waits(request) || !review.shell() && unsaved(&review.path) {
             return false;
         }
-        let request = review.request;
         self.show_review(run, request, true);
         self.decide(run, request, true)
     }

@@ -1595,9 +1595,12 @@ While Axio is closed:
 - **Review actions** turns stop at their next proposal and wait, for as
   long as it takes. Nothing is approved because nobody answered.
 - **Work without asking** turns go on changing files and running
-  commands. Your deny rules and the limit on requests still apply. Axio
-  no longer knows about unsaved edits in your open files, so save them
-  first.
+  commands. Your deny rules and the limit on requests still apply. A
+  question that was open when you closed Axio still waits for you, also
+  after the next launch. Axio no longer knows about unsaved edits in your
+  open files, so save them first. If a turn changes a file that has a
+  recovery copy, the file on disk and the copy both stay, and opening the
+  copy shows the conflict.
 - Queued messages are not sent.
 - Nothing appears on screen, and Axio does not keep the computer awake.
 

@@ -301,6 +301,7 @@ mod tests {
     use super::*;
     use crate::agent::{Mode, tests::*};
     use serde_json::json;
+    use std::io::Write;
 
     fn settled(dir: &Path) -> Returned {
         let mut turn = Returned::pick_up(dir).unwrap();
@@ -380,6 +381,45 @@ mod tests {
             let turn = settled(&dir);
             assert_eq!(dir.join("answer-1").exists(), kept);
             assert_eq!(turn.chat.agent.held().is_some(), !kept);
+        }
+    }
+
+    #[test]
+    fn a_question_the_user_had_seen_waits_for_them_in_a_project_that_is_not_open() {
+        let data = project::fixture();
+        let ask = |request: u64| json!({"type":"desktop.review","request":request,"tool":"shell","path":"","preview":"make"});
+        let start = whole_turn("bay", "").swap_remove(0);
+        for goes_on in [false, true] {
+            let (dir, _engine) =
+                left_behind(&data, Some(Mode::Alone), None, &[start.clone(), ask(1)]);
+            std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
+            let mut turn = settled(&dir);
+            assert!(!dir.join("answer-1").exists(), "it answered for the user");
+            assert_eq!(
+                summary([&turn.chat].into_iter()),
+                "While Axio was closed: 1 waiting for your answer."
+            );
+            let agent = &mut turn.chat.agent;
+            let run = agent.held().unwrap();
+            if goes_on {
+                assert!(agent.go_on(run));
+                assert!(turn.pump());
+            } else {
+                agent.show_review(run, 1, true);
+                assert!(agent.decide(run, 1, true));
+            }
+            assert!(dir.join("answer-1").exists());
+            // Later ones were covered when the user let it work on.
+            let mut record = std::fs::OpenOptions::new()
+                .append(true)
+                .open(dir.join("record"))
+                .unwrap();
+            writeln!(record, "{}", ask(2)).unwrap();
+            for _ in 0..40 {
+                std::thread::sleep(Duration::from_millis(5));
+                turn.pump();
+            }
+            assert!(dir.join("answer-2").exists(), "it stopped working alone");
         }
     }
 }

@@ -15,6 +15,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--keep" => keep(handle, cx).await,
         "--next" => next(handle, cx).await,
         "--crashed" => crashed(handle, cx).await,
+        "--asked" => asked(handle, cx).await,
         "--place" => place(handle, cx).await,
         "--after" => after(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
@@ -294,20 +295,58 @@ async fn crashed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             chat.agent.held().expect("it went on by itself")
         })
         .unwrap();
-    // The work loop had time to answer for the user, and did not.
+    still_asks(handle, cx).await;
+    offers_to_go_on(handle, cx, turn);
+    // Kept with the question on screen, which was said to wait.
+    close(handle, cx);
+    leaves(handle, cx, 2).await;
+}
+
+// The work loop has time to answer for the user, and does not.
+async fn still_asks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(300))
         .await;
     assert!(!folder("shore").join("third.txt").exists());
+    for turn in runs() {
+        assert!(!turn.join("answer-2").exists(), "it answered for the user");
+    }
     draw(handle, cx);
+}
+
+fn offers_to_go_on(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: u64) -> String {
+    let link = format!("axio:go-on/{turn}");
     handle
-        .update(cx, |app, w, cx| {
-            let link = format!("axio:go-on/{turn}");
+        .read_with(cx, |app, _| {
             let shown = crate::transcript::blocks(app.project().chat(), false);
             let mut runs = shown.iter().flat_map(|b| &b.runs);
             assert!(runs.any(|r| r.href.as_ref() == Some(&link)));
-            app.follow(&link, w, cx);
         })
+        .unwrap();
+    link
+}
+
+// The question waits in a project that is not open, and once it is.
+async fn asked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let said = listed(handle, cx, 1).await;
+    assert_eq!(said, "While Axio was closed: 1 waiting for your answer.");
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.returned.len(), 1))
+        .unwrap();
+    still_asks(handle, cx).await;
+    list_key(handle, cx, "enter");
+    let turn = handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().root.ends_with("shore") && app.returned.is_empty());
+            let agent = &app.project().chat().agent;
+            assert!(agent.alone(), "it forgot that the user let it work on");
+            agent.held().expect("it did not keep the question")
+        })
+        .unwrap();
+    still_asks(handle, cx).await;
+    let link = offers_to_go_on(handle, cx, turn);
+    handle
+        .update(cx, |app, w, cx| app.follow(&link, w, cx))
         .unwrap();
     until(handle, cx, "the work loop to go on", |app| {
         app.project().chat().agent.pending_review().is_none()
