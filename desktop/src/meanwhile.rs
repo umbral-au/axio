@@ -168,13 +168,10 @@ impl Axio {
     /// Opens the project of a turn that is not in any open one.
     pub fn open_returned(&mut self, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
         let wanted = |r: &Returned| r.chat.agent.latest_id == turn;
-        let Some(root) = self
-            .returned
-            .iter()
-            .find(|r| wanted(r))
-            .map(|r| r.root.clone())
-        else {
-            return;
+        let away = self.returned.iter().find(|r| wanted(r));
+        let Some(root) = away.map(|r| r.root.clone()) else {
+            // Its project opened after the list was made.
+            return self.show_turn(turn, window, cx);
         };
         if !self.open(&root, window, cx) {
             return self.offer_stop(turn, window, cx);
@@ -185,12 +182,17 @@ impl Axio {
             self.project_mut().place_turn(chat);
         }
         self.display(window, cx);
-        let i = self.index;
-        let chats = &self.projects[i].work.chats;
-        if let Some(n) = chats.iter().position(|c| c.agent.latest_id == turn) {
+        self.show_turn(turn, window, cx);
+        self.watch_work(window, cx);
+    }
+
+    fn show_turn(&mut self, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let holds = |c: &Chat| c.agent.latest_id == turn;
+        let mut projects = self.projects.iter().enumerate();
+        let found = projects.find_map(|(i, p)| Some((i, p.work.chats.iter().position(holds)?)));
+        if let Some((i, n)) = found {
             self.act(Command::Chat(i, n), window, cx);
         }
-        self.watch_work(window, cx);
     }
 
     // A turn whose folder is gone can only be stopped from here.

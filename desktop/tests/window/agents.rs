@@ -239,11 +239,15 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let away = rows.iter().find(|e| e.label.starts_with("reef"));
             let command = away.unwrap().command.clone();
             assert!(matches!(command, Command::Returned(_)));
-            app.act(command, w, cx);
+            app.act(command.clone(), w, cx);
             assert!(app.project().root.ends_with("reef") && app.returned.is_empty());
             let last = app.project().chat().agent.history.last().unwrap();
             assert_eq!((last.status, last.text.as_str()), ("Complete", "Finished."));
             assert!(app.picker.is_none());
+            app.act(Command::Project(1), w, cx);
+            // A list can be older than the chat that now holds the turn.
+            app.act(command, w, cx);
+            assert!(app.project().root.ends_with("reef"));
             app.act(Command::Project(1), w, cx);
         })
         .unwrap();
@@ -343,6 +347,13 @@ async fn crashed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 // Opens where it left off, in the chat whose turn still waits.
 async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     listed(handle, cx, 1).await;
+    handle
+        .read_with(cx, |app, _| {
+            // It waited for the projects from the last launch.
+            let row = &app.picker.as_ref().unwrap().entries[0];
+            assert!(matches!(row.command, Command::Chat(..)));
+        })
+        .unwrap();
     list_key(handle, cx, "escape");
     asks(handle, cx).await;
     handle
