@@ -293,6 +293,12 @@ fn a_folder_that_cannot_be_read_stays_a_week_and_an_unsent_one_a_minute() {
         assert_eq!(found(), 0);
         assert!(!run.dir().exists());
     }
+    // Axio did not make this one, so it is never Axio's to delete.
+    let other = data.join("runs/notes");
+    make(&other).unwrap();
+    aged(&other, 8 * day);
+    assert_eq!(found(), 0);
+    assert!(other.exists());
     // The app ended in the middle of making it, so no engine ever started.
     let mut unsent = made(&data);
     unsent.leave();
@@ -622,6 +628,23 @@ mod whole_turns {
         assert_eq!(next.last().tools.len(), 2);
         assert!(next.last().tools.iter().all(|step| step.result == "Done"));
         assert_eq!(real.count(), 2, "reading a turn ran it again");
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn a_question_that_was_on_screen_still_waits_after_keep_working() {
+        let real = Real::new();
+        // Axio kept this one for the user, as for a file with unsaved edits.
+        let mut agent = real.start(Mode::Alone, json!([counted("a"), counted("b")]));
+        pending(&mut agent, 1);
+        quit(agent);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(real.count(), 0, "it answered a question for the user");
+        let mut next = real.follow();
+        assert!(approve(&mut next, 1));
+        quit(next);
+        ended(&real);
+        assert_eq!(real.count(), 2, "it did not work on after that");
     }
 
     #[test]
