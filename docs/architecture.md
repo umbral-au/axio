@@ -32,11 +32,27 @@ views. Linux and Windows share [Rust text views](../desktop/src/portable/mod.rs)
 for the composer, editor, review and conversation.
 
 For each confirmed agent turn the [agent adapter](../desktop/src/agent.rs) starts the bundled
-CLI in the project directory, passes the prompt on stdin and reads the
-versioned JSON Lines stream. The CLI owns credentials, tool permissions
-and session storage. By default the adapter denies `shell`, `write_file`
-and `edit_file`. It checks the final result against the turn and process
-outcomes.
+CLI in the project directory and reads its versioned JSON Lines stream.
+The CLI owns credentials, tool permissions and session storage. By
+default the adapter denies `shell`, `write_file` and `edit_file`. It
+checks the final result against the turn and process outcomes.
+
+Each turn has a folder of its own, `runs/ID` in the data folder, as
+private as the saved sessions. Desktop writes what to do in `about`, with
+a format number, and starts `axio --print --json --strict --desktop-run
+ID` in its own process session. The stream goes to the file `record` and
+error output to `errors`. The [engine](../crates/axio-runtime/src/runs.rs)
+refuses a folder that others can open, one of another format and one that
+was used before. It then holds `lock` for as long as it lives. The system
+releases a lock however its process ends, so a turn that died never looks
+alive. Desktop [reads the record](../desktop/src/agent/run.rs) from its
+start, whether or not this app started the turn, and ignores a last line
+that was never finished. It deletes the folder once it has read the
+result and no other window is reading it.
+
+Quitting the app stops its turns. If the app ends in any other way they
+carry on, and their chats are saved as usual. The next launch does not
+list them yet.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -45,12 +61,13 @@ request changes runs alone in that project until its child exits.
 Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
-For a turn with individual reviews, the bundled pair uses a private
-[duplex protocol](../src/ask/desktop.rs) over `--print --json --strict
---desktop-review`. The first input line is a JSON string containing the
-draft. Each `desktop.review` event carries a numbered request and the full
-file hunk or foreground command. Desktop waits for each request before
-writing exactly one answer. It never pipelines decisions. The reply
+A turn that can change something [asks first](../src/ask/desktop.rs).
+Each `desktop.review` event carries a numbered request and the full
+file hunk or foreground command. The answer is a file, `answer-N`, that
+appears whole and only once, so the first window to answer decides. The
+engine waits for it without a time limit. An answer that was there before
+its question, that is a link or that others could have written stops the
+turn. The reply
 contains the current integer `request` and boolean `allow`. A refusal
 can also carry a `note`, one visible line of at most 1,024 UTF-8 bytes.
 Duplicate keys, additional fields, stale numbers and notes on approvals
@@ -82,10 +99,24 @@ undo checks before recording the outcome. A stale request cannot repair
 a torn log. Each file has a separate final check and rename or unlink.
 A concurrent filesystem change can still race that last operation.
 
-Stop asks for confirmation and checks the turn ID again.
-On macOS and Linux it sends SIGINT and allows a bounded wait for cleanup.
-On Windows it terminates the selected child, which can leave a partial
-session.
+A turn that works without asking still asks Desktop while an app follows
+it, which holds back changes to files with unsaved edits. If no app is
+there when a question comes up, the engine allows the action itself and
+marks the event `allowed`. A question it has asked waits for an answer,
+even if the app then goes away. Deny rules and the request limit apply in
+the engine either way.
+
+File tools, searches and mentions refuse or skip every turn's folder, so
+a model cannot answer its own questions with them. A command the user
+allowed can do whatever the user can, so it could write an answer there
+and approve a later action unseen. It gains no access that way. Closing
+this gap needs commands to run in a sandbox.
+
+Stop asks for confirmation and checks the turn ID again. It puts a file
+named `stop` in the turn's folder. The engine ends its commands, saves the
+session and writes its result. Desktop ends an engine it started if that
+takes over 3.5 seconds, and an engine ends itself after five. On macOS and
+Linux a log-out stops a turn in the same way.
 
 Each project owns its chats, file buffers and terminal. On request the
 [history reader](../desktop/src/saved.rs) runs the bundled CLI's
@@ -3550,7 +3581,8 @@ cannot ask, so it refuses those calls.
   A refusal does not end the run. By default a completed turn exits 0.
 - **Protected paths.** Rules never widen the file tools' own refusals.
   Writes inside `.git`, `.hg`, `.jj` and `.svn`, to links and to
-  hard-linked files fail even when a rule allows the call.
+  hard-linked files fail even when a rule allows the call. So does any
+  read or write in the [folder of a Desktop turn](#desktop).
 
 **Output.** Without `--json`, assistant text streams to stdout as it
 arrives, each fragment written in full before the next, with a line

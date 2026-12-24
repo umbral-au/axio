@@ -311,8 +311,13 @@ in the target architecture. The user-facing behaviour is in
 - **Stage.** 04 · **Status.** Partially implemented: statements 1 to 3
   hold for the file tools, with hard links detected on Linux and macOS
   only. Writes into `.git`, `.hg`, `.jj` and `.svn` are refused, as is
-  any symbolic link or a folder link that resolves into them. Axio's own
-  configuration and credential folders and common secret files wait for
+  any symbolic link or a folder link that resolves into them. The folders
+  of [Desktop's turns](../architecture.md#desktop) can be neither read nor
+  written, so a model cannot answer its own questions with file tools
+  (`file_tools_cannot_name_a_turns_folder`,
+  `searching_the_project_passes_over_a_turns_folder` and
+  `links_do_not_lead_file_tools_into_a_turns_folder` in
+  `tests/cli/runs.rs`). Axio's own configuration and credential folders and common secret files wait for
   their names to be settled ([decision
   8](../decisions.md#8--data-location-and-earlier-data)). Under `axio
   ask`, an allow rule never widens these refusals, and approval checks

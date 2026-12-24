@@ -697,12 +697,14 @@ permission modes keep working names until the first terminal release.
 - **Need.** A personal server hosting sessions for web, terminal and
   desktop clients.
 - **Behaviour.** Axio Desktop uses a local CLI process per agent turn.
+  Each keeps its record and answers in a private folder, so an app that
+  did not start a turn can follow it, answer it and stop it.
   A server remains deferred until a client needs persistent shared access.
   Attaching multiple clients to one session is covered by AUT-041.
 - **Scope.** —
 - **Depends on.** AUT-041
 - **Acceptance.**
-  1. Reconsider when a client needs access across machines or process lifetimes.
+  1. Reconsider when a client needs access across machines.
 - **Verification.** Manual check
 - **Stage.** 14 · **Status.** Deferred · **Docs.** [Deliberately later](../vision.md#deliberately-later)
 
