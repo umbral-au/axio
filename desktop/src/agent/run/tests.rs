@@ -1,6 +1,7 @@
 use super::super::Agent;
 use super::*;
 use crate::project::fixture;
+use std::time::Instant;
 
 fn about(mode: Mode) -> About {
     About {
@@ -10,6 +11,7 @@ fn about(mode: Mode) -> About {
         session: None,
         used: "Sample model".into(),
         started: SystemTime::now(),
+        known: true,
     }
 }
 
@@ -28,7 +30,7 @@ fn turns(data: &Path) -> Vec<PathBuf> {
 fn a_turns_folder_is_private_and_says_what_was_asked() {
     let data = fixture();
     let run = made(&data);
-    let (_second, about) = Run::attach(run.dir()).unwrap();
+    let (_second, about, _) = Run::attach(run.dir()).unwrap();
     assert!(about.mode == Mode::Review && about.session.is_none());
     assert_eq!(about.prompt, "check\nthe build");
     assert_eq!(about.project, Path::new("sample"));
@@ -52,51 +54,278 @@ fn a_turns_folder_is_private_and_says_what_was_asked() {
 }
 
 #[test]
-fn a_turn_from_another_version_is_read_or_refused_in_plain_words() {
+fn a_turn_from_another_version_is_read_or_named_and_left_alone() {
     let data = fixture();
     let run = made(&data);
     let read = |text: &str| {
         fs::write(run.file("about"), text).unwrap();
-        Run::attach(run.dir()).map(|(_, about)| about)
+        Run::attach(run.dir())
     };
-    // The first version of this format may say less.
-    let first = read(r#"{"format":1,"mode":"read","prompt":"go","project":"p"}"#).unwrap();
-    assert!(first.mode == Mode::ReadOnly && first.prompt == "go");
+    // The first version of this format may say less, and a later one more.
+    for text in [
+        r#"{"format":1,"mode":"read","prompt":"go","project":"p"}"#,
+        r#"{"format":1,"mode":"read","prompt":"go","project":"p","later":[1]}"#,
+    ] {
+        let (_, about, _) = read(text).unwrap();
+        assert!(about.known && about.mode == Mode::ReadOnly && about.prompt == "go");
+    }
     for text in [
         r#"{"format":2,"mode":"read","prompt":"go","project":"p"}"#,
         r#"{"format":"1","mode":"read","prompt":"go","project":"p"}"#,
-        r#"{"mode":"read","prompt":"go","project":"p"}"#,
+        r#"{"mode":"later","project":"p"}"#,
     ] {
-        let error = read(text).err().unwrap().to_string();
-        assert!(error.contains("different version of Axio"), "{error}");
+        fs::write(run.file("keep"), choice(0)).unwrap();
+        let (mut other, about, _) = read(text).unwrap();
+        assert!(!about.known && about.project == Path::new("p"), "{text}");
+        // What it finds there may mean something else, so it stays.
+        other.keep(7).unwrap();
+        other.leave();
+        assert_eq!(fs::read_to_string(run.file("keep")).unwrap(), choice(0));
     }
     for text in [
         "",
         "[]",
         r#"{"format":1,"mode":"new","prompt":"go","project":"p"}"#,
         r#"{"format":1,"mode":"read","project":"p"}"#,
+        r#"{"format":2,"mode":"read"}"#,
     ] {
         assert!(read(text).is_err(), "{text}");
     }
 }
 
 #[test]
+fn only_the_users_choice_says_that_a_turn_may_work_on() {
+    let data = fixture();
+    let mut run = made(&data);
+    // The app is gone, and nobody was asked.
+    run.leave();
+    assert!(!run.file("keep").exists());
+    let (mut next, _, kept) = Run::attach(run.dir()).unwrap();
+    assert!(!kept);
+    next.keep(3).unwrap();
+    assert_eq!(
+        fs::read_to_string(next.file("keep")).unwrap(),
+        "{\"seen\":3}\n"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(next.file("keep").metadata().unwrap().mode() & 0o777, 0o600);
+    }
+    // A second question on the way out replaces the first answer to it.
+    next.keep(4).unwrap();
+    next.leave();
+    let free = disk::read(&run.file("desktop")).unwrap();
+    free.try_lock().unwrap();
+    free.unlock().unwrap();
+    // Following the turn again ends the choice.
+    let (again, _, kept) = Run::attach(run.dir()).unwrap();
+    assert!(kept);
+    assert!(!again.file("keep").exists());
+    drop(again);
+    assert!(!Run::attach(run.dir()).unwrap().2);
+    // Staying open after all takes it back.
+    let (stays, ..) = Run::attach(run.dir()).unwrap();
+    stays.keep(0).unwrap();
+    stays.forget_choice().unwrap();
+    assert!(!stays.file("keep").exists());
+    for damaged in ["", "{}\n", "{\"seen\":0}", "{\"seen\":00}\n", "seen\n"] {
+        fs::write(run.file("keep"), damaged).unwrap();
+        let (_, _, kept) = Run::attach(run.dir()).unwrap();
+        assert!(!kept, "{damaged:?}");
+        assert!(!run.file("keep").exists());
+    }
+}
+
+#[test]
+fn a_window_that_closes_does_not_choose_for_one_that_stays() {
+    let data = fixture();
+    let mut run = made(&data);
+    let (mut other, ..) = Run::attach(run.dir()).unwrap();
+    run.keep(0).unwrap();
+    run.leave();
+    assert!(!other.file("keep").exists());
+    other.keep(0).unwrap();
+    other.leave();
+    assert!(other.file("keep").exists());
+}
+
+fn sent(data: &Path, ago: Duration) -> Run {
+    let mut about = about(Mode::Alone);
+    about.started -= ago;
+    Run::create(data, &about).unwrap().0
+}
+
+#[test]
+fn a_turn_whose_engine_never_started_does_not_look_busy_for_ever() {
+    let data = fixture();
+    let mut old = sent(&data, START + Duration::from_secs(1));
+    old.leave();
+    let mut agent = Agent::default();
+    agent.attach(old.dir()).unwrap();
+    finish(&mut agent);
+    assert_eq!(agent.last().status, "Could not start");
+
+    let mut young = sent(&data, Duration::ZERO);
+    young.leave();
+    agent.attach(young.dir()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    agent.pump();
+    assert!(agent.running());
+    // The app that sends a turn sees for itself whether its engine lives.
+    let dir = old.dir();
+    assert_eq!(Lock::of(dir, None).state(), State::Starting);
+    agent.leave();
+}
+
+#[test]
+fn a_turn_that_cannot_be_read_is_only_stopped_by_the_user() {
+    let started = json!({"type":"turn.started","session":"local-one","version":1});
+    let later = json!({"type":"turn.started","session":"local-one","version":2});
+    let odd = json!({"type":"item.completed","item":{"type":"message"}});
+    for (format, record) in [
+        (2, String::new()),
+        (1, format!("{later}\n")),
+        (1, format!("{started}\n{odd}\n{started}\n")),
+        (1, format!("{started}\n[\n")),
+    ] {
+        let data = fixture();
+        let run = made(&data);
+        let mut text: Value =
+            serde_json::from_slice(&fs::read(run.file("about")).unwrap()).unwrap();
+        text["format"] = format.into();
+        fs::write(run.file("about"), text.to_string()).unwrap();
+        fs::write(run.file("record"), record).unwrap();
+        let mut held = disk::create(&run.file("lock")).unwrap();
+        held.lock().unwrap();
+        held.write_all(b"held\n").unwrap();
+
+        let mut agent = Agent::default();
+        agent.attach(run.dir()).unwrap();
+        wait(&mut agent, "the engine's events", |a| {
+            a.last().status == super::super::UNREADABLE
+        });
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(20));
+            agent.pump();
+        }
+        assert!(agent.running() && agent.pending_review().is_none());
+        assert!(!run.file("stop").exists(), "a newer app stopped a turn");
+        let id = agent.target().unwrap();
+        assert!(agent.stop_target(id));
+        assert!(run.file("stop").exists());
+        held.unlock().unwrap();
+        finish(&mut agent);
+        assert_eq!(agent.last().status, "Stopped");
+    }
+}
+
+#[test]
+fn a_launch_finds_only_turns_that_no_window_follows() {
+    let data = fixture();
+    assert!(left(&data).unwrap().is_empty(), "nothing was ever sent");
+    let mut first = made(&data);
+    std::thread::sleep(Duration::from_millis(3));
+    let mut second = made(&data);
+    let followed = made(&data);
+    for name in [
+        "notes",
+        "0123456789ab-short",
+        "0123456789xy-0123456789abcdef",
+    ] {
+        make(&data.join("runs").join(name)).unwrap();
+    }
+    second.leave();
+    first.leave();
+    assert_eq!(
+        left(&data).unwrap(),
+        [first.dir().to_owned(), second.dir().to_owned()]
+    );
+    // It is still there for the window that follows it.
+    assert!(followed.file("record").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let open = fs::Permissions::from_mode(0o770);
+        fs::set_permissions(data.join("runs"), open).unwrap();
+        assert!(left(&data).is_err(), "someone else can write there");
+    }
+}
+
+// Directory times can only be set this way on Unix.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_stays_a_week_and_an_unsent_one_a_minute() {
+    let data = fixture();
+    let aged = |dir: &Path, age: Duration| {
+        let dir = File::open(dir).unwrap();
+        dir.set_modified(SystemTime::now() - age).unwrap();
+    };
+    let found = || left(&data).unwrap().len();
+    let day = Duration::from_secs(24 * 60 * 60);
+    for (about, record, known) in [
+        ("[]", true, false),
+        (r#"{"format":2,"project":"p"}"#, true, true),
+        (r#"{"format":2,"project":"p"}"#, false, true),
+    ] {
+        let mut run = made(&data);
+        run.leave();
+        fs::write(run.file("about"), about).unwrap();
+        if !record {
+            fs::remove_file(run.file("record")).unwrap();
+        }
+        aged(run.dir(), 6 * day);
+        assert_eq!(found(), 1);
+        assert_eq!(Run::attach(run.dir()).is_ok(), known);
+        // Its own version may still show it, so reading its end keeps it.
+        let mut other = Agent::default();
+        if other.attach(run.dir()).is_ok() {
+            fs::write(run.file("lock"), "held\n").unwrap();
+            finish(&mut other);
+            assert_eq!(other.last().status, super::super::UNREADABLE);
+            assert_eq!(other.last().label(), "Unknown");
+        }
+        let engine = File::create(run.file("lock")).unwrap();
+        engine.lock().unwrap();
+        aged(run.dir(), 8 * day);
+        assert_eq!(found(), 1, "its engine is at work");
+        engine.unlock().unwrap();
+        assert_eq!(found(), 0);
+        assert!(!run.dir().exists());
+    }
+    // The app ended in the middle of making it, so no engine ever started.
+    let mut unsent = made(&data);
+    unsent.leave();
+    fs::remove_file(unsent.file("record")).unwrap();
+    assert_eq!(found(), 0);
+    assert!(unsent.dir().exists(), "another window may be making it");
+    aged(unsent.dir(), START + Duration::from_secs(1));
+    assert_eq!(found(), 0);
+    assert!(!unsent.dir().exists());
+    // One that this version can read is listed however old it is.
+    let mut old = made(&data);
+    old.leave();
+    aged(old.dir(), 30 * day);
+    assert_eq!(found(), 1);
+}
+
+#[test]
 fn only_a_lock_that_is_held_looks_alive() {
     let data = fixture();
     let run = made(&data);
-    let mut lock = Lock::of(run.dir());
+    let mut lock = Lock::of(run.dir(), None);
     assert_eq!(lock.state(), State::Starting);
     let mut held = disk::create(&run.file("lock")).unwrap();
     assert_eq!(lock.state(), State::Starting);
     held.lock().unwrap();
     held.write_all(b"held\n").unwrap();
     assert_eq!(lock.state(), State::Working);
-    assert_eq!(Lock::of(run.dir()).state(), State::Working);
+    assert_eq!(Lock::of(run.dir(), None).state(), State::Working);
     // The engine is gone, however it ended. Closing the file is not enough
     // here, where another test may just be starting a child that holds a copy.
     held.unlock().unwrap();
     assert_eq!(lock.state(), State::Ended);
-    assert_eq!(Lock::of(run.dir()).state(), State::Ended);
+    assert_eq!(Lock::of(run.dir(), None).state(), State::Ended);
     // Another window read the result and deleted the folder.
     fs::remove_dir_all(run.dir()).unwrap();
     assert_eq!(lock.state(), State::Ended);
@@ -106,7 +335,7 @@ fn only_a_lock_that_is_held_looks_alive() {
 fn the_first_answer_counts_and_silence_is_not_one() {
     let data = fixture();
     let run = made(&data);
-    let (other, _) = Run::attach(run.dir()).unwrap();
+    let (other, ..) = Run::attach(run.dir()).unwrap();
     let reply = |allow: bool| json!({"request":1,"allow":allow});
     assert_eq!(run.answered(1), None);
     other.answer(1, &reply(false)).unwrap();
@@ -137,7 +366,7 @@ fn the_first_answer_counts_and_silence_is_not_one() {
 fn the_last_window_to_read_a_turn_deletes_its_folder() {
     let data = fixture();
     let mut run = made(&data);
-    let (mut other, _) = Run::attach(run.dir()).unwrap();
+    let (mut other, ..) = Run::attach(run.dir()).unwrap();
     run.remove();
     assert_eq!(turns(&data).len(), 1, "the other window still reads it");
     other.remove();
@@ -180,13 +409,25 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
     }
 }
 
+fn wait(agent: &mut Agent, what: &str, ready: impl Fn(&mut Agent) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !ready(agent) {
+        assert!(Instant::now() < end, "{what}: {}", agent.last().status);
+        agent.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn finish(agent: &mut Agent) {
+    wait(agent, "the turn to end", |a| !a.running());
+}
+
 #[cfg(unix)]
 mod whole_turns {
     use super::*;
     use crate::agent::command;
     use crate::agent::tests::{awaiting, stand_in};
     use crate::project::Fixture;
-    use std::time::Instant;
 
     const STARTED: &str = r#"printf '{"type":"turn.started","session":"local-one","version":1}\n'"#;
 
@@ -247,19 +488,6 @@ mod whole_turns {
         assert!(turns(&dir.join("data")).is_empty());
     }
 
-    fn wait(agent: &mut Agent, what: &str, ready: impl Fn(&Agent) -> bool) {
-        let end = Instant::now() + Duration::from_secs(10);
-        while !ready(agent) {
-            assert!(Instant::now() < end, "{what}: {}", agent.last().status);
-            agent.pump();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    fn finish(agent: &mut Agent) {
-        wait(agent, "the turn to end", |a| !a.running());
-    }
-
     fn pending(agent: &mut Agent, request: u64) -> u64 {
         wait(agent, "a question", |a| {
             a.pending_review()
@@ -288,11 +516,15 @@ mod whole_turns {
         }
 
         fn start(&self, mode: Mode, calls: Value) -> Agent {
+            let engine = std::env::var_os("AXIO_TEST_ENGINE").unwrap();
+            self.start_with(Path::new(&engine), mode, calls)
+        }
+
+        fn start_with(&self, engine: &Path, mode: Mode, calls: Value) -> Agent {
             let script = self.data.join("script.json");
             let replies = json!({"replies":[calls, [{"text":"finished"}]]});
             fs::write(&script, replies.to_string()).unwrap();
-            let engine = std::env::var_os("AXIO_TEST_ENGINE").unwrap();
-            let mut cmd = command(Path::new(&engine), &self.dir, None, mode);
+            let mut cmd = command(engine, &self.dir, None, mode);
             cmd.env_clear()
                 .env("HOME", &*self.data)
                 .env("AXIO_DIR", &*self.data)
@@ -321,9 +553,25 @@ mod whole_turns {
         json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":"echo ran >> count"}}})
     }
 
-    /// As if the app had crashed: its locks go, and nobody stops the engine.
-    fn vanish(mut agent: Agent) {
-        agent.flight.take().unwrap().leave();
+    /// As if the app had crashed: its locks go, nobody stops the engine, and
+    /// nobody was asked anything.
+    fn crash(mut agent: Agent) {
+        agent.leave();
+    }
+
+    /// As if the user had quit and let the turn work on.
+    fn quit(mut agent: Agent) {
+        agent.keep().unwrap();
+        agent.leave();
+    }
+
+    fn ended(real: &Real) {
+        let mut lock = Lock::of(&turns(&real.data)[0], None);
+        let end = Instant::now() + Duration::from_secs(10);
+        while lock.state() != State::Ended {
+            assert!(Instant::now() < end, "the turn never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
@@ -336,7 +584,7 @@ mod whole_turns {
         );
         assert!(approve(&mut agent, 1));
         pending(&mut agent, 2);
-        vanish(agent);
+        crash(agent);
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(real.count(), 1, "silence let an action run");
 
@@ -357,27 +605,108 @@ mod whole_turns {
 
     #[test]
     #[ignore = "requires locally built engine"]
-    fn work_without_asking_finishes_without_the_app_and_is_read_afterwards() {
+    fn work_without_asking_finishes_without_the_app_once_the_user_chose_that() {
         let real = Real::new();
         let mut agent = real.start(
             Mode::Alone,
             json!([{"text":"Working."}, {"pause_ms":400}, counted("a"), counted("b")]),
         );
         wait(&mut agent, "the first words", |a| !a.last().text.is_empty());
-        vanish(agent);
-        let mut lock = Lock::of(&turns(&real.data)[0]);
-        let end = Instant::now() + Duration::from_secs(10);
-        while lock.state() != State::Ended {
-            assert!(Instant::now() < end, "the turn never ended");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        quit(agent);
+        ended(&real);
         assert_eq!(real.count(), 2);
         let mut next = real.follow();
+        assert!(next.held().is_none());
         finish(&mut next);
         assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
         assert_eq!(next.last().tools.len(), 2);
         assert!(next.last().tools.iter().all(|step| step.result == "Done"));
         assert_eq!(real.count(), 2, "reading a turn ran it again");
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn a_crash_while_working_without_asking_changes_nothing_until_the_user_goes_on() {
+        for goes_on in [true, false] {
+            let real = Real::new();
+            let mut agent = real.start(
+                Mode::Alone,
+                json!([counted("a"), counted("b"), counted("c")]),
+            );
+            pending(&mut agent, 1);
+            assert!(agent.approve_alone(|_| false));
+            pending(&mut agent, 2);
+            crash(agent);
+            std::thread::sleep(Duration::from_millis(600));
+            assert_eq!(real.count(), 1, "a crash let an action run");
+
+            let mut next = real.follow();
+            pending(&mut next, 2);
+            assert!(!next.alone());
+            assert!(!next.approve_alone(|_| false), "nobody let it go on");
+            let run = next.held().unwrap();
+            if goes_on {
+                assert!(!next.go_on(run + 1));
+                assert!(next.go_on(run));
+                wait(&mut next, "the end", |a| {
+                    a.approve_alone(|_| false);
+                    !a.running()
+                });
+                assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
+                assert_eq!(real.count(), 3);
+            } else {
+                assert!(next.stop_target(run));
+                finish(&mut next);
+                assert_eq!(next.last().status, "Stopped");
+                assert_eq!(real.count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn a_later_crash_ends_an_earlier_choice() {
+        let real = Real::new();
+        let agent = real.start(Mode::Alone, json!([{"pause_ms":700}, counted("a")]));
+        quit(agent);
+        let next = real.follow();
+        assert!(next.held().is_none() && next.alone());
+        crash(next);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(real.count(), 0, "an old choice let an action run");
+        let mut last = real.follow();
+        assert!(last.held().is_some());
+        // Quitting asks again, and this time the answer covers it.
+        wait(&mut last, "a question", |a| a.pending_review().is_some());
+        let run = last.held().unwrap();
+        last.go_on(run);
+        last.approve_alone(|_| false);
+        quit(last);
+        ended(&real);
+        assert_eq!(real.count(), 1);
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn an_update_leaves_a_running_turn_on_the_version_that_started_it() {
+        let real = Real::new();
+        // An updater puts the new program beside or over the name, never in
+        // the file that is running.
+        let program = real.dir.join("axio");
+        fs::copy(std::env::var_os("AXIO_TEST_ENGINE").unwrap(), &program).unwrap();
+        let mut agent =
+            real.start_with(&program, Mode::Review, json!([counted("a"), counted("b")]));
+        assert!(approve(&mut agent, 1));
+        pending(&mut agent, 2);
+        quit(agent);
+        let newer = real.dir.join("newer");
+        fs::write(&newer, "#!/bin/sh\nexit 9\n").unwrap();
+        fs::rename(&newer, &program).unwrap();
+        let mut next = real.follow();
+        assert!(approve(&mut next, 2));
+        finish(&mut next);
+        assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
+        assert_eq!(real.count(), 2);
     }
 
     #[test]
@@ -413,7 +742,7 @@ mod whole_turns {
         let real = Real::new();
         let long = json!({"tool_call":{"id":"a","name":"shell","arguments":{"command":"echo $$ > pid; sleep 60"}}});
         let agent = real.start(Mode::Alone, json!([long]));
-        vanish(agent);
+        quit(agent);
         let pid = command_of(&real);
         let mut next = real.follow();
         let run = next.target().unwrap();
@@ -434,7 +763,7 @@ mod whole_turns {
         let engine = agent.flight.as_ref().unwrap().child.as_ref().unwrap().id();
         // SAFETY: the engine has not been reaped, so it still owns its id.
         unsafe { libc::kill(engine as i32, libc::SIGKILL) };
-        vanish(agent);
+        crash(agent);
         let mut next = real.follow();
         finish(&mut next);
         let answer = next.last();

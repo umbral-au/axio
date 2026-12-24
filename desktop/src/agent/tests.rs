@@ -22,6 +22,115 @@ pub(crate) fn awaiting(name: &str) -> String {
     format!("until [ -e \"$run/{name}\" ]; do sleep 0.02; done")
 }
 
+/// A turn that an earlier window sent and nobody follows. `None` as its mode
+/// stands for another version. Its engine is at work until the file it holds
+/// is unlocked.
+pub(crate) fn left_behind(
+    data: &Path,
+    mode: Option<Mode>,
+    session: Option<&str>,
+    events: &[Value],
+) -> (PathBuf, std::fs::File) {
+    use std::io::Write;
+    let about = run::About {
+        mode: mode.unwrap_or(Mode::Review),
+        prompt: "check the tide".into(),
+        project: data.to_owned(),
+        session: session.map(str::to_owned),
+        used: String::new(),
+        started: SystemTime::now(),
+        known: true,
+    };
+    let (mut run, mut record, _errors) = run::Run::create(data, &about).unwrap();
+    for event in events {
+        writeln!(record, "{event}").unwrap();
+    }
+    let dir = run.dir().to_owned();
+    let mut held = crate::disk::create(&dir.join("lock")).unwrap();
+    held.lock().unwrap();
+    held.write_all(b"held\n").unwrap();
+    run.leave();
+    if mode.is_none() {
+        let other = std::fs::read_to_string(dir.join("about")).unwrap();
+        std::fs::write(
+            dir.join("about"),
+            other.replace("\"format\":1", "\"format\":2"),
+        )
+        .unwrap();
+    }
+    (dir, held)
+}
+
+/// A turn of a chat that Axio saved.
+pub(crate) fn recorded(prompt: &str) -> Answer {
+    Answer {
+        prompt: prompt.into(),
+        session: Some("bay".into()),
+        status: "Complete",
+        ..Default::default()
+    }
+}
+
+/// What an engine writes for a turn that ends by itself.
+pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
+    use serde_json::json;
+    vec![
+        json!({"type":"turn.started","session":session,"version":1}),
+        json!({"type":"item.completed","id":1,"item":{"type":"message","text":reply}}),
+        json!({"type":"turn.ended","outcome":"completed"}),
+        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}),
+    ]
+}
+
+#[test]
+fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
+    let data = fixture();
+    let (first, engine) = left_behind(
+        &data,
+        Some(Mode::ReadOnly),
+        None,
+        &whole_turn("bay", "Low."),
+    );
+    engine.unlock().unwrap();
+    // It took a minute, and that was two hours ago.
+    let about = std::fs::read_to_string(first.join("about")).unwrap();
+    let mut value: Value = serde_json::from_str(&about).unwrap();
+    let sent = value["started"].as_u64().unwrap() - 2 * 60 * 60 * 1000;
+    value["started"] = sent.into();
+    std::fs::write(first.join("about"), value.to_string()).unwrap();
+    let ended = SystemTime::UNIX_EPOCH + Duration::from_millis(sent) + Duration::from_secs(60);
+    let record = std::fs::File::options()
+        .append(true)
+        .open(first.join("record"))
+        .unwrap();
+    record.set_modified(ended).unwrap();
+
+    let mut agent = Agent::default();
+    let (project, continues) = agent.attach(&first).unwrap();
+    assert_eq!((project, continues), (data.to_path_buf(), false));
+    assert_eq!(agent.session.as_deref(), Some("bay"), "before any event");
+    finish(&mut agent);
+    assert_eq!(agent.activity(), "Complete · 1:00");
+    assert!(!first.exists());
+
+    let (next, engine) = left_behind(&data, Some(Mode::Review), Some("bay"), &[]);
+    let mut other = Agent::default();
+    assert!(other.attach(&next).unwrap().1, "its chat has a past");
+    agent.adopt(other);
+    assert_eq!(agent.history.len(), 2);
+    assert_eq!(agent.session.as_deref(), Some("bay"));
+    assert!(agent.target().is_some());
+    // The platform ends the app. The turn is asked to stop, and its folder
+    // tells the next launch about it.
+    agent.quit();
+    assert!(!agent.running() && next.join("stop").exists());
+    engine.unlock().unwrap();
+    let mut last = Agent::default();
+    last.attach(&next).unwrap();
+    assert!(last.session.is_some());
+    finish(&mut last);
+}
+
 #[test]
 fn an_unsent_first_turn_keeps_the_workspace_dirty_until_it_has_a_session() {
     let mut p = crate::project::Project::default();

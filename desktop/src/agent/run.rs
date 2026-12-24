@@ -22,6 +22,10 @@ const FORMAT: u64 = 1;
 const ABOUT_LIMIT: u64 = 1024 * 1024;
 const ANSWER_LIMIT: u64 = 4096;
 const SHOWN: u64 = 16384;
+// Far longer than an engine takes to start.
+const START: Duration = Duration::from_secs(60);
+// How long a folder stays that this version cannot read.
+const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// What the folder says about its turn.
 pub struct About {
@@ -33,6 +37,9 @@ pub struct About {
     /// The model and level it was sent with.
     pub used: String,
     pub started: SystemTime,
+    /// Whether this version knows how to read and answer the turn. One that
+    /// it does not know can only be named and stopped.
+    pub known: bool,
 }
 
 impl About {
@@ -56,26 +63,39 @@ impl About {
     fn read(bytes: &[u8]) -> io::Result<Self> {
         let damaged = || io::Error::other("This turn's folder is damaged, so Axio cannot show it.");
         let v: Value = serde_json::from_slice(bytes).map_err(|_| damaged())?;
-        if v["format"] != FORMAT {
-            return Err(io::Error::other(
-                "A different version of Axio started this turn, so this one cannot show it.",
-            ));
-        }
         let text = |key: &str| v[key].as_str().map(str::to_owned);
+        let known = v["format"] == FORMAT;
         Ok(Self {
             mode: match v["mode"].as_str() {
                 Some("read") => Mode::ReadOnly,
                 Some("review") => Mode::Review,
                 Some("alone") => Mode::Alone,
-                _ => return Err(damaged()),
+                _ if known => return Err(damaged()),
+                _ => Mode::Review,
             },
-            prompt: text("prompt").ok_or_else(damaged)?,
+            prompt: match text("prompt") {
+                None if known => return Err(damaged()),
+                prompt => prompt.unwrap_or_default(),
+            },
             project: text("project").ok_or_else(damaged)?.into(),
             session: text("session"),
             used: text("used").unwrap_or_default(),
             started: UNIX_EPOCH + Duration::from_millis(v["started"].as_u64().unwrap_or_default()),
+            known,
         })
     }
+}
+
+fn about(dir: &Path) -> io::Result<About> {
+    let mut bytes = Vec::new();
+    disk::read(&dir.join("about"))?
+        .take(ABOUT_LIMIT)
+        .read_to_end(&mut bytes)?;
+    About::read(&bytes)
+}
+
+fn choice(seen: u64) -> String {
+    format!("{{\"seen\":{seen}}}\n")
 }
 
 /// The data folder `cmd` will use, where the engine looks for its turn.
@@ -116,6 +136,8 @@ fn new_id() -> String {
 /// A turn's folder, which this app follows while it holds this.
 pub struct Run {
     dir: PathBuf,
+    // Whether this version made the folder, or could have.
+    known: bool,
     // Tells the engine that an app is here to answer it.
     present: Option<File>,
 }
@@ -141,7 +163,11 @@ impl Run {
         let dir = runs.join(new_id());
         make(&dir)?;
         // Removes what was made if a later step fails.
-        let mut run = Self { dir, present: None };
+        let mut run = Self {
+            dir,
+            known: true,
+            present: None,
+        };
         let fill = |run: &mut Self| {
             write!(disk::create(&run.file("about"))?, "{}", about.write())?;
             let present = disk::create(&run.file("desktop"))?;
@@ -161,21 +187,27 @@ impl Run {
         }
     }
 
-    /// Follows a turn that another window, or an earlier one, started.
-    pub fn attach(dir: &Path) -> io::Result<(Self, About)> {
+    /// Follows a turn that another window, or an earlier one, started. Also
+    /// says whether the user had let it work on without an app. That choice
+    /// ends here, so quitting asks again.
+    pub fn attach(dir: &Path) -> io::Result<(Self, About, bool)> {
         folder(dir, 0o077)?;
-        let mut bytes = Vec::new();
-        disk::read(&dir.join("about"))?
-            .take(ABOUT_LIMIT)
-            .read_to_end(&mut bytes)?;
-        let about = About::read(&bytes)?;
-        let present = disk::read(&dir.join("desktop"))?;
-        present.lock_shared()?;
-        let run = Self {
+        let about = about(dir)?;
+        let mut run = Self {
             dir: dir.to_owned(),
-            present: Some(present),
+            known: about.known,
+            present: None,
         };
-        Ok((run, about))
+        if !about.known {
+            // Its other files may mean something else.
+            return Ok((run, about, true));
+        }
+        let present = disk::read(&run.file("desktop"))?;
+        present.lock_shared()?;
+        run.present = Some(present);
+        let kept = run.kept();
+        run.forget_choice()?;
+        Ok((run, about, kept))
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -227,18 +259,87 @@ impl Run {
         }
     }
 
-    /// Lets the turn decide for itself, if it may, from its next question on.
-    pub fn leave(&mut self) {
-        // A child being started can hold a copy of an open file for a moment,
-        // so closing it would not be enough.
-        if let Some(present) = self.present.take() {
-            let _ = present.unlock();
+    /// Records that the user lets the turn work on without an app. It may
+    /// then allow its own actions, if it works without asking, except in
+    /// questions up to `seen`, which this window had already read.
+    pub fn keep(&self, seen: u64) -> io::Result<()> {
+        // A turn this version does not know keeps what its own app recorded.
+        if self.present.is_none() {
+            return Ok(());
+        }
+        let draft = self.file(&format!("keep.{}", new_id()));
+        let kept = disk::create(&draft)
+            .and_then(|mut file| write!(file, "{}", choice(seen)))
+            .and_then(|()| fs::rename(&draft, self.file("keep")));
+        if kept.is_err() {
+            let _ = fs::remove_file(&draft);
+        }
+        kept
+    }
+
+    /// Takes the user's choice back.
+    pub fn forget_choice(&self) -> io::Result<()> {
+        if self.present.is_none() {
+            return Ok(());
+        }
+        match fs::remove_file(self.file("keep")) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
         }
     }
 
+    // The engine reads the file just as strictly.
+    fn kept(&self) -> bool {
+        let mut text = String::new();
+        let read = disk::read(&self.file("keep"))
+            .and_then(|file| file.take(ANSWER_LIMIT).read_to_string(&mut text));
+        let seen = text
+            .strip_prefix("{\"seen\":")
+            .and_then(|rest| rest.strip_suffix("}\n"))
+            .and_then(|seen| seen.parse().ok());
+        read.is_ok() && seen.is_some_and(|seen| text == choice(seen))
+    }
+
+    /// Stops following the turn. What it may do then is what `keep` recorded.
+    pub fn leave(&mut self) {
+        let Some(present) = &self.present else {
+            return;
+        };
+        // A child being started can hold a copy of an open file for a moment,
+        // so closing it would not be enough.
+        let _ = present.unlock();
+        // Another window follows the turn, and asks for itself when it closes.
+        if !free(present) {
+            let _ = self.forget_choice();
+        }
+        self.present = None;
+    }
+
+    /// The chat that the turn began, once its engine has named it.
+    pub fn session(&self) -> Option<String> {
+        let mut line = Vec::new();
+        BufReader::new(disk::read(&self.file("record")).ok()?.take(SHOWN))
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        let first: Value = serde_json::from_slice(&line).ok()?;
+        (first["type"] == "turn.started")
+            .then(|| super::session(&first))
+            .flatten()
+    }
+
+    /// How long the turn took, if it has ended.
+    pub fn lasted(&self, started: SystemTime) -> Option<Duration> {
+        let written = self.file("record").metadata().ok()?.modified().ok()?;
+        written.duration_since(started).ok()
+    }
+
     /// Deletes the folder of a turn that has ended, unless another window is
-    /// still reading it. The last one to finish deletes it.
+    /// still reading it. The last one to finish deletes it. The version that
+    /// made a folder this one does not know can still read it.
     pub fn remove(&mut self) {
+        if !self.known {
+            return;
+        }
         // Windows keeps a folder while a file in it is open.
         let last = self
             .present
@@ -248,6 +349,66 @@ impl Run {
             let _ = fs::remove_dir_all(&self.dir);
         }
     }
+}
+
+// Whether no window holds this `desktop` file. The engine takes the lock for
+// a moment whenever it looks for one, so only a lock that stays counts.
+fn free(present: &File) -> bool {
+    for _ in 0..20 {
+        if present.try_lock().is_ok() {
+            let _ = present.unlock();
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    false
+}
+
+/// The folders of the turns that no window follows, oldest first.
+pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
+    let runs = data.join("runs");
+    if !runs.try_exists()? {
+        return Ok(Vec::new());
+    }
+    folder(data, 0o022)?;
+    folder(&runs, 0o077)?;
+    let id = |name: &str| {
+        name.split_once('-').is_some_and(|(time, rest)| {
+            (time.len(), rest.len()) == (12, 16)
+                && name.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit())
+        })
+    };
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(&runs)? {
+        let entry = entry?;
+        if entry.file_name().to_str().is_some_and(id) {
+            dirs.push(entry.path());
+        }
+    }
+    dirs.sort();
+    dirs.retain(|dir| {
+        let followed = disk::read(&dir.join("desktop")).is_ok_and(|file| !free(&file));
+        !followed && !discard(dir)
+    });
+    Ok(dirs)
+}
+
+// Whether a folder has nothing to show. That is one whose turn was never
+// sent, and a week later also one that this version cannot read.
+fn discard(dir: &Path) -> bool {
+    let about = about(dir).ok();
+    let sent = dir.join("record").exists() || about.as_ref().is_some_and(|a| !a.known);
+    if sent && about.is_some_and(|a| a.known) {
+        return false;
+    }
+    let held = disk::read(&dir.join("lock"))
+        .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)));
+    let old = if sent { WEEK } else { START };
+    let made = dir.symlink_metadata().and_then(|meta| meta.modified());
+    let gone = !held
+        && made.is_ok_and(|made| made.elapsed().is_ok_and(|age| age > old))
+        && fs::remove_dir_all(dir).is_ok();
+    gone || !sent
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -263,13 +424,27 @@ pub struct Lock {
     path: PathBuf,
     // Kept open, so another window can delete the folder of an ended turn.
     file: Option<File>,
+    // When the turn was sent, if another app was to start its engine. That
+    // app can have gone before it did.
+    sent: Option<SystemTime>,
 }
 
 impl Lock {
-    pub fn of(dir: &Path) -> Self {
+    pub fn of(dir: &Path, sent: Option<SystemTime>) -> Self {
         Self {
             path: dir.join("lock"),
             file: None,
+            sent,
+        }
+    }
+
+    // What a lock that nobody has held yet means.
+    fn unused(&self) -> State {
+        let late = |sent: SystemTime| sent.elapsed().is_ok_and(|age| age > START);
+        if self.sent.is_some_and(late) {
+            State::Ended
+        } else {
+            State::Starting
         }
     }
 
@@ -278,7 +453,7 @@ impl Lock {
             self.file = disk::read(&self.path).ok();
         }
         let Some(file) = &self.file else {
-            return State::Starting;
+            return self.unused();
         };
         match file.try_lock_shared() {
             Err(TryLockError::WouldBlock) => State::Working,
@@ -287,7 +462,7 @@ impl Lock {
                 let _ = file.unlock();
                 // The engine writes to it as soon as it holds it.
                 match file.metadata() {
-                    Ok(meta) if meta.len() == 0 => State::Starting,
+                    Ok(meta) if meta.len() == 0 => self.unused(),
                     _ => State::Ended,
                 }
             }
@@ -304,10 +479,9 @@ pub enum Output {
 
 /// Sends each line of the record, from its start until the engine has ended
 /// or `over` says that it has.
-pub fn follow(dir: &Path, over: Arc<AtomicBool>, tx: &SyncSender<Output>) {
-    let mut lock = Lock::of(dir);
+pub fn follow(mut lock: Lock, dir: &Path, over: Arc<AtomicBool>, tx: &SyncSender<Output>) {
     let Ok(record) = disk::read(&dir.join("record")) else {
-        let _ = tx.send(Output::Problem("Invalid engine stream"));
+        let _ = tx.send(Output::Problem(super::INVALID));
         return;
     };
     let mut record = BufReader::new(record);
@@ -321,7 +495,7 @@ pub fn follow(dir: &Path, over: Arc<AtomicBool>, tx: &SyncSender<Output>) {
             .take(room as u64)
             .read_until(b'\n', &mut line);
         if read.is_err() || line.len() > LIMIT {
-            let _ = tx.send(Output::Problem("Invalid engine stream"));
+            let _ = tx.send(Output::Problem(super::INVALID));
             break;
         }
         if line.last() == Some(&b'\n') {
