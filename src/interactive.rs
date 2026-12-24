@@ -360,8 +360,7 @@ pub(crate) fn main(choice: Choice, model: Option<String>) -> u8 {
     if !undecided && let Some(line) = loaded.untrusted() {
         transcript.notice(Notice::Info, &line);
     }
-    let unapplied =
-        permissions::unapplied(&loaded.found.project, permissions::waiting(loaded.standing));
+    let unapplied = permissions::unapplied(&loaded.found.project, loaded.standing);
     let start = Start {
         choice,
         places,
@@ -372,7 +371,7 @@ pub(crate) fn main(choice: Choice, model: Option<String>) -> u8 {
     let mut prompts = Vec::new();
     let mut session_id = None;
     let mut elsewhere = None;
-    let settings = loaded.settings(loaded.trusted());
+    let settings = loaded.settings();
     let backend = match setup(
         &start,
         &settings,
@@ -1491,8 +1490,8 @@ impl Session {
         }
     }
 
-    /// Asks whether to trust the folder's settings, listing each that
-    /// would apply. `No` is highlighted.
+    /// Asks whether to trust the folder's settings, listing each it sets.
+    /// `No` is highlighted.
     fn ask_trust(&mut self) {
         let Some(loaded) = &self.trust else {
             return;
@@ -1521,7 +1520,13 @@ impl Session {
                 rows.push((format!("  {} = {}", entry.key, entry.value), Shade::Context));
             }
         }
-        // Short enough to show whole in an 80-column terminal.
+        // Each short enough to show whole in an 80-column terminal.
+        if loaded.narrows() {
+            rows.push((
+                "Its ask and deny rules already apply. No turns them off.".into(),
+                Shade::Note,
+            ));
+        }
         rows.push((
             "Trusting also lets Axio run Git here, with fsmonitor and filters off.".into(),
             Shade::Note,
@@ -1542,17 +1547,22 @@ impl Session {
         );
     }
 
-    /// Records the answer to the trust question and, when the folder is
-    /// trusted, sets the session up again with its settings. `None`
-    /// records nothing, so the next session asks again.
+    /// Records the answer to the trust question and sets the session up
+    /// again with the settings it leaves: all of the folder's or none.
+    /// `None` records and changes nothing, so the folder's rules apply and
+    /// the next session asks again.
     fn decide(&mut self, answer: Option<Answer>) {
         let Some(mut loaded) = self.trust.take() else {
             return;
         };
         let Some(answer) = answer else {
+            let applies = match loaded.narrows() {
+                true => "Only this folder's ask and deny rules apply for now.",
+                false => "This folder's settings stay off for now.",
+            };
             self.transcript.notice(
                 Notice::Info,
-                "This folder's settings stay off for now. Axio asks again next time.",
+                &format!("{applies} Axio asks again next time."),
             );
             if !self.closing {
                 self.welcome();
@@ -1583,8 +1593,7 @@ impl Session {
             Standing::Declined
         };
         self.start.trust_label = crate::config::trust_name(&loaded);
-        let waiting = permissions::waiting(loaded.standing);
-        self.unapplied = permissions::unapplied(&loaded.found.project, waiting);
+        self.unapplied = permissions::unapplied(&loaded.found.project, loaded.standing);
         if trusted {
             let files: Vec<&str> = loaded
                 .found
@@ -1598,8 +1607,6 @@ impl Session {
                 &format!("Trusted this folder. Applying {}.", files.join(" and ")),
             );
             self.start.trusted = true;
-            self.apply(&loaded.settings(true));
-            self.reindex();
         } else if let (Ok(()), Some(trust)) = (saved, &loaded.trust) {
             self.transcript.notice(
                 Notice::Info,
@@ -1610,11 +1617,14 @@ impl Session {
                 ),
             );
         }
+        self.apply(&loaded.settings());
+        // Deny rules also decide which files the index offers.
+        self.reindex();
         self.welcome();
     }
 
-    /// Sets the session up again with a trusted folder's settings. The
-    /// worker has not started, since the question took every key.
+    /// Sets the session up again with the settings the trust answer left.
+    /// The worker has not started, since the question took every key.
     fn apply(&mut self, settings: &Settings) {
         self.configured_rules = !settings.rules().is_empty();
         self.settings = settings.clone();

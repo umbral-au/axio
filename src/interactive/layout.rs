@@ -469,7 +469,7 @@ impl Session {
             }
             (Reply::Trust, _) => (
                 "Yes, trust",
-                "y trusts · n keeps them off · Esc asks next time",
+                "y trusts · n turns them off · Esc asks next time",
             ),
             (Reply::Elsewhere, _) => (
                 "Yes, continue here",

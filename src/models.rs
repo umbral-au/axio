@@ -85,9 +85,8 @@ pub(crate) fn parse(
     Ok(options)
 }
 
-/// The settings for the working directory, with a project's only when
-/// its folder is trusted, as `axio ask` applies them. Nothing is asked
-/// or written.
+/// The settings for the working directory, with a project's as far as
+/// `axio ask` applies them. Nothing is asked or written.
 pub(crate) fn load(places: &Places) -> Result<Loaded, String> {
     let workspace: PathBuf = std::env::current_dir()
         .and_then(std::fs::canonicalize)
@@ -213,7 +212,7 @@ fn listing(provider_filter: Option<&str>) -> Result<Listing, u8> {
     for notice in &loaded.notices {
         stdio::diagnostic(notice);
     }
-    let settings = loaded.settings(loaded.trusted());
+    let settings = loaded.settings();
     let catalogue = provider::catalogue().map_err(|message| report(1, &message))?;
     let endpoints = settings.endpoints();
     let requested = |name: &str| provider_filter.is_none_or(|filter| name == filter);

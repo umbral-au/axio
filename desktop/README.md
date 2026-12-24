@@ -910,7 +910,9 @@ Review the branch, starting commit and folder. Return alone cancels.
 **Create worktree** creates the branch and a new folder with the same
 name beside your project. It opens as a separate project in this window.
 Your staged files, edits, drafts and running terminals stay in the
-original project. Only committed files go into the new worktree.
+original project. Only committed files go into the new worktree. That
+includes the project's own Axio ask and deny rules, which apply there at
+once.
 
 Creation requires Git with support for checking attributes against a
 commit (`git check-attr --source`). Use a terminal instead if the project
@@ -959,11 +961,12 @@ you are back at the prompt and a message says what was created. If you
 move to another chat or project while Axio works, it does not pull you
 back and sends nothing.
 
-A project's own `.axio` settings, including its deny and ask rules, do
-not apply in the new folder until you run `axio` there and trust it. If
-the project has such settings, the review says so and always asks what
-the agent may do. Personal settings files that Git ignores are not
-copied. If [draft recovery](#opt-in-to-project-recovery) is on for the
+The project's committed ask and deny rules apply in the new folder too.
+Its other `.axio` settings wait until you run `axio` there and trust it.
+Settings files that Git ignores, or that you have changed since the last
+commit, stay behind. The review says so and always asks what the agent
+may do. Axio checks again once the folder exists, and sends nothing if
+its settings differ in a way the review did not state. If [draft recovery](#opt-in-to-project-recovery) is on for the
 project, the review says that it turns on for the new folder too.
 
 ## Work beside a chat

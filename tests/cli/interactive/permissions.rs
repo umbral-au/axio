@@ -227,7 +227,7 @@ fn permissions_lists_each_rule_and_its_source_and_never_reaches_the_model() {
     std::thread::sleep(AFTER_GUARD);
     session.type_until(b"y", "Trusted this folder.");
     session.type_until(b"/permissions\r", "Permissions");
-    session.shows("deny edit_file:notes.txt · trusted project settings");
+    session.shows("deny edit_file:notes.txt · project settings");
     session.shows("permissions.allow · only your user settings may set it");
     let contents = session.contents();
     assert!(!contents.contains("this session"), "{contents}");

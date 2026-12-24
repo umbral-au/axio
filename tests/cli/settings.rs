@@ -135,12 +135,13 @@ fn the_model_comes_from_the_highest_layer_that_sets_it() {
 }
 
 #[test]
-fn an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows() {
+fn an_undecided_folder_only_narrows_and_lists_the_settings_that_wait() {
     let workspace = Workspace::new();
+    let shared = "work/.axio/project-settings.json";
     workspace.put("work/notes.txt", "a draft\n");
     workspace.put(
-        "work/.axio/project-settings.json",
-        r#"{"permissions": {"allow": ["shell"], "deny": ["edit_file"]}}"#,
+        shared,
+        r#"{"model": "project-model", "permissions": {"allow": ["shell"], "deny": ["edit_file"]}}"#,
     );
     let task = |workspace: &Workspace| {
         let output = ask(
@@ -161,7 +162,8 @@ fn an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows() {
             .collect()
     };
 
-    // Untrusted: listed on stderr and in the event, and not applied.
+    // Undecided: the deny rule applies, since it can only narrow. The
+    // model waits, listed on stderr and in the event.
     let output = task(&workspace);
     let error = text(&output.stderr);
     let notices: Vec<&str> = error
@@ -172,14 +174,12 @@ fn an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows() {
     assert!(notices[0].contains("permissions.allow"), "{error}");
     assert!(
         notices[1].contains(".axio/project-settings.json")
-            && notices[1].contains("permissions.deny")
+            && notices[1].contains("Not applied: model from")
+            && !notices[1].contains("permissions.deny")
             && notices[1].contains("not trusted"),
         "{error}"
     );
-    assert_eq!(
-        decisions(&output),
-        [r#""edit_file" "ask""#, r#""shell" "ask""#]
-    );
+    assert_eq!(decisions(&output), DENIED);
     let listed = events(&output);
     let event = settings_event(&listed);
     assert_eq!(event["trusted"], false);
@@ -187,30 +187,32 @@ fn an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows() {
         event["not_applied"],
         json!([{
             "file": ".axio/project-settings.json",
-            "key": "permissions.deny",
-            "value": "edit_file",
+            "key": "model",
+            "value": "project-model",
         }])
     );
     assert_eq!(event["notices"].as_array().unwrap().len(), 2);
     // A headless run never asks, and records no decision.
     assert!(!workspace.data().join("trusted-folders.json").exists());
 
-    // Declined: still not applied.
+    // Declined: nothing applies, the deny rule included.
     decide(&workspace, false);
     let output = task(&workspace);
-    assert_eq!(
-        decisions(&output),
-        [r#""edit_file" "ask""#, r#""shell" "ask""#]
+    assert_eq!(decisions(&output), ASKED);
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("Not applied: model, permissions.deny from")
+            && error.contains("chose not to trust"),
+        "{error}"
     );
-    assert!(text(&output.stderr).contains("chose not to trust"));
+    let listed = events(&output);
+    let not_applied = settings_event(&listed)["not_applied"].as_array().unwrap();
+    assert_eq!(not_applied.len(), 2);
 
     // Trusted: the deny rule applies and the allow rule still does not.
     decide(&workspace, true);
     let output = task(&workspace);
-    assert_eq!(
-        decisions(&output),
-        [r#""edit_file" "deny""#, r#""shell" "ask""#]
-    );
+    assert_eq!(decisions(&output), DENIED);
     let error = text(&output.stderr);
     assert!(!error.contains("not trusted"), "{error}");
     let listed = events(&output);
@@ -224,6 +226,68 @@ fn an_untrusted_folder_lists_its_settings_and_a_trusted_one_only_narrows() {
         .collect();
     names.sort();
     assert_eq!(names, [".axio", "notes.txt"]);
+
+    // Declining covered other settings, so new ones are undecided.
+    decide(&workspace, false);
+    workspace.put(shared, r#"{"permissions": {"deny": ["shell"]}}"#);
+    let output = task(&workspace);
+    assert_eq!(
+        decisions(&output),
+        [r#""edit_file" "ask""#, r#""shell" "deny""#]
+    );
+}
+
+#[test]
+fn rules_alone_apply_before_trust_and_say_where_they_come_from() {
+    let workspace = Workspace::new();
+    workspace.put(
+        "work/.axio/project-settings.json",
+        r#"{"permissions": {"deny": ["edit_file"], "ask": ["read_file"]}}"#,
+    );
+    let (output, decisions) = denied(&workspace, &mut task(&workspace));
+    // The read runs without a rule, so the ask rule applies too.
+    let read = r#""read_file" "ask""#;
+    assert_eq!(decisions, [&[read][..], &DENIED].concat());
+    assert_eq!(
+        notices(&output),
+        [
+            "Only the ask and deny rules in .axio/project-settings.json apply, because this \
+             folder is not trusted yet. Run axio here to review them and decide."
+        ]
+    );
+    let listed = events(&output);
+    let refusals = result(&listed)["refusals"].as_array().unwrap();
+    let reasons: Vec<_> = refusals.iter().map(|refusal| &refusal["reason"]).collect();
+    assert_eq!(
+        reasons[..2],
+        [
+            "the rule ask read_file in .axio/project-settings.json asks for approval",
+            "the rule deny edit_file in .axio/project-settings.json forbids it",
+        ]
+    );
+    let event = settings_event(&listed);
+    assert_eq!(event["trusted"], false);
+    assert_eq!(event["not_applied"], json!([]));
+}
+
+#[test]
+fn a_projects_rule_beats_what_the_user_allows_before_trust() {
+    let workspace = Workspace::new();
+    workspace.put(
+        "data/user-settings.json",
+        r#"{"permissions": {"allow": ["edit_file", "shell"]}}"#,
+    );
+    let shared = "work/.axio/project-settings.json";
+    let run = |rules: &str| {
+        workspace.put(shared, rules);
+        denied(&workspace, &mut task(&workspace)).1
+    };
+    // The user's rules let both calls run.
+    assert!(run("{}").is_empty());
+    assert_eq!(
+        run(r#"{"permissions": {"deny": ["edit_file"], "ask": ["shell"]}}"#),
+        DENIED
+    );
 }
 
 #[test]
@@ -371,24 +435,31 @@ fn notices(output: &Output) -> Vec<String> {
 }
 
 #[test]
-fn changed_shared_settings_are_left_off_until_the_folder_is_trusted_again() {
+fn changed_shared_settings_only_narrow_until_the_folder_is_trusted_again() {
     let workspace = Workspace::new();
     let shared = "work/.axio/project-settings.json";
-    workspace.put(shared, r#"{"permissions": {"deny": ["edit_file"]}}"#);
+    workspace.put(
+        shared,
+        r#"{"model": "project-model", "permissions": {"deny": ["edit_file"]}}"#,
+    );
     decide(&workspace, true);
     let (output, decisions) = denied(&workspace, &mut task(&workspace));
     assert_eq!(decisions, DENIED);
     assert!(notices(&output).is_empty(), "{:?}", notices(&output));
     let record = workspace.get("data/trusted-folders.json");
 
-    // A pull changes what the shared file would apply.
-    workspace.put(shared, r#"{"permissions": {"deny": ["shell"]}}"#);
+    // A pull changes what the shared file would apply. Its new rule
+    // applies at once and its model waits.
+    workspace.put(
+        shared,
+        r#"{"model": "project-model", "permissions": {"deny": ["shell"]}}"#,
+    );
     let (output, decisions) = denied(&workspace, &mut task(&workspace));
-    assert_eq!(decisions, ASKED);
+    assert_eq!(decisions, [r#""edit_file" "ask""#, r#""shell" "deny""#]);
     let notices = notices(&output);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(
-        notices[0].contains("permissions.deny from .axio/project-settings.json")
+        notices[0].contains("Not applied: model from .axio/project-settings.json")
             && notices[0].contains("changed since")
             && notices[0].contains("Run axio here to review them"),
         "{notices:?}"
@@ -396,7 +467,8 @@ fn changed_shared_settings_are_left_off_until_the_folder_is_trusted_again() {
     let listed = events(&output);
     let event = settings_event(&listed);
     assert_eq!(event["trusted"], false);
-    assert_eq!(event["not_applied"][0]["value"], "shell");
+    assert_eq!(event["not_applied"].as_array().unwrap().len(), 1);
+    assert_eq!(event["not_applied"][0]["value"], "project-model");
     // A headless run changes no decision.
     assert_eq!(workspace.get("data/trusted-folders.json"), record);
 
@@ -405,13 +477,13 @@ fn changed_shared_settings_are_left_off_until_the_folder_is_trusted_again() {
     let (_, decisions) = denied(&workspace, &mut task(&workspace));
     assert_eq!(decisions, [r#""edit_file" "ask""#, r#""shell" "deny""#]);
     // A local overrides file lives in the repository too, so adding one
-    // changes what the decision covers and leaves both files off.
+    // changes what the decision covers. Both files' rules still apply.
     workspace.put(
         "work/.axio/local-settings.json",
         r#"{"permissions": {"deny": ["edit_file"]}}"#,
     );
     let (output, decisions) = denied(&workspace, &mut task(&workspace));
-    assert_eq!(decisions, ASKED);
+    assert_eq!(decisions, [r#""edit_file" "deny""#, r#""shell" "deny""#]);
     let shown = text(&output.stderr);
     assert!(shown.contains("changed since"), "{shown}");
     assert_eq!(settings_event(&events(&output))["trusted"], false);
@@ -422,17 +494,17 @@ fn a_decision_recorded_without_its_settings_is_not_honoured() {
     let workspace = Workspace::new();
     workspace.put(
         "work/.axio/project-settings.json",
-        r#"{"permissions": {"deny": ["edit_file"]}}"#,
+        r#"{"model": "project-model", "permissions": {"deny": ["edit_file"]}}"#,
     );
     for trusted in [true, false] {
         decide_without_digest(&workspace, trusted);
         let record = workspace.get("data/trusted-folders.json");
         let (output, decisions) = denied(&workspace, &mut task(&workspace));
-        assert_eq!(decisions, ASKED);
+        assert_eq!(decisions, DENIED);
         let notices = notices(&output);
         assert_eq!(notices.len(), 1, "{notices:?}");
         assert!(
-            notices[0].contains("permissions.deny from .axio/project-settings.json")
+            notices[0].contains("Not applied: model from .axio/project-settings.json")
                 && notices[0].contains("Run axio here to review them"),
             "{notices:?}"
         );
@@ -445,12 +517,12 @@ fn an_unusable_trust_record_leaves_the_folder_untrusted_with_a_notice() {
     let workspace = Workspace::new();
     workspace.put(
         "work/.axio/project-settings.json",
-        r#"{"permissions": {"deny": ["edit_file"]}}"#,
+        r#"{"model": "project-model", "permissions": {"deny": ["edit_file"]}}"#,
     );
     for record in ["{\"folders\": ", "[]", "{\"folders\": 1}"] {
         workspace.put("data/trusted-folders.json", record);
         let (output, decisions) = denied(&workspace, &mut task(&workspace));
-        assert_eq!(decisions, ASKED, "{record}");
+        assert_eq!(decisions, DENIED, "{record}");
         let notices = notices(&output);
         assert_eq!(notices.len(), 2, "{record}: {notices:?}");
         assert!(
@@ -459,7 +531,7 @@ fn an_unusable_trust_record_leaves_the_folder_untrusted_with_a_notice() {
                 && notices[0].contains("counts as untrusted"),
             "{record}: {notices:?}"
         );
-        assert!(notices[1].contains("permissions.deny"), "{notices:?}");
+        assert!(notices[1].contains("Not applied: model"), "{notices:?}");
         // The record is reported, never replaced.
         assert_eq!(workspace.get("data/trusted-folders.json"), record);
     }
@@ -472,7 +544,7 @@ fn a_trust_record_others_can_write_is_not_honoured() {
     let workspace = Workspace::new();
     workspace.put(
         "work/.axio/project-settings.json",
-        r#"{"permissions": {"deny": ["edit_file"]}}"#,
+        r#"{"model": "project-model", "permissions": {"deny": ["edit_file"]}}"#,
     );
     decide(&workspace, true);
     let record = workspace.data().join("trusted-folders.json");
@@ -481,7 +553,7 @@ fn a_trust_record_others_can_write_is_not_honoured() {
     };
     chmod(&record, 0o666);
     let (output, decisions) = denied(&workspace, &mut task(&workspace));
-    assert_eq!(decisions, ASKED);
+    assert_eq!(decisions, DENIED);
     let notices = notices(&output);
     assert!(
         notices[0].contains("writable by other users") && notices[0].contains("chmod"),
@@ -511,7 +583,7 @@ fn without_a_home_folder_no_trust_is_honoured() {
     let workspace = Workspace::new();
     workspace.put(
         "work/.axio/project-settings.json",
-        r#"{"permissions": {"deny": ["edit_file"]}}"#,
+        r#"{"model": "project-model", "permissions": {"deny": ["edit_file"]}}"#,
     );
     decide(&workspace, true);
     for empty in [false, true] {
@@ -523,14 +595,14 @@ fn without_a_home_folder_no_trust_is_honoured() {
             };
         }
         let (output, decisions) = denied(&workspace, &mut command);
-        assert_eq!(decisions, ASKED);
+        assert_eq!(decisions, DENIED);
         let notices = notices(&output);
         assert_eq!(notices.len(), 2, "{notices:?}");
         assert!(
             notices[0].contains("is not set") && notices[0].contains("home folder"),
             "{notices:?}"
         );
-        assert!(notices[1].contains("permissions.deny"), "{notices:?}");
+        assert!(notices[1].contains("Not applied: model"), "{notices:?}");
     }
 }
 
@@ -580,17 +652,17 @@ const LOCAL: &str = "work/.axio/local-settings.json";
 
 /// Local overrides, in a Git repository, that `commit` commits or a
 /// `.gitignore` keeps untracked: once the folder is trusted, layout and
-/// key order keep both files on, and a changed value leaves both off
-/// until the folder is trusted again.
+/// key order keep both files on, and a changed value leaves only the
+/// rules of both until the folder is trusted again.
 fn local_overrides_in_git(commit: bool) {
     let workspace = Workspace::new();
     workspace.put(
         "work/.axio/project-settings.json",
-        r#"{"permissions": {"deny": ["edit_file"]}}"#,
+        r#"{"model": "project-model", "permissions": {"deny": ["edit_file"]}}"#,
     );
     workspace.put(
         LOCAL,
-        r#"{"permissions": {"deny": ["shell"], "ask": ["edit_file:other.txt"]}}"#,
+        r#"{"model": "local-model", "permissions": {"deny": ["shell"], "ask": ["edit_file:other.txt"]}}"#,
     );
     workspace.put("work/notes.txt", "a draft\n");
     if !commit {
@@ -622,8 +694,8 @@ fn local_overrides_in_git(commit: bool) {
 
     // Layout and key order change nothing that applies.
     for text in [
-        "{\n  \"permissions\": {\n    \"deny\": [ \"shell\" ],\n    \"ask\": [ \"edit_file:other.txt\" ]\n  }\n}\n",
-        r#"{"permissions": {"ask": ["edit_file:other.txt"], "deny": ["shell"]}}"#,
+        "{\n  \"model\": \"local-model\",\n  \"permissions\": {\n    \"deny\": [ \"shell\" ],\n    \"ask\": [ \"edit_file:other.txt\" ]\n  }\n}\n",
+        r#"{"permissions": {"ask": ["edit_file:other.txt"], "deny": ["shell"]}, "model": "local-model"}"#,
     ] {
         workspace.put(LOCAL, text);
         if commit {
@@ -638,22 +710,24 @@ fn local_overrides_in_git(commit: bool) {
         );
     }
 
-    // A changed value leaves both files' settings off, without asking.
+    // A changed value leaves both files' models off, without asking, and
+    // both files' rules on.
     let record = workspace.get("data/trusted-folders.json");
     workspace.put(
         LOCAL,
-        r#"{"permissions": {"deny": ["shell:never *"], "ask": ["edit_file:other.txt"]}}"#,
+        r#"{"model": "local-model", "permissions": {"deny": ["shell:never *"], "ask": ["edit_file:other.txt"]}}"#,
     );
     if commit {
         git(&workspace, &["commit", "-q", "-am", "Change a rule"]);
     }
     let (output, decisions) = denied(&workspace, &mut task(&workspace));
-    assert_eq!(decisions, ASKED);
+    assert_eq!(decisions, DENIED);
     let notices = notices(&output);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(
-        notices[0].contains("permissions.deny from .axio/project-settings.json")
-            && notices[0].contains("from .axio/local-settings.json")
+        notices[0].contains("model from .axio/project-settings.json")
+            && notices[0].contains("model from .axio/local-settings.json")
+            && !notices[0].contains("permissions")
             && notices[0].contains("changed since")
             && notices[0].contains("Run axio here to review them and decide"),
         "{notices:?}"
@@ -661,7 +735,7 @@ fn local_overrides_in_git(commit: bool) {
     let listed = events(&output);
     let event = settings_event(&listed);
     assert_eq!(event["trusted"], false);
-    assert_eq!(event["not_applied"].as_array().unwrap().len(), 3);
+    assert_eq!(event["not_applied"].as_array().unwrap().len(), 2);
     assert_eq!(workspace.get("data/trusted-folders.json"), record);
 }
 

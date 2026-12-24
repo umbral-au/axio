@@ -117,7 +117,7 @@ fn line(setting: &Value, shape: Shape) -> String {
 }
 
 fn applied(loaded: &Loaded) -> Settings {
-    loaded.settings(loaded.trusted())
+    loaded.settings()
 }
 
 pub(crate) fn effective(settings: &Settings) -> Vec<String> {
