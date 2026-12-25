@@ -54,6 +54,41 @@ fn a_turns_folder_is_private_and_says_what_was_asked() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let (place, data) = (fixture(), fixture());
+    let link = place.join("linked");
+    symlink(&*data, &link).unwrap();
+    let mut run = Run::create(&link, &about(Mode::Review)).unwrap().0;
+    let made = data.join("runs").join(run.id());
+    assert!(made.join("about").exists());
+    run.leave();
+    let found = left(&link).unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(Run::attach(&found[0]).is_ok());
+    // The folder it leads to has to be the user's own.
+    fs::set_permissions(&*data, fs::Permissions::from_mode(0o770)).unwrap();
+    for refused in [
+        Run::create(&link, &about(Mode::Review)).err(),
+        left(&link).err(),
+    ] {
+        assert!(refused.unwrap().to_string().contains("Other users"));
+    }
+    fs::set_permissions(&*data, fs::Permissions::from_mode(0o700)).unwrap();
+    // Nothing below it may be a link, wherever that leads.
+    fs::rename(data.join("runs"), place.join("runs")).unwrap();
+    symlink(place.join("runs"), data.join("runs")).unwrap();
+    for refused in [
+        Run::create(&link, &about(Mode::Review)).err(),
+        left(&link).err(),
+    ] {
+        let said = refused.unwrap().to_string();
+        assert!(said.contains("is a link or not a folder"), "{said}");
+    }
+}
+
+#[test]
 fn a_turn_from_another_version_is_read_or_named_and_left_alone() {
     let data = fixture();
     let run = made(&data);
@@ -462,7 +497,7 @@ fn finish(agent: &mut Agent) {
 mod whole_turns {
     use super::*;
     use crate::agent::command;
-    use crate::agent::tests::{awaiting, stand_in};
+    use crate::agent::tests::{alone_turn, awaiting, finish_alone, stand_in};
     use crate::project::Fixture;
 
     const STARTED: &str = r#"printf '{"type":"turn.started","session":"local-one","version":1}\n'"#;
@@ -695,6 +730,25 @@ mod whole_turns {
             ended(&real);
             assert_eq!(real.count(), 2, "it did not work on after that");
         }
+    }
+
+    #[test]
+    #[ignore = "requires locally built engine"]
+    fn a_turn_runs_and_is_found_again_through_a_linked_data_folder() {
+        let (dir, data) = (fixture(), fixture());
+        let link = dir.join("linked");
+        std::os::unix::fs::symlink(&*data, &link).unwrap();
+        let calls = json!([counted("a"), counted("b")]);
+        let mut agent = alone_turn(&dir, &link, calls, &[]);
+        pending(&mut agent, 1);
+        assert!(agent.approve_alone(|_| false));
+        quit(agent);
+        let found = left(&link).unwrap();
+        let mut next = Agent::default();
+        next.attach(&found[0]).unwrap();
+        finish_alone(&mut next, |_| false);
+        assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
+        assert!(turns(&data).is_empty());
     }
 
     #[test]

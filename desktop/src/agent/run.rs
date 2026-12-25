@@ -110,10 +110,24 @@ pub fn data(cmd: &Command) -> io::Result<PathBuf> {
 
 fn folder(path: &Path, mask: u32) -> io::Result<()> {
     let meta = path.symlink_metadata()?;
-    if meta.is_dir() && drafts::private(&meta, mask) {
+    if !meta.is_dir() {
+        let shown = path.display();
+        return Err(io::Error::other(format!(
+            "{shown} is a link or not a folder, so Axio does not use it."
+        )));
+    }
+    if drafts::private(&meta, mask) {
         return Ok(());
     }
     Err(io::Error::other("Other users can open Axio's data folder."))
+}
+
+/// Where the turns are kept. The user may have moved the data folder and
+/// left a link, which the engine follows too. Nothing below it may be one.
+fn runs(data: &Path) -> io::Result<PathBuf> {
+    let data = data.canonicalize()?;
+    folder(&data, 0o022)?;
+    Ok(data.join("runs"))
 }
 
 fn make(path: &Path) -> io::Result<()> {
@@ -145,14 +159,13 @@ pub struct Run {
 impl Run {
     /// Makes the folder and the files that take the engine's output.
     pub fn create(data: &Path, about: &About) -> io::Result<(Self, File, File)> {
-        let runs = data.join("runs");
         if !data.try_exists()? {
             let mut builder = fs::DirBuilder::new();
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
             builder.recursive(true).create(data)?;
         }
-        folder(data, 0o022)?;
+        let runs = runs(data)?;
         if !runs.try_exists()? {
             match make(&runs) {
                 Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
@@ -364,11 +377,10 @@ fn free(present: &File) -> bool {
 
 /// The folders of the turns that no window follows, oldest first.
 pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
-    let runs = data.join("runs");
-    if !runs.try_exists()? {
+    if !data.join("runs").try_exists()? {
         return Ok(Vec::new());
     }
-    folder(data, 0o022)?;
+    let runs = runs(data)?;
     folder(&runs, 0o077)?;
     let id = |name: &str| {
         name.split_once('-').is_some_and(|(time, rest)| {

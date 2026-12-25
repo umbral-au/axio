@@ -1981,7 +1981,7 @@ pub(crate) fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) 
     a
 }
 
-fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
+pub(crate) fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
     let end = Instant::now() + Duration::from_secs(8);
     while a.running() {
         a.pump();
