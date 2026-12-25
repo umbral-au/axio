@@ -52,7 +52,7 @@ fn hold(
         .border_color(CLEAR)
         .focus_visible(|s| s.border_color(FOCUS_RING))
         .cursor_pointer()
-        .hover(|s| s.bg(SURFACE_HOVER))
+        .hover(move |s| s.bg(if active { PRIMARY.hover } else { SURFACE_HOVER }))
         .text_color(TEXT_SECONDARY)
         .when(active, |s| {
             s.bg(ACTION_PRIMARY).text_color(ACTION_PRIMARY_TEXT)
@@ -173,7 +173,8 @@ impl Axio {
             if self.voice.hands_free.is_some() {
                 return controls
                     .child(
-                        button(
+                        button_in(
+                            DANGER,
                             "end-conversation",
                             if compact { "End" } else { "End conversation" },
                             Icon::Stop,
@@ -181,8 +182,7 @@ impl Axio {
                             cx,
                         )
                         .on_mouse_down(Left, |_, window, _| window.prevent_default())
-                        .aria_label("End conversation")
-                        .bg(ACTION_DANGER),
+                        .aria_label("End conversation"),
                     )
                     .child(div().flex_1())
                     .when(self.replies.busy(), |s| {
@@ -208,7 +208,8 @@ impl Axio {
             let available = speech::microphone() || speech::conversation_sample();
             let controls = controls.when(available, |s| {
                 s.child(
-                    button(
+                    button_in(
+                        (!typed).then_some(PRIMARY),
                         "start-conversation",
                         if compact {
                             "Talk"
@@ -221,11 +222,7 @@ impl Axio {
                     )
                     .aria_label("Start conversation")
                     .on_mouse_down(Left, |_, window, _| window.prevent_default())
-                    .bg(if typed {
-                        ACTION_SECONDARY
-                    } else {
-                        ACTION_PRIMARY
-                    }),
+                    .when(typed, |s| s.bg(ACTION_SECONDARY)),
                 )
             });
             (controls, mute)
@@ -289,16 +286,14 @@ impl Axio {
                 |s| s.child(button("fixture", "Run fixture", Icon::Up, Command::Ask, cx)),
             )
             .child(
-                button(
+                button_in(
+                    typed.then_some(PRIMARY),
                     "ask-text",
                     if compact { "" } else { "Ask text" },
                     if typed { Icon::Up } else { Icon::Chat },
                     Command::Voice(Input::Typed),
                     cx,
                 )
-                .when(typed, |s| {
-                    s.bg(ACTION_PRIMARY).text_color(ACTION_PRIMARY_TEXT)
-                })
                 .when(!compact && typed, |s| {
                     s.child(div().child(keys::hint("⇧⌘↩", "Ctrl+Shift+Enter")))
                 })

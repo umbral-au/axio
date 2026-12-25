@@ -50,8 +50,8 @@ impl Mode {
     pub fn label(self) -> &'static str {
         match self {
             Mode::ReadOnly => "Read only",
-            Mode::Review => "Asks before each action",
-            Mode::Alone => "Works without asking",
+            Mode::Review => "Review actions",
+            Mode::Alone => "Work without asking",
         }
     }
 }
@@ -113,6 +113,40 @@ fn unreviewable(reason: &Value) -> Option<&'static str> {
     }
 }
 
+const READ_ONLY: &str = "This turn was Read only, so Axio blocked what would change something.";
+
+// Whether the app's own rules for a Read only turn refused the call.
+fn only_reads(refusal: &Value) -> bool {
+    let tool = refusal["tool"].as_str().unwrap_or_default();
+    matches!(tool, "shell" | "write_file" | "edit_file")
+        && refusal["reason"].as_str() == Some(&format!("the rule deny {tool} forbids it"))
+}
+
+// Why Axio blocked a call, for the user. The call's output tells the model.
+fn blocked(refusal: &Value, read_only: bool) -> String {
+    if let Some(why) = unreviewable(&refusal["reason"]) {
+        return why.into();
+    }
+    if read_only && only_reads(refusal) {
+        return if refusal["tool"] == "shell" {
+            "This turn was Read only, so the command did not run."
+        } else {
+            "This turn was Read only, so the file was not changed."
+        }
+        .into();
+    }
+    let reason = refusal["reason"].as_str().unwrap_or_default();
+    let more = if refusal["decision"] == "deny" {
+        ""
+    } else {
+        ", and this turn could not ask you"
+    };
+    redact::output(
+        &format!("Axio blocked this: {reason}{more}."),
+        std::env::home_dir().as_deref(),
+    )
+}
+
 // The engine's error output repeats each refusal's reason. The user's note is
 // for the model, so it must not be classified or shown as a diagnostic.
 fn without_notes(text: &str) -> String {
@@ -135,8 +169,8 @@ pub struct Step {
     pub(crate) id: u64,
     pub(crate) call_id: String,
     pub(crate) declined: bool,
-    // Why Axio blocked it, where that has words of its own.
-    pub(crate) blocked: Option<&'static str>,
+    // Why Axio blocked it, in words for the user.
+    pub(crate) blocked: Option<String>,
     // Waiting for the user's approval, without which it cannot run.
     pub(crate) held: bool,
     pub result: &'static str,
@@ -271,6 +305,8 @@ pub struct Answer {
     pub review: Option<Review>,
     last_request: u64,
     receipt: Option<String>,
+    // The app started it with rules that only let it read.
+    read_only: bool,
     // An action was refused, by the user or by a rule.
     refused: bool,
     // The user asked for a stop, even if the turn completed first.
@@ -318,6 +354,17 @@ impl Answer {
             && !self.refused
             && !self.stopped
             && self.notice.is_empty()
+    }
+    /// The state in the conversation, which names a refusal as a chat's row does.
+    pub fn state(&self) -> &'static str {
+        match self.status {
+            "Tool refused" => self.label(),
+            status => status,
+        }
+    }
+    /// Whether nothing but being Read only kept this turn from its actions.
+    pub fn only_read(&self) -> bool {
+        self.why == Some(READ_ONLY)
     }
     /// How the turn ended, in the word a chat's row has room for. One of `LABELS`.
     pub fn label(&self) -> &'static str {
@@ -589,8 +636,8 @@ impl Answer {
                         _ => return Err(()),
                     };
                     // A declined call's output only repeats that to the model.
-                    if let Some(why) = step.blocked {
-                        step.output = why.into();
+                    if let Some(why) = step.blocked.take() {
+                        step.output = why;
                     } else if !step.declined
                         && (step.name == "Shell requested" || step.result != "Done")
                     {
@@ -618,7 +665,7 @@ impl Answer {
                     .find(|s| s.call_id == call && s.result.is_empty())
                 {
                     step.declined = declined(&v["reason"]);
-                    step.blocked = unreviewable(&v["reason"]);
+                    step.blocked = (!step.declined).then(|| blocked(&v, self.read_only));
                 }
             }
             // A reply that is sent again voids its text and the calls it
@@ -695,8 +742,12 @@ impl Answer {
                         "Some actions did not run. You declined at least one, and Axio blocked another.",
                     ),
                     "Tool refused" => {
-                        let why = unreviewable(&refusals[0]["reason"]);
-                        why.filter(|_| refusals.iter().all(|r| unreviewable(&r["reason"]) == why))
+                        let why = |refusal: &Value| match unreviewable(&refusal["reason"]) {
+                            None if self.read_only && only_reads(refusal) => Some(READ_ONLY),
+                            why => why,
+                        };
+                        let first = why(&refusals[0]);
+                        first.filter(|_| refusals.iter().all(|refusal| why(refusal) == first))
                     }
                     _ => None,
                 };
@@ -1163,7 +1214,7 @@ impl Agent {
     }
     pub fn activity(&self) -> String {
         let last = self.history.last();
-        let mut status = last.map_or("Idle", |turn| turn.status).to_owned();
+        let mut status = last.map_or("Idle", Answer::state).to_owned();
         if self.held().is_some() && self.pending_review().is_none() {
             status.push_str(" · waits before its next change");
         } else if last.is_some_and(|turn| turn.notice == UNSETTLED) {
@@ -1317,6 +1368,7 @@ impl Agent {
             used: about.used,
             status: if about.known { "Starting" } else { UNREADABLE },
             root: about.project,
+            read_only: about.mode == Mode::ReadOnly,
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {

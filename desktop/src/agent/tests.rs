@@ -1378,24 +1378,32 @@ fn usage_and_cost_are_the_ones_the_engine_reports_and_never_a_sum() {
 /// Runs a turn whose engine writes `events` and `stderr`, then exits.
 #[cfg(unix)]
 fn scripted(events: &[Value], stderr: &str, code: u8) -> Agent {
+    scripted_in(Mode::ReadOnly, events, stderr, code)
+}
+
+#[cfg(unix)]
+fn scripted_in(mode: Mode, events: &[Value], stderr: &str, code: u8) -> Agent {
     let dir = fixture();
     let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
     std::fs::write(dir.join("events"), lines).unwrap();
     std::fs::write(dir.join("errors"), stderr).unwrap();
     let cmd = stand_in(&dir, &format!("cat errors >&2; cat events; exit {code}"));
     let mut agent = Agent::default();
-    agent
-        .start(cmd, Mode::ReadOnly, String::new(), "check")
-        .unwrap();
+    agent.start(cmd, mode, String::new(), "check").unwrap();
     finish(&mut agent);
     agent
 }
 
 #[cfg(unix)]
 fn turn(events: impl IntoIterator<Item = Value>, stderr: &str, code: u8) -> Agent {
+    turn_in(Mode::ReadOnly, events, stderr, code)
+}
+
+#[cfg(unix)]
+fn turn_in(mode: Mode, events: impl IntoIterator<Item = Value>, stderr: &str, code: u8) -> Agent {
     let start = serde_json::json!({"type":"turn.started","session":"local-one","version":1});
     let events: Vec<_> = std::iter::once(start).chain(events).collect();
-    scripted(&events, stderr, code)
+    scripted_in(mode, &events, stderr, code)
 }
 
 #[test]
@@ -1589,6 +1597,78 @@ fn a_change_nobody_could_review_is_explained_to_the_user_in_other_words() {
     // Words that a rule only quotes are not the engine's own.
     let agent = run(&[&format!("a rule denies `{long}`")]);
     assert!(agent.last().cause.contains("current permissions"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_blocked_step_speaks_to_the_user_and_names_a_read_only_turn() {
+    let run = |mode, refusals: &[(&str, &str, &str)]| {
+        let mut events = Vec::new();
+        let mut listed = Vec::new();
+        for (n, (tool, decision, reason)) in refusals.iter().enumerate() {
+            let id = n as u64 + 1;
+            let refusal = serde_json::json!({"call_id":format!("c{id}"),"tool":tool,"decision":decision,"reason":reason});
+            events.extend(call(
+                id,
+                tool,
+                serde_json::json!({"path":"a.txt","command":"ls"}),
+            ));
+            let mut event = refusal.clone();
+            event["type"] = "tool.refused".into();
+            events.push(event);
+            events.push(serde_json::json!({"type":"item.completed","id":id + 10,"stop":null,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":"not_run","reason":"refused","output":"Refused. Do not try the same call again."}}));
+            listed.push(refusal);
+        }
+        events.extend(ended(
+            "completed",
+            Value::Null,
+            serde_json::json!({"refusals":listed,"outcome":"failed","exit_code":1}),
+        ));
+        turn_in(mode, events, "", 1)
+    };
+    let shell = ("shell", "deny", "the rule deny shell forbids it");
+    let write = ("write_file", "deny", "the rule deny write_file forbids it");
+    let own = ("shell", "deny", "the rule deny shell:rm * forbids it");
+    let links = |agent: Agent| {
+        let mut chat = crate::project::Chat::default();
+        chat.agent = agent;
+        let blocks = crate::transcript::blocks(&chat, false);
+        assert!(blocks[1].text().contains("Blocked"), "{}", blocks[1].text());
+        let runs = blocks.into_iter().flat_map(|b| b.runs);
+        runs.filter_map(|r| r.href)
+            .filter(|href| href == "axio:access")
+            .count()
+    };
+
+    let agent = run(Mode::ReadOnly, &[shell, write]);
+    let answer = agent.last();
+    assert!(answer.cause.contains("Read only"), "{}", answer.cause);
+    assert!(answer.tools[0].output.contains("command did not run"));
+    assert!(answer.tools[1].output.contains("file was not changed"));
+    assert_eq!(links(agent), 1);
+    // The chat may change files by now.
+    let mut agent = run(Mode::ReadOnly, &[shell]);
+    agent.access = Some(Mode::Review);
+    assert_eq!(links(agent), 0);
+
+    // A rule of the user's own is not about the mode, in any turn.
+    for (mode, refusals) in [
+        (Mode::ReadOnly, vec![shell, own]),
+        (Mode::ReadOnly, vec![own]),
+        (Mode::Review, vec![shell]),
+    ] {
+        let agent = run(mode, &refusals);
+        let answer = agent.last();
+        assert!(answer.cause.contains("current permissions"));
+        let last = &answer.tools.last().unwrap().output;
+        let reason = refusals.last().unwrap().2;
+        assert_eq!(last, &format!("Axio blocked this: {reason}."));
+        assert_eq!(links(agent), 0);
+    }
+    let asks = ("shell", "ask", "running commands needs approval by default");
+    let agent = run(Mode::ReadOnly, &[asks]);
+    let output = &agent.last().tools[0].output;
+    assert!(output.ends_with("by default, and this turn could not ask you."));
 }
 
 #[test]

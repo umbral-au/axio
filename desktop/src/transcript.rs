@@ -561,7 +561,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         } else {
             markdown::MUTED
         };
-        out.push(head(answer.status, style, actions));
+        out.push(head(answer.state(), style, actions));
         let mut codes = 0;
         for piece in answer.pieces() {
             match piece {
@@ -591,6 +591,12 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     },
                     format!("axio:details/{i}"),
                 ));
+            }
+            let may_only_read =
+                matches!(chat.agent.access, None | Some(crate::agent::Mode::ReadOnly));
+            if i == last && answer.only_read() && may_only_read && !chat.agent.running() {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Change what this chat may do", "axio:access"));
             }
             if !matches!(answer.status, "Tool refused" | "Finished with errors") {
                 runs.push(Run::new("   ", 0));

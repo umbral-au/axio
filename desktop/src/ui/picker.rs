@@ -60,13 +60,14 @@ impl Axio {
                                 cx,
                             ))
                             .when(error.is_none(), |s| {
-                                s.child(primary(button(
+                                s.child(button_in(
+                                    PRIMARY,
                                     "confirm-note",
                                     "Review note…",
                                     None,
                                     Command::SendDecline(run, request),
                                     cx,
-                                )))
+                                ))
                             }),
                     ),
             );
@@ -719,7 +720,8 @@ impl Axio {
             "↵  Include or exclude a file"
         };
         let submit = if let Some(cmd) = panel.apply() {
-            primary(button(
+            button_in(
+                PRIMARY,
                 "apply-project",
                 if empty {
                     "Delete matches ↵"
@@ -729,12 +731,11 @@ impl Axio {
                 None,
                 cmd,
                 cx,
-            ))
-        } else {
-            primary(
-                button("review-project", "Review", None, panel.review(), cx)
-                    .child(keys::hint("⌘↵", "Ctrl+Enter")),
             )
+        } else {
+            let review = panel.review();
+            button_in(PRIMARY, "review-project", "Review", None, review, cx)
+                .child(keys::hint("⌘↵", "Ctrl+Enter"))
         };
         let footer = row()
             .gap(px(8.))

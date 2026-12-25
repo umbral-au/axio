@@ -886,9 +886,8 @@ impl Axio {
             self.tell("Draft kept. Wait for the active turn or open Activity.");
             return false;
         }
-        let prompt = &self.project().chat().note;
-        if prompt.trim().is_empty() || prompt.len() > 65536 || prompt.contains('\0') {
-            self.fail("Enter a prompt of up to 64 KiB.");
+        if let Err(wrong) = sendable(&self.project().chat().note) {
+            self.fail(wrong);
             return false;
         }
         true
@@ -1070,12 +1069,13 @@ impl Axio {
                 Ok(3) => Some(agent::Mode::Alone),
                 _ => None,
             };
-            let _ = this.update(cx, move |app, cx| {
+            let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
                 if app.index != index || app.project().selected != selected {
                     return;
                 }
+                app.focus_editor(window, cx);
                 let agent = &mut app.project_mut().chat_mut().agent;
                 if agent.running() {
                     return;
@@ -1092,6 +1092,18 @@ impl Axio {
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
+
+pub(super) fn sendable(prompt: &str) -> Result<(), &'static str> {
+    if prompt.trim().is_empty() {
+        Err("Write a prompt first.")
+    } else if prompt.len() > 65536 {
+        Err("This prompt is over 64 KiB. Shorten it, or save the text in a file and name that.")
+    } else if prompt.contains('\0') {
+        Err("This prompt has a character that cannot be sent. Remove it, or type the text again.")
+    } else {
+        Ok(())
+    }
+}
 
 fn excerpt(
     path: &str,

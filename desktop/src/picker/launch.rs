@@ -94,8 +94,8 @@ impl Axio {
             return;
         }
         let prompt = self.project().chat().note.clone();
-        if prompt.len() > 65536 || prompt.contains('\0') {
-            self.fail("Enter a prompt of up to 64 KiB.");
+        if let Err(wrong) = work::sendable(&prompt) {
+            self.fail(wrong);
             return;
         }
         if work::scripted() {

@@ -172,6 +172,41 @@ impl Picker {
         picker
     }
 
+    /// Adds what a person looks for by name: open projects and their chats,
+    /// then projects to open again. Commands come first for the same words.
+    fn add_places(&mut self, projects: &[Project], recent: &[drafts::recent::Entry]) {
+        for (i, p) in projects.iter().enumerate().skip(1) {
+            if p.root.as_os_str().is_empty() {
+                continue;
+            }
+            let label = ui::project_label(projects, i);
+            self.entries
+                .push(Entry::new(label.clone(), "Project", Command::Project(i)));
+            for (n, chat) in p.work.chats.iter().enumerate() {
+                // A new chat goes by its draft, which stays out of such lists.
+                let named = !chat.agent.history.is_empty()
+                    || chat.agent.session.is_some()
+                    || !chat.custom_title.is_empty();
+                if named && !chat.archived {
+                    let title = format!("{label} · {}", chat.label());
+                    self.entries
+                        .push(Entry::new(title, "Chat", Command::Chat(i, n)));
+                }
+            }
+        }
+        for entry in recent {
+            if projects.iter().any(|p| p.root == entry.path) {
+                continue;
+            }
+            let name = entry.path.file_name().unwrap_or(entry.path.as_os_str());
+            self.entries.push(Entry::new(
+                format!("Open {}", name.to_string_lossy()),
+                "Recent project",
+                Command::Resume(entry.clone()),
+            ));
+        }
+    }
+
     fn follow_ups(chat: &project::Chat) -> Self {
         let mut picker = Self {
             queue: true,
@@ -1500,6 +1535,12 @@ impl Axio {
                 ));
             }
             picker.query = None;
+            for entry in self.settings().entries {
+                if !picker.entries.iter().any(|e| e.label == entry.label) {
+                    picker.entries.push(entry);
+                }
+            }
+            picker.add_places(&self.projects, &self.recent);
             picker.search("");
             picker
         };
@@ -2345,6 +2386,54 @@ mod tests {
         assert!(rank("src/clock.rs", "src/cl").is_some());
         assert!(rank("src/clock.rs", "clock/").is_none());
         assert!(rank("名前/雪.rs", "名雪").is_some());
+    }
+
+    #[test]
+    fn commands_find_projects_and_chats_by_name_after_the_commands() {
+        let root = project::fixture();
+        let mut projects = Vec::new();
+        for name in ["", "shore-files", "reef"] {
+            let mut p = Project::default();
+            if !name.is_empty() {
+                p.root = root.join(name);
+            }
+            projects.push(p);
+        }
+        for title in ["Count the waves", "", "Files of the reef"] {
+            let chat = project::Chat {
+                custom_title: title.into(),
+                note: "an unsent draft".into(),
+                archived: title.starts_with("Files"),
+                ..Default::default()
+            };
+            projects[2].work.chats.push(chat);
+        }
+        let mut menu = Picker::commands(true);
+        menu.add_places(&projects, &[]);
+        let mut found = |query: &str| -> Vec<String> {
+            menu.search(query);
+            let entries = menu.matches.iter().map(|&i| &menu.entries[i]);
+            entries.map(|e| e.label.clone()).collect()
+        };
+        assert_eq!(found("reef")[..2], ["reef", "reef · Count the waves"]);
+        assert_eq!(found("count the")[0], "reef · Count the waves");
+        let all = found("");
+        assert!(
+            !all.iter()
+                .any(|label| label.contains("draft") && label.contains('·'))
+        );
+        assert!(
+            !all.iter().any(|label| label.contains("Files of")),
+            "archived"
+        );
+        // A command with the same word stays above a project.
+        let files = found("files");
+        let at = |label: &str| files.iter().position(|l| l == label).unwrap();
+        assert!(at("Toggle files") < at("shore-files"));
+        menu.search("waves");
+        assert!(matches!(menu.choice(), Some(Command::Chat(2, _))));
+        menu.search("reef");
+        assert!(matches!(menu.choice(), Some(Command::Project(2))));
     }
 
     #[test]

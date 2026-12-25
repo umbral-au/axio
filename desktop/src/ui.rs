@@ -132,6 +132,11 @@ struct Rows {
     question: gpui::Pixels,
 }
 
+struct Said {
+    problem: Option<Stateful<Div>>,
+    notice: Option<Stateful<Div>>,
+}
+
 // Heights that give way in a short window, so every control stays in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fit {
@@ -594,7 +599,7 @@ fn face(
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
     glyph: impl Into<Option<Icon>>,
-    save: bool,
+    fill: Option<Fill>,
 ) -> Stateful<Div> {
     let label = label.into();
     let id = id.into();
@@ -616,19 +621,12 @@ fn face(
         .rounded(px(7.))
         .flex_shrink_0()
         .cursor_pointer()
-        .hover(move |s| {
-            s.bg(if save {
-                ACTION_PRIMARY_HOVER
-            } else {
-                SURFACE_HOVER
-            })
-        })
-        .active(move |s| {
-            s.bg(if save {
-                ACTION_PRIMARY_ACTIVE
-            } else {
-                SURFACE_ACTIVE
-            })
+        .hover(move |s| s.bg(fill.map_or(SURFACE_HOVER, |fill| fill.hover)))
+        .active(move |s| s.bg(fill.map_or(SURFACE_ACTIVE, |fill| fill.press)))
+        .when_some(fill, |s, fill| {
+            s.bg(fill.rest)
+                .text_color(fill.text)
+                .font_weight(FontWeight::MEDIUM)
         })
         .when_some(glyph.into(), |s, glyph| s.child(icon(glyph)))
         .when(!label.is_empty(), |d| {
@@ -642,8 +640,18 @@ fn button(
     cmd: Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    let save = matches!(cmd, Command::Save | Command::Ask);
-    face(id, label, glyph, save).on_click(cx.listener(
+    button_in(None, id, label, glyph, cmd, cx)
+}
+
+fn button_in(
+    fill: impl Into<Option<Fill>>,
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<String>,
+    glyph: impl Into<Option<Icon>>,
+    cmd: Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    face(id, label, glyph, fill.into()).on_click(cx.listener(
         move |app, event: &gpui::ClickEvent, window, cx| {
             // Review and Apply occupy the same space after a repaint.
             if event.click_count() > 1
@@ -713,11 +721,6 @@ fn input(padding: f32, focused: bool) -> Div {
     } else {
         d.border_1().border_color(BORDER_STRONG).p(px(padding))
     }
-}
-fn primary(b: Stateful<Div>) -> Stateful<Div> {
-    b.bg(ACTION_PRIMARY)
-        .text_color(ACTION_PRIMARY_TEXT)
-        .font_weight(FontWeight::MEDIUM)
 }
 fn name(p: &Path) -> String {
     p.file_name()
@@ -860,13 +863,14 @@ impl Axio {
                             .child(if p.chat().note.is_empty() {
                                 muted("Local draft").mr(px(10.)).into_any_element()
                             } else {
-                                primary(button(
+                                button_in(
+                                    PRIMARY,
                                     "write",
                                     "Save draft…",
                                     Icon::Save,
                                     Command::Save,
                                     cx,
-                                ))
+                                )
                                 .into_any_element()
                             }),
                     ),
@@ -1195,13 +1199,11 @@ impl Axio {
                         cx,
                     ))
                     .when(b.dirty() && b.conflict.is_none(), |s| {
-                        s.child(primary(action(
-                            "save",
-                            "Save",
-                            Icon::Save,
-                            Command::Save,
-                            cx,
-                        )))
+                        let glyph = show_icons.then_some(Icon::Save);
+                        s.child(
+                            button_in(PRIMARY, "save", "Save", glyph, Command::Save, cx)
+                                .when(!show_icons, |s| s.px(px(4.))),
+                        )
                     }),
             )
             .child(
@@ -1396,13 +1398,22 @@ impl Render for Axio {
                 )
             })
             .child(
-                drag().pl(px(6.)).gap(px(8.)).child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                ),
+                drag()
+                    .pl(px(6.))
+                    .gap(px(7.))
+                    // New chats all have the same title.
+                    .when(self.index != 0 && area >= px(580.) * scale, |s| {
+                        let project = project_label(&self.projects, self.index);
+                        s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
+                            .child(muted("/"))
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    ),
             );
         if self.index != 0 {
             head = head
@@ -1422,10 +1433,14 @@ impl Render for Axio {
                 .when(
                     p.chat().agent.running() && (!chat_visible || p.work.expanded),
                     |s| {
-                        s.child(
-                            button("stop-head", "Stop", Icon::Stop, Command::Stop, cx)
-                                .bg(ACTION_DANGER),
-                        )
+                        s.child(button_in(
+                            DANGER,
+                            "stop-head",
+                            "Stop",
+                            Icon::Stop,
+                            Command::Stop,
+                            cx,
+                        ))
                     },
                 )
                 .child(
@@ -1503,6 +1518,10 @@ impl Render for Axio {
             .when(p.chat().agent.session.is_none(), |s| {
                 s.child(muted("This window").truncate())
             });
+        // Beside the composer a message takes its height from the conversation.
+        // The buttons stay where they are, also for a second press.
+        let near = composer && self.picker.is_none();
+        let mut said = Some(self.messages(&fit, near, cx));
         // Stretch the columns to the row and clip them. Centring let a tall
         // transcript grow past both edges, over the header and the terminal.
         let content = div()
@@ -1526,6 +1545,7 @@ impl Render for Axio {
                         size(chat_width, room),
                         fit.margin,
                         card.as_ref(),
+                        said.take_if(|_| near),
                         window,
                         cx,
                     )
@@ -1535,15 +1555,6 @@ impl Render for Axio {
             .when(p.dock.is_some(), |s| {
                 s.child(self.dock(dock_size, space, window, cx))
             });
-        let notice = || {
-            div()
-                .id("notice-text")
-                .role(Role::Status)
-                .aria_label(self.notice.text.clone())
-                .overflow_y_scroll()
-                .bg(STATUS_INFO_BG)
-                .child(self.notice.text.clone())
-        };
         let mut grid = None;
         let page = column()
             .flex_1()
@@ -1688,44 +1699,11 @@ impl Render for Axio {
                 d.child(content)
             })
             // Above the terminal, because the shell keeps Tab once it has focus.
-            .when_some(self.notice.problem.as_ref(), |d, problem| {
-                d.child(
-                    row()
-                        .id("error")
-                        .role(Role::Alert)
-                        .flex_shrink_0()
-                        .pl(px(18.))
-                        .pr(px(8.))
-                        .py(fit.problem_pad)
-                        .gap(px(10.))
-                        .bg(STATUS_DANGER_BG)
-                        .border_t_1()
-                        .border_color(STATUS_DANGER_FG)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .id("error-text")
-                                .max_h(fit.problem)
-                                .overflow_y_scroll()
-                                .text_color(STATUS_DANGER_FG)
-                                .child(problem.clone()),
-                        )
-                        .when(fit.beside, |s| {
-                            s.child(notice().flex_1().min_w_0().max_h(fit.problem).px(px(8.)))
-                        })
-                        .child(
-                            button("dismiss", "Dismiss", Icon::Close, Command::Dismiss, cx)
-                                .aria_label("Dismiss error"),
-                        ),
-                )
-            })
+            .children(said.as_mut().and_then(|said| said.problem.take()))
             .when(self.picker.is_none() && p.work.panel, |d| {
                 d.child(self.terminal_panel(term_height, area, window, cx, &mut grid))
             })
-            .when(rows.notice && !fit.beside, |d| {
-                d.child(notice().max_h(fit.notice).px(px(18.)).py(fit.notice_pad))
-            });
+            .children(said.and_then(|said| said.notice));
         #[cfg(feature = "window-trial")]
         let page = page.on_children_prepainted(window_trial::interaction::measure_page);
         macro_rules! handle {
@@ -2663,27 +2641,27 @@ impl Axio {
                 },
             )
             .child(if a.running() {
-                button("stop", "Stop", Icon::Stop, Command::Stop, cx).bg(ACTION_DANGER)
+                button_in(DANGER, "stop", "Stop", Icon::Stop, Command::Stop, cx)
             } else if work.active_count() > 1 {
-                button(
+                button_in(
+                    RUNNING,
                     "running",
                     "Activity",
                     Icon::History,
                     Command::ActivityList,
                     cx,
                 )
-                .bg(STATUS_SUCCESS_BG)
             } else if let Some(i) = work.chats.iter().position(|chat| chat.agent.running())
                 && (!can_send || p.chat().note.trim().is_empty())
             {
-                button(
+                button_in(
+                    RUNNING,
                     "running",
                     "View run",
                     Icon::Chat,
                     Command::Chat(self.index, i),
                     cx,
                 )
-                .bg(STATUS_SUCCESS_BG)
             } else if p.chat().note.trim().is_empty() {
                 row()
                     .id("send-empty")
@@ -2698,7 +2676,7 @@ impl Axio {
                     .child(icon(Icon::Up))
                     .child("Send")
             } else {
-                primary(button("send", "Send", Icon::Up, Command::Ask, cx)).aria_label(
+                button_in(PRIMARY, "send", "Send", Icon::Up, Command::Ask, cx).aria_label(
                     if a.consent.is_some() {
                         keys::hint("Send, Command Return", "Send, Control Enter")
                     } else {
@@ -2721,13 +2699,13 @@ impl Axio {
             STATUS_INFO_FG
         };
         let fixed = if agent.alone() {
-            Some("Working without asking")
+            Some(agent::Mode::Alone.label())
         } else if agent.held().is_some() {
             Some("Waits before its next change")
         } else if agent.reviewing() {
-            Some("Review each action")
+            Some(agent::Mode::Review.label())
         } else if agent.running() {
-            Some("Read-only agent")
+            Some(agent::Mode::ReadOnly.label())
         } else if self.local_composer() {
             Some("On this device")
         } else if self.index == 0 {
@@ -2883,8 +2861,8 @@ impl Axio {
             // began on the one before ends nowhere.
             let id = format!("approve-{run}-{request}-{}", r.open);
             let label = if compact { short } else { once };
-            let face =
-                face(gpui::ElementId::Name(id.into()), label, Icon::Check, false).aria_label(once);
+            let id = gpui::ElementId::Name(id.into());
+            let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
             if self.asked.as_ref().is_some_and(|asked| asked.ready) {
                 face.on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, _| {
                     app.press.down(event.is_held, std::time::Instant::now());
@@ -2901,7 +2879,8 @@ impl Axio {
                 face.opacity(0.6)
             }
         } else {
-            button(
+            button_in(
+                PRIMARY,
                 "review-action",
                 if compact { "Review" } else { review },
                 if r.shell() {
@@ -2952,7 +2931,74 @@ impl Axio {
                 Command::DecideAction(run, request, false),
                 cx,
             ))
-            .child(primary(primary_action))
+            .child(primary_action)
+    }
+
+    /// What Axio last did and what it could not do. `near` puts them beside
+    /// the composer. Both places take the height that `fit` counts, so the gap
+    /// to the composer comes out of the padding.
+    fn messages(&self, fit: &Fit, near: bool, cx: &mut Context<Self>) -> Said {
+        let gap = |pad: gpui::Pixels| {
+            if near { (pad * 2.).min(px(6.)) } else { px(0.) }
+        };
+        let text = || {
+            div()
+                .id("notice-text")
+                .role(Role::Status)
+                .aria_label(self.notice.text.clone())
+                .overflow_y_scroll()
+                .bg(STATUS_INFO_BG)
+                .child(self.notice.text.clone())
+        };
+        let problem = self.notice.problem.as_ref().map(|problem| {
+            let gap = gap(fit.problem_pad);
+            row()
+                .id("error")
+                .role(Role::Alert)
+                .flex_shrink_0()
+                .pl(px(if near { 12. } else { 18. }))
+                .pr(px(8.))
+                .py(fit.problem_pad - gap / 2.)
+                .mb(gap)
+                .gap(px(10.))
+                .bg(STATUS_DANGER_BG)
+                .border_color(STATUS_DANGER_FG)
+                .map(|s| {
+                    if near {
+                        s.border_1().rounded(px(9.))
+                    } else {
+                        s.border_t_1()
+                    }
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .id("error-text")
+                        .max_h(fit.problem)
+                        .overflow_y_scroll()
+                        .text_color(STATUS_DANGER_FG)
+                        .child(problem.clone()),
+                )
+                .when(fit.beside, |s| {
+                    s.child(text().flex_1().min_w_0().max_h(fit.problem).px(px(8.)))
+                })
+                .child(
+                    button("dismiss", "Dismiss", Icon::Close, Command::Dismiss, cx)
+                        .aria_label("Dismiss error"),
+                )
+        });
+        let notice = (!self.notice.text.is_empty() && !fit.beside).then(|| {
+            let gap = gap(fit.notice_pad);
+            text()
+                .flex_shrink_0()
+                .max_h(fit.notice - gap)
+                .py(fit.notice_pad - gap / 2.)
+                .mb(gap)
+                .px(px(if near { 12. } else { 18. }))
+                .when(near, |s| s.rounded(px(9.)))
+        });
+        Said { problem, notice }
     }
 
     fn queue_row(&self) -> bool {
@@ -2972,6 +3018,7 @@ impl Axio {
         }: gpui::Size<gpui::Pixels>,
         margin: gpui::Pixels,
         card: Option<&question::Card>,
+        said: Option<Said>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -3316,7 +3363,18 @@ impl Axio {
             .when_some(card, |s, card| {
                 s.child(self.question_card(card, question_width(width)))
             })
-            .child(self.composer_actions(width, card.is_some(), window, cx));
+            .child(self.composer_actions(width, card.is_some(), window, cx))
+            // The box looks like one field, so a press beside the text or
+            // between the buttons goes to the text. A button keeps its press.
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|app, _, window, cx| {
+                    if !window.default_prevented() {
+                        window.prevent_default();
+                        app.focus_editor(window, cx);
+                    }
+                }),
+            );
         #[cfg(feature = "window-trial")]
         let composer = composer.on_children_prepainted(window_trial::interaction::measure_composer);
         // The conversation spans the pane so its scroller sits at the edge.
@@ -3337,6 +3395,23 @@ impl Axio {
             } else {
                 messages.flex_1()
             })
+            .children(said.map(|said| {
+                let said = column()
+                    .w_full()
+                    .px(px(20.))
+                    .children(said.problem)
+                    .children(said.notice);
+                #[cfg(feature = "window-trial")]
+                let said = said.on_children_prepainted(window_trial::interaction::measure_said);
+                if empty && !work.panel {
+                    // Laid over the greeting, whose height keeps the composer
+                    // in the middle.
+                    column_width(column().h(px(0.)).relative())
+                        .child(said.absolute().bottom_0().left_0())
+                } else {
+                    column_width(said)
+                }
+            }))
             .child(column_width(
                 column().px(px(20.)).child(composer).child(context),
             ))

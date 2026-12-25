@@ -1246,7 +1246,8 @@ Read the draft before sending.
 
 ### Choose what the agent may do
 
-- **Read only** blocks file changes and shell commands.
+- **Read only** blocks file changes and shell commands. A blocked step
+  says so, and **Change what this chat may do** below it opens this choice.
 - **Review actions** asks you about each proposal.
 - **Work without asking** lets the agent change files in the project
   folder and run commands until the turn ends.
@@ -1586,7 +1587,8 @@ settings when you resume there.
 
 ## Queue follow-ups
 
-While a turn runs, write the next prompt and choose **Queue**. Axio
+While a turn runs, write the next prompt and choose **Queue**, or press
+⌘Return or Ctrl+Enter, which queues while this chat works. Axio
 sends it when the turn finishes, then sends the rest in order, one per
 turn. This goes on while you work in another chat or project, and your
 current draft stays where it is. Each message uses the model and
@@ -1926,7 +1928,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Close the open pane, or the window | ⌘W or ⇧⌘W |
 | Toggle Files or Changes | ⌘1 or ⌘2 |
 | Switch Git worktrees | ⇧⌘X or Ctrl+Shift+X |
-| Review a prompt before sending | ⌘Return |
+| Send a prompt, or queue it while this chat works | ⌘Return |
 | See agent activity | ⇧⌘A |
 | Visit the next pending review | ⌥⌘A |
 | Visit the next unread reply | ⌥⌘U |

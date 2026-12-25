@@ -365,6 +365,7 @@ thread_local! {
     static SCROLL: std::cell::Cell<(Pixels,Pixels)> = const { std::cell::Cell::new((px(0.),px(0.))) };
     static DECISION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static SAID: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static HISTORY: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PATCH: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -624,6 +625,104 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
     draw(handle, cx);
 }
 
+pub fn measure_said(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    SAID.set(items);
+}
+
+// A message leaves the composer where it was, so a second press lands on the
+// button that the first one was for.
+fn messages_move_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let place = |cx: &mut AsyncApp| {
+        SAID.take();
+        COMPOSER.take();
+        draw(handle, cx);
+        (COMPOSER.take(), SAID.take())
+    };
+    handle
+        .update(cx, |app, _, _| {
+            let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
+            let terminal = terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
+            app.work_mut().terminals.fixture(terminal);
+        })
+        .unwrap();
+    for panel in [false, true] {
+        handle
+            .update(cx, |app, _, cx| {
+                app.work_mut().panel = panel;
+                app.notice.problem = None;
+                app.notice.settle();
+                cx.notify();
+            })
+            .unwrap();
+        let (composer, said) = place(cx);
+        assert!(!composer.is_empty() && said.is_empty());
+        for (problem, notice, rows) in [
+            (None, "Queued. It sends when this turn finishes.", 1),
+            (Some("Write a prompt first."), "", 1),
+            (Some("Long file error. "), "Edits kept.", 2),
+        ] {
+            handle
+                .update(cx, |app, _, cx| {
+                    app.notice.problem = problem.map(|text| text.repeat(12));
+                    app.notice.text = notice.into();
+                    cx.notify();
+                })
+                .unwrap();
+            let (moved, said) = place(cx);
+            assert_eq!(moved, composer, "{problem:?} {notice:?} moved the composer");
+            assert_eq!(said.len(), rows);
+            for (above, below) in said.iter().zip(said.iter().skip(1)) {
+                assert!(above.bottom() <= below.top());
+            }
+            let last = said.last().unwrap();
+            assert!(last.bottom() < composer[0].top(), "{last:?} {composer:?}");
+            assert!(said[0].top() > px(60.), "{said:?} covers the header");
+        }
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.work_mut().panel = false;
+            app.notice.problem = None;
+            app.notice.settle();
+            cx.notify();
+        })
+        .unwrap();
+}
+
+// A press between the buttons or beside the text of the composer goes to it.
+fn composer_takes_a_press(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let dock = handle
+        .update(cx, |app, _, _| app.project_mut().dock.take())
+        .unwrap();
+    COMPOSER.take();
+    draw(handle, cx);
+    let actions = *COMPOSER.take().last().unwrap();
+    for at in [
+        // Between the model and Send, then in the edge below the buttons.
+        point(
+            actions.left() + actions.size.width * 0.7,
+            actions.center().y,
+        ),
+        point(actions.center().x, actions.bottom() + px(2.)),
+    ] {
+        handle
+            .update(cx, |app, w, cx| {
+                w.focus(&app.focus, cx);
+                assert!(!app.editor.focused(w, cx));
+            })
+            .unwrap();
+        click(handle, cx, at, 1);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.editor.focused(w, cx), "{at:?} did not reach the text");
+            })
+            .unwrap();
+    }
+    handle
+        .update(cx, |app, _, _| app.project_mut().dock = dock)
+        .unwrap();
+}
+
 pub fn measure_composer(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     COMPOSER.set(items);
 }
@@ -655,6 +754,8 @@ fn short_trial_on_a_1024_display_keeps_split_and_compact_coverage() {
 }
 
 pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mut AsyncApp) {
+    messages_move_nothing(handle, cx);
+    composer_takes_a_press(handle, cx);
     handle
         .update(cx, |app, w, cx| {
             app.editor.raw.borrow_mut().insert("a follow-up");
@@ -665,9 +766,6 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
             app.manage = true;
             app.fail("Long file error. ".repeat(80));
             app.tell("Edits kept. ".repeat(30));
-            let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
-            let terminal = terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
-            app.work_mut().terminals.fixture(terminal);
             app.work_mut().panel = true;
         })
         .unwrap();
@@ -687,29 +785,40 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
             draw(handle, cx);
             let page = PAGE.take();
             let composer = COMPOSER.take();
+            let said = SAID.take();
 
-            assert!(page.len() >= 7);
+            // Header, search, replace, chat options, workspace, terminal. The
+            // error is between the last two if there is no composer to be
+            // beside.
+            let last = if split { 5 } else { 6 };
+            assert!(page.len() > last);
             for r in &page {
                 assert!(
                     r.top() >= px(0.) && r.bottom() <= viewport.height && r.size.height > px(0.),
                     "outside window at {scale}% {r:?}"
                 );
             }
-            // Header, search, replace, chat options, workspace, error, terminal.
-            assert!(page[6].size.height >= px(102.));
+            assert!(page[last].size.height >= px(102.));
             if split {
                 saw_split = true;
                 assert_eq!(composer.len(), 3);
-                for r in composer {
+                assert!(!said.is_empty());
+                for (above, below) in said.iter().zip(said.iter().chain(&composer).skip(1)) {
+                    assert!(above.bottom() <= below.top(), "{said:?} {composer:?}");
+                }
+                for r in said.into_iter().chain(composer) {
                     assert!(
                         r.top() >= page[4].top()
                             && r.bottom() <= page[4].bottom()
                             && r.size.height >= px(30.),
-                        "clipped composer at {scale}% {r:?}"
+                        "clipped beside the editor at {scale}% {r:?}"
                     );
                 }
             } else {
-                assert!(composer.is_empty(), "expected the editor to fill the pane");
+                assert!(
+                    composer.is_empty() && said.is_empty(),
+                    "expected the editor to fill the pane"
+                );
             }
         }
     }

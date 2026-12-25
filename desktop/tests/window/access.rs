@@ -107,7 +107,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     answer(handle, cx, 1).await;
     handle
-        .read_with(cx, |app, _| {
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx), "the question kept the keyboard");
             assert!(app.project().chat().agent.access == Some(Mode::ReadOnly));
             assert!(app.work().chats[0].agent.access == Some(Mode::Alone));
             assert!(!app.work().running(), "changing access sent something");
@@ -155,7 +156,8 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         cx,
         vec![
             ("opening", Command::Ask),
-            ("next", Command::QueueFollowUp),
+            // The key that sends queues while this chat works.
+            ("next", Command::Ask),
             ("last", Command::QueueFollowUp),
             ("still typing", Command::NewChat),
         ],

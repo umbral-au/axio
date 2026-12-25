@@ -124,7 +124,8 @@ impl Axio {
                                 },
                             )
                             .when(field == Field::Rename, |s| {
-                                s.child(primary(button(
+                                s.child(button_in(
+                                    PRIMARY,
                                     "rename-ok",
                                     if !self.project().chat().custom_title.is_empty()
                                         && self.field.text().trim().is_empty()
@@ -136,7 +137,7 @@ impl Axio {
                                     Icon::Pen,
                                     Command::ApplyTitle,
                                     cx,
-                                )))
+                                ))
                             }),
                     ),
             );

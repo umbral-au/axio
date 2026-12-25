@@ -326,6 +326,20 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- Smaller things that got in the way in [Desktop](desktop/README.md):
+  - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
+  - A click anywhere in the prompt box puts the cursor in it, and so does
+    choosing what a chat may do.
+  - A message no longer moves the prompt and its buttons, so a second click
+    does not land on **Stop**.
+  - Blue and red buttons keep their colour under the mouse.
+  - A blocked step tells you why instead of telling the model what to do.
+    In a **Read only** chat it offers to change that.
+  - What a chat may do has the same three names everywhere.
+  - Commands finds open and recent projects, chats and every setting by name.
+  - The header names the project, and the model's button drops the provider
+    so that the model's own name fits.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - The agent can [make large file changes](desktop/README.md#choose-what-the-agent-may-do)
   in Desktop. Every change with more than 32 KiB of diff was refused, even
   with **Work without asking**, where length no longer matters. **Review

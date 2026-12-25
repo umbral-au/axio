@@ -2157,6 +2157,10 @@ impl Axio {
                     self.tell("Line added to the draft. Type your comment below it.");
                 }
             }
+            // The key that sends also queues, and says when that goes out.
+            Command::Ask if self.project().chat().agent.running() => {
+                self.act(Command::QueueFollowUp, window, cx);
+            }
             Command::Ask => self.confirm_agent(window, cx),
             Command::ReviewAction(id, request, open) => {
                 self.project_mut()
