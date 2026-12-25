@@ -260,19 +260,25 @@ pub(crate) fn model(settings: &Settings, catalogue: Option<&Catalogue>) -> Vec<F
             return vec![Finding::failure(
                 CHECK,
                 problem,
-                format!(
-                    "Correct {source} as the message shows, or add the endpoint to your user \
-                     settings."
-                ),
+                if given.starts_with("chatgpt:") && settings.endpoint("chatgpt").is_some() {
+                    format!("Rename the endpoint and correct {source} as the message shows.")
+                } else {
+                    format!(
+                        "Correct {source} as the message shows, or add the endpoint to your \
+                         user settings."
+                    )
+                },
             )];
         }
     };
     let spec = route.spec();
     let (name, id) = (route.provider(), route.id());
     if name == "chatgpt" {
-        return vec![match crate::saved::chatgpt()
-            .and_then(|store| store.session(id).map_err(str::to_owned))
-        {
+        return vec![match crate::saved::chatgpt().and_then(|store| {
+            store
+                .session(id)
+                .map_err(|e| crate::launcher::hint(e).into_owned())
+        }) {
             Ok(_) => Finding::pass(
                 CHECK,
                 format!("{spec} is listed by the active ChatGPT account. Access is unchecked."),
