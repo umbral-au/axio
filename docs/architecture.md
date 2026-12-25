@@ -40,10 +40,11 @@ checks the final result against the turn and process outcomes.
 Each turn has a folder of its own, `runs/ID` in the data folder, as
 private as the saved sessions. Desktop writes what to do in `about`, with
 a format number, and starts `axio --print --json --strict --desktop-run
-ID` in its own process session. The stream goes to the file `record` and
-error output to `errors`. The [engine](../crates/axio-runtime/src/runs.rs)
-refuses a folder that others can open, one of another format and one that
-was used before. It then holds `lock` for as long as it lives. The system
+ID`, on macOS and Linux in its own process session. The stream goes to the
+file `record` and error output to `errors`. The
+[engine](../crates/axio-runtime/src/runs.rs) refuses a folder of another
+format and one that was used before, and on macOS and Linux one that
+others can open. It then holds `lock` for as long as it lives. The system
 releases a lock however its process ends, so a turn that died never looks
 alive. Desktop [reads the record](../desktop/src/agent/run.rs) from its
 start, whether or not this app started the turn, and ignores a last line
@@ -51,20 +52,25 @@ that was never finished. It deletes the folder once it has read the
 result and no other window is reading it.
 
 A turn does not need the app that started it. [Closing the
-window](../desktop/src/closing.rs) names each turn at work and asks
-whether to keep it working, stop it or cancel. The answer covers only the
-turns it named. Keeping them writes `keep` in each turn's folder, or in
-none of them if one cannot be written, and the window then stays open.
-If the system ends the app without a chance to ask, the app tells its
-turns to stop. After a crash or a forced quit they carry on, but
-nobody chose that, so none of them changes anything by itself.
+window](../desktop/src/closing.rs) asks whether to keep the turns at work
+going, stop them or cancel. It names up to eight and counts the rest. The
+answer covers only the turns it counted. Keeping them writes `keep` in
+each turn's folder, or in none of them if one cannot be written, and the
+window then stays open. If the system ends the app without a chance to
+ask, the app tells its turns to stop. After a crash or a forced quit they
+carry on, but nobody chose that, so none of them changes anything by
+itself. On Windows none of this has been tested. A turn started inside a
+job that ends its children would end with the app, a log-out may end it
+without a result, and nothing checks who else can open its folder.
 
 The next launch [finds each turn](../desktop/src/meanwhile.rs) that no
 window follows, reads it from the start and lists it in Activity with how
 it ended or what it waits for. A turn returns to its chat, or opens its
 project when chosen. The earlier messages load once its engine has let go
 of the session. A folder from another version can be named and stopped but
-not answered. One that is damaged stays for a week.
+not answered. A window that follows a turn makes a damaged `desktop` file
+again. A folder that still cannot be followed stays for a week, and for as
+long as its engine works.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -114,14 +120,15 @@ A concurrent filesystem change can still race that last operation.
 A turn that works without asking still asks Desktop while an app follows
 it, which holds back changes to files with unsaved edits. Once the app is
 gone, the engine allows an action itself only if `keep` is there, and
-marks the event `allowed`. `keep` names the last question the app had
-seen, so one that was on screen still waits for its answer. Without
-`keep`, or with one that is damaged, is a link or that others could have
-written, the turn finishes its reply and what only reads, then waits at
-its next change. The next app to follow a turn deletes `keep`, so quitting
-asks again. It leaves the same questions to the user, whether or not the
-turn's project is open, until they answer or let the turn go on. After a
-crash that is every question. Deny rules and the request limit apply in the engine either way.
+writes the same `answer-N` that the app would have. `keep` names the last
+question the app had seen, so one that was on screen still waits for its
+answer. Without `keep`, or with one that is damaged, is a link or that
+others could have written, the turn finishes its reply and what only
+reads, then waits at its next change. The next app to follow a turn
+deletes `keep`, so quitting asks again. It leaves the same questions to
+the user, whether or not the turn's project is open, until they answer or
+let the turn go on. After a crash that is every question. Deny rules and
+the request limit apply in the engine either way.
 
 File tools, searches and mentions refuse or skip every turn's folder, so
 a model cannot answer its own questions with them. A command the user

@@ -1579,8 +1579,9 @@ just the counts. Save preferences to carry that choice to new windows.
 
 ## Keep agents working after you quit
 
-Close the window or quit while an agent works, and Axio names each agent
-with its project and asks what to do:
+Close the window or quit while agents work, and Axio lists them with their
+projects and asks what to do. With more than eight it names eight and
+counts the rest. Your answer covers all of them:
 
 - **Keep working** lets each turn finish after Axio closes.
 - **Stop them** ends each turn now and saves its chat.
@@ -1619,13 +1620,18 @@ Logging out or restarting the computer ends every turn, including one
 you left working. If the system ends Axio without giving it time to ask,
 its agents stop too. The next launch lists them.
 
+This is not tested on Windows yet. There an agent may end when Axio
+closes, and one that ends with a log-out may not save its result. Stop
+your agents before you quit if their work matters.
+
 After an update, a turn that is still working stays on the version that
 started it. If the new version cannot read it, Axio says so and can only
 stop it.
 
 Each turn keeps its prompt, events and answers in `runs` under the Axio
-data folder until Axio has shown the result. Only your account can open
-it, but it is **unencrypted text**. File tools cannot reach it. A command
+data folder until Axio has shown the result. On macOS and Linux only your
+account can open it. Axio does not check that on Windows. It is
+**unencrypted text**. File tools cannot reach it. A command
 you allowed could, and so approve a later action without you.
 
 ## Review this turn

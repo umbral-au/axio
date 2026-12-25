@@ -315,9 +315,12 @@ in the target architecture. The user-facing behaviour is in
   of [Desktop's turns](../architecture.md#desktop) can be neither read nor
   written, so a model cannot answer its own questions with file tools
   (`file_tools_cannot_name_a_turns_folder`,
+  `another_path_to_a_turns_folder_does_not_open_it`,
   `searching_the_project_passes_over_a_turns_folder` and
   `links_do_not_lead_file_tools_into_a_turns_folder` in
-  `tests/cli/runs.rs`). Axio's own configuration and credential folders and common secret files wait for
+  `tests/cli/runs.rs`). A mount can give a folder a second path. macOS and
+  Linux compare the folder itself, Windows only its name. Axio's own
+  configuration and credential folders and common secret files wait for
   their names to be settled ([decision
   8](../decisions.md#8--data-location-and-earlier-data)). Under `axio
   ask`, an allow rule never widens these refusals, and approval checks
@@ -961,7 +964,9 @@ in the target architecture. The user-facing behaviour is in
   (`working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice`,
   `a_choice_that_cannot_be_read_counts_as_no` and
   `a_choice_covers_the_questions_the_app_had_not_shown` in
-  `tests/cli/runs.rs`). The rest is as in
+  `tests/cli/runs.rs`, and
+  `a_question_the_user_had_seen_waits_for_them_in_a_project_that_is_not_open`
+  in `desktop/src/meanwhile.rs`). Not tested on Windows. The rest is as in
   [SES-049](sessions.md#ses-049--pending-requests-survive-a-restart). ·
   **Docs.** [Desktop](../architecture.md#desktop)
 

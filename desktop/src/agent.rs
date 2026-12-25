@@ -364,11 +364,6 @@ impl Answer {
                 }
                 self.last_request = next;
                 self.status = "Needs review";
-                // A turn that works alone went on without a question, since
-                // no app was there to answer it.
-                if v["allowed"] == true {
-                    self.answered(true);
-                }
             }
             "item.completed" if v["item"]["type"] == "tool_result" => {
                 let item = &v["item"];

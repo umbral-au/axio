@@ -1194,7 +1194,8 @@ Compaction content and the model's view of history are shared with
   `desktop/tests/window/agents.rs`). A file that changed meanwhile is not
   written (`stopped_malformed_declined_or_stale_review_cannot_write` in
   `tests/cli/desktop.rs`). A question ends with its engine, as at a
-  log-out, and the terminal client does not keep one. ·
+  log-out, and the terminal client does not keep one. Not tested on
+  Windows. ·
   **Docs.** [Desktop](../architecture.md#desktop)
 
 ## SES-050 · Branch a running session at a clean cut
