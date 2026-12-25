@@ -109,7 +109,7 @@ Invoke-WebRequest "$url/$name" -OutFile $name
 Invoke-WebRequest "$url/SHA256SUMS" -OutFile SHA256SUMS
 $expected = (Select-String -Path SHA256SUMS -SimpleMatch "  $name").Line.Split(" ")[0]
 if ((Get-FileHash $name -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
-Expand-Archive $name -DestinationPath alpha
+Expand-Archive -Force $name -DestinationPath alpha
 $bin = "$env:LOCALAPPDATA\Programs\axio-alpha"
 New-Item -ItemType Directory -Force $bin | Out-Null
 Move-Item -Force alpha\axio.exe "$bin\axio-alpha.exe"
