@@ -7,6 +7,11 @@ import tempfile
 
 if sys.platform.startswith("linux"):
     subprocess.run(["cargo", "fmt", "--all", "--", "--check"], check=True)
+else:
+    # Linux ran these with the other CI tests. Only here is there the zsh or
+    # the PowerShell that people paste the install steps into.
+    subprocess.run([sys.executable, "-B", "-m", "unittest", "discover",
+                    "-s", ".github/ci", "-p", "test_install.py"], check=True)
 subprocess.run(["cargo", "clippy", "--locked", "--workspace", "--all-targets",
                 "--", "-D", "warnings"], check=True)
 

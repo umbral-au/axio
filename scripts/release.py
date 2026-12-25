@@ -34,10 +34,10 @@ def check_tag(tag):
 
 
 def check_readme(text, version):
-    """The guide at the release commit must install this release."""
-    for line in (f"version={version}\n", f'$version = "{version}"\n'):
-        if line not in text:
-            raise ValueError(f"README.md does not install {version}. Update both install steps.")
+    """Every install step at the release commit must install this release."""
+    named = set(re.findall(r'(?m)^ *(\$?)version ?= ?"?([^"\s]+)"?$', text))
+    if named != {("", version), ("$", version)}:
+        raise ValueError(f"README.md does not install {version}. Update every install step.")
 
 
 def notes(changelog, version, base, ready=False):

@@ -349,10 +349,11 @@ class MarkdownReadTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(changes.markdown_reads(path, text), [])
 
-    def test_only_the_always_checked_guide_test_may_read_public_markdown(self):
+    def test_only_the_always_checked_guide_tests_may_read_public_markdown(self):
         reader = 'Path("README.md").read_text()'
-        self.assertEqual(changes.markdown_reads(".github/ci/test_public_docs.py", reader), [])
-        self.assertTrue(changes.markdown_reads("scripts/test_public_docs.py", reader))
+        for name in ("test_public_docs.py", "test_install.py"):
+            self.assertEqual(changes.markdown_reads(f".github/ci/{name}", reader), [])
+            self.assertTrue(changes.markdown_reads(f"scripts/{name}", reader))
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         step = workflow.split("- name: Check repository privacy", 1)[1].split("- name:", 1)[0]
         self.assertNotIn("if:", step)

@@ -62,8 +62,9 @@ also look up a topic with `axio help auth set`.
 
 Alphas are opt-in prereleases on the [releases page](https://github.com/umbral-au/axio/releases)
 for macOS on Apple silicon, Linux on x86-64 and Windows on x86-64. These
-steps install `0.1.0-alpha.2`. Until the releases page lists it, use the
-[steps for `0.1.0-alpha.1`](https://github.com/umbral-au/axio/blob/v0.1.0-alpha.1/README.md#install-the-alpha).
+steps install `0.1.0-alpha.2`. Until the releases page lists it, change
+the version in them to `0.1.0-alpha.1`, which has no Mac app and whose Mac
+command is unsigned.
 
 Check each download against the release's `SHA256SUMS`, which shows that
 the file is the one the release published, not who built it. From
@@ -135,8 +136,17 @@ On Windows, in PowerShell:
 }
 ```
 
-Then add this function to your PowerShell profile (`notepad $PROFILE`),
-which gives the alpha its own `AXIO_DIR` for each run:
+Then open your PowerShell profile:
+
+```powershell
+if (!(Test-Path $PROFILE)) { New-Item -Force $PROFILE | Out-Null }
+notepad $PROFILE
+```
+
+Add this function to it, which gives the alpha its own `AXIO_DIR` for each
+run, and open a new window. If PowerShell then says that running scripts is
+disabled, allow your own with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 ```powershell
 function axio-alpha {
@@ -158,18 +168,28 @@ beside the same `SHA256SUMS`, check it and unpack it:
 version=0.1.0-alpha.2
 name="axio-desktop-$version-aarch64-apple-darwin.zip"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
-curl -fLO "$url/$name"
-curl -fLO "$url/SHA256SUMS"
-shasum -a 256 --check --ignore-missing SHA256SUMS
-ditto -x -k "$name" .
+curl -fLO "$url/$name" &&
+  curl -fLO "$url/SHA256SUMS" &&
+  shasum -a 256 --check --ignore-missing SHA256SUMS &&
+  ditto -x -k "$name" .
 ```
 
 Open the new `Axio Alpha` folder and move **Axio Alpha** to your
 Applications folder. It replaces no earlier Axio app or command and uses
-the `axio` inside it. Its settings and chats are in Axio's usual folders,
+the `axio` inside it. To connect a model, run that `axio` in Terminal.
+To [sign in with ChatGPT](#sign-in-with-chatgpt):
+
+```sh
+"/Applications/Axio Alpha.app/Contents/Helpers/axio" auth login chatgpt
+```
+
+For an API key, end the command with `auth set PROVIDER` instead, such as
+`auth set openai`.
+
+The app's settings and chats are in Axio's usual folders,
 `~/.config/axio` and `~/.local/share/axio`, apart from the folder that the
 alias above gives the command. So the app does not list chats you made
-with that alias, and you set up a provider in each. [Axio Desktop](desktop/README.md)
+with that alias, and you connect a model in each. [Axio Desktop](desktop/README.md)
 describes what it can do. It has no voice controls or sample project. For
 those, [build it from source](desktop/README.md#build-and-open).
 
@@ -177,7 +197,9 @@ those, [build it from source](desktop/README.md#build-and-open).
 
 **Update.** Close any open Axio, then follow the install steps again with
 the new version. It replaces only `axio-alpha` or the app. Settings,
-project trust, saved keys and chats stay where they are. Before you leave
+project trust, saved keys and chats stay where they are. On a Mac, macOS
+may ask whether the signed `axio` may use a key that the unsigned
+`0.1.0-alpha.1` saved. Allow it to keep using that key. Before you leave
 `0.1.0-alpha.1`, rename any endpoint of your own called `chatgpt` in
 `user-settings.json`, and use its new name in `model` and in
 `compaction.thresholds`.
@@ -198,13 +220,22 @@ for each saved key and `axio-alpha auth logout chatgpt` if you signed in.
 On macOS and Windows, keys are in the system's own store, so deleting
 folders leaves them there. Then delete the program,
 `~/.local/bin/axio-alpha` or `%LOCALAPPDATA%\Programs\axio-alpha`, and the
-line you added to your startup file. To remove the app, delete **Axio Alpha**.
+line you added to your startup file.
+
+The app keeps its own keys. Before you delete **Axio Alpha**, run these,
+with `auth remove` once for each provider that the first one lists:
+
+```sh
+"/Applications/Axio Alpha.app/Contents/Helpers/axio" auth list
+"/Applications/Axio Alpha.app/Contents/Helpers/axio" auth remove PROVIDER
+"/Applications/Axio Alpha.app/Contents/Helpers/axio" auth logout chatgpt
+```
 
 Your settings and chats stay in the folder the alias names,
 `~/.local/share/axio-alpha` or `%LOCALAPPDATA%\axio-alpha`. The app's stay in
 `~/.config/axio` and `~/.local/share/axio`, with any unencrypted copies of
 drafts you chose to keep in `desktop` there. Delete those folders too if you
-no longer want them. Other Axio builds may use the app's folders.
+no longer want them. Other Axio builds may use the app's folders and keys.
 
 ## Choose a model
 
@@ -240,7 +271,8 @@ never switches to file storage. Custom endpoints use their own variables.
 ### Sign in with ChatGPT
 
 From `0.1.0-alpha.2`, run these commands in a terminal on the machine
-with your browser.
+with your browser. If you have only the Mac app, `axio` stands for
+`"/Applications/Axio Alpha.app/Contents/Helpers/axio"`.
 
 On macOS, your first ChatGPT sign-in uses private files by default.
 Programs running as you can read both the key and the account file.

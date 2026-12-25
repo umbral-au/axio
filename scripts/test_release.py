@@ -11,7 +11,7 @@ VERSION = release.VERSION
 TAG = f"v{VERSION}"
 SHA = "c" * 40
 BASE = f"https://github.com/example/axio/blob/{SHA}"
-README = f'version={VERSION}\n$version = "{VERSION}"\n'
+README = f'version={VERSION}\nversion={VERSION}\n    $version = "{VERSION}"\n'
 CHANGELOG = f"""# Changelog
 
 ## Unreleased
@@ -186,10 +186,12 @@ class Check(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_a_guide_that_installs_another_release_is_refused(self):
-        for old in (f"version={VERSION}\n", f'$version = "{VERSION}"\n'):
-            self.readme.write_text(README.replace(old, old.replace(VERSION, "0.0.1")),
-                                   encoding="utf-8")
+        steps = README.splitlines(keepends=True)
+        for step in range(len(steps)):
+            changed = list(steps)
+            changed[step] = steps[step].replace(VERSION, "0.0.1")
+            self.readme.write_text("".join(changed), encoding="utf-8")
             _, run = fake()
-            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "does not install"):
+            with self.subTest(step=step), self.assertRaisesRegex(ValueError, "does not install"):
                 self.check(run)
             self.assertFalse(self.out.exists())

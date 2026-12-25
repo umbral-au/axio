@@ -125,11 +125,12 @@ download, with its licence, a link to its source and the licence texts
 word for word. `scripts/notices.py` writes it while packaging, from the
 locked dependencies of that platform and from the Rust standard library
 of the pinned toolchain. The app's file covers the app and the `axio`
-inside it. To read one without packaging, run:
+inside it. To read one without packaging, name the program. The second
+line is for the Mac app and needs a Mac:
 
 ```sh
-python3 scripts/notices.py axio               # the command on this computer
-python3 scripts/notices.py axio-desktop axio  # the Mac app, on a Mac
+python3 scripts/notices.py axio
+python3 scripts/notices.py axio-desktop axio
 ```
 
 Packaging fails if the packed file leaves out a dependency that
@@ -241,11 +242,12 @@ repository or on GitHub.
    gh run download RUN --name candidate-attempt-N --dir ../axio-alpha.2/candidate
    ```
 
-2. Sign the Mac files and send them to Apple:
+2. Sign the Mac files and send them to Apple. The first name is the
+   certificate's, the second the saved notary login's:
 
    ```sh
-   export AXIO_SIGNING_IDENTITY="..."   # the certificate's name
-   export AXIO_NOTARY_PROFILE="..."     # the saved notary login
+   export AXIO_SIGNING_IDENTITY="..."
+   export AXIO_NOTARY_PROFILE="..."
    python3 -B scripts/sign.py sign ../axio-alpha.2/candidate ../axio-alpha.2/signed
    ```
 
@@ -254,10 +256,10 @@ repository or on GitHub.
    a timestamp, and no entitlements. It waits for Apple's answer and
    writes `signed` only if Apple accepts, with the approval attached to
    the app.
-3. Decide whether the release is ready:
+3. Decide whether the release is ready. The team ID has ten characters:
 
    ```sh
-   export AXIO_SIGNING_TEAM="..."       # the ten-character team ID
+   export AXIO_SIGNING_TEAM="..."
    python3 -B scripts/sign.py ready ../axio-alpha.2/candidate ../axio-alpha.2/signed ../axio-alpha.2/final
    ```
 
