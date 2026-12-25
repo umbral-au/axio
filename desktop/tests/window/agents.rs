@@ -19,6 +19,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--asked" => asked(handle, cx).await,
         "--place" => place(handle, cx).await,
         "--after" => after(handle, cx).await,
+        "--commands" => commands(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -313,6 +314,18 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     restart(cx);
     click(cx, 1);
     assert_eq!(question(handle, cx), first, "an early click approved it");
+    let approve = |cx: &mut AsyncApp| {
+        let (turn, request) = first.unwrap();
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::DecideAction(turn, request, true), w, cx)
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    // The button is not the only guard.
+    approve(cx);
+    assert_eq!(question(handle, cx), first, "approved before it was read");
     // Pressed too early, and let go of in time.
     press_approve(handle, cx, true, 1);
     ready(handle, cx).await;
@@ -329,6 +342,49 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     click(cx, 1);
     assert_eq!(question(handle, cx), first, "the time did not start again");
+    ready(handle, cx).await;
+    // It did not draw while it was behind another window.
+    handle
+        .update(cx, |app, w, cx| app.switched_window(w, cx))
+        .unwrap();
+    click(cx, 1);
+    assert_eq!(
+        question(handle, cx),
+        first,
+        "a switch of windows was missed"
+    );
+    ready(handle, cx).await;
+    // A picker covers the question.
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Commands, w, cx))
+        .unwrap();
+    draw(handle, cx);
+    approve(cx);
+    assert_eq!(question(handle, cx), first, "approved behind a picker");
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
+    click(cx, 1);
+    assert_eq!(
+        question(handle, cx),
+        first,
+        "a picker did not stop the time"
+    );
+    ready(handle, cx).await;
+    // Another project with the same name changes what the question calls this
+    // folder.
+    let twin = folder("reef").join("shore");
+    std::fs::create_dir(&twin).unwrap();
+    let twin = crate::project::Project::open(&twin).unwrap();
+    handle
+        .update(cx, |app, _, _| app.projects.push(twin))
+        .unwrap();
+    draw(handle, cx);
+    click(cx, 1);
+    assert_eq!(question(handle, cx), first, "a new folder name was missed");
+    handle
+        .update(cx, |app, _, _| drop(app.projects.pop()))
+        .unwrap();
+    std::fs::remove_dir(folder("reef").join("shore")).unwrap();
     ready(handle, cx).await;
 
     // The button is the fourth control after the prompt.
@@ -384,6 +440,66 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ready(handle, cx).await;
     click(cx, 1);
     assert_eq!(question(handle, cx), None, "the click was lost");
+}
+
+// A long command and one that runs another open in full, and then ask again.
+async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::{press_approve, wait_for_answer};
+    let shell = |command: &str| json!({"tool_call":{"id":command,"name":"shell","arguments":{"command":command}}});
+    let long = format!("echo {}> long.txt", "tide ".repeat(200));
+    let calls = [&long, "echo low > low.txt && echo tide > tide.txt"].map(shell);
+    until(handle, cx, "the last chat", |app| {
+        !app.projects.iter().any(|p| p.loading)
+    })
+    .await;
+    send(handle, cx, "commands", 2, calls.into_iter().collect()).await;
+    for (file, reason) in [
+        ("long.txt", "did not fit"),
+        ("tide.txt", "more than one command"),
+    ] {
+        asks(handle, cx).await;
+        draw(handle, cx);
+        press(handle, cx, "review-action");
+        ready(handle, cx).await;
+        let request = handle
+            .read_with(cx, |app, _| {
+                let shown = crate::transcript::blocks(app.project().chat(), false);
+                let mut runs = shown.iter().flat_map(|b| &b.runs);
+                assert!(runs.any(|r| r.text.contains(reason)), "{reason}");
+                let (_, review) = app.project().chat().agent.pending_review().unwrap();
+                assert!(review.open);
+                review.request
+            })
+            .unwrap();
+        for accept in [false, true] {
+            press_approve(handle, cx, true, 1);
+            press_approve(handle, cx, false, 1);
+            handle
+                .update(cx, |app, w, _| {
+                    assert!(app.confirming && w.has_active_prompt(), "asked only once");
+                    let (_, review) = app.project().chat().agent.pending_review().unwrap();
+                    assert_eq!(review.request, request);
+                })
+                .unwrap();
+            assert!(!folder("shore").join(file).exists());
+            draw(handle, cx);
+            answer(handle, cx, usize::from(accept)).await;
+            wait_for_answer(handle, cx).await;
+            if !accept {
+                ready(handle, cx).await;
+            }
+        }
+        until(handle, cx, "the command", |app| {
+            let review = app.project().chat().agent.pending_review();
+            review.is_none_or(|(_, review)| review.request != request)
+        })
+        .await;
+    }
+    assert_eq!(finish(handle, cx).await, "Complete");
+    for file in ["long.txt", "low.txt", "tide.txt"] {
+        assert!(folder("shore").join(file).exists(), "{file}");
+        std::fs::remove_file(folder("shore").join(file)).unwrap();
+    }
 }
 
 // Started with the project, after a crash while its turn worked alone.

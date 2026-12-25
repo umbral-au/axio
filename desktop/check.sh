@@ -386,6 +386,7 @@ if made() != ["reef/early.txt", "reef/late.txt", "shore/last.txt", "shore/made.t
     sys.exit("An agent changed a file that nobody approved.")
 if list((state / "runs").iterdir()):
     sys.exit("Turns that were listed left folders behind.")
+agents_trial(agents / "shore", "--commands")
 # New worktrees go beside the project, so it gets a folder of its own.
 shore = root / "shore"
 launch = shore / "main"

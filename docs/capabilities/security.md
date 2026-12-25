@@ -80,10 +80,12 @@ in the target architecture. The user-facing behaviour is in
   `a_decline_reason_reaches_the_tool_result_without_touching_the_file_or_draft`
   and `a_command_decline_sends_the_reason_in_the_next_request_only_as_tool_output`.
   In Axio Desktop a short command or change shows whole above the button
-  that approves it, with the folder. Any other opens in full first. A
-  click counts once the text has been on screen in the front window for
-  700 ms, and a held key never does (tests in `desktop/src/question.rs`,
-  and `decide` in `desktop/tests/window/agents.rs`).
+  that approves it, with the folder. Any other opens in full first, and a
+  command that may run more than one always does. A command opened in full
+  asks a second time. A click counts once the text has been on screen in
+  the front window for 700 ms, and a held key never does (tests in
+  `desktop/src/question.rs`, and `decide` and `commands` in
+  `desktop/tests/window/agents.rs`).
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash
   of the policy. A command's prompt offers `Yes, once`, `Yes for this

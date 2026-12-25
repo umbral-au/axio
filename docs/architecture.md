@@ -69,8 +69,10 @@ it ended or what it waits for. A turn returns to its chat, or opens its
 project when chosen. The earlier messages load once its engine has let go
 of the session. A folder from another version can be named and stopped but
 not answered. A window that follows a turn makes a damaged `desktop` file
-again. A folder that still cannot be followed stays for a week, and for as
-long as its engine works.
+again. If two apps do that at once, only the later file keeps the name, so
+the engine sees only that app. A folder in the file's place is moved aside
+and goes with the turn. A turn's folder that still cannot be followed stays
+for a week, and for as long as its engine works.
 
 [`axio runs`](../src/runs.rs) lists the turns that have not ended, oldest
 first. A turn is `starting` for up to a minute after Desktop sent it,
@@ -80,11 +82,12 @@ time of a waiting turn is when its record last grew. `--json` writes one
 object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
 `retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
 `null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
-`null`). It prints no prompt, reply, command or file name. A turn from
-another version or with a damaged `about` has no `doing`. `axio runs stop
-ID` writes `stop` and waits up to 10 seconds for the lock. It exits 1 if
-the turn still works then, or had already ended. The command cannot answer
-a question or write `keep`.
+`null`). It prints no prompt, reply, command or file name, and escapes
+control and direction characters in `project`. A turn from another version
+or with a damaged `about` has no `doing`. `axio runs stop ID` writes `stop`
+and waits up to 10 seconds for the lock. It exits 1 if the turn still works
+then, or had already ended, and 2 for an empty ID. The command cannot
+answer a question or write `keep`.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -114,9 +117,11 @@ The adapter checks the active run, open review and editor state. An
 approval counts only for a request that has been on screen for at least
 700 milliseconds, either whole [above its
 button](../desktop/src/question.rs) or open in the full view. Above the
-button goes a command of up to six rows, or a change of up to twelve lines that
-fit without wrapping, in printable ASCII only. Any other command asks a
-second time after the full view. The time starts again when the request,
+button goes a command of up to six rows, or a change of up to twelve lines
+that fit without wrapping, in printable ASCII only. A command there also
+has no two spaces in a row and no `;`, `&`, `|`, backtick, `$(`, `<(` or
+`>(`, not even in quotes. The full view says which of these it was. Any
+other command asks a second time after the full view. The time starts again when the request,
 its text or folder changes and when the window was not in front. Each
 request has a button of its own that takes no press before then, so a
 press that began earlier ends nowhere, and a held key does not count. The
@@ -137,7 +142,8 @@ The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
 known tokens and private keys in [token.rs](../src/redact/token.rs).
 [Desktop's rules](../desktop/src/agent/redact.rs) also hide every other
-long value and then except paths, commits and test names. They run on the
+long value and then except paths, commits and test names. They first
+remove whole terminal sequences, which could split a name, and run on the
 whole output, before the chat leaves out its middle.
 
 A saved review turn with file edits can return a digest of the complete
