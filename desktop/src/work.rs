@@ -248,6 +248,25 @@ pub fn executable() -> std::io::Result<PathBuf> {
     }
 }
 
+/// `text` with each `axio auth` as a command to paste. An `axio` that a shell
+/// finds by name may be missing or keep its keys in another folder.
+pub fn runnable(text: &str) -> String {
+    executable().map_or_else(|_| text.to_owned(), |engine| pasted(text, &engine))
+}
+
+fn pasted(text: &str, engine: &Path) -> String {
+    let Some(engine) = engine.to_str() else {
+        return text.to_owned();
+    };
+    // The terminal on Windows is cmd.exe, and no path there holds a quote.
+    let engine = if cfg!(windows) {
+        format!("\"{engine}\"")
+    } else {
+        format!("'{}'", engine.replace('\'', r"'\''"))
+    };
+    text.replace("axio auth", &format!("{engine} auth"))
+}
+
 impl Axio {
     pub fn work(&self) -> &Work {
         &self.project().work
@@ -1156,6 +1175,30 @@ pub fn workspace_status(projects: &[Project], selected: usize) -> String {
         agent.history.last().map_or("idle", |a| a.status)
     };
     format!("Window · {running} running · This chat · {state}")
+}
+
+#[test]
+#[cfg(unix)]
+fn a_command_to_paste_reaches_the_engine_through_any_folder_name() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("axio-paste-{}", std::process::id()));
+    for name in ["Axio Alpha.app", "it's $HOME `id` \"5\" !!"] {
+        let engine = root.join(name).join("axio");
+        std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
+        std::fs::write(&engine, "#!/bin/sh\necho \"ran $*\"\n").unwrap();
+        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let command = pasted("axio auth login chatgpt", &engine);
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", &command])
+            .output()
+            .unwrap();
+        assert_eq!(out.stdout, b"ran auth login chatgpt\n", "{command}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        pasted("Run axio doctor.", Path::new("/x/axio")),
+        "Run axio doctor."
+    );
 }
 
 #[test]

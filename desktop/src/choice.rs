@@ -182,9 +182,9 @@ impl Catalogue {
         let name = provider(spec);
         if row.is_none() && !OPEN.contains(&name) {
             return Err(if name == "chatgpt" {
-                format!(
+                crate::work::runnable(&format!(
                     "{spec} is not available. Run axio auth login chatgpt in the terminal or choose another model."
-                )
+                ))
             } else {
                 format!("{spec} is no longer listed. Choose another model.")
             });
@@ -193,7 +193,9 @@ impl Catalogue {
         let key = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name));
         if let Some(variable) = key.and_then(|r| r.needs.as_deref()) {
             return Err(if OPEN.contains(&name) {
-                format!("{spec} needs a key. Run axio auth set {name} in the terminal.")
+                crate::work::runnable(&format!(
+                    "{spec} needs a key. Run axio auth set {name} in the terminal."
+                ))
             } else {
                 format!("{spec} needs a key. {variable} is not set.")
             });

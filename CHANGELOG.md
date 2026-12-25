@@ -339,6 +339,10 @@ was working. They return when you update again.
 
 #### Fixed
 
+- When Desktop asks you to sign in or save a key, it shows the full
+  command, with the `axio` inside the app. Before, that command did not
+  work without a separate install, or saved the key where the app does not
+  look. ([#239](https://github.com/umbral-au/axio/pull/239))
 - The [install steps](README.md#install-the-alpha) for `0.1.0-alpha.1`
   now work when you paste them into a Mac's terminal, and Linux has steps
   of its own. A download that fails or does not match its checksum is no
