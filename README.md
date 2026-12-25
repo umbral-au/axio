@@ -72,21 +72,38 @@ Apple has approved them. The Linux and Windows archives are unsigned
 ([verify a download](docs/alpha.md#verify-a-download)).
 
 Install it as `axio-alpha`, beside any `axio` or `ax` from an earlier
-release, which it never replaces. On macOS or Linux:
+release, which it never replaces. If a download or its check fails,
+nothing is installed: delete the files and run the steps again.
+
+On macOS:
 
 ```sh
 version=0.1.0-alpha.2
-target=aarch64-apple-darwin   # on Linux: x86_64-unknown-linux-gnu
+name="axio-$version-aarch64-apple-darwin.tar.gz"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
-curl -fLO "$url/axio-$version-$target.tar.gz"
-curl -fLO "$url/SHA256SUMS"
-shasum -a 256 --check --ignore-missing SHA256SUMS   # on Linux: sha256sum
-mkdir -p alpha ~/.local/bin
-tar -xzf "axio-$version-$target.tar.gz" -C alpha
-mv alpha/axio ~/.local/bin/axio-alpha
+curl -fLO "$url/$name" &&
+  curl -fLO "$url/SHA256SUMS" &&
+  shasum -a 256 --check --ignore-missing SHA256SUMS &&
+  mkdir -p "axio-$version" ~/.local/bin &&
+  tar -xzf "$name" -C "axio-$version" &&
+  mv "axio-$version/axio" ~/.local/bin/axio-alpha
 ```
 
-`~/.local/bin` must be on your `PATH`. Give the alpha its own
+On Linux:
+
+```sh
+version=0.1.0-alpha.2
+name="axio-$version-x86_64-unknown-linux-gnu.tar.gz"
+url="https://github.com/umbral-au/axio/releases/download/v$version"
+curl -fLO "$url/$name" &&
+  curl -fLO "$url/SHA256SUMS" &&
+  sha256sum --check --ignore-missing SHA256SUMS &&
+  mkdir -p "axio-$version" ~/.local/bin &&
+  tar -xzf "$name" -C "axio-$version" &&
+  mv "axio-$version/axio" ~/.local/bin/axio-alpha
+```
+
+On both, `~/.local/bin` must be on your `PATH`. Give the alpha its own
 `AXIO_DIR`, so its settings, keys and sessions stay apart from any
 other build, by adding this line to your shell's startup file, such as
 `~/.zshrc` or `~/.bashrc`:
@@ -102,17 +119,20 @@ signature and Apple's approval online. If it refuses, see
 On Windows, in PowerShell:
 
 ```powershell
-$version = "0.1.0-alpha.2"
-$name = "axio-$version-x86_64-pc-windows-msvc.zip"
-$url = "https://github.com/umbral-au/axio/releases/download/v$version"
-Invoke-WebRequest "$url/$name" -OutFile $name
-Invoke-WebRequest "$url/SHA256SUMS" -OutFile SHA256SUMS
-$expected = (Select-String -Path SHA256SUMS -SimpleMatch "  $name").Line.Split(" ")[0]
-if ((Get-FileHash $name -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
-Expand-Archive -Force $name -DestinationPath alpha
-$bin = "$env:LOCALAPPDATA\Programs\axio-alpha"
-New-Item -ItemType Directory -Force $bin | Out-Null
-Move-Item -Force alpha\axio.exe "$bin\axio-alpha.exe"
+& {
+    $ErrorActionPreference = "Stop"
+    $version = "0.1.0-alpha.2"
+    $name = "axio-$version-x86_64-pc-windows-msvc.zip"
+    $url = "https://github.com/umbral-au/axio/releases/download/v$version"
+    Invoke-WebRequest "$url/$name" -OutFile $name
+    Invoke-WebRequest "$url/SHA256SUMS" -OutFile SHA256SUMS
+    $expected = (Select-String -Path SHA256SUMS -SimpleMatch "  $name").Line.Split(" ")[0]
+    if ((Get-FileHash $name -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
+    Expand-Archive -Force $name -DestinationPath "axio-$version"
+    $bin = "$env:LOCALAPPDATA\Programs\axio-alpha"
+    New-Item -ItemType Directory -Force $bin | Out-Null
+    Move-Item -Force "axio-$version\axio.exe" "$bin\axio-alpha.exe"
+}
 ```
 
 Then add this function to your PowerShell profile (`notepad $PROFILE`),
