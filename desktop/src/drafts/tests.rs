@@ -1302,9 +1302,10 @@ fn an_agents_change_while_the_project_was_closed_loses_neither_version() {
         agent.keep().unwrap();
         agent.leave();
         let turn = fs::read_dir(base.join("runs")).unwrap().next().unwrap();
+        let turn = turn.unwrap().path();
         let mut next = Chat::default();
         if !closed {
-            next.agent.attach(&turn.unwrap().path()).unwrap();
+            next.agent.attach(&turn).unwrap();
         }
         let mut away = Returned {
             root: root.to_path_buf(),
@@ -1328,6 +1329,15 @@ fn an_agents_change_while_the_project_was_closed_loses_neither_version() {
             assert!(p.save().is_err() && p.save_all().is_err());
             assert_eq!(on_disk(), "agent");
             assert_eq!(p.flush_recovery(true).unwrap(), 0);
+        }
+        // Until the turn ends, the engine still writes to the folders.
+        if closed {
+            away.chat.agent.attach(&turn).unwrap();
+        }
+        while away.chat.agent.running() {
+            assert!(Instant::now() < end, "the turn did not end");
+            away.pump();
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }

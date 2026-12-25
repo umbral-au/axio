@@ -144,8 +144,10 @@ including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
 
 Desktop reads the record line by line, up to 4 MiB each. That holds the
-longest hunk with every byte escaped, which the build checks. A longer
-line ends the turn with a reason of its own.
+longest hunk with every byte escaped, which the build checks. The record
+leaves texts over 4 KiB out of a call's arguments, such as a whole new
+file, because Desktop only names what the call is about. A longer line
+ends the turn with a reason of its own.
 
 The adapter keeps each message and step of a turn with the item id the
 engine gave it. Ids increase in start order, so the

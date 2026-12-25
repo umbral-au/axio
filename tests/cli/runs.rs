@@ -410,6 +410,42 @@ fn working_alone_makes_a_change_of_any_length() {
 }
 
 #[test]
+fn the_record_names_a_long_new_file_without_its_text() {
+    let w = Workspace::new();
+    // Each of these takes four bytes in an event.
+    let text = "\"\\".repeat(100 * 1024);
+    let write = |path: &str| {
+        let arguments = json!({"path":path,"content":text});
+        json!([{"tool_call":{"id":"file","name":"write_file","arguments":arguments}}])
+    };
+    let named = |events: &[Value]| -> Value {
+        let call = events
+            .iter()
+            .find(|e| e["type"] == "item.completed" && e["item"]["type"] == "tool_call");
+        serde_json::from_str(call.unwrap()["item"]["arguments"].as_str().unwrap()).unwrap()
+    };
+    let mut turn = begin(&w, "alone", write("made.txt"), &[]);
+    let events = turn.end();
+    assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
+    assert!(fs::read_to_string(w.work().join("made.txt")).unwrap() == text);
+    assert_eq!(named(&events), json!({"path":"made.txt"}));
+
+    // Other programs that read the events still get all of it.
+    let script = json!({"replies":[write("other.txt"), [{"text":"finished"}]]});
+    w.put("script.json", &script.to_string());
+    let output = axio_in(&w, &["--print", "--json", "change"])
+        .env(SCRIPT, w.0.join("script.json"))
+        .output()
+        .unwrap();
+    let events: Vec<_> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(named(&events)["content"] == text);
+}
+
+#[test]
 fn a_long_change_waits_like_any_other_when_nobody_let_the_turn_go_on() {
     let w = Workspace::new();
     let path = w.work().join("task.txt");

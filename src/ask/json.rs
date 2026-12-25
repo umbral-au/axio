@@ -286,6 +286,21 @@ fn item(item: &Item) -> Value {
     }
 }
 
+/// Leaves long texts, such as a whole new file, out of a call's arguments.
+/// Desktop only names what the call is about, and reads lines up to a limit.
+pub(super) fn shorten(event: &mut Value) {
+    const TEXT: usize = 4096;
+    let Some(Value::String(arguments)) = event.pointer_mut("/item/arguments") else {
+        return;
+    };
+    if arguments.len() <= TEXT {
+        return;
+    }
+    let mut named: serde_json::Map<_, _> = serde_json::from_str(arguments).unwrap_or_default();
+    named.retain(|_, value| value.as_str().is_some_and(|text| text.len() <= TEXT));
+    *arguments = Value::Object(named).to_string();
+}
+
 /// One Core event as a line's object, or `None` for an event this
 /// version does not encode.
 pub(super) fn event(event: Event<'_>, session: &str) -> Option<Value> {

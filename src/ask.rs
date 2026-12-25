@@ -1175,7 +1175,10 @@ impl Host<'_> {
                 Event::ItemCompleted { .. } => Ok(()),
                 _ => self.replied(),
             };
-            if let Some(value) = json::event(event, self.session.id()) {
+            if let Some(mut value) = json::event(event, self.session.id()) {
+                if self.review.is_some() {
+                    json::shorten(&mut value);
+                }
                 shown = shown.and(self.out.line(&value));
             }
             if matches!(event, Event::TurnStarted) {

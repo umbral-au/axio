@@ -1276,7 +1276,8 @@ They can change files outside the project and use the network. Deny rules
 in your settings still apply. The turn pauses for you if it wants to
 change a file with unsaved edits, and goes on once you save them. Hidden
 paths, background processes and commands over one line are refused. A
-long change is not, though the agent cannot change files over 8 MiB.
+long change is not, though the agent cannot change files over 8 MiB. One
+reply holds up to 256 KiB, so a longer new file takes several changes.
 **Review this turn** can undo its file edits but not the effects of its
 commands. For work you may want to throw away,
 [send the prompt in a new worktree](#send-a-prompt-in-a-new-worktree).
