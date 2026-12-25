@@ -152,6 +152,8 @@ Publish `v0.1.0-alpha.2` only when all of these hold:
 - `CHANGELOG.md` has a finished section for this exact version, with
   breaking changes first. The release workflow refuses a section whose
   heading still says unreleased.
+  The release page shows that section down to **Every change**, then a
+  link to the rest.
 - The README, command help and migration notes match the release
   commit, including [Install the alpha](../README.md#install-the-alpha).
 - Clean-machine results are recorded. For the command these are the

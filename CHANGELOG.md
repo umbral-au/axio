@@ -8,17 +8,55 @@ adds its entry under Unreleased.
 
 ## 0.1.0-alpha.2 (unreleased candidate)
 
-This alpha adds Axio Desktop for Macs with Apple silicon as its own
-download. It installs beside earlier releases and replaces none of them.
-Names marked as working names, such as `AXIO_DIR`, may still change.
+Axio is a coding agent. You ask for a change in plain words, and it reads
+your project, proposes edits and runs commands. By default it asks you
+before each edit or command. It needs a model: your ChatGPT plan, an API
+key, or a server on your own machine. This is an early alpha for people
+who like to try things.
 
 ### Breaking
 
-- Rename any custom endpoint called `chatgpt` and update its model
-  references. Axio reserves this name for ChatGPT plan access
-  ([#115](https://github.com/umbral-au/axio/pull/115)).
+- Axio now reserves the name `chatgpt` for ChatGPT plan access. If you
+  defined your own endpoint with that name, Axio refuses its models until
+  you rename it in `user-settings.json` and use the new name in `model`.
+  Your chats stay ([#115](https://github.com/umbral-au/axio/pull/115)).
 
-### Added
+### What is new
+
+- **[An app for Mac](README.md#axio-desktop-on-a-mac).** Ask, review
+  edits, read changes, edit files and use a terminal in one window.
+- **[Sign in with ChatGPT](README.md#sign-in-with-chatgpt)** to use your
+  plan instead of an API key.
+- **More in the terminal.** Add a message while Axio works, read the whole
+  diff before you approve it, find an earlier chat and choose a theme.
+- **Safer projects.** A project's own ask and deny rules apply before you
+  trust its folder.
+
+### Good to know
+
+- Mac files are published only once they are signed and Apple has approved
+  them. Linux and Windows files are not signed. Check every download
+  against `SHA256SUMS`.
+- The app needs Apple silicon and macOS 15 or later. There is no app
+  download for Linux or Windows, and no voice in this one.
+- The app and an `axio-alpha` set up as the README shows keep separate
+  settings and chats.
+- Nothing updates Axio for you. Commands it runs have no sandbox, so read
+  each one before you approve it.
+- Requests go to the provider you choose and may cost money.
+
+### Install, update, go back or remove
+
+[Install the alpha](README.md#install-the-alpha) for your computer. It sits
+beside any earlier Axio and replaces none. To update from
+`0.1.0-alpha.1`, follow the same steps. Your settings, keys and chats stay.
+[Go back or remove it](README.md#update-go-back-or-remove) at any time.
+After going back, `0.1.0-alpha.1` leaves out messages you sent while Axio
+was working. They return when you update again.
+
+### Every change
+
+#### Added
 
 - [Axio Desktop for Mac](README.md#axio-desktop-on-a-mac) as a download
   with the matching `axio` inside. It needs Apple silicon and macOS 15 or
@@ -299,7 +337,7 @@ Names marked as working names, such as `AXIO_DIR`, may still change.
 - Check queued prompts with `/queue`, bring them back with `/queue edit`
   or stop the turn and recover them with `/stop`.
 
-### Fixed
+#### Fixed
 
 - `axio ask` now runs as a [background job of a script](README.md#run-one-task)
   (`axio ask … &`) instead of stopping with "Could not register the

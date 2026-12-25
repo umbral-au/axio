@@ -51,6 +51,16 @@ class Notes(unittest.TestCase):
         self.assertNotIn(f"## {VERSION}", text)
         self.assertTrue(text.endswith("\n"))
 
+    def test_the_full_list_stays_in_the_changelog_behind_a_link(self):
+        """The release page is for somebody who has never seen Axio."""
+        changelog = (f"## {VERSION}\n\nWhat it is.\n\n### Breaking\n\n- Rename it.\n\n"
+                     "### Every change\n\n#### Added\n\n- A small detail.\n\n## 0.0.1\n\nOld.\n")
+        text = release.notes(changelog, VERSION, BASE)
+        self.assertIn("- Rename it.", text)
+        self.assertNotIn("A small detail", text)
+        self.assertIn(f"]({BASE}/CHANGELOG.md)", text)
+        self.assertLess(text.index("Rename it"), text.index("### Verify downloads"))
+
     def test_notes_say_what_is_unsigned_and_what_checksums_show(self):
         for ready in (False, True):
             text = release.notes(CHANGELOG, VERSION, BASE, ready)

@@ -9,6 +9,8 @@ from rehearse import ROOT, VERSION, check_revision
 
 # A link target with neither a scheme nor a leading `#` is a repository path.
 RELATIVE_LINK = re.compile(r"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#)([^)\s]+)\)")
+# Everything below this heading stays in the changelog, behind a link.
+DETAILS = "\n### Every change\n"
 # Heads the draft until scripts/sign.py writes the final notes.
 PENDING = """> **Not ready to publish.** The Mac files are missing. They still need a
 > signature and Apple's approval.
@@ -56,6 +58,9 @@ def notes(changelog, version, base, ready=False):
         raise ValueError(f"CHANGELOG.md's section for {version} is empty.")
     if "Breaking" in re.findall(r"(?m)^### (.+)$", body)[1:]:
         raise ValueError(f"CHANGELOG.md must list Breaking changes first in {version}.")
+    page, details, _ = body.partition(DETAILS)
+    if details:
+        body = f"{page}{DETAILS}\nThe [changelog](CHANGELOG.md) lists every change.\n"
     body = RELATIVE_LINK.sub(lambda link: f"]({base}/{link[1]})", body)
     return ("" if ready else PENDING) + body + "\n" + NOTICE.format(
         base=base, mac=MAC if ready else "")
