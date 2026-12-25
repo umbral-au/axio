@@ -1,7 +1,7 @@
 // A confirmation is for one project and one view of its changes. Compare
 // that view with a fresh read before asking, then recheck the Git plan on
 // the worker immediately before writing.
-use super::{Change, Scope, Snapshot, commit, stage};
+use super::{Change, Kind, Scope, Snapshot, commit, stage};
 use crate::{Axio, Dock, Project, drafts, project};
 use gpui::{Context, PromptButton, PromptLevel, Window};
 use std::path::PathBuf;
@@ -70,6 +70,7 @@ impl Project {
             || self.reference.is_some()
             || self.stale
             || self.comparing
+            || self.inspecting
             || self.git_writing
             || self.work.running()
         {
@@ -107,13 +108,16 @@ impl Project {
     }
 
     pub fn index_target(&self, owner: usize) -> Option<IndexTarget> {
+        let snapshot = self.current_changes()?;
+        let file = snapshot.files.get(self.patch?)?;
         let action = match self.change_scope {
             Scope::Staged => stage::Action::Unstage,
             Scope::Unstaged | Scope::Untracked => stage::Action::Stage,
-            Scope::Tracked => return None,
+            // Other files here may be staged in part already. Unstaged shows
+            // what staging one of those would add.
+            Scope::All if file.kind == Kind::Untracked => stage::Action::Stage,
+            Scope::All | Scope::Tracked => return None,
         };
-        let snapshot = self.current_changes()?;
-        let file = snapshot.files.get(self.patch?)?;
         self.can_review_file(file).then(|| IndexTarget {
             target: self.git_target(owner, snapshot, std::slice::from_ref(file)),
             action,

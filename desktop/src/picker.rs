@@ -424,6 +424,7 @@ impl Picker {
                         ReopenFile,
                     ),
                     ("Toggle changes", keys::hint("⌘2", "Ctrl+2"), Changes),
+                    ("Review all changes", "", CompareScope(changes::Scope::All)),
                     (
                         "Review staged files",
                         "",
@@ -440,7 +441,7 @@ impl Picker {
                         CompareScope(changes::Scope::Untracked),
                     ),
                     (
-                        "Review all tracked files",
+                        "Review tracked files",
                         "",
                         CompareScope(changes::Scope::Tracked),
                     ),

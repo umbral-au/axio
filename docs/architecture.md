@@ -213,6 +213,17 @@ from HEAD or the index with each other or with files on disk. A
 the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
+Changed hidden files are compared last, so they never use up a limit that
+a listed file needs, and are only counted.
+
+The [workspace](../desktop/src/workspace.rs) lets one worker per project
+read Git for Changes. Opening the pane, a finished tool step that may have
+written and the end of a turn mark the snapshot out of date and ask for
+a refresh. No timer does. A request made during a read starts when it
+ends, and a view chosen meanwhile replaces that read's result. A refresh
+swaps the snapshot behind the list and moves the scroll offset with the
+file being read. If that file's patch changed, the old snapshot stays,
+marked out of date, and nothing in it can be staged or quoted.
 
 [Commit history](../desktop/src/changes/history.rs) lists up to 100
 commits reachable from HEAD and rechecks the selected full ID. For a
@@ -263,8 +274,12 @@ The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
 before switching tabs. Adding an expanded patch to a draft checks the
 project, chat, comparison, path and patch digest again before insertion.
-Only the explicit untracked view lists nonignored new files and reads
-eligible local text through the same guarded file reader. Unsaved edits have
+**All changes** and the untracked view list nonignored new files with one
+further Git call and read eligible local text through the same guarded
+file reader. One function adds new files to either list, so both screen
+them alike. Together the files of a combined list share the limits on
+files and patch text. The snapshot counts what it leaves out, and only
+an empty one that left nothing out counts as unchanged. Unsaved edits have
 a separate comparison against the editor's last loaded or saved text.
 It uses the same line alignment as Git previews. After trimming a shared
 prefix and suffix, both compare at most two million pairs of lines in
@@ -400,7 +415,7 @@ confirmation. An agent reply keeps message boundaries across retries.
 The result distinguishes a declined request from a failed turn and
 displays usage and estimated cost only when the engine supplies them.
 
-The latest finished agent turn can link to tracked project changes after
+The latest finished agent turn can link to all project changes after
 a successful write. The conversation rechecks its run ID and opens the
 existing project comparison on request, including other saved edits.
 The [shortcut guide](../desktop/src/picker/shortcuts.rs) renders the active

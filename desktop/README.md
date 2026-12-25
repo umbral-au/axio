@@ -1061,36 +1061,46 @@ Windows command can finish later. Returning to the window checks again.
   displayed text without the margin. Selecting across a replacement
   includes both its old and new lines. Choose **Edit** to return to
   the draft with its undo history intact.
-- In a Git working tree, the first visit also compares tracked files
-  on disk with HEAD. Expand a file to inspect its patch. **Refresh**
-  takes a new snapshot. The snapshot is marked out of date after you
-  save a file, submit a command in the terminal or a turn ends. Typing
-  without pressing Return leaves it alone. Refresh yourself after
-  switching branches or changing files elsewhere, which can go
-  undetected.
+- In a Git working tree, **All changes** shows every file that differs
+  from the last commit, new files included. Each row says **New**,
+  **Changed** or **Deleted**. Expand a file to inspect its patch.
+
+Changes compares again by itself when you open it, when an agent
+finishes a step that can write files, and when a turn ends. Your open
+patch, page, scroll position and focus stay. If the file you are reading
+changes again, you keep the patch you have, marked out of date, until you
+close it or choose **Refresh**. The list is also marked out of date after
+you save a file or submit a command in the terminal. Typing without
+pressing Return leaves it alone. Refresh yourself after switching
+branches or changing files elsewhere while Changes is open.
 
 Choose what to review in Changes.
 
 | View | What it compares |
 | --- | --- |
-| Tracked | Tracked files on disk with HEAD, including staged deletions |
+| All changes | Tracked and new files on disk with HEAD, including staged deletions |
 | Staged | The Git index with HEAD, even if later edits cancel out the staged change |
 | Unstaged | Saved working files with the Git index |
-| Untracked | New text files Git lists after applying ignore rules |
 | Compare… | Tracked files on disk with the commit shared with a local branch |
 | History… | One saved commit with its first parent, or an initial commit with an empty tree |
+
+**Review tracked files** and **Review untracked files** in Commands show
+one half of All changes, for a list too long to read at once. A view you
+choose stays until you choose another. A file that left the index but is
+still on disk has two rows, one deleted and one new, as in `git status`.
 
 Choose **Compare with branch…** in Commands to see the same comparison.
 It includes your branch's commits and saved edits. Changes made only on
 the other branch after the split stay out. Unsaved editor text stays
-in its tab. Choose **Tracked** to return to a comparison with HEAD.
+in its tab. Choose **All changes** to return to a comparison with HEAD.
 Reopen the branch list if the chosen branch moves. Axio needs a single
 merge base and up to 1,000 local branches with visible names.
 
-**Untracked** reads files only when you request that view. It skips
-Axio’s data folder and linked, binary, oversized or sensitive-looking
-files. The view counts omissions. Secret detection can miss sensitive text
-or hide ordinary files.
+For new files, Axio skips its data folder and linked, binary, oversized or
+sensitive-looking files. Hidden files stay out of every list. The view says
+how many changes it leaves out and why. The green tick appears only when
+nothing changed and nothing was left out. Secret detection can miss
+sensitive text or hide ordinary files.
 Use the command palette to switch comparisons from the keyboard.
 **Open working copy** opens the file on disk. Browsing comparisons
 leaves the Git index alone. [Stage and commit](#stage-and-commit)
@@ -1119,12 +1129,13 @@ marked stale first. The snapshot reflects the last comparison, even if
 another program has since changed the file. Check for sensitive content
 before sending. Axio can miss secrets.
 
-The comparison skips hidden paths and can miss submodule or mode-only
-changes. Unstaged ignores a difference consisting only of CRLF conversion
-when the repository settings or text attributes explain it. Other
-comparisons use raw bytes. Personal settings and filters can make Git's
-own diff look different. Large comparisons may be partial. The view lists up
-to 500 changes. Binary files and files over 1 MiB have no text preview.
+The comparison only counts changed hidden files and can miss submodule
+or mode-only changes. Unstaged ignores a difference consisting only of
+CRLF conversion when the repository settings or text attributes explain
+it. Other comparisons use raw bytes. Personal settings and filters can
+make Git's own diff look different. Large comparisons may be partial.
+The view lists up to 500 changes and says how many files are left out.
+Binary files and files over 1 MiB have no text preview.
 
 A patch over 400 lines opens in pages. Use **Previous lines** and **Next
 lines** above or below the patch, or **Next patch lines** in Commands.
@@ -1150,7 +1161,7 @@ asks you to check the checkout. It never downloads history.
 
 Expand a file to read its patch. **Add patch to draft** and line comments put
 a labelled snapshot in the draft for review. Staged changes, later
-edits and unsaved buffers stay separate. Choose **Tracked** to return
+edits and unsaved buffers stay separate. Choose **All changes** to return
 to your working files. History never checks out a commit, stages a file
 or creates a commit.
 
@@ -1161,12 +1172,12 @@ If the selected commit leaves the recent list, reopen History.
 
 ### Stage and commit
 
-1. In **Changes**, choose **Unstaged** or **Untracked**. Expand a file
-   and choose **Stage file…**. This takes the entire saved file, including a
-   deletion. To undo staging, expand it in **Staged** and choose
-   **Unstage file…**. Both actions leave your working copy alone.
-   If the staged version has its own edits, either action can lose them.
-   Cancel to keep that version.
+1. In **Changes**, choose **Unstaged** for an existing file or **All
+   changes** for a new one. Expand it and choose **Stage file…**. This
+   takes the entire saved file, including a deletion. To undo staging,
+   expand it in **Staged** and choose **Unstage file…**. Both actions
+   leave your working copy alone. If the staged version has its own
+   edits, either action can lose them. Cancel to keep that version.
 2. Read **Staged** to see what would go into the commit. Choose
    **Commit staged changes…** and enter a one-line message of up to
    200 characters. Review the branch, identity and list of files. Return
@@ -1719,10 +1730,10 @@ session changed. Each restore is atomic for one file. A disk error or
 a concurrent write after the last check can leave a partial result.
 Check the files before continuing if Axio cannot verify the outcome.
 
-After a turn writes a file, **Review tracked changes** in its reply
-opens a fresh comparison of saved tracked files against HEAD. This can
-include edits from other sources. Choose **Untracked** in Changes to
-inspect new files. The link expires when another turn starts in that chat.
+After a turn writes a file, **Review all changes** in its reply opens a
+fresh comparison of all saved files, new ones included, with HEAD. This
+can include edits from other sources. The link expires when another turn
+starts in that chat.
 
 ## Terminal and shortcuts
 
@@ -2029,7 +2040,7 @@ pending review and a declined edit until manually loaded. Two more send
 themselves in order while another chat is open, without changing either
 draft. A refused action pauses a queue until **Send next**. The trial also
 checks queue ordering, stale selection, the read-only shortcuts list,
-Settings focus and tracked changes after a simulated write. It changes text size
+Settings focus and all changes after a simulated write. It changes text size
 with a selection, a filtered list and a running shell. On Unix it compares
 the shell’s reported dimensions with the visible grid and verifies a
 composed input reaches the shell once. A quit and reopen test checks that

@@ -178,9 +178,11 @@ pub fn inspect(root: &Path, commit: &Commit) -> Result<Snapshot, &'static str> {
             snapshot.unsupported += 1;
             continue;
         };
-        if !crate::project::visible(Path::new(path))
-            || !crate::agent::review_text::visible(path, false)
-        {
+        if !crate::project::visible(Path::new(path)) {
+            snapshot.hidden += 1;
+            continue;
+        }
+        if !crate::agent::review_text::visible(path, false) {
             snapshot.unsupported += 1;
             continue;
         }

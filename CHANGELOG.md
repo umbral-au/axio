@@ -22,6 +22,12 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   because nobody answered, and a crash does not count as your choice.
   Not tested on Windows yet.
   ([#238](https://github.com/umbral-au/axio/pull/238))
+- [See everything an agent changed](desktop/README.md#work-beside-a-chat)
+  in one list in Desktop. **All changes** opens first and shows new files
+  beside changed and deleted ones. It follows an agent's work by itself
+  and keeps the patch you are reading in place. The green tick appears
+  only when nothing changed, and changes left out of the list are counted.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Follow an agent's work in order](desktop/README.md#read-a-reply) in
   Desktop. A running or finished turn shows its text, steps and command
   output in the order they arrived, one line per step. Long runs of reads

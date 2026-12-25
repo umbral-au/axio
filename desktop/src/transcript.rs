@@ -529,7 +529,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if i == last
             && let Some(href) = chat.agent.changes_link()
         {
-            actions.push(Run::link("Review tracked changes", href));
+            actions.push(Run::link("Review all changes", href));
         }
         if reusable && i == last && !answer.complete() && chat.agent.latest_id != 0 {
             let (label, action) = if chat.note.is_empty() {
