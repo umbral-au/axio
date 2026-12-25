@@ -125,6 +125,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     symbols::run(handle, cx);
     lines::run(handle, cx).await;
     project_replace::run(handle, cx).await;
+    clicks::run(handle, original, cx).await;
     worktrees::run(handle, original, cx).await;
 }
 
@@ -530,6 +531,9 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     eprintln!("Replace kept the selected occurrence and the paired replacement.");
 }
+
+#[path = "clicks.rs"]
+pub mod clicks;
 
 #[path = "reading.rs"]
 mod reading;

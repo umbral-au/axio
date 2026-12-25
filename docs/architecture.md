@@ -384,6 +384,13 @@ The [shortcut guide](../desktop/src/picker/shortcuts.rs) renders the active
 build’s GPUI bindings. The picker provides no executable choice in this
 view.
 
+GPUI sends keys and menu commands along the path from the root to the
+focused element. If that element is no longer drawn, they stop at the
+root, above the app’s own handlers. `keep_keyboard` in
+[main.rs](../desktop/src/main.rs) runs only when GPUI reports that loss.
+It focuses the picker’s field, or else the surface in use, and falls back
+to the window’s own container.
+
 Each project owns up to four [terminal tabs](../desktop/src/work/terminals.rs).
 A tab keeps its name in memory and owns one [shell](../desktop/src/terminal.rs).
 A split records two shell IDs in display order. Restart replaces the ID on

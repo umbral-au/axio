@@ -1866,6 +1866,15 @@ open, and only then the window. When the side pane fills a narrow
 workspace, hiding the terminal returns keyboard focus to that pane.
 With no file open, ⇧⌘E opens **Files**.
 
+Some buttons go away when you use them, such as **Refresh** while it
+compares. The keyboard then moves to the open file, or to the prompt if
+no file is showing, so shortcuts keep working. It stays where it is while
+the control you used is still there.
+
+⌘S saves the file in the editor. An edited file is also saved while
+Changes, Files or the chat covers it, and a message names it. Without
+unsaved edits there, ⌘S offers to save your prompt as a new file.
+
 On Linux, confirmations open with the safe choice focused. Tab and
 Shift+Tab move between choices. Enter or Space picks the focused one.
 Escape cancels and returns to the previous control. Read long details
@@ -1933,6 +1942,10 @@ Both editors receive synthetic file drops into a selected draft. The
 trial checks path order, Undo, a refused group and a later draft edit.
 It also checks scrolling and selecting words across chat and project
 switches, inserted tool steps, streaming replies and Find jumps.
+It clicks buttons that go away, such as **Refresh**, **Combine separate
+edits** and **Hide sidebar**, and saves by shortcut after each. It checks
+that a refresh never takes the keyboard from the prompt, the terminal, a
+picker or a button that is still there.
 The trial switches between two disposable worktrees, checks separate
 drafts and edits, compares with a local branch and rejects stale choices.
 It also reviews a past commit, checks that Git writes are unavailable

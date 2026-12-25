@@ -1083,6 +1083,18 @@ permission modes keep working names until the first terminal release.
       no project file. Say what is kept, where and for how long, and offer
       to delete it. Survive a crash, skip and name a folder that does not
       open, and leave the list to the first window.
+  66. Keep shortcuts and menu commands working after a click removes the
+      control that was clicked. Move the keyboard to the open file, or to
+      the prompt, only when its old place is gone. Save an edited file
+      that another pane covers and name it.
+- **Verification for 66.** The [window trial](../../desktop/tests/window/clicks.rs)
+  clicks through Changes, the editor, the sidebar and a narrow window with
+  both text renderers, then saves and opens Commands by shortcut. It
+  checks that a refresh leaves the keyboard in the prompt, the terminal, a
+  picker and a button that stays. The [agent trial](../../desktop/tests/window/agents.rs)
+  does the same after Stop. A [project test](../../desktop/src/project.rs)
+  covers which file Save writes. What VoiceOver says when the keyboard
+  moves has no automated test.
 - **Verification for 65.** [Place tests](../../desktop/src/drafts/place/tests.rs)
   cover consent, the lease, expiry, altered lists, order, skipped folders,
   a clock that moves back, the link between a draft and its chat, and

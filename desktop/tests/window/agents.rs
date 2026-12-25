@@ -4,6 +4,7 @@ use super::access::{answer, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::project::Earlier;
+use crate::runner::{answers, press};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -396,7 +397,7 @@ async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "escape");
     asks(handle, cx).await;
     handle
-        .update(cx, |app, w, cx| {
+        .update(cx, |app, _, _| {
             assert!(app.project().root.ends_with("shore"));
             let chat = app.project().chat();
             assert_eq!(chat.prompts(), ["third"]);
@@ -413,12 +414,14 @@ async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             );
             app.editor.select_all();
             app.editor.raw.borrow_mut().insert("");
-            app.act(Command::Stop, w, cx);
         })
         .unwrap();
-    draw(handle, cx);
+    press(handle, cx, "stop");
     answer(handle, cx, 1).await;
     assert_eq!(finish(handle, cx).await, "Stopped");
+    // The button that was clicked went with the turn.
+    draw(handle, cx);
+    assert!(answers(handle, cx), "no shortcut worked after Stop");
     until(handle, cx, "the earlier messages", |app| {
         app.project().chat().transcript.is_some()
     })

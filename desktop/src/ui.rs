@@ -536,8 +536,12 @@ fn button(
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
     let label = label.into();
+    let id = id.into();
     let save = matches!(cmd, Command::Save | Command::Ask);
-    row()
+    let control = row();
+    #[cfg(feature = "navigation-trial")]
+    let control = control.on_children_prepainted(runner::watch(id.clone()));
+    control
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
