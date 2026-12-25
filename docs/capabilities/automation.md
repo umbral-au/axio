@@ -1038,9 +1038,13 @@ permission modes keep working names until the first terminal release.
   54. Compare tracked files with the merge base of a chosen local branch.
       Keep each comparison in its project and refuse stale patch choices.
   55. Confirm staging or unstaging a whole file in its current comparison.
-      Warn before replacing a separately staged version.
+      Warn before replacing a separately staged version. Allow it for
+      any file whose patch can be paged through in full, and otherwise
+      say why in place of the button.
   56. Confirm a local commit after reviewing the staged paths, message,
       identity and branch. Leave other changes on disk and never push.
+      Compare again just before writing. Name the first file that stops
+      the commit and count the others, before a message is typed too.
   57. Name terminal tabs and show two shells side by side. Scroll either
       shell and send input to the selected shell only. Keep both tabs
       alive when the window narrows or the user leaves the split.
@@ -1055,11 +1059,12 @@ permission modes keep working names until the first terminal release.
       tree. Keep historical patch and line choices bound to that commit.
   61. Read a long patch in pages of 400 lines. Keep an unchanged patch
       open at its page after a refresh and close a changed one. Limit
-      line comments to the open page and whole-patch actions to patches
-      that fit on one page. Show only the first page of a file that may
-      hold credentials. Compare a long file as exactly as a short one,
-      within a fixed number of steps. Past that the patch may be longer
-      but still leads from the old text to the new one.
+      line comments to the open page, and adding a whole patch to a
+      draft to patches that fit on one page. Show only the first page of
+      a file that may hold credentials. Compare a long file as exactly
+      as a short one, within a fixed number of steps. Past that the
+      patch may be longer but still leads from the old text to the new
+      one.
   62. On macOS and Linux, give agent commands and Git hooks the PATH of
       the user's own shell when the app inherits only system folders.
       Take no other variable, never hold up the window and never run a
@@ -1205,7 +1210,12 @@ permission modes keep working names until the first terminal release.
   naming, pointer focus, marked text, scrolling and narrow layouts.
 - **Verification for 55 and 56.** [Staging tests](../../desktop/src/changes/stage.rs)
   check path scope, partial staging, filters and stale plans. [Commit tests](../../desktop/src/changes/commit.rs)
-  check copied worktree records, hidden changes, hooks and diverging results.
+  check copied worktree records, hidden changes, hooks, diverging results
+  and the file that a refusal names. [Review tests](../../desktop/src/changes/review.rs)
+  stage and commit a patch of several pages, refuse it after a later edit
+  on its last page and check the reason for each file that is refused.
+  The [changes trial](../../desktop/tests/window/changes.rs) stages such a
+  patch with its button and commits it.
   The [portable window trial](../../desktop/tests/window/worktrees.rs)
   cancels and confirms each action in a disposable checkout.
 - **Verification for 53 and 54.** [Task tests](../../desktop/src/changes/worktrees/task.rs)

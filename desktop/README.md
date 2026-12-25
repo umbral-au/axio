@@ -1145,11 +1145,11 @@ A patch over 400 lines opens in pages. Use **Previous lines** and **Next
 lines** above or below the patch, or **Next patch lines** in Commands.
 You can comment on any line of the page you are reading. **Refresh**
 returns to the same page if the file's patch is the same and closes the
-patch if it changed. **Add patch to draft**, staging and committing still
-need every patch involved to fit on one page. If either version of the
-file may contain credentials, only the first page is shown and **Jump to
-line** leaves out the rest. This check can miss secrets or hide ordinary
-files.
+patch if it changed. You can stage and commit a patch of any number of
+pages. **Add patch to draft** still needs it to fit on one page. If
+either version of the file may contain credentials, only the first page
+is shown and **Jump to line** leaves out the rest. This check can miss
+secrets or hide ordinary files.
 
 ### Review a commit
 
@@ -1190,9 +1190,17 @@ If the selected commit leaves the recent list, reopen History.
 3. These commands also appear in **Commands** in the same views.
    Refresh after external changes. Finish active agent turns and save
    edits to the files you want to review. Use a terminal for individual
-   hunks, unresolved conflicts, a detached HEAD, long or incomplete
-   previews, hidden paths, new executables and binary changes. Before
-   the first commit, Git must support `show-ref --exists`.
+   hunks, unresolved conflicts, a detached HEAD, hidden paths, new
+   executables and binary changes. Before the first commit, Git must
+   support `show-ref --exists`.
+
+Axio stages and commits only what it can show you in full. A line over
+1,000 bytes appears shortened, so a file with one, such as minified
+code, needs a terminal. So does a file whose later pages are hidden
+because it may contain credentials. Changes says why a file cannot be
+staged in place of its button, and why Staged cannot be committed beside
+**Commit staged changes…**. It names the file, or the first one and how
+many more there are.
 
 Only confirm in repositories you trust. Confirmed actions use Git's
 normal settings. Filters, hooks and signing programs can run, change
@@ -2098,6 +2106,9 @@ Six launches in a row quit and start the app with two projects. They
 check the choice, the order, the open saved chat, tabs, file edits and
 drafts, then end one process without closing it, remove a folder, start a
 second copy, start with a folder and delete the copies.
+Another lets an agent write while Changes is open, reads three edits in a
+file of 3,000 lines, stages and commits them, and checks the reason shown
+for a file with a line that is too long.
 Six more leave agents at work. They cancel the question, keep two agents
 working while both programs are replaced, end the app in the middle of a
 turn, stop an agent and let the platform end the app. The script checks

@@ -367,6 +367,7 @@ thread_local! {
     static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static HISTORY: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PATCH: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static ACTIONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     pub static FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -433,6 +434,17 @@ pub fn measure_patch(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
 
 pub fn measure_turns(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     TURNS.with_borrow_mut(|turns| turns.push(items));
+}
+
+pub fn measure_actions(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    ACTIONS.set(items);
+}
+
+/// The buttons and notes drawn above the open patch.
+pub fn patch_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<Bounds<Pixels>> {
+    ACTIONS.take();
+    draw(handle, cx);
+    ACTIONS.take()
 }
 
 /// Clicks **Next lines** above the open patch and returns the rows drawn.

@@ -78,7 +78,7 @@ pub struct Picker {
     launch: Option<Arc<launch::Launch>>,
     pub terminal_name: Option<u64>,
     pub commit: bool,
-    pub commit_error: Option<(u64, &'static str)>,
+    pub commit_error: Option<(u64, String)>,
     pub task_error: Option<(String, &'static str)>,
     pub decline: Option<(u64, u64)>,
     pub matches: Vec<usize>,
@@ -1118,7 +1118,10 @@ impl Axio {
             }
         } else if matches!(kind, Command::CommitStaged) {
             if !self.project().can_commit() {
-                self.tell("Open Staged in Changes and review the files first.");
+                let reason = self.project().commit_refusal();
+                self.tell(reason.unwrap_or_else(|| {
+                    "Open Staged in Changes and review the files first.".into()
+                }));
                 self.focus_surface(window, cx);
                 return;
             }
@@ -1459,7 +1462,8 @@ impl Axio {
                     Command::RecentProjects,
                 ));
             }
-            if self.project().can_commit() {
+            // Choosing it says why, if these files cannot be committed.
+            if self.project().can_commit() || self.project().commit_refusal().is_some() {
                 picker.entries.push(Entry::new(
                     "Commit staged changes…".into(),
                     "Local",
@@ -1590,6 +1594,12 @@ impl Axio {
             "",
             cx,
         );
+        // Before a message is typed, not only after it is sent.
+        if matches!(kind, Command::CommitStaged)
+            && let Some(reason) = self.project().commit_refusal()
+        {
+            self.git_error(reason);
+        }
         if in_project || jumping || inserting || matches!(kind, Command::RenameTerminal(_)) {
             self.update_picker(0, window, cx);
             if !inserting && !initial.is_empty() {

@@ -1816,9 +1816,9 @@ mod navigation_tests {
         p.stale = true;
         assert!(!p.accepts_index(1, &target));
         p.stale = false;
-        p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0]
-            .patch
-            .push_str("+more\n");
+        let file = &mut p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0];
+        file.patch.push_str("+more\n");
+        file.pages = Pages::new(&file.patch);
         assert!(!p.accepts_index(1, &target));
         p.change_scope = Scope::Staged;
         assert_eq!(p.index_target(1).unwrap().action, stage::Action::Unstage);

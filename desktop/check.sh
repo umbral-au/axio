@@ -288,8 +288,9 @@ for folder in [view, state]:
     folder.mkdir(mode=0o700)
 (view / "wave.txt").write_bytes(original)
 (view / "chart.txt").write_bytes(b"".join(b"mark %d\n" % n for n in range(1, 3001)))
-for args in [["init", "-q", "--template="], ["add", "."], ["commit", "-qm", "start"]]:
-    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+for args in [["init", "-q", "--template=", "-b", "shore-main"], ["config", "user.name", "Test"],
+             ["config", "user.email", "test@example.invalid"], ["add", "."], ["commit", "-qm", "start"]]:
+    subprocess.run(["git", *args],
         cwd=view, env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
         check=True, timeout=10)

@@ -1,10 +1,10 @@
 // Changes is open while an agent works. The list follows the files, and what
 // a person reads there stays where it is.
 use super::access::{answer, until};
-use super::interaction::{click, draw, next_lines};
+use super::interaction::{click, draw, next_lines, patch_actions, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::changes::{Scope, Snapshot};
-use gpui::{Pixels, point, px};
+use gpui::{AnyWindowHandle, Pixels, point, px};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -124,6 +124,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.project().patch, row(app, "long.txt"));
+            let why = app.project().index_refusal();
+            let working = "Can’t stage long.txt while an agent is working.";
+            assert_eq!(why.as_deref(), Some(working));
             let page = app.project().page_target(app.index, 1).unwrap();
             app.act(Command::PatchPage(page), w, cx);
             let scroll = &app.project().change_scroll;
@@ -199,6 +202,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     long_change(handle, cx, &root).await;
+    stage_and_commit(handle, cx, &root).await;
     eprintln!("Live changes passed. New files, an open patch, focus and one reader at a time.");
 }
 
@@ -229,6 +233,98 @@ async fn long_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
             let file = &list(app).files[file];
             assert_eq!((app.project().patch_page(), file.pages.count()), (1, 2));
             assert_eq!(shown, file.patch.lines().count() - 400);
+        })
+        .unwrap();
+}
+
+fn checked(app: &Axio) -> bool {
+    settled(app) && app.git_check.is_none() && !app.project().git_writing
+}
+
+async fn confirm(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    until(handle, cx, "the check before writing", checked).await;
+    draw(handle, cx);
+    let asked = AnyWindowHandle::from(handle).update(cx, |_, w, _| w.has_active_prompt());
+    let notice = handle.read_with(cx, |app, _| app.notice.text.clone());
+    assert!(asked.unwrap(), "no question: {}", notice.unwrap());
+    list_key(handle, cx, "tab");
+    list_key(handle, cx, "enter");
+    wait_for_answer(handle, cx).await;
+    until(handle, cx, "the new list", checked).await;
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let run = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output();
+    let run = run.unwrap();
+    assert!(run.status.success(), "git {args:?}");
+    String::from_utf8(run.stdout).unwrap()
+}
+
+// The open patch of two pages is staged by its button and committed. A file
+// with a line that is shortened on screen gets a reason in the same place.
+async fn stage_and_commit(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
+    let actions = patch_actions(handle, cx);
+    assert_eq!(actions.len(), 2, "no button to stage a long change");
+    click(handle, cx, actions[1].center(), 1);
+    confirm(handle, cx).await;
+    assert_eq!(git(root, &["diff", "--name-only"]), "");
+    act(handle, cx, Command::CompareScope(Scope::Staged));
+    until(handle, cx, "the staged change", checked).await;
+
+    std::fs::write(root.join("wide.json"), "7,".repeat(600)).unwrap();
+    git(root, &["add", "wide.json"]);
+    act(handle, cx, Command::Compare);
+    until(handle, cx, "both staged files", checked).await;
+    act(handle, cx, Command::CommitStaged);
+    let why = "Can’t commit here because wide.json has a line too long to show whole.";
+    handle
+        .read_with(cx, |app, _| {
+            // Said beside the button and again before a message is typed.
+            assert_eq!(app.project().commit_refusal().unwrap(), why);
+            let said = app.picker.as_ref().unwrap().commit_error.as_ref();
+            assert_eq!(said.unwrap(), &(app.field.revision(), why.to_owned()));
+        })
+        .unwrap();
+    act(handle, cx, Command::CancelField);
+    git(root, &["reset", "-q", "--", "wide.json"]);
+    act(handle, cx, Command::Compare);
+    until(handle, cx, "one staged file", checked).await;
+    act(handle, cx, Command::CommitStaged);
+    handle
+        .update(cx, |app, w, cx| {
+            let text = "feat: chart the reef";
+            app.field.set(text, 0, text.len(), "", cx);
+            app.choose(w, cx);
+        })
+        .unwrap();
+    confirm(handle, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.notice.text, "Committed locally.")
+        })
+        .unwrap();
+    assert_eq!(
+        git(root, &["show", "--format=%s", "--numstat"]),
+        "feat: chart the reef\n\n451\t3\tchart.txt\n"
+    );
+
+    act(handle, cx, Command::CompareScope(Scope::All));
+    until(handle, cx, "the last list", checked).await;
+    let wide = handle.read_with(cx, |app, _| row(app, "wide.json"));
+    act(handle, cx, Command::Patch(wide.unwrap().unwrap()));
+    // The reason takes the place of the button, inside the pane.
+    let actions = patch_actions(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().index_target(app.index).is_none());
+            let why = app.project().index_refusal().unwrap();
+            assert!(why.starts_with("Can’t stage wide.json here"), "{why}");
+            let pane = app.project().change_scroll.bounds();
+            assert_eq!(actions.len(), 2, "no reason was drawn");
+            assert!(actions[1].size.width > px(100.) && actions[1].right() <= pane.right());
         })
         .unwrap();
 }
