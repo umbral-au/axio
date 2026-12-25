@@ -435,6 +435,17 @@ pub fn measure_turns(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     TURNS.with_borrow_mut(|turns| turns.push(items));
 }
 
+/// Clicks **Next lines** above the open patch and returns the rows drawn.
+pub fn next_lines(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> usize {
+    TURNS.take();
+    draw(handle, cx);
+    let next = TURNS.with_borrow(|turns| turns[0][1].center());
+    click(handle, cx, next, 1);
+    PATCH.take();
+    draw(handle, cx);
+    PATCH.take().len()
+}
+
 // Draw only the open page. Turning from the end of one page starts the next
 // at its top, and the controls stay put in a narrow panel at either size.
 pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {

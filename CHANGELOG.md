@@ -318,6 +318,12 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
+  in Desktop. A file of more than about 1,400 lines with changes in
+  several places appeared as one removed and one added block with almost
+  every line in it. Changes, History, comparing with a branch and the
+  editor's own review now find the unchanged lines and count like Git.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
   in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
   hiding the sidebar or closing a dialog such as **History…**, they did

@@ -1057,7 +1057,9 @@ permission modes keep working names until the first terminal release.
       open at its page after a refresh and close a changed one. Limit
       line comments to the open page and whole-patch actions to patches
       that fit on one page. Show only the first page of a file that may
-      hold credentials.
+      hold credentials. Compare a long file as exactly as a short one,
+      within a fixed number of steps. Past that the patch may be longer
+      but still leads from the old text to the new one.
   62. On macOS and Linux, give agent commands and Git hooks the PATH of
       the user's own shell when the app inherits only system folders.
       Take no other variable, never hold up the window and never run a
@@ -1173,9 +1175,15 @@ permission modes keep working names until the first terminal release.
   [window trial](../../desktop/tests/window/access.rs) runs a turn that
   needs a tool from a startup file. The [package check](../../desktop/package.py)
   starts the Mac app with Finder's PATH.
-- **Verification for 61.** [Page tests](../../desktop/src/changes/pages.rs)
+- **Verification for 61.** [Comparison tests](../../desktop/src/changes/lines.rs)
+  apply the shown change of thousands of made-up pairs to the old text,
+  compare the counts of files of up to 20,000 lines with Git's and bound
+  the steps for texts of 100,000 lines that are hard to compare.
+  [Page tests](../../desktop/src/changes/pages.rs)
   cover line numbers, page limits, late choices, refreshed and moved
-  files and credentials in either version. The [window trial](../../desktop/tests/window/worktrees.rs)
+  files, credentials in either version and the same counts in every view
+  of a long file. The [changes trial](../../desktop/tests/window/changes.rs)
+  opens three small edits in a file of 3,000 lines. The [window trial](../../desktop/tests/window/worktrees.rs)
   pages from the keyboard, refreshes and checks the rows drawn, scroll
   position and controls at 100% and 150% text size.
 - **Verification for 60.** [History tests](../../desktop/src/changes/history.rs)
@@ -1364,7 +1372,7 @@ permission modes keep working names until the first terminal release.
   the archive during a restore, reopening a chat and deleting the
   settings. [Storage tests](../../desktop/src/drafts/tests.rs) cover
   isolation, expiry, conflicts, deletion and sensitive names.
-  For 22, [line comparison tests](../../desktop/src/changes.rs)
+  For 22, [line comparison tests](../../desktop/src/changes/lines.rs)
   reconstruct both versions after distant edits. The
   [native review test](../../desktop/tests/TextViewReview.m) checks
   source text, margin marks, line endings, search and private pasteboard

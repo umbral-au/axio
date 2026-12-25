@@ -1137,6 +1137,10 @@ make Git's own diff look different. Large comparisons may be partial.
 The view lists up to 500 changes and says how many files are left out.
 Binary files and files over 1 MiB have no text preview.
 
+A long file shows only what changed in it, as a short one does. If two
+versions have thousands of differences, the patch can be longer than it
+has to be. It always leads from the old text to the new one.
+
 A patch over 400 lines opens in pages. Use **Previous lines** and **Next
 lines** above or below the patch, or **Next patch lines** in Commands.
 You can comment on any line of the page you are reading. **Refresh**

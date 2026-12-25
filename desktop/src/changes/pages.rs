@@ -339,6 +339,51 @@ mod tests {
     }
 
     #[test]
+    fn every_view_of_a_long_changed_file_agrees() {
+        use crate::changes::{history, lines::tests as made};
+        let repo = Repo::new();
+        let mut dice = made::Dice(0x7368_6f72);
+        let old = made::source(&mut dice, 3000);
+        let new = made::edited(&mut dice, &old, 45);
+        repo.write("tide.rs", &old.concat());
+        repo.commit();
+        repo.git(&["branch", "start"]);
+        repo.write("tide.rs", &new.concat());
+        let counts = repo.git(&["diff", "--numstat"]);
+        let check = |snap: Snapshot| {
+            let file = find(&snap, "tide.rs");
+            let shown = format!("{}\t{}\ttide.rs", file.added, file.removed);
+            assert_eq!(shown, counts.trim_end());
+            assert!(file.pages.count() > 1);
+            // Jump to line, search and comments all read these rows.
+            let (mut added, mut removed) = (0, 0);
+            for row in file.readable() {
+                let text = row.text.get(1..).unwrap_or_default();
+                if let Some(line) = row.new {
+                    assert_eq!(new[line - 1].trim_end_matches('\n'), text);
+                }
+                if let Some(line) = row.old {
+                    assert_eq!(old[line - 1].trim_end_matches('\n'), text);
+                }
+                added += usize::from(row.new.is_some() && row.old.is_none());
+                removed += usize::from(row.old.is_some() && row.new.is_none());
+            }
+            assert_eq!((added, removed), (file.added, file.removed));
+        };
+        for scope in [Scope::All, Scope::Tracked, Scope::Unstaged] {
+            check(inspect_scope(&repo.0, scope).unwrap());
+        }
+        repo.git(&["add", "-A"]);
+        check(inspect_scope(&repo.0, Scope::Staged).unwrap());
+        repo.commit();
+        let start = branches::list(&repo.0).unwrap();
+        let start = start.iter().find(|b| b.name == "start").unwrap();
+        check(inspect_since(&repo.0, start).unwrap());
+        let commits = history::list(&repo.0).unwrap();
+        check(history::inspect(&repo.0, &commits[0]).unwrap());
+    }
+
+    #[test]
     fn a_full_page_has_no_empty_continuation() {
         for (patch, count, last) in [
             (String::new(), 1, 0),

@@ -1,11 +1,12 @@
 // Changes is open while an agent works. The list follows the files, and what
 // a person reads there stays where it is.
 use super::access::{answer, until};
-use super::interaction::{click, draw};
+use super::interaction::{click, draw, next_lines};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::changes::{Scope, Snapshot};
 use gpui::{Pixels, point, px};
 use serde_json::{Value, json};
+use std::path::Path;
 
 fn list(app: &Axio) -> &Snapshot {
     app.project().snapshot.as_ref().unwrap().as_ref().unwrap()
@@ -197,5 +198,37 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().change_scope == Scope::Staged && list(app).nothing());
         })
         .unwrap();
+    long_change(handle, cx, &root).await;
     eprintln!("Live changes passed. New files, an open patch, focus and one reader at a time.");
+}
+
+// Three small edits far apart in a file of 3,000 lines, and nothing else.
+async fn long_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
+    let chart = root.join("chart.txt");
+    let old = std::fs::read_to_string(&chart).unwrap();
+    let added: String = (1..=450).map(|n| format!("reef {n}\n")).collect();
+    let new = old
+        .replace("mark 10\n", "shoal 10\n")
+        .replace("mark 1000\n", &format!("mark 1000\n{added}"))
+        .replace("mark 2001\nmark 2002\n", "");
+    std::fs::write(&chart, new).unwrap();
+    act(handle, cx, Command::CompareScope(Scope::Unstaged));
+    until(handle, cx, "the long change", settled).await;
+    let file = handle.read_with(cx, |app, _| row(app, "chart.txt"));
+    let file = file.unwrap().unwrap();
+    handle
+        .read_with(cx, |app, _| {
+            let file = &list(app).files[file];
+            assert_eq!((file.added, file.removed), (451, 3));
+        })
+        .unwrap();
+    act(handle, cx, Command::Patch(file));
+    let shown = next_lines(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            let file = &list(app).files[file];
+            assert_eq!((app.project().patch_page(), file.pages.count()), (1, 2));
+            assert_eq!(shown, file.patch.lines().count() - 400);
+        })
+        .unwrap();
 }
