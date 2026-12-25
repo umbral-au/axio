@@ -2,7 +2,7 @@
 // that view with a fresh read before asking, then recheck the Git plan on
 // the worker immediately before writing.
 use super::{Change, Kind, Scope, Snapshot, commit, stage};
-use crate::{Axio, Dock, Project, drafts, project};
+use crate::{Axio, Dock, Project, project};
 use gpui::{Context, PromptButton, PromptLevel, Window};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,7 +20,7 @@ impl From<&Change> for File {
     fn from(change: &Change) -> Self {
         Self {
             path: change.path.clone(),
-            patch: drafts::fingerprint(change.patch.as_bytes()),
+            patch: change.pages.digest().to_owned(),
             stamp: change.stamp.clone(),
         }
     }
@@ -65,35 +65,100 @@ impl IndexTarget {
 }
 
 impl Project {
-    fn current_changes(&self) -> Option<&Snapshot> {
-        if self.dock != Some(Dock::Changes)
-            || self.reference.is_some()
-            || self.stale
-            || self.comparing
-            || self.inspecting
-            || self.git_writing
-            || self.work.running()
-        {
+    fn listed(&self) -> Option<&Snapshot> {
+        if self.dock != Some(Dock::Changes) {
             return None;
         }
-        self.snapshot
-            .as_ref()?
-            .as_ref()
-            .ok()
-            .filter(|s| !s.truncated && !s.files.is_empty())
+        let snapshot = self.snapshot.as_ref()?.as_ref().ok()?;
+        (!snapshot.files.is_empty()).then_some(snapshot)
     }
 
-    fn can_review_file(&self, file: &Change) -> bool {
-        !self
-            .buffers
-            .get(&file.path)
-            .is_some_and(project::Buffer::dirty)
-            && file
-                .patch
-                .lines()
-                .enumerate()
-                .all(|(i, s)| i < super::PREVIEW_LINES && s.len() <= super::PREVIEW_WIDTH)
-            && (file.patch.is_empty() || file.patch.starts_with("@@ "))
+    fn current_changes(&self) -> Option<&Snapshot> {
+        self.listed()
+            .filter(|_| self.reference.is_none() && self.waits("").is_none())
+    }
+
+    // What keeps the whole list from being used, whichever file it is.
+    fn waits(&self, action: &str) -> Option<String> {
+        let snapshot = self.listed()?;
+        Some(if self.work.running() {
+            format!("Can’t {action} while an agent is working.")
+        } else if self.git_writing {
+            format!("Can’t {action} while Git is working.")
+        } else if self.comparing || self.inspecting {
+            format!("Can’t {action} while Axio compares the files.")
+        } else if self.stale {
+            format!("Refresh before you {action}.")
+        } else if snapshot.truncated {
+            format!("Can’t {action} here because this list is partial.")
+        } else {
+            return None;
+        })
+    }
+
+    // Nothing is staged or committed that a person cannot page through in
+    // full. The reason follows the name of the file.
+    fn obstacle(&self, file: &Change) -> Option<&'static str> {
+        let buffer = self.buffers.get(&file.path);
+        if buffer.is_some_and(project::Buffer::dirty) {
+            Some("has unsaved edits")
+        } else if !file.patch.is_empty() && !file.patch.starts_with("@@ ") {
+            Some("can’t be shown as text")
+        } else if file.pages.held() {
+            Some("may contain credentials and only its first page is shown")
+        } else if file.pages.wide() {
+            Some("has a line too long to show whole")
+        } else {
+            None
+        }
+    }
+
+    fn index_action(&self, file: &Change) -> Option<stage::Action> {
+        if self.reference.is_some() {
+            return None;
+        }
+        match self.change_scope {
+            Scope::Staged => Some(stage::Action::Unstage),
+            Scope::Unstaged | Scope::Untracked => Some(stage::Action::Stage),
+            // Other files here may be staged in part already. Unstaged shows
+            // what staging one of those would add.
+            Scope::All if file.kind == Kind::Untracked => Some(stage::Action::Stage),
+            Scope::All | Scope::Tracked => None,
+        }
+    }
+
+    /// Why the open file has no button to stage or unstage it.
+    pub fn index_refusal(&self) -> Option<String> {
+        if matches!(self.reference.as_deref(), Some(super::Reference::Commit(_))) {
+            return None;
+        }
+        let file = self.listed()?.files.get(self.patch?)?;
+        let path = &file.path;
+        let Some(action) = self.index_action(file) else {
+            return Some(format!("To stage {path}, choose Unstaged."));
+        };
+        let action = match action {
+            stage::Action::Stage => format!("stage {path}"),
+            stage::Action::Unstage => format!("unstage {path}"),
+        };
+        self.waits(&action).or_else(|| {
+            let why = self.obstacle(file)?;
+            Some(format!("Can’t {action} here because it {why}."))
+        })
+    }
+
+    /// Why the files in Staged cannot be committed as they are.
+    pub fn commit_refusal(&self) -> Option<String> {
+        if self.change_scope != Scope::Staged || self.reference.is_some() {
+            return None;
+        }
+        let files = &self.listed()?.files;
+        self.waits("commit").or_else(|| {
+            let blocked = files
+                .iter()
+                .filter_map(|f| Some((f.path.clone(), self.obstacle(f)?)));
+            commit::refusal(&blocked.collect::<Vec<_>>())
+        })
     }
 
     fn git_target(&self, owner: usize, snapshot: &Snapshot, files: &[Change]) -> Target {
@@ -110,15 +175,8 @@ impl Project {
     pub fn index_target(&self, owner: usize) -> Option<IndexTarget> {
         let snapshot = self.current_changes()?;
         let file = snapshot.files.get(self.patch?)?;
-        let action = match self.change_scope {
-            Scope::Staged => stage::Action::Unstage,
-            Scope::Unstaged | Scope::Untracked => stage::Action::Stage,
-            // Other files here may be staged in part already. Unstaged shows
-            // what staging one of those would add.
-            Scope::All if file.kind == Kind::Untracked => stage::Action::Stage,
-            Scope::All | Scope::Tracked => return None,
-        };
-        self.can_review_file(file).then(|| IndexTarget {
+        let action = self.index_action(file)?;
+        self.obstacle(file).is_none().then(|| IndexTarget {
             target: self.git_target(owner, snapshot, std::slice::from_ref(file)),
             action,
         })
@@ -134,9 +192,8 @@ impl Project {
 
     pub fn commit_target(&self, owner: usize) -> Option<Target> {
         let snapshot = self.current_changes()?;
-        (self.change_scope == Scope::Staged
-            && snapshot.files.iter().all(|f| self.can_review_file(f)))
-        .then(|| self.git_target(owner, snapshot, &snapshot.files))
+        (self.can_commit() && snapshot.files.iter().all(|f| self.obstacle(f).is_none()))
+            .then(|| self.git_target(owner, snapshot, &snapshot.files))
     }
 }
 
@@ -166,13 +223,14 @@ impl Request {
             }
         }
     }
-    fn prepare(&self) -> Result<Plan, &'static str> {
+    fn prepare(&self) -> Result<Plan, String> {
         let target = self.target();
         let root = &target.root;
         match self {
             Self::File(file) => {
                 let shown = &target.files[0];
-                let plan = stage::prepare(root, &shown.path, file.action)?;
+                let plan = stage::prepare(root, &shown.path, file.action)
+                    .map_err(|error| format!("{}: {error}", shown.path))?;
                 let read = super::inspect_scope(root, target.scope)?;
                 if read.truncated
                     || read.branch != target.branch
@@ -182,7 +240,7 @@ impl Request {
                         .iter()
                         .any(|f| f.path == shown.path && File::from(f) == *shown)
                 {
-                    return Err(STALE);
+                    return Err(STALE.into());
                 }
                 Ok(Plan::File(plan))
             }
@@ -191,7 +249,7 @@ impl Request {
                 if !plan.paths.iter().eq(target.files.iter().map(|f| &f.path))
                     || !target.matches(&super::inspect_scope(root, Scope::Staged)?)
                 {
-                    return Err(STALE);
+                    return Err(STALE.into());
                 }
                 Ok(Plan::Commit(plan))
             }
@@ -242,10 +300,10 @@ impl Plan {
             ),
         }
     }
-    fn apply(self) -> Result<&'static str, &'static str> {
+    fn apply(self) -> Result<&'static str, String> {
         match self {
             Self::File(plan) => {
-                stage::apply(&plan)?;
+                stage::apply(&plan).map_err(|error| format!("{}: {error}", plan.path))?;
                 Ok(match plan.action {
                     stage::Action::Stage => "File staged. Review it in Staged.",
                     stage::Action::Unstage => "File unstaged. Working copy kept.",
@@ -268,14 +326,15 @@ impl Axio {
         if let Some(target) = self.project().commit_target(self.index) {
             self.review_git(Request::Commit(target, message), w, cx);
         } else {
-            self.git_error("Review all staged files first. Save open edits and check for shortened or non-text patches.");
+            let reason = self.project().commit_refusal();
+            self.git_error(reason.unwrap_or_else(|| STALE.into()));
             cx.notify();
         }
     }
 
-    fn git_error(&mut self, error: &'static str) {
+    pub fn git_error(&mut self, error: impl Into<String>) {
         if let Some(picker) = self.picker.as_mut().filter(|p| p.commit) {
-            picker.commit_error = Some((self.field.revision(), error));
+            picker.commit_error = Some((self.field.revision(), error.into()));
         } else {
             self.fail(error);
         }
@@ -394,5 +453,175 @@ impl Axio {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::changes::tests::Repo;
+
+    fn lines(count: usize) -> String {
+        (1..=count).map(|n| format!("tide {n}\n")).collect()
+    }
+
+    fn reviewing(repo: &Repo, scope: Scope, path: &str) -> Project {
+        let mut p = Project::open(&repo.0).unwrap();
+        p.dock = Some(Dock::Changes);
+        p.change_scope = scope;
+        let snapshot = super::super::inspect_scope(&repo.0, scope).unwrap();
+        p.patch = snapshot.files.iter().position(|f| f.path == path);
+        p.snapshot = Some(Ok(snapshot));
+        p
+    }
+
+    fn long_edit() -> Repo {
+        let repo = Repo::new();
+        repo.git(&["config", "user.name", "Test"]);
+        repo.git(&["config", "user.email", "test@example.invalid"]);
+        repo.write("long.txt", &lines(3000));
+        repo.commit();
+        let edited = lines(3000).replace("tide 7\n", &lines(500));
+        repo.write("long.txt", &edited.replace("tide 2900\n", "ebb\n"));
+        repo
+    }
+
+    #[test]
+    fn a_change_of_several_pages_can_be_staged_and_committed() {
+        let repo = long_edit();
+        let p = reviewing(&repo, Scope::Unstaged, "long.txt");
+        assert!(p.open_patch().unwrap().pages.count() > 1);
+        let request = Request::File(p.index_target(1).expect("no way to stage it"));
+        request.prepare().ok().unwrap().apply().unwrap();
+        assert_eq!(repo.git(&["diff", "--name-only"]), "");
+
+        let p = reviewing(&repo, Scope::Staged, "long.txt");
+        let target = p.commit_target(1).expect("no way to commit it");
+        let request = Request::Commit(target, "feat: move the tide".into());
+        request.prepare().ok().unwrap().apply().unwrap();
+        assert_eq!(repo.git(&["status", "--short"]), "");
+        assert_eq!(
+            repo.git(&["log", "-1", "--format=%s"]),
+            "feat: move the tide"
+        );
+    }
+
+    #[test]
+    fn a_change_on_a_later_page_after_the_review_is_never_staged_or_committed() {
+        let repo = long_edit();
+        let p = reviewing(&repo, Scope::Unstaged, "long.txt");
+        let request = Request::File(p.index_target(1).expect("no way to stage it"));
+        let edit = |from: &str, to: &str| {
+            let text = std::fs::read_to_string(repo.0.join("long.txt")).unwrap();
+            repo.write("long.txt", &text.replace(from, to));
+        };
+        edit("ebb\n", "flood\n");
+        assert_eq!(request.prepare().err().unwrap(), STALE);
+        edit("flood\n", "ebb\n");
+        repo.git(&["add", "long.txt"]);
+        let p = reviewing(&repo, Scope::Staged, "long.txt");
+        let target = p.commit_target(1).expect("no way to commit it");
+        let request = Request::Commit(target, "feat: move the tide".into());
+        // An edit that is not staged is no part of the commit.
+        edit("ebb\n", "flood\n");
+        assert!(request.prepare().is_ok());
+        repo.git(&["add", "long.txt"]);
+        assert_eq!(request.prepare().err().unwrap(), STALE);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_staged_says_why_and_is_named() {
+        let repo = Repo::new();
+        let wide = "w".repeat(super::super::PREVIEW_WIDTH);
+        for (path, text) in [
+            ("wide.txt", format!("{wide}\n")),
+            ("held.txt", format!("password=synthetic\n{}", lines(900))),
+            ("notes.txt", lines(3)),
+        ] {
+            repo.write(path, "old\n");
+            repo.git(&["add", path]);
+            repo.git(&["commit", "-qm", path]);
+            repo.write(path, &text);
+        }
+        std::fs::write(repo.0.join("data.bin"), "old\n").unwrap();
+        repo.git(&["add", "data.bin"]);
+        repo.git(&["commit", "-qm", "data"]);
+        std::fs::write(repo.0.join("data.bin"), b"a\0b").unwrap();
+        let blocked = [
+            ("data.bin", "can’t be shown as text"),
+            (
+                "held.txt",
+                "may contain credentials and only its first page is shown",
+            ),
+            ("wide.txt", "has a line too long to show whole"),
+        ];
+        for (path, why) in blocked {
+            let mut p = reviewing(&repo, Scope::Unstaged, path);
+            let expected = format!("Can’t stage {path} here because it {why}.");
+            assert_eq!(p.index_refusal(), Some(expected));
+            assert!(p.index_target(1).is_none());
+            p.change_scope = Scope::All;
+            let expected = format!("To stage {path}, choose Unstaged.");
+            assert_eq!(p.index_refusal(), Some(expected));
+        }
+        let mut p = reviewing(&repo, Scope::Unstaged, "notes.txt");
+        assert!(p.index_target(1).is_some() && p.index_refusal().is_none());
+        p.select("notes.txt").unwrap();
+        p.edit("draft".into());
+        p.dock = Some(Dock::Changes);
+        let expected = "Can’t stage notes.txt here because it has unsaved edits.";
+        assert_eq!(p.index_refusal().unwrap(), expected);
+        assert!(p.index_target(1).is_none());
+
+        // What cannot be used now is said before what cannot be used here.
+        let mut p = reviewing(&repo, Scope::Unstaged, "notes.txt");
+        type Set = fn(&mut Project);
+        let set: [(Set, &str); 5] = [
+            (
+                |p| p.snapshot.as_mut().unwrap().as_mut().unwrap().truncated = true,
+                "Can’t stage notes.txt here because this list is partial.",
+            ),
+            (|p| p.stale = true, "Refresh before you stage notes.txt."),
+            (
+                |p| p.inspecting = true,
+                "Can’t stage notes.txt while Axio compares the files.",
+            ),
+            (
+                |p| p.git_writing = true,
+                "Can’t stage notes.txt while Git is working.",
+            ),
+            (|p| p.dock = None, ""),
+        ];
+        for (set, expected) in set {
+            set(&mut p);
+            assert_eq!(p.index_refusal().unwrap_or_default(), expected);
+            assert!(p.index_target(1).is_none());
+        }
+
+        repo.git(&["add", "-A"]);
+        let p = reviewing(&repo, Scope::Staged, "wide.txt");
+        let expected = "Can’t unstage wide.txt here because it has a line too long to show whole.";
+        assert_eq!(p.index_refusal().unwrap(), expected);
+        assert_eq!(
+            p.commit_refusal().unwrap(),
+            "Can’t commit here because data.bin can’t be shown as text, and 2 more files can’t be committed here either."
+        );
+        assert!(p.commit_target(1).is_none());
+        repo.git(&["reset", "-q", "data.bin", "held.txt"]);
+        let p = reviewing(&repo, Scope::Staged, "notes.txt");
+        assert_eq!(
+            p.commit_refusal().unwrap(),
+            "Can’t commit here because wide.txt has a line too long to show whole."
+        );
+        repo.git(&["reset", "-q", "wide.txt"]);
+        let p = reviewing(&repo, Scope::Staged, "notes.txt");
+        assert!(p.commit_refusal().is_none() && p.commit_target(1).is_some());
+        // An error after the question names the file too.
+        let request = Request::File(p.index_target(1).unwrap());
+        repo.git(&["reset", "-q", "notes.txt"]);
+        assert_eq!(
+            request.prepare().err().unwrap(),
+            "notes.txt: Nothing is staged for this file."
+        );
     }
 }

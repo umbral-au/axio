@@ -519,8 +519,9 @@ impl Axio {
                     .when_some(
                         picker
                             .commit_error
+                            .as_ref()
                             .filter(|(rev, _)| *rev == self.field.revision()),
-                        |s, (_, error)| s.child(muted(error).text_color(STATUS_WARNING_FG)),
+                        |s, (_, error)| s.child(muted(error.clone()).text_color(STATUS_WARNING_FG)),
                     )
                     .when_some(picker.task.as_ref(), |s, base| {
                         let error = picker

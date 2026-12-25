@@ -347,6 +347,18 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   beyond that. A change refused for its length or for characters that do
   not show now says which.
   ([#238](https://github.com/umbral-au/axio/pull/238))
+- [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
+  in Desktop. A file of more than about 1,400 lines with changes in
+  several places appeared as one removed and one added block with almost
+  every line in it. Changes, History, comparing with a branch and the
+  editor's own review now find the unchanged lines and count like Git.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
+- [Stage and commit a change of any length](desktop/README.md#stage-and-commit)
+  in Desktop, as long as you can page through all of it. A change of more
+  than 400 lines had no **Stage file…** button and could not be committed.
+  Where a file still cannot be staged or committed, such as one with a
+  line too long to show whole, Changes says why and names the file.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
   in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
   hiding the sidebar or closing a dialog such as **History…**, they did

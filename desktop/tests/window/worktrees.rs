@@ -316,7 +316,7 @@ async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let p = app.project();
             assert_eq!((p.patch, p.patch_page()), (row(app), 2));
             assert_eq!(p.change_scroll.offset(), reading);
-            assert!(p.index_target(app.index).is_none() && p.patch_target(app.index).is_none());
+            assert!(p.index_target(app.index).is_some() && p.patch_target(app.index).is_none());
         })
         .unwrap();
     branches(handle, "Previous patch lines", cx).await;
@@ -516,7 +516,7 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     w.has_active_prompt(),
                     "Missing confirmation. {} {:?}",
                     app.notice.text,
-                    app.picker.as_ref().and_then(|p| p.commit_error)
+                    app.picker.as_ref().and_then(|p| p.commit_error.as_ref())
                 );
             })
             .unwrap();

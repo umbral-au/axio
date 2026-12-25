@@ -1043,9 +1043,13 @@ permission modes keep working names until the first terminal release.
   54. Compare tracked files with the merge base of a chosen local branch.
       Keep each comparison in its project and refuse stale patch choices.
   55. Confirm staging or unstaging a whole file in its current comparison.
-      Warn before replacing a separately staged version.
+      Warn before replacing a separately staged version. Allow it for
+      any file whose patch can be paged through in full, and otherwise
+      say why in place of the button.
   56. Confirm a local commit after reviewing the staged paths, message,
       identity and branch. Leave other changes on disk and never push.
+      Compare again just before writing. Name the first file that stops
+      the commit and count the others, before a message is typed too.
   57. Name terminal tabs and show two shells side by side. Scroll either
       shell and send input to the selected shell only. Keep both tabs
       alive when the window narrows or the user leaves the split.
@@ -1060,9 +1064,12 @@ permission modes keep working names until the first terminal release.
       tree. Keep historical patch and line choices bound to that commit.
   61. Read a long patch in pages of 400 lines. Keep an unchanged patch
       open at its page after a refresh and close a changed one. Limit
-      line comments to the open page and whole-patch actions to patches
-      that fit on one page. Show only the first page of a file that may
-      hold credentials.
+      line comments to the open page, and adding a whole patch to a
+      draft to patches that fit on one page. Show only the first page of
+      a file that may hold credentials. Compare a long file as exactly
+      as a short one, within a fixed number of steps. Past that the
+      patch may be longer but still leads from the old text to the new
+      one.
   62. On macOS and Linux, give agent commands and Git hooks the PATH of
       the user's own shell when the app inherits only system folders.
       Take no other variable, never hold up the window and never run a
@@ -1180,9 +1187,15 @@ permission modes keep working names until the first terminal release.
   [window trial](../../desktop/tests/window/access.rs) runs a turn that
   needs a tool from a startup file. The [package check](../../desktop/package.py)
   starts the Mac app with Finder's PATH.
-- **Verification for 61.** [Page tests](../../desktop/src/changes/pages.rs)
+- **Verification for 61.** [Comparison tests](../../desktop/src/changes/lines.rs)
+  apply the shown change of thousands of made-up pairs to the old text,
+  compare the counts of files of up to 20,000 lines with Git's and bound
+  the steps for texts of 100,000 lines that are hard to compare.
+  [Page tests](../../desktop/src/changes/pages.rs)
   cover line numbers, page limits, late choices, refreshed and moved
-  files and credentials in either version. The [window trial](../../desktop/tests/window/worktrees.rs)
+  files, credentials in either version and the same counts in every view
+  of a long file. The [changes trial](../../desktop/tests/window/changes.rs)
+  opens three small edits in a file of 3,000 lines. The [window trial](../../desktop/tests/window/worktrees.rs)
   pages from the keyboard, refreshes and checks the rows drawn, scroll
   position and controls at 100% and 150% text size.
 - **Verification for 60.** [History tests](../../desktop/src/changes/history.rs)
@@ -1204,7 +1217,12 @@ permission modes keep working names until the first terminal release.
   naming, pointer focus, marked text, scrolling and narrow layouts.
 - **Verification for 55 and 56.** [Staging tests](../../desktop/src/changes/stage.rs)
   check path scope, partial staging, filters and stale plans. [Commit tests](../../desktop/src/changes/commit.rs)
-  check copied worktree records, hidden changes, hooks and diverging results.
+  check copied worktree records, hidden changes, hooks, diverging results
+  and the file that a refusal names. [Review tests](../../desktop/src/changes/review.rs)
+  stage and commit a patch of several pages, refuse it after a later edit
+  on its last page and check the reason for each file that is refused.
+  The [changes trial](../../desktop/tests/window/changes.rs) stages such a
+  patch with its button and commits it.
   The [portable window trial](../../desktop/tests/window/worktrees.rs)
   cancels and confirms each action in a disposable checkout.
 - **Verification for 53 and 54.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
@@ -1371,7 +1389,7 @@ permission modes keep working names until the first terminal release.
   the archive during a restore, reopening a chat and deleting the
   settings. [Storage tests](../../desktop/src/drafts/tests.rs) cover
   isolation, expiry, conflicts, deletion and sensitive names.
-  For 22, [line comparison tests](../../desktop/src/changes.rs)
+  For 22, [line comparison tests](../../desktop/src/changes/lines.rs)
   reconstruct both versions after distant edits. The
   [native review test](../../desktop/tests/TextViewReview.m) checks
   source text, margin marks, line endings, search and private pasteboard

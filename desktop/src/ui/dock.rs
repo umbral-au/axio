@@ -647,6 +647,7 @@ impl Axio {
                     cx,
                 ))
             })
+            .when_some(p.commit_refusal(), |s, why| s.child(muted(why)))
             .when(outdated && !clean, |s| {
                 s.child(
                     muted("Snapshot may be out of date. Refresh to compare again.")
@@ -813,6 +814,8 @@ impl Axio {
                         Command::IndexFile(std::sync::Arc::new(target)),
                         cx,
                     ));
+                } else if let Some(why) = p.index_refusal() {
+                    actions = actions.child(muted(why).min_w_0());
                 }
                 if let Some(target) = p.patch_target(self.index) {
                     actions = actions.child(button(
@@ -823,6 +826,9 @@ impl Axio {
                         cx,
                     ));
                 }
+                #[cfg(feature = "window-trial")]
+                let actions =
+                    actions.on_children_prepainted(window_trial::interaction::measure_actions);
                 entry = entry.child(actions);
                 let page = p.patch_page();
                 let summary = file.pages.summary(page);
