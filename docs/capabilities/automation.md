@@ -898,7 +898,7 @@ permission modes keep working names until the first terminal release.
       report individual tool outcomes. Respect existing denials. Refuse
       a hunk over 1 MiB or with characters that do not show, and give the
       model and the user each a reason they can act on. In a turn that
-      works without asking, never refuse a change for its size. If it has
+      works without asking, never refuse a hunk for its length. If it has
       to wait, say how many lines are not shown and confirm it twice.
   14. Add selected file text to a draft as one undoable edit. Search
       this folder's saved prompts explicitly, including follow-ups.

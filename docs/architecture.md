@@ -94,21 +94,23 @@ Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
 A turn that can change something [asks first](../src/ask/desktop.rs).
-Each `desktop.review` event carries a numbered request and, in `preview`,
-the full file hunk or foreground command. A hunk may be up to 1 MiB long.
-In a reviewed turn a longer one is refused, and the model is told to make
-the change in smaller parts. A turn that works without asking makes it, and
-its event has the first whole lines in `part` and the number of lines
-left out in `omitted`, without `preview`. Desktop refuses to read an event
-with both or neither, or a part in a reviewed turn. A version of Desktop
-from before `part` finds no `preview` and says that it cannot read the
-turn, so it never shows a part as the whole. The answer is a file, `answer-N`, that
-appears whole and only once, so the first window to answer decides. The
-engine waits for it without a time limit. An answer that was there before
-its question, that is a link or that others could have written stops the
-turn. The reply
-contains the current integer `request` and boolean `allow`. A refusal
-can also carry a `note`, one visible line of at most 1,024 UTF-8 bytes.
+Each `desktop.review` event carries a numbered request and, in
+`preview`, the full file hunk or foreground command. A hunk may be up to
+1 MiB long. In a reviewed turn a longer one is refused, and the model is
+told to make the change in smaller parts. A turn that works without
+asking makes it, up to the 8 MiB a file may have, and its event has the
+first whole lines in `part` and the number of lines left out in
+`omitted`, without `preview`. Desktop refuses to read an event with both
+or neither, or a part in a reviewed turn. A version of Desktop from
+before `part` finds no `preview` and says that it cannot read the turn,
+so it never shows a part as the whole.
+
+The answer is a file, `answer-N`, that appears whole and only once, so
+the first window to answer decides. The engine waits for it without a
+time limit. An answer that was there before its question, that is a link
+or that others could have written stops the turn. The reply contains the
+current integer `request` and boolean `allow`. A refusal can also carry
+a `note`, one visible line of at most 1,024 UTF-8 bytes.
 Duplicate keys, additional fields, stale numbers and notes on approvals
 stop the turn. Desktop screens the note for likely credentials and asks
 for confirmation, then checks the same run, request and input again.
@@ -124,9 +126,8 @@ button](../desktop/src/question.rs) or open in the full view. Above the
 button goes a command of up to six rows, or a change of up to twelve lines that
 fit without wrapping, in printable ASCII only. Any other command asks a
 second time after the full view, and so does a change shown only in part.
-The time starts again when the request,
-its text or folder changes and when the window was not in front. Each
-request has a button of its own that takes no press before then, so a
+The time starts again when the request, its text or folder changes and
+when the window was not in front. Each request has a button of its own that takes no press before then, so a
 press that began earlier ends nowhere, and a held key does not count. The
 CLI checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an

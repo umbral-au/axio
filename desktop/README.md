@@ -1252,9 +1252,9 @@ They can change files outside the project and use the network. Deny rules
 in your settings still apply. The turn pauses for you if it wants to
 change a file with unsaved edits, and goes on once you save them. Hidden
 paths, background processes and commands over one line are refused. A
-file change is never refused for its size. **Review this turn** can undo
-its file edits but not the effects of its commands. For work you may want
-to throw away,
+long change is not, though the agent cannot change files over 8 MiB.
+**Review this turn** can undo its file edits but not the effects of its
+commands. For work you may want to throw away,
 [send the prompt in a new worktree](#send-a-prompt-in-a-new-worktree).
 
 If such a turn has to wait for you and its change is longer than 1 MiB,
@@ -1979,9 +1979,9 @@ jobs that ignore hangup may survive closing the window.
 
 - Each chat displays up to 100 new turns, with a 4 MiB limit per message
   or event. A longer event ends the turn as **Event too long**. A chat
-  lists up to 128 tool steps per turn with up to 2,000
-  lines and 64 KB of output each. Failure details read the first 16 KiB
-  of the engine's error output. Each page of saved history displays up
+  lists up to 128 tool steps per turn with up to 2,000 lines and 64 KB
+  of output each. Failure details read the first 16 KiB of the engine's
+  error output. Each page of saved history displays up
   to 200 parts and 128 KiB of text. The CLI still reads the log for each
   page. A read taking over 20 seconds times out. To keep drafts across
   restarts, save copies, opt in to project recovery or choose to open
