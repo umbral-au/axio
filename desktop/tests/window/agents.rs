@@ -99,7 +99,8 @@ async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
 
 async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     open(handle, cx, "shore");
-    send(handle, cx, "first", 2, json!([write("made.txt")])).await;
+    let calls = json!([write("made.txt"), write("more.txt"), write("last.txt")]);
+    send(handle, cx, "first", 2, calls).await;
     asks(handle, cx).await;
     open(handle, cx, "reef");
     send(
@@ -228,7 +229,9 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     decide(handle, cx).await;
     assert_eq!(finish(handle, cx).await, "Complete");
-    assert!(folder("shore").join("made.txt").exists());
+    for name in ["made.txt", "more.txt", "last.txt"] {
+        assert!(folder("shore").join(name).exists(), "{name}");
+    }
 
     handle
         .update(cx, |app, w, cx| app.act(Command::ActivityList, w, cx))
@@ -267,37 +270,111 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::process::exit(0);
 }
 
-// Clicks the button under a question that is short enough to show whole.
-async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    let click = |cx: &mut AsyncApp, count| {
-        draw(handle, cx);
-        super::interaction::click_approve(handle, cx, count);
-        handle
-            .read_with(cx, |app, _| {
-                assert!(!app.confirming, "a second question followed");
-                app.project().chat().agent.pending_review().is_some()
-            })
-            .unwrap()
-    };
-    handle
-        .update(cx, |app, _, cx| {
-            app.asked = None;
-            cx.notify();
-        })
-        .unwrap();
-    assert!(click(cx, 1), "a click meant for something else approved it");
+fn question(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<(u64, u64)> {
     handle
         .read_with(cx, |app, _| {
-            let (_, review) = app.project().chat().agent.pending_review().unwrap();
-            assert!(!review.open && app.asked.is_some(), "it was not on screen");
+            assert!(!app.confirming, "a second question followed");
+            let (turn, review) = app.project().chat().agent.pending_review()?;
+            assert!(!review.open, "a short change opened the full view");
+            Some((turn, review.request))
         })
-        .unwrap();
+        .unwrap()
+}
+
+async fn ready(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    draw(handle, cx);
     until(handle, cx, "time to read it", |app| {
         app.asked.as_ref().is_some_and(|asked| asked.ready)
     })
     .await;
-    assert!(click(cx, 2), "the second click of a pair approved it");
-    assert!(!click(cx, 1), "the click was lost");
+    draw(handle, cx);
+}
+
+// Answers three questions, one after the other in the same place, and tries
+// what must not count as an answer.
+async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::{FRONT, hold, press_approve};
+    let click = |cx: &mut AsyncApp, count| {
+        press_approve(handle, cx, true, count);
+        press_approve(handle, cx, false, count);
+    };
+    let restart = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, _, cx| {
+                app.asked = None;
+                cx.notify();
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    let first = question(handle, cx);
+    assert!(first.is_some());
+    restart(cx);
+    click(cx, 1);
+    assert_eq!(question(handle, cx), first, "an early click approved it");
+    // Pressed too early, and let go of in time.
+    press_approve(handle, cx, true, 1);
+    ready(handle, cx).await;
+    press_approve(handle, cx, false, 1);
+    assert_eq!(question(handle, cx), first, "an early press approved it");
+    click(cx, 2);
+    assert_eq!(question(handle, cx), first, "a double click approved it");
+
+    FRONT.set(false);
+    draw(handle, cx);
+    click(cx, 1);
+    assert_eq!(question(handle, cx), first, "approved from behind a window");
+    FRONT.set(true);
+    draw(handle, cx);
+    click(cx, 1);
+    assert_eq!(question(handle, cx), first, "the time did not start again");
+    ready(handle, cx).await;
+
+    // The button is the fourth control after the prompt.
+    let focus = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.focus_editor(w, cx);
+                for _ in 0..4 {
+                    w.focus_next(cx);
+                }
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    focus(cx);
+    for key in ["enter", "space"] {
+        hold(handle, cx, key, 5);
+        assert_eq!(question(handle, cx), first, "a held {key} approved it");
+    }
+
+    // The next question takes the place of this one during a press.
+    press_approve(handle, cx, true, 1);
+    let (turn, request) = first.unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::DecideAction(turn, request, true), w, cx)
+        })
+        .unwrap();
+    asks(handle, cx).await;
+    ready(handle, cx).await;
+    let second = question(handle, cx);
+    assert!(second.is_some() && second != first);
+    press_approve(handle, cx, false, 1);
+    assert_eq!(question(handle, cx), second, "an old press approved it");
+    hold(handle, cx, "enter", 0);
+    assert_eq!(question(handle, cx), second, "the button kept the keyboard");
+
+    focus(cx);
+    cx.background_executor()
+        .timer(Duration::from_millis(150))
+        .await;
+    hold(handle, cx, "enter", 0);
+    assert_ne!(question(handle, cx), second, "a tap of Enter was lost");
+    asks(handle, cx).await;
+    ready(handle, cx).await;
+    click(cx, 1);
+    assert_eq!(question(handle, cx), None, "the click was lost");
 }
 
 // Started with the project, after a crash while its turn worked alone.

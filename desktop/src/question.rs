@@ -11,6 +11,9 @@ const TAB: usize = 4;
 /// A second click meant for the button before it comes sooner.
 pub const READ: Duration = Duration::from_millis(700);
 
+/// The longest press of a key that is not a hold.
+const TAP: Duration = Duration::from_millis(400);
+
 #[derive(Debug, PartialEq)]
 pub struct Card {
     pub title: &'static str,
@@ -59,16 +62,27 @@ impl Card {
     }
 }
 
+// Rows end at a space where they can, so that a cut word does not pass for two.
 fn split(text: &str, columns: usize, most: usize) -> Option<Vec<String>> {
-    let plain = text.bytes().all(|b| matches!(b, b' '..=b'~'));
-    if !plain || text.len() > columns * most {
+    if !text.bytes().all(|b| matches!(b, b' '..=b'~')) {
         return None;
     }
-    let rows = text.as_bytes().chunks(columns);
-    Some(
-        rows.map(|row| row.iter().copied().map(char::from).collect())
-            .collect(),
-    )
+    let (mut rows, mut rest) = (Vec::new(), text);
+    loop {
+        let end = if rest.len() <= columns {
+            rest.len()
+        } else {
+            rest[..columns].rfind(' ').map_or(columns, |at| at + 1)
+        };
+        rows.push(rest[..end].to_owned());
+        rest = &rest[end..];
+        if rest.is_empty() {
+            return Some(rows);
+        }
+        if rows.len() == most {
+            return None;
+        }
+    }
 }
 
 // Tabs reach their stop as they do in the file, behind the change's own mark.
@@ -87,25 +101,28 @@ fn spaced(line: &str) -> String {
     out
 }
 
-/// The request whose full text the window shows, and since when.
+/// The request whose full text is on screen in the front window, and since when.
 pub struct Shown {
     turn: u64,
     request: u64,
-    full_view: bool,
+    text: String,
     since: Instant,
-    /// The button that approves it stays dim until then.
+    /// The button that approves it takes no press until then.
     pub ready: bool,
 }
 
 impl Shown {
-    /// Keeps the time while the same text stays on screen.
-    pub fn note(slot: &mut Option<Self>, now: Option<(u64, u64, bool)>, at: Instant) {
-        let same = slot.as_ref().map(|s| (s.turn, s.request, s.full_view));
-        if same != now {
-            *slot = now.map(|(turn, request, full_view)| Self {
+    /// Keeps the time while the same text of the same request stays there.
+    pub fn note(slot: &mut Option<Self>, now: Option<(u64, u64, String)>, at: Instant) {
+        let same = slot
+            .as_ref()
+            .zip(now.as_ref())
+            .is_some_and(|(s, now)| (s.turn, s.request, &s.text) == (now.0, now.1, &now.2));
+        if !same {
+            *slot = now.map(|(turn, request, text)| Self {
                 turn,
                 request,
-                full_view,
+                text,
                 since: at,
                 ready: false,
             });
@@ -122,6 +139,28 @@ impl Shown {
     /// Whether this request has been on screen long enough to approve.
     pub fn read(&self, turn: u64, request: u64, at: Instant) -> bool {
         (self.turn, self.request) == (turn, request) && at - self.since >= READ
+    }
+}
+
+/// The key press that approves a request. A key that is held down arrives as
+/// repeated presses, and on X11 as quick presses and releases.
+#[derive(Default)]
+pub struct Press {
+    began: Option<Instant>,
+    last: Option<Instant>,
+}
+
+impl Press {
+    pub fn down(&mut self, repeated: bool, at: Instant) {
+        let follows = self.last.is_some_and(|last| at - last < TAP / 4);
+        self.began = (!repeated && !follows).then_some(at);
+        self.last = Some(at);
+    }
+
+    /// Whether the key was tapped, not held.
+    pub fn up(&mut self, at: Instant) -> bool {
+        self.last = Some(at);
+        self.began.take().is_some_and(|began| at - began < TAP)
     }
 }
 
@@ -146,9 +185,18 @@ mod tests {
             assert!(card.note.contains(part), "{part}");
         }
 
-        let long = format!("echo {}", "a b ".repeat(60));
-        let long = &long[..40 * COMMAND_ROWS];
-        let card = shown(&command(long), 40).unwrap();
+        let words = "cargo test --locked --workspace && echo done > result.txt";
+        let rows = shown(&command(words), 24).unwrap().rows;
+        assert_eq!(
+            rows,
+            [
+                "cargo test --locked ",
+                "--workspace && echo ",
+                "done > result.txt"
+            ]
+        );
+        let long = "a".repeat(40 * COMMAND_ROWS);
+        let card = shown(&command(&long), 40).unwrap();
         assert!(card.rows.iter().all(|row| row.len() <= 40));
         assert_eq!(card.rows.concat(), long, "a part is missing");
         assert_eq!(shown(&command(&format!("{long}x")), 40), None);
@@ -218,14 +266,15 @@ mod tests {
     fn a_click_counts_only_once_the_text_has_been_on_screen() {
         let start = Instant::now();
         let mut shown = None;
-        Shown::note(&mut shown, Some((3, 1, false)), start);
+        let text = |turn, request, text: &str| Some((turn, request, text.to_owned()));
+        Shown::note(&mut shown, text(3, 1, "shore ls"), start);
         let read = |shown: &Option<Shown>, turn, request, after: Duration| {
             shown
                 .as_ref()
                 .is_some_and(|s| s.read(turn, request, start + after))
         };
         assert!(!read(&shown, 3, 1, READ / 2), "a double click approved it");
-        Shown::note(&mut shown, Some((3, 1, false)), start + READ / 2);
+        Shown::note(&mut shown, text(3, 1, "shore ls"), start + READ / 2);
         assert!(read(&shown, 3, 1, READ));
         assert!(!read(&shown, 3, 2, READ) && !read(&shown, 4, 1, READ));
         let drawn = shown.as_mut().unwrap();
@@ -233,13 +282,51 @@ mod tests {
         assert!(drawn.ripens(start + READ) && drawn.ready);
         assert!(!drawn.ripens(start + READ), "it was drawn already");
 
-        // The next question, and the same one in the full view, start again.
-        for next in [(3, 2, false), (3, 2, true), (4, 2, true)] {
-            Shown::note(&mut shown, Some(next), start + READ);
+        // Another question, text, folder or turn starts again.
+        for next in [
+            (3, 2, "shore ls"),
+            (3, 2, "shore ls -a"),
+            (3, 2, "reef ls -a"),
+            (4, 2, "reef ls -a"),
+        ] {
+            Shown::note(&mut shown, text(next.0, next.1, next.2), start + READ);
+            assert!(!shown.as_ref().unwrap().ready);
             assert!(!read(&shown, next.0, next.1, READ + READ / 2), "{next:?}");
         }
-        // What left the screen has to be read again.
+        // What left the screen, or the front window, has to be read again.
         Shown::note(&mut shown, None, start + READ);
         assert!(shown.is_none());
+        Shown::note(&mut shown, text(4, 2, "reef ls -a"), start + READ * 2);
+        assert!(!read(&shown, 4, 2, READ * 2 + READ / 2));
+    }
+
+    #[test]
+    fn a_key_that_is_held_down_is_no_answer() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut key = Press::default();
+        key.down(false, at(0));
+        assert!(key.up(at(90)), "a tap was lost");
+        assert!(!key.up(at(95)), "a release alone counted");
+
+        // Most systems mark the presses that repeat.
+        key.down(false, at(1000));
+        for ms in (1250..1400).step_by(30) {
+            key.down(true, at(ms));
+        }
+        assert!(!key.up(at(1390)));
+        // A press that began before the button had the keyboard.
+        key.down(true, at(2000));
+        assert!(!key.up(at(2010)));
+
+        // X11 sends a release and a press for each repeat.
+        key.down(false, at(3000));
+        for ms in (3500..3800).step_by(30) {
+            assert!(!key.up(at(ms)), "a repeat counted at {ms}");
+            key.down(false, at(ms));
+        }
+        assert!(!key.up(at(3810)));
+        key.down(false, at(4000));
+        assert!(key.up(at(4100)), "the next tap was lost");
     }
 }

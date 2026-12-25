@@ -363,7 +363,8 @@ agents_trial("-", "--after")
 if len(runs("stop")) != 1:
     sys.exit("The platform ended the app and left an agent at work.")
 agents_trial("-", "--after", "--again")
-if made() != ["reef/early.txt", "reef/late.txt", "shore/made.txt", "shore/second.txt", "shore/third.txt"]:
+if made() != ["reef/early.txt", "reef/late.txt", "shore/last.txt", "shore/made.txt",
+              "shore/more.txt", "shore/second.txt", "shore/third.txt"]:
     sys.exit("An agent changed a file that nobody approved.")
 if list((state / "runs").iterdir()):
     sys.exit("Turns that were listed left folders behind.")

@@ -111,12 +111,16 @@ and final refusal summary give only the decision. Both sides
 [check the text](../src/ask/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
 The adapter checks the active run, open review and editor state. An
-approval counts only for the request whose whole text the window has shown
-for at least 700 milliseconds, either [above its
-button](../desktop/src/question.rs) or in the full view. Above the button
-goes a command of up to six rows, or a change of up to twelve lines that
-fit without wrapping, in printable ASCII only. The CLI
-checks the rules before asking and rechecks the path and file snapshot
+approval counts only for a request that has been on screen for at least
+700 milliseconds, either whole [above its
+button](../desktop/src/question.rs) or open in the full view. Above the
+button goes a command of up to six rows, or a change of up to twelve lines that
+fit without wrapping, in printable ASCII only. Any other command asks a
+second time after the full view. The time starts again when the request,
+its text or folder changes and when the window was not in front. Each
+request has a button of its own that takes no press before then, so a
+press that began earlier ends nowhere, and a held key does not count. The
+CLI checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep

@@ -442,6 +442,7 @@ struct Axio {
     transcript: transcript::Transcript,
     // The question an agent asks, once its whole text is on screen.
     asked: Option<question::Shown>,
+    press: question::Press,
     // What the conversation view last showed, to skip unchanged redraws.
     shown: u64,
     reader: Option<(usize, usize, Option<saved::Cursor>)>,
@@ -592,6 +593,8 @@ impl Axio {
             .detach();
         }
         cx.observe_window_activation(window, |app, window, cx| {
+            // A window behind another one may not draw, so start again here.
+            app.asked = None;
             if window.is_window_active() {
                 app.refresh_visible(window, cx);
             } else {
@@ -780,6 +783,7 @@ impl Axio {
             picker: None,
             transcript,
             asked: None,
+            press: question::Press::default(),
             shown: 0,
             reader: None,
             input: None,
@@ -2140,7 +2144,7 @@ impl Axio {
                     .show_review(id, request, open);
             }
             Command::DecideAction(id, request, allow) => {
-                self.review_action(id, request, allow, window);
+                self.review_action(id, request, allow, window, cx);
             }
             Command::Stop => {
                 if let Some(id) = self.project().chat().agent.target() {

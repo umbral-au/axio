@@ -369,6 +369,7 @@ thread_local! {
     static PATCH: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     static QUESTION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -520,24 +521,44 @@ pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     REVIEW.set(items);
 }
 
-pub fn click_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, click_count: usize) {
+/// Presses or lets go of the button that approves the question on screen.
+pub fn press_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool, count: usize) {
     let position = REVIEW.with_borrow(|items| items.last().unwrap().center());
+    let event = if down {
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position,
+            click_count: count,
+            ..Default::default()
+        })
+    } else {
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position,
+            click_count: count,
+            ..Default::default()
+        })
+    };
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
+}
+
+/// A key goes down, stays down for `repeats` more presses and comes up.
+pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
+    let keystroke = gpui::Keystroke::parse(key).unwrap();
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
-            for event in [
-                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
-                    position,
-                    click_count,
-                    ..Default::default()
-                }),
-                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
-                    position,
-                    click_count,
-                    ..Default::default()
-                }),
-            ] {
-                w.dispatch_event(event, cx);
+            for n in 0..=repeats {
+                let event = gpui::KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: n > 0,
+                    prefer_character_input: false,
+                };
+                w.dispatch_event(gpui::PlatformInput::KeyDown(event), cx);
             }
+            w.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
         })
         .unwrap();
 }

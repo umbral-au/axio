@@ -1250,9 +1250,12 @@ With **Review actions**:
 - A short command or change shows in full above the buttons, and one
   click on **Run once** or **Apply once** approves it. A longer one, or
   one with letters outside plain ASCII, shows **Review command** or
-  **Review change** first, which opens the whole text with the same
-  button. A click counts once the text has been on screen for a moment,
-  so a double click cannot approve the next question.
+  **Review change** first, which opens the whole text. A change then
+  takes one click on **Apply once**. A command asks once more after
+  **Run…**, because it cannot be undone.
+- A click counts once the text has been on screen for a moment. Coming
+  back to the window starts that moment again. A double click, a key you
+  hold down or a press that began on the question before approves nothing.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths, links and previews over 32 KiB are refused.

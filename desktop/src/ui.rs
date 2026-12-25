@@ -100,6 +100,16 @@ fn diff_colors(line: &str) -> (gpui::Rgba, gpui::Rgba) {
 
 struct ResizeTerminal;
 
+// Nobody reads a question in a window behind another one.
+fn in_front(window: &Window) -> bool {
+    #[cfg(feature = "window-trial")]
+    // A trial's window is hidden, so it says which case it plays.
+    let front = |_: &Window| window_trial::interaction::FRONT.get();
+    #[cfg(not(feature = "window-trial"))]
+    let front = Window::is_window_active;
+    front(window)
+}
+
 // Vertical space outside the text view: border and padding (14), gap
 // (2), controls (35), context (33) and bottom margin (14).
 const PROMPT_CHROME: f32 = 98.;
@@ -579,15 +589,14 @@ fn icon(which: Icon) -> impl IntoElement {
     .flex_shrink_0()
 }
 
-fn button(
+// A button as it looks and reads, before it does anything.
+fn face(
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
     glyph: impl Into<Option<Icon>>,
-    cmd: Command,
-    cx: &mut Context<Axio>,
+    save: bool,
 ) -> Stateful<Div> {
     let label = label.into();
-    let save = matches!(cmd, Command::Save | Command::Ask);
     row()
         .id(id)
         .role(Role::Button)
@@ -621,29 +630,36 @@ fn button(
         .when(!label.is_empty(), |d| {
             d.child(div().min_w_0().truncate().child(label))
         })
-        .on_click(
-            cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                // Review and Apply occupy the same space after a repaint.
-                if event.click_count() > 1
-                    && matches!(
-                        cmd,
-                        Command::DecideAction(..)
-                            | Command::ReviewAction(..)
-                            | Command::Stop
-                            | Command::ProjectEdit(crate::picker::search::replace::Action::Apply(
-                                _
-                            ))
-                            | Command::NewTerminal(..)
-                            | Command::CloseTerminal(_)
-                            | Command::Restart(_)
-                            | Command::Interrupt(_)
-                    )
-                {
-                    return;
-                }
-                app.act(cmd.clone(), window, cx)
-            }),
-        )
+}
+fn button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<String>,
+    glyph: impl Into<Option<Icon>>,
+    cmd: Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    let save = matches!(cmd, Command::Save | Command::Ask);
+    face(id, label, glyph, save).on_click(cx.listener(
+        move |app, event: &gpui::ClickEvent, window, cx| {
+            // Review and Apply occupy the same space after a repaint.
+            if event.click_count() > 1
+                && matches!(
+                    cmd,
+                    Command::DecideAction(..)
+                        | Command::ReviewAction(..)
+                        | Command::Stop
+                        | Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
+                        | Command::NewTerminal(..)
+                        | Command::CloseTerminal(_)
+                        | Command::Restart(_)
+                        | Command::Interrupt(_)
+                )
+            {
+                return;
+            }
+            app.act(cmd.clone(), window, cx)
+        },
+    ))
 }
 fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<Axio>) -> Div {
     let on = |active| {
@@ -1326,10 +1342,15 @@ impl Render for Axio {
         });
         rows.question = card.as_ref().map_or(px(0.), |(_, height)| *height);
         let card = card.map(|(card, _)| card);
+        let whole = composer && self.picker.is_none() && in_front(window);
         let asked = self.project().chat().agent.pending_review();
         let asked = asked
-            .filter(|(_, r)| composer && self.picker.is_none() && (r.open || card.is_some()))
-            .map(|(turn, r)| (turn, r.request, r.open));
+            .filter(|(_, r)| whole && (r.open || card.is_some()))
+            .map(|(turn, r)| {
+                let folder = project_label(&self.projects, self.index);
+                let text = format!("{}\n{folder}\n{}\n{}", r.open, r.path, r.preview);
+                (turn, r.request, text)
+            });
         question::Shown::note(&mut self.asked, asked, std::time::Instant::now());
         let fit = Fit::new(
             viewport.height,
@@ -2845,21 +2866,32 @@ impl Axio {
             "Review change"
         };
         let primary_action = if r.open || shown {
-            let (once, short) = if r.shell() {
-                ("Run once", "Run")
-            } else {
-                ("Apply once", "Apply")
+            let (once, short) = match (r.shell(), r.open) {
+                (true, true) => ("Run…", "Run…"),
+                (true, false) => ("Run once", "Run"),
+                (false, _) => ("Apply once", "Apply"),
             };
-            let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
-            button(
-                "approve",
-                if compact { short } else { once },
-                Icon::Check,
-                Command::DecideAction(run, request, true),
-                cx,
-            )
-            .aria_label(once)
-            .when(!ready, |b| b.opacity(0.6))
+            // Each question has a button of its own, so that a press which
+            // began on the one before ends nowhere.
+            let id = format!("approve-{run}-{request}-{}", r.open);
+            let label = if compact { short } else { once };
+            let face =
+                face(gpui::ElementId::Name(id.into()), label, Icon::Check, false).aria_label(once);
+            if self.asked.as_ref().is_some_and(|asked| asked.ready) {
+                face.on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, _| {
+                    app.press.down(event.is_held, std::time::Instant::now());
+                }))
+                .on_click(cx.listener(
+                    move |app, event: &gpui::ClickEvent, window, cx| {
+                        let held = event.is_keyboard() && !app.press.up(std::time::Instant::now());
+                        if event.click_count() == 1 && !held {
+                            app.act(Command::DecideAction(run, request, true), window, cx);
+                        }
+                    },
+                ))
+            } else {
+                face.opacity(0.6)
+            }
         } else {
             button(
                 "review-action",

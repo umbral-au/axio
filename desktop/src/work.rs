@@ -589,7 +589,14 @@ impl Axio {
         .detach();
     }
 
-    pub fn review_action(&mut self, id: u64, request: u64, allow: bool, window: &Window) {
+    pub fn review_action(
+        &mut self,
+        id: u64,
+        request: u64,
+        allow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.decision_pending(window) {
             return;
         }
@@ -609,6 +616,46 @@ impl Axio {
         {
             return;
         }
+        let p = self.project();
+        let Some((_, review)) = p.chat().agent.pending_review() else {
+            return;
+        };
+        if !(review.open && review.shell()) {
+            self.approve(id, request);
+            return;
+        }
+        // Too long to show whole beside its button, or with letters that can
+        // look like others. A command cannot be undone, so ask once more.
+        let detail = format!(
+            "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
+            p.root.display(),
+            review.preview
+        );
+        let decision = window.prompt(
+            PromptLevel::Warning,
+            "Run this command once?",
+            Some(&detail),
+            &[
+                PromptButton::cancel("Cancel"),
+                PromptButton::new("Run once"),
+            ],
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let accepted = matches!(decision.await, Ok(1));
+            let _ = this.update_in(cx, move |app, _, cx| {
+                app.confirming = false;
+                if accepted {
+                    app.approve(id, request);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn approve(&mut self, id: u64, request: u64) {
         self.capture();
         let agent = &mut self.project_mut().chat_mut().agent;
         let open = agent.pending_review().is_some_and(|(_, r)| r.open);
@@ -616,7 +663,7 @@ impl Axio {
         if ready_action(self.project(), id, request).is_none() {
             let agent = &mut self.project_mut().chat_mut().agent;
             agent.show_review(id, request, open);
-            self.fail("Save your edits to this file first. Nothing was approved.");
+            self.fail("The request changed, or its file has unsaved edits. Nothing was approved.");
         } else if self
             .project_mut()
             .chat_mut()

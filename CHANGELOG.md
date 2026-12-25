@@ -28,7 +28,7 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   ([#238](https://github.com/umbral-au/axio/pull/238))
 - Approve a short command or change in Desktop with one click. Its whole
   text shows above **Run once** or **Apply once**, in the chat. A longer
-  one still opens in full first. The second confirmation is gone.
+  one still opens in full first, and a longer command still asks twice.
   ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Open where you left off](desktop/README.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
