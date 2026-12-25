@@ -22,6 +22,17 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   because nobody answered, and a crash does not count as your choice.
   Not tested on Windows yet.
   ([#238](https://github.com/umbral-au/axio/pull/238))
+- [Follow an agent's work in order](desktop/README.md#read-a-reply) in
+  Desktop. A running or finished turn shows its text, steps and command
+  output in the order they arrived, one line per step. Long runs of reads
+  and searches share a line, and output stays folded unless the command
+  failed. The chat says when a turn had more than the 128 steps it shows.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
+- [See why a command failed](desktop/README.md#what-is-hidden-in-output)
+  in Desktop. Output keeps its indentation, ordinary paths, commits and
+  test names, and shows its first and last lines with **Show all** for
+  the rest. Likely secrets stay hidden, now also whole private keys.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - `axio runs` lists the turns that Axio Desktop started and that still work
   or wait for you, also after you closed it. `axio runs stop ID` ends one.
   It shows no prompt, command or file name.

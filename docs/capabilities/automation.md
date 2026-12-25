@@ -1083,6 +1083,30 @@ permission modes keep working names until the first terminal release.
       no project file. Say what is kept, where and for how long, and offer
       to delete it. Survive a crash, skip and name a folder that does not
       open, and leave the list to the first window.
+  66. Show a turn's text, steps and command output in the order they
+      arrived, also once it ends. Fold long runs of finished reads and
+      searches into one line and the output of a command that succeeded.
+      Always show a step that did not end well. Never fold where the user
+      reads, and say when more steps ran than are listed.
+  67. Show why a command failed. Keep indentation, paths, commits and test
+      names, and show the first and last lines of long output with the
+      rest one step away. Hide every shape of secret that the engine or
+      Desktop knows, before shortening, and hide what cannot be told from
+      one.
+- **Verification for 67.** [Output tests](../../desktop/src/agent/redact/tests.rs)
+  hold a table of lines that must show and one of secret shapes that must
+  not, also behind slashes, file endings and exempt names. Random keys
+  with slashes are never taken for a path there. They also cover private
+  keys across the cut, long lines and the limits. The
+  [reading trial](../../desktop/tests/window/reading.rs) opens and closes
+  the middle of a long output in both renderers.
+- **Verification for 66.** [Agent tests](../../desktop/src/agent/tests.rs)
+  cover the order during and after a turn, a reply sent again, code
+  block links, folding, output and steps past the limit. [Project tests](../../desktop/src/project.rs)
+  count Find matches in that order. The [reading trial](../../desktop/tests/window/reading.rs)
+  ends a read under a reader and opens long output in both renderers. The
+  [native conversation test](../../desktop/tests/TranscriptView.m) checks
+  that opening output keeps the page and the chosen link.
 - **Verification for 65.** [Place tests](../../desktop/src/drafts/place/tests.rs)
   cover consent, the lease, expiry, altered lists, order, skipped folders,
   a clock that moves back, the link between a draft and its chat, and

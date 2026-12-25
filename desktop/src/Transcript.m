@@ -58,6 +58,7 @@ static const CGFloat kPad=12;
 @property(nonatomic) CGFloat textScale;
 @property(nonatomic) BOOL follow;
 @property(nonatomic) BOOL searching;
+@property(nonatomic) BOOL hold;
 @end
 
 @implementation AxioTranscript {
@@ -228,7 +229,9 @@ static const CGFloat kPad=12;
     NSUInteger same=0;
     while (same<_lines.count && same<lines.count && [_lines[same] isEqualToString:lines[same]]) same++;
     if (!reset && same==_lines.count && same==lines.count) return;
-    BOOL follow=reset||_follow||(!_searching && [self atEnd]);
+    BOOL hold=_hold && !reset;
+    _hold=NO;
+    BOOL follow=!hold && (reset||_follow||(!_searching && [self atEnd]));
     NSPoint origin=self.enclosingScrollView.contentView.bounds.origin;
     NSRange selected=self.selectedRange;
     NSString *match=_searching && selected.length ? [self.string substringWithRange:selected] : nil;
@@ -249,7 +252,12 @@ static const CGFloat kPad=12;
     }
     [storage endEditing];
     if (reset) self.selectedRange=NSMakeRange(0,0);
-    if (_searching && !follow) {
+    if (hold) {
+        if (NSMaxRange(selected)<=storage.length) self.selectedRange=selected;
+        [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
+        [self sizeToFit];
+        [self scrollPoint:origin];
+    } else if (_searching && !follow) {
         if (match && NSMaxRange(selected)<=storage.length &&
             [match isEqualToString:[storage.string substringWithRange:selected]]) self.selectedRange=selected;
         [self scrollPoint:origin];
@@ -400,6 +408,15 @@ void axio_transcript_set(void *view,const char *key,const char *lines,size_t len
 // A prompt was just sent, so its reply is what the reader wants next.
 void axio_transcript_follow(void *view) {
     transcript(view).follow=YES;
+}
+// The reader opened or closed something on screen, so nothing above it moves.
+void axio_transcript_hold(void *view) {
+    transcript(view).hold=YES;
+}
+// Whether the reader only waits for what comes next.
+bool axio_transcript_following(void *view) {
+    AxioTranscript *text=transcript(view);
+    return text.follow || (!text.searching && !text.selectedRange.length && [text atEnd]);
 }
 void axio_transcript_start(void *view) {
     AxioTranscript *text=transcript(view);

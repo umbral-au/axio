@@ -291,7 +291,7 @@ fn opaque(token: &str) -> bool {
 
 // Identifiers and paths join words. Random values mix case and digits, or run
 // on without vowels or breaks.
-fn readable(token: &str) -> bool {
+pub(crate) fn readable(token: &str) -> bool {
     let (mut words, mut letters, mut numbered) = (0, 0, 0);
     for part in token.split(|c: char| !c.is_ascii_alphanumeric()) {
         if part.contains(|c: char| c.is_ascii_digit()) {

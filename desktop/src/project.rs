@@ -383,9 +383,10 @@ impl Chat {
     }
 
     // Search excludes tool output and local dialogue, but Find numbers
-    // visible matches in both before it reaches the agent's reply.
+    // visible matches in both, in the order the conversation shows them.
     fn live_match(&self, query: &str) -> Result<usize, &'static str> {
         let mut before = 0;
+        let mut hidden = false;
         let count = |text: &str| crate::find::message_count(text, query);
         let lower = query.to_lowercase();
         #[cfg(feature = "voice-local")]
@@ -406,22 +407,41 @@ impl Chat {
                 return Ok(before + 1);
             }
             before += questions;
-            for step in &answer.tools {
-                before += count(&step.output);
+            for piece in answer.pieces() {
+                match piece {
+                    crate::agent::Piece::Text(text) => {
+                        let replies: usize = crate::markdown::parse(text)
+                            .iter()
+                            .map(|b| count(&b.text()))
+                            .sum();
+                        if text.to_lowercase().contains(&lower) {
+                            if replies > 0 {
+                                return Ok(before + 1);
+                            }
+                            hidden = true;
+                        }
+                        before += replies;
+                    }
+                    crate::agent::Piece::Steps(steps) => {
+                        before += answer.tools[steps]
+                            .iter()
+                            .map(|step| {
+                                let runs = crate::transcript::output(0, step);
+                                count(&runs.iter().map(|r| &*r.text).collect::<String>())
+                            })
+                            .sum::<usize>();
+                    }
+                    crate::agent::Piece::Unlisted(_) => {}
+                }
+            }
+            if hidden {
+                return Err(
+                    "The match is in a link or formatting that the conversation does not show.",
+                );
             }
             if !answer.cause.is_empty() && answer.details {
                 before += count(&answer.diagnostic);
             }
-            let replies: usize = crate::markdown::parse(&answer.text)
-                .iter()
-                .map(|b| count(&b.text()))
-                .sum();
-            if answer.text.to_lowercase().contains(&lower) {
-                return (replies > 0).then_some(before + 1).ok_or(
-                    "The match is in a link or formatting that the conversation does not show.",
-                );
-            }
-            before += replies;
         }
         Err("No matching message is visible here. Try a shorter phrase or reopen the saved chat.")
     }
@@ -2131,6 +2151,37 @@ fn live_message_search_skips_matching_tool_output_and_hidden_destinations() {
             .unwrap_err()
             .contains("link")
     );
+}
+
+#[test]
+fn live_search_counts_matches_in_the_order_the_conversation_shows_them() {
+    let step = |id, result, output: &str| crate::agent::Step {
+        id,
+        result,
+        output: output.into(),
+        ..Default::default()
+    };
+    let mut answer = crate::agent::Answer::default();
+    answer.prompt = "When?".into();
+    answer.tools = vec![
+        // Find does not see output that is folded away.
+        step(1, "Done", "tide tide"),
+        step(2, "Failed", "tide"),
+    ];
+    answer.text = "Low tide.".into();
+    let mut chat = Chat::default();
+    chat.agent.history.push(answer);
+    assert_eq!(chat.reveal_message("tide", None), Ok(2));
+    assert!(chat.agent.history[0].toggle(1));
+    assert_eq!(chat.reveal_message("tide", None), Ok(4));
+
+    // Find sees only the two ends of a long output until all of it shows.
+    let long = ["one", "tide", "two"].join("\n");
+    let step = &mut chat.agent.history[0].tools[1];
+    (step.gap, step.output) = (Some(4..9), long);
+    assert_eq!(chat.reveal_message("tide", None), Ok(3));
+    assert!(chat.agent.history[0].widen(2));
+    assert_eq!(chat.reveal_message("tide", None), Ok(4));
 }
 
 #[test]

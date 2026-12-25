@@ -36,7 +36,23 @@ impl Axio {
 
     // Hand the chat on screen to the conversation view when it has changed.
     pub fn sync_transcript(&mut self) {
+        self.show_chat(false)
+    }
+    // `hold` keeps every row above a change in view where it is.
+    fn show_chat(&mut self, hold: bool) {
         use std::hash::{Hash, Hasher};
+        // Folding takes lines away, so it waits while somebody reads.
+        let on_screen = self.reader.as_ref().is_some_and(|(project, index, _)| {
+            (*project, *index) == (self.index, self.project().selected)
+        });
+        let reads = if on_screen {
+            !self.transcript.following()
+        } else {
+            self.project().chat().reading.is_some()
+        };
+        if !reads && !hold {
+            self.project_mut().chat_mut().agent.fold();
+        }
         let chat = self.project().chat();
         let reusable = !chat.agent.running();
         let mut state = std::collections::hash_map::DefaultHasher::new();
@@ -64,7 +80,7 @@ impl Axio {
             for answer in &chat.agent.history {
                 (answer.prompt.len(), answer.text.len(), answer.status).hash(&mut state);
                 (answer.cause, answer.details).hash(&mut state);
-                answer.tools.hash(&mut state);
+                (&answer.tools, answer.unlisted()).hash(&mut state);
                 answer.review.hash(&mut state);
             }
             #[cfg(feature = "voice-local")]
@@ -98,8 +114,12 @@ impl Axio {
                     .filter(|p| !p.root.as_os_str().is_empty())
                     .and_then(|p| p.work.chats.get_mut(index))
                 && chat.saved_cursor == page
+                && !hold
             {
                 chat.reading = self.transcript.reading();
+            }
+            if hold {
+                self.transcript.hold();
             }
             self.transcript.set(&key, &blocks);
             if owner.is_none() {
@@ -172,6 +192,20 @@ impl Axio {
                 (Some("details"), Some(i), None) => {
                     if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i) {
                         answer.details = !answer.details;
+                        self.show_chat(true);
+                    }
+                    cx.notify();
+                    return;
+                }
+                (Some(kind @ ("step" | "all")), Some(i), Some(id)) => {
+                    if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i)
+                        && if kind == "all" {
+                            answer.widen(id as u64)
+                        } else {
+                            answer.toggle(id as u64)
+                        }
+                    {
+                        self.show_chat(true);
                     }
                     cx.notify();
                     return;
@@ -180,7 +214,7 @@ impl Axio {
                     .agent
                     .history
                     .get(i)
-                    .and_then(|answer| transcript::code(&answer.text, n)),
+                    .and_then(|answer| transcript::code_in(answer, n)),
                 (Some("saved-code"), Some(i), Some(n)) => {
                     if chat.saved_code_link(i, n) != href {
                         return;
