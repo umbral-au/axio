@@ -1596,6 +1596,13 @@ mod tests {
     fn trusts_index_stat_only_for_untouched_files() {
         let repo = Repo::new();
         repo.write("a.txt", "one\n");
+        // The index has to be newer, and both can fall in one clock tick.
+        let file = fs::File::options()
+            .write(true)
+            .open(repo.0.join("a.txt"))
+            .unwrap();
+        let earlier = std::time::SystemTime::now() - Duration::from_secs(5);
+        file.set_modified(earlier).unwrap();
         repo.commit();
         let debug = repo.git(&["ls-files", "-s", "--debug"]);
         let entry = Entry {
@@ -1608,6 +1615,9 @@ mod tests {
         let index = fs::metadata(repo.0.join(".git/index")).unwrap();
         let saved = Some((index.mtime(), index.mtime_nsec()));
         assert!(clean(&repo.0, "a.txt", &entry, saved));
+        // A file as new as the index may have changed since.
+        let same = entry.stat.map(|s| (s[2], s[3]));
+        assert!(!clean(&repo.0, "a.txt", &entry, same));
         repo.write("a.txt", "two\n");
         assert!(!clean(&repo.0, "a.txt", &entry, saved));
     }
