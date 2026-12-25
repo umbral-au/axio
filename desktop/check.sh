@@ -142,6 +142,8 @@ for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
         env=dict(os.environ, AXIO_DIR=str(shutdown)), timeout=45,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     verify(run)
+    if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:
+        sys.exit("The trial of a change that is too long to show did not finish.")
 if (other / "wave.txt").read_bytes() != original:
     sys.exit("An application quit wrote an edit to the project.")
 state = root / "state"

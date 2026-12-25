@@ -386,6 +386,111 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(question(handle, cx), None, "the click was lost");
 }
 
+// A turn worked alone, Axio crashed, and its next change is too long to show
+// whole. No engine runs: the record says what one would have written.
+pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let dir = crate::drafts::data_dir().unwrap().join("runs/000000000001");
+    let mut folders = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+    folders.recursive(true).create(&dir).unwrap();
+    let root = handle
+        .read_with(cx, |app, _| app.project().root.clone())
+        .unwrap();
+    let file = |name: &str, text: String| {
+        use std::io::Write;
+        let mut file = crate::disk::create(&dir.join(name)).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+        file
+    };
+    let about = json!({"format":1,"mode":"alone","prompt":"raise the tide","project":root,
+        "session":null,"used":"","started":1});
+    file("about", about.to_string());
+    let part = "-low\n".repeat(400);
+    let events = [
+        json!({"type":"turn.started","session":"local-one","version":1}),
+        json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"write_file",
+            "path":"wave.txt","part":part,"omitted":12_345}),
+    ];
+    file("record", events.map(|e| format!("{e}\n")).concat());
+    let engine = file("lock", "held\n".into());
+    engine.lock().unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().dock = None;
+            app.project_mut().chat_mut().agent.attach(&dir).unwrap();
+            app.watch_work(w, cx);
+        })
+        .unwrap();
+    asks(handle, cx).await;
+    draw(handle, cx);
+    let (turn, request) = question(handle, cx).unwrap();
+    let choose = |cx: &mut AsyncApp, command: Command| {
+        handle
+            .update(cx, |app, w, cx| app.act(command, w, cx))
+            .unwrap();
+        draw(handle, cx);
+    };
+    let press = |cx: &mut AsyncApp| {
+        for down in [true, false] {
+            super::interaction::press_approve(handle, cx, down, 1);
+        }
+        draw(handle, cx);
+    };
+    let asked_again = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.confirming).unwrap();
+    let answered = || dir.join("answer-1").exists();
+
+    // No card, so there is nothing to approve before the part is open.
+    choose(cx, Command::DecideAction(turn, request, true));
+    assert!(!asked_again(cx) && !answered());
+
+    choose(cx, Command::ReviewAction(turn, request, true));
+    ready(handle, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            let shown = &app.transcript.raw.borrow().text;
+            for words in [
+                "Review part of the changes to wave.txt",
+                "Its last lines are not shown here",
+                "12,345 more lines are not shown.",
+            ] {
+                assert!(shown.contains(words), "the review does not say: {words}");
+            }
+        })
+        .unwrap();
+    press(cx);
+    assert!(asked_again(cx) && !answered(), "applied without a warning");
+    answer(handle, cx, 0).await;
+    assert!(!answered(), "Cancel applied it");
+
+    // Going on would approve it too.
+    choose(cx, Command::GoOn(turn));
+    assert!(asked_again(cx) && !answered(), "went on without a warning");
+    answer(handle, cx, 0).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().agent.held(), Some(turn));
+        })
+        .unwrap();
+
+    ready(handle, cx).await;
+    press(cx);
+    answer(handle, cx, 1).await;
+    let reply: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("answer-1")).unwrap()).unwrap();
+    assert_eq!(reply, json!({"request":1,"allow":true}));
+
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent = Default::default()
+        })
+        .unwrap();
+    engine.unlock().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    draw(handle, cx);
+    eprintln!("Part of a change passed.");
+}
+
 // Started with the project, after a crash while its turn worked alone.
 async fn crashed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let said = listed(handle, cx, 1).await;
