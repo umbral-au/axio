@@ -664,6 +664,10 @@ impl Axio {
                 },
                 |s, text| s.child(muted(text)),
             );
+        // Work that nobody finds here can look lost.
+        let absent = (!history && p.reference.is_none()).then(|| {
+            muted("Not listed: files that Git ignores, and what is already committed, also by an agent.")
+        });
         if clean {
             let (background, glyph, heading) = if checking {
                 (SURFACE_RAISED, Icon::Reload, "Checking for changes…")
@@ -718,6 +722,7 @@ impl Axio {
                         } else {
                             "Refresh to check again."
                         }))
+                        .children(absent.map(|s| s.max_w(px(300.)).text_center()))
                         .child(
                             button("recheck", "Refresh", Icon::Reload, Command::Compare, cx)
                                 .bg(ACTION_SECONDARY)
@@ -908,7 +913,8 @@ impl Axio {
             }
             list = list.child(entry);
         }
-        list.into_any_element()
+        list.children(absent.map(|s| s.mt(px(8.)).flex_shrink_0()))
+            .into_any_element()
     }
 
     // Both controls keep their place on every page, so clicking Next again

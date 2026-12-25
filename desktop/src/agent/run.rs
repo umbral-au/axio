@@ -147,6 +147,26 @@ fn clear(path: &Path) -> io::Result<()> {
     }
 }
 
+// Replaces a damaged file by which an engine sees that an app is there. The
+// engine looks for it by name. The new one is made first, so the old one stays
+// if that fails.
+//
+// Two apps that do this at once each hold a file, and only the later one has
+// the name, so the engine sees only that app. A folder in the way is moved
+// aside, and goes with the turn. Both are rare enough to leave.
+fn renew(path: &Path, make: impl FnOnce(&Path) -> io::Result<File>) -> io::Result<File> {
+    let draft = path.with_extension(new_id());
+    let made = make(&draft).and_then(|file| {
+        clear(path)?;
+        fs::rename(&draft, path)?;
+        Ok(file)
+    });
+    if made.is_err() {
+        let _ = fs::remove_file(&draft);
+    }
+    made
+}
+
 fn new_id() -> String {
     use std::hash::{BuildHasher, Hasher, RandomState};
     let millis = SystemTime::now()
@@ -225,22 +245,11 @@ impl Run {
             // Its other files may mean something else.
             return Ok((run, about, Some(0)));
         }
-        // A damaged file is made again. The engine looks for it by name. The new
-        // one comes first, so the old one stays if that fails.
         let path = run.file("desktop");
         let lock = |file: File| file.lock_shared().map(|()| file);
-        let present = disk::read(&path).and_then(lock).or_else(|_| {
-            let draft = run.file(&format!("desktop.{}", new_id()));
-            let made = disk::create(&draft).and_then(lock).and_then(|file| {
-                clear(&path)?;
-                fs::rename(&draft, &path)?;
-                Ok(file)
-            });
-            if made.is_err() {
-                let _ = fs::remove_file(&draft);
-            }
-            made
-        })?;
+        let present = disk::read(&path)
+            .and_then(lock)
+            .or_else(|_| renew(&path, |draft| disk::create(draft).and_then(lock)))?;
         run.present = Some(present);
         let kept = run.kept();
         run.forget_choice()?;

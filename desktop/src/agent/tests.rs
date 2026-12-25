@@ -1028,6 +1028,7 @@ fn a_shortened_change_says_what_is_missing_and_never_passes_for_a_whole_one() {
         assert!(texts[1].contains("not shown"), "{}", texts[1]);
         // The reader comes past this one at the end of the part.
         assert!(texts.last().unwrap().contains(missing), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("in full because")));
         assert!(
             blocks
                 .iter()

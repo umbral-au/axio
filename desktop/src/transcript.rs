@@ -403,11 +403,15 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         let mut out = vec![
             label(title, markdown::BOLD),
             label(notice, markdown::WARNING),
-            Block::new(Kind::Code, vec![Run::new(review.preview.clone(), 0)]),
         ];
-        if let Some(missing) = missing {
-            out.push(label(missing, markdown::WARNING));
+        if missing.is_none() {
+            out.push(label(crate::question::why(review), markdown::MUTED));
         }
+        out.push(Block::new(
+            Kind::Code,
+            vec![Run::new(review.preview.clone(), 0)],
+        ));
+        out.extend(missing.map(|missing| label(missing, markdown::WARNING)));
         return out;
     }
     let mut out = Vec::new();

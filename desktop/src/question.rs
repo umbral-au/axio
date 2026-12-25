@@ -24,11 +24,10 @@ pub struct Card {
 
 impl Card {
     /// The request in full, or nothing when `columns` characters a row cannot
-    /// show it that way or the engine sent only a part. What is not plain
-    /// ASCII can look like something else or take another width, so it needs
-    /// the full view.
+    /// show it that way, the engine sent only a part or it needs a closer
+    /// look.
     pub fn new(review: &Review, folder: &str, columns: usize) -> Option<Self> {
-        if columns == 0 || review.missing().is_some() {
+        if columns == 0 || review.missing().is_some() || odd(review).is_some() {
             return None;
         }
         if review.shell() {
@@ -61,6 +60,32 @@ impl Card {
             rows,
         })
     }
+}
+
+// What a request holds that somebody can miss at a glance. A sign counts in
+// quotes too, since shells differ in what they do with those.
+fn odd(review: &Review) -> Option<&'static str> {
+    let text = &review.preview;
+    let runs = |sign: &str| text.contains(sign);
+    // What is not plain ASCII can look like something else or take another
+    // width.
+    if !(review.path.is_ascii() && text.is_ascii()) {
+        Some("contains letters outside plain ASCII")
+    } else if !review.shell() {
+        None
+    } else if [";", "&", "|", "`", "$(", "<(", ">("].into_iter().any(runs) {
+        Some("may run more than one command")
+    } else if runs("  ") {
+        Some("has several spaces in a row")
+    } else {
+        None
+    }
+}
+
+/// Why a request opens in the full view.
+pub fn why(review: &Review) -> String {
+    let reason = odd(review).unwrap_or("did not fit above the buttons");
+    format!("Shown in full because it {reason}.")
 }
 
 // Rows end at a space where they can, so that a cut word does not pass for two.
@@ -186,14 +211,15 @@ mod tests {
             assert!(card.note.contains(part), "{part}");
         }
 
-        let words = "cargo test --locked --workspace && echo done > result.txt";
+        let words = "cargo test --locked --workspace --message-format short > result.txt";
         let rows = shown(&command(words), 24).unwrap().rows;
         assert_eq!(
             rows,
             [
                 "cargo test --locked ",
-                "--workspace && echo ",
-                "done > result.txt"
+                "--workspace ",
+                "--message-format short ",
+                "> result.txt"
             ]
         );
         let long = "a".repeat(40 * COMMAND_ROWS);
@@ -213,6 +239,36 @@ mod tests {
         let text = text.replace('\u{430}', "b");
         assert!(shown(&Review::sample("a.txt", &text), 80).is_some());
         assert_eq!(shown(&Review::sample("\u{430}.txt", &text), 80), None);
+    }
+
+    #[test]
+    fn a_command_that_may_run_another_needs_the_full_view() {
+        for line in [
+            "cargo test && echo done > result.txt",
+            "ls & rm a.txt",
+            "ls;rm a.txt",
+            "ls | sh",
+            "echo `rm a.txt`",
+            "echo $(rm a.txt)",
+            "diff <(ls) a.txt",
+            "ls >(sh)",
+        ] {
+            assert_eq!(shown(&command(line), 80), None, "{line}");
+            let why = why(&command(line));
+            assert!(why.contains("more than one command"), "{line}: {why}");
+        }
+        // Spaces can push the end of a command out of sight.
+        assert_eq!(shown(&command("ls  a.txt"), 80), None);
+        assert!(why(&command("ls  a.txt")).contains("spaces"));
+        assert!(why(&command("ls caf\u{e9}")).contains("ASCII"));
+        assert!(why(&command(&"a".repeat(4096))).contains("fit"));
+        assert!(shown(&command("ls (a) $HOME < b > c"), 80).is_some());
+
+        // A change is text, so these are nothing special in it.
+        let text = "--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1 @@\n+ls  a && b\n";
+        assert!(shown(&Review::sample("a.txt", text), 80).is_some());
+        let text = text.replace("ls", "\u{430}");
+        assert!(why(&Review::sample("a.txt", &text)).contains("ASCII"));
     }
 
     #[test]
