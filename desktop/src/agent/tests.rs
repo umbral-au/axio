@@ -2081,3 +2081,287 @@ fn agreed_access_covers_one_provider_and_carries_to_a_new_chat() {
     assert!(agent.agreed("openai") == Some(Mode::Alone));
     assert!(agent.agreed("anthropic").is_none());
 }
+
+fn answered(id: u64, status: &str, output: &str) -> Value {
+    serde_json::json!({"type":"item.completed","id":id + 1000,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":status,"output":output}})
+}
+
+/// A chat with one turn, whose text and links a test can compare.
+fn shown_turn(events: &[Value]) -> crate::project::Chat {
+    let mut answer = begun();
+    feed(&mut answer, events);
+    let mut chat = crate::project::Chat::default();
+    chat.agent.history.push(answer);
+    chat
+}
+
+/// What the turn shows below its header, a line for each line on screen.
+fn below(chat: &crate::project::Chat) -> Vec<String> {
+    crate::transcript::blocks(chat, false)[2..]
+        .iter()
+        .flat_map(|b| b.text().lines().map(str::to_owned).collect::<Vec<_>>())
+        .collect()
+}
+
+fn hrefs(chat: &crate::project::Chat, words: &str) -> Vec<String> {
+    crate::transcript::blocks(chat, false)
+        .iter()
+        .flat_map(|b| b.runs.clone())
+        .filter(|r| r.text == words)
+        .filter_map(|r| r.href)
+        .collect()
+}
+
+#[test]
+fn a_turn_shows_its_steps_and_text_in_the_order_they_arrived() {
+    let mut events = vec![
+        opened(1, "message"),
+        delta(1, "message", "First the size.\n\n```\na\n```"),
+        completed(1, "First the size.\n\n```\na\n```"),
+    ];
+    events.extend(call(2, "shell", serde_json::json!({"command":"wc -l"})));
+    events.push(answered(2, "failed", "no such file"));
+    events.extend([
+        opened(4, "message"),
+        delta(4, "message", "Now the readme.\n\n```\nb\n```"),
+    ]);
+    events.extend(call(
+        5,
+        "read_file",
+        serde_json::json!({"path":"README.md"}),
+    ));
+    events.push(answered(5, "done", ""));
+    events.extend([opened(7, "message"), delta(7, "message", "All good.")]);
+    let mut chat = shown_turn(&events);
+    let order = [
+        "First the size.",
+        "a",
+        "Command wc -l · Failed   Hide output",
+        "no such file",
+        "Now the readme.",
+        "b",
+        "Read file README.md · Done",
+        "All good.",
+    ];
+    assert_eq!(below(&chat), order);
+    let codes = |chat: &crate::project::Chat| -> Vec<String> {
+        crate::transcript::blocks(chat, false)
+            .into_iter()
+            .filter_map(|b| b.href)
+            .collect()
+    };
+    assert_eq!(codes(&chat), ["axio:code/0/0", "axio:code/0/1"]);
+    let copied = chat.agent.history[0].text.clone();
+
+    // The end of the turn moves nothing.
+    feed(
+        &mut chat.agent.history[0],
+        &ended(
+            "completed",
+            Value::Null,
+            serde_json::json!({"outcome":"tool_failed","exit_code":1}),
+        ),
+    );
+    assert_eq!(below(&chat), order);
+    let answer = &chat.agent.history[0];
+    assert_eq!(answer.text, copied);
+    assert_eq!(crate::transcript::code_in(answer, 0).as_deref(), Some("a"));
+    assert_eq!(crate::transcript::code_in(answer, 1).as_deref(), Some("b"));
+    assert_eq!(crate::transcript::code_in(answer, 2), None);
+}
+
+#[test]
+fn an_open_fence_ends_with_its_message_and_its_copy_link_matches() {
+    let mut events = vec![opened(1, "message"), delta(1, "message", "```\ncut off")];
+    events.extend(call(2, "read_file", serde_json::json!({"path":"a.rs"})));
+    events.extend([
+        opened(3, "message"),
+        delta(3, "message", "Then this.\n\n```\nwhole\n```"),
+    ]);
+    let chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        ["cut off", "Read file a.rs", "Then this.", "whole"]
+    );
+    let answer = &chat.agent.history[0];
+    assert_eq!(
+        crate::transcript::code_in(answer, 1).as_deref(),
+        Some("whole")
+    );
+}
+
+#[test]
+fn a_reply_sent_again_leaves_the_order_of_the_rest() {
+    let mut events = vec![opened(1, "message"), delta(1, "message", "One.")];
+    events.extend(call(2, "read_file", serde_json::json!({"path":"a.rs"})));
+    events.push(answered(2, "done", ""));
+    events.extend([opened(4, "message"), delta(4, "message", "Tw")]);
+    events.extend(call(5, "read_file", serde_json::json!({"path":"void.rs"})));
+    events.push(retrying(2, &[4, 5], serde_json::json!({"broken":true})));
+    events.extend([opened(6, "message"), delta(6, "message", "Two.")]);
+    events.extend(call(7, "read_file", serde_json::json!({"path":"b.rs"})));
+    let chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        ["One.", "Read file a.rs · Done", "Two.", "Read file b.rs"]
+    );
+}
+
+#[test]
+fn output_stays_folded_under_a_command_that_succeeded() {
+    let mut events = Vec::new();
+    for (id, status) in [(1, "done"), (3, "failed")] {
+        events.extend(call(
+            id,
+            "shell",
+            serde_json::json!({"command":format!("make {id}")}),
+        ));
+        events.push(answered(id, status, &format!("output {id}")));
+    }
+    let mut chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        [
+            "Command make 1 · Done   Show output",
+            "Command make 3 · Failed   Hide output",
+            "output 3"
+        ]
+    );
+    assert_eq!(hrefs(&chat, "Show output"), ["axio:step/0/1"]);
+    assert_eq!(hrefs(&chat, "Hide output"), ["axio:step/0/3"]);
+    for id in [1, 3] {
+        assert!(chat.agent.history[0].toggle(id));
+    }
+    assert_eq!(
+        below(&chat),
+        [
+            "Command make 1 · Done   Hide output",
+            "output 1",
+            "Command make 3 · Failed   Show output"
+        ]
+    );
+    // A step that is gone, or has nothing to show, takes no toggle.
+    assert!(!chat.agent.history[0].toggle(9));
+}
+
+#[test]
+fn more_than_five_finished_reads_in_a_row_become_one_line() {
+    let look = |id: u64, name: &str, target: &str, status: &str| {
+        let key = if name == "read_file" {
+            "path"
+        } else {
+            "pattern"
+        };
+        let mut events = call(id, name, serde_json::json!({key: target})).to_vec();
+        events.push(answered(id, status, "gone"));
+        events
+    };
+    let mut events = Vec::new();
+    for id in 1..=5 {
+        events.extend(look(id, "read_file", &format!("{id}.rs"), "done"));
+    }
+    let mut chat = shown_turn(&events);
+    chat.agent.fold();
+    assert_eq!(below(&chat).len(), 5, "five stay as they are");
+    // The same file again counts once.
+    feed(
+        &mut chat.agent.history[0],
+        &[
+            look(6, "read_file", "1.rs", "done"),
+            look(7, "search_files", "tide", "done"),
+        ]
+        .concat(),
+    );
+    // Nothing folds until the view says that nobody reads there.
+    assert_eq!(below(&chat).len(), 7);
+    chat.agent.fold();
+    assert_eq!(below(&chat), ["Read 5 files, searched 1 time   Show"]);
+    assert_eq!(hrefs(&chat, "Show"), ["axio:step/0/1"]);
+
+    // A step that did not end as Done, a command and a change keep their own
+    // lines, and so do the few reads between them.
+    let answer = &mut chat.agent.history[0];
+    feed(answer, &look(8, "read_file", "missing.rs", "failed"));
+    feed(answer, &look(9, "read_file", "9.rs", "done"));
+    feed(
+        answer,
+        &call(10, "read_file", serde_json::json!({"path":"10.rs"})),
+    );
+    chat.agent.fold();
+    let rest = [
+        "Read file missing.rs · Failed   Hide output",
+        "gone",
+        "Read file 9.rs · Done",
+        "Read file 10.rs",
+    ];
+    assert_eq!(below(&chat)[1..], rest);
+
+    // The line that was followed stays, with the steps under it.
+    assert!(chat.agent.history[0].toggle(1));
+    let open = below(&chat);
+    assert_eq!(open[0], "Read 5 files, searched 1 time   Hide");
+    assert_eq!(open[1], "Read file 1.rs · Done");
+    assert_eq!(open[7], "Search files tide · Done");
+    assert_eq!(open[8..], rest);
+    assert!(chat.agent.history[0].toggle(1));
+    assert_eq!(below(&chat)[1..], rest);
+}
+
+#[test]
+fn text_between_reads_keeps_them_in_separate_runs() {
+    let mut events = Vec::new();
+    for id in 1..=14u64 {
+        if id == 7 {
+            events.extend([opened(7, "message"), delta(7, "message", "Half way.")]);
+            continue;
+        }
+        events.extend(call(
+            id,
+            "find_files",
+            serde_json::json!({"pattern":format!("*.{id}")}),
+        ));
+        events.push(answered(id, "done", ""));
+    }
+    let mut chat = shown_turn(&events);
+    chat.agent.fold();
+    assert_eq!(
+        below(&chat),
+        [
+            "Searched 6 times   Show",
+            "Half way.",
+            "Searched 7 times   Show"
+        ]
+    );
+    // Opening one leaves the other folded.
+    assert!(chat.agent.history[0].toggle(1));
+    assert_eq!(below(&chat).len(), 9);
+}
+
+#[test]
+fn a_chat_says_when_more_steps_ran_than_it_shows() {
+    let mut events = Vec::new();
+    for id in 1..=130 {
+        events.extend(call(id, "shell", serde_json::json!({"command":"ls"})));
+        events.push(answered(id, "done", ""));
+    }
+    events.extend([opened(131, "message"), delta(131, "message", "Done.")]);
+    let mut chat = shown_turn(&events);
+    let shown = below(&chat);
+    assert_eq!(shown.len(), 130);
+    assert_eq!(
+        shown[128..],
+        [
+            "Only the first 128 steps are shown. 2 more followed.",
+            "Done."
+        ]
+    );
+    // A step of a reply that is sent again never ran.
+    let [started, _] = call(132, "shell", serde_json::json!({"command":"ls"}));
+    let answer = &mut chat.agent.history[0];
+    feed(answer, &[started]);
+    feed(
+        answer,
+        &[retrying(2, &[132], serde_json::json!({"broken":true}))],
+    );
+    assert_eq!(below(&chat)[128..129], shown[128..129]);
+}

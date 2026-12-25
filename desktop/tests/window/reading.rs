@@ -222,7 +222,102 @@ New paragraph",
         })
         .unwrap();
     assert!(draw(cx).0 < after, "an update hid a pending Find jump");
+    folding(handle, cx);
     eprintln!(
         "Conversation reading passed. Kept the visible row and selection through chat and status changes."
     );
+}
+
+// Reads that end while somebody reads stay as they are, and opening output
+// leaves the rows on screen in place.
+fn folding(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::agent::Step;
+    let draw = |cx: &mut AsyncApp| {
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        handle
+            .read_with(cx, |app, _| reading(app, false).0)
+            .unwrap()
+    };
+    let lines = |cx: &mut AsyncApp| {
+        handle
+            .read_with(cx, |app, _| {
+                crate::transcript::blocks(app.project().chat(), false)
+                    .iter()
+                    .map(|b| b.text() + "\n")
+                    .collect::<String>()
+            })
+            .unwrap()
+    };
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::CloseFind, w, cx);
+            app.act(Command::NewChat, w, cx);
+            let mut long = Answer::default();
+            long.tools = (1..=6)
+                .map(|id| Step {
+                    id,
+                    name: "Read file",
+                    target: format!("{id}.txt"),
+                    result: if id < 6 { "Done" } else { "" },
+                    ..Default::default()
+                })
+                .collect();
+            long.text = (0..120).map(|i| format!("Message {i:03} 🪸\n\n")).collect();
+            let mut short = Answer::default();
+            short.tools.push(Step {
+                id: 7,
+                name: "Command",
+                target: "make".into(),
+                result: "Done",
+                output: "row\n".repeat(200),
+                ..Default::default()
+            });
+            let history = &mut app.project_mut().chat_mut().agent.history;
+            history.extend([long, short]);
+            cx.notify();
+        })
+        .unwrap();
+    draw(cx);
+    draw(cx);
+    handle
+        .update(cx, |app, _, cx| {
+            reading(app, true);
+            cx.notify();
+        })
+        .unwrap();
+    let before = draw(cx);
+    handle
+        .update(cx, |app, _, cx| {
+            app.project_mut().chat_mut().agent.history[0].tools[5].result = "Done";
+            cx.notify();
+        })
+        .unwrap();
+    let after = draw(cx);
+    assert!(
+        before > 0. && (before - after).abs() < 2.,
+        "{before} -> {after}"
+    );
+    assert!(
+        lines(cx).contains("Read file 1.txt"),
+        "folded under a reader"
+    );
+    handle
+        .update(cx, |app, _, cx| {
+            app.follow_reply();
+            cx.notify();
+        })
+        .unwrap();
+    draw(cx);
+    assert!(lines(cx).contains("Read 6 files   Show"));
+    let end = draw(cx);
+    for words in ["Hide output", "Show output"] {
+        handle
+            .update(cx, |app, w, cx| app.follow("axio:step/1/7", w, cx))
+            .unwrap();
+        let shown = draw(cx);
+        assert!(lines(cx).contains(words));
+        assert!((shown - end).abs() < 2., "{words}: {end} -> {shown}");
+    }
 }

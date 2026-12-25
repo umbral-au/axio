@@ -5,6 +5,7 @@ mod reading;
 pub use reading::Reading;
 
 use super::{
+    agent::{Answer, Piece, STEPS, Step},
     markdown::{self, Block, Kind, Run},
     project::{Chat, Earlier},
     saved::Part,
@@ -44,6 +45,8 @@ mod apple {
         fn axio_transcript_latest(view: *mut c_void);
         fn axio_transcript_start(view: *mut c_void);
         fn axio_transcript_follow(view: *mut c_void);
+        fn axio_transcript_hold(view: *mut c_void);
+        fn axio_transcript_following(view: *mut c_void) -> bool;
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
         fn axio_transcript_enter(view: *mut c_void, forward: bool);
         fn axio_transcript_activate(view: *mut c_void) -> bool;
@@ -189,6 +192,17 @@ mod apple {
             // SAFETY: the view validates the UTF-16 range before selecting it.
             unsafe { axio_transcript_restore(self.raw.as_ptr(), at, dy, start, end) }
         }
+        /// Keeps the rows on screen where they are at the next change, which
+        /// opens or closes something in view.
+        pub fn hold(&self) {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_hold(self.raw.as_ptr()) }
+        }
+        /// Whether the reader only waits for what comes next.
+        pub fn following(&self) -> bool {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_following(self.raw.as_ptr()) }
+        }
         /// Shows the end at the next change, wherever the view is scrolled to.
         pub fn follow(&self) {
             unsafe { axio_transcript_follow(self.raw.as_ptr()) }
@@ -238,6 +252,94 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
         block.href = Some(code(n));
     }
     blocks
+}
+
+// A line for each step or folded run, and the output that is open under it.
+fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
+    let mut lines = Vec::new();
+    let mut line = |out: &mut Vec<Block>, runs: Vec<Run>, output: &str| {
+        if !lines.is_empty() {
+            lines.push(Run::new("\n", 0));
+        }
+        lines.extend(runs);
+        if !output.is_empty() {
+            out.push(Block::new(Kind::Label, std::mem::take(&mut lines)));
+            let mut code = Block::new(Kind::Code, vec![Run::new(output, 0)]);
+            code.label = "Output, redacted".into();
+            out.push(code);
+        }
+    };
+    let toggle = |words: &str, step: &Step| {
+        [
+            Run::new("   ", 0),
+            Run::link(words, format!("axio:step/{answer}/{}", step.id)),
+        ]
+    };
+    for run in steps.chunk_by(|a, b| a.folded && b.folded) {
+        if run[0].folded {
+            let open = run.iter().any(|step| step.flipped);
+            let mut runs = vec![Run::new(looked(run), 0)];
+            runs.extend(toggle(if open { "Hide" } else { "Show" }, &run[0]));
+            line(out, runs, "");
+            if !open {
+                continue;
+            }
+        }
+        for step in run {
+            let mut runs = vec![Run::new(step.name, 0)];
+            if !step.target.is_empty() {
+                runs.push(Run::new(" ", 0));
+                // The leading `./` keeps a file name from reading as an action.
+                let href = step.file.as_ref().map(|file| format!("./{file}"));
+                runs.push(Run {
+                    text: step.target.clone(),
+                    style: markdown::CODE,
+                    href,
+                });
+            }
+            if !step.result.is_empty() {
+                let style = if step.result == "Done" {
+                    markdown::SUCCESS
+                } else {
+                    markdown::WARNING
+                };
+                runs.push(Run::new(format!(" · {}", step.result), style));
+            }
+            let output = if step.open() { &*step.output } else { "" };
+            if !step.output.is_empty() {
+                let words = if step.open() {
+                    "Hide output"
+                } else {
+                    "Show output"
+                };
+                runs.extend(toggle(words, step));
+            }
+            line(out, runs, output);
+        }
+    }
+    if !lines.is_empty() {
+        out.push(Block::new(Kind::Label, lines));
+    }
+}
+
+// What a folded run did, with each file counted once.
+fn looked(run: &[Step]) -> String {
+    let searches = run.iter().filter(|step| step.searched()).count();
+    let files: std::collections::HashSet<_> = run
+        .iter()
+        .filter(|step| !step.searched())
+        .map(|step| (&step.file, &step.target))
+        .collect();
+    let some = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    match (files.len(), searches) {
+        (0, searches) => format!("Searched {}", some(searches, "time")),
+        (files, 0) => format!("Read {}", some(files, "file")),
+        (files, searches) => format!(
+            "Read {}, searched {}",
+            some(files, "file"),
+            some(searches, "time")
+        ),
+    }
 }
 
 const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
@@ -418,42 +520,21 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             markdown::MUTED
         };
         out.push(head(answer.status, style, actions));
-        if !answer.tools.is_empty() {
-            let mut runs = Vec::new();
-            for step in &answer.tools {
-                if !runs.is_empty() {
-                    runs.push(Run::new("  ·  ", 0));
-                }
-                runs.push(Run::new(step.name, 0));
-                if !step.target.is_empty() {
-                    runs.push(Run::new(" ", 0));
-                    // The leading `./` keeps a file name from reading as an action.
-                    let href = step.file.as_ref().map(|file| format!("./{file}"));
-                    runs.push(Run {
-                        text: step.target.clone(),
-                        style: markdown::CODE,
-                        href,
-                    });
-                }
-                if !step.result.is_empty() {
-                    let style = if step.result == "Done" {
-                        markdown::SUCCESS
-                    } else {
-                        markdown::WARNING
-                    };
-                    runs.push(Run::new(format!(" · {}", step.result), style));
-                }
-            }
-            out.push(Block::new(Kind::Label, runs));
-            for step in answer.tools.iter().filter(|step| !step.output.is_empty()) {
-                out.push(label(
-                    format!("{} · {} · redacted output", step.target, step.result),
+        let mut codes = 0;
+        for piece in answer.pieces() {
+            match piece {
+                Piece::Steps(range) => steps(&mut out, i, &answer.tools[range]),
+                Piece::Unlisted(more) => out.push(label(
+                    format!("Only the first {STEPS} steps are shown. {more} more followed."),
                     markdown::MUTED,
-                ));
-                out.push(Block::new(
-                    Kind::Code,
-                    vec![Run::new(step.output.clone(), 0)],
-                ));
+                )),
+                Piece::Text(text) => {
+                    // The links count the code blocks of the whole answer.
+                    let first = codes;
+                    let blocks = reply(text, |n| format!("axio:code/{i}/{}", first + n));
+                    codes += blocks.iter().filter(|b| b.kind == Kind::Code).count();
+                    out.extend(blocks);
+                }
             }
         }
         if !answer.cause.is_empty() {
@@ -481,7 +562,6 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 out.push(details);
             }
         }
-        out.extend(reply(&answer.text, |n| format!("axio:code/{i}/{n}")));
         if i == last
             && !chat.archived
             && let Some(target) = chat.agent.turn_files()
@@ -523,10 +603,24 @@ pub fn code(text: &str, n: usize) -> Option<String> {
         .map(Block::text)
 }
 
+/// The text of the `n`th code block in a turn, counted as `blocks` does.
+pub fn code_in(answer: &Answer, n: usize) -> Option<String> {
+    answer
+        .pieces()
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Text(text) => Some(markdown::parse(text)),
+            _ => None,
+        })
+        .flatten()
+        .filter(|b| b.kind == Kind::Code)
+        .nth(n)
+        .map(|b| b.text())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{Answer, Step};
 
     #[test]
     fn fragments_stay_inert_and_actions_belong_to_the_page_on_display() {
@@ -710,7 +804,7 @@ mod tests {
         assert_eq!(steps.kind, Kind::Label);
         assert_eq!(
             steps.text(),
-            "Read file src/a.rs  ·  Find files **/*.rs  ·  Tool requested"
+            "Read file src/a.rs\nFind files **/*.rs\nTool requested"
         );
         let links: Vec<_> = steps
             .runs

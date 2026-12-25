@@ -235,6 +235,36 @@ int main(void) {
         show(view, "chat 1 2", @[]);
         expect(text.string.length == 0, "an emptied conversation still shows text");
 
+        // Opening output in view must not send the reader to its end.
+        NSString *(^command)(NSString *) = ^(NSString *words) {
+            return block(@"label", @[run(@"Command make   ", 0, nil), run(words, 0, @"axio:step/0/7")], nil);
+        };
+        NSMutableArray *folded = [NSMutableArray arrayWithObject:prompt];
+        for (int i = 0; i < 60; i++)
+            [folded addObject:block(@"p", @[run([NSString stringWithFormat:@"Line %d.", i], 0, nil)], nil)];
+        [folded addObject:command(@"Show output")];
+        show(view, "chat 1 5", folded);
+        expect(axio_transcript_following(view), "a chat at its end does not follow");
+        axio_transcript_enter(view, false);
+        expect(axio_transcript_step(view, false), "no link to open the output");
+        expect(!axio_transcript_following(view), "a chosen link must hold the view");
+        CGFloat still = top(view);
+        NSMutableArray *open = [folded mutableCopy];
+        open[61] = command(@"Hide output");
+        [open addObject:block(@"code", @[run([@"" stringByPaddingToLength:4000 withString:@"row\n" startingAtIndex:0], 0, nil)], nil)];
+        axio_transcript_hold(view);
+        show(view, "chat 1 5", open);
+        expect(still > 0 && top(view) == still, "opening output moved the page");
+        expect(axio_transcript_activate(view), "the link that opened the output lost the keyboard");
+        text.selectedRange = NSMakeRange(0, 0);
+        expect(!axio_transcript_following(view), "output below the view counts as read");
+        axio_transcript_hold(view);
+        show(view, "chat 1 5", folded);
+        expect(top(view) == still && axio_transcript_following(view), "closing output moved the page");
+        [folded addObject:block(@"p", @[run(@"Then this.", 0, nil)], nil)];
+        show(view, "chat 1 5", folded);
+        expect(top(view) > still, "the hold outlived the change it was for");
+
         axio_transcript_release(view);
     }
     puts("TranscriptView passed");

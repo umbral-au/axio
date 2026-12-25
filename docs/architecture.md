@@ -117,6 +117,13 @@ invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
 
+The adapter keeps each message and step of a turn with the item id the
+engine gave it. Ids increase in start order, so the
+[conversation](../desktop/src/transcript.rs) merges both lists by id, and
+keeps doing so once the result arrives. Folding is state of the steps,
+set only while the view follows the end, and only the user's own click
+opens or closes a line.
+
 A saved review turn with file edits can return a digest of the complete
 committed session log. Desktop keeps it with the run in memory. Its
 [turn review](../desktop/src/turn_files.rs) sends the session ID and

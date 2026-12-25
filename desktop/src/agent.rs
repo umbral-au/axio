@@ -4,6 +4,7 @@ use crate::markdown;
 use serde_json::Value;
 use std::{
     io,
+    ops::Range,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -27,6 +28,10 @@ use review_text::{DECLINED, NOTED};
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
 const LIMIT: usize = 4 * 1024 * 1024;
+/// The steps a turn lists. Later ones are only counted.
+pub const STEPS: usize = 128;
+// This many finished reads and searches in a row still show line by line.
+const FEW: usize = 5;
 const INVALID: &str = "Invalid engine stream";
 const UNREADABLE: &str = "From another version of Axio";
 
@@ -117,6 +122,33 @@ pub struct Step {
     pub(crate) held: bool,
     pub result: &'static str,
     pub output: String,
+    // One of a long run of reads and searches that share a line.
+    pub(crate) folded: bool,
+    // The user asked for the opposite of what a step shows by itself.
+    pub(crate) flipped: bool,
+}
+impl Step {
+    pub fn searched(&self) -> bool {
+        matches!(self.name, "Find files" | "Search files")
+    }
+    // A read or a search that ended well, which says little on its own.
+    fn quiet(&self) -> bool {
+        self.result == "Done" && (self.name == "Read file" || self.searched())
+    }
+    /// Whether the output is on screen. By itself only that of a step which
+    /// did not end as Done is.
+    pub fn open(&self) -> bool {
+        !self.output.is_empty() && (self.result != "Done") != self.flipped
+    }
+}
+
+/// A part of a turn, as `Answer::pieces` puts them in order.
+pub enum Piece<'a> {
+    Text(&'a str),
+    /// Steps with no text between them, as a range of `tools`.
+    Steps(Range<usize>),
+    /// How many more steps there were than `tools` holds.
+    Unlisted(usize),
 }
 
 #[derive(Debug, Hash)]
@@ -166,6 +198,8 @@ pub struct Answer {
     pub text: String,
     pub status: &'static str,
     pub tools: Vec<Step>,
+    // The item ids of the steps past `STEPS`.
+    unlisted: Vec<u64>,
     pub review: Option<Review>,
     last_request: u64,
     receipt: Option<String>,
@@ -194,6 +228,9 @@ pub struct Answer {
     // Each message of the turn by item id, until the result: a reply that is
     // sent again voids its own. `text` joins them.
     messages: Vec<(Option<u64>, String)>,
+    // Where each message that says something lies in `text`, which outlives
+    // `messages`.
+    said: Vec<(Option<u64>, Range<usize>)>,
     // The result's own account of a turn that did not complete.
     error: String,
     why: Option<&'static str>,
@@ -240,16 +277,90 @@ impl Answer {
     // same once it is reopened.
     fn join(&mut self) {
         self.text.clear();
-        for (_, message) in &self.messages {
+        self.said.clear();
+        for (id, message) in &self.messages {
             if message.trim().is_empty() {
                 continue;
             }
             self.text.truncate(self.text.trim_end().len());
-            if !self.text.is_empty() {
+            if let Some((_, last)) = self.said.last_mut() {
+                last.end = self.text.len();
                 self.text.push_str("\n\n");
             }
+            let start = self.text.len();
             self.text.push_str(message);
+            self.said.push((*id, start..self.text.len()));
         }
+    }
+    /// The turn's text and steps in the order they arrived. The engine's item
+    /// ids increase in that order. Text that no message holds comes last.
+    pub fn pieces(&self) -> Vec<Piece<'_>> {
+        let held = self.said.last().map_or(0, |(_, text)| text.end);
+        let rest = (Some(u64::MAX), held..self.text.len());
+        let mut out = Vec::new();
+        let mut placed = 0;
+        let mut unlisted = self.unlisted.first();
+        for (id, text) in self.said.iter().chain([&rest]) {
+            let from = placed;
+            placed += self.tools[from..].partition_point(|step| Some(step.id) < *id);
+            if from < placed {
+                out.push(Piece::Steps(from..placed));
+            }
+            if unlisted.is_some_and(|first| Some(*first) < *id) {
+                unlisted = None;
+                out.push(Piece::Unlisted(self.unlisted.len()));
+            }
+            if !text.is_empty() {
+                out.push(Piece::Text(&self.text[text.clone()]));
+            }
+        }
+        out
+    }
+    /// How many steps `tools` leaves out.
+    pub fn unlisted(&self) -> usize {
+        self.unlisted.len()
+    }
+    // The ranges of `tools` with no text between their steps.
+    fn runs(&self) -> Vec<Range<usize>> {
+        self.pieces()
+            .into_iter()
+            .filter_map(|piece| match piece {
+                Piece::Steps(steps) => Some(steps),
+                _ => None,
+            })
+            .collect()
+    }
+    // Gives each long run of finished reads and searches one line.
+    fn fold(&mut self) {
+        if self.tools.len() <= FEW {
+            return;
+        }
+        for steps in self.runs() {
+            for run in self.tools[steps].chunk_by_mut(|a, b| a.quiet() && b.quiet()) {
+                if run.len() > FEW {
+                    run.iter_mut().for_each(|step| step.folded = true);
+                }
+            }
+        }
+    }
+    /// Shows or hides what is behind the link of step `id`: the steps folded
+    /// into its line, or its output. False without such a link.
+    pub fn toggle(&mut self, id: u64) -> bool {
+        let Some(at) = self.tools.iter().position(|step| step.id == id) else {
+            return false;
+        };
+        let end = self.runs().into_iter().find(|steps| steps.contains(&at));
+        let steps = &mut self.tools[at..end.map_or(at + 1, |steps| steps.end)];
+        if steps[0].folded {
+            let count = steps.iter().take_while(|step| step.folded).count();
+            let open = steps[..count].iter().any(|step| step.flipped);
+            steps[..count].iter_mut().for_each(|s| s.flipped = !open);
+        } else if steps[0].output.is_empty() {
+            return false;
+        } else {
+            steps[0].flipped = !steps[0].flipped;
+        }
+        true
     }
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
@@ -283,8 +394,9 @@ impl Answer {
                 let message = &mut self.messages[at].1;
                 let appends = last && !message.trim().is_empty();
                 message.push_str(delta);
-                if appends {
+                if appends && let Some((_, text)) = self.said.last_mut() {
                     self.text.push_str(delta);
+                    text.end = self.text.len();
                 } else {
                     self.join();
                 }
@@ -315,12 +427,15 @@ impl Answer {
                     _ => "Tool requested",
                 };
                 self.status = name;
-                if self.tools.len() < 128 {
+                let id = v["id"].as_u64().ok_or(())?;
+                if self.tools.len() < STEPS {
                     self.tools.push(Step {
                         name,
-                        id: v["id"].as_u64().ok_or(())?,
+                        id,
                         ..Default::default()
                     });
+                } else {
+                    self.unlisted.push(id);
                 }
             }
             // The arguments are complete only once the call is.
@@ -422,6 +537,7 @@ impl Answer {
                 let void = v["discarded"].as_array().ok_or(())?;
                 let gone = |id: u64| void.iter().any(|v| v.as_u64() == Some(id));
                 self.tools.retain(|s| !gone(s.id));
+                self.unlisted.retain(|id| !gone(*id));
                 self.messages.retain(|(id, _)| !id.is_some_and(gone));
                 self.join();
                 self.status = retrying(v["attempt"].as_u64());
@@ -1055,6 +1171,11 @@ impl Agent {
             .iter()
             .any(|step| step.name == "File change" && step.result == "Done")
             .then(|| format!("axio:changes/{}", self.latest_id))
+    }
+
+    /// Folds what the turns looked at, once nobody reads there.
+    pub fn fold(&mut self) {
+        self.history.iter_mut().for_each(Answer::fold);
     }
 
     pub fn elapsed(&self) -> String {

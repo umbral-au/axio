@@ -1366,13 +1366,28 @@ tables and code. Select any part of the conversation and copy it with
 Long code lines wrap. Tables are simplified to plain rows of text, and
 HTML in a reply is shown as text.
 
-Each tool step names what it acted on, such as the file it read or the
-pattern it searched for, up to 80 characters. A file inside the project
-is shown as a link. A link to a file in the project opens it beside the
-chat. A web link
-asks first and shows the full address. Any other link is refused. In
-the conversation, Tab and ⇧Tab walk its links and Return follows the
-selected one. VoiceOver announces when a reply finishes.
+A turn shows its text and tool steps in the order they arrived, while it
+runs and afterwards. Each step has a line that names what it acted on,
+such as the file it read or the pattern it searched for, up to 80
+characters.
+
+- More than five finished reads and searches in a row share one line,
+  such as **Read 9 files, searched 2 times**. Choose **Show** to list
+  them. Changes, commands and any step that did not end as **Done** keep
+  their own line.
+- A command's output belongs to its step. It stays folded behind **Show
+  output** if the command succeeded and is open if it failed.
+- Nothing folds while you read further up, select text or use Find. It
+  waits until you are back at the end. Opening or closing a line leaves
+  the rows above it where they are.
+- A turn lists its first 128 steps and says how many more followed.
+- Find looks only at output that is open.
+
+A file inside the project is shown as a link. A link to a file in the
+project opens it beside the chat. A web link asks first and shows the
+full address. Any other link is refused. In the conversation, Tab and
+⇧Tab walk its links and Return follows the selected one. VoiceOver
+announces when a reply finishes.
 
 Scroll up to read while a reply arrives. Switch chats or projects and
 return to the same line and selected words. Desktop keeps your place
