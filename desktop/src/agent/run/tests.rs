@@ -682,7 +682,9 @@ mod whole_turns {
             .iter()
             .map(|event| format!("printf '%s\\n' '{event}'; "))
             .collect();
-        let script = format!(r#"echo held > "$run/lock"; {lines}"#);
+        // A script cannot hold the lock. So it leaves its mark last, or the turn
+        // could seem to have ended before it printed anything.
+        let script = format!(r#"{lines} echo held > "$run/lock""#);
         for quits in [false, true] {
             let dir = fixture();
             let folders = || turns(&dir.join("data"));
