@@ -187,9 +187,12 @@ impl Axio {
                     }
                     Ok(2) => {
                         let _ = this.update_in(cx, |app, window, cx| {
-                            app.asks_to_close(false);
+                            // Closing starts over, and may ask about agents.
+                            app.closing = false;
                             if app.keep_and_close(window, cx) {
                                 window.remove_window();
+                            } else if !app.closing {
+                                app.asks_to_close(false);
                             }
                             cx.notify();
                         });
@@ -320,6 +323,9 @@ impl Axio {
     fn shut(&mut self) {
         #[cfg(unix)]
         self.close_shells();
+        for chat in self.chats_mut() {
+            chat.agent.leave_ended();
+        }
         self.close_place();
         for project in &mut self.projects {
             project.finish_recovery();

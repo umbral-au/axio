@@ -412,6 +412,17 @@ if len(list((state / "runs").iterdir())) != 2:
 agents_trial("-", "--ends", "--again")
 if list((state / "runs").iterdir()):
     sys.exit("Turns that were listed left folders behind.")
+# Keep and quit leaves such a turn too, alone or beside an agent at work.
+for option in [[], ["--beside"]]:
+    state = root / f"quit-data{len(option)}"
+    state.mkdir(mode=0o700)
+    found.update(HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(state / "turn.json"))
+    agents_trial("-", "--quit", *option)
+    if len(list((state / "runs").iterdir())) != 1:
+        sys.exit("Keep and quit forgot a turn that ended while Axio asked.")
+    agents_trial("-", "--back")
+    if list((state / "runs").iterdir()):
+        sys.exit("Turns that were listed left folders behind.")
 # New worktrees go beside the project, so it gets a folder of its own.
 shore = root / "shore"
 launch = shore / "main"

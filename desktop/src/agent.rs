@@ -1453,12 +1453,16 @@ impl Agent {
         }
     }
 
+    /// Leaves a turn that ended while the user was asked for the next launch
+    /// to show.
+    pub fn leave_ended(&mut self) {
+        self.ended.take().into_iter().for_each(Flight::leave);
+    }
+
     /// Stops following the running turn, which works on as `keep` recorded.
-    /// The next launch shows one that ended while the user was asked.
     pub fn leave(&mut self) {
-        for flight in [self.flight.take(), self.ended.take()] {
-            flight.into_iter().for_each(Flight::leave);
-        }
+        self.flight.take().into_iter().for_each(Flight::leave);
+        self.leave_ended();
     }
 
     /// Asks the running turn to stop and does not wait for it. Its folder

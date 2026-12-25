@@ -21,6 +21,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--after" => after(handle, cx).await,
         "--commands" => commands(handle, cx).await,
         "--ends" => ends(handle, cx).await,
+        "--quit" => quit(handle, cx).await,
+        "--back" => back(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -157,14 +159,16 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     close(handle, cx);
-    continues(handle, cx).await;
+    continues(handle, cx, 1).await;
     assert!(runs().iter().all(|turn| !turn.join("keep").exists()));
     leaves(handle, cx, 2).await;
 }
 
 // Accepts that unsaved work is lost, and waits for the question about agents.
-async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    list_key(handle, cx, "tab");
+async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+    for _ in 0..choice {
+        list_key(handle, cx, "tab");
+    }
     list_key(handle, cx, "enter");
     let end = Instant::now() + Duration::from_secs(3);
     loop {
@@ -876,9 +880,53 @@ async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(turns.len(), 2);
     close(handle, cx);
     ends_now(handle, cx, turns[0].clone()).await;
-    continues(handle, cx).await;
+    continues(handle, cx, 1).await;
     ends_now(handle, cx, turns[1].clone()).await;
     leaves(handle, cx, 2).await;
+}
+
+// Keep and quit is for someone who would lose a draft. A turn that ended while
+// Axio offered it stays for the next launch, also when Axio then has to ask
+// about another agent.
+async fn quit(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let beside = std::env::args().nth(5).is_some();
+    open(handle, cx, "shore");
+    let file = if beside { "tenth.txt" } else { "ninth.txt" };
+    send(handle, cx, "ninth", 2, json!([write(file)])).await;
+    asks(handle, cx).await;
+    let turn = runs().pop().unwrap();
+    if beside {
+        open(handle, cx, "reef");
+        send(handle, cx, "tenth", 2, json!([write("eleventh.txt")])).await;
+        asks(handle, cx).await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert(THOUGHT);
+        })
+        .unwrap();
+    close(handle, cx);
+    ends_now(handle, cx, turn).await;
+    if beside {
+        continues(handle, cx, 2).await;
+        leaves(handle, cx, 1).await;
+    }
+    leaves(handle, cx, 2).await;
+}
+
+async fn back(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let said = listed(handle, cx, 1).await;
+    assert_eq!(said, "While Axio was closed: 1 finished.");
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().root.ends_with("shore"));
+            let last = app.project().chat().agent.history.last().unwrap();
+            assert_eq!((last.status, last.text.as_str()), ("Complete", "Finished."));
+            assert!(app.chats().any(|chat| chat.note == THOUGHT));
+        })
+        .unwrap();
 }
 
 // Answers from outside, as another window would, and waits for the turn.
