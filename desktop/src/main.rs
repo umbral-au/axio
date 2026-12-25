@@ -2302,8 +2302,15 @@ impl Axio {
                 } else {
                     Some(dock)
                 };
-                if p.dock == Some(Dock::Changes) && p.snapshot.is_none() {
-                    self.compare(window, cx);
+                if p.dock == Some(Dock::Changes) {
+                    if p.snapshot.is_none() {
+                        self.compare(window, cx);
+                    } else if !p.inspecting {
+                        // Files can change while nobody looks. A comparison
+                        // that still runs has only just started.
+                        p.stale = true;
+                        self.refresh_changes(window, cx);
+                    }
                 }
                 if self.project().dock == Some(Dock::Files) {
                     window.focus(&self.file_browser.focus, cx);
@@ -2339,7 +2346,11 @@ impl Axio {
             }
             Command::Compare => self.compare(window, cx),
             Command::ReviewDraft(path) => reload = self.project_mut().review_draft(&path),
-            Command::Patch(i) => self.project_mut().toggle_patch(i),
+            Command::Patch(i) => {
+                self.project_mut().toggle_patch(i);
+                // A patch that was being read can have held a newer list back.
+                self.refresh_changes(window, cx);
+            }
             Command::PatchPage(target) => {
                 let owner = self.index;
                 if self.project_mut().turn_page(owner, &target) {
@@ -2730,7 +2741,9 @@ impl Axio {
         {
             self.end_composition();
         }
-        if self.project().editing() && (previous_project != self.index || (reveal_editor && reload))
+        let switched = previous_project != self.index;
+        if self.project().editing() && (switched || (reveal_editor && reload))
+            || switched && self.project().dock == Some(Dock::Changes)
         {
             self.refresh_visible(window, cx);
         }

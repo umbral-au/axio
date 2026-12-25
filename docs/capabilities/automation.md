@@ -941,8 +941,9 @@ permission modes keep working names until the first terminal release.
       protect nonempty drafts.
   27. Show a searchable, read-only list of keyboard shortcuts from this
       build. Preserve Settings focus and filtering when switching wrapping.
-  28. Offer a fresh tracked comparison after the latest turn writes a file.
-      Ignore links for old turns, pending writes or other chats.
+  28. Offer a fresh comparison of all changes after the latest turn
+      writes a file. Ignore links for old turns, pending writes or other
+      chats.
   29. Close a project without removing shortcuts or recovery copies. Keep
       presentation preferences, draft recovery and queued messages under
       independent controls. Restore queues paused, without overwriting
@@ -1083,6 +1084,22 @@ permission modes keep working names until the first terminal release.
       no project file. Say what is kept, where and for how long, and offer
       to delete it. Survive a crash, skip and name a folder that does not
       open, and leave the list to the first window.
+  67. Open Changes with tracked and new files in one list, and say of each
+      whether it is new, changed or deleted. Count what the list leaves
+      out and call a project unchanged only if nothing was. Follow an
+      agent's writes without a timer or a second Git reader. Keep the open
+      patch, page, scroll position and focus, and hold back a newer patch
+      of the file being read.
+- **Verification for 67.** [Snapshot tests](../../desktop/src/changes.rs)
+  cover new, deleted and unindexed files, hidden and withheld ones, a
+  repository inside the project, full lists and the same screening as in
+  the untracked view. [Page tests](../../desktop/src/changes/pages.rs)
+  cover a refresh under an open patch. [Agent tests](../../desktop/src/agent/tests.rs)
+  cover which steps count as writes. The
+  [window trial](../../desktop/tests/window/changes.rs) runs scripted
+  turns with Changes open and checks the list during a turn, the row on
+  screen, keyboard focus, a file that changes again and a view chosen
+  during a refresh.
 - **Verification for 65.** [Place tests](../../desktop/src/drafts/place/tests.rs)
   cover consent, the lease, expiry, altered lists, order, skipped folders,
   a clock that moves back, the link between a draft and its chat, and
@@ -1292,7 +1309,7 @@ permission modes keep working names until the first terminal release.
   Settings focus and queue selection. [Picker tests](../../desktop/src/picker.rs)
   check coverage of the active keymap and exclusion of unsent words from
   Activity. [Transcript tests](../../desktop/src/transcript.rs) gate the
-  tracked comparison link on a successful write and the editor trial
+  comparison link on a successful write and the editor trial
   checks the resulting Git view. [Recovery tests](../../desktop/src/drafts/tests.rs)
   cover process loss, retention, queue exclusion and delayed writes after
   a newer save or a change of recovery mode.

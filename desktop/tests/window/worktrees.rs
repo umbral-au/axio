@@ -497,7 +497,7 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         let deadline = Instant::now() + Duration::from_secs(12);
         while handle
             .read_with(cx, |app, _| {
-                app.git_check.is_some() || app.project().git_writing || app.project().comparing
+                app.git_check.is_some() || app.project().git_writing || app.project().inspecting
             })
             .unwrap()
         {

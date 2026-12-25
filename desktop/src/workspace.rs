@@ -137,7 +137,7 @@ impl Axio {
             }
             if name == Some("changes") {
                 if self.index != 0 && chat.agent.changes_link().as_deref() == Some(href) {
-                    self.act(Command::CompareScope(changes::Scope::Tracked), window, cx);
+                    self.act(Command::CompareScope(changes::Scope::All), window, cx);
                 }
                 return;
             }
@@ -311,6 +311,9 @@ impl Axio {
     pub fn refresh_visible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.index;
         let p = self.project_mut();
+        if p.dock == Some(Dock::Changes) {
+            return self.refresh_changes(window, cx);
+        }
         if !p.editing() {
             self.refresh_files(false, window, cx);
             return;
@@ -434,14 +437,42 @@ impl Axio {
         if self.index == 0 || self.project().comparing {
             return;
         }
-        let index = self.index;
         let p = self.project_mut();
-        let root = p.root.clone();
-        let scope = p.change_scope;
-        let reference = p.reference.clone();
         p.comparing = true;
         p.patch = None;
         p.stale = false;
+        self.inspect(self.index, window, cx);
+    }
+
+    /// Compares again behind the list on screen if something changed since.
+    /// Events ask for this, never a timer.
+    pub fn refresh_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let checking = self.git_check.is_some();
+        let p = self.project_mut();
+        if p.dock != Some(Dock::Changes)
+            || p.snapshot.is_none()
+            || !p.stale
+            || p.inspecting
+            || p.git_writing
+            || checking
+        {
+            return;
+        }
+        p.stale = false;
+        self.inspect(self.index, window, cx);
+    }
+
+    // Only one worker reads Git for a project. What is asked for while it
+    // runs starts when it ends.
+    fn inspect(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.projects[index];
+        if std::mem::replace(&mut p.inspecting, true) {
+            return;
+        }
+        let root = p.root.clone();
+        let scope = p.change_scope;
+        let reference = p.reference.clone();
+        let replaces = p.comparing;
         let task = cx.background_executor().spawn(async move {
             match reference.as_deref() {
                 Some(changes::Reference::Branch(b)) => changes::inspect_since(&root, b),
@@ -451,13 +482,33 @@ impl Axio {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, move |app, _, cx| {
+            let _ = this.update_in(cx, move |app, window, cx| {
                 let p = &mut app.projects[index];
-                p.finish_comparison(result);
-                if p.patch.is_none() {
-                    p.change_scroll.set_offset(gpui::Point::default());
-                }
+                p.inspecting = false;
                 cx.notify();
+                if p.comparing && !replaces {
+                    // Another list was chosen meanwhile.
+                    return app.inspect(index, window, cx);
+                }
+                let again = p.stale;
+                if replaces {
+                    p.finish_comparison(result);
+                    if p.patch.is_none() {
+                        p.change_scroll.set_offset(gpui::Point::default());
+                    }
+                } else {
+                    p.refresh_comparison(result);
+                    // The next frame draws the list, the one after it can move it.
+                    cx.on_next_frame(window, move |_, window, cx| {
+                        cx.on_next_frame(window, move |app, _, cx| {
+                            app.projects[index].settle_row();
+                            cx.notify();
+                        });
+                    });
+                }
+                if again && index == app.index {
+                    app.refresh_changes(window, cx);
+                }
             });
         })
         .detach();

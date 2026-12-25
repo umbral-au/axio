@@ -93,7 +93,10 @@ pub struct Project {
     pub reply_search: bool,
     pub message_scan: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub loading: bool,
+    /// A comparison that replaces the list. Its result is shown in any case.
     pub comparing: bool,
+    /// A worker is reading Git for Changes. There is never more than one.
+    pub inspecting: bool,
     pub git_writing: bool,
     pub change_scope: crate::changes::Scope,
     pub reference: Option<Arc<crate::changes::Reference>>,
@@ -101,6 +104,8 @@ pub struct Project {
     pub patch: Option<usize>,
     pub place: Option<crate::changes::Place>,
     pub change_scroll: gpui::ScrollHandle,
+    /// The file that a refresh holds in place, and where its row should be.
+    pub settling: Option<(usize, gpui::Pixels)>,
     pub stale: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]

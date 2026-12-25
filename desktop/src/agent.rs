@@ -160,6 +160,8 @@ impl Review {
 
 #[derive(Default)]
 pub struct Answer {
+    // Finished steps that may have changed a file, also past the cap below.
+    writes: usize,
     // The visible step list is capped. Approvals beyond it still need a result.
     approved: std::collections::BTreeSet<String>,
     pub prompt: String,
@@ -374,6 +376,12 @@ impl Answer {
                 ) {
                     self.approved.remove(call);
                 }
+                // A tool or command that failed can have written something.
+                let step = self.tools.iter().rev().find(|s| s.call_id == call);
+                self.writes += usize::from(
+                    item["status"] != "not_run"
+                        && step.is_none_or(|s| s.name.ends_with(" requested")),
+                );
                 if let Some(step) = self
                     .tools
                     .iter_mut()
@@ -1043,6 +1051,11 @@ impl Agent {
         if let Some(answer) = self.history.last_mut() {
             answer.receipt = None;
         }
+    }
+
+    /// Grows with each step of the latest turn that may have changed a file.
+    pub fn writes(&self) -> usize {
+        self.history.last().map_or(0, |answer| answer.writes)
     }
 
     pub fn changes_link(&self) -> Option<String> {

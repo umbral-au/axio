@@ -2081,3 +2081,40 @@ fn agreed_access_covers_one_provider_and_carries_to_a_new_chat() {
     assert!(agent.agreed("openai") == Some(Mode::Alone));
     assert!(agent.agreed("anthropic").is_none());
 }
+
+#[test]
+#[cfg(unix)]
+fn each_step_that_may_have_written_counts_once_it_ended() {
+    let result = |id: u64, status: &str| serde_json::json!({"type":"item.completed","id":id,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":status,"output":""}});
+    let mut events = Vec::new();
+    let mut step = |id, name, status: Option<&str>| {
+        events.extend(call(
+            id,
+            name,
+            serde_json::json!({"path":"a","command":"a"}),
+        ));
+        events.extend(status.map(|status| result(id, status)));
+        turn(events.clone(), "", 1).writes()
+    };
+    assert_eq!(step(1, "read_file", Some("done")), 0);
+    assert_eq!(step(2, "search_files", Some("failed")), 0);
+    assert_eq!(step(3, "write_file", Some("done")), 1);
+    assert_eq!(step(4, "edit_file", Some("not_run")), 1);
+    // A command can write and then fail.
+    assert_eq!(step(5, "shell", Some("failed")), 2);
+    assert_eq!(step(6, "shell", Some("interrupted")), 3);
+    assert_eq!(step(7, "another_tool", Some("done")), 4);
+    assert_eq!(step(8, "write_file", None), 4);
+    // Steps past the ones a reply lists still count.
+    let many = (9..140).flat_map(|id| {
+        let mut events = call(id, "read_file", Value::Null).to_vec();
+        events.push(result(id, "done"));
+        events
+    });
+    events.extend(many);
+    events.extend(call(140, "write_file", Value::Null));
+    events.push(result(140, "done"));
+    let agent = turn(events, "", 1);
+    assert!(agent.last().tools.iter().all(|s| s.id != 140));
+    assert!(agent.writes() > 4);
+}

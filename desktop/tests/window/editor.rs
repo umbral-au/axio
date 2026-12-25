@@ -441,7 +441,7 @@ async fn review_changes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             assert!(!app.project().comparing);
             app.follow("axio:changes/100", w, cx);
             assert!(app.project().dock == Some(Dock::Changes) && app.project().comparing);
-            assert!(app.project().change_scope == changes::Scope::Tracked);
+            assert!(app.project().change_scope == changes::Scope::All);
         })
         .unwrap();
     let until = Instant::now() + Duration::from_secs(8);
@@ -461,9 +461,7 @@ async fn review_changes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             assert!(!app.work().busy());
         })
         .unwrap();
-    eprintln!(
-        "Turn review passed. Only the latest completed write opened tracked project changes."
-    );
+    eprintln!("Turn review passed. Only the latest completed write opened all project changes.");
 }
 
 async fn turn_restore(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path::Path) {

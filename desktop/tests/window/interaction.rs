@@ -678,7 +678,7 @@ pub fn measure_decision(items: Rects, scroll: &gpui::ScrollHandle) {
     DECISION.set(items);
 }
 
-fn click(
+pub fn click(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     position: gpui::Point<Pixels>,

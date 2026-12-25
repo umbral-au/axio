@@ -195,7 +195,7 @@ for option, marker in [("--test-save", b"Window trial passed."),
     if option == "--test-reopen" and b"Turn file restore passed." not in run.stdout:
         sys.exit("The reviewed file restore trial did not finish.")
     if option == "--test-reopen" and b"Turn review passed." not in run.stdout:
-        sys.exit("The tracked changes shortcut trial did not finish.")
+        sys.exit("The changes shortcut trial did not finish.")
     if option == "--test-reopen" and b"Bulk edit passed." not in run.stdout:
         sys.exit("Bulk editing and conflict resolution did not finish.")
     if option == "--test-reopen" and b"Replace and close passed." not in run.stdout:
@@ -281,6 +281,23 @@ if b"Queued sends passed." not in run.stdout:
     sys.exit("The queued sends trial did not finish.")
 if os.name == "posix" and b"Startup files passed." not in run.stdout:
     sys.exit("The terminal startup trial did not finish.")
+# An agent changes files while Changes is open.
+view, state = root / "view", root / "view-data"
+for folder in [view, state]:
+    folder.mkdir(mode=0o700)
+(view / "wave.txt").write_bytes(original)
+for args in [["init", "-q", "--template="], ["add", "."], ["commit", "-qm", "start"]]:
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+        cwd=view, env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                       "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+        check=True, timeout=10)
+run = subprocess.run([bin_dir / app.name, "--window-trial", view, "--test-changes"], cwd=root,
+    env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+             AXIO_DEV_SCRIPT=str(state / "turn.json")),
+    timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Live changes passed." not in run.stdout:
+    sys.exit("The live changes trial did not finish.")
 # Quit and start again with two projects. Each launch is a new process.
 place, state = root / "place", root / "place-data"
 for folder in [place, state, place / "shore", place / "reef"]:

@@ -169,6 +169,7 @@ impl Project {
             && !self.work.busy()
             && !self.loading
             && !self.comparing
+            && !self.inspecting
             && !self.git_writing
     }
     pub(super) fn close_preserving_data(&mut self) -> io::Result<()> {
