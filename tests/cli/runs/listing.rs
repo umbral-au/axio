@@ -189,6 +189,16 @@ fn stopping_ends_one_turn_and_approves_nothing() {
     assert!(!w.work().join("task.txt").exists());
 
     assert!(working(&other.dir));
+    // Every ID starts with nothing, and now only one turn is left.
+    for id in ["", " ", "\t "] {
+        let output = runs(&w, &["stop", id]);
+        assert_eq!(output.status.code(), Some(2), "{id:?}");
+        assert_eq!(
+            text(&output.stderr),
+            "Give the ID of the turn to stop. Run axio runs to list them.\n"
+        );
+    }
+    assert!(!other.dir.join("stop").exists() && working(&other.dir));
     assert!(listed(&w).starts_with("turn-other  waiting"));
     other.stop();
     other.end();
@@ -304,6 +314,23 @@ fn a_project_or_tool_cannot_write_to_the_terminal() {
     let out = listed(&w);
     assert!(!out.contains('\u{1b}'), "{out:?}");
     assert!(out.contains("asks to use a tool"), "{out:?}");
+
+    // One character can start a sequence too, and others turn text around.
+    let odd = "/work/\u{9b}2Jparser\u{7f}\u{85}/\u{202e}fdp\u{200f}x";
+    about["project"] = odd.into();
+    put_private(&dir.join("about"), &about.to_string());
+    let output = runs(&w, &["--json"]);
+    let shown = [listed(&w), text(&output.stdout)];
+    for out in &shown {
+        assert!(
+            out.trim_end_matches('\n')
+                .chars()
+                .all(|c| matches!(c, ' '..='~')),
+            "{out:?}"
+        );
+        assert_eq!(out.lines().count(), 1, "{out:?}");
+    }
+    assert_eq!(rows(&w)[0]["project"], odd, "the path changed");
 }
 
 #[test]
