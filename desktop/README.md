@@ -453,8 +453,14 @@ open the focused item. Moving focus leaves the open file and chat alone.
 Choose **Open where I left off…** on the start screen or in Settings.
 After you confirm, each launch opens the projects you had open, in the
 same order and with the same one on screen. Each returns to its open
-saved chat, tabs, layout and unsent drafts. There is nothing to set up
-per project. It is off until you choose it.
+saved chat, tabs, layout and unsent drafts. The other chats you had open
+are listed in the sidebar as you left them, with how the last turn ended
+here and a dot if you had not read it. Click one to open it. There is
+nothing to set up per project. It is off until you choose it.
+
+If you close Axio while this is off and would lose drafts or edits in a
+project, the question also offers **Keep and quit**. That turns this on,
+copies your work and closes. Axio asks again about anything it cannot copy.
 
 Opening never sends a prompt, starts an agent or terminal, runs Git
 writes or saves your edits. A draft in the chat on screen returns to that
@@ -465,13 +471,14 @@ follow the [recovery rules](#opt-in-to-project-recovery).
 This one choice turns on **Drafts + layout** recovery, with its limits
 and expiry, for every project you open. Axio also keeps a list of up to
 32 open projects in `desktop/recent/open` under the Axio data folder. The
-list holds folder paths, a hash of each open chat's session ID, which
-project was on screen and when you last used each one. The draft in an
-open saved chat records the same hash. Axio checks the list
+list holds folder paths, which project was on screen and when you last used
+each one. For up to 64 open chats per project it holds a hash of the
+session ID, how the last turn ended, whether you had read it and when the
+chat was last open. The draft in an open saved chat records the same hash. Axio checks the list
 every two seconds and saves it when it changes, and again when you quit.
 A crash can lose the latest changes.
 A project leaves the list when you close it, or after seven days without
-opening. The list has the same
+opening. So does a chat that you have not opened for seven days. The list has the same
 [storage protections](#opt-in-to-project-recovery) as recovery copies,
 which are **unencrypted text** on macOS and Linux.
 
@@ -525,7 +532,7 @@ before sending.
 **Resume all remembered projects** in the recent projects list opens valid shortcuts
 together, most recent last. Each project can return to its remembered
 chat while you work in another project. To leave a project without removing its
-shortcuts, chat organization or recovery copies, finish its tasks,
+shortcuts, chat names and pins or recovery copies, finish its tasks,
 exit its terminal and choose **Close project…**. Save work that recovery
 does not cover first.
 
@@ -934,7 +941,7 @@ Select **Recovery on** to change whether the layout is included.
 **Turn off and delete** removes the recovery copies and leaves your
 edits open.
 **File → Remove Project…** also discards the project’s open chats, edits,
-follow-up copies, recent shortcut and saved chat organization after confirmation. Finish active
+follow-up copies, recent shortcut and the names and pins of its chats after confirmation. Finish active
 work and exit its shell first.
 Project files, manually saved copies and saved sessions stay on disk.
 
@@ -1521,29 +1528,24 @@ may have no selectable match. Closing the search drops the excerpts.
 
 Use the title menu to pin, rename or archive a chat. Clear a custom
 name and choose **Reset** to use the original title again. Choose a row
-in **Archived chats** to restore it. These choices last only for this
-window by default. Archiving leaves the saved session intact.
+in **Archived chats** to restore it. Archiving leaves the saved session
+intact.
 
-To keep these choices after a restart, open **Settings → Saved chat
-organization…** and choose **Remember in this project**. This applies
-to current and future choices for up to 128 saved chats in this folder.
-A new chat needs a saved session before it can be remembered. This
-setting works independently of draft recovery. It never saves unsent
-text, generated titles or messages.
+Axio keeps these choices for the next launch, for up to 128 chats in each
+folder. A new chat is included once its first turn has a saved session.
+Only the names you enter, pins and archive choices are kept, never unsent
+text, generated titles or messages. On macOS and Linux they are private,
+unencrypted files in the Axio data folder. On Windows they are encrypted
+for your account. Avoid secrets in names. Axio skips some sensitive names
+and says so, but cannot detect all of them.
 
-Axio keeps the names you enter, pins and archive choices in its data
-folder. On macOS and Linux these are private, unencrypted files.
-On Windows they are encrypted for your account. Avoid secrets in names.
-Axio skips some sensitive names but cannot detect all of them.
-Each chat’s settings expire seven days after you last change them.
-Axio prunes expired entries on the next change or reopen. After seven
-days without changes, reopening also turns the setting off. To remove
-these choices sooner, choose **Turn off and delete**. Open chats keep
-their current labels and order for this window.
+They stay as long as the saved chat does. To delete them for a project,
+choose **Settings → Names and pins…** and **Delete**. Open chats keep
+theirs until you close the window.
 
-After restarting, open the same folder and choose **Load saved chats**.
-Remembered pins appear first, including older sessions. Search by a
-custom name or open **Archived chats** to find a hidden chat.
+Pinned chats are listed as soon as you open their folder. Choose **Load
+saved chats** for the others. Search by a custom name or open **Archived
+chats** to find a hidden chat.
 Use **Older chats** and **Newer chats** to browse this folder's history
 or saved search results in pages of 50. Pins from other pages can add
 rows. Open and archived sessions count toward the page size and are

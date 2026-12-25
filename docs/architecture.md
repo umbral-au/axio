@@ -368,7 +368,12 @@ take focus from a file or start an agent.
 
 [Opening where the last window stopped](../desktop/src/drafts/place.rs)
 is one separate opt-in. The file under `desktop/recent/open` is the
-choice, and holds the ordered open projects and what to keep for each.
+choice, and holds the ordered open projects, what to keep for each and up
+to 64 of its open chats: a hash of the session, how the last turn ended and
+whether that was read. Those chats are listed again from their session
+hashes, and only a click opens one. A chat that nobody opens keeps its place
+in the list for seven days. Closing the window offers the same choice when
+it would lose work that a copy can keep.
 Its lease lasts as long as the window, so a second copy can neither read
 nor replace it. Drafts and layouts stay in the draft store. While the
 choice is on, every opened project joins that store, and the draft of the
@@ -1784,13 +1789,14 @@ opening headers and still checks the workspace. Desktop uses it only on
 explicit history requests to include organized chats outside the current
 page and recheck an exact match before export.
 
-The optional Desktop organization file lives under
-`desktop/chats/<project hash>/chats.json` in the data directory.
-It has its own lease, version check, atomic replacement and expiry,
-separate from draft recovery. It records session ID hashes, manually
-entered names, pins, archive flags and change times. Each row expires
-after seven days without changes. Opening a project prunes expired
-metadata without loading session logs. Removing the project also
+Desktop keeps the names, pins and archive choices that the user gives chats
+under `desktop/chats/<project hash>/chats.json` in the data directory. The
+first such choice in a project makes the file. It has its own lease, version
+check and atomic replacement, separate from draft recovery. It records
+session ID hashes, manually entered names, pins, archive flags and change
+times. A row goes when the engine no longer has that session and the choice
+is at least seven days old. Opening a project finds its pinned chats by
+their hashes, without reading other sessions. Removing the project also
 deletes this file. The file can contain sensitive names even with the
 draft store’s text filter. It uses owner-only permissions on Unix and
 per-user encryption on Windows. Session logs remain unchanged.

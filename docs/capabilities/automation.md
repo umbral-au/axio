@@ -925,9 +925,10 @@ permission modes keep working names until the first terminal release.
   22. Review separate edits with the surrounding source intact. Keep
       markers in the margin, outside the searchable and selectable text.
       Preserve draft undo when returning to the editor.
-  23. Let a project remember pinned chats, archive choices and names
-      independently of drafts. Require an explicit history request
-      before displaying saved chats and preserve session logs.
+  23. Remember the pins, archive choices and names that the user gives
+      chats, independently of drafts and without a setting to find first.
+      List pinned chats when a project opens. Require an explicit history
+      request before displaying other saved chats and preserve session logs.
   24. Offer per-folder shortcuts only by request. Resume a project and
       its selected saved chat without starting work or replacing a draft.
       Allow forgetting a shortcut separately from deleting recovery data.
@@ -1080,10 +1081,12 @@ permission modes keep working names until the first terminal release.
       moved on.
   65. Offer one choice, off by default, to open each launch where the
       last window stopped. Return the open projects in order with their
-      saved chat, tabs, layout and unsent drafts. Start no work and write
-      no project file. Say what is kept, where and for how long, and offer
-      to delete it. Survive a crash, skip and name a folder that does not
-      open, and leave the list to the first window.
+      saved chat, tabs, layout and unsent drafts, and list the other open
+      chats with how each ended and whether it was read. Start no work and
+      write no project file. Say what is kept, where and for how long, and
+      offer to delete it. Offer the choice again when closing would lose
+      work that it can copy. Survive a crash, skip and name a folder that
+      does not open, and leave the list to the first window.
   66. Show a turn's text, steps and command output in the order they
       arrived, also once it ends. Fold long runs of finished reads and
       searches into one line and the output of a command that succeeded.

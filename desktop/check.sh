@@ -305,28 +305,39 @@ for folder in [place, state, place / "shore", place / "reef"]:
     folder.mkdir(mode=0o700)
 (place / "shore/wave.txt").write_bytes(b"high\n")
 (place / "shore/tide.txt").write_bytes(b"low\n")
+def place_trial(option, start="-"):
+    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-place", option],
+                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    if b"Place passed." not in run.stdout:
+        sys.exit("Opening where the last window stopped did not finish.")
+# Someone who never turned it on is offered it when closing would lose work.
+state = root / "kept-data"
+state.mkdir(mode=0o700)
 found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
-subprocess.run([engine.resolve(), "ask", "--new-session", "low-tide", "when is it?"],
-    cwd=place / "reef", env=dict(found, AXIO_DEV_SCRIPT=str(script)), stdin=subprocess.DEVNULL,
-    stdout=subprocess.DEVNULL, check=True, timeout=15)
-log = (state / "sessions/low-tide.jsonl").read_bytes()
+place_trial("--keep")
+place_trial("--kept")
+state = root / "place-data"
+found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
+for session, prompt in [("low-tide", "when is it?"), ("spring-tide", "how high is it?")]:
+    subprocess.run([engine.resolve(), "ask", "--new-session", session, prompt],
+        cwd=place / "reef", env=dict(found, AXIO_DEV_SCRIPT=str(script)), stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, check=True, timeout=15)
+logs = {p.name: p.read_bytes() for p in (state / "sessions").glob("*.jsonl")}
 for option, start in [("--choose", "-"), ("--next", "-"), ("--stopped", "-"),
                       ("--gone", "-"), ("--folder", place / "reef"), ("--off", "-")]:
     if option == "--gone":
         (place / "reef").rename(place / "moved")
     elif option == "--folder":
         (place / "moved").rename(place / "reef")
-    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-place", option],
-                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    verify(run)
-    if b"Place passed." not in run.stdout:
-        sys.exit("Opening where the last window stopped did not finish.")
+    place_trial(option, start)
 if ((place / "shore/wave.txt").read_bytes() != b"high\n" or (place / "shore/tide.txt").read_bytes() != b"low\n"
-        or (state / "sessions/low-tide.jsonl").read_bytes() != log
+        or logs != {p.name: p.read_bytes() for p in (state / "sessions").glob("*.jsonl")}
         or sorted(p.name for p in place.rglob("*")) != ["reef", "shore", "tide.txt", "wave.txt"]):
     sys.exit("Opening projects again changed a project or a saved chat.")
-if list(state.glob("desktop/**/*.json")):
-    sys.exit("Turning it off left copies behind.")
+# The name and pin of a chat are no copy of any work and stay.
+if [p.parent.parent.name for p in state.glob("desktop/**/*.json")] != ["chats"]:
+    sys.exit("Turning it off left copies behind or lost the name of a chat.")
 # Leave agents at work and start again, in each way the app can end.
 agents, state = root / "agents", root / "agents-data"
 for folder in [agents, state, agents / "shore", agents / "reef"]:

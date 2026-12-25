@@ -141,8 +141,15 @@ impl Axio {
             return true;
         }
         self.asks_to_close(true);
+        let offer = losses
+            .filter(|_| !incomplete && unavailable.is_empty())
+            .and_then(|_| self.keep_offer());
         let first = (losses.is_some() || !agents).then(|| {
             let mut detail = losses.unwrap_or_default().to_owned();
+            if let Some(offer) = &offer {
+                detail.push_str("\n\n");
+                detail.push_str(offer);
+            }
             if agents {
                 detail.push_str("\n\nAxio asks about your agents next.");
             } else if terminals {
@@ -154,11 +161,13 @@ impl Axio {
             } else {
                 "Close workspace"
             };
+            let mut choices = vec![PromptButton::cancel("Cancel"), PromptButton::new(accept)];
+            choices.extend(offer.map(|_| PromptButton::new("Keep and quit")));
             window.prompt(
                 PromptLevel::Warning,
                 "Close this workspace?",
                 Some(detail.trim_start()),
-                &[PromptButton::cancel("Cancel"), PromptButton::new(accept)],
+                &choices,
                 cx,
             )
         });
@@ -170,12 +179,23 @@ impl Axio {
             // The turns the user was asked about, and whether they work on.
             let mut answer = Some((BTreeSet::new(), false));
             if let Some(first) = first {
-                if matches!(first.await, Ok(1)) {
+                match first.await {
                     // Some may have ended while that question was open.
-                    let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
-                    next = asked.ok().flatten();
-                } else {
-                    answer = None;
+                    Ok(1) => {
+                        let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
+                        next = asked.ok().flatten();
+                    }
+                    Ok(2) => {
+                        let _ = this.update_in(cx, |app, window, cx| {
+                            app.asks_to_close(false);
+                            if app.keep_and_close(window, cx) {
+                                window.remove_window();
+                            }
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    _ => answer = None,
                 }
             }
             if let Some((asked, reply)) = next {

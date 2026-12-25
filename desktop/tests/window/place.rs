@@ -9,9 +9,12 @@ const THOUGHT: &str = "half a thought";
 const QUESTION: &str = "and at low tide?";
 const LATER: &str = "written later ";
 const SECRET: &str = "password: lagoon";
+const NAME: &str = "Spring tides";
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     match std::env::args().nth(4).unwrap().as_str() {
+        "--keep" => keep(handle, cx).await,
+        "--kept" => kept(handle, cx).await,
         "--choose" => choose(handle, cx).await,
         "--next" => next(handle, cx).await,
         "--stopped" => stopped(handle, cx).await,
@@ -22,6 +25,85 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Place passed.");
+}
+
+// Closing with unsent work offers to keep it, for someone who never found the
+// setting.
+async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let data = crate::drafts::data_dir().unwrap();
+    let root = data.with_file_name("place");
+    let close = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!app.may_close(w, cx), "quitting would lose this work");
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.open(&root.join("shore"), w, cx));
+            app.display(w, cx);
+            app.act(Command::File("wave.txt".into()), w, cx);
+            app.act(Command::File("tide.txt".into()), w, cx);
+            app.document.raw.borrow_mut().insert("unsaved ");
+            app.editor.raw.borrow_mut().insert(THOUGHT);
+        })
+        .unwrap();
+    close(cx);
+    answer(handle, cx, 0).await;
+    assert!(!data.join("desktop").exists(), "stored before a yes");
+    // A likely secret gets no copy, so Axio asks again, without the offer.
+    handle
+        .update(cx, |app, w, cx| {
+            app.capture();
+            app.project_mut().new_chat();
+            app.project_mut().chat_mut().note = SECRET.into();
+            app.display(w, cx);
+        })
+        .unwrap();
+    close(cx);
+    for key in ["tab", "tab", "enter"] {
+        list_key(handle, cx, key);
+    }
+    let end = Instant::now() + Duration::from_secs(5);
+    while !handle
+        .update(cx, |app, w, _| app.place.is_some() && w.has_active_prompt())
+        .unwrap()
+    {
+        assert!(Instant::now() < end, "nothing asked about the secret");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    draw(handle, cx);
+    assert!(
+        handle
+            .read_with(cx, |app, _| app.keep_offer().is_none())
+            .unwrap()
+    );
+    answer(handle, cx, 0).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().chat_mut().note.clear();
+            app.display(w, cx);
+            app.act(Command::Chat(1, 0), w, cx);
+            assert_eq!(app.editor.text(), THOUGHT);
+            assert!(app.may_close(w, cx), "quitting asked about kept work");
+        })
+        .unwrap();
+}
+
+async fn kept(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    opened(handle, cx, 1).await;
+    handle
+        .update(cx, |app, w, cx| {
+            check_shore(app, 1);
+            assert_eq!(app.editor.text(), THOUGHT);
+            assert_eq!(notes(app, 1), [THOUGHT]);
+            assert!(app.may_close(w, cx));
+        })
+        .unwrap();
 }
 
 async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -71,6 +153,15 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     history::wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
+            app.act(Command::Restore(2, "spring-tide".into()), w, cx);
+        })
+        .unwrap();
+    history::wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().chat_mut().custom_title = NAME.into();
+            app.act(Command::Pin, w, cx);
+            app.project_mut().chat_mut().unread = true;
             app.act(Command::Restore(2, "low-tide".into()), w, cx);
         })
         .unwrap();
@@ -136,8 +227,34 @@ fn check_reef(app: &Axio, project: usize) {
     assert!(!p.work.busy() && p.work.shell().is_none());
 }
 
+// The other chat of the last window is listed as it was left. Nothing opens it.
+async fn check_listed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let end = Instant::now() + Duration::from_secs(15);
+    while !handle
+        .read_with(cx, |app, _| {
+            let p = &app.projects[2];
+            let Some(chat) = p.kept_chats().into_iter().find(|c| c.id == "spring-tide") else {
+                return false;
+            };
+            let left = p.left_open(&chat.id).unwrap();
+            // No turn ran here, so there is no result to repeat.
+            assert_eq!((left.state, left.unread), (None, true));
+            assert_eq!(p.saved_label(chat), NAME);
+            assert!(p.is_pinned(&chat.id));
+            true
+        })
+        .unwrap()
+    {
+        assert!(Instant::now() < end, "an open chat was not listed again");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
 async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     opened(handle, cx, 2).await;
+    check_listed(handle, cx).await;
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.index, 1);
@@ -175,12 +292,29 @@ async fn stopped(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     opened(handle, cx, 2).await;
+    // A crash and a launch that stopped both leave the list as it was.
+    check_listed(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.index, 1);
             check_shore(app, 1);
             check_reef(app, 2);
-            app.act(Command::Project(2), w, cx);
+            // The first click opens it in its own project.
+            app.act(Command::Restore(2, "spring-tide".into()), w, cx);
+            assert_eq!(app.index, 2);
+        })
+        .unwrap();
+    history::wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let chat = app.project().chat();
+            assert_eq!(chat.agent.session.as_deref(), Some("spring-tide"));
+            assert!(chat.custom_title == NAME && chat.pinned && !chat.unread);
+            let low = |c: &crate::project::Chat| c.agent.session.as_deref() == Some("low-tide");
+            let first = app.project().work.chats.iter().position(low).unwrap();
+            app.project_mut().choose_chat(first);
+            app.display(w, cx);
+            check_reef(app, 2);
             app.close_project(w, cx);
         })
         .unwrap();

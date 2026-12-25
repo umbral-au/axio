@@ -15,6 +15,11 @@ const DAY: u64 = 24 * 3600;
 // Long enough to be away for a weekend.
 const SOON: u64 = 4 * DAY;
 const WAIT: Duration = Duration::from_secs(10);
+const STORAGE: &str = if cfg!(windows) {
+    "encrypted for this Windows user"
+} else {
+    "as unencrypted text that only your account can open"
+};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Keep {
@@ -625,6 +630,32 @@ impl Axio {
         .detach();
     }
 
+    /// What closing says about keeping the work instead of losing it, while
+    /// that is off and would help.
+    pub fn keep_offer(&self) -> Option<String> {
+        let data = data_dir().ok()?;
+        let helps = self
+            .projects
+            .iter()
+            .any(|p| p.unkept() && !p.root.as_os_str().is_empty());
+        (helps && self.place.is_none() && !self.place_unavailable).then(|| {
+            format!(
+                "Keep and quit copies the drafts and edits in your projects first. Each time Axio starts, it then opens the same projects, chats and layout. The copies are stored {STORAGE}, in {}, for seven days. Likely secrets are skipped, but some can still be saved. You can turn this off in Settings.",
+                data.display()
+            )
+        })
+    }
+
+    /// Turns on opening where this window stopped, then closes as usual. That
+    /// asks again about anything without a copy.
+    pub fn keep_and_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Ok(data) = data_dir() else { return false };
+        if self.place.is_none() {
+            self.start_place(&data, window, cx);
+        }
+        self.place.is_some() && self.may_close(window, cx)
+    }
+
     pub fn keep_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.decision_pending(window) {
             return;
@@ -635,11 +666,6 @@ impl Axio {
         };
         let on = self.place.is_some();
         let unavailable = self.place_unavailable;
-        let storage = if cfg!(windows) {
-            "encrypted for this Windows user"
-        } else {
-            "as unencrypted text that only your account can open"
-        };
         let (title, detail, choices) = if on {
             (
                 "Stop opening where you left off?",
@@ -657,7 +683,7 @@ impl Axio {
                 "Open where you left off?",
                 format!(
                     "Each time Axio starts, it will open the same projects with the chat, tabs, layout and unsent drafts you had. It never sends a prompt or starts an agent or terminal.\n\n\
-                     For every project you open, Axio will keep its folder path, open file names, pane sizes, which chat was open, unsent prompts and unsaved edits. They are stored {storage}, in {}.\n\n\
+                     For every project you open, Axio will keep its folder path, open file names, pane sizes, which chats were open and how each ended, unsent prompts and unsaved edits. They are stored {STORAGE}, in {}.\n\n\
                      Each copy expires after seven days without a change and is deleted when Axio next opens that project. Likely secrets are skipped, but some can still be saved. Quitting won’t ask about work with a recent copy.\n\n\
                      Turn this off or delete the copies in Settings.",
                     data.display()

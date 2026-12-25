@@ -226,7 +226,7 @@ impl Axio {
         let detail = if !unavailable.is_empty() {
             "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
         } else if !p.dirty() {
-            "Recovery copies, recent projects and saved chat organization will stay on disk."
+            "Recovery copies, recent projects and the names and pins of chats will stay on disk."
         } else if p.loses_follow_ups() {
             "Queued follow-ups, drafts and edits without recovery copies will be lost."
         } else if p.drafts.is_none() {
@@ -294,7 +294,7 @@ impl Axio {
         let (title, detail, action) = if remove {
             (
                 "Remove project from this window?",
-                "Discard this project’s open drafts, chats, queued follow-ups and local copies, including the recent shortcut and saved chat organization. Project files and saved sessions stay on disk.",
+                "Discard this project’s open drafts, chats, queued follow-ups and local copies, including the recent shortcut and the names and pins of its chats. Project files and saved sessions stay on disk.",
                 "Remove project",
             )
         } else if on {

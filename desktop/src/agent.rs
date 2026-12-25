@@ -282,8 +282,7 @@ impl Answer {
             && !self.stopped
             && self.notice.is_empty()
     }
-    /// How the turn ended, in the word a chat's row has room for.
-    /// How the turn ended, as one of `LABELS`.
+    /// How the turn ended, in the word a chat's row has room for. One of `LABELS`.
     pub fn label(&self) -> &'static str {
         match self.status {
             "Complete" => "Done",

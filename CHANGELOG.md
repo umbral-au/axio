@@ -15,6 +15,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
+  in Desktop. The names, pins and archive choices you give chats now stay
+  after a restart without a setting. **Open where I left off…** also lists
+  the other chats you had open, with how each ended and what you have not
+  read. If closing would lose drafts or edits, **Keep and quit** turns it
+  on and copies them first.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Keep agents working after you quit](desktop/README.md#keep-agents-working-after-you-quit)
   Desktop. Axio lists the agents at work and asks whether to keep them
   working, stop them or cancel. The next launch lists what finished, what
