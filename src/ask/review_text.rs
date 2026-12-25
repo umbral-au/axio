@@ -26,8 +26,8 @@ pub fn hidden(c: char) -> bool {
             | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// The longest change shown whole, in bytes. Desktop opens one of this length
-/// without a pause that a reader would notice.
+/// The longest change shown whole, in bytes. Ordinary code of this length
+/// opens in about 0.3 s in a debug build of Desktop, and 2 MiB takes twice that.
 pub const PREVIEW_LIMIT: usize = 1024 * 1024;
 
 // Why a change that nobody could read in full is refused. Desktop knows these

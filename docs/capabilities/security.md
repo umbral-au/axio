@@ -81,6 +81,8 @@ in the target architecture. The user-facing behaviour is in
   and `a_command_decline_sends_the_reason_in_the_next_request_only_as_tool_output`.
   In Axio Desktop a short command or change shows whole above the button
   that approves it, with the folder. Any other opens in full first. A
+  change over 1 MiB is refused, or, if a turn that works without asking has
+  to wait with it, opens in part and asks a second time. A
   click counts once the text has been on screen in the front window for
   700 ms, and a held key never does (tests in `desktop/src/question.rs`,
   and `decide` in `desktop/tests/window/agents.rs`).

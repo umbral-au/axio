@@ -94,8 +94,15 @@ Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
 A turn that can change something [asks first](../src/ask/desktop.rs).
-Each `desktop.review` event carries a numbered request and the full
-file hunk or foreground command. The answer is a file, `answer-N`, that
+Each `desktop.review` event carries a numbered request and, in `preview`,
+the full file hunk or foreground command. A hunk may be up to 1 MiB long.
+In a reviewed turn a longer one is refused, and the model is told to make
+the change in smaller parts. A turn that works without asking makes it, and
+its event has the first whole lines in `part` and the number of lines
+left out in `omitted`, without `preview`. Desktop refuses to read an event
+with both or neither, or a part in a reviewed turn. A version of Desktop
+from before `part` finds no `preview` and says that it cannot read the
+turn, so it never shows a part as the whole. The answer is a file, `answer-N`, that
 appears whole and only once, so the first window to answer decides. The
 engine waits for it without a time limit. An answer that was there before
 its question, that is a link or that others could have written stops the
@@ -116,7 +123,8 @@ approval counts only for a request that has been on screen for at least
 button](../desktop/src/question.rs) or open in the full view. Above the
 button goes a command of up to six rows, or a change of up to twelve lines that
 fit without wrapping, in printable ASCII only. Any other command asks a
-second time after the full view. The time starts again when the request,
+second time after the full view, and so does a change shown only in part.
+The time starts again when the request,
 its text or folder changes and when the window was not in front. Each
 request has a button of its own that takes no press before then, so a
 press that began earlier ends nowhere, and a held key does not count. The
@@ -125,6 +133,10 @@ before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
+
+Desktop reads the record line by line, up to 4 MiB each. That holds the
+longest hunk with every byte escaped, which the build checks. A longer
+line ends the turn with a reason of its own.
 
 The adapter keeps each message and step of a turn with the item id the
 engine gave it. Ids increase in start order, so the
@@ -164,7 +176,8 @@ others could have written, the turn finishes its reply and what only
 reads, then waits at its next change. The next app to follow a turn
 deletes `keep`, so quitting asks again. It leaves the same questions to
 the user, whether or not the turn's project is open, until they answer or
-let the turn go on. After a crash that is every question. Deny rules and
+let the turn go on. Going on asks a second time if the question that waits
+shows only a part. After a crash that is every question. Deny rules and
 the request limit apply in the engine either way.
 
 File tools, searches and mentions refuse or skip every turn's folder, so
