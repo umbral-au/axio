@@ -425,8 +425,10 @@ impl Chat {
                     crate::agent::Piece::Steps(steps) => {
                         before += answer.tools[steps]
                             .iter()
-                            .filter(|step| step.open())
-                            .map(|step| count(&step.output))
+                            .map(|step| {
+                                let runs = crate::transcript::output(0, step);
+                                count(&runs.iter().map(|r| &*r.text).collect::<String>())
+                            })
                             .sum::<usize>();
                     }
                     crate::agent::Piece::Unlisted(_) => {}
@@ -2171,6 +2173,14 @@ fn live_search_counts_matches_in_the_order_the_conversation_shows_them() {
     chat.agent.history.push(answer);
     assert_eq!(chat.reveal_message("tide", None), Ok(2));
     assert!(chat.agent.history[0].toggle(1));
+    assert_eq!(chat.reveal_message("tide", None), Ok(4));
+
+    // Find sees only the two ends of a long output until all of it shows.
+    let long = ["one", "tide", "two"].join("\n");
+    let step = &mut chat.agent.history[0].tools[1];
+    (step.gap, step.output) = (Some(4..9), long);
+    assert_eq!(chat.reveal_message("tide", None), Ok(3));
+    assert!(chat.agent.history[0].widen(2));
     assert_eq!(chat.reveal_message("tide", None), Ok(4));
 }
 

@@ -18,10 +18,10 @@ use std::{
 mod run;
 pub use run::{expire, left};
 
+pub(crate) mod redact;
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;
-#[path = "../../src/redact/token.rs"]
-mod token;
+pub use redact::redact;
 use review_text::{DECLINED, NOTED};
 
 // The engine gets two seconds to stop tools and one to write its result.
@@ -81,7 +81,7 @@ pub fn valid_decline_note(note: &str) -> bool {
         && !crate::drafts::sensitive("prompt", note)
         && !note
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
-            .any(token::secret)
+            .any(redact::token::secret)
 }
 
 // Whether the user turned the action down, with or without a note. Any other
@@ -108,7 +108,7 @@ fn without_notes(text: &str) -> String {
 }
 
 /// One tool call of a turn: what it was and what it acted on.
-#[derive(Default, Debug, Clone, Hash)]
+#[derive(Default, Debug, Clone)]
 pub struct Step {
     pub name: &'static str,
     // Untrusted text from the model, cleaned to one short line.
@@ -121,7 +121,11 @@ pub struct Step {
     // Waiting for the user's approval, without which it cannot run.
     pub(crate) held: bool,
     pub result: &'static str,
+    // As `redact::output` keeps it.
     pub output: String,
+    // The part of a long output that shows only once the user asks for it.
+    pub(crate) gap: Option<Range<usize>>,
+    pub(crate) all: bool,
     // One of a long run of reads and searches that share a line.
     pub(crate) folded: bool,
     // The user asked for the opposite of what a step shows by itself.
@@ -139,6 +143,16 @@ impl Step {
     /// did not end as Done is.
     pub fn open(&self) -> bool {
         !self.output.is_empty() && (self.result != "Done") != self.flipped
+    }
+}
+
+// Every change on screen hashes every step. An output can be long and comes
+// once, together with the result, so its length stands for it.
+impl std::hash::Hash for Step {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.name, &self.target, &self.file, self.id).hash(state);
+        (self.result, self.output.len(), self.all).hash(state);
+        (self.folded, self.flipped).hash(state);
     }
 }
 
@@ -343,6 +357,16 @@ impl Answer {
             }
         }
     }
+    /// Shows all of the output of step `id`, or its two ends again. False if
+    /// nothing is left out.
+    pub fn widen(&mut self, id: u64) -> bool {
+        let step = self.tools.iter_mut().find(|step| step.id == id);
+        let Some(step) = step.filter(|step| step.gap.is_some()) else {
+            return false;
+        };
+        step.all = !step.all;
+        true
+    }
     /// Shows or hides what is behind the link of step `id`: the steps folded
     /// into its line, or its output. False without such a link.
     pub fn toggle(&mut self, id: u64) -> bool {
@@ -506,10 +530,11 @@ impl Answer {
                     };
                     // A declined call's output only repeats that to the model.
                     if !step.declined && (step.name == "Shell requested" || step.result != "Done") {
-                        step.output = redact(
+                        step.output = redact::output(
                             item["output"].as_str().unwrap_or_default(),
                             std::env::home_dir().as_deref(),
                         );
+                        step.gap = redact::excerpt(&step.output);
                     }
                     step.name = match step.name {
                         "Shell requested" => "Command",
@@ -901,132 +926,6 @@ fn evidence(error: &str, printed: String) -> String {
         out.push_str(line);
     }
     redact(&out, None)
-}
-
-const SHOWN_LINES: usize = 24;
-const SHOWN_BYTES: usize = 2000;
-
-/// Bound diagnostic and tool output, strip controls and mask likely secrets.
-/// An unlabelled value can still show. Never use this to preview a command
-/// for approval, since that needs the exact original text.
-pub fn redact(text: &str, home: Option<&Path>) -> String {
-    const NAMES: [&str; 10] = [
-        "key",
-        "token",
-        "secret",
-        "passw",
-        "pwd",
-        "auth",
-        "credential",
-        "cookie",
-        "signature",
-        "private",
-    ];
-    let home = home
-        .and_then(Path::to_str)
-        .filter(|h| h.len() > 1)
-        .map(|h| h.trim_end_matches('/'));
-    let mut out = String::new();
-    let mut lines = 0;
-    for line in text.lines() {
-        let mut line = markdown::clean(line).replace('\t', " ");
-        if let Some(home) = home {
-            let mut from = 0;
-            while let Some(at) = line[from..].find(home).map(|at| at + from) {
-                let end = at + home.len();
-                if line[end..].starts_with(|c: char| c.is_alphanumeric() || "._-".contains(c)) {
-                    from = end;
-                } else {
-                    line.replace_range(at..end, "~");
-                    from = at + 1;
-                }
-            }
-        }
-        for base in ["/Users/", "/home/", r"\Users\"] {
-            while let Some(at) = line.find(base) {
-                let rest = &line[at + base.len()..];
-                let end = if base.starts_with('\\') {
-                    rest.find(['\\', '/', '"', '\'', ')'])
-                } else {
-                    rest.find(['/', ' ', '"', '\'', ')'])
-                }
-                .unwrap_or(rest.len());
-                line.replace_range(at..at + base.len() + end, "~");
-            }
-        }
-        let mut shown = Vec::new();
-        let mut previous = String::new();
-        for word in line.split_whitespace() {
-            // A named value, as in `token=…`, `"api_key": …` or `?key=…`.
-            let named = word.match_indices(['=', ':']).find(|(at, _)| {
-                let name = word[..*at]
-                    .rsplit(|c: char| !(c.is_alphanumeric() || "_-.\"'".contains(c)))
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                NAMES.iter().any(|s| name.contains(s))
-            });
-            if let Some((at, _)) = named {
-                // The value may run on, as in `Authorization: Bearer …`.
-                let gap = if at + 1 == word.len() { " " } else { "" };
-                shown.push(format!("{}{gap}[redacted]", &word[..=at]));
-                break;
-            }
-            if matches!(previous.as_str(), "bearer" | "basic") || word.contains('@') {
-                shown.push("[redacted]".into());
-            } else {
-                shown.push(tokens(word));
-            }
-            previous = word.to_ascii_lowercase();
-        }
-        let line = shown.join(" ");
-        if line.is_empty() {
-            continue;
-        }
-        if lines == SHOWN_LINES || out.len() + line.len() > SHOWN_BYTES {
-            let room = SHOWN_BYTES.saturating_sub(out.len());
-            if lines < SHOWN_LINES && room > 0 {
-                out.extend(line.chars().scan(0, |n, c| {
-                    *n += c.len_utf8();
-                    (*n <= room).then_some(c)
-                }));
-            }
-            out.push('…');
-            break;
-        }
-        out.push_str(&line);
-        out.push('\n');
-        lines += 1;
-    }
-    out.trim_end_matches('\n').to_owned()
-}
-
-// Replaces each long run of key-like characters that mixes letters and
-// digits, or is long enough to be a key without digits.
-fn tokens(word: &str) -> String {
-    let keyish = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '/' | '=');
-    let mut out = String::new();
-    let mut run = String::new();
-    let flush = |run: &mut String, out: &mut String| {
-        let digits = run.chars().any(|c| c.is_ascii_digit());
-        let letters = run.chars().any(|c| c.is_ascii_alphabetic());
-        if run.len() >= 32 || run.len() >= 20 && digits && letters {
-            out.push_str("[redacted]");
-        } else {
-            out.push_str(run);
-        }
-        run.clear();
-    };
-    for c in word.chars() {
-        if keyish(c) {
-            run.push(c);
-        } else {
-            flush(&mut run, &mut out);
-            out.push(c);
-        }
-    }
-    flush(&mut run, &mut out);
-    out
 }
 
 struct Flight {

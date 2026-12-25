@@ -197,9 +197,13 @@ impl Axio {
                     cx.notify();
                     return;
                 }
-                (Some("step"), Some(i), Some(id)) => {
+                (Some(kind @ ("step" | "all")), Some(i), Some(id)) => {
                     if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i)
-                        && answer.toggle(id as u64)
+                        && if kind == "all" {
+                            answer.widen(id as u64)
+                        } else {
+                            answer.toggle(id as u64)
+                        }
                     {
                         self.show_chat(true);
                     }

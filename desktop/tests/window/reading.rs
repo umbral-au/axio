@@ -320,4 +320,22 @@ fn folding(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert!(lines(cx).contains(words));
         assert!((shown - end).abs() < 2., "{words}: {end} -> {shown}");
     }
+    // The same holds for the middle of a long output, with the reader there.
+    let start = handle
+        .update(cx, |app, w, cx| {
+            let step = &mut app.project_mut().chat_mut().agent.history[1].tools[0];
+            step.gap = crate::agent::redact::excerpt(&step.output);
+            app.follow("axio:step/1/7", w, cx);
+        })
+        .map(|_| draw(cx))
+        .unwrap();
+    assert!(lines(cx).contains("176 lines left out   Show all"));
+    for words in ["Show less", "Show all"] {
+        handle
+            .update(cx, |app, w, cx| app.follow("axio:all/1/7", w, cx))
+            .unwrap();
+        let shown = draw(cx);
+        assert!(lines(cx).contains(words));
+        assert!((shown - start).abs() < 2., "{words}: {start} -> {shown}");
+    }
 }

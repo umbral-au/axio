@@ -124,6 +124,13 @@ keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
 opens or closes a line.
 
+The `--json` stream carries tool output as the model gets it, so Desktop
+masks it on arrival and keeps nothing else. Both share the judgement of
+known tokens and private keys in [token.rs](../src/redact/token.rs).
+[Desktop's rules](../desktop/src/agent/redact.rs) also hide every other
+long value and then except paths, commits and test names. They run on the
+whole output, before the chat leaves out its middle.
+
 A saved review turn with file edits can return a digest of the complete
 committed session log. Desktop keeps it with the run in memory. Its
 [turn review](../desktop/src/turn_files.rs) sends the session ID and

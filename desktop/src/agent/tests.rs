@@ -1001,13 +1001,13 @@ fn review_rejects_invisible_controls_in_command_diff_and_path() {
     assert!(request("edit_file", "a", "-a\n+\tb\n").is_ok());
 }
 
-fn feed(answer: &mut Answer, events: &[Value]) {
+pub(super) fn feed(answer: &mut Answer, events: &[Value]) {
     for event in events {
         answer.event(event.to_string().as_bytes()).unwrap();
     }
 }
 
-fn begun() -> Answer {
+pub(super) fn begun() -> Answer {
     let mut answer = Answer::default();
     feed(
         &mut answer,
@@ -1028,7 +1028,7 @@ fn completed(id: u64, text: &str) -> Value {
     serde_json::json!({"type":"item.completed","id":id,"item":{"type":"message","text":text},"stop":null})
 }
 
-fn call(id: u64, name: &str, arguments: Value) -> [Value; 2] {
+pub(super) fn call(id: u64, name: &str, arguments: Value) -> [Value; 2] {
     let item = |arguments: String| serde_json::json!({"type":"tool_call","call_id":format!("c{id}"),"name":name,"arguments":arguments});
     [
         serde_json::json!({"type":"item.started","id":id,"item":item(String::new())}),
@@ -2082,7 +2082,7 @@ fn agreed_access_covers_one_provider_and_carries_to_a_new_chat() {
     assert!(agent.agreed("anthropic").is_none());
 }
 
-fn answered(id: u64, status: &str, output: &str) -> Value {
+pub(super) fn answered(id: u64, status: &str, output: &str) -> Value {
     serde_json::json!({"type":"item.completed","id":id + 1000,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":status,"output":output}})
 }
 
@@ -2096,14 +2096,14 @@ fn shown_turn(events: &[Value]) -> crate::project::Chat {
 }
 
 /// What the turn shows below its header, a line for each line on screen.
-fn below(chat: &crate::project::Chat) -> Vec<String> {
+pub(super) fn below(chat: &crate::project::Chat) -> Vec<String> {
     crate::transcript::blocks(chat, false)[2..]
         .iter()
         .flat_map(|b| b.text().lines().map(str::to_owned).collect::<Vec<_>>())
         .collect()
 }
 
-fn hrefs(chat: &crate::project::Chat, words: &str) -> Vec<String> {
+pub(super) fn hrefs(chat: &crate::project::Chat, words: &str) -> Vec<String> {
     crate::transcript::blocks(chat, false)
         .iter()
         .flat_map(|b| b.runs.clone())

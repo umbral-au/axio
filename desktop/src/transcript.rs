@@ -5,7 +5,10 @@ mod reading;
 pub use reading::Reading;
 
 use super::{
-    agent::{Answer, Piece, STEPS, Step},
+    agent::{
+        Answer, Piece, STEPS, Step,
+        redact::{around, left_out},
+    },
     markdown::{self, Block, Kind, Run},
     project::{Chat, Earlier},
     saved::Part,
@@ -257,14 +260,14 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
 // A line for each step or folded run, and the output that is open under it.
 fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
     let mut lines = Vec::new();
-    let mut line = |out: &mut Vec<Block>, runs: Vec<Run>, output: &str| {
+    let mut line = |out: &mut Vec<Block>, runs: Vec<Run>, output: Vec<Run>| {
         if !lines.is_empty() {
             lines.push(Run::new("\n", 0));
         }
         lines.extend(runs);
         if !output.is_empty() {
             out.push(Block::new(Kind::Label, std::mem::take(&mut lines)));
-            let mut code = Block::new(Kind::Code, vec![Run::new(output, 0)]);
+            let mut code = Block::new(Kind::Code, output);
             code.label = "Output, redacted".into();
             out.push(code);
         }
@@ -280,7 +283,7 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
             let open = run.iter().any(|step| step.flipped);
             let mut runs = vec![Run::new(looked(run), 0)];
             runs.extend(toggle(if open { "Hide" } else { "Show" }, &run[0]));
-            line(out, runs, "");
+            line(out, runs, Vec::new());
             if !open {
                 continue;
             }
@@ -305,7 +308,6 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
                 };
                 runs.push(Run::new(format!(" · {}", step.result), style));
             }
-            let output = if step.open() { &*step.output } else { "" };
             if !step.output.is_empty() {
                 let words = if step.open() {
                     "Hide output"
@@ -314,11 +316,37 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
                 };
                 runs.extend(toggle(words, step));
             }
-            line(out, runs, output);
+            if step.open() && step.all {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Show less", all(answer, step)));
+            }
+            line(out, runs, output(answer, step));
         }
     }
     if !lines.is_empty() {
         out.push(Block::new(Kind::Label, lines));
+    }
+}
+
+fn all(answer: usize, step: &Step) -> String {
+    format!("axio:all/{answer}/{}", step.id)
+}
+
+/// What shows of a step's output, with a line where some of it is left out.
+pub fn output(answer: usize, step: &Step) -> Vec<Run> {
+    match &step.gap {
+        _ if !step.open() => Vec::new(),
+        Some(gap) if !step.all => {
+            let said = left_out(&step.output, gap);
+            let [head, above, mark, below, tail] = around(&step.output, gap, &said);
+            vec![
+                Run::new([head, above].concat(), 0),
+                Run::new(format!("{mark}   "), markdown::MUTED),
+                Run::link("Show all", all(answer, step)),
+                Run::new([below, tail].concat(), 0),
+            ]
+        }
+        _ => vec![Run::new(step.output.clone(), 0)],
     }
 }
 

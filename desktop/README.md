@@ -1268,9 +1268,10 @@ With **Review actions**:
   as part of the tool result and the session keeps it. Avoid secrets.
   Desktop rejects likely credentials, invisible characters and notes
   over 1,024 UTF-8 bytes. Some long paths can trip this check too.
-- Command results include a short, redacted excerpt. Redaction can miss
-  secrets. **Finished with errors** means a tool failed during the turn,
-  even if a later retry succeeded. Check each result.
+- Command results show their output with [likely secrets
+  hidden](#what-is-hidden-in-output). It can miss some. **Finished with
+  errors** means a tool failed during the turn, even if a later retry
+  succeeded. Check each result.
 
 Axio refuses commands, paths and changes containing invisible formatting
 controls, fillers or variation selectors. Even a legitimate emoji can
@@ -1377,6 +1378,12 @@ characters.
   their own line.
 - A command's output belongs to its step. It stays folded behind **Show
   output** if the command succeeded and is open if it failed.
+- Output of more than 24 lines or 2,000 bytes shows its first 8 and last
+  16 lines, or less if they are long, and says how many lines are left
+  out between them. **Show all** opens the rest, up to 2,000 lines and
+  64 KB. **Show less** beside the step closes it again.
+- Likely secrets in output are replaced with `[redacted]`. See
+  [what is hidden](#what-is-hidden-in-output).
 - Nothing folds while you read further up, select text or use Find. It
   waits until you are back at the end. Opening or closing a line leaves
   the rows above it where they are.
@@ -1388,6 +1395,36 @@ project opens it beside the chat. A web link asks first and shows the
 full address. Any other link is refused. In the conversation, Tab and
 ⇧Tab walk its links and Return follows the selected one. VoiceOver
 announces when a reply finishes.
+
+### What is hidden in output
+
+Desktop judges a command's whole output before it shortens it. It hides:
+
+- the rest of a line after a name such as `password`, `token` or
+  `api_key` with `=` or `:`, and what follows `Bearer` or `Basic`
+- keys and tokens of known services, whole private keys and any word
+  with an `@`
+- any other run of 32 letters, digits, `_`, `-`, `+`, `/` or `=`, or of
+  20 with both letters and digits. That includes hexadecimal keys and
+  base64.
+
+These show, because they tell why a command failed:
+
+- a path that starts with `/`, `./`, `../` or `~/`, or ends like a file,
+  if nearly all of it is spelled in words. A slash alone is not enough,
+  and an address with `://` never counts as a path.
+- the 40 digits of a commit straight after the word `commit`
+- the name of a test after `::`, if it is made of words
+- a line number after the name of a source file, such as
+  `src/token.rs:12`, and the missing name after `KeyError:`
+- lines that only divide, and spaces, so a marker such as `^^^^` stands
+  where it belongs. Your home folder shows as `~`.
+
+What Desktop cannot tell from a secret stays hidden. That can hit a path
+with a long number or hash in it. The opposite can happen too: a short
+password without a name beside it looks like any other word and shows.
+
+### Keep your place
 
 Scroll up to read while a reply arrives. Switch chats or projects and
 return to the same line and selected words. Desktop keeps your place
@@ -1903,12 +1940,13 @@ jobs that ignore hangup may survive closing the window.
 ## Limits
 
 - Each chat displays up to 100 new turns, with a 4 MiB limit per message
-  or event, and lists up to 128 tool steps per turn. Failure details
-  read the first 16 KiB of the engine's error output. Each page of saved
-  history displays up to 200 parts and 128 KiB of text. The CLI still
-  reads the log for each page. A read taking over 20 seconds times out.
-  To keep drafts across restarts, save copies, opt in to project
-  recovery or choose to open where you left off.
+  or event, and lists up to 128 tool steps per turn with up to 2,000
+  lines and 64 KB of output each. Failure details read the first 16 KiB
+  of the engine's error output. Each page of saved history displays up
+  to 200 parts and 128 KiB of text. The CLI still reads the log for each
+  page. A read taking over 20 seconds times out. To keep drafts across
+  restarts, save copies, opt in to project recovery or choose to open
+  where you left off.
 - Replies show images as links and never load them. Nested lists stop
   indenting after seven levels.
 - Files shows up to 500 entries per folder, 32 expanded folders and
