@@ -23,7 +23,9 @@ Mac with Apple silicon and macOS 15 or later. It replaces no earlier Axio.
 
 The matching axio command is inside, and the app uses that copy. Settings and
 chats stay in Axio's usual folders, ~/.config/axio and ~/.local/share/axio.
-To remove the app, delete it. Your settings and chats stay.
+To remove the app, first remove the keys it saved, then delete it:
+https://github.com/umbral-au/axio#update-go-back-or-remove
+Your settings and chats stay.
 
 THIRD-PARTY-NOTICES.txt has the licences of the open-source software inside.
 

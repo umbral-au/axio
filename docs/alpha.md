@@ -30,8 +30,8 @@ holds no signing key.
 
 | Area | Evidence still needed for publication |
 | --- | --- |
-| Candidate | All three rehearsal jobs pass together on the chosen commit. Review the release notes, migration steps and public guides at that revision. |
-| Mac files | The release run's own files, signed on the owner's Mac, approved by Apple and accepted by `scripts/sign.py ready`. |
+| Candidate | All three rehearsal jobs pass together on the chosen commit. Review the release notes, migration steps and public guides at that revision. The changelog's heading for this version still says unreleased: replace that with the date. |
+| Mac files | The release run's own files, signed on the owner's Mac, approved by Apple, accepted by `scripts/sign.py ready` and opened by hand. |
 | Installation | On a Mac, install the signed app and command from a browser download beside an earlier Axio, upgrade the command from alpha.1, go back and remove both. |
 | Publication | The owner's approval to run the rehearsal and the release, to sign and send the Mac files to Apple, and to publish. |
 
@@ -147,7 +147,8 @@ Publish `v0.1.0-alpha.2` only when all of these hold:
 - The release run's three build jobs, which run the rehearsal's checks,
   pass together in one attempt on the commit the draft targets.
 - `scripts/sign.py ready` accepted the signed Mac files against that
-  run's files and wrote the final set. Publish only the archives,
+  run's files and wrote the final set, and somebody has
+  [opened the signed app](#open-the-signed-app). Publish only the archives,
   checksums and notes it wrote, never those of an earlier rehearsal, and
   never claim a signature based on a hash alone.
 - `CHANGELOG.md` has a finished section for this exact version, with
@@ -186,21 +187,24 @@ Website rollout is a separate review.
 
 ## Release a draft
 
-1. Run **Alpha release** from main with the tag `v0.1.0-alpha.2`, from
+1. Check that `CHANGELOG.md` on main names the release date instead of
+   "unreleased candidate" in this version's heading. The run refuses it
+   otherwise.
+2. Run **Alpha release** from main with the tag `v0.1.0-alpha.2`, from
    the Actions tab or with
    `gh workflow run release.yml --ref main -f tag=v0.1.0-alpha.2`.
    Running a workflow needs write access to the repository.
-2. The first job checks the request before anything is built. It
+3. The first job checks the request before anything is built. It
    refuses a run from any other branch or tag, a tag other than `v`
    followed by the version in Cargo, a checkout that is not the
    dispatched commit, a changelog section that is missing, empty,
    marked unreleased or without breaking changes first, a README that
    installs another version, and a tag or release that already exists.
    Its token can only read, so it cannot see drafts.
-3. The three build jobs are the rehearsal's, step for step. Each also
+4. The three build jobs are the rehearsal's, step for step. Each also
    keeps its files and build records as the artifact
    `axio-TARGET-attempt-N`.
-4. The final job runs only once all three have passed. It downloads the
+5. The final job runs only once all three have passed. It downloads the
    artifacts from its own attempt, recomputes each file's size and
    SHA-256 against its build record, which must name the same commit,
    and keeps the checked set as the artifact `candidate-attempt-N`. It
@@ -210,12 +214,13 @@ Website rollout is a separate review.
    Its notes start with the same warning. Without the Mac files or
    `SHA256SUMS`, publishing it by mistake cannot offer a Mac file that
    Apple has not approved.
-5. [Sign the Mac files](#sign-the-mac-files) and complete the draft.
-6. Review the draft. Its target is the run's commit and it has five
+6. [Sign the Mac files](#sign-the-mac-files) and complete the draft.
+7. [Open the signed app](#open-the-signed-app) from the draft.
+8. Review the draft. Its target is the run's commit and it has five
    assets. Download them, check them as [Verify a download](#verify-a-download)
    describes, and compare each Linux and Windows archive's SHA-256 with
    the last line of its build job's packaging step. Read the notes.
-7. With the owner's explicit approval, publish the draft as a
+9. With the owner's explicit approval, publish the draft as a
    prerelease, not as the latest release. Publishing creates the tag at
    the draft's commit.
 
@@ -228,18 +233,23 @@ Never move or reuse a published tag.
 ## Sign the Mac files
 
 The owner does this by hand on their own Mac, in a clean checkout of the
-release commit. It needs a Developer ID Application certificate in the
-keychain and a notary login saved with `xcrun notarytool
-store-credentials`. Neither these names nor any key belongs in the
-repository or on GitHub.
+release commit. It needs:
+
+- Python 3.11 or later. The `python3` that comes with Apple's developer
+  tools is older, and `scripts/sign.py` stops with a sentence that says so.
+- `gh`, signed in to GitHub.
+- A Developer ID Application certificate in the keychain and a notary login
+  saved with `xcrun notarytool store-credentials`. Neither these names nor
+  any key belongs in the repository or on GitHub.
 
 1. Download the checked set from the release run into a new folder
    beside the checkout, never inside it. `scripts/sign.py` refuses a
-   checkout that holds anything more than the release commit:
+   checkout that holds anything more than the release commit. `RUN` is the
+   run's number, the last part of its address on GitHub, and `N` its attempt:
 
    ```sh
-   mkdir ../axio-alpha.2
-   gh run download RUN --name candidate-attempt-N --dir ../axio-alpha.2/candidate
+   mkdir ../axio-alpha.2 &&
+     gh run download RUN --name candidate-attempt-N --dir ../axio-alpha.2/candidate
    ```
 
 2. Sign the Mac files and send them to Apple. The first name is the
@@ -248,23 +258,34 @@ repository or on GitHub.
    ```sh
    export AXIO_SIGNING_IDENTITY="..."
    export AXIO_NOTARY_PROFILE="..."
-   python3 -B scripts/sign.py sign ../axio-alpha.2/candidate ../axio-alpha.2/signed
+   python3 -B scripts/sign.py sign RUN ../axio-alpha.2/candidate ../axio-alpha.2/signed
    ```
 
-   This checks the set against its build records, signs `axio` once and
-   puts that same copy inside the app. Both get the hardened runtime and
-   a timestamp, and no entitlements. It waits for Apple's answer and
-   writes `signed` only if Apple accepts, with the approval attached to
-   the app.
+   This first asks GitHub about the run. It goes on only if that is the
+   release workflow, started by hand on main at this commit, with every job
+   passed, and if each file matches the record that its build job printed in
+   its log. Without an answer it refuses.
+
+   Then it signs `axio` once and puts that same copy inside the app. Both get
+   the hardened runtime and a timestamp, and no entitlements. It prints
+   Apple's submission number, waits for the answer and writes `signed` only
+   if Apple accepts, with the approval attached to the app.
+
+   After a lost connection or another failure, run the same command again.
+   The signed files wait in `signed-unfinished` beside `signed`, and the
+   command goes on with the same submission once it has checked that nothing
+   in there changed. Files that Apple turned down are never tried again:
+   delete that folder first.
 3. Decide whether the release is ready. The team ID has ten characters:
 
    ```sh
    export AXIO_SIGNING_TEAM="..."
-   python3 -B scripts/sign.py ready ../axio-alpha.2/candidate ../axio-alpha.2/signed ../axio-alpha.2/final
+   python3 -B scripts/sign.py ready RUN ../axio-alpha.2/candidate ../axio-alpha.2/signed ../axio-alpha.2/final
    ```
 
    This needs no key. It writes `final` only if all of these hold:
 
+   - GitHub confirms the run and its files again, as for signing.
    - Every file matches its build record for this commit.
    - The command, the app and the `axio` inside it each have a valid
      Developer ID signature from that team and Apple's approval. The app
@@ -280,11 +301,30 @@ repository or on GitHub.
    ```sh
    tag=v0.1.0-alpha.2
    final=../axio-alpha.2/final
-   gh release upload "$tag" "$final"/axio-* "$final/SHA256SUMS" --clobber
-   gh release edit "$tag" --title "Axio ${tag#v}" --notes-file "$final/notes.md"
+   gh release upload "$tag" "$final"/axio-* "$final/SHA256SUMS" --clobber &&
+     gh release edit "$tag" --title "Axio ${tag#v}" --notes-file "$final/notes.md"
    ```
 
 Anyone can read the certificate's name in a signed file.
+
+### Open the signed app
+
+No check opens the signed app. The release run opens only the unsigned one,
+and the hardened runtime that comes with the signature can stop a program
+that ran without it. So the owner does this by hand before every release that
+has Mac files:
+
+1. Download the app and the command from the draft in a browser, which marks
+   them as a visitor's download would be.
+2. Install both as [Install the alpha](../README.md#install-the-alpha) says.
+   Open the app from Applications. macOS may ask only whether to open an app
+   from the internet, and must say that Apple checked it.
+3. In the app, open a project, send a message, let the agent edit a file and
+   run a command, and open the terminal. Run `axio-alpha --version`.
+4. Remove both as [the guide](../README.md#update-go-back-or-remove) says.
+
+Publish nothing if macOS refuses a file, or if the app closes or stops
+working.
 
 ## Verify a download
 

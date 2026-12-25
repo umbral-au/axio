@@ -1,8 +1,11 @@
-"""Stand-in programs and a fake Apple. Nothing here signs or contacts Apple.
+"""Stand-in programs, a fake Apple and a fake GitHub. Nothing here signs or
+contacts either.
 
 The last class runs this Mac's own codesign on throwaway local signatures.
 """
+import ast
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -18,9 +21,53 @@ import rehearse
 import sign
 
 SHA = "a" * 40
+RUN = 49
 TEAM = "TEAM123456"
 SEAL = b"\nsigned by "
 CHANGELOG = f"## {rehearse.VERSION} (1 January 2027)\n\nThe second alpha.\n"
+
+
+class GitHub:
+    """What GitHub says about the release run that built a candidate."""
+
+    def __init__(self, candidate):
+        self.run = dict(path=".github/workflows/release.yml", event="workflow_dispatch",
+                        head_branch="main", head_sha=SHA, status="completed",
+                        conclusion="success", run_attempt=2,
+                        repository=dict(full_name=rehearse.REPOSITORY))
+        hosts = ("macos-latest", "ubuntu-latest", "windows-latest")
+        names = ["preflight", "release", *(f"build ({host}, {target})"
+                                           for host, target in zip(hosts, rehearse.TARGETS))]
+        self.jobs = [dict(id=i, name=name, conclusion="success") for i, name in enumerate(names)]
+        records = {target: rehearse.verify(candidate, target, json.loads(
+            (candidate / f"{target}.json").read_text(encoding="utf-8"))["commit"])
+            for target in rehearse.ASSETS}
+        self.logs = {}
+        for job in self.jobs[2:]:
+            target = job["name"].split(", ")[1].rstrip(")")
+            lines = ["Compiling {x}", json.dumps(dict(status="unsigned-rehearsal",
+                                                      archive=records[target])), "{", "[1]"]
+            if target == rehearse.MAC:
+                lines.append(json.dumps(records[rehearse.DESKTOP]))
+            self.logs[job["id"]] = lines
+        self.silent = ""
+
+    def __call__(self, args):
+        assert args[1:3] in (["api", args[2]], ["run", "view"]), args
+        text = " ".join(args)
+        if self.silent and self.silent in text:
+            return False, ""
+        if args[1] == "run":
+            assert args[3:5] == ["--repo", rehearse.REPOSITORY] and args[-1] == "--log", args
+            name = self.jobs[int(args[args.index("--job") + 1])]["name"]
+            log = self.logs[int(args[args.index("--job") + 1])]
+            return True, "".join(f"{name}\tStep\t2027-01-01T00:00:00.0000000Z {line}\n"
+                                 for line in log)
+        base = f"repos/{rehearse.REPOSITORY}/actions/runs/{RUN}"
+        if args[2] == base:
+            return True, json.dumps(self.run)
+        assert args[2] == f"{base}/attempts/2/jobs?per_page=100", args
+        return True, json.dumps(dict(jobs=self.jobs))
 
 
 class Apple:
@@ -30,6 +77,12 @@ class Apple:
         self.team, self.answer, self.staples = team, answer, staples
         self.approved = set()
         self.calls = []
+        self.github = None
+        # How often each step fails before it works.
+        self.lost = {}
+
+    def count(self, *words):
+        return sum(call[1:1 + len(words)] == list(words) for call in self.calls)
 
     @staticmethod
     def program(path):
@@ -60,7 +113,12 @@ class Apple:
         args = [str(arg) for arg in args]
         self.calls.append(args)
         path, out = Path(args[-1]), ""
-        if args[0] == "codesign":
+        if self.lost.get(step := " ".join(args[1:3]), 0):
+            self.lost[step] -= 1
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="connection lost")
+        if args[0] == "gh":
+            done, out = self.github(args)
+        elif args[0] == "codesign":
             done = self.codesign(args, path)
         elif args[0] == "ditto":
             shutil.make_archive(str(path.with_suffix("")), "zip", args[-2])
@@ -70,6 +128,9 @@ class Apple:
                 shutil.unpack_archive(args[3], temp)
                 if self.answer == "Accepted":
                     self.approved |= {rehearse.digest(p) for p in Path(temp).rglob("*") if p.is_file()}
+            done, out = True, json.dumps(dict(id="synthetic", message="Successfully uploaded file"))
+        elif args[1:3] == ["notarytool", "wait"]:
+            assert args[3] == "synthetic", args
             done, out = True, json.dumps(dict(id="synthetic", status=self.answer)) if self.answer else ""
         elif args[1:3] == ["stapler", "staple"]:
             if self.staples:
@@ -92,7 +153,8 @@ class Signing(unittest.TestCase):
         self.candidate, self.signed = self.root / "candidate", self.root / "signed"
         self.out = self.root / "out"
         self.build(self.candidate)
-        for target, name in ((rehearse, "smoke"), (mac_app, "check")):
+        self.unfinished = self.root / "signed-unfinished"
+        for target, name in ((rehearse, "smoke"), (mac_app, "check"), (sign.time, "sleep")):
             patcher = patch.object(target, name)
             setattr(self, name, patcher.start())
             self.addCleanup(patcher.stop)
@@ -113,6 +175,8 @@ class Signing(unittest.TestCase):
                 (app / name).parent.mkdir(parents=True, exist_ok=True)
                 (app / name).write_bytes(data)
             self.pack(folder, app, sha)
+        if folder == self.candidate:
+            self.github = GitHub(folder)
 
     def pack(self, folder, app, sha=SHA):
         archive = folder / rehearse.filename(rehearse.DESKTOP)
@@ -120,12 +184,16 @@ class Signing(unittest.TestCase):
         rehearse.keep_record(archive, rehearse.DESKTOP, sha)
 
     def sign(self, apple):
-        with patch.object(sign, "tool", apple):
-            sign.sign(self.candidate, self.signed, SHA, "Synthetic Identity", "synthetic-profile")
+        apple.github = self.github
+        with patch.object(sign, "tool", apple), patch("builtins.print") as said:
+            sign.sign(RUN, self.candidate, self.signed, SHA, "Synthetic Identity",
+                      "synthetic-profile")
+        return " ".join(str(call.args[0]) for call in said.call_args_list)
 
     def ready(self, apple, team=TEAM, signed=None):
+        apple.github = self.github
         with patch.object(sign, "tool", apple):
-            sign.ready(self.candidate, signed or self.signed, self.out, SHA, team, CHANGELOG)
+            sign.ready(RUN, self.candidate, signed or self.signed, self.out, SHA, team, CHANGELOG)
 
     def refused(self, reason, *args, **options):
         with self.assertRaisesRegex(ValueError, reason):
@@ -163,7 +231,7 @@ class Signing(unittest.TestCase):
             self.assertEqual(call[call.index("--options") + 1], "runtime")
             self.assertIn("--timestamp", call)
             self.assertNotIn("--entitlements", call)
-        self.assertEqual(sum("submit" in call for call in apple.calls), 1)
+        self.assertEqual(apple.count("notarytool", "submit"), 1)
 
     def test_the_run_s_own_unsigned_files_are_never_ready(self):
         self.refused("axio has no valid Developer ID signature", Apple(), signed=self.candidate)
@@ -185,14 +253,134 @@ class Signing(unittest.TestCase):
         self.refused("does not carry Apple's approval", apple)
 
     def test_a_refusal_from_apple_leaves_nothing_signed(self):
-        for answer, reason in (("Invalid", "answered 'Invalid'.*log synthetic"), ("", "gave no answer")):
+        for answer, reason in (("Invalid", "answered 'Invalid'.*log synthetic.*Delete"),
+                               ("In Progress", "no answer"), ("", "no answer")):
             with self.subTest(answer=answer), self.assertRaisesRegex(ValueError, reason):
                 self.sign(Apple(answer=answer))
             self.assertFalse(self.signed.exists())
+            shutil.rmtree(self.unfinished)
+
+    def test_a_hiccup_after_signing_keeps_the_work_and_the_same_command_goes_on(self):
+        for step, submissions in (("notarytool submit", 2), ("notarytool wait", 1),
+                                  ("stapler staple", 1)):
+            with self.subTest(step=step):
+                apple = Apple()
+                apple.lost = {step: sign.TRIES if step == "stapler staple" else 1}
+                with self.assertRaisesRegex(ValueError, "connection lost.*same command again"):
+                    self.sign(apple)
+                self.assertTrue(self.unfinished.is_dir())
+                self.assertFalse(self.signed.exists())
+                self.sign(apple)
+                self.assertEqual(sum("Synthetic Identity" in call for call in apple.calls), 2)
+                self.assertEqual(apple.count("notarytool", "submit"), submissions)
+                self.assertFalse(self.unfinished.exists())
+                self.ready(apple)
+                shutil.rmtree(self.signed)
+                shutil.rmtree(self.out)
+
+    def test_a_full_disk_after_the_approval_keeps_the_work_too(self):
+        apple = Apple()
+        with patch.object(mac_app, "pack", side_effect=OSError("No space left on device")), \
+                self.assertRaisesRegex(OSError, "No space left"):
+            self.sign(apple)
+        self.assertFalse(self.signed.exists())
+        self.sign(apple)
+        self.assertEqual(apple.count("notarytool", "submit"), 1)
+        self.assertFalse(self.unfinished.exists())
+        self.ready(apple)
+
+    def test_the_submission_number_is_said_before_apple_answers(self):
+        apple = Apple()
+        self.assertIn("synthetic", self.sign(apple))
+        shutil.rmtree(self.signed)
+        apple.lost = {"notarytool wait": 1}
+        with self.assertRaisesRegex(ValueError, "synthetic"):
+            self.sign(apple)
+
+    def test_attaching_the_approval_is_tried_again(self):
+        apple = Apple()
+        apple.lost = {"stapler staple": sign.TRIES - 1}
+        self.sign(apple)
+        self.assertEqual(apple.count("stapler", "staple"), sign.TRIES)
+        self.assertEqual(self.sleep.call_count, sign.TRIES - 1)
+        self.ready(apple)
+
+    def test_a_kept_folder_that_is_not_the_same_work_is_refused(self):
+        apple = Apple()
+        apple.lost = {"notarytool wait": 1}
+        with self.assertRaises(ValueError):
+            self.sign(apple)
+        for name in ("both.zip", "state.json", "built/cli/axio",
+                     f"built/app/{mac_app.NAME}/{mac_app.APP}/{mac_app.PROGRAM}",
+                     f"built/app/{mac_app.NAME}/{mac_app.APP}/Contents/_CodeSignature/CodeResources"):
+            path = self.unfinished / name
+            kept = path.read_bytes()
+            for change in (lambda: path.write_bytes(b"changed"), path.unlink):
+                change()
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Delete it"):
+                    self.sign(apple)
+                path.write_bytes(kept)
+        extra = self.unfinished / "built/cli/extra"
+        extra.write_bytes(b"extra")
+        with self.assertRaisesRegex(ValueError, "Delete it"):
+            self.sign(apple)
+        extra.unlink()
+        # The same files, but from another release run.
+        ours = self.candidate, self.github
+        self.candidate = self.root / "other"
+        self.build(self.candidate, engine=b"other engine")
+        with self.assertRaisesRegex(ValueError, "Delete it"):
+            self.sign(apple)
+        self.candidate, self.github = ours
+        self.sign(apple)
+        self.ready(apple)
+
+    def test_only_the_release_run_s_own_files_are_signed_or_ready(self):
+        apple = Apple()
+        self.sign(apple)
+        signed = self.root / "other"
+        self.signed.rename(signed)
+        other = "b" * 64
+        faults = [
+            *((dict(run={**self.github.run, key: value}), "is not a successful release run")
+              for key, value in (("path", ".github/workflows/ci.yml"), ("event", "pull_request"),
+                                 ("head_branch", "topic"), ("head_sha", "b" * 40),
+                                 ("status", "in_progress"), ("conclusion", "failure"),
+                                 ("repository", dict(full_name="someone/axio")))),
+            *((dict(jobs=[*self.github.jobs[:i], {**job, "conclusion": "skipped"},
+                          *self.github.jobs[i + 1:]]), "is not a successful release run")
+              for i, job in enumerate(self.github.jobs)),
+            *((dict(jobs=[j for j in self.github.jobs if j is not job]),
+               "is not a successful release run") for job in self.github.jobs),
+            *((dict(logs={**self.github.logs, i: [
+                line.replace(re.search(r'"sha256": "(\w+)"', line)[1], other)
+                if "sha256" in line else line for line in log]}), "is not the file")
+              for i, log in self.github.logs.items()),
+            *((dict(logs={**self.github.logs, i: ["nothing"]}), "is not the file")
+              for i in self.github.logs),
+            *((dict(silent=silent), "GitHub did not say")
+              for silent in (f"runs/{RUN}", "attempts", "--log")),
+        ]
+        for fault, reason in faults:
+            with self.subTest(fault=fault):
+                kept = dict(self.github.__dict__)
+                self.github.__dict__.update(fault)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.sign(apple)
+                self.refused(reason, apple, signed=signed)
+                self.assertFalse(self.signed.exists())
+                self.github.__dict__.update(kept)
+        self.ready(apple, signed=signed)
+
+    def test_the_mac_app_is_compared_with_the_mac_job_s_log(self):
+        mac, linux, _ = self.github.logs
+        self.github.logs[linux].append(self.github.logs[mac].pop())
+        with self.assertRaisesRegex(ValueError, "axio-desktop.* is not the file"):
+            self.sign(Apple())
 
     def test_signed_files_from_another_build_are_never_ready(self):
         """Properly signed and approved, but not what the release run tested."""
-        ours = self.candidate
+        ours = self.candidate, self.github
         for fault in (dict(engine=b"other engine"), dict(program=b"other window"),
                       dict(licences=b"other licences")):
             with self.subTest(fault=fault):
@@ -200,7 +388,7 @@ class Signing(unittest.TestCase):
                 self.build(self.candidate, **fault)
                 apple = Apple()
                 self.sign(apple)
-                self.candidate = ours
+                self.candidate, self.github = ours
                 self.refused("not the ones the release run built", apple)
                 shutil.rmtree(self.signed)
                 shutil.rmtree(self.root / "other")
@@ -279,10 +467,30 @@ class Signing(unittest.TestCase):
 class CommandLineTests(unittest.TestCase):
     def test_a_download_inside_the_checkout_is_refused_with_the_way_out(self):
         """The guide's steps once put it there, which made the checkout unclean."""
-        with patch.object(sys, "argv", ["sign.py", "sign", "candidate", "signed"]), \
-                patch.object(sign, "must", return_value="?? candidate/\n"), \
-                self.assertRaisesRegex(ValueError, "Keep the downloaded files outside it"):
-            sign.main()
+        with tempfile.TemporaryDirectory() as temp:
+            for args in (["init", "-q"], ["config", "status.showUntrackedFiles", "no"]):
+                subprocess.run(["git", "-C", temp, *args], check=True, capture_output=True,
+                               env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull))
+            (Path(temp) / "candidate").mkdir()
+            (Path(temp) / "candidate/axio").write_bytes(b"axio")
+            with patch.object(sys, "argv", ["sign.py", "sign", str(RUN), "candidate", "signed"]), \
+                    patch.object(rehearse, "ROOT", Path(temp)), \
+                    self.assertRaisesRegex(ValueError, "Keep the downloaded files outside it"):
+                sign.main()
+
+    def test_an_older_python_is_refused_in_a_plain_sentence(self):
+        script = Path(sign.__file__)
+        ast.parse(script.read_text(encoding="utf-8"), feature_version=(3, 9))
+        old = "import runpy, sys; sys.version_info = (3, 10, 9); runpy.run_path(sys.argv[1])"
+        done = subprocess.run([sys.executable, "-B", "-c", old, script], capture_output=True,
+                              text=True, check=False)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertRegex(done.stderr, r"^Signing needs Python 3\.11 or later, and this is 3\.10\.")
+        self.assertEqual(done.stderr.count("\n"), 1)
+
+    def test_a_missing_tool_is_named(self):
+        self.assertRaisesRegex(ValueError, "no-such-tool is not installed",
+                               sign.must, "Could not ask.", "no-such-tool", "x")
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires macOS")
