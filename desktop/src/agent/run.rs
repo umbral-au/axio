@@ -137,6 +137,16 @@ fn make(path: &Path) -> io::Result<()> {
     fs::create_dir(path)
 }
 
+// Takes away whatever is at `path`, which damage can have made a folder.
+fn clear(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            fs::rename(path, path.with_extension(new_id()))
+        }
+        _ => Ok(()),
+    }
+}
+
 fn new_id() -> String {
     use std::hash::{BuildHasher, Hasher, RandomState};
     let millis = SystemTime::now()
@@ -215,7 +225,12 @@ impl Run {
             // Its other files may mean something else.
             return Ok((run, about, Some(0)));
         }
-        let present = disk::read(&run.file("desktop"))?;
+        // A damaged file is made again. The engine looks for it by name.
+        let path = run.file("desktop");
+        let present = disk::read(&path).or_else(|_| {
+            clear(&path)?;
+            disk::create(&path)
+        })?;
         present.lock_shared()?;
         run.present = Some(present);
         let kept = run.kept();
@@ -295,10 +310,7 @@ impl Run {
         if self.present.is_none() {
             return Ok(());
         }
-        match fs::remove_file(self.file("keep")) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+        clear(&self.file("keep"))
     }
 
     // The engine reads the file just as strictly.
@@ -411,14 +423,23 @@ fn discard(dir: &Path) -> bool {
     if sent && about.is_some_and(|a| a.known) {
         return false;
     }
+    delete(dir, if sent { WEEK } else { START }) || !sent
+}
+
+/// Deletes the folder of a turn that could not be followed, once it has
+/// stayed a week. Returns whether it did.
+pub fn expire(dir: &Path) -> bool {
+    delete(dir, WEEK)
+}
+
+// Deletes a folder older than `age` whose engine is gone.
+fn delete(dir: &Path, age: Duration) -> bool {
     let held = disk::read(&dir.join("lock"))
         .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)));
-    let old = if sent { WEEK } else { START };
     let made = dir.symlink_metadata().and_then(|meta| meta.modified());
-    let gone = !held
-        && made.is_ok_and(|made| made.elapsed().is_ok_and(|age| age > old))
-        && fs::remove_dir_all(dir).is_ok();
-    gone || !sent
+    !held
+        && made.is_ok_and(|made| made.elapsed().is_ok_and(|old| old > age))
+        && fs::remove_dir_all(dir).is_ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

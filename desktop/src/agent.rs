@@ -15,7 +15,7 @@ use std::{
 };
 
 mod run;
-pub use run::left;
+pub use run::{expire, left};
 
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;

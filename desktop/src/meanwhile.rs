@@ -77,26 +77,31 @@ fn summary<'a>(chats: impl Iterator<Item = &'a Chat>) -> String {
     format!("While Axio was closed: {}.", parts.join(", "))
 }
 
+/// Follows every turn in `data` that no window follows. Also counts those
+/// that cannot be followed, which stay for a week.
+fn find(data: &Path) -> std::io::Result<(Vec<Returned>, usize)> {
+    let mut turns = Vec::new();
+    let mut unreadable = 0;
+    for dir in agent::left(data)? {
+        match Returned::pick_up(&dir) {
+            Ok(turn) => turns.push(turn),
+            Err(_) if agent::expire(&dir) => {}
+            Err(_) => unreadable += 1,
+        }
+    }
+    Ok((turns, unreadable))
+}
+
 impl Axio {
     /// Follows every turn that no window follows. Call before projects open,
     /// so each turn is in its chat before another can start there.
     pub fn pick_up_turns(&mut self) {
-        let found = drafts::data_dir().and_then(|data| agent::left(&data));
-        let dirs = match found {
-            Ok(dirs) => dirs,
+        let (found, unreadable) = match drafts::data_dir().and_then(|data| find(&data)) {
+            Ok(found) => found,
             Err(e) => return self.fail(format!("Could not look for earlier turns. {e}")),
         };
-        let mut unreadable = 0;
-        let mut turns = Vec::new();
-        for dir in dirs {
-            match Returned::pick_up(&dir) {
-                Ok(turn) => {
-                    turns.push(turn.chat.agent.latest_id);
-                    self.returned.push(turn);
-                }
-                Err(_) => unreadable += 1,
-            }
-        }
+        let turns: Vec<_> = found.iter().map(|t| t.chat.agent.latest_id).collect();
+        self.returned.extend(found);
         if unreadable > 0 {
             self.fail(format!("{unreadable} of the turns that ran while Axio was closed can’t be read. Their files stay in Axio’s data folder for a week."));
         }
@@ -364,6 +369,36 @@ mod tests {
             turns[0].project(),
             data.file_name().unwrap().to_str().unwrap()
         );
+    }
+
+    // Directory times can only be set this way on Unix.
+    #[cfg(unix)]
+    #[test]
+    fn a_turn_that_cannot_be_followed_is_counted_for_a_week_and_then_deleted() {
+        use std::{os::unix::fs::PermissionsExt, time::SystemTime};
+        let data = project::fixture();
+        let start = whole_turn("bay", "");
+        let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &start);
+        // Others can open it, so nothing in it can be trusted.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let aged = |days: u32| {
+            let folder = std::fs::File::open(&dir).unwrap();
+            let age = days * Duration::from_secs(24 * 60 * 60);
+            folder.set_modified(SystemTime::now() - age).unwrap();
+        };
+        let found = || {
+            let (turns, unreadable) = find(&data).unwrap();
+            (turns.len(), unreadable)
+        };
+        aged(8);
+        assert_eq!(found(), (0, 1), "its engine is at work");
+        assert!(dir.exists());
+        engine.unlock().unwrap();
+        aged(6);
+        assert_eq!(found(), (0, 1));
+        aged(8);
+        assert_eq!(found(), (0, 0));
+        assert!(!dir.exists());
     }
 
     #[test]

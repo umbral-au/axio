@@ -350,6 +350,53 @@ fn a_folder_that_cannot_be_read_stays_a_week_and_an_unsent_one_a_minute() {
     assert_eq!(found(), 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_turn_whose_folder_was_damaged_can_still_be_answered_and_stopped() {
+    let ask = |n: u64| json!({"type":"desktop.review","request":n,"tool":"shell","path":"","preview":"make"});
+    let started = json!({"type":"turn.started","session":"bay","version":1});
+    for damage in ["missing", "link", "folder", "choice"] {
+        let data = fixture();
+        let mut run = made(&data);
+        run.leave();
+        let file = run.file("desktop");
+        if damage != "choice" {
+            fs::remove_file(&file).unwrap();
+        }
+        match damage {
+            "choice" => fs::create_dir_all(run.file("keep").join("inside")).unwrap(),
+            "link" => std::os::unix::fs::symlink(data.join("README.md"), &file).unwrap(),
+            "folder" => fs::create_dir_all(file.join("inside")).unwrap(),
+            _ => {}
+        }
+        fs::write(run.file("record"), format!("{started}\n{}\n", ask(1))).unwrap();
+        let mut held = disk::create(&run.file("lock")).unwrap();
+        held.lock().unwrap();
+        held.write_all(b"held\n").unwrap();
+
+        assert_eq!(left(&data).unwrap(), [run.dir().to_owned()], "{damage}");
+        let mut agent = Agent::default();
+        agent.attach(run.dir()).expect(damage);
+        // The engine can tell again that an app is there.
+        let seen = disk::read(&file).unwrap();
+        assert!(seen.try_lock().is_err(), "{damage}");
+        wait(&mut agent, "the question", |a| a.pending_review().is_some());
+        let id = agent.target().unwrap();
+        agent.show_review(id, 1, true);
+        assert!(agent.decide(id, 1, true));
+        assert!(run.file("answer-1").exists());
+        assert!(agent.stop_target(id));
+        assert!(run.file("stop").exists());
+        held.unlock().unwrap();
+        finish(&mut agent);
+        assert!(!run.dir().exists(), "{damage}");
+        assert_eq!(
+            fs::read_to_string(data.join("README.md")).unwrap(),
+            "read me"
+        );
+    }
+}
+
 #[test]
 fn an_engine_that_is_just_starting_never_looks_dead() {
     let data = fixture();
