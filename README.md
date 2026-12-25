@@ -5,11 +5,12 @@ code, proposes edits and commands, and records sessions for later use.
 By default it asks before changing files or running commands. Your
 permission rules can allow or deny those actions in advance.
 
-This rewrite starts a new version series. Its first alpha,
-`0.1.0-alpha.1`, ships as an opt-in, unsigned prerelease that installs
-beside earlier releases ([install the alpha](#install-the-alpha)).
-Earlier sessions and settings are not migrated. Working names in the
-documentation may still change.
+This rewrite starts a new version series. Its alphas are opt-in
+prereleases that install beside earlier releases
+([install the alpha](#install-the-alpha)). Settings and sessions from
+releases before `0.1.0-alpha.1` are not migrated. An
+[update from one alpha to the next](#update-go-back-or-remove) keeps
+yours. Working names in the documentation may still change.
 To build from source, run `cargo build --release --locked` in this
 repository and run `target/release/axio`. Keep the output of
 `git rev-parse HEAD` for bug reports. Use [`just build`](#try-it-on-real-work)
@@ -147,11 +148,43 @@ Open the new `Axio Alpha` folder and move **Axio Alpha** to your
 Applications folder. It replaces no earlier Axio app or command and uses
 the `axio` inside it. Its settings and chats are in Axio's usual folders,
 `~/.config/axio` and `~/.local/share/axio`, apart from the folder that the
-alias above gives the command. [Axio Desktop](desktop/README.md) describes
-what it can do. It has no voice controls or sample project. For those,
-[build it from source](desktop/README.md#build-and-open).
+alias above gives the command. So the app does not list chats you made
+with that alias, and you set up a provider in each. [Axio Desktop](desktop/README.md)
+describes what it can do. It has no voice controls or sample project. For
+those, [build it from source](desktop/README.md#build-and-open).
 
-To remove it, delete the app. Your settings and chats stay.
+### Update, go back or remove
+
+**Update.** Close any open Axio, then follow the install steps again with
+the new version. It replaces only `axio-alpha` or the app. Settings,
+project trust, saved keys and chats stay where they are. Before you leave
+`0.1.0-alpha.1`, rename any endpoint of your own called `chatgpt` in
+`user-settings.json`, and use its new name in `model` and in
+`compaction.thresholds`.
+
+**Go back.** Follow the install steps with the earlier version. Chats and
+settings stay in place, and what the earlier version does not know comes
+back when you update again. While you use `0.1.0-alpha.1`:
+
+- A message you sent while Axio was working is missing from that chat,
+  and the model no longer sees it.
+- A default model that starts with `chatgpt:` is refused. Choose another.
+- A project's own ask and deny rules apply only once you trust its folder.
+- On a Mac the command is unsigned
+  ([the macOS quarantine flag](docs/alpha.md#the-macos-quarantine-flag)).
+
+**Remove.** Run `axio-alpha auth list`, then `axio-alpha auth remove PROVIDER`
+for each saved key and `axio-alpha auth logout chatgpt` if you signed in.
+On macOS and Windows, keys are in the system's own store, so deleting
+folders leaves them there. Then delete the program,
+`~/.local/bin/axio-alpha` or `%LOCALAPPDATA%\Programs\axio-alpha`, and the
+line you added to your startup file. To remove the app, delete **Axio Alpha**.
+
+Your settings and chats stay in the folder the alias names,
+`~/.local/share/axio-alpha` or `%LOCALAPPDATA%\axio-alpha`. The app's stay in
+`~/.config/axio` and `~/.local/share/axio`, with any unencrypted copies of
+drafts you chose to keep in `desktop` there. Delete those folders too if you
+no longer want them. Other Axio builds may use the app's folders.
 
 ## Choose a model
 
@@ -186,8 +219,8 @@ never switches to file storage. Custom endpoints use their own variables.
 
 ### Sign in with ChatGPT
 
-In a build from this branch, run these commands in a terminal on the
-machine with your browser. The published first alpha predates sign-in.
+From `0.1.0-alpha.2`, run these commands in a terminal on the machine
+with your browser.
 
 On macOS, your first ChatGPT sign-in uses private files by default.
 Programs running as you can read both the key and the account file.
@@ -213,8 +246,9 @@ Only the `chatgpt:` prefix uses your ChatGPT plan or credits.
 between the two on failure. [Manage usage](https://chatgpt.com/settings/usage)
 to check plan or app limits. The provider sets output limits for plan
 requests. Axio reports tokens without estimating an API charge.
-If you already have a custom endpoint named `chatgpt`, rename it and
-update its model references before using either route.
+If you already have a custom endpoint named `chatgpt`, Axio refuses its
+models until you rename it in `user-settings.json` and use the new name
+in `model`.
 
 `axio auth list` shows numbered accounts and which one is active.
 Use `axio auth login chatgpt --new` for another account or workspace.
