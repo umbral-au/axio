@@ -1677,9 +1677,10 @@ While Axio is closed:
 - Nothing appears on screen, and Axio does not keep the computer awake.
 
 The next launch opens **Activity** with every turn that went on or ended
-meanwhile: finished, waiting for your answer, stopped, or cut off. A turn
-that was cut off during an action says that it may have partly run. Axio
-never runs it again by itself. Choose a turn to open its project and chat.
+meanwhile: finished, waiting for your answer, stopped, or cut off. That
+includes one that ended while Axio was still asking you. A turn that was
+cut off during an action says that it may have partly run. Axio never
+runs it again by itself. Choose a turn to open its project and chat.
 Earlier messages in that chat appear once the turn ends.
 
 If Axio crashes or is forced to quit, nobody has chosen what happens next.

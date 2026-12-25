@@ -19,6 +19,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--asked" => asked(handle, cx).await,
         "--place" => place(handle, cx).await,
         "--after" => after(handle, cx).await,
+        "--ends" => ends(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -155,6 +156,13 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     close(handle, cx);
+    continues(handle, cx).await;
+    assert!(runs().iter().all(|turn| !turn.join("keep").exists()));
+    leaves(handle, cx, 2).await;
+}
+
+// Accepts that unsaved work is lost, and waits for the question about agents.
+async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "tab");
     list_key(handle, cx, "enter");
     let end = Instant::now() + Duration::from_secs(3);
@@ -171,15 +179,16 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         }
         assert!(Instant::now() < end, "nothing asked about the agents");
     }
-    assert!(runs().iter().all(|turn| !turn.join("keep").exists()));
-    leaves(handle, cx, 2).await;
 }
 
+// The folders of the turns, oldest first.
 fn runs() -> Vec<PathBuf> {
-    std::fs::read_dir(crate::drafts::data_dir().unwrap().join("runs"))
+    let mut found: Vec<_> = std::fs::read_dir(crate::drafts::data_dir().unwrap().join("runs"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .collect()
+        .collect();
+    found.sort();
+    found
 }
 
 fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &str) {
@@ -591,6 +600,73 @@ async fn after(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the engine", |app| {
         app.project().chat().agent.history.last().unwrap().status == "Thinking"
             && app.project().chat().agent.alone()
+    })
+    .await;
+}
+
+// Each turn ends while Axio asks about closing, so the answer can come before
+// anybody has read what it did. The next launch has to say so.
+async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    if std::env::args().nth(5).is_some() {
+        let said = listed(handle, cx, 2).await;
+        assert_eq!(said, "While Axio was closed: 2 finished.");
+        list_key(handle, cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                let last = app.project().chat().agent.history.last().unwrap();
+                assert_eq!((last.status, last.text.as_str()), ("Complete", "Finished."));
+            })
+            .unwrap();
+        return;
+    }
+    open(handle, cx, "shore");
+    send(handle, cx, "sixth", 2, json!([write("sixth.txt")])).await;
+    asks(handle, cx).await;
+    close(handle, cx);
+    ends_now(handle, cx, runs().pop().unwrap()).await;
+    list_key(handle, cx, "escape");
+    super::interaction::wait_for_answer(handle, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().agent.history[0].status, "Complete");
+        })
+        .unwrap();
+    until(handle, cx, "the folder to go", |_| runs().is_empty()).await;
+
+    script(json!([write("seventh.txt")]));
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("seventh");
+            app.act(Command::Ask, w, cx);
+        })
+        .unwrap();
+    asks(handle, cx).await;
+    open(handle, cx, "reef");
+    send(handle, cx, "eighth", 2, json!([write("eighth.txt")])).await;
+    asks(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert(THOUGHT);
+        })
+        .unwrap();
+    let turns = runs();
+    assert_eq!(turns.len(), 2);
+    close(handle, cx);
+    ends_now(handle, cx, turns[0].clone()).await;
+    continues(handle, cx).await;
+    ends_now(handle, cx, turns[1].clone()).await;
+    leaves(handle, cx, 2).await;
+}
+
+// Answers from outside, as another window would, and waits for the turn.
+async fn ends_now(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: PathBuf) {
+    let running = |app: &Axio| app.chats().filter(|c| c.agent.running()).count();
+    let before = handle.read_with(cx, |app, _| running(app)).unwrap();
+    std::fs::write(turn.join("answer-1"), "{\"request\":1,\"allow\":true}\n").unwrap();
+    until(handle, cx, "the end of the turn", |app| {
+        running(app) + 1 == before
     })
     .await;
 }

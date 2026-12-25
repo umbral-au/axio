@@ -54,7 +54,9 @@ result and no other window is reading it.
 A turn does not need the app that started it. [Closing the
 window](../desktop/src/closing.rs) asks whether to keep the turns at work
 going, stop them or cancel. It names up to eight and counts the rest. The
-answer covers only the turns it counted. Keeping them writes `keep` in
+answer covers only the turns it counted. One that ends before the answer
+keeps its folder for the next launch, unless the window stays open and
+shows its result. Keeping them writes `keep` in
 each turn's folder, or in none of them if one cannot be written, and the
 window then stays open. If the system ends the app without a chance to
 ask, the app tells its turns to stop. After a crash or a forced quit they

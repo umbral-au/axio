@@ -1052,6 +1052,10 @@ pub struct Agent {
     /// The provider the user agreed to send this folder's work to.
     pub consent: Option<String>,
     flight: Option<Flight>,
+    // Whether the user is being asked about closing, and the turn that ended
+    // since. They may not have seen its end when they answer.
+    asked: bool,
+    ended: Option<Flight>,
 }
 fn elapsed(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -1334,22 +1338,32 @@ impl Agent {
         }
     }
 
+    /// Keeps the folder of a turn that ends while the user is asked about
+    /// closing. If Axio stays open after all, they can see how it ended.
+    pub fn ask(&mut self, asked: bool) {
+        self.asked = asked;
+        if !asked {
+            self.ended = None;
+        }
+    }
+
     /// Stops following the running turn, which works on as `keep` recorded.
+    /// The next launch shows one that ended while the user was asked.
     pub fn leave(&mut self) {
-        if let Some(flight) = self.flight.take() {
-            flight.leave();
+        for flight in [self.flight.take(), self.ended.take()] {
+            flight.into_iter().for_each(Flight::leave);
         }
     }
 
     /// Asks the running turn to stop and does not wait for it. Its folder
     /// stays for the next launch to read.
     pub fn quit(&mut self) {
-        if let Some(mut flight) = self.flight.take() {
-            if flight.stopped.is_none() {
-                flight.stop();
-            }
-            flight.leave();
+        if let Some(flight) = &mut self.flight
+            && flight.stopped.is_none()
+        {
+            flight.stop();
         }
+        self.leave();
     }
 
     /// What the running turn does about its next action, in a few words.
@@ -1571,7 +1585,7 @@ impl Agent {
                     if let Some(took) = f.sent.and_then(|sent| f.run.lasted(sent)) {
                         self.elapsed_seconds = took.as_secs();
                     }
-                    self.flight = None;
+                    self.ended = self.flight.take().filter(|_| self.asked);
                     return true;
                 }
             }

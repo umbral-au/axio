@@ -140,7 +140,7 @@ impl Axio {
             self.shut();
             return true;
         }
-        self.closing = true;
+        self.asks_to_close(true);
         let first = (losses.is_some() || !agents).then(|| {
             let mut detail = losses.unwrap_or_default().to_owned();
             if agents {
@@ -186,17 +186,24 @@ impl Axio {
                 };
             }
             let _ = this.update_in(cx, |app, window, cx| {
-                app.closing = false;
                 if let Some((asked, keep)) = answer
                     && app.finish_closing(&unavailable, &asked, keep)
                 {
                     window.remove_window();
                 }
+                app.asks_to_close(false);
                 cx.notify();
             });
         })
         .detach();
         false
+    }
+
+    fn asks_to_close(&mut self, asks: bool) {
+        self.closing = asks;
+        for chat in self.chats_mut() {
+            chat.agent.ask(asks);
+        }
     }
 
     // Asks about the turns at work now, and names them for the answer.

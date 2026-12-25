@@ -386,6 +386,16 @@ if made() != ["reef/early.txt", "reef/late.txt", "shore/last.txt", "shore/made.t
     sys.exit("An agent changed a file that nobody approved.")
 if list((state / "runs").iterdir()):
     sys.exit("Turns that were listed left folders behind.")
+# Nobody has seen a turn that ended while Axio asked about closing.
+state = root / "ends-data"
+state.mkdir(mode=0o700)
+found.update(HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(state / "turn.json"))
+agents_trial("-", "--ends")
+if len(list((state / "runs").iterdir())) != 2:
+    sys.exit("A turn that ended while Axio asked about closing was forgotten.")
+agents_trial("-", "--ends", "--again")
+if list((state / "runs").iterdir()):
+    sys.exit("Turns that were listed left folders behind.")
 # New worktrees go beside the project, so it gets a folder of its own.
 shore = root / "shore"
 launch = shore / "main"

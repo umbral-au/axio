@@ -544,7 +544,7 @@ fn finish(agent: &mut Agent) {
 mod whole_turns {
     use super::*;
     use crate::agent::command;
-    use crate::agent::tests::{alone_turn, awaiting, finish_alone, stand_in};
+    use crate::agent::tests::{alone_turn, awaiting, finish_alone, stand_in, whole_turn};
     use crate::project::Fixture;
 
     const STARTED: &str = r#"printf '{"type":"turn.started","session":"local-one","version":1}\n'"#;
@@ -576,6 +576,50 @@ mod whole_turns {
         finish(&mut agent);
         assert_eq!(agent.last().status, "Stopped");
         assert!(turns(&dir.join("data")).is_empty());
+    }
+
+    #[test]
+    fn a_turn_that_ends_while_axio_asks_about_closing_is_there_next_time() {
+        let lines: String = whole_turn("local-one", "Done.")
+            .iter()
+            .map(|event| format!("printf '%s\\n' '{event}'; "))
+            .collect();
+        let script = format!(r#"echo held > "$run/lock"; {lines}"#);
+        for quits in [false, true] {
+            let dir = fixture();
+            let folders = || turns(&dir.join("data"));
+            let mut agent = Agent::default();
+            let send = |agent: &mut Agent| {
+                agent
+                    .start(stand_in(&dir, &script), Mode::ReadOnly, String::new(), "go")
+                    .unwrap();
+                agent.ask(true);
+                finish(agent);
+                assert_eq!(folders().len(), 1);
+            };
+            send(&mut agent);
+            assert_eq!(agent.last().status, "Complete");
+            // Axio stays open and shows it.
+            agent.ask(false);
+            assert!(folders().is_empty());
+
+            send(&mut agent);
+            if quits {
+                agent.quit()
+            } else {
+                agent.leave()
+            }
+            drop(agent);
+            let [turn] = &folders()[..] else {
+                panic!("the turn is gone");
+            };
+            assert!(!turn.join("stop").exists() && !turn.join("keep").exists());
+            let mut next = Agent::default();
+            next.attach(turn).unwrap();
+            finish(&mut next);
+            assert_eq!(next.last().status, "Complete");
+            assert!(folders().is_empty());
+        }
     }
 
     #[test]
