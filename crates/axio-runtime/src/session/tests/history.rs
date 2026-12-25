@@ -627,3 +627,26 @@ fn a_model_change_belongs_to_the_prompt_on_its_branch() {
     assert_eq!(log.branch_from(before).model.as_deref(), Some("a:original"));
     assert_eq!(log.branch_from(0).model.as_deref(), Some("a:original"));
 }
+
+#[test]
+fn a_session_the_first_alpha_wrote_still_opens() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let bytes = include_bytes!("../../../tests/fixtures/alpha-1.jsonl");
+    store.create("/work/shop").unwrap();
+    fs::write(log_path(&store, "alpha-1"), bytes).unwrap();
+    let (log, writer) = store.open("alpha-1").unwrap();
+    let branch = log.branch();
+    assert_eq!((branch.prompts.len(), branch.unknown), (2, 0));
+    assert_eq!(branch.ending, Ending::Unfinished);
+    // Undo still knows the edit, and the killed command is not run again.
+    assert_eq!(branch.changes.len(), 1);
+    assert!(branch.changes[0].files[0].path.ends_with("notes.txt"));
+    assert_eq!(branch.uncertain().count(), 1);
+    drop(writer);
+    assert!(
+        fs::read(log_path(&store, "alpha-1"))
+            .unwrap()
+            .starts_with(bytes)
+    );
+}
