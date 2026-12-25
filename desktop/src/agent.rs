@@ -132,6 +132,16 @@ impl Review {
     pub fn shell(&self) -> bool {
         self.path.is_empty()
     }
+    #[cfg(test)]
+    pub fn sample(path: &str, preview: &str) -> Self {
+        Self {
+            call: None,
+            request: 1,
+            path: path.into(),
+            preview: preview.into(),
+            open: false,
+        }
+    }
     fn parse(v: &Value, expected: u64) -> Result<Self, ()> {
         let path = v["path"].as_str().ok_or(())?;
         let preview = v["preview"].as_str().ok_or(())?;

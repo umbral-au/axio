@@ -369,6 +369,7 @@ thread_local! {
     static PATCH: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    static QUESTION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -519,6 +520,32 @@ pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     REVIEW.set(items);
 }
 
+pub fn click_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, click_count: usize) {
+    let position = REVIEW.with_borrow(|items| items.last().unwrap().center());
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            for event in [
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position,
+                    click_count,
+                    ..Default::default()
+                }),
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position,
+                    click_count,
+                    ..Default::default()
+                }),
+            ] {
+                w.dispatch_event(event, cx);
+            }
+        })
+        .unwrap();
+}
+
+pub fn measure_question(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    QUESTION.set(items);
+}
+
 pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, request: u64) {
     let (width, sidebar, size) = handle
         .update(cx, |app, _, _| {
@@ -542,6 +569,7 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
                 })
                 .unwrap();
             REVIEW.take();
+            QUESTION.take();
             draw(handle, cx);
             let actions = REVIEW.take();
             let container = *COMPOSER.take().last().unwrap();
@@ -550,7 +578,9 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
                 "expected narrow split {container:?}"
             );
             assert_eq!(actions.len(), 5 + usize::from(open));
-            for item in actions {
+            let whole = QUESTION.take();
+            assert_eq!(whole.len(), if open { 0 } else { 3 });
+            for item in actions.into_iter().chain(whole) {
                 assert!(
                     item.left() >= container.left() && item.right() <= container.right(),
                     "review clipped at {percent}% open={open} {item:?} in {container:?}"

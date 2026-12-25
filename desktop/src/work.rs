@@ -359,6 +359,10 @@ impl Axio {
                         redraw |= turn.pump();
                         signal |= attention::needed(active, before, turn.chat.waiting());
                     }
+                    redraw |= app
+                        .asked
+                        .as_mut()
+                        .is_some_and(|asked| asked.ripens(std::time::Instant::now()));
                     app.read_earlier(window, cx);
                     // Output on the other side does not change the hovered location.
                     if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
@@ -585,14 +589,7 @@ impl Axio {
         .detach();
     }
 
-    pub fn review_action(
-        &mut self,
-        id: u64,
-        request: u64,
-        allow: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn review_action(&mut self, id: u64, request: u64, allow: bool, window: &Window) {
         if self.decision_pending(window) {
             return;
         }
@@ -603,59 +600,34 @@ impl Axio {
                 .decide(id, request, false);
             return;
         }
-        let p = self.project();
-        let Some(review) = ready_action(p, id, request) else {
-            self.fail("Review the current request and save any edits to its file first.");
+        // The button belongs to one request. A click counts once that request
+        // has been on screen in full.
+        if !self
+            .asked
+            .as_ref()
+            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
+        {
             return;
-        };
-        let (title, detail, accept) = if review.shell() {
-            (
-                "Run this command once?",
-                format!(
-                    "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
-                    p.root.display(),
-                    review.preview
-                ),
-                "Run once",
-            )
+        }
+        self.capture();
+        let agent = &mut self.project_mut().chat_mut().agent;
+        let open = agent.pending_review().is_some_and(|(_, r)| r.open);
+        agent.show_review(id, request, true);
+        if ready_action(self.project(), id, request).is_none() {
+            let agent = &mut self.project_mut().chat_mut().agent;
+            agent.show_review(id, request, open);
+            self.fail("Save your edits to this file first. Nothing was approved.");
+        } else if self
+            .project_mut()
+            .chat_mut()
+            .agent
+            .decide(id, request, true)
+        {
+            self.follow_reply();
+            self.project_mut().stale = true;
         } else {
-            (
-                "Apply the reviewed change?",
-                format!(
-                    "Project\n{}\n\nFile\n{}\n\nThis writes the reviewed version to disk.",
-                    p.root.display(),
-                    review.path
-                ),
-                "Apply once",
-            )
-        };
-        let decision = window.prompt(
-            PromptLevel::Warning,
-            title,
-            Some(&detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(accept)],
-            cx,
-        );
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(decision.await, Ok(1));
-            let _ = this.update_in(cx, move |app, _, cx| {
-                app.confirming = false;
-                if accepted {
-                    app.capture();
-                    if ready_action(app.project(), id, request).is_none()
-                        || !app.project_mut().chat_mut().agent.decide(id, request, true)
-                    {
-                        app.fail("The request or editor changed. No approval was sent.");
-                    } else {
-                        app.follow_reply();
-                        app.project_mut().stale = true;
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+            self.fail("The request changed. Nothing was approved.");
+        }
     }
 
     pub fn output_target(&self, cx: &App) -> OutputTarget {

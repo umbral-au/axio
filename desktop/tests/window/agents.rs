@@ -267,18 +267,37 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::process::exit(0);
 }
 
+// Clicks the button under a question that is short enough to show whole.
 async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let click = |cx: &mut AsyncApp, count| {
+        draw(handle, cx);
+        super::interaction::click_approve(handle, cx, count);
+        handle
+            .read_with(cx, |app, _| {
+                assert!(!app.confirming, "a second question followed");
+                app.project().chat().agent.pending_review().is_some()
+            })
+            .unwrap()
+    };
     handle
-        .update(cx, |app, w, cx| {
-            let (turn, review) = app.project().chat().agent.pending_review().unwrap();
-            let request = review.request;
-            app.act(Command::ReviewAction(turn, request, true), w, cx);
-            app.act(Command::DecideAction(turn, request, true), w, cx);
-            assert!(app.confirming);
+        .update(cx, |app, _, cx| {
+            app.asked = None;
+            cx.notify();
         })
         .unwrap();
-    draw(handle, cx);
-    answer(handle, cx, 1).await;
+    assert!(click(cx, 1), "a click meant for something else approved it");
+    handle
+        .read_with(cx, |app, _| {
+            let (_, review) = app.project().chat().agent.pending_review().unwrap();
+            assert!(!review.open && app.asked.is_some(), "it was not on screen");
+        })
+        .unwrap();
+    until(handle, cx, "time to read it", |app| {
+        app.asked.as_ref().is_some_and(|asked| asked.ready)
+    })
+    .await;
+    assert!(click(cx, 2), "the second click of a pair approved it");
+    assert!(!click(cx, 1), "the click was lost");
 }
 
 // Started with the project, after a crash while its turn worked alone.

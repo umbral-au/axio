@@ -1247,15 +1247,20 @@ the effects of its commands. For work you may want to throw away,
 
 With **Review actions**:
 
-- **Review change** shows the full hunk for a project file. Choose
-  **Apply…** and confirm **Apply once** to write it to disk. Save any
-  unsaved edits to that file first. A changed base requires a fresh
-  proposal. Hidden paths, links and previews over 32 KiB are refused.
-- **Review command** shows the full command. **Run…** and **Run once**
-  run it from the project folder with your account permissions. It can
-  read or change other files and use the network. The command runs
-  outside the manual terminal. Only single-line foreground requests up
-  to 4 KiB are offered. Output can go to the provider.
+- A short command or change shows in full above the buttons, and one
+  click on **Run once** or **Apply once** approves it. A longer one, or
+  one with letters outside plain ASCII, shows **Review command** or
+  **Review change** first, which opens the whole text with the same
+  button. A click counts once the text has been on screen for a moment,
+  so a double click cannot approve the next question.
+- **Apply once** writes the change to disk. Save any unsaved edits to
+  that file first. A changed base requires a fresh proposal. Hidden
+  paths, links and previews over 32 KiB are refused.
+- **Run once** runs the command from the project folder with your
+  account permissions. It can read or change other files and use the
+  network. The command runs outside the manual terminal. Only
+  single-line foreground requests up to 4 KiB are offered. Output can go
+  to the provider.
 - **Chat** returns to the conversation without deciding. **Decline**
   skips only that action. **Declined** records your choice. **Blocked**
   identifies a refusal by Axio. An allow rule cannot skip review. **Stop**

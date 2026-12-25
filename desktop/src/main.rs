@@ -28,6 +28,7 @@ mod markdown;
 mod meanwhile;
 mod picker;
 mod project;
+mod question;
 mod recovery;
 mod saved;
 #[cfg(unix)]
@@ -439,6 +440,8 @@ struct Axio {
     field: Editor,
     picker: Option<picker::Picker>,
     transcript: transcript::Transcript,
+    // The question an agent asks, once its whole text is on screen.
+    asked: Option<question::Shown>,
     // What the conversation view last showed, to skip unchanged redraws.
     shown: u64,
     reader: Option<(usize, usize, Option<saved::Cursor>)>,
@@ -776,6 +779,7 @@ impl Axio {
             field,
             picker: None,
             transcript,
+            asked: None,
             shown: 0,
             reader: None,
             input: None,
@@ -2136,7 +2140,7 @@ impl Axio {
                     .show_review(id, request, open);
             }
             Command::DecideAction(id, request, allow) => {
-                self.review_action(id, request, allow, window, cx);
+                self.review_action(id, request, allow, window);
             }
             Command::Stop => {
                 if let Some(id) = self.project().chat().agent.target() {

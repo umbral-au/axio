@@ -814,12 +814,7 @@ impl Axio {
                     .line_height(type_size(19.));
                 for (n, diff) in file.pages.view(&file.patch, page) {
                     let line = diff.text;
-                    let (fg, bg) = match line.as_bytes().first() {
-                        Some(b'+') => (STATUS_SUCCESS_FG, DIFF_ADDED_BG),
-                        Some(b'-') => (STATUS_DANGER_FG, DIFF_REMOVED_BG),
-                        Some(b'@') => (STATUS_INFO_FG, DIFF_HUNK_BG),
-                        _ => (TEXT_SECONDARY, DIFF_CONTEXT_BG),
-                    };
+                    let (fg, bg) = diff_colors(line);
                     let shown = if line.len() > changes::PREVIEW_WIDTH {
                         format!("{}…", line.chars().take(250).collect::<String>())
                     } else {

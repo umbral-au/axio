@@ -110,7 +110,12 @@ history and full exports can include it. The diagnostic, refusal event
 and final refusal summary give only the decision. Both sides
 [check the text](../src/ask/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
-The adapter checks the active run, open review and editor state. The CLI
+The adapter checks the active run, open review and editor state. An
+approval counts only for the request whose whole text the window has shown
+for at least 700 milliseconds, either [above its
+button](../desktop/src/question.rs) or in the full view. Above the button
+goes a command of up to six rows, or a change of up to twelve lines that
+fit without wrapping, in printable ASCII only. The CLI
 checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
