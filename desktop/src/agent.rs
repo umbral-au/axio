@@ -214,6 +214,11 @@ impl Review {
     }
 }
 
+/// Every word that `Answer::label` has.
+pub const LABELS: [&str; 7] = [
+    "Done", "Errors", "Stopped", "Declined", "Blocked", "Unknown", "Failed",
+];
+
 #[derive(Default)]
 pub struct Answer {
     // Finished steps that may have changed a file, also past the cap below.
@@ -278,6 +283,7 @@ impl Answer {
             && self.notice.is_empty()
     }
     /// How the turn ended, in the word a chat's row has room for.
+    /// How the turn ended, as one of `LABELS`.
     pub fn label(&self) -> &'static str {
         match self.status {
             "Complete" => "Done",

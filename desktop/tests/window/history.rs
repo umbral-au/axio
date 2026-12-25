@@ -231,10 +231,6 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::CloseFind, w, cx);
-            let data = crate::drafts::data_dir().unwrap();
-            app.project_mut()
-                .enable_organization(&data, crate::drafts::now())
-                .unwrap();
             app.act(Command::Rename, w, cx);
             app.field.set("Lagoon 山", 5, 8, "", cx);
             app.act(Command::ApplyTitle, w, cx);

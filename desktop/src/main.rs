@@ -2316,6 +2316,9 @@ impl Axio {
                 }
             }
             Command::Restore(index, id) => {
+                if index != self.index {
+                    self.act(Command::Project(index), window, cx);
+                }
                 if index == self.index {
                     self.load_saved(Some(id), search, None, window, cx);
                 }

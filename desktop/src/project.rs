@@ -58,6 +58,8 @@ pub struct Project {
     pub organization: Option<crate::drafts::Organization>,
     pub organization_unavailable: bool,
     pub organized: Vec<crate::saved::Saved>,
+    // Chats the last window had open, until they are opened here.
+    pub left: Vec<crate::drafts::Left>,
     pub queues: Option<crate::drafts::Queues>,
     pub queues_found: bool,
     pub positions: BTreeMap<String, usize>,
@@ -743,6 +745,7 @@ impl Project {
         };
         self.apply_organization(&mut chat, &row.id);
         self.attach_queue(&mut chat, &row.id, crate::drafts::now());
+        self.left.retain(|left| !left.is(&row.id));
         chat.agent.session = Some(row.id);
         self.work.chats.push(chat);
         self.work.chats.len() - 1
@@ -763,6 +766,7 @@ impl Project {
         if let Some(id) = session {
             self.apply_organization(&mut turn, &id);
             self.attach_queue(&mut turn, &id, crate::drafts::now());
+            self.left.retain(|left| !left.is(&id));
             turn.archived = false;
         }
         self.work.chats.push(turn);

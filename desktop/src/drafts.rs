@@ -19,7 +19,7 @@ mod controls;
 mod layout;
 mod place;
 mod preferences;
-pub use place::{Keep, Place, Row};
+pub use place::{Keep, Left, Place, Row};
 mod queues;
 pub use queues::Queues;
 pub mod recent;

@@ -354,7 +354,9 @@ impl Axio {
                             refresh |= update.refresh;
                         }
                         for n in assigned {
-                            unsaved |= !matches!(p.remember_chat(n, drafts::now()), Ok(false));
+                            let kept = drafts::data_dir()
+                                .and_then(|data| p.remember_chat(&data, n, drafts::now()));
+                            unsaved |= !matches!(kept, Ok(false));
                         }
                         if ended {
                             refresh |= i == app.index;

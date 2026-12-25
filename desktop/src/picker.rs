@@ -396,7 +396,7 @@ impl Picker {
                     ("Toggle files", keys::hint("⌘1", "Ctrl+1"), Files),
                     ("Recover File Edits…", "", Recover),
                     ("Draft recovery…", "", DraftRecovery),
-                    ("Saved chat organization…", "", ChatOrganization),
+                    ("Names and pins…", "", ChatOrganization),
                     ("Close project…", "", CloseProject),
                     ("Follow-up recovery…", "", FollowUpRecovery),
                     ("Remove project…", "", RemoveProject),
@@ -941,14 +941,13 @@ impl Axio {
                 "7 days",
                 RememberProject(self.index),
             );
-            let state = if p.organization_unavailable {
-                "Unavailable"
-            } else if p.organization.is_some() {
-                "On"
-            } else {
-                "Off"
+            let kept = match p.organized_keys().len() {
+                _ if p.organization_unavailable => "Unavailable".into(),
+                0 => "None saved".into(),
+                1 => "1 chat".into(),
+                n => format!("{n} chats"),
             };
-            add("Saved chat organization…", state, ChatOrganization);
+            add("Names and pins…", &kept, ChatOrganization);
             add("Follow-up recovery…", &p.queue_summary(), FollowUpRecovery);
             if !p.chat().agent.running() {
                 let access = p.chat().agent.access;

@@ -884,9 +884,10 @@ fn organization_never_keeps_generated_names_drafts_or_session_ids() {
     p.choose_chat(i);
     p.chat_mut().pinned = true;
     p.chat_mut().note = "draft contents".into();
-    p.remember_chat(i, 10).unwrap();
-    assert!(!base.join("desktop").exists());
-    p.enable_organization(&base, 10).unwrap();
+    let other_chat = p.restore(history_row("untouched"), vec![]);
+    p.remember_chat(&base, other_chat, 9).unwrap();
+    assert!(!base.join("desktop").exists(), "stored without a choice");
+    p.remember_chat(&base, i, 10).unwrap();
     let path = CHAT_FILE.path(&base, &p.root);
     let raw = stored(&path);
     for hidden in ["identity", "private prompt", "draft contents"] {
@@ -896,19 +897,22 @@ fn organization_never_keeps_generated_names_drafts_or_session_ids() {
     assert!(!Store::available(&base, &p.root));
     assert!(p.drafts.is_none());
     let mut second = Project::open(&root).unwrap();
-    assert!(second.enable_organization(&base, 10).is_err());
+    let seen = second.restore(history_row("identity"), vec![]);
+    second.work.chats[seen].pinned = true;
+    assert!(second.remember_chat(&base, seen, 10).is_err());
     assert!(second.remove(&base).is_err());
     assert!(path.exists());
     p.chat_mut().custom_title = "Custom 山".into();
-    p.remember_chat(i, 11).unwrap();
+    p.remember_chat(&base, i, 11).unwrap();
     p.new_chat();
     p.chat_mut().custom_title = "unsaved chat".into();
-    p.remember_chat(p.selected, 12).unwrap();
+    p.remember_chat(&base, p.selected, 12).unwrap();
     assert!(!stored(&path).contains("unsaved chat"));
     drop(p);
     let mut different = Project::open(&other).unwrap();
     different.open_organization(&base, 12).unwrap();
     assert!(different.organization.is_none());
+    let mut second = Project::open(&root).unwrap();
     second.open_organization(&base, 12).unwrap();
     assert!(second.catalog.is_none() && second.organized.is_empty());
     let i = second.restore(history_row("identity"), vec![]);
@@ -923,54 +927,78 @@ fn organization_never_keeps_generated_names_drafts_or_session_ids() {
 }
 
 #[test]
-fn organization_prunes_each_chat_and_refuses_unrecognized_or_modified_files() {
+fn names_and_pins_last_as_long_as_their_chat() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
-    p.enable_organization(&base, 10).unwrap();
-    let path = CHAT_FILE.path(&base, &p.root);
-    for (id, t) in [("old", 11), ("new", 12)] {
+    for (id, time) in [("kept", 10), ("deleted", 10), ("deleted lately", 5 * TTL)] {
         let i = p.restore(history_row(id), vec![]);
-        p.choose_chat(i);
-        p.chat_mut().pinned = true;
-        p.chat_mut().custom_title = "Bearer example".into();
-        assert!(p.remember_chat(i, t).unwrap());
+        p.work.chats[i].pinned = true;
+        p.remember_chat(&base, i, time).unwrap();
     }
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    let now = 5 * TTL + 1;
+    p.open_organization(&base, now).unwrap();
+    assert_eq!(p.organized_keys().len(), 3, "a pin expired");
+    // The engine still knows one of them.
+    let asked = p.organized_keys();
+    p.found_chats(&asked, vec![history_row("kept")], now);
+    let mut left = [fingerprint(b"kept"), fingerprint(b"deleted lately")];
+    left.sort();
+    assert_eq!(p.organized_keys(), left);
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, now).unwrap();
+    assert_eq!(p.organized_keys(), left, "the deleted chat came back");
+    // What was asked before a later choice says nothing about that choice.
+    p.found_chats(&[], vec![], 9 * TTL);
+    assert_eq!(p.organized_keys().len(), 2);
+}
+
+#[test]
+fn organization_refuses_unrecognized_or_modified_files() {
+    let (root, base) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    let i = p.restore(history_row("new"), vec![]);
+    p.choose_chat(i);
+    p.chat_mut().pinned = true;
+    p.chat_mut().custom_title = "Bearer example".into();
+    assert!(p.remember_chat(&base, i, 12).unwrap());
+    let path = CHAT_FILE.path(&base, &p.root);
     assert!(!stored(&path).contains("Bearer"));
-    drop(p);
-    let mut p = Project::open(&root).unwrap();
-    p.open_organization(&base, 11 + TTL).unwrap();
-    assert_eq!(p.organized_keys(), [fingerprint(b"new")]);
-    assert!(!stored(&path).contains(&fingerprint(b"old")));
-    drop(p);
-    let mut p = Project::open(&root).unwrap();
-    p.open_organization(&base, 12 + TTL).unwrap();
-    assert!(p.organization.is_none() && !path.exists());
-    p.enable_organization(&base, 70).unwrap();
     fs::write(&path, b"not a settings file").unwrap();
     let i = p.restore(history_row("old"), vec![]);
     p.work.chats[i].archived = true;
-    assert!(p.remember_chat(i, 71).is_err());
+    assert!(p.remember_chat(&base, i, 71).is_err());
     drop(p);
     let mut p = Project::open(&root).unwrap();
     assert!(p.open_organization(&base, 80).is_err());
-    assert!(p.enable_organization(&base, 80).is_err());
+    p.organization_unavailable = true;
+    let i = p.restore(history_row("old"), vec![]);
+    p.work.chats[i].archived = true;
+    assert!(p.remember_chat(&base, i, 80).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"not a settings file");
     p.forget_organization(&base).unwrap();
     assert!(!path.exists());
+    // What was deleted stays deleted when another chat is named.
+    p.work.chats[i].pinned = true;
+    let next = p.restore(history_row("next"), vec![]);
+    p.work.chats[next].pinned = true;
+    p.remember_chat(&base, next, 90).unwrap();
+    assert_eq!(p.organized_keys(), [fingerprint(b"next")]);
 }
 
 #[test]
 fn remembered_chats_stay_visible_across_pages_without_duplicates_or_archives() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
-    p.enable_organization(&base, 10).unwrap();
     for id in ["first", "old", "archived"] {
         let i = p.restore(history_row(id), vec![]);
         let c = &mut p.work.chats[i];
         c.pinned = true;
         c.archived = id == "archived";
         c.custom_title = format!("Lagoon {id}");
-        p.remember_chat(i, 11).unwrap();
+        p.remember_chat(&base, i, 11).unwrap();
     }
     drop(p);
     let mut p = Project::open(&root).unwrap();
@@ -995,7 +1023,9 @@ fn remembered_chats_stay_visible_across_pages_without_duplicates_or_archives() {
 fn organization_preflight_keeps_draft_copies_if_settings_changed() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
-    p.enable_organization(&base, 10).unwrap();
+    let i = p.restore(history_row("first"), vec![]);
+    p.work.chats[i].pinned = true;
+    p.remember_chat(&base, i, 10).unwrap();
     p.enable_recovery(&base, false, None).unwrap();
     p.chat_mut().note = "unsent example".into();
     p.flush_recovery(false).unwrap();
@@ -1016,30 +1046,28 @@ fn organization_capacity_is_atomic_and_sessionless_choices_wait_for_an_id() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
     p.chat_mut().pinned = true;
-    p.remember_chat(0, 9).unwrap();
+    p.remember_chat(&base, 0, 9).unwrap();
     assert!(p.chat().remember_pending);
-    p.enable_organization(&base, 10).unwrap();
-    assert!(p.organized_keys().is_empty());
+    assert!(p.organized_keys().is_empty() && !base.join("desktop").exists());
     p.chat_mut().agent.session = Some("assigned".into());
-    p.remember_chat(0, 11).unwrap();
+    p.remember_chat(&base, 0, 11).unwrap();
     assert!(!p.chat().remember_pending);
     assert_eq!(p.organized_keys(), [fingerprint(b"assigned")]);
     for n in 1..MAX_COUNT {
         let i = p.restore(history_row(&n.to_string()), vec![]);
         p.work.chats[i].pinned = true;
+        p.remember_chat(&base, i, 12).unwrap();
     }
-    p.forget_organization(&base).unwrap();
-    p.enable_organization(&base, 12).unwrap();
     let path = CHAT_FILE.path(&base, &p.root);
     let before = fs::read(&path).unwrap();
     let i = p.restore(history_row("extra"), vec![]);
     p.work.chats[i].archived = true;
-    assert!(p.remember_chat(i, 13).is_err());
+    assert!(p.remember_chat(&base, i, 13).is_err());
     assert_eq!(fs::read(&path).unwrap(), before);
     assert_eq!(p.organized_keys().len(), MAX_COUNT);
     p.chat_mut().pinned = false;
-    p.remember_chat(0, 14).unwrap();
-    p.remember_chat(i, 15).unwrap();
+    p.remember_chat(&base, 0, 14).unwrap();
+    p.remember_chat(&base, i, 15).unwrap();
     assert_eq!(p.organized_keys().len(), MAX_COUNT);
 }
 

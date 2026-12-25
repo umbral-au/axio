@@ -225,6 +225,8 @@ impl Axio {
                 self.archived && self.index == i && p.has_archives() && query.is_empty();
             let saved = if self.index == i {
                 p.visible_saved(&query, self.archived)
+            } else if query.is_empty() && !self.archived {
+                p.kept_chats()
             } else {
                 Vec::new()
             };
@@ -388,8 +390,8 @@ impl Axio {
                 }
                 items.push(r, selected);
             }
-            if i == self.index && (!self.archived || load_archives || !saved.is_empty()) {
-                if query.is_empty() {
+            if !self.archived || load_archives || !saved.is_empty() {
+                if i == self.index && query.is_empty() {
                     let label = if p.loading {
                         "Reading saved chats…"
                     } else if p.catalog.is_none() {
@@ -440,8 +442,14 @@ impl Axio {
                 }
                 for chat in saved {
                     let waiting = p.waiting_follow_ups(Some(&chat.id));
+                    let left = p.left_open(&chat.id);
+                    let unread = left.is_some_and(|left| left.unread);
+                    let ended = left
+                        .and_then(|left| left.state)
+                        .filter(|_| chat.state == "ready" && waiting == 0);
                     let state = match chat.state {
                         "ready" if waiting > 0 => format!("{waiting} queued"),
+                        "ready" if let Some(label) = ended => label.into(),
                         "ready" => format!("{} turns", chat.turns),
                         "in_use" => "In use".into(),
                         "damaged" => "Damaged".into(),
@@ -459,6 +467,9 @@ impl Axio {
                             ""
                         }
                     );
+                    if unread {
+                        heard.push_str(" · unread");
+                    }
                     if let Some(excerpt) = &excerpt {
                         heard.push_str(" · ");
                         heard.push_str(excerpt);
@@ -482,6 +493,7 @@ impl Axio {
                         )
                         .aria_label(heard)
                         .ml(px(10.))
+                        .when(unread, |r| r.child(dot(STATUS_INFO_FG)))
                         .map(|r| match excerpt {
                             None => r.child(div().flex_1()),
                             Some(excerpt) => r.h(px(51.)).child(
@@ -491,14 +503,17 @@ impl Axio {
                                     .child(muted(excerpt).truncate().text_color(STATUS_INFO_FG)),
                             ),
                         })
-                        .child(
-                            muted(if self.archived && chat.state == "ready" && waiting == 0 {
-                                "Restore".into()
-                            } else {
-                                state
-                            })
-                            .flex_shrink_0(),
-                        ),
+                        .child(match ended {
+                            _ if self.archived && chat.state == "ready" && waiting == 0 => {
+                                muted("Restore").flex_shrink_0().into_any_element()
+                            }
+                            Some("Done") => icon(Icon::Check).into_any_element(),
+                            Some(label) => muted(state)
+                                .text_color(ended_color(label))
+                                .flex_shrink_0()
+                                .into_any_element(),
+                            None => muted(state).flex_shrink_0().into_any_element(),
+                        }),
                         false,
                     );
                 }
@@ -610,6 +625,15 @@ impl Axio {
 // What a chat's row says about it, most urgent first. The row has room for
 // one at the narrowest width, and its accessible name lists them all. Drafts
 // and follow-ups are private, so neither shows any of its text.
+fn ended_color(label: &str) -> gpui::Rgba {
+    match label {
+        "Done" => STATUS_SUCCESS_FG,
+        "Stopped" | "Declined" => TEXT_MUTED,
+        "Errors" | "Blocked" => STATUS_WARNING_FG,
+        _ => STATUS_DANGER_FG,
+    }
+}
+
 fn chat_states(chat: &project::Chat) -> Vec<(String, gpui::Rgba)> {
     let mut states = Vec::new();
     let mut ended = None;
@@ -619,11 +643,12 @@ fn chat_states(chat: &project::Chat) -> Vec<(String, gpui::Rgba)> {
         states.push(("Running".into(), STATUS_SUCCESS_FG));
     } else if let Some(answer) = chat.agent.history.last() {
         let label = answer.label();
-        match label {
-            "Done" => ended = Some((label.into(), STATUS_SUCCESS_FG)),
-            "Stopped" | "Declined" => ended = Some((label.into(), TEXT_MUTED)),
-            "Errors" | "Blocked" => states.push((label.into(), STATUS_WARNING_FG)),
-            _ => states.push((label.into(), STATUS_DANGER_FG)),
+        let state = (label.into(), ended_color(label));
+        // An ending that needs nothing gives way to a draft or a queue.
+        if matches!(label, "Done" | "Stopped" | "Declined") {
+            ended = Some(state);
+        } else {
+            states.push(state);
         }
     }
     if !chat.note.is_empty() {
