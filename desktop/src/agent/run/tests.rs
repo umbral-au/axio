@@ -527,6 +527,89 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
     }
 }
 
+/// A turn of this version that stopped being followed while it asked `event`.
+fn asking(data: &Path, mode: Mode, event: &Value) -> (PathBuf, File) {
+    let started = json!({"type":"turn.started","session":"bay","version":1});
+    super::super::tests::left_behind(data, Some(mode), None, &[started, event.clone()])
+}
+
+#[test]
+fn the_longest_change_fits_in_the_record_with_every_byte_escaped() {
+    let data = fixture();
+    let preview = "\"\\".repeat(512 * 1024);
+    let ask = |preview: &str| json!({"type":"desktop.review","request":1,"tool":"edit_file","path":"a","preview":preview});
+    assert!(ask(&preview).to_string().len() > 2 * preview.len());
+    let (dir, _engine) = asking(&data, Mode::Review, &ask(&preview));
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "the question", |a| {
+        assert_ne!(a.last().status, "From another version of Axio");
+        a.pending_review().is_some()
+    });
+    assert!(agent.pending_review().unwrap().1.preview == preview);
+
+    // A longer one has to come from another version.
+    let (dir, _engine) = asking(&data, Mode::Review, &ask(&format!("{preview}+")));
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "a problem", |a| {
+        a.last().status == "From another version of Axio"
+    });
+    assert!(agent.pending_review().is_none());
+}
+
+#[test]
+fn only_a_turn_that_works_alone_can_ask_about_part_of_a_change() {
+    let part = super::super::tests::shortened("a.txt", 3);
+    for (mode, kept) in [
+        (Mode::Review, false),
+        (Mode::Alone, false),
+        (Mode::Alone, true),
+    ] {
+        let data = fixture();
+        let (dir, _engine) = asking(&data, mode, &part);
+        if kept {
+            fs::write(dir.join("keep"), choice(0)).unwrap();
+        }
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        if mode == Mode::Review {
+            wait(&mut agent, "a problem", |a| {
+                a.last().status == "From another version of Axio"
+            });
+            assert!(agent.pending_review().is_none());
+            continue;
+        }
+        wait(&mut agent, "the question", |a| a.pending_review().is_some());
+        assert_eq!(agent.approve_alone(|_| false), kept);
+        assert_eq!(dir.join("answer-1").exists(), kept);
+        assert_eq!(agent.held().is_some(), !kept);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_event_that_is_too_long_ends_the_turn_and_says_so() {
+    let dir = fixture();
+    let mut agent = Agent::default();
+    let script = format!(
+        r#"printf '{{"type":"turn.started","session":"local-one","version":1}}\n'
+           head -c {} /dev/zero | tr '\0' x; echo; sleep 60"#,
+        super::super::LIMIT + 1
+    );
+    let cmd = super::super::tests::stand_in(&dir, &script);
+    agent.start(cmd, Mode::Alone, String::new(), "go").unwrap();
+    finish(&mut agent);
+    let answer = agent.last();
+    assert_eq!(
+        (answer.status, answer.label()),
+        ("Event too long", "Failed")
+    );
+    assert!(answer.cause.contains("too long"), "{}", answer.cause);
+    assert!(answer.cause.contains("ended the turn"), "{}", answer.cause);
+    assert!(turns(&dir.join("data")).is_empty());
+}
+
 fn wait(agent: &mut Agent, what: &str, ready: impl Fn(&mut Agent) -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     while !ready(agent) {

@@ -537,7 +537,12 @@ pub fn follow(mut lock: Lock, dir: &Path, over: Arc<AtomicBool>, tx: &SyncSender
             .take(room as u64)
             .read_until(b'\n', &mut line);
         if read.is_err() || line.len() > LIMIT {
-            let _ = tx.send(Output::Problem(super::INVALID));
+            let problem = if read.is_err() {
+                super::INVALID
+            } else {
+                super::OVERLONG
+            };
+            let _ = tx.send(Output::Problem(problem));
             break;
         }
         if line.last() == Some(&b'\n') {

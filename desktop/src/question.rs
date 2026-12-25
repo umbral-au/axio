@@ -24,10 +24,11 @@ pub struct Card {
 
 impl Card {
     /// The request in full, or nothing when `columns` characters a row cannot
-    /// show it that way. What is not plain ASCII can look like something else
-    /// or take another width, so it needs the full view.
+    /// show it that way or the engine sent only a part. What is not plain
+    /// ASCII can look like something else or take another width, so it needs
+    /// the full view.
     pub fn new(review: &Review, folder: &str, columns: usize) -> Option<Self> {
-        if columns == 0 {
+        if columns == 0 || review.missing().is_some() {
             return None;
         }
         if review.shell() {

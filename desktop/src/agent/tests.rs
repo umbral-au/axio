@@ -1001,6 +1001,71 @@ fn review_rejects_invisible_controls_in_command_diff_and_path() {
     assert!(request("edit_file", "a", "-a\n+\tb\n").is_ok());
 }
 
+/// A question about a change to `path` that is too long to show whole.
+pub(crate) fn shortened(path: &str, omitted: u64) -> Value {
+    serde_json::json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"edit_file","path":path,
+        "part":format!("--- a/{path}\n+++ b/{path}\n@@ -1,9 +1,9 @@\n-low\n"),"omitted":omitted})
+}
+
+#[test]
+fn a_shortened_change_says_what_is_missing_and_never_passes_for_a_whole_one() {
+    for (omitted, missing) in [(1, "1 more line is"), (12_345, "12,345 more lines are")] {
+        let mut answer = begun();
+        feed(&mut answer, &[shortened("tide.txt", omitted)]);
+        let review = answer.review.as_mut().unwrap();
+        assert!(review.preview.ends_with("-low\n"));
+        assert_eq!(
+            crate::question::Card::new(review, "shore", 80),
+            None,
+            "one click could approve it"
+        );
+        review.open = true;
+        let mut chat = crate::project::Chat::default();
+        chat.agent.history.push(answer);
+        let blocks = crate::transcript::blocks(&chat, false);
+        let texts: Vec<_> = blocks.iter().map(|b| b.text()).collect();
+        assert!(texts[0].contains("part of"), "{}", texts[0]);
+        assert!(texts[1].contains("not shown"), "{}", texts[1]);
+        // The reader comes past this one at the end of the part.
+        assert!(texts.last().unwrap().contains(missing), "{texts:?}");
+        assert!(
+            blocks
+                .iter()
+                .flat_map(|b| &b.runs)
+                .all(|r| r.href.is_none())
+        );
+    }
+}
+
+#[test]
+fn a_question_is_whole_or_says_how_much_is_missing() {
+    let parse = |fields: Value| {
+        let mut event =
+            serde_json::json!({"type":"desktop.review","request":1,"tool":"edit_file","path":"a"});
+        for (key, value) in fields.as_object().unwrap() {
+            event[key] = value.clone();
+        }
+        Review::parse(&event, 1).is_ok()
+    };
+    assert!(parse(serde_json::json!({"preview":"+a\n"})));
+    assert!(parse(serde_json::json!({"part":"+a\n","omitted":1})));
+    for fields in [
+        serde_json::json!({}),
+        serde_json::json!({"part":"+a\n"}),
+        serde_json::json!({"part":"+a\n","omitted":0}),
+        serde_json::json!({"part":"+a\n","omitted":-1}),
+        serde_json::json!({"part":"+a\n","omitted":"1"}),
+        serde_json::json!({"preview":"+a\n","omitted":1}),
+        serde_json::json!({"preview":"+a\n","part":"+a\n"}),
+        serde_json::json!({"preview":"+a\n","part":"+a\n","omitted":1}),
+        serde_json::json!({"part":"+a\u{200b}\n","omitted":1}),
+        // A command is always shown whole.
+        serde_json::json!({"tool":"shell","path":"","part":"ls","omitted":1}),
+    ] {
+        assert!(!parse(fields.clone()), "{fields}");
+    }
+}
+
 pub(super) fn feed(answer: &mut Answer, events: &[Value]) {
     for event in events {
         answer.event(event.to_string().as_bytes()).unwrap();
@@ -1471,6 +1536,58 @@ fn declining_an_action_reads_differently_from_a_rule_blocking_it() {
         answer.cause,
         "Some actions did not run. You declined at least one, and Axio blocked another."
     );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_change_nobody_could_review_is_explained_to_the_user_in_other_words() {
+    let run = |reasons: &[&str]| {
+        let mut events = Vec::new();
+        for (n, reason) in reasons.iter().enumerate() {
+            let id = n as u64 + 1;
+            events.extend(call(id, "edit_file", serde_json::json!({"path":"a.txt"})));
+            events.push(serde_json::json!({"type":"tool.refused","call_id":format!("c{id}"),"tool":"edit_file","decision":"deny","reason":reason}));
+            events.push(serde_json::json!({"type":"item.completed","id":id + 10,"stop":null,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":"not_run","reason":"refused","output":format!("Refused: {reason}. Advice for the model.")}}));
+        }
+        let refusals: Vec<_> = reasons.iter().map(|r| refusal(r)).collect();
+        events.extend(ended(
+            "completed",
+            Value::Null,
+            serde_json::json!({"refusals":refusals,"outcome":"failed","exit_code":1}),
+        ));
+        turn(events, "", 1)
+    };
+    let long = "This change is too long to review in full in Desktop";
+    let hidden = "This change has characters that do not show, so nobody can review it in Desktop";
+    for (reason, why, help) in [
+        (long, "too long", "smaller parts"),
+        (hidden, "do not show", "by hand"),
+    ] {
+        for count in [1, 2] {
+            let agent = run(&vec![reason; count]);
+            let answer = agent.last();
+            assert_eq!((answer.status, answer.label()), ("Tool refused", "Blocked"));
+            for text in [answer.cause, &answer.tools[0].output] {
+                assert!(text.contains(why) && text.contains(help), "{text}");
+                assert!(!text.contains("Advice"), "{text}");
+            }
+        }
+    }
+    // Several reasons have no single cause. Each step still tells its own.
+    let agent = run(&[long, "a rule denies `edit_file`"]);
+    let answer = agent.last();
+    assert!(
+        answer.cause.contains("current permissions"),
+        "{}",
+        answer.cause
+    );
+    assert!(answer.tools[0].output.contains("smaller parts"));
+    assert!(answer.tools[1].output.contains("a rule denies"));
+    let agent = run(&[long, DECLINED]);
+    assert!(agent.last().cause.contains("You declined at least one"));
+    // Words that a rule only quotes are not the engine's own.
+    let agent = run(&[&format!("a rule denies `{long}`")]);
+    assert!(agent.last().cause.contains("current permissions"));
 }
 
 #[test]
@@ -2049,6 +2166,33 @@ fn working_alone_keeps_deny_rules_and_waits_for_unsaved_edits() {
         "agent"
     );
     assert!(!dir.join("denied").exists());
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn working_alone_changes_a_file_of_any_length() {
+    let (dir, data) = (fixture(), fixture());
+    let tide = "low \"tide\"\n";
+    std::fs::write(dir.join("long.txt"), tide.repeat(100_000)).unwrap();
+    let mut a = alone_turn(
+        &dir,
+        &data,
+        serde_json::json!([
+            {"tool_call":{"id":"r","name":"read_file","arguments":{"path":"long.txt"}}},
+            {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"long.txt","content":"high\n"}}}
+        ]),
+        &[],
+    );
+    wait_review(&mut a);
+    let blocked = |path: &str| path == "long.txt";
+    assert!(!a.approve_alone(blocked), "it has unsaved edits");
+    assert!(a.approve_alone(|_| false));
+    finish_alone(&mut a, |_| false);
+    assert_eq!(a.last().status, "Complete", "{}", a.last().cause);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("long.txt")).unwrap(),
+        "high\n"
+    );
 }
 
 #[test]

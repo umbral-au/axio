@@ -371,6 +371,62 @@ fn working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice(
     assert!(w.work().join("task.txt").exists());
 }
 
+/// A turn that replaces a file whose lines end as they do on Windows, too
+/// many to show.
+fn too_long(w: &Workspace, prepare: impl FnOnce(&Path)) -> Turn {
+    w.put("work/task.txt", &TIDE.repeat(LINES));
+    let read = json!({"tool_call":{"id":"r","name":"read_file","arguments":{"path":"task.txt"}}});
+    alone(w, json!([[read, write()], [{"text":"finished"}]]), prepare)
+}
+
+const TIDE: &str = "low \"tide\"\r\n";
+const LINES: usize = super::desktop::PREVIEW / TIDE.len();
+
+/// Checks that a question shows only whole lines and counts the rest.
+fn assert_shortened(asked: &Value) {
+    // An app that knows no shortened question must not take one for whole.
+    assert!(asked["preview"].is_null(), "it looks like a whole change");
+    let part = asked["part"].as_str().unwrap();
+    assert!(part.len() <= super::desktop::PREVIEW && part.len() > 1_000_000);
+    let shown = part.matches("-low \"tide\"\n\\ CRLF\n").count();
+    assert_eq!(part.lines().count(), 3 + 2 * shown, "a line was cut");
+    // The new line comes last, so it is not shown either.
+    assert_eq!(asked["omitted"], LINES - shown + 1);
+}
+
+#[test]
+fn working_alone_makes_a_change_of_any_length() {
+    let w = Workspace::new();
+    let mut turn = too_long(&w, |dir| keep(dir, 0));
+    let events = turn.end();
+    let result = result(&events);
+    assert_eq!(result["refusals"], json!([]));
+    assert_eq!(result["outcome"], "completed", "{}", turn.errors());
+    assert_shortened(&turn.asked(1));
+    assert_eq!(
+        fs::read_to_string(w.work().join("task.txt")).unwrap(),
+        "green\r\n"
+    );
+}
+
+#[test]
+fn a_long_change_waits_like_any_other_when_nobody_let_the_turn_go_on() {
+    let w = Workspace::new();
+    let path = w.work().join("task.txt");
+    let mut turn = too_long(&w, |_| {});
+    assert_shortened(&turn.asked(1));
+    std::thread::sleep(A_WHILE);
+    assert!(working(&turn.dir), "{}", turn.errors());
+    assert!(!turn.dir.join("answer-1").exists());
+    let before = fs::read_to_string(&path).unwrap();
+    assert!(before == TIDE.repeat(LINES));
+    // The file is compared as a whole, also where it was not shown.
+    fs::write(&path, before + "high\n").unwrap();
+    allow(&turn.dir, 1);
+    turn.end();
+    assert!(fs::read_to_string(&path).unwrap().ends_with("high\n"));
+}
+
 #[test]
 fn a_choice_that_cannot_be_read_counts_as_no() {
     let damaged = [

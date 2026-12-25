@@ -785,7 +785,7 @@ pub(crate) fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, 
     if verdict.decision == Decision::Deny {
         (
             format!("Refused {tool} ({call_id}): {reason}."),
-            format!("Refused: {reason}. Do not try the same call again."),
+            format!("Refused: {reason}. {}", desktop::advice(reason)),
         )
     } else {
         (
