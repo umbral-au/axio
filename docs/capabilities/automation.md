@@ -1118,6 +1118,21 @@ permission modes keep working names until the first terminal release.
       agent's writes without a timer or a second Git reader. Keep the open
       patch, page, scroll position and focus, and hold back a newer patch
       of the file being read.
+  70. Keep what a person looks at or points at in place. A message, a
+      longer prompt or a pane beside the chat moves neither the prompt's
+      buttons nor the end of the chat, and a row read further up stays on
+      screen. A file opened in Changes stays under the pointer although
+      the one above it closes. Say to the person, not to the model, why a
+      step was blocked, and offer to change what a **Read only** chat may
+      do. Find projects, chats and settings in Commands.
+- **Verification for 70.** The [reading trial](../../desktop/tests/window/reading.rs)
+  opens a pane and lengthens the prompt with both text renderers. The
+  [interaction trial](../../desktop/tests/window/interaction.rs) measures
+  the buttons with and without messages and presses the empty part of the
+  prompt box. The [window trial](../../desktop/tests/window/changes.rs)
+  opens one long file after another. [Agent tests](../../desktop/src/agent/tests.rs)
+  cover blocked steps and [picker tests](../../desktop/src/picker.rs) what
+  Commands finds.
 - **Verification for 69.** [Snapshot tests](../../desktop/src/changes.rs)
   cover new, deleted and unindexed files, hidden and withheld ones, a
   repository inside the project, full lists and the same screening as in

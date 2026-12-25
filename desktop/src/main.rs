@@ -450,7 +450,8 @@ struct Axio {
     archived: bool,
     manage: bool,
     tabs_scroll: gpui::ScrollHandle,
-    dock_width: gpui::Pixels,
+    /// Half of the space until somebody drags the edge.
+    dock_width: Option<gpui::Pixels>,
     sidebar: bool,
     unwrapped: bool,
     quiet: bool,
@@ -780,7 +781,7 @@ impl Axio {
             archived: false,
             manage: false,
             tabs_scroll: gpui::ScrollHandle::default(),
-            dock_width: px(400.),
+            dock_width: None,
             sidebar: true,
             unwrapped: false,
             quiet: false,
@@ -2383,7 +2384,7 @@ impl Axio {
             Command::Compare => self.compare(window, cx),
             Command::ReviewDraft(path) => reload = self.project_mut().review_draft(&path),
             Command::Patch(i) => {
-                self.project_mut().toggle_patch(i);
+                self.project_mut().open_row(i);
                 // A patch that was being read can have held a newer list back.
                 self.refresh_changes(window, cx);
             }

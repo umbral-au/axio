@@ -277,9 +277,7 @@ mod tests {
             .into_iter()
             .map(|(name, bg)| (format!("ring on {name}"), FOCUS_RING, bg))
             .collect();
-        for (name, fill) in [("prompt", SURFACE_PROMPT)] {
-            pairs.push((format!("ring on {name}"), FOCUS_RING, fill));
-        }
+        pairs.push(("ring on prompt".into(), FOCUS_RING, SURFACE_PROMPT));
         for (name, fill, _) in fills() {
             pairs.push((format!("ring on {name}"), FOCUS_RING, fill));
         }

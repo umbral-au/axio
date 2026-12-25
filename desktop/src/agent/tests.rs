@@ -1630,8 +1630,10 @@ fn a_blocked_step_speaks_to_the_user_and_names_a_read_only_turn() {
     let write = ("write_file", "deny", "the rule deny write_file forbids it");
     let own = ("shell", "deny", "the rule deny shell:rm * forbids it");
     let links = |agent: Agent| {
-        let mut chat = crate::project::Chat::default();
-        chat.agent = agent;
+        let chat = crate::project::Chat {
+            agent,
+            ..Default::default()
+        };
         let blocks = crate::transcript::blocks(&chat, false);
         assert!(blocks[1].text().contains("Blocked"), "{}", blocks[1].text());
         let runs = blocks.into_iter().flat_map(|b| b.runs);

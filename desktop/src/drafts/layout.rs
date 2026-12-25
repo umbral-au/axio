@@ -4,6 +4,8 @@ use crate::{Axio, px};
 
 const MAX_TABS: usize = 16;
 const MAX_CURSOR: usize = 1024 * 1024;
+// What every version saves while nobody has chosen a width for the pane.
+const DOCK_UNSET: u16 = 400;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Panes {
@@ -20,7 +22,7 @@ impl Default for Panes {
             visible: true,
             text_size: Default::default(),
             sidebar: 242,
-            dock: 400,
+            dock: DOCK_UNSET,
             terminal: None,
         }
     }
@@ -58,7 +60,7 @@ impl Axio {
         self.set_text_size(panes.text_size);
         self.sidebar = panes.visible;
         self.sidebar_width = px(f32::from(panes.sidebar));
-        self.dock_width = px(f32::from(panes.dock));
+        self.dock_width = (panes.dock != DOCK_UNSET).then(|| px(f32::from(panes.dock)));
         self.terminal_height = panes.terminal.map(|h| px(f32::from(h)));
     }
 
@@ -68,7 +70,7 @@ impl Axio {
             visible: self.sidebar,
             text_size: self.text_size,
             sidebar: size(self.sidebar_width),
-            dock: size(self.dock_width),
+            dock: self.dock_width.map_or(DOCK_UNSET, size),
             terminal: self.terminal_height.map(size),
         }
     }

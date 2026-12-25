@@ -13,7 +13,11 @@ use terminal_panes::split_width;
 #[cfg(feature = "voice-demo")]
 mod voice_demo;
 use super::*;
-pub(super) fn dock_width(wanted: gpui::Pixels, available: gpui::Pixels) -> Option<gpui::Pixels> {
+pub(super) fn dock_width(
+    wanted: Option<gpui::Pixels>,
+    available: gpui::Pixels,
+) -> Option<gpui::Pixels> {
+    let wanted = wanted.unwrap_or(available / 2.);
     (available >= px(802.)).then(|| wanted.clamp(px(386.), available - px(416.)))
 }
 use gpui::{
@@ -1544,8 +1548,7 @@ impl Render for Axio {
                         editor_height,
                         size(chat_width, room),
                         fit.margin,
-                        card.as_ref(),
-                        said.take_if(|_| near),
+                        (card.as_ref(), said.take_if(|_| near)),
                         window,
                         cx,
                     )
@@ -3017,8 +3020,7 @@ impl Axio {
             height: room,
         }: gpui::Size<gpui::Pixels>,
         margin: gpui::Pixels,
-        card: Option<&question::Card>,
-        said: Option<Said>,
+        (card, said): (Option<&question::Card>, Option<Said>),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -3421,9 +3423,12 @@ impl Axio {
 
 #[test]
 fn side_by_side_never_squeezes_the_composer_or_file_actions() {
-    assert_eq!(dock_width(px(480.), px(740.)), None);
-    assert_eq!(dock_width(px(700.), px(920.)), Some(px(504.)));
-    assert_eq!(dock_width(px(100.), px(920.)), Some(px(386.)));
+    assert_eq!(dock_width(Some(px(480.)), px(740.)), None);
+    assert_eq!(dock_width(Some(px(700.)), px(920.)), Some(px(504.)));
+    assert_eq!(dock_width(Some(px(100.)), px(920.)), Some(px(386.)));
+    // Until somebody chooses, both sides get the same.
+    assert_eq!(dock_width(None, px(1182.)), Some(px(591.)));
+    assert_eq!(dock_width(None, px(802.)), Some(px(386.)));
 }
 
 #[test]

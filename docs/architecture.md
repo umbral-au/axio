@@ -152,7 +152,8 @@ engine gave it. Ids increase in start order, so the
 [conversation](../desktop/src/transcript.rs) merges both lists by id, and
 keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
-opens or closes a line.
+opens or closes a line. Only scrolling or a selection ends following. A
+change in the view's size does not, and otherwise keeps the top row.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of

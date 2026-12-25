@@ -1039,10 +1039,11 @@ project, the review says that it turns on for the new folder too.
 
 ## Work beside a chat
 
-Use **Files** or **Changes** to open a pane beside the conversation.
-Drag the divider to resize it. In a narrow window, choose **Back to chat** to
-return to the conversation. **⌘L** focuses the prompt and keeps the pane
-open when the window has room for both. **⌘W** closes the pane.
+Use **Files** or **Changes** to open a pane beside the conversation. It
+takes half of the space until you drag the divider. In a narrow window,
+choose **Back to chat** to return to the conversation. **⌘L** focuses the
+prompt and keeps the pane open when the window has room for both. **⌘W**
+closes the pane.
 **Terminal** opens below the workspace and stays with the project.
 
 Axio checks the visible file in the background when you return to

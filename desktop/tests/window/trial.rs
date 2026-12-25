@@ -331,7 +331,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 assert_eq!(app.document.cursor(), 1);
                 assert_eq!(app.editor.text(), "keep my draft");
                 assert_eq!(app.sidebar_width, px(287.));
-                assert_eq!(app.dock_width, px(463.));
+                assert_eq!(app.dock_width, Some(px(463.)));
                 assert_eq!(app.text_size.percent(), 110);
                 assert!(!p.work.busy() && p.work.shell().is_none());
                 assert!(p.work.chats.iter().all(|c| c.agent.history.is_empty()));
@@ -1427,7 +1427,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.sidebar_width = px(287.);
-            app.dock_width = px(463.);
+            app.dock_width = Some(px(463.));
             app.capture();
             app.begin_recovery(&data, false, true, w, cx);
             assert!(app.project().drafts.is_some());

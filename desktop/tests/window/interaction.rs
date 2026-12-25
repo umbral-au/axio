@@ -392,8 +392,12 @@ pub async fn history_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (width, sidebar, size) = handle
         .update(cx, |app, _, _| {
             let old = (app.dock_width, app.sidebar, app.text_size);
+            // A saved width that nobody chose is still half of the space.
+            app.dock_width = Some(px(700.));
+            app.apply_panes(crate::drafts::Panes::default());
+            assert_eq!(app.dock_width, None);
             app.sidebar = false;
-            app.dock_width = px(386.);
+            app.dock_width = Some(px(386.));
             old
         })
         .unwrap();
@@ -470,7 +474,7 @@ pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, _| {
             let old = (app.dock_width, app.sidebar, app.text_size);
             app.sidebar = false;
-            app.dock_width = px(386.);
+            app.dock_width = Some(px(386.));
             old
         })
         .unwrap();
@@ -596,7 +600,7 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
         .update(cx, |app, _, _| {
             let old = (app.dock_width, app.sidebar, app.text_size);
             app.sidebar = false;
-            app.dock_width = px(2000.);
+            app.dock_width = Some(px(2000.));
             assert!(app.project().dock.is_some());
             old
         })

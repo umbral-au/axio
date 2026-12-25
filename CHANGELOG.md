@@ -336,6 +336,10 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   - A blocked step tells you why instead of telling the model what to do.
     In a **Read only** chat it offers to change that.
   - What a chat may do has the same three names everywhere.
+  - Files and Changes open at half of the space instead of 400 pixels. The
+    end of the chat stays in view when they open and when your prompt grows.
+  - A file you open in Changes starts where you clicked it. After a long
+    file above it had closed, it could start far down or at its end.
   - Commands finds open and recent projects, chats and every setting by name.
   - The header names the project, and the model's button drops the provider
     so that the model's own name fits.

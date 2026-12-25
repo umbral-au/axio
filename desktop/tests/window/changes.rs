@@ -201,9 +201,60 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().change_scope == Scope::Staged && list(app).nothing());
         })
         .unwrap();
+    opened_rows(handle, cx, &root).await;
     long_change(handle, cx, &root).await;
     stage_and_commit(handle, cx, &root).await;
     eprintln!("Live changes passed. New files, an open patch, focus and one reader at a time.");
+}
+
+// The next file opens where it was clicked although the long one above it
+// closes, and one far down moves up so that its change can be read.
+async fn opened_rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
+    let long: String = (1..=900).map(|n| format!("tide {n}\n")).collect();
+    let names = ["a-coast.txt", "m-reef.txt"];
+    // Rows below the second file let it be scrolled up.
+    let small: Vec<_> = (10..40).map(|n| format!("z-{n}.txt")).collect();
+    for name in names {
+        std::fs::write(root.join(name), &long).unwrap();
+    }
+    for name in &small {
+        std::fs::write(root.join(name), "tide\n").unwrap();
+    }
+    act(handle, cx, Command::CompareScope(Scope::All));
+    until(handle, cx, "two long files", settled).await;
+    let find = |cx: &mut AsyncApp, name: &str| {
+        let file = handle.read_with(cx, |app, _| row(app, name));
+        file.unwrap().unwrap()
+    };
+    let (first, last) = (find(cx, names[0]), find(cx, names[1]));
+    let view = handle
+        .read_with(cx, |app, _| app.project().change_scroll.bounds())
+        .unwrap();
+    for (share, stays) in [(0.2, true), (0.8, false)] {
+        act(handle, cx, Command::Patch(first));
+        let shown = view.top() + view.size.height * share;
+        let from = top(handle, cx, names[1]);
+        handle
+            .read_with(cx, |app, _| {
+                assert_eq!(app.project().patch, Some(first));
+                let scroll = &app.project().change_scroll;
+                scroll.set_offset(scroll.offset() + point(px(0.), shown - from));
+            })
+            .unwrap();
+        assert!((top(handle, cx, names[1]) - shown).abs() <= px(1.));
+        act(handle, cx, Command::Patch(last));
+        let expected = if stays { shown } else { view.top() };
+        let now = top(handle, cx, names[1]);
+        assert!(
+            (now - expected).abs() <= px(1.),
+            "a file clicked at {shown:?} opened at {now:?}"
+        );
+        act(handle, cx, Command::Patch(last));
+        draw(handle, cx);
+    }
+    for name in names.into_iter().chain(small.iter().map(String::as_str)) {
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
 }
 
 // Three small edits far apart in a file of 3,000 lines, and nothing else.
