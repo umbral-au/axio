@@ -77,6 +77,31 @@ fn output_keeps_what_tells_why_a_command_failed() {
         ("    total([])\n    ~~~~~^^^^".into(), String::new()),
         ("a\tb\n1234567\tc".into(), "a       b\n1234567 c".into()),
         ("one\n\n\ntwo".into(), String::new()),
+        // Diagnostics about a source file with a name like that of a secret.
+        (
+            "src/token.rs:12:5: error[E0425]: cannot find `tide`".into(),
+            String::new(),
+        ),
+        (
+            "src/auth.c:4:2: fatal error: tide.h: No such file".into(),
+            String::new(),
+        ),
+        (
+            "tests/test_auth.py:12: AssertionError".into(),
+            String::new(),
+        ),
+        ("    at login (src/auth.js:12:5)".into(), String::new()),
+        // What tests and tools say about themselves.
+        ("--- PASS: TestTide (0.00s)".into(), String::new()),
+        ("12 tests passed: 3 skipped".into(), String::new()),
+        ("======= test_token =======".into(), String::new()),
+        ("  --token <TOKEN>  Reads the tide".into(), String::new()),
+        ("sort -u tide.txt".into(), String::new()),
+        // Colours, titles and links that a program sent to a terminal.
+        (
+            "\u{1b}[1;31merror\u{1b}[0m: \u{1b}]8;;tide\u{1b}\\low\u{1b}]8;;\u{7} \u{9b}2Jtide\u{1b}(B".into(),
+            "error: low tide".into(),
+        ),
     ] {
         let expected = if expected.is_empty() {
             text.clone()
@@ -175,6 +200,43 @@ fn output_hides_every_shape_of_secret() {
         ("--out=/srv/api_key=hunter2".into(), "hunter2"),
         (format!("KeyError: 'sk-proj-{mixed}'"), "Ab12"),
         ("KeyError: token=hunter2".into(), "hunter2"),
+        // With spaces around the sign, in brackets and in other forms.
+        ("PASSWORD = \"hunter2\"".into(), "hunter2"),
+        ("api_key : hunter2".into(), "hunter2"),
+        ("config[\"password\"] = \"hunter2\"".into(), "hunter2"),
+        ("tokens[0]=hunter2".into(), "hunter2"),
+        ("DB_PASS=hunter2".into(), "hunter2"),
+        ("dbPass: hunter2".into(), "hunter2"),
+        ("pass=hunter2".into(), "hunter2"),
+        ("passphrase: hunter2".into(), "hunter2"),
+        // Behind a place in a source file, whatever stands there.
+        ("src/token.rs:12: hunter2".into(), "hunter2"),
+        ("src/token.rs:12:hunter2".into(), "hunter2"),
+        ("src/token.rs:12:5:hunter2".into(), "hunter2"),
+        (
+            "src/auth.go:4: const password string = \"hunter2\"".into(),
+            "hunter2",
+        ),
+        ("src/auth.py:12: login('bob', 'hunter2')".into(), "hunter2"),
+        (
+            "src/auth.py:12: error: password hunter2 is wrong".into(),
+            "hunter2",
+        ),
+        ("at src/auth.py:12, password hunter2".into(), "hunter2"),
+        // Options that name a secret, or a user with one.
+        ("deploy --password hunter2 now".into(), "hunter2"),
+        ("deploy --token hunter2".into(), "hunter2"),
+        ("deploy --token \"hunter2 tide\"".into(), "tide"),
+        ("keytool -storepass hunter2".into(), "hunter2"),
+        ("curl -u bob:hunter2 tide".into(), "hunter2"),
+        ("curl -u \"bob:my hunter2\"".into(), "hunter2"),
+        ("curl -ubob:hunter2 tide".into(), "hunter2"),
+        ("curl --user=bob:hunter2 tide".into(), "hunter2"),
+        ("['deploy', '--password', 'hunter2']".into(), "hunter2"),
+        // Colours in a name must not hide what it is.
+        ("pass\u{1b}[31mword\u{1b}[0m=hunter2".into(), "hunter2"),
+        ("api\u{9b}1m_key: hunter2".into(), "hunter2"),
+        ("tok\u{1b}]0;tide\u{7}en=hunter2".into(), "hunter2"),
         // Bearer and basic headers.
         ("Authorization: Bearer abc/def".into(), "abc/def"),
         ("< bearer   /abc/def".into(), "abc/def"),
