@@ -23,7 +23,7 @@ pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut Ap
     }
 }
 
-fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             w.refresh();
@@ -327,7 +327,13 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
     trial.edit(cx);
     act(handle, cx, Command::CompareScope(Scope::Untracked));
     compared(handle, cx).await;
-    press(handle, cx, "delta-0");
+    let row = handle
+        .read_with(cx, |app, _| {
+            let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+            format!("delta-New-{}", snapshot.files[0].path)
+        })
+        .unwrap();
+    press(handle, cx, gpui::SharedString::from(row));
     trial.answers(cx, "A file in Changes");
     #[cfg(feature = "window-trial")]
     {

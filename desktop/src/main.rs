@@ -985,7 +985,10 @@ impl Axio {
     // Shortcuts and menus start from the focused element, so with nothing
     // drawn there none of them would reach the app. GPUI calls this only then.
     fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.is_some() {
+        if let Some(picker) = &mut self.picker {
+            // A Return that still waits for its results counts only while the
+            // field keeps the keyboard.
+            picker.pending_open = None;
             window.focus(&self.field.view.focus_handle(cx), cx);
             self.field.focus_text();
         } else {
