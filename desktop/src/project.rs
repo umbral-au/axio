@@ -880,6 +880,11 @@ impl Project {
     pub fn editing(&self) -> bool {
         self.dock == Some(Dock::Editor) && self.active.is_some()
     }
+    // Unsaved edits stay the target of Save when Changes, Files or the chat
+    // cover the editor. Without any, Save there offers to keep the prompt.
+    pub fn saves_file(&self) -> bool {
+        self.editing() || self.current().is_some_and(Buffer::dirty)
+    }
     // Opening buffers during layout recovery isn't a visit. Only remember
     // files actually shown in the editor, independently of tab order.
     pub fn record_visit(&mut self) {
@@ -1706,6 +1711,27 @@ mod tests {
             fs::read_to_string(root.join("README.md")).unwrap(),
             "external"
         );
+    }
+
+    #[test]
+    fn save_reaches_unsaved_edits_behind_another_pane() {
+        let root = fixture();
+        let mut p = Project::open(&root).unwrap();
+        assert!(!p.saves_file());
+        p.select("README.md").unwrap();
+        p.dock = Some(Dock::Editor);
+        assert!(p.saves_file());
+        for dock in [Some(Dock::Changes), Some(Dock::Files), None] {
+            p.dock = dock;
+            assert!(!p.saves_file(), "nothing to save in the file");
+            p.edit("draft".into());
+            assert!(p.saves_file());
+            p.save().unwrap();
+            assert_eq!(fs::read_to_string(root.join("README.md")).unwrap(), "draft");
+            assert!(!p.saves_file());
+            p.edit("later".into());
+            p.save().unwrap();
+        }
     }
 
     #[test]

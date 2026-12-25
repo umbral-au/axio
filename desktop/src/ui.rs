@@ -597,7 +597,11 @@ fn face(
     save: bool,
 ) -> Stateful<Div> {
     let label = label.into();
-    row()
+    let id = id.into();
+    let control = row();
+    #[cfg(feature = "navigation-trial")]
+    let control = control.on_children_prepainted(runner::watch(id.clone()));
+    control
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())

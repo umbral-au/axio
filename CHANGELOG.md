@@ -312,6 +312,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
+  in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
+  hiding the sidebar or closing a dialog such as **History…**, they did
+  nothing until you clicked into a text field, and an edited file stayed
+  unsaved with no message. ⌘S or Ctrl+S now also saves an edited file while
+  Changes, Files or the chat covers it, and names the file it saved.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - `axio ask` now runs as a [background job of a script](README.md#run-one-task)
   (`axio ask … &`) instead of stopping with "Could not register the
   interrupt handler". Ctrl+C leaves it running, as it does other

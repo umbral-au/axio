@@ -839,6 +839,7 @@ impl Axio {
             cx.notify();
         })
         .detach();
+        cx.on_focus_lost(window, Self::keep_keyboard).detach();
         app.display(window, cx);
         if app.expects_turns() {
             app.watch_work(window, cx);
@@ -970,7 +971,28 @@ impl Axio {
             window.focus(&self.document.view.focus_handle(cx), cx);
             self.document.focus_text();
         } else {
-            self.focus_editor(window, cx);
+            // In a narrow window the side pane covers the prompt. Use a
+            // persistent target there, since the controls in the pane can be
+            // replaced on the next draw.
+            match self.project().dock.filter(|_| self.compact(window)) {
+                Some(Dock::Files) => window.focus(&self.file_browser.focus, cx),
+                Some(Dock::Changes) => window.focus(&self.dock_focus, cx),
+                _ => self.focus_editor(window, cx),
+            }
+        }
+    }
+    // A click focuses a control, and what it does can remove that control.
+    // Shortcuts and menus start from the focused element, so with nothing
+    // drawn there none of them would reach the app. GPUI calls this only then.
+    fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            window.focus(&self.field.view.focus_handle(cx), cx);
+            self.field.focus_text();
+        } else {
+            self.focus_surface(window, cx);
+        }
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
         }
     }
     // The regions on screen, in reading order.
@@ -2640,11 +2662,17 @@ impl Axio {
                     Err(e) => self.fail(e.to_string()),
                 }
             }
-            Command::Save if self.project().editing() => match self.project_mut().save() {
+            Command::Save if self.project().saves_file() => match self.project_mut().save() {
                 Ok(()) => {
                     self.sync_saved_file();
-                    self.tell("Saved to disk");
-                    reload = self.project().review;
+                    let p = self.project();
+                    reload = p.review && p.editing();
+                    if p.editing() {
+                        self.tell("Saved to disk");
+                    } else {
+                        // The file is out of sight, so say which one it was.
+                        self.tell(format!("Saved {}", p.active.as_deref().unwrap()));
+                    }
                     self.project_mut().stale |= work::outdates(work::Activity::Saved);
                     self.project_mut().review = false
                 }
