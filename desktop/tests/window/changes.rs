@@ -201,10 +201,29 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().change_scope == Scope::Staged && list(app).nothing());
         })
         .unwrap();
+    back_by_name(handle, cx);
     opened_rows(handle, cx, &root).await;
     long_change(handle, cx, &root).await;
     stage_and_commit(handle, cx, &root).await;
     eprintln!("Live changes passed. New files, an open patch, focus and one reader at a time.");
+}
+
+// Commands finds a chat by its name from anywhere.
+fn back_by_name(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            let (project, chat) = (app.index, app.project().selected);
+            let name = app.project().chat().label();
+            app.act(Command::NewChat, w, cx);
+            assert_ne!(app.project().selected, chat);
+            app.act(Command::Commands, w, cx);
+            app.field.set(&name, 8, name.len(), "", cx);
+            app.update_picker(0, w, cx);
+            app.choose(w, cx);
+            assert!(app.picker.is_none(), "Commands did not find {name}");
+            assert_eq!((app.index, app.project().selected), (project, chat));
+        })
+        .unwrap();
 }
 
 // The next file opens where it was clicked although the long one above it
