@@ -54,8 +54,8 @@ fn setup_help() -> String {
     let help = crate::HELP
         .replacen("| axio [--help", "| axio [demo | --help", 1)
         .replacen(
-            "  -h, --help ",
-            "  demo             Stream counts for one line of stdin offline (temporary)\n  -h, --help ",
+            "  help, -h, --help ",
+            "  demo             Stream counts for one line of stdin offline (temporary)\n  help, -h, --help ",
             1,
         );
     format!("{help}\n")
