@@ -1,4 +1,5 @@
 use super::*;
+use crate::drafts::tests::{choice, earlier_choices};
 use crate::project::fixture;
 
 fn row(path: &Path, time: u64) -> Row {
@@ -414,5 +415,29 @@ fn the_list_of_chats_keeps_the_latest_and_stays_bounded() {
     p.chat_mut().agent.session = Some("tide".into());
     let chats = rows(&[Project::default(), p], 1, 20).remove(0).chats;
     assert_eq!(chats.len(), CHATS);
-    assert!(chats.last().unwrap().is("tide") && !chats[0].is("old-0"));
+    assert!(
+        chats.last().unwrap().key == fingerprint(b"tide") && chats[0].key != fingerprint(b"old-0")
+    );
+}
+
+#[test]
+fn chats_of_the_last_window_do_not_push_out_the_other_ones_to_find() {
+    let (base, root) = (fixture(), fixture());
+    let rows = (0..MAX_COUNT).map(|n| choice(format!("old-{n}"), "", n < 9, 10));
+    earlier_choices(&root, &base, 10, rows.collect());
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 20).unwrap();
+    p.left = (0..CHATS).map(|n| left(&format!("open-{n}"), 5)).collect();
+    let wanted = p.wanted_chats();
+    assert_eq!(wanted.len(), CHATS + MAX_COUNT);
+    assert!(p.organized_keys().iter().all(|key| wanted.contains(key)));
+    // Those that the sidebar shows without a search come first.
+    let shown = p.left.iter().map(|left| &left.key).cloned();
+    let shown: Vec<_> = shown
+        .chain((0..9).map(|n| fingerprint(format!("old-{n}").as_bytes())))
+        .collect();
+    assert!(shown.iter().all(|key| wanted[..CHATS + 9].contains(key)));
+    // An incomplete list doesn't end what a later launch opens.
+    p.found_chats(&wanted, vec![]);
+    assert_eq!(p.left.len(), CHATS);
 }

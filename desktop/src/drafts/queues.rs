@@ -321,15 +321,14 @@ impl Project {
     }
 
     // For the saved chat being opened, after the user chose to recover.
-    pub fn attach_queue(&mut self, chat: &mut Chat, id: &str, now: u64) {
+    pub fn attach_queue(&mut self, chat: &mut Chat, key: &str, now: u64) {
         let Some(active) = &mut self.queues else {
             return;
         };
-        let key = fingerprint(id.as_bytes());
         if let Some(i) = active
             .waiting
             .iter()
-            .position(|r| r.chat.as_ref() == Some(&key))
+            .position(|r| r.chat.as_deref() == Some(key))
         {
             let mut items = active.waiting.remove(i).items;
             items.retain(|i| !expired(i, now));
@@ -412,16 +411,15 @@ impl Project {
                 .is_none_or(|q| q.failed || q.skipped > 0)
     }
 
-    pub fn waiting_follow_ups(&self, session: Option<&str>) -> usize {
+    pub fn waiting_follow_ups(&self, chat: Option<&str>) -> usize {
         let Some(active) = &self.queues else { return 0 };
         if active.waiting.is_empty() {
             return 0;
         }
-        let key = session.map(|id| fingerprint(id.as_bytes()));
         active
             .waiting
             .iter()
-            .filter(|row| key.is_none() || row.chat == key)
+            .filter(|row| chat.is_none() || row.chat.as_deref() == chat)
             .map(|row| row.items.len())
             .sum()
     }

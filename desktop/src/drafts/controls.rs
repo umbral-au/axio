@@ -570,7 +570,7 @@ impl Axio {
             Ok(false) => {}
             Ok(true) => self.tell("That name may contain sensitive text. It stays in this window."),
             Err(_) => self.fail(
-                "Chat changes kept in this window only. Check storage or the 128-chat limit.",
+                "Chat changes kept in this window only. Check storage, or remove some if 1,024 chats here have a name or pin.",
             ),
         }
     }

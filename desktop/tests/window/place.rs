@@ -236,11 +236,11 @@ async fn check_listed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let Some(chat) = p.kept_chats().into_iter().find(|c| c.id == "spring-tide") else {
                 return false;
             };
-            let left = p.left_open(&chat.id).unwrap();
+            let left = p.left_open(chat).unwrap();
             // No turn ran here, so there is no result to repeat.
             assert_eq!((left.state, left.unread), (None, true));
             assert_eq!(p.saved_label(chat), NAME);
-            assert!(p.is_pinned(&chat.id));
+            assert!(p.is_pinned(chat));
             true
         })
         .unwrap()

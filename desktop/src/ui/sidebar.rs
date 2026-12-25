@@ -442,8 +442,8 @@ impl Axio {
                     }
                 }
                 for chat in saved {
-                    let waiting = p.waiting_follow_ups(Some(&chat.id));
-                    let left = p.left_open(&chat.id);
+                    let waiting = p.waiting_follow_ups(Some(&chat.key));
+                    let left = p.left_open(chat);
                     let unread = left.is_some_and(|left| left.unread);
                     let ended = left
                         .and_then(|left| left.state)
@@ -462,7 +462,7 @@ impl Axio {
                         "{}{label} · {state}",
                         if self.archived {
                             "Restore "
-                        } else if p.is_pinned(&chat.id) {
+                        } else if p.is_pinned(chat) {
                             "Pinned · "
                         } else {
                             ""
@@ -484,7 +484,7 @@ impl Axio {
                             } else {
                                 label.clone()
                             },
-                            if p.is_pinned(&chat.id) {
+                            if p.is_pinned(chat) {
                                 Icon::Pin
                             } else {
                                 Icon::Chat

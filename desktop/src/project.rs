@@ -743,9 +743,9 @@ impl Project {
             transcript: Some(parts),
             ..Default::default()
         };
-        self.apply_organization(&mut chat, &row.id);
-        self.attach_queue(&mut chat, &row.id, crate::drafts::now());
-        self.left.retain(|left| !left.is(&row.id));
+        self.apply_organization(&mut chat, &row.key);
+        self.attach_queue(&mut chat, &row.key, crate::drafts::now());
+        self.left.retain(|left| left.key != row.key);
         chat.agent.session = Some(row.id);
         self.work.chats.push(chat);
         self.work.chats.len() - 1
@@ -764,9 +764,10 @@ impl Project {
             return i;
         }
         if let Some(id) = session {
-            self.apply_organization(&mut turn, &id);
-            self.attach_queue(&mut turn, &id, crate::drafts::now());
-            self.left.retain(|left| !left.is(&id));
+            let key = crate::drafts::fingerprint(id.as_bytes());
+            self.apply_organization(&mut turn, &key);
+            self.attach_queue(&mut turn, &key, crate::drafts::now());
+            self.left.retain(|left| left.key != key);
             turn.archived = false;
         }
         self.work.chats.push(turn);
@@ -2010,6 +2011,7 @@ fn reopening_a_saved_chat_leaves_a_draft_in_its_original_chat() {
     p.chat_mut().note = "not sent".into();
     let row = crate::saved::Saved {
         id: "local-01".into(),
+        key: crate::drafts::fingerprint(b"local-01"),
         title: "Night shift".into(),
         state: "ready",
         turns: 2,

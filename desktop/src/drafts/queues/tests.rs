@@ -5,6 +5,7 @@ use crate::saved::Saved;
 fn row(id: &str) -> Saved {
     Saved {
         id: id.into(),
+        key: fingerprint(id.as_bytes()),
         title: "saved title".into(),
         turns: 1,
         state: "ready",
@@ -182,15 +183,21 @@ fn a_queue_returns_to_its_own_chat_in_order_after_process_loss() {
     // choosing them is refused.
     p.check_queues(&data, now());
     assert!(p.queues_found && p.queue_recovery() == "Copies found");
-    assert_eq!(p.waiting_follow_ups(Some("private-alpha")), 0);
+    assert_eq!(
+        p.waiting_follow_ups(Some(&fingerprint(b"private-alpha"))),
+        0
+    );
     assert!(p.enable_queues(&data, false, now()).is_err());
     assert!(p.work.chats.len() == 1 && p.chat().follow_ups.is_empty());
     let early = p.restore(row("private-beta"), vec![]);
     assert!(p.work.chats[early].follow_ups.is_empty());
 
     assert_eq!(p.enable_queues(&data, true, now()).unwrap(), (1, 4));
-    assert_eq!(p.waiting_follow_ups(Some("private-alpha")), 4);
-    assert_eq!(p.waiting_follow_ups(Some("private-beta")), 0);
+    assert_eq!(
+        p.waiting_follow_ups(Some(&fingerprint(b"private-alpha"))),
+        4
+    );
+    assert_eq!(p.waiting_follow_ups(Some(&fingerprint(b"private-beta"))), 0);
     assert_eq!(p.queue_summary(), "On · 4 waiting");
     assert_eq!((p.selected, p.chat().note.as_str()), (0, "unrelated"));
     assert!(p.chat().follow_ups.is_empty());
@@ -205,7 +212,10 @@ fn a_queue_returns_to_its_own_chat_in_order_after_process_loss() {
     let other = p.restore(row("private-gamma"), vec![]);
     assert!(p.work.chats[other].follow_ups.is_empty());
     let own = p.restore(row("private-alpha"), vec![]);
-    assert_eq!(p.waiting_follow_ups(Some("private-alpha")), 0);
+    assert_eq!(
+        p.waiting_follow_ups(Some(&fingerprint(b"private-alpha"))),
+        0
+    );
     assert_eq!(p.queue_summary(), "On");
     assert_eq!(
         texts(&p.work.chats[own]),
@@ -318,7 +328,7 @@ fn each_item_expires_seven_days_after_it_was_queued() {
     assert_eq!(q.enable_queues(&data, true, 199 + TTL).unwrap(), (0, 1));
     // The saved chat can open long after recovery.
     let mut chat = Chat::default();
-    q.attach_queue(&mut chat, "late", 200 + TTL);
+    q.attach_queue(&mut chat, &fingerprint(b"late"), 200 + TTL);
     assert!(chat.follow_ups.is_empty());
     q.save_queues(200 + TTL).unwrap();
     assert!(!path.exists());

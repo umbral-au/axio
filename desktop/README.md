@@ -1555,17 +1555,19 @@ name and choose **Reset** to use the original title again. Choose a row
 in **Archived chats** to restore it. Archiving leaves the saved session
 intact.
 
-Axio keeps these choices for the next launch, for up to 128 chats in each
-folder. A new chat is included once its first turn has a saved session.
+Axio keeps these choices for the next launch, for up to 1,024 chats in
+each folder. A new chat is included once its first turn has a saved session.
 Only the names you enter, pins and archive choices are kept, never unsent
 text, generated titles or messages. On macOS and Linux they are private,
 unencrypted files in the Axio data folder. On Windows they are encrypted
 for your account. Avoid secrets in names. Axio skips some sensitive names
 and says so, but cannot detect all of them.
 
-They stay as long as the saved chat does. To delete them for a project,
-choose **Settings → Names and pins…** and **Delete**. Open chats keep
-theirs until you close the window.
+They don't expire. Once a folder has 1,024, the next one replaces the
+oldest choice for a chat that Axio can no longer find, or else for one that
+is only archived. Names and pins of the other chats are never replaced. To
+delete all of them for a project, choose **Settings → Names and pins…** and
+**Delete**. Open chats keep theirs until you close the window.
 
 Pinned chats are listed as soon as you open their folder. Choose **Load
 saved chats** for the others. Search by a custom name or open **Archived

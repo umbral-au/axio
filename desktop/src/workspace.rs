@@ -748,7 +748,7 @@ impl Axio {
                     let organized = saved::selected(&exe, &root, &keys)?;
                     Ok(History::List(rows, keys, organized))
                 }
-                Some(s) if keys.contains(&drafts::fingerprint(s.id.as_bytes())) => {
+                Some(s) if keys.contains(&s.key) => {
                     saved::transcript_selected(&exe, &root, &s.id, lookup.as_ref())
                         .map(|text| History::Transcript(s, text))
                 }
@@ -798,7 +798,7 @@ impl Axio {
                         let newer = rows.offset > 0;
                         let older = rows.offset_for(saved::Direction::Older).is_some();
                         let paged = newer || older;
-                        p.found_chats(&asked, organized, drafts::now());
+                        p.found_chats(&asked, organized);
                         if let Some(search) = search {
                             p.saved_matches = Some((search, rows));
                         } else {

@@ -1801,17 +1801,21 @@ Desktop keeps excerpts in memory for the requested search.
 
 `--select-stdin` instead accepts 1–128 distinct lowercase SHA-256 hashes
 of UTF-8 session IDs, one per line. The selector filters names before
-opening headers and still checks the workspace. Desktop uses it only on
-explicit history requests to include organized chats outside the current
-page and recheck an exact match before export.
+opening headers and still checks the workspace. Desktop uses it when a
+project opens and on history requests, to include organized chats outside the
+current page, and to recheck an exact match before export. It asks for more
+than 128 in several requests and uses none of the answers if one fails.
 
 Desktop keeps the names, pins and archive choices that the user gives chats
 under `desktop/chats/<project hash>/chats.json` in the data directory. The
 first such choice in a project makes the file. It has its own lease, version
 check and atomic replacement, separate from draft recovery. It records
 session ID hashes, manually entered names, pins, archive flags and change
-times. A row goes when the engine no longer has that session and the choice
-is at least seven days old. Opening a project finds its pinned chats by
+times, for up to 1,024 chats in at most 512 KiB. A list that lacks a session
+never removes its row, because a list can be incomplete. Only a full file
+drops one row for each new one: the oldest whose session was missing from
+the latest list, or else the oldest that is only archived. A change time
+later than the clock counts as now. Opening a project finds its chats by
 their hashes, without reading other sessions. Removing the project also
 deletes this file. The file can contain sensitive names even with the
 draft store’s text filter. It uses owner-only permissions on Unix and

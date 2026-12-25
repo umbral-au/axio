@@ -870,6 +870,7 @@ fn layout_retains_the_active_tab_in_a_bounded_set_and_expires_while_idle() {
 fn history_row(name: &str) -> crate::saved::Saved {
     crate::saved::Saved {
         id: name.into(),
+        key: fingerprint(name.as_bytes()),
         title: "private prompt".into(),
         turns: 1,
         state: "ready",
@@ -926,33 +927,90 @@ fn organization_never_keeps_generated_names_drafts_or_session_ids() {
     assert!(!path.exists());
 }
 
+// Writes the choices that earlier windows left for a project.
+pub(super) fn earlier_choices(root: &Path, base: &Path, updated: u64, rows: Vec<(String, Value)>) {
+    let mut p = Project::open(root).unwrap();
+    let i = p.restore(history_row("first"), vec![]);
+    p.work.chats[i].pinned = true;
+    p.remember_chat(base, i, 1).unwrap();
+    let path = CHAT_FILE.path(base, &p.root);
+    drop(p);
+    let mut doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    doc["updated"] = updated.into();
+    let rows = rows
+        .into_iter()
+        .map(|(id, row)| (fingerprint(id.as_bytes()), row));
+    doc["chats"] = Value::Object(rows.collect());
+    fs::write(&path, doc.to_string()).unwrap();
+}
+
+pub(super) fn choice(
+    id: impl Into<String>,
+    title: &str,
+    pinned: bool,
+    changed: u64,
+) -> (String, Value) {
+    let row = json!({"pinned":pinned,"archived":!pinned,"title":title,"changed":changed});
+    (id.into(), row)
+}
+
 #[test]
-fn names_and_pins_last_as_long_as_their_chat() {
+fn names_and_pins_stay_when_a_list_lacks_their_chat() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
-    for (id, time) in [("kept", 10), ("deleted", 10), ("deleted lately", 5 * TTL)] {
+    for id in ["kept", "missing"] {
         let i = p.restore(history_row(id), vec![]);
         p.work.chats[i].pinned = true;
-        p.remember_chat(&base, i, time).unwrap();
+        p.remember_chat(&base, i, 10).unwrap();
     }
     drop(p);
     let mut p = Project::open(&root).unwrap();
-    let now = 5 * TTL + 1;
+    let now = 5 * TTL;
     p.open_organization(&base, now).unwrap();
-    assert_eq!(p.organized_keys().len(), 3, "a pin expired");
-    // The engine still knows one of them.
     let asked = p.organized_keys();
-    p.found_chats(&asked, vec![history_row("kept")], now);
-    let mut left = [fingerprint(b"kept"), fingerprint(b"deleted lately")];
-    left.sort();
-    assert_eq!(p.organized_keys(), left);
+    assert_eq!(asked.len(), 2, "a pin expired");
+    p.found_chats(&asked, vec![history_row("kept")]);
+    p.found_chats(&asked, vec![]);
+    assert_eq!(p.organized_keys(), asked);
     drop(p);
     let mut p = Project::open(&root).unwrap();
     p.open_organization(&base, now).unwrap();
-    assert_eq!(p.organized_keys(), left, "the deleted chat came back");
-    // What was asked before a later choice says nothing about that choice.
-    p.found_chats(&[], vec![], 9 * TTL);
-    assert_eq!(p.organized_keys().len(), 2);
+    assert_eq!(p.organized_keys(), asked);
+}
+
+#[test]
+fn every_choice_is_kept_beyond_one_request_for_chats() {
+    let (root, base) = (fixture(), fixture());
+    let rows = (0..MAX_COUNT).map(|n| choice(format!("old-{n}"), "", n % 2 == 0, 10));
+    earlier_choices(&root, &base, 10, rows.collect());
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 20).unwrap();
+    let i = p.restore(history_row("extra"), vec![]);
+    p.work.chats[i].archived = true;
+    p.remember_chat(&base, i, 21).unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 22).unwrap();
+    assert_eq!(p.organized_keys().len(), MAX_COUNT + 1);
+}
+
+#[test]
+fn a_later_time_in_the_list_of_choices_counts_as_now() {
+    let (root, base) = (fixture(), fixture());
+    let rows = vec![choice("tide", "Lagoon", true, 101)];
+    earlier_choices(&root, &base, 101, rows);
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 100).unwrap();
+    let i = p.restore(history_row("tide"), vec![]);
+    assert_eq!(p.work.chats[i].custom_title, "Lagoon");
+    p.work.chats[i].custom_title = "Reef".into();
+    // The clock moves back while the window is open.
+    p.remember_chat(&base, i, 40).unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 30).unwrap();
+    let i = p.restore(history_row("tide"), vec![]);
+    assert_eq!(p.work.chats[i].custom_title, "Reef");
 }
 
 #[test]
@@ -1042,7 +1100,7 @@ fn organization_preflight_keeps_draft_copies_if_settings_changed() {
 }
 
 #[test]
-fn organization_capacity_is_atomic_and_sessionless_choices_wait_for_an_id() {
+fn a_choice_waits_until_its_chat_has_an_id() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
     p.chat_mut().pinned = true;
@@ -1053,22 +1111,70 @@ fn organization_capacity_is_atomic_and_sessionless_choices_wait_for_an_id() {
     p.remember_chat(&base, 0, 11).unwrap();
     assert!(!p.chat().remember_pending);
     assert_eq!(p.organized_keys(), [fingerprint(b"assigned")]);
-    for n in 1..MAX_COUNT {
-        let i = p.restore(history_row(&n.to_string()), vec![]);
-        p.work.chats[i].pinned = true;
-        p.remember_chat(&base, i, 12).unwrap();
+}
+
+#[test]
+fn a_full_list_of_choices_drops_missing_and_then_archived_chats() {
+    const CAP: usize = 1024;
+    let (root, base) = (fixture(), fixture());
+    // The longest names that fit, so the file limit has to fit them too.
+    let name = "\u{1f30a}".repeat(80);
+    let rows = (0..CAP - 4)
+        .map(|n| choice(format!("named-{n}"), &name, n % 2 == 0, 5))
+        .chain([
+            choice("gone", "Tide", true, 9),
+            choice("archived first", "", false, 7),
+            choice("archived later", "", false, 8),
+            choice("pinned", "", true, 6),
+        ]);
+    earlier_choices(&root, &base, 10, rows.collect());
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 20).unwrap();
+    let asked = p.wanted_chats();
+    assert_eq!(asked.len(), CAP);
+    let gone = fingerprint(b"gone");
+    let found = asked.iter().filter(|key| **key != gone);
+    let found = found.map(|key| crate::saved::Saved {
+        key: key.clone(),
+        ..history_row(key)
+    });
+    p.found_chats(&asked, found.collect());
+    let remember = |p: &mut Project, id: &str| {
+        let i = p.restore(history_row(id), vec![]);
+        p.work.chats[i].custom_title = format!("New {id}");
+        p.remember_chat(&base, i, 21)
+    };
+    for (id, dropped) in [
+        ("one", "gone"),
+        ("two", "archived first"),
+        ("three", "archived later"),
+    ] {
+        let before = p.organized_keys();
+        assert!(before.contains(&fingerprint(dropped.as_bytes())));
+        remember(&mut p, id).unwrap();
+        let mut after = p.organized_keys();
+        assert_eq!(after.len(), CAP);
+        after.retain(|key| !before.contains(key));
+        assert_eq!(after, [fingerprint(id.as_bytes())]);
+        assert!(
+            !p.organized_keys()
+                .contains(&fingerprint(dropped.as_bytes()))
+        );
     }
+    // Everything left has a name or a pin, so a new choice has to wait.
     let path = CHAT_FILE.path(&base, &p.root);
     let before = fs::read(&path).unwrap();
-    let i = p.restore(history_row("extra"), vec![]);
-    p.work.chats[i].archived = true;
-    assert!(p.remember_chat(&base, i, 13).is_err());
+    assert!(remember(&mut p, "four").is_err());
     assert_eq!(fs::read(&path).unwrap(), before);
-    assert_eq!(p.organized_keys().len(), MAX_COUNT);
-    p.chat_mut().pinned = false;
-    p.remember_chat(&base, 0, 14).unwrap();
-    p.remember_chat(&base, i, 15).unwrap();
-    assert_eq!(p.organized_keys().len(), MAX_COUNT);
+    remember(&mut p, "one").unwrap();
+    let i = p.restore(history_row("pinned"), vec![]);
+    p.work.chats[i].pinned = false;
+    p.remember_chat(&base, i, 22).unwrap();
+    remember(&mut p, "four").unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 30).unwrap();
+    assert_eq!(p.organized_keys().len(), CAP);
 }
 
 #[test]

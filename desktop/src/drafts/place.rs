@@ -51,9 +51,6 @@ impl Left {
             time,
         })
     }
-    pub fn is(&self, id: &str) -> bool {
-        self.key == fingerprint(id.as_bytes())
-    }
     fn json(&self) -> Value {
         json!({"key":self.key,"state":self.state,"unread":self.unread,"time":self.time})
     }
@@ -561,7 +558,7 @@ impl Axio {
             let _ = this.update(cx, |app, cx| {
                 let p = &mut app.projects[index];
                 if p.root == root {
-                    p.found_chats(&asked, found, now());
+                    p.found_chats(&asked, found);
                     cx.notify();
                 }
             });

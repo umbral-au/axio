@@ -4,6 +4,7 @@
 mod matches;
 pub use matches::{Hit, Match, Scope, Search};
 
+use crate::drafts::fingerprint;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -24,6 +25,8 @@ const STATES: [&str; 4] = ["ready", "in_use", "damaged", "newer_format"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Saved {
     pub id: String,
+    /// The fingerprint of `id`, which is what Axio's own files name it by.
+    pub key: String,
     pub title: String,
     pub turns: u64,
     pub state: &'static str,
@@ -101,26 +104,25 @@ pub fn selected(exe: &Path, root: &Path, keys: &[String]) -> Result<Vec<Saved>, 
 }
 
 fn selection(make: &dyn Fn() -> Command, keys: &[String]) -> Result<Vec<Saved>, &'static str> {
-    if keys.is_empty() {
-        return Ok(Vec::new());
+    let mut rows = Vec::new();
+    // The engine takes up to 128 keys at a time.
+    for keys in keys.chunks(128) {
+        let out = run(
+            make(),
+            &["sessions", "--json", "--select-stdin", "--limit", "128"],
+            LIST_BYTES,
+            Some(&keys.join("\n")),
+            None,
+        )
+        .map_err(|e| e.unwrap_or("Could not read organized chats. Refresh history."))?;
+        rows.extend(selected_rows(&out, keys)?);
     }
-    let out = run(
-        make(),
-        &["sessions", "--json", "--select-stdin", "--limit", "128"],
-        LIST_BYTES,
-        Some(&keys.join("\n")),
-        None,
-    )
-    .map_err(|e| e.unwrap_or("Could not read organized chats. Refresh history."))?;
-    selected_rows(&out, keys)
+    Ok(rows)
 }
 
 fn selected_rows(out: &str, keys: &[String]) -> Result<Vec<Saved>, &'static str> {
-    let rows = parse_rows(out, keys.len().min(128))?;
-    if rows
-        .iter()
-        .any(|r| !keys.contains(&crate::drafts::fingerprint(r.id.as_bytes())))
-    {
+    let rows = parse_rows(out, keys.len())?;
+    if rows.iter().any(|row| !keys.contains(&row.key)) {
         return Err("Unexpected session in the saved chat list.");
     }
     Ok(rows)
@@ -132,7 +134,7 @@ pub fn transcript_selected(
     id: &str,
     search: Option<&Search>,
 ) -> Result<Transcript, &'static str> {
-    let rows = selected(exe, root, &[crate::drafts::fingerprint(id.as_bytes())])?;
+    let rows = selected(exe, root, &[fingerprint(id.as_bytes())])?;
     export(&|| base(exe, root), id, rows, search)
 }
 
@@ -204,7 +206,7 @@ fn transcript_by(
     // prefixes and paths. Listing a search of replies again would read every
     // saved chat, so ask for the one row.
     let rows = if search.is_some_and(|s| s.scope == Scope::Messages) {
-        selection(make, &[crate::drafts::fingerprint(id.as_bytes())])?
+        selection(make, &[fingerprint(id.as_bytes())])?
     } else {
         listing(make, search, offset)?.rows
     };
@@ -475,6 +477,7 @@ fn parse_rows(out: &str, limit: usize) -> Result<Vec<Saved>, &'static str> {
         }
         saved.push(Saved {
             id: id.to_owned(),
+            key: fingerprint(id.as_bytes()),
             title: title(first),
             turns,
             state,
@@ -712,6 +715,34 @@ mod tests {
         }
 
         #[test]
+        fn asks_for_many_chats_a_few_at_a_time_and_fails_as_a_whole() {
+            let dir = fixture();
+            let exe = fake(&dir, "", "");
+            let tide = fingerprint(b"tide");
+            let script = format!(
+                "#!/bin/sh\ncd '{d}'\nkeys=$(cat)\necho \"$keys\" | grep -c . >> lots.log\n\
+             case \"$keys\" in *{tide}*) [ ! -e broken ] || exit 1\n\
+             echo '{{\"id\":\"tide\",\"state\":\"ready\",\"turns\":1,\"first\":\"Tide\"}}';; esac\n",
+                d = dir.display()
+            );
+            std::fs::write(&exe, script).unwrap();
+            let mut keys: Vec<_> = (0..299)
+                .map(|n: u32| fingerprint(&n.to_be_bytes()))
+                .collect();
+            keys.push(tide);
+            let found = selected(&exe, &dir, &keys).unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!((found[0].id.as_str(), &found[0].key), ("tide", &keys[299]));
+            let lots = std::fs::read_to_string(dir.join("lots.log")).unwrap();
+            assert_eq!(
+                lots.split_whitespace().collect::<Vec<_>>(),
+                ["128", "128", "44"]
+            );
+            std::fs::write(dir.join("broken"), "").unwrap();
+            assert!(selected(&exe, &dir, &keys).is_err());
+        }
+
+        #[test]
         fn lists_validated_rows_with_flat_titles() {
             let dir = fixture();
             let exe = fake(&dir, ROWS, "");
@@ -721,12 +752,14 @@ mod tests {
                 vec![
                     Saved {
                         id: "a-1".into(),
+                        key: fingerprint(b"a-1"),
                         title: "Fix the clock".into(),
                         turns: 2,
                         state: "ready"
                     },
                     Saved {
                         id: "b_2".into(),
+                        key: fingerprint(b"b_2"),
                         title: "Untitled chat".into(),
                         turns: 0,
                         state: "newer_format"

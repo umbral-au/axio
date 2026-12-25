@@ -1403,7 +1403,8 @@ permission modes keep working names until the first terminal release.
   checks a pinned name beyond page one, resetting the name, leaving
   the archive during a restore, reopening a chat and deleting the
   settings. [Storage tests](../../desktop/src/drafts/tests.rs) cover
-  isolation, expiry, conflicts, deletion and sensitive names.
+  isolation, a full list, an incomplete answer from the engine, a clock that
+  moves back, conflicts, deletion and sensitive names.
   For 22, [line comparison tests](../../desktop/src/changes/lines.rs)
   reconstruct both versions after distant edits. The
   [native review test](../../desktop/tests/TextViewReview.m) checks
