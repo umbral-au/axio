@@ -558,7 +558,7 @@ fn export(store: &Store, workspace: &str, flags: Flags) -> u8 {
     }
 }
 
-fn write_stdout(text: &str) -> u8 {
+pub(crate) fn write_stdout(text: &str) -> u8 {
     let mut stdout = io::stdout().lock();
     match stdout
         .write_all(text.as_bytes())
@@ -800,7 +800,7 @@ fn longest_run(text: &str, of: char) -> usize {
 
 /// A time in UTC to the minute, or to the second with `seconds`, such as
 /// `2026-12-15 10:04 UTC` or `2026-12-15T10:04:05Z`.
-fn timestamp(time: SystemTime, separator: char, zone: &str, seconds: bool) -> String {
+pub(crate) fn timestamp(time: SystemTime, separator: char, zone: &str, seconds: bool) -> String {
     let secs = time
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());

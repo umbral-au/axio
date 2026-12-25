@@ -19,6 +19,7 @@ mod reasoning;
 mod redact;
 #[path = "ask/review_text.rs"]
 mod review_text;
+mod runs;
 mod saved;
 mod session;
 mod sessions;
@@ -54,8 +55,8 @@ Commands:
   doctor            Check folders, settings, the default model and keys
   config            Inspect settings or change a user default
   sessions          List sessions; sessions export writes one as Markdown
-  help              Show a command's help, as axio COMMAND --help does
-  -h, --help        Show this help
+  runs              List Axio Desktop's turns that still work, or stop one
+  help, -h, --help  Show this help; axio COMMAND --help has a command's
   -V, --version     Print the version, and the commit of a stamped build
 
 In an interactive session (no arguments, stdin and stdout terminals):
@@ -139,6 +140,7 @@ fn main() -> ExitCode {
             }
             .into();
         }
+        Some("runs") => return runs::main(args).into(),
         _ => {}
     }
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();

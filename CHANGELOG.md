@@ -22,6 +22,10 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   because nobody answered, and a crash does not count as your choice.
   Not tested on Windows yet.
   ([#238](https://github.com/umbral-au/axio/pull/238))
+- `axio runs` lists the turns that Axio Desktop started and that still work
+  or wait for you, also after you closed it. `axio runs stop ID` ends one.
+  It shows no prompt, command or file name.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Open where you left off](desktop/README.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
   with their saved chat, tabs, layout and unsent drafts. It is off until

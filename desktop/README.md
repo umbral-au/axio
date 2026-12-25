@@ -1620,6 +1620,9 @@ Logging out or restarting the computer ends every turn, including one
 you left working. If the system ends Axio without giving it time to ask,
 its agents stop too. The next launch lists them.
 
+In a terminal, `axio runs` lists these turns and `axio runs stop ID`
+stops one, whether or not Axio is open. You answer questions only here.
+
 This is not tested on Windows yet. There an agent may end when Axio
 closes, and one that ends with a log-out may not save its result. Stop
 your agents before you quit if their work matters.

@@ -26,7 +26,7 @@ use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -43,6 +43,8 @@ const ABOUT_LIMIT: u64 = 1024 * 1024;
 /// Reading a lock takes a moment. Only another engine holds it longer.
 const LOCK_TRIES: u32 = 100;
 const KEEP_LIMIT: u64 = 64;
+/// Far longer than an engine takes to start.
+const START: Duration = Duration::from_secs(60);
 
 /// Who decides about an action that would change something.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -275,5 +277,123 @@ impl Run {
     /// `None` while there is none.
     pub fn answer(&self, request: u64, limit: usize) -> io::Result<Option<Vec<u8>>> {
         read(&self.dir.join(format!("answer-{request}")), limit as u64)
+    }
+}
+
+/// Whether a turn lives, which only its lock can tell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum State {
+    Starting,
+    Working,
+    Ended,
+}
+
+/// What Desktop wrote about a turn, as far as another process needs it.
+pub struct Sent {
+    /// Whether this version can read the rest of the folder. Any version
+    /// can tell whether the turn lives, and stop it.
+    pub known: bool,
+    pub project: Option<String>,
+    pub at: Option<SystemTime>,
+}
+
+/// A turn as a process that does not run it sees it.
+pub struct Seen {
+    pub id: String,
+    /// `None` when `about` is damaged.
+    pub sent: Option<Sent>,
+    dir: PathBuf,
+}
+
+/// Every turn in the data folder `data`, oldest first, also those that have
+/// ended and that Desktop has yet to show.
+pub fn all(data: &Path) -> io::Result<Vec<Seen>> {
+    storage::private_if_present(data)?;
+    let runs = data.join(RUNS);
+    match folder(&runs) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        checked => checked?,
+    }
+    let mut turns = Vec::new();
+    for entry in fs::read_dir(&runs)? {
+        let entry = entry?;
+        let Ok(id) = entry.file_name().into_string() else {
+            continue;
+        };
+        let dir = entry.path();
+        // No engine runs in a folder that fails these checks.
+        if storage::valid_id(&id) && folder(&dir).is_ok() {
+            let sent = sent(&dir);
+            turns.push(Seen { id, sent, dir });
+        }
+    }
+    turns.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(turns)
+}
+
+fn sent(dir: &Path) -> Option<Sent> {
+    let about = read(&dir.join("about"), ABOUT_LIMIT).ok()??;
+    let about: Value = serde_json::from_slice(&about).ok()?;
+    let at = about["started"].as_u64().map(Duration::from_millis);
+    Some(Sent {
+        known: about["format"] == FORMAT,
+        project: about["project"].as_str().map(str::to_owned),
+        at: at.and_then(|at| UNIX_EPOCH.checked_add(at)),
+    })
+}
+
+impl Seen {
+    pub fn state(&self) -> State {
+        // Desktop starts the engine at once, unless it died before that.
+        let unused = || {
+            let sent = self.sent.as_ref().and_then(|sent| sent.at);
+            match sent.map(|at| at.elapsed()) {
+                Some(Ok(age)) if age > START => State::Ended,
+                Some(_) => State::Starting,
+                None => State::Ended,
+            }
+        };
+        let Ok(file) = storage::open(&self.dir.join("lock"), Access::Read) else {
+            // Desktop deletes the folder once it has read how a turn ended.
+            return if self.dir.exists() {
+                unused()
+            } else {
+                State::Ended
+            };
+        };
+        match file.try_lock_shared() {
+            Err(TryLockError::WouldBlock) => State::Working,
+            Err(TryLockError::Error(_)) => State::Ended,
+            Ok(()) => {
+                // An engine writes to it as soon as it holds it.
+                let used = file.metadata().is_ok_and(|file| file.len() > 0);
+                let _ = file.unlock();
+                if used { State::Ended } else { unused() }
+            }
+        }
+    }
+
+    /// What the engine has printed so far.
+    pub fn record(&self) -> io::Result<File> {
+        storage::open(&self.dir.join("record"), Access::Read)
+    }
+
+    /// Whether question `request` has an answer, of whatever kind.
+    pub fn answered(&self, request: u64) -> bool {
+        fs::symlink_metadata(self.dir.join(format!("answer-{request}"))).is_ok()
+    }
+
+    /// Whether the turn was asked to stop.
+    pub fn stopping(&self) -> bool {
+        fs::symlink_metadata(self.dir.join("stop")).is_ok()
+    }
+
+    /// Asks the turn to stop, as Desktop does. Its engine ends its commands,
+    /// saves the chat and writes its result.
+    pub fn stop(&self) -> io::Result<()> {
+        match storage::open(&self.dir.join("stop"), Access::New) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            made => made.map(drop),
+        }
     }
 }

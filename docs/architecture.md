@@ -72,6 +72,20 @@ not answered. A window that follows a turn makes a damaged `desktop` file
 again. A folder that still cannot be followed stays for a week, and for as
 long as its engine works.
 
+[`axio runs`](../src/runs.rs) lists the turns that have not ended, oldest
+first. A turn is `starting` for up to a minute after Desktop sent it,
+`working` while its engine holds `lock`, `waiting` when the last question
+in its record has no answer file, and `stopping` once `stop` is there. The
+time of a waiting turn is when its record last grew. `--json` writes one
+object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
+`retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
+`null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
+`null`). It prints no prompt, reply, command or file name. A turn from
+another version or with a damaged `about` has no `doing`. `axio runs stop
+ID` writes `stop` and waits up to 10 seconds for the lock. It exits 1 if
+the turn still works then, or had already ended. The command cannot answer
+a question or write `keep`.
+
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
 read-only turns can share a project in separate chats. A turn that can
