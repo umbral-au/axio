@@ -398,6 +398,21 @@ fn a_turn_whose_folder_was_damaged_can_still_be_answered_and_stopped() {
 }
 
 #[test]
+fn a_damaged_file_stays_until_there_is_one_to_take_its_place() {
+    let data = fixture();
+    let path = data.join("desktop");
+    fs::write(&path, "damaged").unwrap();
+    let full = |_: &Path| Err(io::Error::from(io::ErrorKind::StorageFull));
+    assert!(renew(&path, full).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "damaged");
+    let files = || fs::read_dir(&*data).unwrap().count();
+    let before = files();
+    renew(&path, disk::create).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"");
+    assert_eq!(files(), before, "a draft was left behind");
+}
+
+#[test]
 fn an_engine_that_is_just_starting_never_looks_dead() {
     let data = fixture();
     let run = made(&data);

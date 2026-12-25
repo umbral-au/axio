@@ -17,11 +17,12 @@ mod tests;
 
 const MARK: &str = "[redacted]";
 // A name with one of these before `=` or `:` marks the rest of the line.
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 11] = [
     "key",
     "token",
     "secret",
     "passw",
+    "passphrase",
     "pwd",
     "auth",
     "credential",
@@ -153,7 +154,7 @@ fn mask(text: &str, home: Option<&Path>) -> String {
         .and_then(Path::to_str)
         .filter(|h| h.len() > 1)
         .map(|h| h.trim_end_matches('/'));
-    let text = token::private_keys(&markdown::clean(text));
+    let text = token::private_keys(&markdown::clean(&markdown::without_sequences(text)));
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
         out.push_str(mask_line(&spaces(&without_home(line, home))).trim_end());
@@ -219,23 +220,9 @@ fn mask_line(line: &str) -> String {
         let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
         let (word, after) = rest.split_at(end);
         rest = after;
-        // A named value, as in `token=…`, `"api_key": …` or `?key=…`.
-        let mut value = None;
-        for (at, _) in word.match_indices(['=', ':']) {
-            let start = name(&word[..at]);
-            if secretive(&word[start..at]) {
-                if !harmless(word, start, at) {
-                    value = Some((start, at));
-                    break;
-                }
-                excepted = true;
-            }
-        }
-        if let Some((start, at)) = value {
+        if let Some(shown) = before_secret(&previous, word, rest.trim_start(), &mut excepted) {
             // The value may run on, as in `Authorization: Bearer …`.
-            out.push_str(&tokens(&word[..start]));
-            out.push_str(&word[start..=at]);
-            out.push_str(if at + 1 == word.len() { " " } else { "" });
+            out.push_str(&shown);
             out.push_str(MARK);
             break;
         }
@@ -251,50 +238,164 @@ fn mask_line(line: &str) -> String {
         } else {
             out.push_str(&tokens(word));
         }
-        // An exception lets the rest of a line show, so there a name counts
-        // with a space after it too, as in `src/keys.py:3:PASSWORD = "…"`.
-        if excepted && secretive(&word[name(word)..]) && rest.trim_start().starts_with(['=', ':']) {
-            out.push(' ');
-            out.push_str(MARK);
-            break;
-        }
         previous = word.to_ascii_lowercase();
     }
     out
 }
 
-// Where the name at the end of `text` starts.
+// What still shows of a word if the rest of its line has to go, because the
+// word names a secret or is one itself. `excepted` tells whether the line
+// already held a name that only looked like that of a secret.
+fn before_secret(previous: &str, word: &str, next: &str, excepted: &mut bool) -> Option<String> {
+    if option(previous, word) {
+        return Some(String::new());
+    }
+    let space = |end: usize| if end == word.len() { " " } else { "" };
+    let up_to = |name: Range<usize>, end: usize| {
+        let (before, name) = (tokens(&word[..name.start]), &word[name.start..end]);
+        format!("{before}{name}{}", space(end))
+    };
+    // A named value, as in `token=…`, `"api_key": …` or `?key=…`.
+    let mut from = 0;
+    for (at, sign) in word.match_indices(['=', ':']) {
+        let name = name(&word[..at])..at;
+        if at < from || !secretive(&word[name.clone()], sign) {
+            continue;
+        }
+        let Some(end) = harmless(word, name.start, at) else {
+            return Some(up_to(name, at + 1));
+        };
+        (*excepted, from) = (true, end);
+        if quotes(&word[end..], next) {
+            return Some(format!("{}:{}", tokens(&word[..end]), space(end + 1)));
+        }
+    }
+    // One with a space before its sign. Signs alone only divide.
+    let last = name(word)..word.len();
+    if next.starts_with(['=', ':'])
+        && next.contains(|c: char| !matches!(c, '=' | ':' | ' '))
+        && secretive(&word[last.clone()], &next[..1])
+    {
+        return Some(up_to(last, word.len()));
+    }
+    // After an exception a name needs no sign.
+    let name = named(&word[from..]).filter(|_| *excepted)?;
+    let name = from + name.start..from + name.end;
+    let ends = name.end == word.len() && next.is_empty();
+    (!ends).then(|| up_to(name.clone(), name.end))
+}
+
+// Whether a word is the value of an option that names a secret, or a user with
+// a password, as in `curl -u user:…`.
+fn option(previous: &str, word: &str) -> bool {
+    fn bare(word: &str) -> &str {
+        word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+    }
+    let user = |option: &str| matches!(option, "-u" | "--user" | "--proxy-user");
+    let before = bare(previous);
+    if before.starts_with('-') && !before.contains(['=', ':']) {
+        // Usage lines say `--token <TOKEN>`.
+        let usage = word.strip_prefix('<').and_then(|w| w.split_once('>'));
+        let usage = usage.is_some_and(|(w, _)| w.bytes().all(|b| b.is_ascii_uppercase()));
+        if secretive(before, "=") || before.ends_with("pass") {
+            return !usage;
+        }
+        if user(before) && word.contains(':') {
+            return true;
+        }
+    }
+    let word = bare(word).to_ascii_lowercase();
+    let (option, value) = match word.split_once('=') {
+        Some((option, value)) => (option, value),
+        None => word.split_at_checked(2).unwrap_or((&word, "")),
+    };
+    user(option) && value.contains(':')
+}
+
+// Where the name at the end of `text` starts. It may stand in brackets, as in
+// `config["password"]`.
 fn name(text: &str) -> usize {
     text.char_indices()
         .rev()
-        .take_while(|(_, c)| c.is_alphanumeric() || "_-.\"'".contains(*c))
+        .take_while(|(_, c)| named_with(*c) || "[]".contains(*c))
         .last()
         .map_or(text.len(), |(at, _)| at)
 }
 
-fn secretive(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    NAMES.iter().any(|s| name.contains(s))
+fn named_with(c: char) -> bool {
+    c.is_alphanumeric() || "_-.\"'".contains(c)
 }
 
-// Whether the name that ends at `at` only looks like that of a secret: the
-// exception that tells which name is missing, or a source file with a line
-// number, as in `src/token.rs:12`.
-fn harmless(word: &str, start: usize, at: usize) -> bool {
+// The first name in `text` that may be that of a secret.
+fn named(text: &str) -> Option<Range<usize>> {
+    let mut start = 0;
+    for part in text.split(|c| !named_with(c)) {
+        let name = start..start + part.len();
+        if secretive(part, ":") {
+            return Some(name);
+        }
+        start = name.end + text[name.end..].chars().next().map_or(0, char::len_utf8);
+    }
+    None
+}
+
+// Whether `name` may be that of a secret, with `sign` after it. A test runner
+// prints `PASS:` too.
+fn secretive(name: &str, sign: &str) -> bool {
+    let small = name.to_ascii_lowercase();
+    let quoted = |c| matches!(c, '"' | '\'');
+    if small.trim_matches(quoted) == "pass" {
+        return sign == "=";
+    }
+    let word = |at: usize| {
+        let (before, rest) = name.split_at(at);
+        let (pass, after) = rest.split_at(4);
+        let starts = |c: char| !c.is_alphanumeric() || c.is_lowercase() && pass.starts_with('P');
+        let ends = |c: char| !c.is_alphabetic() || c.is_uppercase() && pass != "PASS";
+        before.chars().next_back().is_none_or(starts) && after.chars().next().is_none_or(ends)
+    };
+    NAMES.iter().any(|s| small.contains(s)) || small.match_indices("pass").any(|(at, _)| word(at))
+}
+
+// Where a name that ends at `at` and only looks like that of a secret ends with
+// what belongs to it: the exception that tells which name is missing, or a
+// source file with a line number, as in `src/token.rs:12`.
+fn harmless(word: &str, start: usize, at: usize) -> Option<usize> {
     let name = &word[start..at];
     if name == "KeyError" && at + 1 == word.len() {
-        return true;
+        return Some(word.len());
     }
-    let after = &word[at + 1..];
-    let digits = after.bytes().take_while(u8::is_ascii_digit).count();
-    word[..start].ends_with('/')
+    let source = word[..start].ends_with('/')
         && !word.contains("://")
-        && word[at..].starts_with(':')
         && name
             .rsplit_once('.')
-            .is_some_and(|(_, end)| SOURCES.contains(&end))
-        && (1..=6).contains(&digits)
-        && !after[digits..].starts_with(|c: char| c != ':' && c != ')' && c != ',')
+            .is_some_and(|(_, end)| SOURCES.contains(&end));
+    let number = |at: usize, most: usize| {
+        let after = word[at..].strip_prefix(':')?;
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        let alone = !after[digits..].starts_with(|c: char| !matches!(c, ':' | ')' | ','));
+        ((1..=most).contains(&digits) && alone).then_some(at + 1 + digits)
+    };
+    let line = number(at, 6).filter(|_| source)?;
+    // A longer column could be a code that stands on that line.
+    Some(number(line, 4).unwrap_or(line))
+}
+
+// Whether a place in a file is followed by the text that stands there, as
+// search results have it, and not by what a tool says about it.
+fn quotes(after: &str, next: &str) -> bool {
+    let Some(text) = after.strip_prefix(':') else {
+        return false;
+    };
+    let text = if text.is_empty() { next } else { text };
+    let said = text.strip_prefix("fatal ").unwrap_or(text);
+    let end = said.find(|c: char| !c.is_ascii_alphabetic());
+    let (word, after) = said.split_at(end.unwrap_or(said.len()));
+    let tool =
+        matches!(word, "error" | "warning" | "note" | "help") && after.starts_with([':', '[']);
+    let raised = (word.ends_with("Error") || word.ends_with("Exception"))
+        && (after.is_empty() || after.starts_with(':'));
+    !(text.is_empty() || tool || raised)
 }
 
 fn keyish(c: char) -> bool {

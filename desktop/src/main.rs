@@ -592,18 +592,8 @@ impl Axio {
             })
             .detach();
         }
-        cx.observe_window_activation(window, |app, window, cx| {
-            // A window behind another one may not draw, so start again here.
-            app.asked = None;
-            if window.is_window_active() {
-                app.refresh_visible(window, cx);
-            } else {
-                app.grid_link = false;
-                app.grid_press = None;
-                cx.notify();
-            }
-        })
-        .detach();
+        cx.observe_window_activation(window, Self::switched_window)
+            .detach();
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {
@@ -1044,6 +1034,18 @@ impl Axio {
             }
             keys::Region::Dock => first_control(&self.dock_focus, window, cx),
             keys::Region::Terminal => window.focus(&self.terminal_focus, cx),
+        }
+    }
+    // This window came to the front or went behind another one.
+    fn switched_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // One behind another may not draw, so start again here.
+        self.asked = None;
+        if window.is_window_active() {
+            self.refresh_visible(window, cx);
+        } else {
+            self.grid_link = false;
+            self.grid_press = None;
+            cx.notify();
         }
     }
     fn decision_pending(&self, window: &Window) -> bool {

@@ -397,6 +397,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         return vec![
             label(title, markdown::BOLD),
             label(notice, markdown::WARNING),
+            label(crate::question::why(review), markdown::MUTED),
             Block::new(Kind::Code, vec![Run::new(review.preview.clone(), 0)]),
         ];
     }

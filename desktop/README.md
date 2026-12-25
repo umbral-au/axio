@@ -1064,6 +1064,9 @@ Windows command can finish later. Returning to the window checks again.
 - In a Git working tree, **All changes** shows every file that differs
   from the last commit, new files included. Each row says **New**,
   **Changed** or **Deleted**. Expand a file to inspect its patch.
+  Files that Git ignores are not listed. Neither is work that is already
+  committed, also when an agent committed it. Find that in **History…**
+  or **Compare…**.
 
 Changes compares again by itself when you open it, when an agent
 finishes a step that can write files, and when a turn ends. Your open
@@ -1259,11 +1262,15 @@ the effects of its commands. For work you may want to throw away,
 With **Review actions**:
 
 - A short command or change shows in full above the buttons, and one
-  click on **Run once** or **Apply once** approves it. A longer one, or
-  one with letters outside plain ASCII, shows **Review command** or
-  **Review change** first, which opens the whole text. A change then
-  takes one click on **Apply once**. A command asks once more after
-  **Run…**, because it cannot be undone.
+  click on **Run once** or **Apply once** approves it. Any other shows
+  **Review command** or **Review change** first, which opens the whole
+  text and says why. A change then takes one click on **Apply once**. A
+  command asks once more after **Run…**, because it cannot be undone.
+- The whole text opens first if it does not fit above the buttons or has
+  letters outside plain ASCII. So does a command that may run more than
+  one, with `;`, `&`, `|`, a backtick, `$(`, `<(` or `>(` anywhere in it,
+  or one with two spaces in a row. That includes `cargo test 2>&1` and a
+  sign in quotes.
 - A click counts once the text has been on screen for a moment. Coming
   back to the window starts that moment again. A double click, a key you
   hold down or a press that began on the question before approves nothing.
@@ -1419,8 +1426,11 @@ announces when a reply finishes.
 
 Desktop judges a command's whole output before it shortens it. It hides:
 
-- the rest of a line after a name such as `password`, `token` or
-  `api_key` with `=` or `:`, and what follows `Bearer` or `Basic`
+- the rest of a line after a name such as `password`, `DB_PASS`, `token`
+  or `api_key` with `=` or `:`, also with a space before it, and what
+  follows `Bearer` or `Basic`
+- the rest of a line after an option such as `--password` or `--token`,
+  and after `-u` or `--user` with a `user:password`
 - keys and tokens of known services, whole private keys and any word
   with an `@`
 - any other run of 32 letters, digits, `_`, `-`, `+`, `/` or `=`, or of
@@ -1435,13 +1445,22 @@ These show, because they tell why a command failed:
 - the 40 digits of a commit straight after the word `commit`
 - the name of a test after `::`, if it is made of words
 - a line number after the name of a source file, such as
-  `src/token.rs:12`, and the missing name after `KeyError:`
+  `src/token.rs:12`, and what a compiler says there after `error:`,
+  `warning:`, `note:` or `help:`. The text of that line, as a search shows
+  it, stays hidden if the file is named like a secret.
+- the missing name after `KeyError:`
 - lines that only divide, and spaces, so a marker such as `^^^^` stands
   where it belongs. Your home folder shows as `~`.
 
 What Desktop cannot tell from a secret stays hidden. That can hit a path
-with a long number or hash in it. The opposite can happen too: a short
-password without a name beside it looks like any other word and shows.
+with a long number or hash in it. The opposite can happen too. These can
+show:
+
+- a short password with no name beside it, or after a name with neither
+  `=` nor `:`, since it looks like any other word
+- a value on the line after its name
+- a key or token that is split over two lines
+- a password after an option that does not name it, such as `-p`
 
 ### Keep your place
 
