@@ -225,13 +225,22 @@ impl Run {
             // Its other files may mean something else.
             return Ok((run, about, Some(0)));
         }
-        // A damaged file is made again. The engine looks for it by name.
+        // A damaged file is made again. The engine looks for it by name. The new
+        // one comes first, so the old one stays if that fails.
         let path = run.file("desktop");
-        let present = disk::read(&path).or_else(|_| {
-            clear(&path)?;
-            disk::create(&path)
+        let lock = |file: File| file.lock_shared().map(|()| file);
+        let present = disk::read(&path).and_then(lock).or_else(|_| {
+            let draft = run.file(&format!("desktop.{}", new_id()));
+            let made = disk::create(&draft).and_then(lock).and_then(|file| {
+                clear(&path)?;
+                fs::rename(&draft, &path)?;
+                Ok(file)
+            });
+            if made.is_err() {
+                let _ = fs::remove_file(&draft);
+            }
+            made
         })?;
-        present.lock_shared()?;
         run.present = Some(present);
         let kept = run.kept();
         run.forget_choice()?;
