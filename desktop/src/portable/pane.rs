@@ -67,6 +67,7 @@ pub struct Pane {
     rows: Vec<Row>,
     drag: Option<usize>,
     width: Pixels,
+    height: Pixels,
     line_height: Pixels,
     top: Pixels,
     painted_revision: u64,
@@ -110,6 +111,7 @@ impl Pane {
                 rows: vec![],
                 drag: None,
                 width: px(8.),
+                height: px(0.),
                 line_height: px(BASE_LINE),
                 top: px(0.),
                 painted_revision: 0,
@@ -402,13 +404,16 @@ impl Pane {
         if resized {
             self.goal = None;
             self.line_height = next_line;
-            if d.mode == 13
-                && self.state.following.get()
-                && !self.state.searching.get()
-                && !d.reveal
-            {
-                d.scroll = usize::MAX;
-            }
+        }
+        // Larger text, a pane beside the chat or a longer prompt can push the
+        // end out of view. None of them is somebody scrolling up to read.
+        if (resized || width != self.width || b.size.height != self.height)
+            && d.mode == 13
+            && self.state.following.get()
+            && !self.state.searching.get()
+            && !d.reveal
+        {
+            d.scroll = usize::MAX;
         }
         self.top = b.top();
         if d.revision != self.painted_revision {
@@ -433,6 +438,7 @@ impl Pane {
         }
         self.painted_revision = d.revision;
         self.width = width;
+        self.height = b.size.height;
         self.page = ((b.size.height / self.line_height) as isize - 1).max(1);
         let height = f32::from(b.size.height).max(1.) as usize;
         let selection = d.range();

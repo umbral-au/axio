@@ -54,6 +54,13 @@ double axio_trial_reply(void *view, bool select, int *selected) {
     return scroll.contentView.bounds.origin.y;
 }
 
+// GPUI moves its native views when a frame is shown, which a trial never does.
+void axio_trial_resize(void *view, double width, double height) {
+    NSScrollView *scroll = (__bridge NSScrollView *)view;
+    NSSize size = scroll.frame.size;
+    [scroll setFrameSize:NSMakeSize(size.width + width, size.height + height)];
+}
+
 #import "FileDrag.h"
 bool axio_trial_drop(void *view, const char *first, const char *second) {
     NSScrollView *scroll=(__bridge NSScrollView *)view;

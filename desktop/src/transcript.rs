@@ -159,7 +159,7 @@ mod apple {
                 )
             }
         }
-        fn with_text<T>(&self, f: impl FnOnce(&str) -> T) -> Option<T> {
+        pub fn with_text<T>(&self, f: impl FnOnce(&str) -> T) -> Option<T> {
             let mut len = 0;
             // SAFETY: the view lives on the main thread. No AppKit calls while
             // the Rust position calculations borrow the UTF-8 representation.
