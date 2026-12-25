@@ -230,10 +230,13 @@ keychain and a notary login saved with `xcrun notarytool
 store-credentials`. Neither these names nor any key belongs in the
 repository or on GitHub.
 
-1. Download the checked set from the release run:
+1. Download the checked set from the release run into a new folder
+   beside the checkout, never inside it. `scripts/sign.py` refuses a
+   checkout that holds anything more than the release commit:
 
    ```sh
-   gh run download RUN --name candidate-attempt-N --dir candidate
+   mkdir ../axio-alpha.2
+   gh run download RUN --name candidate-attempt-N --dir ../axio-alpha.2/candidate
    ```
 
 2. Sign the Mac files and send them to Apple:
@@ -241,7 +244,7 @@ repository or on GitHub.
    ```sh
    export AXIO_SIGNING_IDENTITY="..."   # the certificate's name
    export AXIO_NOTARY_PROFILE="..."     # the saved notary login
-   python3 -B scripts/sign.py sign candidate signed
+   python3 -B scripts/sign.py sign ../axio-alpha.2/candidate ../axio-alpha.2/signed
    ```
 
    This checks the set against its build records, signs `axio` once and
@@ -253,7 +256,7 @@ repository or on GitHub.
 
    ```sh
    export AXIO_SIGNING_TEAM="..."       # the ten-character team ID
-   python3 -B scripts/sign.py ready candidate signed final
+   python3 -B scripts/sign.py ready ../axio-alpha.2/candidate ../axio-alpha.2/signed ../axio-alpha.2/final
    ```
 
    This needs no key. It writes `final` only if all of these hold:
@@ -272,8 +275,9 @@ repository or on GitHub.
 
    ```sh
    tag=v0.1.0-alpha.2
-   gh release upload "$tag" final/axio-* final/SHA256SUMS --clobber
-   gh release edit "$tag" --title "Axio ${tag#v}" --notes-file final/notes.md
+   final=../axio-alpha.2/final
+   gh release upload "$tag" "$final"/axio-* "$final/SHA256SUMS" --clobber
+   gh release edit "$tag" --title "Axio ${tag#v}" --notes-file "$final/notes.md"
    ```
 
 Anyone can read the certificate's name in a signed file.

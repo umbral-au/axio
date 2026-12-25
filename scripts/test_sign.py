@@ -276,6 +276,15 @@ class Signing(unittest.TestCase):
             self.refused("still marks", apple)
 
 
+class CommandLineTests(unittest.TestCase):
+    def test_a_download_inside_the_checkout_is_refused_with_the_way_out(self):
+        """The guide's steps once put it there, which made the checkout unclean."""
+        with patch.object(sys, "argv", ["sign.py", "sign", "candidate", "signed"]), \
+                patch.object(sign, "must", return_value="?? candidate/\n"), \
+                self.assertRaisesRegex(ValueError, "Keep the downloaded files outside it"):
+            sign.main()
+
+
 @unittest.skipUnless(sys.platform == "darwin", "requires macOS")
 class RealTools(unittest.TestCase):
     def setUp(self):

@@ -167,7 +167,8 @@ def main():
     rehearse.check_version()
     git = ("git", "-C", rehearse.ROOT)
     if must("Could not read this checkout.", *git, "status", "--porcelain"):
-        raise ValueError("Use a clean checkout of the release commit.")
+        raise ValueError("Use a clean checkout of the release commit. "
+                         "Keep the downloaded files outside it.")
     sha = must("Could not read this checkout.", *git, "rev-parse", "HEAD").strip()
     if args.action == "sign":
         try:
