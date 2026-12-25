@@ -620,34 +620,87 @@ impl Axio {
         let Some((_, review)) = p.chat().agent.pending_review() else {
             return;
         };
-        if !(review.open && review.shell()) {
+        let root = p.root.display();
+        let (title, detail, yes) = if let Some(missing) = review.missing() {
+            (
+                "Apply a change you can’t see in full?",
+                format!(
+                    "{missing} Axio applies the whole change, also what you have not seen.\n\n{root}\n\n{}",
+                    review.path
+                ),
+                "Apply all of it",
+            )
+        } else if review.open && review.shell() {
+            // Too long to show whole beside its button, or with letters that can
+            // look like others. A command cannot be undone, so ask once more.
+            (
+                "Run this command once?",
+                format!(
+                    "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{root}\n\n{}",
+                    review.preview
+                ),
+                "Run once",
+            )
+        } else {
             self.approve(id, request);
             return;
+        };
+        self.ask_again(title, &detail, yes, window, cx, move |app, _, _| {
+            app.approve(id, request);
+        });
+    }
+
+    /// Lets a held turn work without asking again, which also approves the
+    /// question that waits.
+    pub fn go_on(&mut self, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.decision_pending(window) {
+            return;
         }
-        // Too long to show whole beside its button, or with letters that can
-        // look like others. A command cannot be undone, so ask once more.
+        let go = move |app: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            if app.project_mut().chat_mut().agent.go_on(turn) {
+                app.tell("This turn works without asking again.");
+                app.watch_work(window, cx);
+            }
+        };
+        let agent = &self.project().chat().agent;
+        let waiting = agent
+            .pending_review()
+            .filter(|_| agent.held() == Some(turn));
+        let part = waiting.and_then(|(_, r)| Some((r.missing()?, r.path.clone())));
+        let Some((missing, path)) = part else {
+            return go(self, window, cx);
+        };
         let detail = format!(
-            "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
-            p.root.display(),
-            review.preview
+            "A change waits that you can’t see in full. {missing} Axio applies all of it and does not ask again in this turn.\n\n{}\n\n{path}",
+            self.project().root.display()
         );
+        self.ask_again("Go on without asking?", &detail, "Go on", window, cx, go);
+    }
+
+    // Asks a second time and does `then` once the user says `yes`.
+    fn ask_again(
+        &mut self,
+        title: &str,
+        detail: &str,
+        yes: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let decision = window.prompt(
             PromptLevel::Warning,
-            "Run this command once?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Run once"),
-            ],
+            title,
+            Some(detail),
+            &[PromptButton::cancel("Cancel"), PromptButton::new(yes)],
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let accepted = matches!(decision.await, Ok(1));
-            let _ = this.update_in(cx, move |app, _, cx| {
+            let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if accepted {
-                    app.approve(id, request);
+                    then(app, window, cx);
                 }
                 cx.notify();
             });

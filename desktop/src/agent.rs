@@ -22,18 +22,21 @@ pub(crate) mod redact;
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;
 pub use redact::redact;
-use review_text::{DECLINED, NOTED};
+use review_text::{DECLINED, INVISIBLE, NOTED, PREVIEW_LIMIT, TOO_LONG};
 
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
 const LIMIT: usize = 4 * 1024 * 1024;
+// JSON can escape every byte of the longest change, beside a path and an id.
+const _: () = assert!(2 * PREVIEW_LIMIT + 64 * 1024 < LIMIT);
 /// The steps a turn lists. Later ones are only counted.
 pub const STEPS: usize = 128;
 // This many finished reads and searches in a row still show line by line.
 const FEW: usize = 5;
 const INVALID: &str = "Invalid engine stream";
 const UNREADABLE: &str = "From another version of Axio";
+const OVERLONG: &str = "Event too long";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -96,6 +99,20 @@ fn declined(reason: &Value) -> bool {
     })
 }
 
+// What a refusal of a change that nobody could review means for the user. The
+// engine's own words tell the model what to do.
+fn unreviewable(reason: &Value) -> Option<&'static str> {
+    match reason.as_str()? {
+        TOO_LONG => Some(
+            "Axio blocked a change that is too long to review in full. Ask for it in smaller parts, or choose Work without asking for this chat.",
+        ),
+        INVISIBLE => Some(
+            "Axio blocked a change with characters that do not show on screen, such as zero-width spaces. Check the original text before you make this change by hand.",
+        ),
+        _ => None,
+    }
+}
+
 // The engine's error output repeats each refusal's reason. The user's note is
 // for the model, so it must not be classified or shown as a diagnostic.
 fn without_notes(text: &str) -> String {
@@ -118,6 +135,8 @@ pub struct Step {
     pub(crate) id: u64,
     pub(crate) call_id: String,
     pub(crate) declined: bool,
+    // Why Axio blocked it, where that has words of its own.
+    pub(crate) blocked: Option<&'static str>,
     // Waiting for the user's approval, without which it cannot run.
     pub(crate) held: bool,
     pub result: &'static str,
@@ -171,10 +190,20 @@ pub struct Review {
     pub request: u64,
     pub path: String,
     pub preview: String,
+    /// How many lines of a change `preview` leaves out.
+    omitted: u64,
     pub open: bool,
 }
 
 impl Review {
+    /// Says how much of the change cannot be shown, unless all of it is here.
+    pub fn missing(&self) -> Option<String> {
+        match self.omitted {
+            0 => None,
+            1 => Some("1 more line is not shown.".into()),
+            n => Some(format!("{} more lines are not shown.", grouped(n))),
+        }
+    }
     pub fn shell(&self) -> bool {
         self.path.is_empty()
     }
@@ -185,14 +214,21 @@ impl Review {
             request: 1,
             path: path.into(),
             preview: preview.into(),
+            omitted: 0,
             open: false,
         }
     }
     fn parse(v: &Value, expected: u64) -> Result<Self, ()> {
         let path = v["path"].as_str().ok_or(())?;
-        let preview = v["preview"].as_str().ok_or(())?;
+        let (preview, omitted) = match (&v["preview"], &v["part"], &v["omitted"]) {
+            (Value::String(whole), Value::Null, Value::Null) => (whole, 0),
+            (Value::Null, Value::String(part), omitted) if !path.is_empty() => {
+                (part, omitted.as_u64().filter(|&n| n > 0).ok_or(())?)
+            }
+            _ => return Err(()),
+        };
         if v["request"] != expected
-            || preview.len() > 32768
+            || preview.len() > PREVIEW_LIMIT
             || !review_text::visible(preview, !path.is_empty())
             || path.len() > 512
             || (!path.is_empty() && !review_text::visible(path, false))
@@ -209,6 +245,7 @@ impl Review {
             request: expected,
             path: path.into(),
             preview: preview.into(),
+            omitted,
             open: false,
         })
     }
@@ -552,7 +589,11 @@ impl Answer {
                         _ => return Err(()),
                     };
                     // A declined call's output only repeats that to the model.
-                    if !step.declined && (step.name == "Shell requested" || step.result != "Done") {
+                    if let Some(why) = step.blocked {
+                        step.output = why.into();
+                    } else if !step.declined
+                        && (step.name == "Shell requested" || step.result != "Done")
+                    {
                         step.output = redact::output(
                             item["output"].as_str().unwrap_or_default(),
                             std::env::home_dir().as_deref(),
@@ -577,6 +618,7 @@ impl Answer {
                     .find(|s| s.call_id == call && s.result.is_empty())
                 {
                     step.declined = declined(&v["reason"]);
+                    step.blocked = unreviewable(&v["reason"]);
                 }
             }
             // A reply that is sent again voids its text and the calls it
@@ -652,6 +694,10 @@ impl Answer {
                     "Tool refused" if declined > 0 => Some(
                         "Some actions did not run. You declined at least one, and Axio blocked another.",
                     ),
+                    "Tool refused" => {
+                        let why = unreviewable(&refusals[0]["reason"]);
+                        why.filter(|_| refusals.iter().all(|r| unreviewable(&r["reason"]) == why))
+                    }
                     _ => None,
                 };
                 if outcome == "Turn failed" {
@@ -847,6 +893,9 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
             "The agent finished, but at least one tool failed. Check each result, including any retry."
         }
         (INVALID, _) => "The engine sent output that this app could not read.",
+        (OVERLONG, _) => {
+            "The engine sent an event that is too long for this app to read, so Axio ended the turn. Check the project before you try again."
+        }
         (UNREADABLE, _) => {
             "A different version of Axio ran this turn, so this one cannot show its steps."
         }
@@ -1508,7 +1557,12 @@ impl Agent {
                     self.last_update = seconds;
                     answer.see_answer(&f.run);
                     if answer.event(&line).is_err()
-                        || (answer.review.is_some() && f.mode == Mode::ReadOnly)
+                        || answer.review.as_ref().is_some_and(|review| match f.mode {
+                            Mode::ReadOnly => true,
+                            // A person only approves what they can see in full.
+                            Mode::Review => review.omitted > 0,
+                            Mode::Alone => false,
+                        })
                         || (self.session.is_some()
                             && answer.session.is_some()
                             && self.session != answer.session)

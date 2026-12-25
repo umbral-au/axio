@@ -25,6 +25,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             interaction::close_after_deletion(handle, cx).await;
             interaction::scrolling(handle, cx);
             interaction::short_layout(handle, target.width, cx).await;
+            agents::part_of_a_change(handle, cx).await;
             eprintln!("Window script completed.");
             return;
         }

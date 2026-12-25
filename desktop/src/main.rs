@@ -2081,13 +2081,7 @@ impl Axio {
             Command::Resume(entry) => self.resume_project(entry, window, cx),
             Command::ForgetRecent(entry) => self.forget_recent(entry),
             Command::Returned(turn) => self.open_returned(turn, window, cx),
-            Command::GoOn(turn) => {
-                if !self.decision_pending(window) && self.project_mut().chat_mut().agent.go_on(turn)
-                {
-                    self.tell("This turn works without asking again.");
-                    self.watch_work(window, cx);
-                }
-            }
+            Command::GoOn(turn) => self.go_on(turn, window, cx),
             Command::KeepPlace => self.keep_place(window, cx),
             Command::Reopen => self.reopen(window, cx),
             Command::Terminal => self.toggle_terminal(window, cx),

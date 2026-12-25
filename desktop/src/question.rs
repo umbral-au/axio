@@ -24,9 +24,10 @@ pub struct Card {
 
 impl Card {
     /// The request in full, or nothing when `columns` characters a row cannot
-    /// show it that way or it needs a closer look.
+    /// show it that way, the engine sent only a part or it needs a closer
+    /// look.
     pub fn new(review: &Review, folder: &str, columns: usize) -> Option<Self> {
-        if columns == 0 || odd(review).is_some() {
+        if columns == 0 || review.missing().is_some() || odd(review).is_some() {
             return None;
         }
         if review.shell() {

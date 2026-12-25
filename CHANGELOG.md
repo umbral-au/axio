@@ -326,6 +326,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- The agent can [make large file changes](desktop/README.md#choose-what-the-agent-may-do)
+  in Desktop. Every change with more than 32 KiB of diff was refused, even
+  with **Work without asking**, where length no longer matters. **Review
+  actions** shows up to 1 MiB in full and asks the agent for smaller parts
+  beyond that. A change refused for its length or for characters that do
+  not show now says which.
+  ([#238](https://github.com/umbral-au/axio/pull/238))
 - [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
   in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
   hiding the sidebar or closing a dialog such as **History…**, they did

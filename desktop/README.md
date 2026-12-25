@@ -1261,10 +1261,16 @@ do…** in Commands. That sends nothing.
 They can change files outside the project and use the network. Deny rules
 in your settings still apply. The turn pauses for you if it wants to
 change a file with unsaved edits, and goes on once you save them. Hidden
-paths, changes over 32 KiB, background processes and commands over one
-line are refused. **Review this turn** can undo its file edits but not
-the effects of its commands. For work you may want to throw away,
+paths, background processes and commands over one line are refused. A
+long change is not, though the agent cannot change files over 8 MiB.
+**Review this turn** can undo its file edits but not the effects of its
+commands. For work you may want to throw away,
 [send the prompt in a new worktree](#send-a-prompt-in-a-new-worktree).
+
+If such a turn has to wait for you and its change is longer than 1 MiB,
+**Review part** opens the beginning and says how many lines are not
+shown. **Apply…** and **Go on without asking** then ask a second time,
+because they also apply what you have not seen.
 
 With **Review actions**:
 
@@ -1283,7 +1289,10 @@ With **Review actions**:
   hold down or a press that began on the question before approves nothing.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
-  paths, links and previews over 32 KiB are refused.
+  paths and links are refused.
+- You can only approve a change that you can read in full. The full view
+  takes up to 1 MiB of diff. Axio refuses a longer one, asks the agent to
+  make it in smaller parts and tells you why it was blocked.
 - **Run once** runs the command from the project folder with your
   account permissions. It can read or change other files and use the
   network. The command runs outside the manual terminal. Only
@@ -1308,8 +1317,9 @@ With **Review actions**:
 
 Axio refuses commands, paths and changes containing invisible formatting
 controls, fillers or variation selectors. Even a legitimate emoji can
-include a variation selector. Check the original text before making
-such a change by hand.
+include a variation selector. For a file change, the step says so and the
+agent is asked to write it without them. Check the original text before
+making such a change by hand.
 
 Two read-only turns can run in separate chats in the same open project.
 Each uses a separate session and can
@@ -1990,9 +2000,10 @@ jobs that ignore hangup may survive closing the window.
 ## Limits
 
 - Each chat displays up to 100 new turns, with a 4 MiB limit per message
-  or event, and lists up to 128 tool steps per turn with up to 2,000
-  lines and 64 KB of output each. Failure details read the first 16 KiB
-  of the engine's error output. Each page of saved history displays up
+  or event. A longer event ends the turn as **Event too long**. A chat
+  lists up to 128 tool steps per turn with up to 2,000 lines and 64 KB
+  of output each. Failure details read the first 16 KiB of the engine's
+  error output. Each page of saved history displays up
   to 200 parts and 128 KiB of text. The CLI still reads the log for each
   page. A read taking over 20 seconds times out. To keep drafts across
   restarts, save copies, opt in to project recovery or choose to open

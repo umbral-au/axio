@@ -82,7 +82,9 @@ in the target architecture. The user-facing behaviour is in
   In Axio Desktop a short command or change shows whole above the button
   that approves it, with the folder. Any other opens in full first, and a
   command that may run more than one always does. A command opened in full
-  asks a second time. A click counts once the text has been on screen in
+  asks a second time. A change over 1 MiB is refused, or, if a turn that
+  works without asking has to wait with it, opens in part and asks a second
+  time. A click counts once the text has been on screen in
   the front window for 700 ms, and a held key never does (tests in
   `desktop/src/question.rs`, and `decide` and `commands` in
   `desktop/tests/window/agents.rs`).

@@ -26,6 +26,16 @@ pub fn hidden(c: char) -> bool {
             | '\u{e0000}'..='\u{e0fff}')
 }
 
+/// The longest change shown whole, in bytes. Ordinary code of this length
+/// opens in about 0.3 s in a debug build of Desktop, and 2 MiB takes twice that.
+pub const PREVIEW_LIMIT: usize = 1024 * 1024;
+
+// Why a change that nobody could read in full is refused. Desktop knows these
+// exact words and tells its user the same in others.
+pub const TOO_LONG: &str = "This change is too long to review in full in Desktop";
+pub const INVISIBLE: &str =
+    "This change has characters that do not show, so nobody can review it in Desktop";
+
 // Desktop tells its user's own refusals from a rule's by this exact reason.
 pub const DECLINED: &str = "Declined in Desktop";
 // Starts the reason for a decline with a note, which follows as a JSON string

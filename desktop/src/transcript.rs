@@ -383,10 +383,16 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         .and_then(|a| a.review.as_ref())
         .filter(|r| r.open)
     {
+        let missing = review.missing();
         let (title, notice) = if review.shell() {
             (
                 "Review command".into(),
                 "Runs with your permissions. It can change files, access the network and return output to the provider.",
+            )
+        } else if missing.is_some() {
+            (
+                format!("Review part of the changes to {}", review.path),
+                "This change is too long to show in full. Its last lines are not shown here, and approval applies them too.",
             )
         } else {
             (
@@ -394,12 +400,19 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 "Approval applies this change to disk once. Axio checks the saved file again first.",
             )
         };
-        return vec![
+        let mut out = vec![
             label(title, markdown::BOLD),
             label(notice, markdown::WARNING),
-            label(crate::question::why(review), markdown::MUTED),
-            Block::new(Kind::Code, vec![Run::new(review.preview.clone(), 0)]),
         ];
+        if missing.is_none() {
+            out.push(label(crate::question::why(review), markdown::MUTED));
+        }
+        out.push(Block::new(
+            Kind::Code,
+            vec![Run::new(review.preview.clone(), 0)],
+        ));
+        out.extend(missing.map(|missing| label(missing, markdown::WARNING)));
+        return out;
     }
     let mut out = Vec::new();
     let head = |status: &str, style: u8, actions: Vec<Run>| {

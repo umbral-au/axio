@@ -2864,8 +2864,11 @@ impl Axio {
         };
         let request = r.request;
         let compact = width < px(285. + 240. * self.text_size.factor());
+        let part = r.missing().is_some();
         let review = if r.shell() {
             "Review command"
+        } else if part {
+            "Review part"
         } else {
             "Review change"
         };
@@ -2873,6 +2876,7 @@ impl Axio {
             let (once, short) = match (r.shell(), r.open) {
                 (true, true) => ("Run…", "Run…"),
                 (true, false) => ("Run once", "Run"),
+                (false, _) if part => ("Apply…", "Apply…"),
                 (false, _) => ("Apply once", "Apply"),
             };
             // Each question has a button of its own, so that a press which
