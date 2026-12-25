@@ -361,7 +361,10 @@ see [target architecture](../target-architecture.md#distribution).
   ([decision 28](../decisions.md#28--stage-07-acceptance-and-the-unsigned-alpha)).
   For `0.1.0-alpha.2`, `scripts/sign.py` signs the release run's Mac
   files [by hand](../alpha.md#sign-the-mac-files)
-  ([decision 30](../decisions.md#30--the-second-alpha)). Its `ready` step
+  ([decision 30](../decisions.md#30--the-second-alpha)). It takes only
+  files that a successful release run printed in its logs, as
+  `test_only_the_release_run_s_own_files_are_signed_or_ready` checks, and
+  goes on with the same submission after a failure. Its `ready` step
   refuses a file that is unsigned, signed locally or by another team, not
   approved by Apple or not the one the run built. See
   `test_the_run_s_own_unsigned_files_are_never_ready`,
