@@ -3,7 +3,7 @@ use super::list_key;
 use crate::{Axio, Command};
 #[cfg(not(axio_appkit))]
 use gpui::EntityInputHandler;
-use gpui::{AsyncApp, Focusable, WindowHandle};
+use gpui::{AsyncApp, Focusable, Pixels, Size, WindowHandle};
 #[cfg(axio_appkit)]
 unsafe extern "C" {
     fn axio_trial_type(view: *mut std::ffi::c_void, undo: bool);
@@ -28,7 +28,7 @@ async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 }
 
-pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
     let original = handle.read_with(cx, |app, _| app.index).unwrap();
     paths::run(handle, cx).await;
     handle
@@ -134,7 +134,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     symbols::run(handle, cx);
     lines::run(handle, cx).await;
     project_replace::run(handle, cx).await;
-    clicks::run(handle, original, cx).await;
+    clicks::run(handle, original, available, cx).await;
     worktrees::run(handle, original, cx).await;
 }
 
