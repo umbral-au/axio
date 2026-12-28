@@ -40,8 +40,10 @@ checks the final result against the turn and process outcomes.
 Each turn has a folder of its own, `runs/ID` in the data folder, as
 private as the saved sessions. Desktop writes what to do in `about`, with
 a format number, and starts `axio --print --json --strict --desktop-run
-ID`, on macOS and Linux in its own process session. The stream goes to the
-file `record` and error output to `errors`. The
+ID`, on macOS and Linux in its own process session. On Windows it first
+unmarks its own output for child processes, so that nobody who reads that
+output waits for the engine. The stream goes to the file `record` and
+error output to `errors`. The
 [engine](../crates/axio-runtime/src/runs.rs) refuses a folder of another
 format and one that was used before, and on macOS and Linux one that
 others can open. It then holds `lock` for as long as it lives. The system
