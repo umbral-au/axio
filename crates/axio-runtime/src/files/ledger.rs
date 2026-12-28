@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sha2::{Digest as _, Sha256};
 
 use super::{Change, Class, Digest, FILE_LIMIT, Failure, Seen};
+use crate::runs::Kept;
 
 /// Folders whose contents the tools never change.
 const PROTECTED: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
@@ -174,8 +175,25 @@ impl Ledger {
 
 /// Resolves a path argument against the root without following a link in
 /// its last component. Folders on the way are resolved, so the result
-/// names where a change would land.
+/// names where a change would land. A path into a turn's own folder,
+/// directly or through that last link, is refused.
 pub fn resolve(root: &Path, argument: &str) -> Result<PathBuf, Failure> {
+    let path = landing(root, argument)?;
+    let kept = Kept::find();
+    if kept.holds(&path) || fs::canonicalize(&path).is_ok_and(|target| kept.holds(&target)) {
+        return Err(in_a_turn(argument));
+    }
+    Ok(path)
+}
+
+pub(super) fn in_a_turn(shown: &str) -> Failure {
+    fail(
+        Class::Protected,
+        format!("{shown} is in a turn's own folder, which file tools never open"),
+    )
+}
+
+fn landing(root: &Path, argument: &str) -> Result<PathBuf, Failure> {
     if argument.is_empty() {
         return Err(fail(Class::Invalid, "the path is empty"));
     }

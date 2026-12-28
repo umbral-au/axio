@@ -56,6 +56,7 @@ fn each_command_has_its_own_help() {
             "Usage: axio sessions export",
             "--full",
         ),
+        (&["runs", "--help"], "Usage: axio runs", "approves nothing"),
     ] {
         let help = shown(args);
         assert_ne!(help, main, "{args:?}");

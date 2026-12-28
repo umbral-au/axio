@@ -15,6 +15,17 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Keep agents working after you quit](desktop/README.md#keep-agents-working-after-you-quit)
+  Desktop. Axio lists the agents at work and asks whether to keep them
+  working, stop them or cancel. The next launch lists what finished, what
+  stopped and what waits for your answer. A question is never approved
+  because nobody answered, and a crash does not count as your choice.
+  Not tried by hand on Windows yet.
+  ([#240](https://github.com/umbral-au/axio/pull/240))
+- `axio runs` lists the turns that Axio Desktop started and that still work
+  or wait for you, also after you closed it. `axio runs stop ID` ends one.
+  It shows no prompt, command or file name.
+  ([#240](https://github.com/umbral-au/axio/pull/240))
 - [Open where you left off](desktop/README.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
   with their saved chat, tabs, layout and unsent drafts. It is off until

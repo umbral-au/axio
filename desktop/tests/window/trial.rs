@@ -1,4 +1,5 @@
 pub mod access;
+pub mod agents;
 pub mod editor;
 pub mod history;
 pub mod interaction;
@@ -145,6 +146,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             history::run(handle, cx).await;
         } else if option == "--test-access" {
             access::run(handle, cx).await;
+        } else if option == "--test-agents" {
+            agents::run(handle, cx).await;
         } else if option == "--test-place" {
             place::run(handle, cx).await;
         } else if option == "--test-launch" {
@@ -1452,7 +1455,9 @@ fn scripted_review(project: &mut super::Project, fixture: &str) -> (u64, u64) {
         .env("AXIO_DEV_SCRIPT", script)
         .env("PATH", "/usr/bin:/bin");
     let a = &mut project.chat_mut().agent;
-    a.start(cmd, "Check the proposed edit").unwrap();
+    let mode = super::agent::Mode::Review;
+    a.start(cmd, mode, String::new(), "Check the proposed edit")
+        .unwrap();
     pump_until(a, |a| a.pending_review().is_some());
     let (run, r) = a.pending_review().unwrap();
     (run, r.request)

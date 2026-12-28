@@ -42,7 +42,7 @@ in the target architecture. The user-facing behaviour is in
 | SEC-030 | Escalation on denial |  | 09 | Planned |
 | SEC-031 | One policy for commands and file tools |  | 09 | Planned |
 | SEC-032 | Network access per command |  | 09 | Planned |
-| SEC-033 | Pending approvals survive a restart |  | 06 | Planned |
+| SEC-033 | Pending approvals survive a restart |  | 06 | Partially implemented |
 | SEC-034 | Undo for command changes in writable roots |  | 14 | Research required |
 | SEC-035 | Intent-scoped least privilege |  | 14 | Research required |
 
@@ -311,7 +311,15 @@ in the target architecture. The user-facing behaviour is in
 - **Stage.** 04 · **Status.** Partially implemented: statements 1 to 3
   hold for the file tools, with hard links detected on Linux and macOS
   only. Writes into `.git`, `.hg`, `.jj` and `.svn` are refused, as is
-  any symbolic link or a folder link that resolves into them. Axio's own
+  any symbolic link or a folder link that resolves into them. The folders
+  of [Desktop's turns](../architecture.md#desktop) can be neither read nor
+  written, so a model cannot answer its own questions with file tools
+  (`file_tools_cannot_name_a_turns_folder`,
+  `another_path_to_a_turns_folder_does_not_open_it`,
+  `searching_the_project_passes_over_a_turns_folder` and
+  `links_do_not_lead_file_tools_into_a_turns_folder` in
+  `tests/cli/runs.rs`). A mount can give a folder a second path. macOS and
+  Linux compare the folder itself, Windows only its name. Axio's own
   configuration and credential folders and common secret files wait for
   their names to be settled ([decision
   8](../decisions.md#8--data-location-and-earlier-data)). Under `axio
@@ -949,7 +957,18 @@ in the target architecture. The user-facing behaviour is in
      stale notice.
   3. Nothing runs on resume without a new answer.
 - **Verification.** Unit test; PTY script
-- **Stage.** 06 · **Status.** Planned · **Docs.** [Review and permission](../interaction.md#review-and-permission)
+- **Stage.** 06 · **Status.** Partially implemented: in Axio Desktop an
+  approval waits when the app closes or crashes, and the next launch offers
+  it again. Nothing runs without a new answer, unless the user chose to let
+  a turn that works without asking go on as they quit
+  (`working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice`,
+  `a_choice_that_cannot_be_read_counts_as_no` and
+  `a_choice_covers_the_questions_the_app_had_not_shown` in
+  `tests/cli/runs.rs`, and
+  `a_question_the_user_had_seen_waits_for_them_in_a_project_that_is_not_open`
+  in `desktop/src/meanwhile.rs`). Not tried by hand on Windows. The rest is as in
+  [SES-049](sessions.md#ses-049--pending-requests-survive-a-restart). ·
+  **Docs.** [Desktop](../architecture.md#desktop)
 
 ## SEC-034 · Undo for command changes in writable roots
 

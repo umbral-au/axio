@@ -193,7 +193,7 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     clear_draft(handle, cx);
 }
 
-async fn until(
+pub async fn until(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     what: &str,

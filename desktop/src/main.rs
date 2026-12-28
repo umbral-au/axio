@@ -2,6 +2,7 @@ mod agent;
 mod attention;
 mod changes;
 mod choice;
+mod closing;
 #[cfg(feature = "voice-local")]
 mod conversation;
 #[cfg(any(target_os = "linux", feature = "window-trial"))]
@@ -24,6 +25,7 @@ use portable as editor;
 mod find;
 mod keys;
 mod markdown;
+mod meanwhile;
 mod picker;
 mod project;
 mod recovery;
@@ -268,6 +270,8 @@ enum Command {
     Choose(choice::Pick),
     NewChat,
     Chat(usize, usize),
+    Returned(u64),
+    GoOn(u64),
     Pin,
     ChatOrganization,
     Archive,
@@ -407,6 +411,9 @@ struct Axio {
     // Another window holds the list of open projects, or it can't be read.
     place_unavailable: bool,
     projects: Vec<Project>,
+    // Turns that an earlier window started in projects not open here.
+    returned: Vec<meanwhile::Returned>,
+    arrivals: Option<meanwhile::Arrivals>,
     index: usize,
     #[cfg(feature = "voice-demo")]
     voice: voice::Session,
@@ -704,6 +711,7 @@ impl Axio {
             app.cancel_voice();
             #[cfg(feature = "voice-local")]
             app.interrupt_reply();
+            app.stop_agents();
             if app.place.is_some()
                 || app
                     .projects
@@ -739,6 +747,8 @@ impl Axio {
             place: None,
             place_unavailable: false,
             projects: vec![Project::default()],
+            returned: Vec::new(),
+            arrivals: None,
             index: 0,
             #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
             voice: voice::Session::default(),
@@ -804,6 +814,7 @@ impl Axio {
         };
         app.load_preferences();
         let reopen = app.find_place(cx);
+        app.pick_up_turns();
         if let Some(path) = std::env::args_os()
             .skip(1)
             .find(|s| !s.to_string_lossy().starts_with('-'))
@@ -821,6 +832,9 @@ impl Axio {
         })
         .detach();
         app.display(window, cx);
+        if app.expects_turns() {
+            app.watch_work(window, cx);
+        }
         app
     }
     // A confirmation never hides an error the user has not dismissed.
@@ -1001,96 +1015,6 @@ impl Axio {
     }
     fn decision_pending(&self, window: &Window) -> bool {
         self.closing || self.confirming || self.restoring_files || window.has_active_prompt()
-    }
-    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.projects.iter().any(|p| p.git_writing) {
-            self.tell("Wait for Git to finish before closing.");
-            cx.notify();
-            return false;
-        }
-        if self.creating_worktree {
-            self.tell("Wait for Git to finish creating the worktree before closing.");
-            cx.notify();
-            return false;
-        }
-        if self.decision_pending(window) {
-            return false;
-        }
-        self.capture();
-        let mut incomplete = false;
-        for project in &mut self.projects {
-            let _ = project.save_queues(drafts::now());
-            incomplete |= !matches!(project.flush_recovery(false), Ok(0));
-        }
-        let unavailable: std::collections::BTreeSet<_> = self
-            .projects
-            .iter()
-            .flat_map(Project::unavailable_files)
-            .collect();
-        if !incomplete
-            && unavailable.is_empty()
-            && !self.projects.iter().any(|p| p.unkept() || p.work.busy())
-        {
-            self.close_place();
-            for project in &mut self.projects {
-                project.finish_recovery();
-            }
-            return true;
-        }
-        self.closing = true;
-        let result = window.prompt(
-            PromptLevel::Warning,
-            "Close this workspace?",
-            Some(if !unavailable.is_empty() {
-                "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost. Active turns and terminals will stop."
-            } else if !incomplete && !self.projects.iter().any(Project::unkept) {
-                if self.projects.iter().any(|p|p.work.running()) {
-                    "Active agent turns and any open terminals will stop."
-                } else {
-                    "Open terminals will close and their running commands will stop."
-                }
-            } else if self.projects.iter().any(Project::loses_follow_ups) {
-                "Queued follow-ups without a recovery copy will be lost. Unsaved work without a recovery copy will be lost. Active turns and terminals will stop."
-            } else if incomplete {
-                "Some drafts could not be backed up. Save a copy before closing to keep them. All active turns and terminals will stop."
-            } else if self.projects.iter().any(|p| p.keep.is_some() && p.dirty() && p.expires_soon()) {
-                "Some drafts or queued follow-ups are close to their seven-day limit and may be gone when you return. Save or send them to keep them. Work without a recovery copy will be lost. Active turns and terminals will stop."
-            } else if self.projects.iter().any(|p|p.drafts.is_some()){
-                "Only projects with recovery enabled keep eligible drafts. Other unsaved edits will be lost. All active turns and terminals will stop."
-            } else {
-                "Unsaved edits and drafts will be lost. Active agent turns and terminals in all projects will stop."
-            }),
-            &[
-                PromptButton::cancel("Keep working"),
-                PromptButton::new("Close workspace"),
-            ],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            let discard = matches!(result.await, Ok(1));
-            let _ = this.update_in(cx, |app, window, cx| {
-                app.closing = false;
-                if discard {
-                    if app.projects.iter().flat_map(Project::unavailable_files).any(|path| !unavailable.contains(&path)) {
-                        app.fail("A file became unavailable. Workspace kept open. Save a copy before closing.");
-                        cx.notify();
-                        return;
-                    }
-                    // Finish child cleanup before the platform can terminate the app.
-                    #[cfg(unix)]
-                    app.close_shells();
-                    app.close_place();
-                    for project in &mut app.projects {
-                        project.finish_recovery();
-                        project.selected = 0;
-                        project.work = Default::default();
-                    }
-                    window.remove_window()
-                }
-            });
-        })
-        .detach();
-        false
     }
     fn open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match Project::open(path) {
@@ -2121,6 +2045,14 @@ impl Axio {
             Command::ResumeAll(entries) => self.resume_all(entries, window, cx),
             Command::Resume(entry) => self.resume_project(entry, window, cx),
             Command::ForgetRecent(entry) => self.forget_recent(entry),
+            Command::Returned(turn) => self.open_returned(turn, window, cx),
+            Command::GoOn(turn) => {
+                if !self.decision_pending(window) && self.project_mut().chat_mut().agent.go_on(turn)
+                {
+                    self.tell("This turn works without asking again.");
+                    self.watch_work(window, cx);
+                }
+            }
             Command::KeepPlace => self.keep_place(window, cx),
             Command::Reopen => self.reopen(window, cx),
             Command::Terminal => self.toggle_terminal(window, cx),

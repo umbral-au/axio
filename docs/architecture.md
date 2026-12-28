@@ -32,11 +32,62 @@ views. Linux and Windows share [Rust text views](../desktop/src/portable/mod.rs)
 for the composer, editor, review and conversation.
 
 For each confirmed agent turn the [agent adapter](../desktop/src/agent.rs) starts the bundled
-CLI in the project directory, passes the prompt on stdin and reads the
-versioned JSON Lines stream. The CLI owns credentials, tool permissions
-and session storage. By default the adapter denies `shell`, `write_file`
-and `edit_file`. It checks the final result against the turn and process
-outcomes.
+CLI in the project directory and reads its versioned JSON Lines stream.
+The CLI owns credentials, tool permissions and session storage. By
+default the adapter denies `shell`, `write_file` and `edit_file`. It
+checks the final result against the turn and process outcomes.
+
+Each turn has a folder of its own, `runs/ID` in the data folder, as
+private as the saved sessions. Desktop writes what to do in `about`, with
+a format number, and starts `axio --print --json --strict --desktop-run
+ID`, on macOS and Linux in its own process session. On Windows it first
+unmarks its own output for child processes, so that nobody who reads that
+output waits for the engine. The stream goes to the file `record` and
+error output to `errors`. The
+[engine](../crates/axio-runtime/src/runs.rs) refuses a folder of another
+format and one that was used before, and on macOS and Linux one that
+others can open. It then holds `lock` for as long as it lives. The system
+releases a lock however its process ends, so a turn that died never looks
+alive. Desktop [reads the record](../desktop/src/agent/run.rs) from its
+start, whether or not this app started the turn, and ignores a last line
+that was never finished. It deletes the folder once it has read the
+result and no other window is reading it.
+
+A turn does not need the app that started it. [Closing the
+window](../desktop/src/closing.rs) asks whether to keep the turns at work
+going, stop them or cancel. It names up to eight and counts the rest. The
+answer covers only the turns it counted. Keeping them writes `keep` in
+each turn's folder, or in none of them if one cannot be written, and the
+window then stays open. If the system ends the app without a chance to
+ask, the app tells its turns to stop. After a crash or a forced quit they
+carry on, but nobody chose that, so none of them changes anything by
+itself. On Windows the tests and the [window trial](../desktop/tests/window/agents.rs)
+cover this, but nobody has tried it by hand. A turn started inside a job
+that ends its children would end with the app, a log-out may end it
+without a result, and nothing checks who else can open its folder.
+
+The next launch [finds each turn](../desktop/src/meanwhile.rs) that no
+window follows, reads it from the start and lists it in Activity with how
+it ended or what it waits for. A turn returns to its chat, or opens its
+project when chosen. The earlier messages load once its engine has let go
+of the session. A folder from another version can be named and stopped but
+not answered. A window that follows a turn makes a damaged `desktop` file
+again. A folder that still cannot be followed stays for a week, and for as
+long as its engine works.
+
+[`axio runs`](../src/runs.rs) lists the turns that have not ended, oldest
+first. A turn is `starting` for up to a minute after Desktop sent it,
+`working` while its engine holds `lock`, `waiting` when the last question
+in its record has no answer file, and `stopping` once `stop` is there. The
+time of a waiting turn is when its record last grew. `--json` writes one
+object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
+`retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
+`null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
+`null`). It prints no prompt, reply, command or file name. A turn from
+another version or with a damaged `about` has no `doing`. `axio runs stop
+ID` writes `stop` and waits up to 10 seconds for the lock. It exits 1 if
+the turn still works then, or had already ended. The command cannot answer
+a question or write `keep`.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -45,12 +96,13 @@ request changes runs alone in that project until its child exits.
 Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
-For a turn with individual reviews, the bundled pair uses a private
-[duplex protocol](../src/ask/desktop.rs) over `--print --json --strict
---desktop-review`. The first input line is a JSON string containing the
-draft. Each `desktop.review` event carries a numbered request and the full
-file hunk or foreground command. Desktop waits for each request before
-writing exactly one answer. It never pipelines decisions. The reply
+A turn that can change something [asks first](../src/ask/desktop.rs).
+Each `desktop.review` event carries a numbered request and the full
+file hunk or foreground command. The answer is a file, `answer-N`, that
+appears whole and only once, so the first window to answer decides. The
+engine waits for it without a time limit. An answer that was there before
+its question, that is a link or that others could have written stops the
+turn. The reply
 contains the current integer `request` and boolean `allow`. A refusal
 can also carry a `note`, one visible line of at most 1,024 UTF-8 bytes.
 Duplicate keys, additional fields, stale numbers and notes on approvals
@@ -82,10 +134,31 @@ undo checks before recording the outcome. A stale request cannot repair
 a torn log. Each file has a separate final check and rename or unlink.
 A concurrent filesystem change can still race that last operation.
 
-Stop asks for confirmation and checks the turn ID again.
-On macOS and Linux it sends SIGINT and allows a bounded wait for cleanup.
-On Windows it terminates the selected child, which can leave a partial
-session.
+A turn that works without asking still asks Desktop while an app follows
+it, which holds back changes to files with unsaved edits. Once the app is
+gone, the engine allows an action itself only if `keep` is there, and
+writes the same `answer-N` that the app would have. `keep` names the last
+question the app had seen, so one that was on screen still waits for its
+answer. Without `keep`, or with one that is damaged, is a link or that
+others could have written, the turn finishes its reply and what only
+reads, then waits at its next change. The next app to follow a turn
+deletes `keep`, so quitting asks again. It leaves the same questions to
+the user, whether or not the turn's project is open, until they answer or
+let the turn go on. After a crash that is every question. Deny rules and
+the request limit apply in the engine either way.
+
+File tools, searches and mentions refuse or skip every turn's folder, so
+a model cannot answer its own questions with them. A command the user
+allowed can do whatever the user can, so it could write an answer or
+`keep` there and approve a later action unseen. It gains no access that
+way. Closing this gap needs commands to run in a sandbox.
+
+Stop asks for confirmation and checks the turn ID again. It puts a file
+named `stop` in the turn's folder. The engine ends its commands, saves the
+session and writes its result. It does the same if the folder is deleted,
+since nobody could then answer or stop it. Desktop ends an engine it
+started if that takes over 3.5 seconds, and an engine ends itself after
+five. On macOS and Linux a log-out stops a turn in the same way.
 
 Each project owns its chats, file buffers and terminal. On request the
 [history reader](../desktop/src/saved.rs) runs the bundled CLI's
@@ -3550,7 +3623,8 @@ cannot ask, so it refuses those calls.
   A refusal does not end the run. By default a completed turn exits 0.
 - **Protected paths.** Rules never widen the file tools' own refusals.
   Writes inside `.git`, `.hg`, `.jj` and `.svn`, to links and to
-  hard-linked files fail even when a rule allows the call.
+  hard-linked files fail even when a rule allows the call. So does any
+  read or write in the [folder of a Desktop turn](#desktop).
 
 **Output.** Without `--json`, assistant text streams to stdout as it
 arrives, each fragment written in full before the next, with a line

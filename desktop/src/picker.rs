@@ -127,6 +127,12 @@ pub fn line_column(input: &str) -> Option<(usize, usize)> {
     path.is_empty().then_some((line, column))
 }
 
+/// The chat of a turn whose project is not open.
+pub fn turn_chat(returned: &[meanwhile::Returned], turn: u64) -> Option<&project::Chat> {
+    let chats = returned.iter().map(|r| &r.chat);
+    chats.into_iter().find(|c| c.agent.latest_id == turn)
+}
+
 impl Picker {
     pub fn reject_position(&mut self) {
         self.matches.clear();
@@ -190,8 +196,21 @@ impl Picker {
         picker
     }
 
-    fn activity(projects: &[Project]) -> Self {
+    fn activity(projects: &[Project], returned: &[meanwhile::Returned]) -> Self {
+        let order = |chat: &project::Chat| {
+            (
+                chat.agent.pending_review().is_none(),
+                !chat.agent.running(),
+                !chat.unread,
+                std::cmp::Reverse(chat.agent.latest_id),
+            )
+        };
         let mut rows = Vec::new();
+        for turn in returned {
+            let label = format!("{} · {}", turn.project(), turn.chat.label());
+            let command = Command::Returned(turn.chat.agent.latest_id);
+            rows.push((order(&turn.chat), Entry::new(label, "", command)));
+        }
         for (i, p) in projects.iter().enumerate().skip(1) {
             let label = ui::project_label(projects, i);
             for (n, chat) in p.work.chats.iter().enumerate() {
@@ -206,13 +225,7 @@ impl Picker {
                     chat.label()
                 };
                 let entry = Entry::new(format!("{label} · {title}"), "", Command::Chat(i, n));
-                let order = (
-                    chat.agent.pending_review().is_none(),
-                    !chat.agent.running(),
-                    !chat.unread,
-                    std::cmp::Reverse(chat.agent.latest_id),
-                );
-                rows.push((order, entry));
+                rows.push((order(chat), entry));
             }
         }
         // Keep row order stable while navigating, even as a run finishes.
@@ -226,19 +239,26 @@ impl Picker {
         picker
     }
 
-    pub fn filter_activity(&mut self, filter: Filter, projects: &[Project]) {
+    pub fn filter_activity(
+        &mut self,
+        filter: Filter,
+        projects: &[Project],
+        returned: &[meanwhile::Returned],
+    ) {
         let Some(previous) = self.activity else {
             return;
         };
         self.activity = Some(filter);
         let mut changed = false;
         for entry in &mut self.entries {
-            if let Command::Chat(i, n) = entry.command {
-                let chat = &projects[i].work.chats[n];
-                let hidden = chat.archived || !filter.includes(chat);
-                changed |= hidden != entry.hidden;
-                entry.hidden = hidden;
-            }
+            let chat = match entry.command {
+                Command::Chat(i, n) => Some(&projects[i].work.chats[n]),
+                Command::Returned(turn) => turn_chat(returned, turn),
+                _ => continue,
+            };
+            let hidden = chat.is_none_or(|chat| chat.archived || !filter.includes(chat));
+            changed |= hidden != entry.hidden;
+            entry.hidden = hidden;
         }
         if changed {
             // A reply may arrive while the user is about to press Return.
@@ -1058,7 +1078,7 @@ impl Axio {
         if let Command::ActivityFilter(filter) = kind
             && let Some(picker) = self.picker.as_mut().filter(|p| p.activity.is_some())
         {
-            picker.filter_activity(filter, &self.projects);
+            picker.filter_activity(filter, &self.projects, &self.returned);
             window.focus(&self.field.view.focus_handle(cx), cx);
             self.field.focus_text();
             cx.notify();
@@ -1194,7 +1214,7 @@ impl Axio {
                 ..Default::default()
             }
         } else if activity {
-            Picker::activity(&self.projects)
+            Picker::activity(&self.projects, &self.returned)
         } else if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
@@ -1484,7 +1504,7 @@ impl Axio {
             picker
         };
         if let Command::ActivityFilter(filter) = kind {
-            picker.filter_activity(filter, &self.projects);
+            picker.filter_activity(filter, &self.projects, &self.returned);
         }
         picker.restore = restore;
         picker.row = row;
@@ -1892,12 +1912,12 @@ mod tests {
         chat.note = "unsubmitted queue text".into();
         chat.queue().unwrap();
         chat.note = "unsubmitted composer text".into();
-        let mut list = Picker::activity(&projects);
+        let mut list = Picker::activity(&projects, &[]);
         assert_eq!(list.total, 1);
         list.search("unsubmitted");
         assert_eq!(list.total, 0);
         list.search("");
-        list.filter_activity(Filter::Queued, &projects);
+        list.filter_activity(Filter::Queued, &projects, &[]);
         assert_eq!(list.total, 1);
         let mut queue = Picker::follow_ups(projects[1].chat());
         queue.search("queue text");
@@ -1938,8 +1958,8 @@ mod tests {
         let Some(Command::ActivityFilter(filter)) = menu.choice() else {
             panic!("missing failed activity filter")
         };
-        let mut activity = Picker::activity(&projects);
-        activity.filter_activity(filter, &projects);
+        let mut activity = Picker::activity(&projects, &[]);
+        activity.filter_activity(filter, &projects, &[]);
         assert_eq!(activity.total, 3);
         activity.search("review 1");
         assert_eq!(activity.total, 1);
@@ -1950,8 +1970,47 @@ mod tests {
             .last_mut()
             .unwrap()
             .status = "Complete";
-        activity.filter_activity(filter, &projects);
+        activity.filter_activity(filter, &projects, &[]);
         assert_eq!(activity.total, 0);
+    }
+
+    #[test]
+    fn activity_lists_turns_whose_project_is_not_open() {
+        use crate::agent::{Mode, tests};
+        let folder = project::fixture();
+        let events = tests::whole_turn("bay", "Low.");
+        let (dir, engine) = tests::left_behind(&folder, Some(Mode::ReadOnly), None, &events[..1]);
+        let mut chat = project::Chat::default();
+        chat.agent.attach(&dir).unwrap();
+        let turn = chat.agent.latest_id;
+        let mut away = vec![meanwhile::Returned {
+            root: "/work/shore".into(),
+            chat,
+        }];
+        let projects = [Project::default()];
+        let mut list = Picker::activity(&projects, &away);
+        assert_eq!(list.entries[0].label, "shore · check the tide");
+        assert!(matches!(list.choice(), Some(Command::Returned(id)) if id == turn));
+        for (filter, count) in [
+            (Filter::Running, 1),
+            (Filter::Review, 0),
+            (Filter::Failed, 0),
+            (Filter::All, 1),
+        ] {
+            list.filter_activity(filter, &projects, &away);
+            assert_eq!(list.total, count);
+        }
+        engine.unlock().unwrap();
+        while away[0].chat.agent.running() {
+            away[0].pump();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        list.filter_activity(Filter::Unread, &projects, &away);
+        assert_eq!(list.total, 1);
+        // Its project was opened, so the row leads nowhere.
+        away.clear();
+        list.filter_activity(Filter::All, &projects, &away);
+        assert_eq!(list.total, 0);
     }
 
     #[test]
@@ -1972,22 +2031,22 @@ mod tests {
             chat.agent.history.push(answer);
             chat.unread = n > 0;
         }
-        let mut picker = Picker::activity(&projects);
+        let mut picker = Picker::activity(&projects, &[]);
         picker.search("check");
         assert_eq!(picker.total, 3);
-        picker.filter_activity(Filter::Unread, &projects);
+        picker.filter_activity(Filter::Unread, &projects, &[]);
         assert_eq!(picker.total, 2);
         picker.step(true);
         assert!(matches!(picker.choice(), Some(Command::Chat(1, 2))));
         projects[1].work.chats[1].unread = false;
-        picker.filter_activity(Filter::Unread, &projects);
+        picker.filter_activity(Filter::Unread, &projects, &[]);
         assert_eq!(picker.total, 1);
         assert!(matches!(picker.choice(), Some(Command::Chat(1, 2))));
-        picker.filter_activity(Filter::Review, &projects);
+        picker.filter_activity(Filter::Review, &projects, &[]);
         assert!(picker.choice().is_none());
-        picker.filter_activity(Filter::Running, &projects);
+        picker.filter_activity(Filter::Running, &projects, &[]);
         assert!(picker.choice().is_none());
-        picker.filter_activity(Filter::All, &projects);
+        picker.filter_activity(Filter::All, &projects, &[]);
         assert_eq!(picker.total, 3);
         picker.search("");
         assert_eq!(picker.total, 4);
@@ -2003,7 +2062,7 @@ mod tests {
             Project::open(&two).unwrap(),
         ];
         projects[1].chat_mut().note = "private unsent draft".into();
-        assert!(Picker::activity(&projects).choice().is_none());
+        assert!(Picker::activity(&projects, &[]).choice().is_none());
         for p in &mut projects[1..] {
             let mut answer = agent::Answer::default();
             answer.prompt = "Check health".into();
@@ -2015,7 +2074,7 @@ mod tests {
             p.chat_mut().agent.history.push(answer);
         }
         projects[2].chat_mut().unread = true;
-        let mut picker = Picker::activity(&projects);
+        let mut picker = Picker::activity(&projects, &[]);
         assert!(matches!(picker.choice(), Some(Command::Chat(2, 0))));
         picker.search("private");
         assert_eq!(picker.total, 0);
@@ -2028,20 +2087,28 @@ mod tests {
             c.arg("--list");
             c
         };
-        command.env_clear().current_dir(&*one);
+        command
+            .env_clear()
+            .env("AXIO_DIR", one.join("data"))
+            .current_dir(&*one);
         projects[1]
             .chat_mut()
             .agent
-            .start(command, "Running tests")
+            .start(
+                command,
+                agent::Mode::ReadOnly,
+                String::new(),
+                "Running tests",
+            )
             .unwrap();
-        let mut picker = Picker::activity(&projects);
+        let mut picker = Picker::activity(&projects, &[]);
         assert!(matches!(picker.choice(), Some(Command::Chat(1, 1))));
         picker.search("health");
         assert_eq!(picker.total, 2);
         projects[2].choose_chat(0);
         assert!(!projects[2].chat().unread);
         projects[2].archive_chat();
-        assert_eq!(Picker::activity(&projects).total, 2);
+        assert_eq!(Picker::activity(&projects, &[]).total, 2);
     }
 
     #[test]

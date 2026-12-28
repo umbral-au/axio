@@ -8,32 +8,6 @@ use crate::{
 use std::{collections::BTreeMap, time::Duration};
 pub(super) use terminals::terminal_label;
 
-#[cfg(unix)]
-pub fn shutdown(
-    child: &mut std::process::Child,
-    signal: i32,
-    grace: Duration,
-    mut drain: impl FnMut(),
-) {
-    if !matches!(child.try_wait(), Ok(None)) {
-        return;
-    }
-    // A child that has not been reaped still owns this PID.
-    unsafe {
-        libc::kill(child.id() as i32, signal);
-    }
-    let deadline = std::time::Instant::now() + grace;
-    while std::time::Instant::now() < deadline {
-        drain();
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(8));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 // Runs `start` while this process ignores SIGINT, as it does when a script
 // starts the app as a background job. Tests that change it take turns.
 #[cfg(all(unix, test))]
@@ -70,7 +44,7 @@ impl Default for Work {
         }
     }
 }
-fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, target: &Path) -> bool {
+pub(super) fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, target: &Path) -> bool {
     let resolved = std::cell::OnceCell::new();
     buffers.iter().any(|(name, buffer)| {
         if !buffer.dirty() && buffer.conflict.is_none() {
@@ -223,6 +197,36 @@ pub fn default_interrupt(cmd: &mut std::process::Command) {
     }
 }
 
+/// Gives the engine a session of its own, so closing the app, or the terminal
+/// that started it, does not end the turn.
+#[cfg(unix)]
+pub fn own_session(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe.
+    unsafe {
+        cmd.pre_exec(|| match libc::setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
+/// A Windows process already outlives the one that started it, but it also
+/// gets every handle that is marked for children. Unmark the app's own output,
+/// or whoever reads it would wait until the turn ends.
+#[cfg(windows)]
+pub fn own_session(_cmd: &mut std::process::Command) {
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: this changes a flag of the app's own handle and is refused
+        // if the app has no such stream.
+        unsafe { SetHandleInformation(GetStdHandle(stream), HANDLE_FLAG_INHERIT, 0) };
+    }
+}
+
 #[cfg(windows)]
 pub fn default_interrupt(cmd: &mut std::process::Command) {
     use std::os::windows::process::CommandExt;
@@ -255,6 +259,15 @@ impl Axio {
     pub fn work_mut(&mut self) -> &mut Work {
         &mut self.project_mut().work
     }
+    /// Every chat, also those of turns whose project is not open.
+    pub fn chats(&self) -> impl Iterator<Item = &Chat> {
+        let open = self.projects.iter().flat_map(|p| &p.work.chats);
+        open.chain(self.returned.iter().map(|r| &r.chat))
+    }
+    pub fn chats_mut(&mut self) -> impl Iterator<Item = &mut Chat> {
+        let open = self.projects.iter_mut().flat_map(|p| &mut p.work.chats);
+        open.chain(self.returned.iter_mut().map(|r| &mut r.chat))
+    }
     pub fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.editor.view.focus_handle(cx), cx);
         self.editor.focus_text();
@@ -262,18 +275,13 @@ impl Axio {
     /// Keeps the count in the window title current. A covered window may not
     /// draw, so the work loop calls this as well as each draw.
     pub fn show_waiting(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let count = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.work.chats)
-            .filter(|c| c.waiting().any())
-            .count();
+        let count = self.chats().filter(|c| c.waiting().any()).count();
         if let Some(title) = self.badge.show(count) {
             // Setting a native title in the middle of a draw could re-enter it.
             cx.defer_in(window, move |_, window, _| window.set_window_title(&title));
         }
     }
-    fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return;
         }
@@ -358,6 +366,12 @@ impl Axio {
                             refresh |= i == app.index;
                         }
                     }
+                    for turn in &mut app.returned {
+                        let before = turn.chat.waiting();
+                        redraw |= turn.pump();
+                        signal |= attention::needed(active, before, turn.chat.waiting());
+                    }
+                    app.read_earlier(window, cx);
                     // Output on the other side does not change the hovered location.
                     if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
                     {
@@ -379,7 +393,9 @@ impl Axio {
                     if signal && !app.quiet {
                         window.request_attention();
                     }
-                    let busy = waits || app.projects.iter().any(|p| p.work.busy());
+                    app.show_arrivals(redraw, window, cx);
+                    let busy =
+                        waits || app.expects_turns() || app.projects.iter().any(|p| p.work.busy());
                     app.show_waiting(window, cx);
                     if refresh {
                         app.refresh_visible(window, cx);
@@ -392,7 +408,7 @@ impl Axio {
                             && let Some(filter) = picker.activity
                             && filter != picker::Filter::All
                         {
-                            picker.filter_activity(filter, &app.projects);
+                            picker.filter_activity(filter, &app.projects, &app.returned);
                         }
                         cx.notify();
                     }
@@ -523,6 +539,10 @@ impl Axio {
                 })
                 .min_by_key(|&pos| (pos <= here, pos));
         let Some((i, n)) = target else {
+            let away = self.returned.iter().find(|r| filter.includes(&r.chat));
+            if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
+                return self.open_returned(turn, window, cx);
+            }
             self.tell(if filter == picker::Filter::Unread {
                 "No unread replies."
             } else {
@@ -949,13 +969,8 @@ impl Axio {
         let agent = &mut chat.agent;
         #[cfg(feature = "voice-local")]
         let full = agent.history.len() == agent::HISTORY_LIMIT;
-        agent.start(cmd, prompt)?;
-        if mode == agent::Mode::Alone {
-            agent.leave_alone();
-        }
-        if let (Some(plan), Some(answer)) = (plan, agent.history.last_mut()) {
-            answer.used = plan.label();
-        }
+        let used = plan.map(choice::Plan::label).unwrap_or_default();
+        agent.start(cmd, mode, used, prompt)?;
         #[cfg(feature = "voice-local")]
         if full {
             chat.dialogue.retire_agent_turn();

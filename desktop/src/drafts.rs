@@ -89,11 +89,11 @@ pub(super) fn data_dir() -> io::Result<PathBuf> {
 }
 
 #[cfg(windows)]
-fn private(meta: &fs::Metadata, _mask: u32) -> bool {
+pub(super) fn private(meta: &fs::Metadata, _mask: u32) -> bool {
     crate::disk::plain(meta)
 }
 #[cfg(unix)]
-fn private(meta: &fs::Metadata, mask: u32) -> bool {
+pub(super) fn private(meta: &fs::Metadata, mask: u32) -> bool {
     meta.uid() == unsafe { libc::geteuid() } && meta.mode() & mask == 0
 }
 

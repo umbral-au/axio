@@ -6,7 +6,7 @@ pub use reading::Reading;
 
 use super::{
     markdown::{self, Block, Kind, Run},
-    project::Chat,
+    project::{Chat, Earlier},
     saved::Part,
 };
 #[cfg(axio_appkit)]
@@ -240,6 +240,9 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
     blocks
 }
 
+const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
+const SEEN: &str = "This question was open when you closed Axio, so it still waits for your answer. After that the turn goes on without asking.";
+
 /// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     // The approval view contains no provider-authored links or message blocks.
@@ -353,6 +356,16 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if !chat.agent.history.is_empty() {
             out.push(Block::new(Kind::Rule, Vec::new()));
         }
+    }
+    let earlier = match chat.earlier {
+        Earlier::Shown => "",
+        Earlier::Waits if chat.agent.running() => "Earlier messages appear when this turn ends",
+        Earlier::Waits | Earlier::Reading => "Reading earlier messages…",
+        Earlier::Failed => "Earlier messages could not be read. They are still saved.",
+    };
+    if !earlier.is_empty() {
+        out.push(label(earlier, markdown::MUTED));
+        out.push(Block::new(Kind::Rule, Vec::new()));
     }
     #[cfg(feature = "voice-local")]
     let local = |out: &mut Vec<Block>, after: usize| {
@@ -474,6 +487,21 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             && let Some(target) = chat.agent.turn_files()
         {
             crate::turn_files::blocks(&mut out, target.run, chat.agent.turn_review.as_deref());
+        }
+        if i == last
+            && let Some(turn) = chat.agent.held()
+        {
+            let why = if chat.agent.alone() { SEEN } else { HELD };
+            out.push(Block::new(
+                Kind::Label,
+                vec![
+                    Run::new(why, markdown::WARNING),
+                    Run::new("   ", 0),
+                    Run::link("Go on without asking", format!("axio:go-on/{turn}")),
+                    Run::new("   ", 0),
+                    Run::link("Stop", format!("axio:stop/{turn}")),
+                ],
+            ));
         }
         for line in [&answer.notice, &answer.usage] {
             if !line.is_empty() {
@@ -738,6 +766,71 @@ mod tests {
         let shown = last(&chat);
         assert_eq!(shown.kind, Kind::Label);
         assert_eq!(shown.text(), "830 tokens in · 49 out");
+    }
+
+    #[test]
+    fn a_held_turn_offers_to_go_on_or_stop_and_says_where_its_past_is() {
+        use crate::agent::{Mode, tests};
+        let data = crate::project::fixture();
+        let start = tests::whole_turn("bay", "").swap_remove(0);
+        let (dir, engine) = tests::left_behind(
+            &data,
+            Some(Mode::Alone),
+            Some("bay"),
+            std::slice::from_ref(&start),
+        );
+        let mut chat = Chat {
+            earlier: Earlier::Waits,
+            ..Default::default()
+        };
+        chat.agent.attach(&dir).unwrap();
+        let shown = |chat: &Chat| {
+            let blocks = blocks(chat, false);
+            let runs: Vec<_> = blocks.iter().flat_map(|b| &b.runs).collect();
+            let links = runs
+                .iter()
+                .filter_map(|r| r.href.clone())
+                .collect::<Vec<_>>();
+            let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+            (text, links)
+        };
+        let turn = chat.agent.target().unwrap();
+        let (text, links) = shown(&chat);
+        assert!(text.contains("Earlier messages appear when this turn ends"));
+        assert!(text.contains("It waits before its next change"));
+        assert_eq!(
+            links,
+            [format!("axio:go-on/{turn}"), format!("axio:stop/{turn}")]
+        );
+        assert!(
+            chat.agent
+                .activity()
+                .contains("waits before its next change")
+        );
+        assert!(chat.agent.go_on(turn));
+        chat.earlier = Earlier::Shown;
+        let (text, links) = shown(&chat);
+        assert!(!text.contains("waits before") && !text.contains("Earlier"));
+        assert!(links.is_empty());
+        engine.unlock().unwrap();
+
+        // The user had this question on screen when they let the turn work on.
+        let ask = serde_json::json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
+        let (dir, _engine) = tests::left_behind(&data, Some(Mode::Alone), None, &[start, ask]);
+        std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
+        let mut chat = Chat::default();
+        chat.agent.attach(&dir).unwrap();
+        while chat.agent.pending_review().is_none() {
+            chat.agent.pump();
+        }
+        let turn = chat.agent.target().unwrap();
+        let (text, links) = shown(&chat);
+        assert!(text.contains("This question was open when you closed Axio"));
+        assert!(!text.contains("before you chose"));
+        assert_eq!(
+            links,
+            [format!("axio:go-on/{turn}"), format!("axio:stop/{turn}")]
+        );
     }
 }
 

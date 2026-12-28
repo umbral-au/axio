@@ -181,20 +181,12 @@ impl Axio {
                 .child(muted(keys::hint("⌘P", "Ctrl+P"))),
             );
         }
-        let waiting = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.work.chats)
-            .filter(|c| !c.archived && c.agent.pending_review().is_some())
-            .count();
-        let running: usize = self.projects.iter().map(|p| p.work.active_count()).sum();
-        let unread = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.work.chats)
-            .filter(|c| c.unread && !c.archived)
-            .count();
-        if self.input.is_none() && self.projects.iter().any(|p| !p.root.as_os_str().is_empty()) {
+        let count = |of: fn(&project::Chat) -> bool| self.chats().filter(|c| of(c)).count();
+        let waiting = count(|c| !c.archived && c.agent.pending_review().is_some());
+        let running = count(|c| c.agent.running());
+        let unread = count(|c| c.unread && !c.archived);
+        let open = self.projects.iter().any(|p| !p.root.as_os_str().is_empty());
+        if self.input.is_none() && (open || !self.returned.is_empty()) {
             top = top.child(
                 button(
                     "activity",
@@ -755,18 +747,15 @@ fn a_chat_shows_a_problem_before_its_draft_and_never_the_queued_words() {
 #[test]
 fn a_collapsed_project_counts_reviews_first_then_running_and_queued() {
     let folder = project::fixture();
-    // Each stands in for an engine until its input closes.
+    // Each stands in for an engine until it is asked to stop.
     let agent = |events: &str| {
-        let mut cmd = std::process::Command::new("/bin/sh");
-        cmd.env_clear().current_dir(&*folder).args([
-            "-c",
-            "printf %s \"$1\"; exec /bin/cat >/dev/null",
-            "sh",
-            events,
-            "--desktop-review",
-        ]);
+        let script = format!("printf %s \"$EVENTS\"; {}", agent::tests::awaiting("stop"));
+        let mut cmd = agent::tests::stand_in(&folder, &script);
+        cmd.env("EVENTS", events);
         let mut agent = agent::Agent::default();
-        agent.start(cmd, "check").unwrap();
+        agent
+            .start(cmd, agent::Mode::Review, String::new(), "check")
+            .unwrap();
         agent
     };
     let review = "{\"type\":\"turn.started\",\"session\":\"one\",\"version\":1}\n\

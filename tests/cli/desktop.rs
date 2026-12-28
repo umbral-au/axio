@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-use std::io::{BufRead, BufReader, Read};
+use std::time::{Duration, Instant};
 
 fn run(
     w: &Workspace,
@@ -20,45 +20,32 @@ fn run_raw(
     options: &[&str],
     mut respond: impl FnMut(&Value) -> Option<String>,
 ) -> Vec<Value> {
-    w.put(
-        "script.json",
-        &json!({"replies":[calls,[{"text":"finished"}]]}).to_string(),
-    );
-    let mut child = start(
-        axio_in(w, &["--print", "--json", "--strict", "--desktop-review"])
-            .args(options)
-            .env(SCRIPT, w.0.join("script.json"))
-            .stdin(Stdio::piped()),
-    );
-    let mut input = child.stdin.take();
-    writeln!(
-        input.as_mut().unwrap(),
-        "{}",
-        json!("change\nthen verify\n{\"request\":1,\"allow\":true}")
-    )
-    .unwrap();
-    let mut events = Vec::new();
-    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
-        let event: Value = serde_json::from_str(&line.unwrap()).unwrap();
-        if event["type"] == "desktop.review" {
-            if let Some(answer) = respond(&event) {
-                writeln!(input.as_mut().unwrap(), "{answer}").unwrap();
-            } else {
-                drop(input.take());
+    let mut turn = super::runs::begin(w, "review", calls, options);
+    let mut seen = 0;
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        // Looked at first, so the last events are read after it ended.
+        let ended = turn.child.try_wait().unwrap().is_some();
+        let events = turn.events();
+        for event in &events[seen..] {
+            if event["type"] == "desktop.review" {
+                match respond(event) {
+                    Some(answer) => {
+                        let request = event["request"].as_u64().unwrap();
+                        super::runs::answer(&turn.dir, request, &format!("{answer}\n"));
+                    }
+                    None => turn.stop(),
+                }
             }
         }
-        events.push(event);
+        seen = events.len();
+        if ended {
+            assert!(!events.is_empty(), "{}", turn.errors());
+            return events;
+        }
+        assert!(Instant::now() < end, "{}", turn.errors());
+        std::thread::sleep(Duration::from_millis(5));
     }
-    let mut errors = String::new();
-    child
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut errors)
-        .unwrap();
-    child.wait().unwrap();
-    assert!(!events.is_empty(), "{errors}");
-    events
 }
 fn write() -> Value {
     json!({"tool_call":{"id":"file","name":"write_file","arguments":{"path":"task.txt","content":"green\n"}}})
@@ -98,7 +85,7 @@ fn separate_reviews_for_each_write_and_test_even_with_allow_rules() {
     assert_eq!(result(&events)["outcome"], "completed");
 }
 #[test]
-fn closed_malformed_declined_or_stale_review_cannot_write() {
+fn stopped_malformed_declined_or_stale_review_cannot_write() {
     for answer in [
         None,
         Some(json!({"request":1,"allow":false})),

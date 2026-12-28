@@ -1,12 +1,13 @@
 //! `axio ask`: one task without a terminal. It never prompts. Calls that
 //! the approval rules allow run; calls that need approval are refused,
-//! and reported to the model and the user. The opt-in Desktop pipe can
-//! answer a single request at a time for selected tools.
+//! and reported to the model and the user. A turn that Axio Desktop starts
+//! can instead ask it about selected tools, one request at a time.
 
 use std::cell::{RefCell, RefMut};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdict};
@@ -16,6 +17,7 @@ use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
 use axio_runtime::places::Places;
 use axio_runtime::provider::Retry;
+use axio_runtime::runs::{self, Run as Folder};
 use axio_runtime::session::{CommandChanges, Store, Writer};
 use axio_runtime::settings::{self, Entry, Layer};
 use axio_runtime::shell::{self, Shell};
@@ -48,7 +50,7 @@ const FINISH_LIMIT: Duration = Duration::from_secs(1);
 pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 struct Options {
-    desktop_review: bool,
+    desktop_run: Option<String>,
     strict: bool,
     help: bool,
     json: bool,
@@ -66,7 +68,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         .into_owned()
     };
     let mut options = Options {
-        desktop_review: false,
+        desktop_run: None,
         strict: false,
         help: false,
         json: false,
@@ -111,8 +113,13 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                     options.strict = true;
                     continue;
                 }
-                "--desktop-review" if inline.is_none() => {
-                    options.desktop_review = true;
+                "--desktop-run" => {
+                    let id = match inline {
+                        Some(id) => Some(id),
+                        None => args.next().and_then(|id| id.into_string().ok()),
+                    };
+                    options.desktop_run =
+                        Some(id.ok_or("--desktop-run needs a turn from Axio Desktop.")?);
                     continue;
                 }
                 "--json" if inline.is_none() => {
@@ -216,22 +223,30 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         Ok(options) => options,
         Err(message) => return report(2, &message),
     };
-    if options.desktop_review
+    if options.desktop_run.is_some()
         && (!print_mode
             || !options.json
             || !options.strict
             || options.prompt.is_some()
-            || io::stdin().is_terminal()
             || io::stdout().is_terminal())
     {
         return report(
             2,
-            "Desktop review requires --print --json --strict and piped input and output.",
+            "A Desktop run requires --print --json --strict, output to a file and no prompt.",
         );
     }
     let places = match Places::from_env() {
         Ok(places) => places,
         Err(error) => return report(2, &format!("{error}.")),
+    };
+    let folder = match &options.desktop_run {
+        None => None,
+        Some(id) => match desktop::open(&places, id) {
+            Ok(folder) => Some(folder),
+            Err(error) => {
+                return report(2, &format!("Could not start the Desktop turn: {error}."));
+            }
+        },
     };
     let mut files = match std::env::current_dir().and_then(Files::new) {
         Ok(files) => files,
@@ -277,18 +292,23 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         Ok(found) => found,
         Err(message) => return report(2, &message),
     };
-    let turn = match crate::start_turn() {
-        Ok(turn) => turn,
+    let (turn, cancel) = match crate::start_turn() {
+        Ok(started) => started,
         Err(code) => return code,
     };
     let token = turn.stop_token();
+    if let Some(folder) = &folder
+        && desktop::watch(folder, cancel).is_err()
+    {
+        return abandon(turn, 1, "Could not watch for a request to stop.");
+    }
     let prompt = match options.prompt {
         Some(prompt) => check_prompt(prompt),
+        None if let Some(folder) = &folder => check_prompt(folder.prompt().to_owned()),
         // A headless run never waits for someone to type.
         None if io::stdin().is_terminal() => {
             Err((2, "Expected a prompt as an argument or on stdin."))
         }
-        None if options.desktop_review => desktop::prompt(&token),
         None if print_mode => crate::read_print_prompt(stdio::input(&token)),
         None => crate::read_prompt(stdio::input(&token)),
     };
@@ -423,13 +443,16 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         provider: provider.session(session.id()),
         history: branch.history,
     };
-    let instructions = if options.desktop_review {
+    let review = folder
+        .filter(|folder| folder.mode() != runs::Mode::Read)
+        .map(|folder| desktop::Review { folder, asked: 0 });
+    let instructions = if review.is_some() {
         context::review_instructions(&found, environment.as_deref())
     } else {
         context::instructions(&found, environment.as_deref())
     };
     let output = Output {
-        review: options.desktop_review.then_some(0),
+        review,
         strict: options.strict,
         json: options.json,
         listed,
@@ -466,7 +489,7 @@ struct Tools {
 /// How the run reports: as text, or as JSON events starting with `listed`
 /// after `turn.started`. `spent` is what the session spent before.
 struct Output {
-    review: Option<u64>,
+    review: Option<desktop::Review>,
     strict: bool,
     json: bool,
     listed: Vec<Value>,
@@ -506,7 +529,8 @@ fn strict_error(calls: &[Called], lingering: bool) -> Option<String> {
 /// What the run reports and records, shared by the event sink and the
 /// executor.
 struct Host<'t> {
-    review: Option<u64>,
+    /// Set when Desktop decides about each change.
+    review: Option<desktop::Review>,
     json: bool,
     /// The `settings` and `instructions` events, written after
     /// `turn.started`.
@@ -750,7 +774,7 @@ pub(crate) fn stopped(stop: Stop, provider: &Provider, max_steps: u32) -> String
             "Reached the step limit of {max_steps} requests; the last reply still called tools."
         ),
         Stop::Tool => "A tool could not run.".into(),
-        Stop::Input => "Could not read stdin.".into(),
+        Stop::Input => "Could not read the answer from Desktop.".into(),
     }
 }
 

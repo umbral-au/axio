@@ -213,7 +213,7 @@ pub(super) fn now_millis() -> u64 {
 }
 
 /// Ids name files, so they are limited to a safe alphabet.
-pub(super) fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && !id.starts_with('-')
         && id
