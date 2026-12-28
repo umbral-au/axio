@@ -665,11 +665,15 @@ fn messages_move_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         draw(handle, cx);
         (COMPOSER.take(), SAID.take())
     };
-    handle
-        .update(cx, |app, _, _| {
+    let sidebar = handle
+        .update(cx, |app, w, _| {
             let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
             let terminal = terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
             app.work_mut().terminals.fixture(terminal);
+            // Leaves room for the prompt beside a pane on a 1024px display too.
+            let sidebar = std::mem::replace(&mut app.sidebar_width, px(198.));
+            assert!(!app.compact(w));
+            sidebar
         })
         .unwrap();
     for panel in [false, true] {
@@ -710,6 +714,7 @@ fn messages_move_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, cx| {
             app.work_mut().panel = false;
             app.notice.problem = None;
+            app.sidebar_width = sidebar;
             app.notice.settle();
             cx.notify();
         })
