@@ -27,7 +27,7 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   working, stop them or cancel. The next launch lists what finished, what
   stopped and what waits for your answer. A question is never approved
   because nobody answered, and a crash does not count as your choice.
-  Not tested on Windows yet.
+  Not tried by hand on Windows yet.
   ([#240](https://github.com/umbral-au/axio/pull/240))
 - [See everything an agent changed](desktop/README.md#work-beside-a-chat)
   in one list in Desktop. **All changes** opens first and shows new files

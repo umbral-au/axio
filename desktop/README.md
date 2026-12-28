@@ -1744,9 +1744,10 @@ its agents stop too. The next launch lists them.
 In a terminal, `axio runs` lists these turns and `axio runs stop ID`
 stops one, whether or not Axio is open. You answer questions only here.
 
-This is not tested on Windows yet. There an agent may end when Axio
-closes, and one that ends with a log-out may not save its result. Stop
-your agents before you quit if their work matters.
+On Windows this passes the automated tests, but nobody has tried it by
+hand yet. There an agent can end with Axio if the program that started
+Axio ends its children too, and one that ends with a log-out may not save
+its result. Stop your agents before you quit if their work matters.
 
 After an update, a turn that is still working stays on the version that
 started it. If the new version cannot read it, Axio says so and can only

@@ -40,10 +40,12 @@ import shutil
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 
 def verify(run):
     sys.stdout.buffer.write(run.stdout)
+    sys.stdout.flush()
     run.check_returncode()
     # The native event loop can exit successfully even after a failed assertion.
     if b"Window script completed." not in run.stdout.splitlines():
@@ -357,13 +359,30 @@ def wait_until(what, ready):
         if time.monotonic() > end:
             sys.exit(f"Waited too long for {what}.")
         time.sleep(0.05)
+held = []
 def agents_trial(start, *options):
-    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-agents", *options],
-                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    sys.stdout.buffer.write(run.stdout)
+    trial = subprocess.Popen([bin_dir / app.name, "--window-trial", start, "--test-agents", *options],
+                             cwd=root, env=found, bufsize=0, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    parts = []
+    def read():
+        while part := trial.stdout.read(65536):
+            parts.append(part)
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        trial.wait(timeout=45)
+    except subprocess.TimeoutExpired:
+        trial.kill()
+    # The output ends with the app, unless an agent it left at work has it too.
+    reader.join(timeout=5)
+    if reader.is_alive():
+        held.append(options)
+    output = b"".join(parts)
+    sys.stdout.buffer.write(output)
+    sys.stdout.flush()
     # A closed window can end the process before the script does.
     for line in [b"Agents passed.", b"Window script completed."]:
-        if line not in run.stdout.splitlines() or b"panicked" in run.stdout:
+        if line not in output.splitlines() or b"panicked" in output:
             sys.exit(f"Leaving agents at work did not finish: {options}")
 agents_trial("-", "--keep")
 if len(runs("keep")) != 2 or runs("stop"):
@@ -372,6 +391,9 @@ if len(runs("keep")) != 2 or runs("stop"):
 for program in [bin_dir / app.name, helpers / engine.name]:
     newer = program.with_name("newer")
     shutil.copy2(program, newer)
+    if os.name == "nt":
+        # A running program can be renamed there, but not replaced.
+        program.rename(program.with_name("older-" + program.name))
     os.replace(newer, program)
 wait_until("the agent that works alone", lambda: "reef/late.txt" in made())
 if made() != ["reef/early.txt", "reef/late.txt"]:
@@ -423,6 +445,8 @@ for option in [[], ["--beside"]]:
     agents_trial("-", "--back")
     if list((state / "runs").iterdir()):
         sys.exit("Turns that were listed left folders behind.")
+if held:
+    sys.exit(f"An agent held the output of the app that started it: {held}")
 # New worktrees go beside the project, so it gets a folder of its own.
 shore = root / "shore"
 launch = shore / "main"
