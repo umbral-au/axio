@@ -222,8 +222,10 @@ folders leaves them there. Then delete the program,
 `~/.local/bin/axio-alpha` or `%LOCALAPPDATA%\Programs\axio-alpha`, and the
 line you added to your startup file.
 
-The app keeps its own keys. Before you delete **Axio Alpha**, run these,
-with `auth remove` once for each provider that the first one lists:
+Before you delete **Axio Alpha**, open it once more. If agents are still at
+work, quit and choose **Stop them**, since they would go on without the app.
+The app also keeps its own keys. Run these, with `auth remove` once for each
+provider that the first one lists:
 
 ```sh
 "/Applications/Axio Alpha.app/Contents/Helpers/axio" auth list
