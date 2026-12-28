@@ -20,7 +20,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
     {
         let passed = checked(async {
             prepare_viewport(handle.into(), target, cx).await;
-            navigation::run(handle, cx).await;
+            navigation::run(handle, target, cx).await;
             eprintln!("Window script completed.");
         })
         .await;

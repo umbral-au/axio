@@ -170,15 +170,22 @@ impl Trial {
     }
 }
 
+/// Shows the chat and Changes side by side.
+async fn widen(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
+    prepare_viewport(handle.into(), available, cx).await;
+    handle
+        .update(cx, |app, w, _| assert!(!app.compact(w)))
+        .unwrap();
+}
+
 /// A control that goes away takes nothing from one that is still there.
-async fn keeps(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+async fn keeps(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
     let focused = |cx: &mut AsyncApp| {
         AnyWindowHandle::from(handle)
             .update(cx, |_, w, cx| w.focused(cx))
             .unwrap()
     };
-    let height = viewport(handle, cx).height;
-    prepare_viewport(handle.into(), size(px(1180.), height), cx).await;
+    widen(handle, available, cx).await;
     act(handle, cx, Command::CompareScope(Scope::Staged));
     compared(handle, cx).await;
     let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
@@ -271,7 +278,14 @@ async fn in_picker(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
-pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
+// `available` is the size of a new window, which a small display limits. The
+// narrowest sidebar leaves room for the chat and Changes at 1024px too.
+pub async fn run(
+    handle: WindowHandle<Axio>,
+    original: usize,
+    available: Size<Pixels>,
+    cx: &mut AsyncApp,
+) {
     let root = handle
         .update(cx, |app, w, cx| {
             if app.index != original {
@@ -281,8 +295,12 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
         })
         .unwrap();
     let before = viewport(handle, cx);
-    let height = px(774.);
-    prepare_viewport(handle.into(), size(px(1180.), height), cx).await;
+    let sidebar = handle
+        .update(cx, |app, _, _| {
+            std::mem::replace(&mut app.sidebar_width, px(198.))
+        })
+        .unwrap();
+    widen(handle, available, cx).await;
     act(handle, cx, Command::Dismiss);
     std::fs::write(root.join(FILE), "tide 0\n").unwrap();
     std::fs::write(root.join(OTHER), "low\n").unwrap();
@@ -469,7 +487,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
 
     // A narrow window shows Changes instead of the chat.
     trial.edit(cx);
-    prepare_viewport(handle.into(), size(px(730.), height), cx).await;
+    prepare_viewport(handle.into(), size(px(730.), available.height), cx).await;
     act(handle, cx, Command::CompareScope(Scope::Staged));
     compared(handle, cx).await;
     handle
@@ -478,7 +496,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
     press(handle, cx, "refresh-changes");
     compared(handle, cx).await;
     trial.saves(cx, "Refresh in a narrow window");
-    keeps(handle, cx).await;
+    keeps(handle, available, cx).await;
     in_picker(handle, cx).await;
 
     git(&root, &["rm", "-qf", "--cached", FILE]);
@@ -489,6 +507,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
                 app.act(Command::CloseFile, w, cx);
                 std::fs::remove_file(root.join(name)).unwrap();
             }
+            app.sidebar_width = sidebar;
         })
         .unwrap();
     prepare_viewport(handle.into(), before, cx).await;
