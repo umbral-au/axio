@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -22,6 +23,23 @@ LAYOUTS = {
     "windows": ("app/axio-desktop.exe", "app/axio.exe", 1),
 }
 HELPER = "#!/bin/sh\necho 'axio 0.0.0 (synthetic)'\n"
+
+
+def once_written(file):
+    """Start the clock of a launch check once the app has written `file`.
+
+    macOS looks at a new program before its first start, which can take longer
+    than the check itself on a busy computer.
+    """
+    wait = subprocess.Popen.wait
+
+    def later(process, timeout=None):
+        end = time.monotonic() + 30
+        while not file.exists() and process.poll() is None and time.monotonic() < end:
+            time.sleep(0.01)
+        return wait(process, timeout)
+
+    return patch.object(subprocess.Popen, "wait", later)
 
 
 class PackageTests(unittest.TestCase):
@@ -219,7 +237,8 @@ class PackageTests(unittest.TestCase):
         self.built("macos", app='#!/bin/sh\n. "$HOME/.zshrc"\nsleep 60\n')
         with package.opened(self.make("macos"), "macos") as (top, env):
             self.assertEqual(env["SHELL"], "/bin/zsh")
-            package.check_launch(top, "macos", env, seconds=1)
+            with once_written(Path(env["HOME"]) / package.ASKED):
+                package.check_launch(top, "macos", env, seconds=0.5)
 
     @POSIX
     def test_the_launch_check_requires_the_app_to_stay_open(self):
@@ -236,7 +255,8 @@ class PackageTests(unittest.TestCase):
         self.built("linux", app='#!/bin/sh\nsleep 60 &\necho $! > "$AXIO_DIR/child"\nwait\n')
         with package.opened(self.make("linux")) as (top, env):
             private = Path(env["AXIO_DIR"])
-            package.check_launch(top, "linux", env, seconds=0.5)
+            with once_written(private / "child"):
+                package.check_launch(top, "linux", env, seconds=0.5)
             child = int((private / "child").read_text())
         with self.assertRaises(ProcessLookupError):
             # A reaped or orphaned child disappears once its group is stopped.
