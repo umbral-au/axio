@@ -65,7 +65,7 @@ class Licences(unittest.TestCase):
 
     def put(self, name, text):
         (self.crate / name).parent.mkdir(parents=True, exist_ok=True)
-        (self.crate / name).write_text(text, encoding="utf-8")
+        (self.crate / name).write_text(text, encoding="utf-8", newline="")
 
     def test_only_approved_licences_are_accepted(self):
         for licence in ("MIT", "MIT/Apache-2.0", "MIT OR GPL-3.0-only", "(MIT OR GPL-2.0) AND ISC",
