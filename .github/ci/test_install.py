@@ -25,8 +25,12 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 RELEASES = "https://github.com/umbral-au/axio/releases/download"
 SHELLS = {
     "sh": {"zsh": ["-f", "-i"], "bash": ["--noprofile", "--norc", "-i"]},
-    "powershell": {name: ["-NoProfile", "-NonInteractive", "-Command", "-"]
-                   for name in ("pwsh", "powershell")},
+    "powershell": {
+        "pwsh": ["-NoProfile", "-NonInteractive", "-Command", "-"],
+        # A new Windows PC runs no scripts until its owner allows them.
+        "powershell": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Restricted",
+                       "-Command", "-"],
+    },
 }
 # Each Unix block is for one system, and their checksum tools differ.
 SYSTEM = {"darwin": "apple-darwin", "linux": "linux-gnu"}.get(sys.platform, "no Unix shell")
@@ -98,6 +102,9 @@ class Install(unittest.TestCase):
         env = dict(os.environ, HOME=home, LOCALAPPDATA=home, HISTFILE="",
                    POWERSHELL_TELEMETRY_OPTOUT="1", STAND_IN=str(self.root / "release"),
                    PATH=os.pathsep.join((str(self.root / "bin"), os.environ["PATH"])))
+        # A window somebody opens finds its own modules. The path of another
+        # PowerShell, which CI runs in, hides Get-FileHash from the older one.
+        env.pop("PSMODULEPATH", None)
         return subprocess.run(
             [shell, *arguments], input=text.encode(), cwd=self.root / "work", env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60, check=False,
