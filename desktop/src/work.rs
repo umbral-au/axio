@@ -212,9 +212,21 @@ pub fn own_session(cmd: &mut std::process::Command) {
     }
 }
 
-// A Windows process already outlives the one that started it.
+/// A Windows process already outlives the one that started it, but it also
+/// gets every handle that is marked for children. Unmark the app's own output,
+/// or whoever reads it would wait until the turn ends.
 #[cfg(windows)]
-pub fn own_session(_cmd: &mut std::process::Command) {}
+pub fn own_session(_cmd: &mut std::process::Command) {
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: this changes a flag of the app's own handle and is refused
+        // if the app has no such stream.
+        unsafe { SetHandleInformation(GetStdHandle(stream), HANDLE_FLAG_INHERIT, 0) };
+    }
+}
 
 #[cfg(windows)]
 pub fn default_interrupt(cmd: &mut std::process::Command) {

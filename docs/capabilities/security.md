@@ -973,7 +973,7 @@ in the target architecture. The user-facing behaviour is in
   `a_choice_covers_the_questions_the_app_had_not_shown` in
   `tests/cli/runs.rs`, and
   `a_question_the_user_had_seen_waits_for_them_in_a_project_that_is_not_open`
-  in `desktop/src/meanwhile.rs`). Not tested on Windows. The rest is as in
+  in `desktop/src/meanwhile.rs`). Not tried by hand on Windows. The rest is as in
   [SES-049](sessions.md#ses-049--pending-requests-survive-a-restart). ·
   **Docs.** [Desktop](../architecture.md#desktop)
 
