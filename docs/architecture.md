@@ -61,8 +61,9 @@ each turn's folder, or in none of them if one cannot be written, and the
 window then stays open. If the system ends the app without a chance to
 ask, the app tells its turns to stop. After a crash or a forced quit they
 carry on, but nobody chose that, so none of them changes anything by
-itself. On Windows none of this has been tested. A turn started inside a
-job that ends its children would end with the app, a log-out may end it
+itself. On Windows the tests and the [window trial](../desktop/tests/window/agents.rs)
+cover this, but nobody has tried it by hand. A turn started inside a job
+that ends its children would end with the app, a log-out may end it
 without a result, and nothing checks who else can open its folder.
 
 The next launch [finds each turn](../desktop/src/meanwhile.rs) that no
