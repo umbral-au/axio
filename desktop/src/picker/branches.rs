@@ -151,7 +151,7 @@ impl Axio {
                     let project = self.project_mut();
                     project.work.expanded = false;
                     project.dock = Some(Dock::Changes);
-                    project.change_scope = changes::Scope::Tracked;
+                    project.change_scope = changes::Scope::All;
                     project.reference = Some(Arc::new(reference.clone()));
                     self.compare(window, cx);
                     self.focus_editor(window, cx);

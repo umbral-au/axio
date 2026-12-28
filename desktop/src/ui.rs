@@ -66,7 +66,49 @@ pub(super) fn terminal_cell(cx: &App, scale: f32) -> gpui::Size<gpui::Pixels> {
     )
 }
 
+// The width of a question's text. The rest is the column's padding, the
+// composer's edge, the card's own and the space beside its code.
+fn question_width(column: gpui::Pixels) -> gpui::Pixels {
+    column.min(px(736.)) - px(40. + 14. + 18. + 12.)
+}
+
+const CODE_SIZE: f32 = 12.;
+
+// Letters of the interface font are narrower than this on average. The note
+// still grows if they are not.
+fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
+    (px(note.len() as f32 * 12. * 0.56 * scale) / room.max(px(1.)))
+        .ceil()
+        .max(1.)
+}
+
+fn question_height(card: &question::Card, room: gpui::Pixels, scale: f32) -> gpui::Pixels {
+    let rows = 1. + (card.path.len() + card.rows.len()) as f32;
+    let note = note_lines(&card.note, room, scale);
+    // Margins, padding, edges, the composer's gap and a pixel for rounding.
+    px(4. + 16. + 2. + 6. + 8. + 2. + 1.) + px((18. * rows + 16. * note) * scale)
+}
+
+fn diff_colors(line: &str) -> (gpui::Rgba, gpui::Rgba) {
+    match line.as_bytes().first() {
+        Some(b'+') => (STATUS_SUCCESS_FG, DIFF_ADDED_BG),
+        Some(b'-') => (STATUS_DANGER_FG, DIFF_REMOVED_BG),
+        Some(b'@') => (STATUS_INFO_FG, DIFF_HUNK_BG),
+        _ => (TEXT_SECONDARY, DIFF_CONTEXT_BG),
+    }
+}
+
 struct ResizeTerminal;
+
+// Nobody reads a question in a window behind another one.
+fn in_front(window: &Window) -> bool {
+    #[cfg(feature = "window-trial")]
+    // A trial's window is hidden, so it says which case it plays.
+    let front = |_: &Window| window_trial::interaction::FRONT.get();
+    #[cfg(not(feature = "window-trial"))]
+    let front = Window::is_window_active;
+    front(window)
+}
 
 // Vertical space outside the text view: border and padding (14), gap
 // (2), controls (35), context (33) and bottom margin (14).
@@ -86,6 +128,8 @@ struct Rows {
     queue: bool,
     problem: bool,
     notice: bool,
+    // The height of a question shown whole, or none.
+    question: gpui::Pixels,
 }
 
 // Heights that give way in a short window, so every control stays in it.
@@ -126,13 +170,7 @@ impl Fit {
         line: gpui::Pixels,
         rows: Rows,
     ) -> Self {
-        let mut spare = viewport - px(CHROME);
-        if panel {
-            spare -= px(MINIMUM_TERMINAL);
-        }
-        if !expanded {
-            spare -= px(PROMPT_CHROME) + minimum_prompt(line);
-        }
+        let spare = Self::spare(viewport, panel, expanded, line);
         let short = |fit: &Self| (fit.extra(rows) - spare).max(px(0.));
         let mut fit = Self::ROOMY;
         if short(&fit) == px(0.) {
@@ -159,6 +197,28 @@ impl Fit {
         fit
     }
 
+    fn spare(
+        viewport: gpui::Pixels,
+        panel: bool,
+        expanded: bool,
+        line: gpui::Pixels,
+    ) -> gpui::Pixels {
+        let mut spare = viewport - px(CHROME);
+        if panel {
+            spare -= px(MINIMUM_TERMINAL);
+        }
+        if !expanded {
+            spare -= px(PROMPT_CHROME) + minimum_prompt(line);
+        }
+        spare
+    }
+
+    // Whether a question leaves every other row its full height and the
+    // conversation a few lines. One that does not opens in the full view.
+    fn takes_question(viewport: gpui::Pixels, panel: bool, line: gpui::Pixels, rows: Rows) -> bool {
+        Self::ROOMY.extra(rows) + px(72.) <= Self::spare(viewport, panel, false, line)
+    }
+
     // Height beyond CHROME and PROMPT_CHROME. Negative once padding is reclaimed.
     fn extra(&self, rows: Rows) -> gpui::Pixels {
         let when = |on: bool, height: gpui::Pixels| if on { height } else { px(0.) };
@@ -170,6 +230,7 @@ impl Fit {
             + when(rows.queue, px(34.))
             + when(rows.problem, self.problem + self.problem_pad * 2. + px(2.))
             + when(rows.notice && !self.beside, self.notice)
+            + rows.question
     }
 }
 
@@ -528,16 +589,19 @@ fn icon(which: Icon) -> impl IntoElement {
     .flex_shrink_0()
 }
 
-fn button(
+// A button as it looks and reads, before it does anything.
+fn face(
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
     glyph: impl Into<Option<Icon>>,
-    cmd: Command,
-    cx: &mut Context<Axio>,
+    save: bool,
 ) -> Stateful<Div> {
     let label = label.into();
-    let save = matches!(cmd, Command::Save | Command::Ask);
-    row()
+    let id = id.into();
+    let control = row();
+    #[cfg(feature = "navigation-trial")]
+    let control = control.on_children_prepainted(runner::watch(id.clone()));
+    control
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
@@ -570,24 +634,36 @@ fn button(
         .when(!label.is_empty(), |d| {
             d.child(div().min_w_0().truncate().child(label))
         })
-        .on_click(
-            cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                // Review and Apply occupy the same space after a repaint.
-                if event.click_count() > 1
-                    && matches!(
-                        cmd,
-                        Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
-                            | Command::NewTerminal(..)
-                            | Command::CloseTerminal(_)
-                            | Command::Restart(_)
-                            | Command::Interrupt(_)
-                    )
-                {
-                    return;
-                }
-                app.act(cmd.clone(), window, cx)
-            }),
-        )
+}
+fn button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<String>,
+    glyph: impl Into<Option<Icon>>,
+    cmd: Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    let save = matches!(cmd, Command::Save | Command::Ask);
+    face(id, label, glyph, save).on_click(cx.listener(
+        move |app, event: &gpui::ClickEvent, window, cx| {
+            // Review and Apply occupy the same space after a repaint.
+            if event.click_count() > 1
+                && matches!(
+                    cmd,
+                    Command::DecideAction(..)
+                        | Command::ReviewAction(..)
+                        | Command::Stop
+                        | Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
+                        | Command::NewTerminal(..)
+                        | Command::CloseTerminal(_)
+                        | Command::Restart(_)
+                        | Command::Interrupt(_)
+                )
+            {
+                return;
+            }
+            app.act(cmd.clone(), window, cx)
+        },
+    ))
 }
 fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<Axio>) -> Div {
     let on = |active| {
@@ -1241,19 +1317,45 @@ impl Render for Axio {
         let viewport = window.viewport_size();
         let width = sidebar_width(self.sidebar_width, viewport.width);
         let area = viewport.width - if self.sidebar { width } else { px(0.) } - px(46.);
+        let space = area + px(30.);
+        let dock_size = dock_width(self.dock_width, space);
+        let split = self.project().dock.is_some() && dock_size.is_some();
+        let chat_visible = self.project().dock.is_none() || split;
+        let chat_width = space - dock_size.filter(|_| split).unwrap_or_default();
         let prompt = if self.index == 0 || self.work().expanded {
             (px(0.), px(0.))
         } else {
             self.editor.prompt_height()
         };
-        let rows = Rows {
+        let mut rows = Rows {
             find: self.find.is_some(),
             replace: self.replacement.is_some(),
             tools: self.manage && self.index != 0,
             queue: self.index != 0 && !self.work().expanded && self.queue_row(),
             problem: self.notice.problem.is_some(),
             notice: !self.notice.text.is_empty(),
+            question: px(0.),
         };
+        let composer = chat_visible && self.index != 0 && !self.work().expanded;
+        let card = self.question(chat_width, cx).filter(|(_, height)| {
+            let rows = Rows {
+                question: *height,
+                ..rows
+            };
+            composer && Fit::takes_question(viewport.height, self.work().panel, prompt.1, rows)
+        });
+        rows.question = card.as_ref().map_or(px(0.), |(_, height)| *height);
+        let card = card.map(|(card, _)| card);
+        let whole = composer && self.picker.is_none() && in_front(window);
+        let asked = self.project().chat().agent.pending_review();
+        let asked = asked
+            .filter(|(_, r)| whole && (r.open || card.is_some()))
+            .map(|(turn, r)| {
+                let folder = project_label(&self.projects, self.index);
+                let text = format!("{}\n{folder}\n{}\n{}", r.open, r.path, r.preview);
+                (turn, r.request, text)
+            });
+        question::Shown::note(&mut self.asked, asked, std::time::Instant::now());
         let fit = Fit::new(
             viewport.height,
             self.work().panel,
@@ -1274,10 +1376,6 @@ impl Render for Axio {
             self.resize_terminals(area, term_height, terminal_cell(cx, scale));
         }
         let p = self.project();
-        let space = area + px(30.);
-        let dock_size = dock_width(self.dock_width, space);
-        let split = p.dock.is_some() && dock_size.is_some();
-        let chat_visible = p.dock.is_none() || split;
         let on = |on: bool| if on { Toggled::True } else { Toggled::False };
         let title = if self.index == 0 {
             "Scratchpad".into()
@@ -1425,9 +1523,9 @@ impl Render for Axio {
                         - editor_height;
                     self.conversation(
                         editor_height,
-                        room,
+                        size(chat_width, room),
                         fit.margin,
-                        space - dock_size.filter(|_| split).unwrap_or_default(),
+                        card.as_ref(),
                         window,
                         cx,
                     )
@@ -2665,9 +2763,92 @@ impl Axio {
         }
     }
 
+    fn question(&self, width: gpui::Pixels, cx: &App) -> Option<(question::Card, gpui::Pixels)> {
+        let (_, review) = self.project().chat().agent.pending_review()?;
+        if review.open {
+            return None;
+        }
+        let scale = self.text_size.factor();
+        let room = question_width(width);
+        let cell = terminal_cell(cx, scale * CODE_SIZE / 13.).width;
+        let folder = project_label(&self.projects, self.index);
+        let card = question::Card::new(review, &folder, (room / cell).max(0.) as usize)?;
+        let height = question_height(&card, room, scale);
+        Some((card, height))
+    }
+
+    fn question_card(&self, card: &question::Card, room: gpui::Pixels) -> Stateful<Div> {
+        let scale = self.text_size.factor();
+        let line = |text: &str| {
+            div()
+                .h(type_size(18.))
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .child(text.to_owned())
+        };
+        let code = |text: &str| line(text).px(px(6.));
+        let whole = column();
+        #[cfg(feature = "window-trial")]
+        let whole = whole.on_children_prepainted(window_trial::interaction::measure_question);
+        whole
+            .id("question")
+            .role(Role::Group)
+            .aria_label(format!(
+                "{} {} {} {}",
+                card.title,
+                card.note,
+                card.path.concat(),
+                card.rows.join("\n")
+            ))
+            .flex_shrink_0()
+            .mt(px(4.))
+            .p(px(8.))
+            .border_1()
+            .border_color(BORDER_DEFAULT)
+            .rounded(px(8.))
+            .bg(SURFACE_RAISED)
+            .child(
+                line(card.title)
+                    .text_size(type_size(13.))
+                    .line_height(type_size(18.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                muted(card.note.clone())
+                    .min_h(type_size(16. * note_lines(&card.note, room, scale)))
+                    .line_height(type_size(16.))
+                    .flex_shrink_0(),
+            )
+            .child(
+                column()
+                    .flex_shrink_0()
+                    .mt(px(6.))
+                    .py(px(4.))
+                    .rounded(px(6.))
+                    .bg(DIFF_CONTEXT_BG)
+                    .font_family(mono_family())
+                    .text_size(type_size(CODE_SIZE))
+                    .line_height(type_size(18.))
+                    .children(
+                        card.path
+                            .iter()
+                            .map(|row| code(row).font_weight(FontWeight::SEMIBOLD)),
+                    )
+                    .children(card.rows.iter().map(|row| {
+                        let (fg, bg) = if card.path.is_empty() {
+                            (TEXT_PRIMARY, DIFF_CONTEXT_BG)
+                        } else {
+                            diff_colors(row)
+                        };
+                        code(row).text_color(fg).bg(bg)
+                    })),
+            )
+    }
+
     fn composer_actions(
         &self,
         width: gpui::Pixels,
+        shown: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -2688,14 +2869,33 @@ impl Axio {
         } else {
             "Review change"
         };
-        let primary_action = if r.open {
-            button(
-                "approve",
-                if r.shell() { "Run…" } else { "Apply…" },
-                Icon::Check,
-                Command::DecideAction(run, request, true),
-                cx,
-            )
+        let primary_action = if r.open || shown {
+            let (once, short) = match (r.shell(), r.open) {
+                (true, true) => ("Run…", "Run…"),
+                (true, false) => ("Run once", "Run"),
+                (false, _) => ("Apply once", "Apply"),
+            };
+            // Each question has a button of its own, so that a press which
+            // began on the one before ends nowhere.
+            let id = format!("approve-{run}-{request}-{}", r.open);
+            let label = if compact { short } else { once };
+            let face =
+                face(gpui::ElementId::Name(id.into()), label, Icon::Check, false).aria_label(once);
+            if self.asked.as_ref().is_some_and(|asked| asked.ready) {
+                face.on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, _| {
+                    app.press.down(event.is_held, std::time::Instant::now());
+                }))
+                .on_click(cx.listener(
+                    move |app, event: &gpui::ClickEvent, window, cx| {
+                        let held = event.is_keyboard() && !app.press.up(std::time::Instant::now());
+                        if event.click_count() == 1 && !held {
+                            app.act(Command::DecideAction(run, request, true), window, cx);
+                        }
+                    },
+                ))
+            } else {
+                face.opacity(0.6)
+            }
         } else {
             button(
                 "review-action",
@@ -2762,9 +2962,12 @@ impl Axio {
     fn conversation(
         &self,
         editor_height: gpui::Pixels,
-        room: gpui::Pixels,
+        gpui::Size {
+            width,
+            height: room,
+        }: gpui::Size<gpui::Pixels>,
         margin: gpui::Pixels,
-        width: gpui::Pixels,
+        card: Option<&question::Card>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -3106,7 +3309,10 @@ impl Axio {
                         }),
                 )
             })
-            .child(self.composer_actions(width, window, cx));
+            .when_some(card, |s, card| {
+                s.child(self.question_card(card, question_width(width)))
+            })
+            .child(self.composer_actions(width, card.is_some(), window, cx));
         #[cfg(feature = "window-trial")]
         let composer = composer.on_children_prepainted(window_trial::interaction::measure_composer);
         // The conversation spans the pane so its scroller sits at the edge.
@@ -3266,13 +3472,15 @@ fn large_text_never_clips_the_first_editable_line() {
 #[test]
 fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
     let mut over = Vec::new();
+    let mut questions = 0;
     for height in [470., 560., 774., 1440.] {
         for scale in [0.85, 1., 1.5] {
             let line = px(20. * scale);
             for (panel, expanded) in [(false, false), (true, false), (true, true)] {
-                for bits in 0..64_u8 {
+                for (bits, question) in (0..64_u8).flat_map(|b| [(b, 0.), (b, 120.), (b, 320.)]) {
                     let on = |bit: u8| bits & (1 << bit) != 0;
                     let rows = Rows {
+                        question: px(question * scale),
                         find: on(0),
                         // Replace opens Find, and an expanded terminal hides both the
                         // file and the composer.
@@ -3282,6 +3490,12 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                         problem: on(4),
                         notice: on(5),
                     };
+                    if question > 0. {
+                        if expanded || !Fit::takes_question(px(height), panel, line, rows) {
+                            continue;
+                        }
+                        questions += 1;
+                    }
                     let fit = Fit::new(px(height), panel, expanded, line, rows);
                     let extra = fit.extra(rows);
                     // Restates the heights render gives each row, apart from the estimate.
@@ -3311,7 +3525,7 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                                 (line * lines, line),
                                 requested,
                             );
-                            let mut total = drawn + term;
+                            let mut total = drawn + term + rows.question;
                             if !expanded {
                                 assert!(editor >= line + px(24.));
                                 total += editor + px(PROMPT_CHROME - 14.) + fit.margin;
@@ -3336,6 +3550,16 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
             }
         }
     }
+    assert!(questions > 0);
+    // The smallest window shows a short command. A long change takes a taller one.
+    let alone = |height: f32, question: f32| {
+        let rows = Rows {
+            question: px(question),
+            ..Rows::default()
+        };
+        Fit::takes_question(px(height), false, px(20.), rows)
+    };
+    assert!(alone(470., 120.) && !alone(470., 320.) && alone(774., 320.));
     over.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap());
     over.dedup();
     assert!(over.is_empty(), "{} overflow: {over:?}", over.len());

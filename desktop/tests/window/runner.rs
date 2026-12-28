@@ -2,6 +2,9 @@
 mod navigation;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
+pub use navigation::clicks::watch;
+#[cfg(feature = "window-trial")]
+pub use navigation::clicks::{answers, press};
 pub use navigation::output::{grid_controls, snapshot_controls, terminal_panes, terminal_tabs};
 #[cfg(feature = "window-trial")]
 pub use navigation::paths::drawn_controls;
@@ -17,7 +20,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
     {
         let passed = checked(async {
             prepare_viewport(handle.into(), target, cx).await;
-            navigation::run(handle, cx).await;
+            navigation::run(handle, target, cx).await;
             eprintln!("Window script completed.");
         })
         .await;

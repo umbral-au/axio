@@ -22,10 +22,32 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   because nobody answered, and a crash does not count as your choice.
   Not tried by hand on Windows yet.
   ([#240](https://github.com/umbral-au/axio/pull/240))
+- [See everything an agent changed](desktop/README.md#work-beside-a-chat)
+  in one list in Desktop. **All changes** opens first and shows new files
+  beside changed and deleted ones. It follows an agent's work by itself
+  and keeps the patch you are reading in place. The green tick appears
+  only when nothing changed, and changes left out of the list are counted.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
+- [Follow an agent's work in order](desktop/README.md#read-a-reply) in
+  Desktop. A running or finished turn shows its text, steps and command
+  output in the order they arrived, one line per step. Long runs of reads
+  and searches share a line, and output stays folded unless the command
+  failed. The chat says when a turn had more than the 128 steps it shows.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
+- [See why a command failed](desktop/README.md#what-is-hidden-in-output)
+  in Desktop. Output keeps its indentation, ordinary paths, commits and
+  test names, and shows its first and last lines with **Show all** for
+  the rest. Likely secrets stay hidden, now also whole private keys.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
 - `axio runs` lists the turns that Axio Desktop started and that still work
   or wait for you, also after you closed it. `axio runs stop ID` ends one.
   It shows no prompt, command or file name.
   ([#240](https://github.com/umbral-au/axio/pull/240))
+- Approve a short command or change in Desktop with one click. Its whole
+  text shows above **Run once** or **Apply once**, in the chat. A longer
+  one, or a command that may run more than one, still opens in full first
+  and says why. Such a command then asks twice.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
 - [Open where you left off](desktop/README.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
   with their saved chat, tabs, layout and unsent drafts. It is off until
@@ -297,6 +319,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
+  in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
+  hiding the sidebar or closing a dialog such as **History…**, they did
+  nothing until you clicked into a text field, and an edited file stayed
+  unsaved with no message. ⌘S or Ctrl+S now also saves an edited file while
+  Changes, Files or the chat covers it, and names the file it saved.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
 - The [install steps](README.md#install-the-alpha) for `0.1.0-alpha.1`
   now work when you paste them into a Mac's terminal, and Linux has steps
   of its own. A download that fails or does not match its checksum is no

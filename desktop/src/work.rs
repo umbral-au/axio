@@ -151,6 +151,7 @@ impl Work {
 /// Something that happened in a project after its Changes snapshot.
 pub enum Activity<'a> {
     Saved,
+    Wrote,
     Typed(&'a [u8]),
     TurnEnded,
 }
@@ -158,7 +159,7 @@ pub enum Activity<'a> {
 /// Whether the activity could have changed files, so the snapshot is out of date.
 pub fn outdates(activity: Activity) -> bool {
     match activity {
-        Activity::Saved | Activity::TurnEnded => true,
+        Activity::Saved | Activity::Wrote | Activity::TurnEnded => true,
         // Return submits a line to the shell or the program reading it.
         Activity::Typed(keys) => keys.iter().any(|&b| b == b'\r' || b == b'\n'),
     }
@@ -314,7 +315,12 @@ impl Axio {
                             let before = chat.waiting();
                             #[cfg(axio_appkit)]
                             let waiting = chat.agent.pending_review().is_some();
+                            let writes = chat.agent.writes();
                             let changed = chat.agent.pump();
+                            if chat.agent.writes() != writes {
+                                p.stale |= outdates(Activity::Wrote);
+                                refresh |= i == app.index && p.dock == Some(Dock::Changes);
+                            }
                             // Before anything counts or announces a review.
                             let approved = chat.agent.approve_alone(|path| {
                                 pending_edit(&p.root, &p.buffers, &p.root.join(path))
@@ -371,6 +377,10 @@ impl Axio {
                         redraw |= turn.pump();
                         signal |= attention::needed(active, before, turn.chat.waiting());
                     }
+                    redraw |= app
+                        .asked
+                        .as_mut()
+                        .is_some_and(|asked| asked.ripens(std::time::Instant::now()));
                     app.read_earlier(window, cx);
                     // Output on the other side does not change the hovered location.
                     if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
@@ -449,16 +459,8 @@ impl Axio {
         if self.work().panel {
             self.work_mut().panel = false;
             self.work_mut().expanded = false;
-            if let Some(dock) = self.project().dock
-                && self.compact(window)
-            {
-                // The composer is hidden. Use a persistent target, since the
-                // controls in the dock can be replaced on the next draw.
-                match dock {
-                    Dock::Files => window.focus(&self.file_browser.focus, cx),
-                    Dock::Editor => self.focus_surface(window, cx),
-                    Dock::Changes => window.focus(&self.dock_focus, cx),
-                }
+            if self.project().dock.is_some() && self.compact(window) {
+                self.focus_surface(window, cx);
             } else {
                 self.focus_editor(window, cx);
             }
@@ -615,37 +617,38 @@ impl Axio {
                 .decide(id, request, false);
             return;
         }
+        // The button belongs to one request. A click counts once that request
+        // has been on screen in full.
+        if !self
+            .asked
+            .as_ref()
+            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
+        {
+            return;
+        }
         let p = self.project();
-        let Some(review) = ready_action(p, id, request) else {
-            self.fail("Review the current request and save any edits to its file first.");
+        let Some((_, review)) = p.chat().agent.pending_review() else {
             return;
         };
-        let (title, detail, accept) = if review.shell() {
-            (
-                "Run this command once?",
-                format!(
-                    "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
-                    p.root.display(),
-                    review.preview
-                ),
-                "Run once",
-            )
-        } else {
-            (
-                "Apply the reviewed change?",
-                format!(
-                    "Project\n{}\n\nFile\n{}\n\nThis writes the reviewed version to disk.",
-                    p.root.display(),
-                    review.path
-                ),
-                "Apply once",
-            )
-        };
+        if !(review.open && review.shell()) {
+            self.approve(id, request);
+            return;
+        }
+        // Too long to show whole beside its button, or with letters that can
+        // look like others. A command cannot be undone, so ask once more.
+        let detail = format!(
+            "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
+            p.root.display(),
+            review.preview
+        );
         let decision = window.prompt(
             PromptLevel::Warning,
-            title,
+            "Run this command once?",
             Some(&detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(accept)],
+            &[
+                PromptButton::cancel("Cancel"),
+                PromptButton::new("Run once"),
+            ],
             cx,
         );
         self.confirming = true;
@@ -654,20 +657,34 @@ impl Axio {
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
                 if accepted {
-                    app.capture();
-                    if ready_action(app.project(), id, request).is_none()
-                        || !app.project_mut().chat_mut().agent.decide(id, request, true)
-                    {
-                        app.fail("The request or editor changed. No approval was sent.");
-                    } else {
-                        app.follow_reply();
-                        app.project_mut().stale = true;
-                    }
+                    app.approve(id, request);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn approve(&mut self, id: u64, request: u64) {
+        self.capture();
+        let agent = &mut self.project_mut().chat_mut().agent;
+        let open = agent.pending_review().is_some_and(|(_, r)| r.open);
+        agent.show_review(id, request, true);
+        if ready_action(self.project(), id, request).is_none() {
+            let agent = &mut self.project_mut().chat_mut().agent;
+            agent.show_review(id, request, open);
+            self.fail("The request changed, or its file has unsaved edits. Nothing was approved.");
+        } else if self
+            .project_mut()
+            .chat_mut()
+            .agent
+            .decide(id, request, true)
+        {
+            self.follow_reply();
+            self.project_mut().stale = true;
+        } else {
+            self.fail("The request changed. Nothing was approved.");
+        }
     }
 
     pub fn output_target(&self, cx: &App) -> OutputTarget {
@@ -1120,6 +1137,7 @@ fn the_setup_check_is_typed_but_never_submitted() {
 #[test]
 fn only_a_save_a_submitted_command_or_a_finished_turn_outdates_changes() {
     assert!(outdates(Activity::Saved));
+    assert!(outdates(Activity::Wrote));
     assert!(outdates(Activity::TurnEnded));
     for line in [&b"\r"[..], b"make\r", b"\n", b"\x1b[200~a\nb\x1b[201~"] {
         assert!(outdates(Activity::Typed(line)), "{line:?}");

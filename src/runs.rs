@@ -33,6 +33,13 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     let run: fn(Vec<Seen>, &str) -> u8 = match words[..] {
         [] => |turns, _| list(turns, false),
         [Some("--json")] => |turns, _| list(turns, true),
+        [Some("stop"), Some(id)] if id.trim().is_empty() => {
+            // Every ID starts with nothing.
+            return report(
+                2,
+                &hint("Give the ID of the turn to stop. Run axio runs to list them."),
+            );
+        }
         [Some("stop"), Some(id)] if !id.starts_with('-') => stop,
         _ => return report(2, &hint(UNSUPPORTED)),
     };
@@ -222,7 +229,7 @@ fn list(turns: Vec<Seen>, as_json: bool) -> u8 {
                     "tool": row.tool.map(|tool| tool.0),
                     "waiting_since": time(waiting),
                 });
-                format!("{object}\n")
+                String::from_utf8(crate::ask::json::line(&object)).unwrap_or_default()
             })
             .collect();
         return write_stdout(&lines);

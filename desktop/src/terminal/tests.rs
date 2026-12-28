@@ -654,7 +654,14 @@ fn close(shell: Terminal) {
 fn ends(pid: i32) {
     let end = Instant::now() + Duration::from_secs(3);
     while unsafe { libc::kill(pid, 0) } == 0 {
-        assert!(Instant::now() < end, "process {pid} survived");
+        if Instant::now() >= end {
+            // The job, the shell or a zombie: each has another cause.
+            let ps = std::process::Command::new("ps")
+                .args(["-o", "pid,ppid,stat,args", "-p", &pid.to_string()])
+                .output()
+                .unwrap();
+            panic!("survived: {}", String::from_utf8_lossy(&ps.stdout));
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
 }

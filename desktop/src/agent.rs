@@ -4,6 +4,7 @@ use crate::markdown;
 use serde_json::Value;
 use std::{
     io,
+    ops::Range,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -17,16 +18,20 @@ use std::{
 mod run;
 pub use run::{expire, left};
 
+pub(crate) mod redact;
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;
-#[path = "../../src/redact/token.rs"]
-mod token;
+pub use redact::redact;
 use review_text::{DECLINED, NOTED};
 
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
 const LIMIT: usize = 4 * 1024 * 1024;
+/// The steps a turn lists. Later ones are only counted.
+pub const STEPS: usize = 128;
+// This many finished reads and searches in a row still show line by line.
+const FEW: usize = 5;
 const INVALID: &str = "Invalid engine stream";
 const UNREADABLE: &str = "From another version of Axio";
 
@@ -76,7 +81,7 @@ pub fn valid_decline_note(note: &str) -> bool {
         && !crate::drafts::sensitive("prompt", note)
         && !note
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
-            .any(token::secret)
+            .any(redact::token::secret)
 }
 
 // Whether the user turned the action down, with or without a note. Any other
@@ -103,7 +108,7 @@ fn without_notes(text: &str) -> String {
 }
 
 /// One tool call of a turn: what it was and what it acted on.
-#[derive(Default, Debug, Clone, Hash)]
+#[derive(Default, Debug, Clone)]
 pub struct Step {
     pub name: &'static str,
     // Untrusted text from the model, cleaned to one short line.
@@ -116,7 +121,48 @@ pub struct Step {
     // Waiting for the user's approval, without which it cannot run.
     pub(crate) held: bool,
     pub result: &'static str,
+    // As `redact::output` keeps it.
     pub output: String,
+    // The part of a long output that shows only once the user asks for it.
+    pub(crate) gap: Option<Range<usize>>,
+    pub(crate) all: bool,
+    // One of a long run of reads and searches that share a line.
+    pub(crate) folded: bool,
+    // The user asked for the opposite of what a step shows by itself.
+    pub(crate) flipped: bool,
+}
+impl Step {
+    pub fn searched(&self) -> bool {
+        matches!(self.name, "Find files" | "Search files")
+    }
+    // A read or a search that ended well, which says little on its own.
+    fn quiet(&self) -> bool {
+        self.result == "Done" && (self.name == "Read file" || self.searched())
+    }
+    /// Whether the output is on screen. By itself only that of a step which
+    /// did not end as Done is.
+    pub fn open(&self) -> bool {
+        !self.output.is_empty() && (self.result != "Done") != self.flipped
+    }
+}
+
+// Every change on screen hashes every step. An output can be long and comes
+// once, together with the result, so its length stands for it.
+impl std::hash::Hash for Step {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.name, &self.target, &self.file, self.id).hash(state);
+        (self.result, self.output.len(), self.all).hash(state);
+        (self.folded, self.flipped).hash(state);
+    }
+}
+
+/// A part of a turn, as `Answer::pieces` puts them in order.
+pub enum Piece<'a> {
+    Text(&'a str),
+    /// Steps with no text between them, as a range of `tools`.
+    Steps(Range<usize>),
+    /// How many more steps there were than `tools` holds.
+    Unlisted(usize),
 }
 
 #[derive(Debug, Hash)]
@@ -131,6 +177,16 @@ pub struct Review {
 impl Review {
     pub fn shell(&self) -> bool {
         self.path.is_empty()
+    }
+    #[cfg(test)]
+    pub fn sample(path: &str, preview: &str) -> Self {
+        Self {
+            call: None,
+            request: 1,
+            path: path.into(),
+            preview: preview.into(),
+            open: false,
+        }
     }
     fn parse(v: &Value, expected: u64) -> Result<Self, ()> {
         let path = v["path"].as_str().ok_or(())?;
@@ -160,12 +216,16 @@ impl Review {
 
 #[derive(Default)]
 pub struct Answer {
+    // Finished steps that may have changed a file, also past the cap below.
+    writes: usize,
     // The visible step list is capped. Approvals beyond it still need a result.
     approved: std::collections::BTreeSet<String>,
     pub prompt: String,
     pub text: String,
     pub status: &'static str,
     pub tools: Vec<Step>,
+    // The item ids of the steps past `STEPS`.
+    unlisted: Vec<u64>,
     pub review: Option<Review>,
     last_request: u64,
     receipt: Option<String>,
@@ -194,6 +254,9 @@ pub struct Answer {
     // Each message of the turn by item id, until the result: a reply that is
     // sent again voids its own. `text` joins them.
     messages: Vec<(Option<u64>, String)>,
+    // Where each message that says something lies in `text`, which outlives
+    // `messages`.
+    said: Vec<(Option<u64>, Range<usize>)>,
     // The result's own account of a turn that did not complete.
     error: String,
     why: Option<&'static str>,
@@ -240,16 +303,100 @@ impl Answer {
     // same once it is reopened.
     fn join(&mut self) {
         self.text.clear();
-        for (_, message) in &self.messages {
+        self.said.clear();
+        for (id, message) in &self.messages {
             if message.trim().is_empty() {
                 continue;
             }
             self.text.truncate(self.text.trim_end().len());
-            if !self.text.is_empty() {
+            if let Some((_, last)) = self.said.last_mut() {
+                last.end = self.text.len();
                 self.text.push_str("\n\n");
             }
+            let start = self.text.len();
             self.text.push_str(message);
+            self.said.push((*id, start..self.text.len()));
         }
+    }
+    /// The turn's text and steps in the order they arrived. The engine's item
+    /// ids increase in that order. Text that no message holds comes last.
+    pub fn pieces(&self) -> Vec<Piece<'_>> {
+        let held = self.said.last().map_or(0, |(_, text)| text.end);
+        let rest = (Some(u64::MAX), held..self.text.len());
+        let mut out = Vec::new();
+        let mut placed = 0;
+        let mut unlisted = self.unlisted.first();
+        for (id, text) in self.said.iter().chain([&rest]) {
+            let from = placed;
+            placed += self.tools[from..].partition_point(|step| Some(step.id) < *id);
+            if from < placed {
+                out.push(Piece::Steps(from..placed));
+            }
+            if unlisted.is_some_and(|first| Some(*first) < *id) {
+                unlisted = None;
+                out.push(Piece::Unlisted(self.unlisted.len()));
+            }
+            if !text.is_empty() {
+                out.push(Piece::Text(&self.text[text.clone()]));
+            }
+        }
+        out
+    }
+    /// How many steps `tools` leaves out.
+    pub fn unlisted(&self) -> usize {
+        self.unlisted.len()
+    }
+    // The ranges of `tools` with no text between their steps.
+    fn runs(&self) -> Vec<Range<usize>> {
+        self.pieces()
+            .into_iter()
+            .filter_map(|piece| match piece {
+                Piece::Steps(steps) => Some(steps),
+                _ => None,
+            })
+            .collect()
+    }
+    // Gives each long run of finished reads and searches one line.
+    fn fold(&mut self) {
+        if self.tools.len() <= FEW {
+            return;
+        }
+        for steps in self.runs() {
+            for run in self.tools[steps].chunk_by_mut(|a, b| a.quiet() && b.quiet()) {
+                if run.len() > FEW {
+                    run.iter_mut().for_each(|step| step.folded = true);
+                }
+            }
+        }
+    }
+    /// Shows all of the output of step `id`, or its two ends again. False if
+    /// nothing is left out.
+    pub fn widen(&mut self, id: u64) -> bool {
+        let step = self.tools.iter_mut().find(|step| step.id == id);
+        let Some(step) = step.filter(|step| step.gap.is_some()) else {
+            return false;
+        };
+        step.all = !step.all;
+        true
+    }
+    /// Shows or hides what is behind the link of step `id`: the steps folded
+    /// into its line, or its output. False without such a link.
+    pub fn toggle(&mut self, id: u64) -> bool {
+        let Some(at) = self.tools.iter().position(|step| step.id == id) else {
+            return false;
+        };
+        let end = self.runs().into_iter().find(|steps| steps.contains(&at));
+        let steps = &mut self.tools[at..end.map_or(at + 1, |steps| steps.end)];
+        if steps[0].folded {
+            let count = steps.iter().take_while(|step| step.folded).count();
+            let open = steps[..count].iter().any(|step| step.flipped);
+            steps[..count].iter_mut().for_each(|s| s.flipped = !open);
+        } else if steps[0].output.is_empty() {
+            return false;
+        } else {
+            steps[0].flipped = !steps[0].flipped;
+        }
+        true
     }
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
@@ -283,8 +430,9 @@ impl Answer {
                 let message = &mut self.messages[at].1;
                 let appends = last && !message.trim().is_empty();
                 message.push_str(delta);
-                if appends {
+                if appends && let Some((_, text)) = self.said.last_mut() {
                     self.text.push_str(delta);
+                    text.end = self.text.len();
                 } else {
                     self.join();
                 }
@@ -315,12 +463,15 @@ impl Answer {
                     _ => "Tool requested",
                 };
                 self.status = name;
-                if self.tools.len() < 128 {
+                let id = v["id"].as_u64().ok_or(())?;
+                if self.tools.len() < STEPS {
                     self.tools.push(Step {
                         name,
-                        id: v["id"].as_u64().ok_or(())?,
+                        id,
                         ..Default::default()
                     });
+                } else {
+                    self.unlisted.push(id);
                 }
             }
             // The arguments are complete only once the call is.
@@ -374,6 +525,12 @@ impl Answer {
                 ) {
                     self.approved.remove(call);
                 }
+                // A tool or command that failed can have written something.
+                let step = self.tools.iter().rev().find(|s| s.call_id == call);
+                self.writes += usize::from(
+                    item["status"] != "not_run"
+                        && step.is_none_or(|s| s.name.ends_with(" requested")),
+                );
                 if let Some(step) = self
                     .tools
                     .iter_mut()
@@ -391,10 +548,11 @@ impl Answer {
                     };
                     // A declined call's output only repeats that to the model.
                     if !step.declined && (step.name == "Shell requested" || step.result != "Done") {
-                        step.output = redact(
+                        step.output = redact::output(
                             item["output"].as_str().unwrap_or_default(),
                             std::env::home_dir().as_deref(),
                         );
+                        step.gap = redact::excerpt(&step.output);
                     }
                     step.name = match step.name {
                         "Shell requested" => "Command",
@@ -422,6 +580,7 @@ impl Answer {
                 let void = v["discarded"].as_array().ok_or(())?;
                 let gone = |id: u64| void.iter().any(|v| v.as_u64() == Some(id));
                 self.tools.retain(|s| !gone(s.id));
+                self.unlisted.retain(|id| !gone(*id));
                 self.messages.retain(|(id, _)| !id.is_some_and(gone));
                 self.join();
                 self.status = retrying(v["attempt"].as_u64());
@@ -787,132 +946,6 @@ fn evidence(error: &str, printed: String) -> String {
     redact(&out, None)
 }
 
-const SHOWN_LINES: usize = 24;
-const SHOWN_BYTES: usize = 2000;
-
-/// Bound diagnostic and tool output, strip controls and mask likely secrets.
-/// An unlabelled value can still show. Never use this to preview a command
-/// for approval, since that needs the exact original text.
-pub fn redact(text: &str, home: Option<&Path>) -> String {
-    const NAMES: [&str; 10] = [
-        "key",
-        "token",
-        "secret",
-        "passw",
-        "pwd",
-        "auth",
-        "credential",
-        "cookie",
-        "signature",
-        "private",
-    ];
-    let home = home
-        .and_then(Path::to_str)
-        .filter(|h| h.len() > 1)
-        .map(|h| h.trim_end_matches('/'));
-    let mut out = String::new();
-    let mut lines = 0;
-    for line in text.lines() {
-        let mut line = markdown::clean(line).replace('\t', " ");
-        if let Some(home) = home {
-            let mut from = 0;
-            while let Some(at) = line[from..].find(home).map(|at| at + from) {
-                let end = at + home.len();
-                if line[end..].starts_with(|c: char| c.is_alphanumeric() || "._-".contains(c)) {
-                    from = end;
-                } else {
-                    line.replace_range(at..end, "~");
-                    from = at + 1;
-                }
-            }
-        }
-        for base in ["/Users/", "/home/", r"\Users\"] {
-            while let Some(at) = line.find(base) {
-                let rest = &line[at + base.len()..];
-                let end = if base.starts_with('\\') {
-                    rest.find(['\\', '/', '"', '\'', ')'])
-                } else {
-                    rest.find(['/', ' ', '"', '\'', ')'])
-                }
-                .unwrap_or(rest.len());
-                line.replace_range(at..at + base.len() + end, "~");
-            }
-        }
-        let mut shown = Vec::new();
-        let mut previous = String::new();
-        for word in line.split_whitespace() {
-            // A named value, as in `token=…`, `"api_key": …` or `?key=…`.
-            let named = word.match_indices(['=', ':']).find(|(at, _)| {
-                let name = word[..*at]
-                    .rsplit(|c: char| !(c.is_alphanumeric() || "_-.\"'".contains(c)))
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                NAMES.iter().any(|s| name.contains(s))
-            });
-            if let Some((at, _)) = named {
-                // The value may run on, as in `Authorization: Bearer …`.
-                let gap = if at + 1 == word.len() { " " } else { "" };
-                shown.push(format!("{}{gap}[redacted]", &word[..=at]));
-                break;
-            }
-            if matches!(previous.as_str(), "bearer" | "basic") || word.contains('@') {
-                shown.push("[redacted]".into());
-            } else {
-                shown.push(tokens(word));
-            }
-            previous = word.to_ascii_lowercase();
-        }
-        let line = shown.join(" ");
-        if line.is_empty() {
-            continue;
-        }
-        if lines == SHOWN_LINES || out.len() + line.len() > SHOWN_BYTES {
-            let room = SHOWN_BYTES.saturating_sub(out.len());
-            if lines < SHOWN_LINES && room > 0 {
-                out.extend(line.chars().scan(0, |n, c| {
-                    *n += c.len_utf8();
-                    (*n <= room).then_some(c)
-                }));
-            }
-            out.push('…');
-            break;
-        }
-        out.push_str(&line);
-        out.push('\n');
-        lines += 1;
-    }
-    out.trim_end_matches('\n').to_owned()
-}
-
-// Replaces each long run of key-like characters that mixes letters and
-// digits, or is long enough to be a key without digits.
-fn tokens(word: &str) -> String {
-    let keyish = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '/' | '=');
-    let mut out = String::new();
-    let mut run = String::new();
-    let flush = |run: &mut String, out: &mut String| {
-        let digits = run.chars().any(|c| c.is_ascii_digit());
-        let letters = run.chars().any(|c| c.is_ascii_alphabetic());
-        if run.len() >= 32 || run.len() >= 20 && digits && letters {
-            out.push_str("[redacted]");
-        } else {
-            out.push_str(run);
-        }
-        run.clear();
-    };
-    for c in word.chars() {
-        if keyish(c) {
-            run.push(c);
-        } else {
-            flush(&mut run, &mut out);
-            out.push(c);
-        }
-    }
-    flush(&mut run, &mut out);
-    out
-}
-
 struct Flight {
     id: u64,
     started: Instant,
@@ -1045,6 +1078,11 @@ impl Agent {
         }
     }
 
+    /// Grows with each step of the latest turn that may have changed a file.
+    pub fn writes(&self) -> usize {
+        self.history.last().map_or(0, |answer| answer.writes)
+    }
+
     pub fn changes_link(&self) -> Option<String> {
         if self.latest_id == 0 || self.running() {
             return None;
@@ -1055,6 +1093,11 @@ impl Agent {
             .iter()
             .any(|step| step.name == "File change" && step.result == "Done")
             .then(|| format!("axio:changes/{}", self.latest_id))
+    }
+
+    /// Folds what the turns looked at, once nobody reads there.
+    pub fn fold(&mut self) {
+        self.history.iter_mut().for_each(Answer::fold);
     }
 
     pub fn elapsed(&self) -> String {

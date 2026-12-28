@@ -93,7 +93,10 @@ pub struct Project {
     pub reply_search: bool,
     pub message_scan: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub loading: bool,
+    /// A comparison that replaces the list. Its result is shown in any case.
     pub comparing: bool,
+    /// A worker is reading Git for Changes. There is never more than one.
+    pub inspecting: bool,
     pub git_writing: bool,
     pub change_scope: crate::changes::Scope,
     pub reference: Option<Arc<crate::changes::Reference>>,
@@ -101,6 +104,8 @@ pub struct Project {
     pub patch: Option<usize>,
     pub place: Option<crate::changes::Place>,
     pub change_scroll: gpui::ScrollHandle,
+    /// The file that a refresh holds in place, and where its row should be.
+    pub settling: Option<(usize, gpui::Pixels)>,
     pub stale: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -383,9 +388,10 @@ impl Chat {
     }
 
     // Search excludes tool output and local dialogue, but Find numbers
-    // visible matches in both before it reaches the agent's reply.
+    // visible matches in both, in the order the conversation shows them.
     fn live_match(&self, query: &str) -> Result<usize, &'static str> {
         let mut before = 0;
+        let mut hidden = false;
         let count = |text: &str| crate::find::message_count(text, query);
         let lower = query.to_lowercase();
         #[cfg(feature = "voice-local")]
@@ -406,22 +412,41 @@ impl Chat {
                 return Ok(before + 1);
             }
             before += questions;
-            for step in &answer.tools {
-                before += count(&step.output);
+            for piece in answer.pieces() {
+                match piece {
+                    crate::agent::Piece::Text(text) => {
+                        let replies: usize = crate::markdown::parse(text)
+                            .iter()
+                            .map(|b| count(&b.text()))
+                            .sum();
+                        if text.to_lowercase().contains(&lower) {
+                            if replies > 0 {
+                                return Ok(before + 1);
+                            }
+                            hidden = true;
+                        }
+                        before += replies;
+                    }
+                    crate::agent::Piece::Steps(steps) => {
+                        before += answer.tools[steps]
+                            .iter()
+                            .map(|step| {
+                                let runs = crate::transcript::output(0, step);
+                                count(&runs.iter().map(|r| &*r.text).collect::<String>())
+                            })
+                            .sum::<usize>();
+                    }
+                    crate::agent::Piece::Unlisted(_) => {}
+                }
+            }
+            if hidden {
+                return Err(
+                    "The match is in a link or formatting that the conversation does not show.",
+                );
             }
             if !answer.cause.is_empty() && answer.details {
                 before += count(&answer.diagnostic);
             }
-            let replies: usize = crate::markdown::parse(&answer.text)
-                .iter()
-                .map(|b| count(&b.text()))
-                .sum();
-            if answer.text.to_lowercase().contains(&lower) {
-                return (replies > 0).then_some(before + 1).ok_or(
-                    "The match is in a link or formatting that the conversation does not show.",
-                );
-            }
-            before += replies;
         }
         Err("No matching message is visible here. Try a shorter phrase or reopen the saved chat.")
     }
@@ -859,6 +884,11 @@ impl Project {
     }
     pub fn editing(&self) -> bool {
         self.dock == Some(Dock::Editor) && self.active.is_some()
+    }
+    // Unsaved edits stay the target of Save when Changes, Files or the chat
+    // cover the editor. Without any, Save there offers to keep the prompt.
+    pub fn saves_file(&self) -> bool {
+        self.editing() || self.current().is_some_and(Buffer::dirty)
     }
     // Opening buffers during layout recovery isn't a visit. Only remember
     // files actually shown in the editor, independently of tab order.
@@ -1689,6 +1719,27 @@ mod tests {
     }
 
     #[test]
+    fn save_reaches_unsaved_edits_behind_another_pane() {
+        let root = fixture();
+        let mut p = Project::open(&root).unwrap();
+        assert!(!p.saves_file());
+        p.select("README.md").unwrap();
+        p.dock = Some(Dock::Editor);
+        assert!(p.saves_file());
+        for dock in [Some(Dock::Changes), Some(Dock::Files), None] {
+            p.dock = dock;
+            assert!(!p.saves_file(), "nothing to save in the file");
+            p.edit("draft".into());
+            assert!(p.saves_file());
+            p.save().unwrap();
+            assert_eq!(fs::read_to_string(root.join("README.md")).unwrap(), "draft");
+            assert!(!p.saves_file());
+            p.edit("later".into());
+            p.save().unwrap();
+        }
+    }
+
+    #[test]
     fn restricts_selection_to_listed_text_files() {
         let root = fixture();
         #[cfg(unix)]
@@ -2131,6 +2182,37 @@ fn live_message_search_skips_matching_tool_output_and_hidden_destinations() {
             .unwrap_err()
             .contains("link")
     );
+}
+
+#[test]
+fn live_search_counts_matches_in_the_order_the_conversation_shows_them() {
+    let step = |id, result, output: &str| crate::agent::Step {
+        id,
+        result,
+        output: output.into(),
+        ..Default::default()
+    };
+    let mut answer = crate::agent::Answer::default();
+    answer.prompt = "When?".into();
+    answer.tools = vec![
+        // Find does not see output that is folded away.
+        step(1, "Done", "tide tide"),
+        step(2, "Failed", "tide"),
+    ];
+    answer.text = "Low tide.".into();
+    let mut chat = Chat::default();
+    chat.agent.history.push(answer);
+    assert_eq!(chat.reveal_message("tide", None), Ok(2));
+    assert!(chat.agent.history[0].toggle(1));
+    assert_eq!(chat.reveal_message("tide", None), Ok(4));
+
+    // Find sees only the two ends of a long output until all of it shows.
+    let long = ["one", "tide", "two"].join("\n");
+    let step = &mut chat.agent.history[0].tools[1];
+    (step.gap, step.output) = (Some(4..9), long);
+    assert_eq!(chat.reveal_message("tide", None), Ok(3));
+    assert!(chat.agent.history[0].widen(2));
+    assert_eq!(chat.reveal_message("tide", None), Ok(4));
 }
 
 #[test]

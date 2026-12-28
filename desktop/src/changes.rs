@@ -39,7 +39,9 @@ const TIME: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Scope {
+    /// Tracked and new files together: all that differs from the last commit.
     #[default]
+    All,
     Tracked,
     Staged,
     Unstaged,
@@ -57,11 +59,49 @@ pub struct Snapshot {
     pub base: String,
     pub files: Vec<Change>,
     pub truncated: bool,
-    // New files left out of the untracked view, counted but never named.
+    // Changes left out of the list, counted but never named.
     withheld: usize,
     unsupported: usize,
+    hidden: usize,
+    // Hidden files past the size limit, so they may not have changed.
+    unchecked: usize,
+    // Files past the limits of a partial list, where that is known.
+    beyond: usize,
 }
 impl Snapshot {
+    // A changed file that the list has no place for.
+    fn leave_out(&mut self, path: &str) {
+        if crate::project::visible(Path::new(path)) {
+            self.truncated = true;
+            self.beyond += 1;
+        } else {
+            self.hidden += 1;
+        }
+    }
+
+    // A file that was not compared. Hidden ones leave the list complete.
+    fn pass_over(&mut self, path: &str) {
+        if crate::project::visible(Path::new(path)) {
+            self.leave_out(path);
+        } else {
+            self.unchecked += 1;
+        }
+    }
+
+    /// Whether nothing differs, also among what the list leaves out.
+    pub fn nothing(&self) -> bool {
+        self.files.is_empty() && !self.truncated && self.omitted_summary().is_none()
+    }
+
+    /// Says that the list stops short, and by how much if that is known.
+    pub fn partial(&self) -> String {
+        match self.beyond {
+            0 => "Partial result · comparison limit reached".into(),
+            1 => "Partial result · comparison limit reached, 1 more file left out".into(),
+            n => format!("Partial result · comparison limit reached, {n} more files left out"),
+        }
+    }
+
     pub fn omitted(&self) -> Option<String> {
         self.omitted_summary()
             .map(|s| format!("{s} Run git status to list them."))
@@ -72,16 +112,50 @@ impl Snapshot {
         if self.withheld > 0 {
             parts.push(format!("{} that may contain secrets", self.withheld));
         }
+        if self.hidden > 0 {
+            parts.push(format!("{} in hidden paths", self.hidden));
+        }
+        if self.unchecked > 0 {
+            parts.push(format!(
+                "{} in hidden paths and not compared",
+                self.unchecked
+            ));
+        }
         if self.unsupported > 0 {
             parts.push(format!(
-                "{} hidden, linked, binary or over 1 MiB",
+                "{} linked, binary, over 1 MiB or a separate repository",
                 self.unsupported
             ));
         }
         (!parts.is_empty()).then(|| format!("Not shown: {}.", parts.join(", ")))
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Changed,
+    Added,
+    Deleted,
+    // Not in the index, so the whole file can be staged from any list.
+    Untracked,
+}
+impl Kind {
+    fn of(before: &Side, after: &Side) -> Self {
+        match (before, after) {
+            (_, Side::Missing) => Self::Deleted,
+            (Side::Missing, _) => Self::Added,
+            _ => Self::Changed,
+        }
+    }
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Changed => "Changed",
+            Self::Added | Self::Untracked => "New",
+            Self::Deleted => "Deleted",
+        }
+    }
+}
 pub struct Change {
+    pub kind: Kind,
     stamp: Option<String>,
     pub path: String,
     pub added: usize,
@@ -91,8 +165,9 @@ pub struct Change {
 }
 
 impl Change {
-    fn note(path: String, note: &str) -> Self {
+    fn note(path: String, kind: Kind, note: &str) -> Self {
         Self {
+            kind,
             stamp: None,
             path,
             added: 0,
@@ -204,13 +279,17 @@ fn compare(
     } else {
         String::new()
     };
+    let mut snapshot = Snapshot {
+        branch,
+        base,
+        ..Snapshot::default()
+    };
     if scope == Scope::Untracked {
-        return untracked(&root, branch, base, deadline);
+        return untracked(&root, snapshot, deadline);
     }
-    let mut truncated = false;
 
     let mut head = BTreeMap::new();
-    if !base.is_empty() && scope != Scope::Unstaged {
+    if !snapshot.base.is_empty() && scope != Scope::Unstaged {
         let tree = git(
             &root,
             &["ls-tree", "-r", "-l", "-z", &start, "--", "."],
@@ -221,7 +300,7 @@ fn compare(
         if !tree.ok {
             return Err("Git could not list the saved files.");
         }
-        truncated |= tree.capped;
+        snapshot.truncated |= tree.capped;
         for record in records(&tree.out, tree.capped) {
             // <mode> SP <type> SP <oid> SP+ <size> TAB <path>
             let Some((meta, path)) = record.split_once('\t') else {
@@ -253,7 +332,7 @@ fn compare(
     if !staged.ok {
         return Err("Git could not read the index.");
     }
-    truncated |= staged.capped;
+    snapshot.truncated |= staged.capped;
     let mut index = BTreeMap::new();
     let mut last: Option<String> = None;
     for record in records(&staged.out, staged.capped) {
@@ -280,7 +359,7 @@ fn compare(
         let (Some(mode), Some(oid)) = (parts.next(), parts.next()) else {
             continue;
         };
-        if scope != Scope::Tracked && parts.next() != Some("0") {
+        if !matches!(scope, Scope::Tracked | Scope::All) && parts.next() != Some("0") {
             return Err("Resolve the merge conflicts before comparing the index.");
         }
         if !index.contains_key(path) {
@@ -299,7 +378,10 @@ fn compare(
     let mut paths: Vec<&String> = head.keys().chain(index.keys()).collect();
     paths.sort();
     paths.dedup();
-    paths.retain(|p| crate::project::visible(Path::new(p)));
+    // Hidden files are only counted. They come last, so that they never use
+    // up a limit that a file in the list needs.
+    let shown = |p: &str| crate::project::visible(Path::new(p));
+    paths.sort_by_cached_key(|p| !shown(p));
 
     // Use object IDs from this listing throughout, even if the index changes.
     let mut spent = 0;
@@ -330,8 +412,8 @@ fn compare(
             }
             Some(_) => {
                 if spent > BUDGET {
-                    truncated = true;
-                    break;
+                    snapshot.pass_over(path);
+                    continue;
                 }
                 let side = read(&root, path);
                 if let Side::Bytes(b) = &side {
@@ -355,19 +437,13 @@ fn compare(
         pending.push((path.clone(), object(old), disk));
     }
 
-    patches(
-        &root,
-        Some(scope),
-        pending,
-        spent,
-        Snapshot {
-            branch,
-            base,
-            truncated,
-            ..Snapshot::default()
-        },
-        deadline,
-    )
+    let snapshot = patches(&root, Some(scope), pending, spent, snapshot, deadline)?;
+    if scope != Scope::All {
+        return Ok(snapshot);
+    }
+    let mut snapshot = untracked(&root, snapshot, deadline)?;
+    snapshot.files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(snapshot)
 }
 
 // A commit comparison has no live working-copy side. It shares the size
@@ -392,7 +468,6 @@ fn patches(
                 if size > LIMIT {
                     *side = Side::Large(size);
                 } else if spent + size > BUDGET {
-                    snapshot.truncated = true;
                     break 'plan;
                 } else {
                     spent += size;
@@ -401,6 +476,9 @@ fn patches(
             }
         }
         planned += 1;
+    }
+    for (path, ..) in &pending[planned..] {
+        snapshot.pass_over(path);
     }
     let blobs = blobs(root, &wanted, deadline)?;
     let resolve = |side: Side| -> Result<Side, &'static str> {
@@ -422,7 +500,7 @@ fn patches(
         deadline,
     )?;
     let mut files = Vec::new();
-    let mut written = 0;
+    let (mut written, mut full) = (0, false);
     for (path, left, right) in pending.into_iter().take(planned) {
         let before = resolve(left)?;
         let disk = resolve(right)?;
@@ -435,11 +513,26 @@ fn patches(
             snapshot.withheld += 1;
             continue;
         }
+        let kind = Kind::of(&before, &disk);
+        if !crate::project::visible(Path::new(&path)) || full {
+            let same = match (&before, &disk) {
+                (Side::Bytes(a), Side::Bytes(b)) if a == b => true,
+                _ => {
+                    endings.contains(&path)
+                        && text(&disk).map(|b| b.replace("\r\n", "\n")).as_deref() == text(&before)
+                }
+            };
+            if !same {
+                snapshot.leave_out(&path);
+            }
+            continue;
+        }
         let change = match (text(&before), text(&disk)) {
             // diff-tree lists a regular file with identical bytes only
             // when its executable bit changed.
             (Some(a), Some(b)) if scope.is_none() && a == b => Change::note(
                 path,
+                kind,
                 match (&before, &disk) {
                     (Side::Missing, _) => "Added an empty file.",
                     (_, Side::Missing) => "Deleted an empty file.",
@@ -464,6 +557,7 @@ fn patches(
                     pages.hold();
                 }
                 Change {
+                    kind,
                     stamp: (scope.is_some() && matches!(disk, Side::Bytes(_)))
                         .then(|| crate::drafts::fingerprint(b.as_bytes())),
                     path,
@@ -473,14 +567,16 @@ fn patches(
                     patch,
                 }
             }
-            _ => Change::note(path, note(&before, &disk)),
+            _ => Change::note(path, kind, note(&before, &disk)),
         };
-        if files.len() == FILES || written + change.patch.len() > PATCHES {
-            snapshot.truncated = true;
-            break;
+        if written + change.patch.len() > PATCHES {
+            full = true;
+            snapshot.leave_out(&change.path);
+            continue;
         }
         written += change.patch.len();
         files.push(change);
+        full = files.len() == FILES;
     }
     snapshot.files = files;
     Ok(snapshot)
@@ -533,10 +629,10 @@ fn index_sizes(
     Ok(sizes)
 }
 
+// Adds new files to a comparison, which then holds the limits together.
 fn untracked(
     root: &Path,
-    branch: String,
-    base: String,
+    mut snapshot: Snapshot,
     deadline: Instant,
 ) -> Result<Snapshot, &'static str> {
     let run = git(
@@ -556,21 +652,11 @@ fn untracked(
     if !run.ok {
         return Err("Git could not list new files.");
     }
-    let mut snapshot = Snapshot {
-        branch,
-        base,
-        files: Vec::new(),
-        truncated: run.capped,
-        withheld: 0,
-        unsupported: 0,
-    };
+    snapshot.truncated |= run.capped;
     let data_root = crate::drafts::data_root();
-    let (mut bytes, mut written) = (0, 0);
+    let mut bytes = 0;
+    let mut written: usize = snapshot.files.iter().map(|f| f.patch.len()).sum();
     for name in records(&run.out, run.capped) {
-        if snapshot.files.len() == FILES || bytes >= BUDGET || Instant::now() >= deadline {
-            snapshot.truncated = true;
-            break;
-        }
         if data_root
             .as_ref()
             .is_some_and(|data| root.join(name).starts_with(data))
@@ -578,16 +664,25 @@ fn untracked(
             continue;
         }
         if !crate::project::visible(Path::new(name)) {
-            snapshot.unsupported += 1;
+            snapshot.hidden += 1;
             continue;
         }
         if crate::drafts::sensitive_path(name) {
             snapshot.withheld += 1;
             continue;
         }
+        if snapshot.files.len() == FILES
+            || bytes >= BUDGET
+            || written >= PATCHES
+            || Instant::now() >= deadline
+        {
+            snapshot.leave_out(name);
+            continue;
+        }
         let data = match read(root, name) {
             Side::Bytes(data) => data,
-            Side::Missing => continue,
+            // Git lists a repository inside this one as a folder.
+            Side::Missing if !name.ends_with('/') => continue,
             _ => {
                 snapshot.unsupported += 1;
                 continue;
@@ -595,8 +690,8 @@ fn untracked(
         };
         bytes += data.len();
         if bytes > BUDGET {
-            snapshot.truncated = true;
-            break;
+            snapshot.leave_out(name);
+            continue;
         }
         let Some(content) = std::str::from_utf8(&data)
             .ok()
@@ -612,10 +707,11 @@ fn untracked(
         let (added, removed, patch) = diff("", content);
         written += patch.len();
         if written > PATCHES {
-            snapshot.truncated = true;
-            break;
+            snapshot.leave_out(name);
+            continue;
         }
         snapshot.files.push(Change {
+            kind: Kind::Untracked,
             stamp: Some(crate::drafts::fingerprint(content.as_bytes())),
             path: name.into(),
             added,
@@ -1237,19 +1333,160 @@ mod tests {
         let extra = inspect_scope(&root, Scope::Untracked).unwrap();
         assert_eq!(paths(&extra), ["new file", "token.rs", "worker.rs"]);
         assert_eq!(find(&extra, "new file").added, 1);
-        let unsupported = if cfg!(unix) { 5 } else { 4 };
-        assert_eq!((extra.withheld, extra.unsupported), (6, unsupported));
+        let unsupported = if cfg!(unix) { 4 } else { 3 };
+        assert_eq!((extra.withheld, extra.hidden), (6, 1));
+        assert_eq!(extra.unsupported, unsupported);
         assert_eq!(
             extra.omitted().unwrap(),
             format!(
-                "Not shown: 6 that may contain secrets, {unsupported} hidden, linked, \
-                 binary or over 1 MiB. Run git status to list them."
+                "Not shown: 6 that may contain secrets, 1 in hidden paths, {unsupported} linked, \
+                 binary, over 1 MiB or a separate repository. Run git status to list them."
             )
         );
         repo.write("folder/tidy/one", "text\n");
         let tidy = inspect_scope(&root.join("tidy"), Scope::Untracked).unwrap();
         assert_eq!(paths(&tidy), ["one"]);
         assert!(tidy.omitted().is_none());
+    }
+
+    #[test]
+    fn all_changes_lists_new_files_beside_tracked_ones_and_names_each() {
+        let repo = Repo::new();
+        for name in ["changed.txt", "gone.txt", "same.txt", "unlisted.txt"] {
+            repo.write(name, "one\n");
+        }
+        repo.commit();
+        repo.write("changed.txt", "two\n");
+        fs::remove_file(repo.0.join("gone.txt")).unwrap();
+        repo.write("added.txt", "staged\n");
+        repo.git(&["add", "added.txt"]);
+        repo.git(&["rm", "-q", "--cached", "unlisted.txt"]);
+        repo.write("deep/new.txt", "new\n");
+        let snap = inspect_scope(&repo.0, Scope::default()).unwrap();
+        let rows: Vec<_> = snap
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.kind.word(), f.added, f.removed))
+            .collect();
+        // Git also has two entries for a file that only left the index.
+        assert_eq!(
+            rows,
+            [
+                ("added.txt", "New", 1, 0),
+                ("changed.txt", "Changed", 1, 1),
+                ("deep/new.txt", "New", 1, 0),
+                ("gone.txt", "Deleted", 0, 1),
+                ("unlisted.txt", "Deleted", 0, 1),
+                ("unlisted.txt", "New", 1, 0),
+            ]
+        );
+        assert_eq!(snap.base, repo.git(&["rev-parse", "--short", "HEAD"]));
+        assert!(snap.omitted().is_none());
+    }
+
+    #[test]
+    fn only_an_unchanged_project_has_nothing_to_show() {
+        let check = |repo: &Repo, scope, left: Option<&str>| {
+            let snap = inspect_scope(&repo.0, scope).unwrap();
+            assert!(snap.files.is_empty());
+            assert_eq!(snap.nothing(), left.is_none(), "{left:?}");
+            assert_eq!(snap.omitted_summary().as_deref(), left);
+        };
+        let repo = Repo::new();
+        repo.write(".github/test.yml", "on: push\n");
+        repo.write("story.txt", "one\n");
+        repo.commit();
+        check(&repo, Scope::All, None);
+        // Written again with the same text.
+        repo.write(".github/test.yml", "on: push\n");
+        check(&repo, Scope::All, None);
+        let hidden = Some("Not shown: 1 in hidden paths.");
+        repo.write(".github/test.yml", "on: pull\n");
+        for scope in [Scope::All, Scope::Tracked, Scope::Unstaged] {
+            check(&repo, scope, hidden);
+        }
+        check(&repo, Scope::Staged, None);
+        repo.git(&["add", ".github/test.yml"]);
+        for scope in [Scope::All, Scope::Tracked, Scope::Staged] {
+            check(&repo, scope, hidden);
+        }
+        check(&repo, Scope::Unstaged, None);
+        repo.commit();
+        for (name, text, left) in [
+            (".env", "plain\n", "1 in hidden paths"),
+            ("id_rsa", "plain\n", "1 that may contain secrets"),
+            (
+                "picture",
+                "a\0b",
+                "1 linked, binary, over 1 MiB or a separate repository",
+            ),
+        ] {
+            repo.write(name, text);
+            for scope in [Scope::All, Scope::Untracked] {
+                check(&repo, scope, Some(&format!("Not shown: {left}.")));
+            }
+            check(&repo, Scope::Tracked, None);
+            fs::remove_file(repo.0.join(name)).unwrap();
+        }
+        let inner = repo.0.join("inner");
+        fs::create_dir(&inner).unwrap();
+        fs::rename(Repo::new().0.join(".git"), inner.join(".git")).unwrap();
+        repo.write("inner/file.txt", "text\n");
+        let left = "Not shown: 1 linked, binary, over 1 MiB or a separate repository.";
+        check(&repo, Scope::All, Some(left));
+    }
+
+    #[test]
+    fn a_new_file_in_all_changes_is_screened_and_limited_as_in_untracked() {
+        let repo = Repo::new();
+        repo.write("story.txt", "one\n");
+        repo.commit();
+        repo.write("story.txt", "two\n");
+        repo.write("notes.txt", "plain\n");
+        repo.write("long.txt", &"line\n".repeat(900));
+        repo.write("login.txt", "password=synthetic\n");
+        repo.write(
+            "late.txt",
+            &format!("{}password=synthetic\n", "a\n".repeat(900)),
+        );
+        repo.write("huge.txt", &"x".repeat(LIMIT + 1));
+        repo.write(".hidden", "text\n");
+        let all = inspect_scope(&repo.0, Scope::All).unwrap();
+        let new = inspect_scope(&repo.0, Scope::Untracked).unwrap();
+        assert_eq!(paths(&new), ["long.txt", "notes.txt"]);
+        assert_eq!(paths(&all), ["long.txt", "notes.txt", "story.txt"]);
+        assert_eq!(all.omitted(), new.omitted());
+        assert_eq!((all.withheld, all.unsupported), (2, 1));
+        for file in &new.files {
+            let same = find(&all, &file.path);
+            assert_eq!((&same.patch, &same.stamp), (&file.patch, &file.stamp));
+            assert_eq!(same.pages.count(), file.pages.count());
+        }
+    }
+
+    #[test]
+    fn a_full_list_says_how_many_files_it_leaves_out() {
+        let repo = Repo::new();
+        for n in 0..2 {
+            repo.write(&format!("old-{n}.txt"), "one\n");
+        }
+        repo.commit();
+        for n in 0..2 {
+            repo.write(&format!("old-{n}.txt"), "two\n");
+        }
+        for n in 0..FILES + 3 {
+            repo.write(&format!("new-{n}.txt"), "new\n");
+        }
+        for (scope, left) in [(Scope::All, 5), (Scope::Untracked, 3)] {
+            let snap = inspect_scope(&repo.0, scope).unwrap();
+            assert_eq!((snap.files.len(), snap.beyond), (FILES, left));
+            assert!(snap.truncated);
+        }
+        repo.git(&["add", "-A"]);
+        for scope in [Scope::All, Scope::Tracked, Scope::Staged] {
+            let snap = inspect_scope(&repo.0, scope).unwrap();
+            assert_eq!((snap.files.len(), snap.beyond), (FILES, 5));
+        }
     }
 
     #[test]
@@ -1523,6 +1760,7 @@ mod navigation_tests {
         let patch = diff("first\n", "```\n").2;
         p.snapshot = Some(Ok(Snapshot {
             files: vec![Change {
+                kind: Kind::Changed,
                 path: "story.md".into(),
                 pages: Pages::new(&patch),
                 patch: patch.clone(),
@@ -1532,9 +1770,7 @@ mod navigation_tests {
             }],
             branch: String::new(),
             base: String::new(),
-            truncated: false,
-            withheld: 0,
-            unsupported: 0,
+            ..Snapshot::default()
         }));
         p.chat_mut().note = "Explain".into();
         let target = p.patch_target(1).unwrap();
@@ -1574,6 +1810,7 @@ mod navigation_tests {
         p.patch = Some(0);
         p.snapshot = Some(Ok(Snapshot {
             files: vec![Change {
+                kind: Kind::Changed,
                 path: path.into(),
                 pages: Pages::new(&patch),
                 patch,
@@ -1583,9 +1820,7 @@ mod navigation_tests {
             }],
             branch: String::new(),
             base: String::new(),
-            truncated: false,
-            withheld: 0,
-            unsupported: 0,
+            ..Snapshot::default()
         }));
         p
     }
@@ -1638,6 +1873,9 @@ mod navigation_tests {
         assert!(!p.accepts_index(1, &target));
         assert!(!p.allows_turn(crate::agent::Mode::ReadOnly));
         p.git_writing = false;
+        p.inspecting = true;
+        assert!(!p.accepts_index(1, &target));
+        p.inspecting = false;
         let saved = p.root.clone();
         p.root = saved.join("other");
         assert!(!p.accepts_index(1, &target));
@@ -1653,6 +1891,18 @@ mod navigation_tests {
         assert_eq!(p.index_target(1).unwrap().action, stage::Action::Unstage);
         p.change_scope = Scope::Tracked;
         assert!(p.index_target(1).is_none());
+        // The combined list offers what the list a file came from offers.
+        p.change_scope = Scope::All;
+        assert!(p.index_target(1).is_none());
+        assert!(p.commit_target(1).is_none() && !p.can_commit());
+        p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].kind = Kind::Untracked;
+        assert_eq!(p.index_target(1).unwrap().action, stage::Action::Stage);
+        let patch = p.patch_target(1).unwrap();
+        assert!(
+            p.patch_context(1, &patch)
+                .unwrap()
+                .starts_with("story.md · Uncommitted patch (snapshot)\n")
+        );
     }
 
     #[test]

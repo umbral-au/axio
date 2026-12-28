@@ -54,6 +54,7 @@ struct State {
     height: Cell<usize>,
     line: Cell<usize>,
     following: Cell<bool>,
+    hold: Cell<bool>,
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
     messages: RefCell<Vec<(Range<usize>, bool)>>,
@@ -335,6 +336,10 @@ impl Transcript {
             if !text.is_empty() {
                 text.push_str("\n\n");
             }
+            if block.kind == Kind::Code && block.href.is_none() && !block.label.is_empty() {
+                text.push_str(&block.label);
+                text.push('\n');
+            }
             if let Some(href) = &block.href {
                 text.push_str(&block.label);
                 text.push(' ');
@@ -372,6 +377,11 @@ impl Transcript {
         *self.state.spans.borrow_mut() = spans;
         let mut d = self.raw.borrow_mut();
         let switched = d.key != key;
+        let hold = self.state.hold.take() && !switched;
+        if hold {
+            // The next paint finds out whether the end is still on screen.
+            self.state.following.set(false);
+        }
         if switched {
             d.key = key.to_owned();
             d.select(0, 0);
@@ -459,6 +469,16 @@ impl Transcript {
             }
         }
         (hits.len(), 0)
+    }
+    /// Keeps the rows on screen where they are at the next change, which opens
+    /// or closes something in view.
+    pub fn hold(&self) {
+        self.state.hold.set(true)
+    }
+    /// Whether the reader only waits for what comes next.
+    pub fn following(&self) -> bool {
+        let d = self.raw.borrow();
+        self.state.following.get() && !self.state.searching.get() && d.anchor == d.caret
     }
     pub fn follow(&self) {
         self.state.following.set(true);

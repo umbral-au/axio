@@ -28,6 +28,7 @@ mod markdown;
 mod meanwhile;
 mod picker;
 mod project;
+mod question;
 mod recovery;
 mod saved;
 #[cfg(unix)]
@@ -439,6 +440,9 @@ struct Axio {
     field: Editor,
     picker: Option<picker::Picker>,
     transcript: transcript::Transcript,
+    // The question an agent asks, once its whole text is on screen.
+    asked: Option<question::Shown>,
+    press: question::Press,
     // What the conversation view last showed, to skip unchanged redraws.
     shown: u64,
     reader: Option<(usize, usize, Option<saved::Cursor>)>,
@@ -588,16 +592,8 @@ impl Axio {
             })
             .detach();
         }
-        cx.observe_window_activation(window, |app, window, cx| {
-            if window.is_window_active() {
-                app.refresh_visible(window, cx);
-            } else {
-                app.grid_link = false;
-                app.grid_press = None;
-                cx.notify();
-            }
-        })
-        .detach();
+        cx.observe_window_activation(window, Self::switched_window)
+            .detach();
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {
@@ -776,6 +772,8 @@ impl Axio {
             field,
             picker: None,
             transcript,
+            asked: None,
+            press: question::Press::default(),
             shown: 0,
             reader: None,
             input: None,
@@ -831,6 +829,7 @@ impl Axio {
             cx.notify();
         })
         .detach();
+        cx.on_focus_lost(window, Self::keep_keyboard).detach();
         app.display(window, cx);
         if app.expects_turns() {
             app.watch_work(window, cx);
@@ -962,7 +961,31 @@ impl Axio {
             window.focus(&self.document.view.focus_handle(cx), cx);
             self.document.focus_text();
         } else {
-            self.focus_editor(window, cx);
+            // In a narrow window the side pane covers the prompt. Use a
+            // persistent target there, since the controls in the pane can be
+            // replaced on the next draw.
+            match self.project().dock.filter(|_| self.compact(window)) {
+                Some(Dock::Files) => window.focus(&self.file_browser.focus, cx),
+                Some(Dock::Changes) => window.focus(&self.dock_focus, cx),
+                _ => self.focus_editor(window, cx),
+            }
+        }
+    }
+    // A click focuses a control, and what it does can remove that control.
+    // Shortcuts and menus start from the focused element, so with nothing
+    // drawn there none of them would reach the app. GPUI calls this only then.
+    fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(picker) = &mut self.picker {
+            // A Return that still waits for its results counts only while the
+            // field keeps the keyboard.
+            picker.pending_open = None;
+            window.focus(&self.field.view.focus_handle(cx), cx);
+            self.field.focus_text();
+        } else {
+            self.focus_surface(window, cx);
+        }
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
         }
     }
     // The regions on screen, in reading order.
@@ -1011,6 +1034,18 @@ impl Axio {
             }
             keys::Region::Dock => first_control(&self.dock_focus, window, cx),
             keys::Region::Terminal => window.focus(&self.terminal_focus, cx),
+        }
+    }
+    // This window came to the front or went behind another one.
+    fn switched_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // One behind another may not draw, so start again here.
+        self.asked = None;
+        if window.is_window_active() {
+            self.refresh_visible(window, cx);
+        } else {
+            self.grid_link = false;
+            self.grid_press = None;
+            cx.notify();
         }
     }
     fn decision_pending(&self, window: &Window) -> bool {
@@ -2302,8 +2337,15 @@ impl Axio {
                 } else {
                     Some(dock)
                 };
-                if p.dock == Some(Dock::Changes) && p.snapshot.is_none() {
-                    self.compare(window, cx);
+                if p.dock == Some(Dock::Changes) {
+                    if p.snapshot.is_none() {
+                        self.compare(window, cx);
+                    } else if !p.inspecting {
+                        // Files can change while nobody looks. A comparison
+                        // that still runs has only just started.
+                        p.stale = true;
+                        self.refresh_changes(window, cx);
+                    }
                 }
                 if self.project().dock == Some(Dock::Files) {
                     window.focus(&self.file_browser.focus, cx);
@@ -2339,7 +2381,11 @@ impl Axio {
             }
             Command::Compare => self.compare(window, cx),
             Command::ReviewDraft(path) => reload = self.project_mut().review_draft(&path),
-            Command::Patch(i) => self.project_mut().toggle_patch(i),
+            Command::Patch(i) => {
+                self.project_mut().toggle_patch(i);
+                // A patch that was being read can have held a newer list back.
+                self.refresh_changes(window, cx);
+            }
             Command::PatchPage(target) => {
                 let owner = self.index;
                 if self.project_mut().turn_page(owner, &target) {
@@ -2632,11 +2678,17 @@ impl Axio {
                     Err(e) => self.fail(e.to_string()),
                 }
             }
-            Command::Save if self.project().editing() => match self.project_mut().save() {
+            Command::Save if self.project().saves_file() => match self.project_mut().save() {
                 Ok(()) => {
                     self.sync_saved_file();
-                    self.tell("Saved to disk");
-                    reload = self.project().review;
+                    let p = self.project();
+                    reload = p.review && p.editing();
+                    if p.editing() {
+                        self.tell("Saved to disk");
+                    } else {
+                        // The file is out of sight, so say which one it was.
+                        self.tell(format!("Saved {}", p.active.as_deref().unwrap()));
+                    }
                     self.project_mut().stale |= work::outdates(work::Activity::Saved);
                     self.project_mut().review = false
                 }
@@ -2730,7 +2782,9 @@ impl Axio {
         {
             self.end_composition();
         }
-        if self.project().editing() && (previous_project != self.index || (reveal_editor && reload))
+        let switched = previous_project != self.index;
+        if self.project().editing() && (switched || (reveal_editor && reload))
+            || switched && self.project().dock == Some(Dock::Changes)
         {
             self.refresh_visible(window, cx);
         }
