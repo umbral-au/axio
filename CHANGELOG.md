@@ -286,6 +286,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- The [install steps](README.md#install-the-alpha) for `0.1.0-alpha.1`
+  now work when you paste them into a Mac's terminal, and Linux has steps
+  of its own. A download that fails or does not match its checksum is no
+  longer installed, on Windows either.
+  ([#239](https://github.com/umbral-au/axio/pull/239))
 - `axio ask` now runs as a [background job of a script](README.md#run-one-task)
   (`axio ask … &`) instead of stopping with "Could not register the
   interrupt handler". Ctrl+C leaves it running, as it does other
