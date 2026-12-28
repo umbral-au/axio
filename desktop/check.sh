@@ -40,6 +40,7 @@ import shutil
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 def verify(run):
     sys.stdout.buffer.write(run.stdout)
@@ -113,6 +114,7 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
             or b"Precise Find passed." not in run.stdout
             or b"Line commands passed." not in run.stdout
             or b"Project replacement passed." not in run.stdout
+            or b"Keys after clicks passed." not in run.stdout
             or b"Worktree switching passed." not in run.stdout
             or b"Branch review passed." not in run.stdout
             or b"Commit history passed." not in run.stdout
@@ -194,7 +196,7 @@ for option, marker in [("--test-save", b"Window trial passed."),
     if option == "--test-reopen" and b"Turn file restore passed." not in run.stdout:
         sys.exit("The reviewed file restore trial did not finish.")
     if option == "--test-reopen" and b"Turn review passed." not in run.stdout:
-        sys.exit("The tracked changes shortcut trial did not finish.")
+        sys.exit("The changes shortcut trial did not finish.")
     if option == "--test-reopen" and b"Bulk edit passed." not in run.stdout:
         sys.exit("Bulk editing and conflict resolution did not finish.")
     if option == "--test-reopen" and b"Replace and close passed." not in run.stdout:
@@ -280,6 +282,23 @@ if b"Queued sends passed." not in run.stdout:
     sys.exit("The queued sends trial did not finish.")
 if os.name == "posix" and b"Startup files passed." not in run.stdout:
     sys.exit("The terminal startup trial did not finish.")
+# An agent changes files while Changes is open.
+view, state = root / "view", root / "view-data"
+for folder in [view, state]:
+    folder.mkdir(mode=0o700)
+(view / "wave.txt").write_bytes(original)
+for args in [["init", "-q", "--template="], ["add", "."], ["commit", "-qm", "start"]]:
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+        cwd=view, env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                       "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+        check=True, timeout=10)
+run = subprocess.run([bin_dir / app.name, "--window-trial", view, "--test-changes"], cwd=root,
+    env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+             AXIO_DEV_SCRIPT=str(state / "turn.json")),
+    timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Live changes passed." not in run.stdout:
+    sys.exit("The live changes trial did not finish.")
 # Quit and start again with two projects. Each launch is a new process.
 place, state = root / "place", root / "place-data"
 for folder in [place, state, place / "shore", place / "reef"]:
@@ -308,6 +327,66 @@ if ((place / "shore/wave.txt").read_bytes() != b"high\n" or (place / "shore/tide
     sys.exit("Opening projects again changed a project or a saved chat.")
 if list(state.glob("desktop/**/*.json")):
     sys.exit("Turning it off left copies behind.")
+# Leave agents at work and start again, in each way the app can end.
+agents, state = root / "agents", root / "agents-data"
+for folder in [agents, state, agents / "shore", agents / "reef"]:
+    folder.mkdir(mode=0o700)
+turn = state / "turn.json"
+found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(turn))
+made = lambda: sorted(str(p.relative_to(agents).as_posix()) for p in agents.rglob("*.txt"))
+def runs(name):
+    return [p / name for p in sorted((state / "runs").iterdir()) if (p / name).exists()]
+def wait_until(what, ready):
+    end = time.monotonic() + 10
+    while not ready():
+        if time.monotonic() > end:
+            sys.exit(f"Waited too long for {what}.")
+        time.sleep(0.05)
+def agents_trial(start, *options):
+    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-agents", *options],
+                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    sys.stdout.buffer.write(run.stdout)
+    # A closed window can end the process before the script does.
+    for line in [b"Agents passed.", b"Window script completed."]:
+        if line not in run.stdout.splitlines() or b"panicked" in run.stdout:
+            sys.exit(f"Leaving agents at work did not finish: {options}")
+agents_trial("-", "--keep")
+if len(runs("keep")) != 2 or runs("stop"):
+    sys.exit("Keep working was not recorded for both agents.")
+# An update replaces both programs while the turns that they started go on.
+for program in [bin_dir / app.name, helpers / engine.name]:
+    newer = program.with_name("newer")
+    shutil.copy2(program, newer)
+    os.replace(newer, program)
+wait_until("the agent that works alone", lambda: "reef/late.txt" in made())
+if made() != ["reef/early.txt", "reef/late.txt"]:
+    sys.exit("An agent acted while its question was open.")
+agents_trial("-", "--next")
+time.sleep(2)
+if "shore/second.txt" not in made() or "shore/third.txt" in made() or runs("keep"):
+    sys.exit("An agent changed a file after a crash.")
+agents_trial(agents / "shore", "--crashed")
+if len(runs("keep")) != 1:
+    sys.exit("Keep working was not recorded again.")
+time.sleep(1)
+if "shore/third.txt" in made():
+    sys.exit("An agent answered the question that was left for the user.")
+agents_trial("-", "--asked")
+if len(runs("keep")) != 1:
+    sys.exit("Keep working was not recorded for the next agent.")
+agents_trial("-", "--place")
+if list((state / "runs").iterdir()):
+    sys.exit("Stopping an agent on the way out left its turn behind.")
+agents_trial("-", "--after")
+if len(runs("stop")) != 1:
+    sys.exit("The platform ended the app and left an agent at work.")
+agents_trial("-", "--after", "--again")
+if made() != ["reef/early.txt", "reef/late.txt", "shore/last.txt", "shore/made.txt",
+              "shore/more.txt", "shore/second.txt", "shore/third.txt"]:
+    sys.exit("An agent changed a file that nobody approved.")
+if list((state / "runs").iterdir()):
+    sys.exit("Turns that were listed left folders behind.")
+agents_trial(agents / "shore", "--commands")
 # New worktrees go beside the project, so it gets a folder of its own.
 shore = root / "shore"
 launch = shore / "main"

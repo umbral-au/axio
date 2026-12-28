@@ -122,6 +122,57 @@ pub(crate) fn clean(text: &str) -> String {
         .collect()
 }
 
+/// Text without what a program sent to a terminal, such as a colour. What is
+/// left of a sequence could split a word that says what follows it.
+pub(crate) fn without_sequences(text: &str) -> String {
+    let starts = [
+        '\u{1b}', '\u{90}', '\u{98}', '\u{9b}', '\u{9d}', '\u{9e}', '\u{9f}',
+    ];
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(starts) {
+        plain.push_str(&rest[..at]);
+        rest = after_sequence(&rest[at..]);
+    }
+    plain.push_str(rest);
+    plain
+}
+
+// The text behind the terminal sequence that `text` starts with, as ECMA-48
+// describes them. A string that does not end hides at most its line.
+fn after_sequence(text: &str) -> &str {
+    let body = &text[text.chars().next().map_or(0, char::len_utf8)..];
+    let (kind, body) = if text.starts_with('\u{1b}') {
+        match body.chars().next() {
+            Some(c @ ' '..='/') => (c, body),
+            Some(c @ '0'..='~') => (c, &body[1..]),
+            _ => return body,
+        }
+    } else if text.starts_with('\u{9b}') {
+        ('[', body)
+    } else {
+        (']', body)
+    };
+    match kind {
+        // Parameters, then one last character.
+        '[' | ' '..='/' => {
+            let held = if kind == '[' { '?' } else { '/' };
+            let body = body.trim_start_matches(|c| (' '..=held).contains(&c));
+            &body[usize::from(body.starts_with(|c: char| c.is_ascii_graphic()))..]
+        }
+        ']' | 'P' | 'X' | '^' | '_' => {
+            let ends = ['\u{7}', '\u{18}', '\u{1a}', '\u{1b}', '\u{9c}', '\n'];
+            let body = &body[body.find(ends).unwrap_or(body.len())..];
+            match body.chars().next() {
+                Some('\u{1b}') => body.strip_prefix("\u{1b}\\").unwrap_or(body),
+                None | Some('\n') => body,
+                Some(c) => &body[c.len_utf8()..],
+            }
+        }
+        _ => body,
+    }
+}
+
 #[derive(Default)]
 struct Builder {
     blocks: Vec<Block>,

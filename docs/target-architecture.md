@@ -364,8 +364,10 @@ optional feature.
   worktree, or a copy-on-write copy where the filesystem supports it.
 - **Results** come back as structured reports with the diff, checks run,
   usage and unresolved questions.
-- **Background and scheduled work** needs the optional background service
-  below. Nothing runs in the background by default.
+- **A turn started in Desktop** is a process of its own that ends with
+  the turn. It needs no background service.
+- **Other background and scheduled work** needs the optional background
+  service below. Nothing runs in the background by default.
 
 ## Background service and remote clients
 

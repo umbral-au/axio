@@ -36,7 +36,23 @@ impl Axio {
 
     // Hand the chat on screen to the conversation view when it has changed.
     pub fn sync_transcript(&mut self) {
+        self.show_chat(false)
+    }
+    // `hold` keeps every row above a change in view where it is.
+    fn show_chat(&mut self, hold: bool) {
         use std::hash::{Hash, Hasher};
+        // Folding takes lines away, so it waits while somebody reads.
+        let on_screen = self.reader.as_ref().is_some_and(|(project, index, _)| {
+            (*project, *index) == (self.index, self.project().selected)
+        });
+        let reads = if on_screen {
+            !self.transcript.following()
+        } else {
+            self.project().chat().reading.is_some()
+        };
+        if !reads && !hold {
+            self.project_mut().chat_mut().agent.fold();
+        }
         let chat = self.project().chat();
         let reusable = !chat.agent.running();
         let mut state = std::collections::hash_map::DefaultHasher::new();
@@ -60,10 +76,11 @@ impl Axio {
             chat.transcript.as_ref().map(Vec::len).hash(&mut state);
             chat.saved_start().hash(&mut state);
             chat.saved_cursor.hash(&mut state);
+            (chat.earlier, chat.agent.held()).hash(&mut state);
             for answer in &chat.agent.history {
                 (answer.prompt.len(), answer.text.len(), answer.status).hash(&mut state);
                 (answer.cause, answer.details).hash(&mut state);
-                answer.tools.hash(&mut state);
+                (&answer.tools, answer.unlisted()).hash(&mut state);
                 answer.review.hash(&mut state);
             }
             #[cfg(feature = "voice-local")]
@@ -97,8 +114,12 @@ impl Axio {
                     .filter(|p| !p.root.as_os_str().is_empty())
                     .and_then(|p| p.work.chats.get_mut(index))
                 && chat.saved_cursor == page
+                && !hold
             {
                 chat.reading = self.transcript.reading();
+            }
+            if hold {
+                self.transcript.hold();
             }
             self.transcript.set(&key, &blocks);
             if owner.is_none() {
@@ -136,7 +157,7 @@ impl Axio {
             }
             if name == Some("changes") {
                 if self.index != 0 && chat.agent.changes_link().as_deref() == Some(href) {
-                    self.act(Command::CompareScope(changes::Scope::Tracked), window, cx);
+                    self.act(Command::CompareScope(changes::Scope::All), window, cx);
                 }
                 return;
             }
@@ -155,6 +176,15 @@ impl Axio {
                     }
                     return;
                 }
+                (Some("go-on"), Some(turn), None) => {
+                    return self.act(Command::GoOn(turn as u64), window, cx);
+                }
+                (Some("stop"), Some(turn), None) => {
+                    if chat.agent.target() == Some(turn as u64) {
+                        self.act(Command::Stop, window, cx);
+                    }
+                    return;
+                }
                 (Some("copy"), Some(i), None) => {
                     return self.act(Command::CopyAnswer(i), window, cx);
                 }
@@ -162,6 +192,20 @@ impl Axio {
                 (Some("details"), Some(i), None) => {
                     if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i) {
                         answer.details = !answer.details;
+                        self.show_chat(true);
+                    }
+                    cx.notify();
+                    return;
+                }
+                (Some(kind @ ("step" | "all")), Some(i), Some(id)) => {
+                    if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i)
+                        && if kind == "all" {
+                            answer.widen(id as u64)
+                        } else {
+                            answer.toggle(id as u64)
+                        }
+                    {
+                        self.show_chat(true);
                     }
                     cx.notify();
                     return;
@@ -170,7 +214,7 @@ impl Axio {
                     .agent
                     .history
                     .get(i)
-                    .and_then(|answer| transcript::code(&answer.text, n)),
+                    .and_then(|answer| transcript::code_in(answer, n)),
                 (Some("saved-code"), Some(i), Some(n)) => {
                     if chat.saved_code_link(i, n) != href {
                         return;
@@ -301,6 +345,9 @@ impl Axio {
     pub fn refresh_visible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.index;
         let p = self.project_mut();
+        if p.dock == Some(Dock::Changes) {
+            return self.refresh_changes(window, cx);
+        }
         if !p.editing() {
             self.refresh_files(false, window, cx);
             return;
@@ -424,14 +471,42 @@ impl Axio {
         if self.index == 0 || self.project().comparing {
             return;
         }
-        let index = self.index;
         let p = self.project_mut();
-        let root = p.root.clone();
-        let scope = p.change_scope;
-        let reference = p.reference.clone();
         p.comparing = true;
         p.patch = None;
         p.stale = false;
+        self.inspect(self.index, window, cx);
+    }
+
+    /// Compares again behind the list on screen if something changed since.
+    /// Events ask for this, never a timer.
+    pub fn refresh_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let checking = self.git_check.is_some();
+        let p = self.project_mut();
+        if p.dock != Some(Dock::Changes)
+            || p.snapshot.is_none()
+            || !p.stale
+            || p.inspecting
+            || p.git_writing
+            || checking
+        {
+            return;
+        }
+        p.stale = false;
+        self.inspect(self.index, window, cx);
+    }
+
+    // Only one worker reads Git for a project. What is asked for while it
+    // runs starts when it ends.
+    fn inspect(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.projects[index];
+        if std::mem::replace(&mut p.inspecting, true) {
+            return;
+        }
+        let root = p.root.clone();
+        let scope = p.change_scope;
+        let reference = p.reference.clone();
+        let replaces = p.comparing;
         let task = cx.background_executor().spawn(async move {
             match reference.as_deref() {
                 Some(changes::Reference::Branch(b)) => changes::inspect_since(&root, b),
@@ -441,13 +516,33 @@ impl Axio {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, move |app, _, cx| {
+            let _ = this.update_in(cx, move |app, window, cx| {
                 let p = &mut app.projects[index];
-                p.finish_comparison(result);
-                if p.patch.is_none() {
-                    p.change_scroll.set_offset(gpui::Point::default());
-                }
+                p.inspecting = false;
                 cx.notify();
+                if p.comparing && !replaces {
+                    // Another list was chosen meanwhile.
+                    return app.inspect(index, window, cx);
+                }
+                let again = p.stale;
+                if replaces {
+                    p.finish_comparison(result);
+                    if p.patch.is_none() {
+                        p.change_scroll.set_offset(gpui::Point::default());
+                    }
+                } else {
+                    p.refresh_comparison(result);
+                    // The next frame draws the list, the one after it can move it.
+                    cx.on_next_frame(window, move |_, window, cx| {
+                        cx.on_next_frame(window, move |app, _, cx| {
+                            app.projects[index].settle_row();
+                            cx.notify();
+                        });
+                    });
+                }
+                if again && index == app.index {
+                    app.refresh_changes(window, cx);
+                }
             });
         })
         .detach();
@@ -870,9 +965,7 @@ impl Axio {
                     return;
                 }
                 let latest = history.cursor.page == history.cursor.pages;
-                chat.transcript = Some(history.parts);
-                chat.saved_cursor = Some(history.cursor);
-                chat.earlier_parts = 0;
+                chat.show_saved(history.parts, history.cursor);
                 app.sync_transcript();
                 if let Some(search) = search {
                     if search.scope == saved::Scope::Messages {

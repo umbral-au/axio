@@ -463,7 +463,14 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 crate::agent::command(&exe, &other.root, None, crate::agent::Mode::Review);
             cmd.env("AXIO_DIR", &scratch).env("AXIO_DEV_SCRIPT", script);
             let agent = &mut other.chat_mut().agent;
-            agent.start(cmd, "Check the proposed edit").unwrap();
+            agent
+                .start(
+                    cmd,
+                    crate::agent::Mode::Review,
+                    String::new(),
+                    "Check the proposed edit",
+                )
+                .unwrap();
             super::pump_until(agent, |a| a.pending_review().is_some());
             let (run, review) = agent.pending_review().unwrap();
             let request = review.request;

@@ -54,8 +54,8 @@ fn setup_help() -> String {
     let help = crate::HELP
         .replacen("| axio [--help", "| axio [demo | --help", 1)
         .replacen(
-            "  -h, --help ",
-            "  demo             Stream counts for one line of stdin offline (temporary)\n  -h, --help ",
+            "  help, -h, --help ",
+            "  demo             Stream counts for one line of stdin offline (temporary)\n  help, -h, --help ",
             1,
         );
     format!("{help}\n")
@@ -209,7 +209,7 @@ fn gated_child() -> ! {
     println!("\nbegin");
     let flushed = Cell::new(None::<Instant>);
     let start = Instant::now();
-    let turn = crate::start_turn().unwrap();
+    let (turn, _) = crate::start_turn().unwrap();
     let token = turn.stop_token();
     let prompt = read_prompt(crate::stdio::input(&token)).unwrap();
     let validated = Instant::now();

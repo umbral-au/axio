@@ -438,6 +438,10 @@ impl Axio {
             ("Branch changes", "Tracked files since the branches split")
         } else {
             match p.change_scope {
+                All => (
+                    "All changes",
+                    "Saved files, new ones included, compared with HEAD",
+                ),
                 Tracked => ("Tracked changes", "Saved files compared with HEAD"),
                 Staged => ("Staged changes", "Index compared with HEAD"),
                 Unstaged => ("Unstaged changes", "Saved files compared with the index"),
@@ -459,17 +463,22 @@ impl Axio {
             .rounded(px(8.))
             .flex_shrink_0();
         for (scope, label) in [
-            (Tracked, "Tracked"),
+            (All, "All changes"),
+            (Tracked, "Tracked files"),
             (Staged, "Staged"),
             (Unstaged, "Unstaged"),
-            (Untracked, "Untracked"),
+            (Untracked, "Untracked files"),
         ] {
             let selected = p.reference.is_none() && p.change_scope == scope;
+            // Both are parts of All changes, chosen in Commands.
+            if matches!(scope, Tracked | Untracked) && !selected {
+                continue;
+            }
             scopes = scopes.child(
                 div()
                     .id(label)
                     .role(Role::Button)
-                    .aria_label(format!("Review {label} files"))
+                    .aria_label(format!("Review {}", label.to_lowercase()))
                     .aria_selected(selected)
                     .focusable()
                     .tab_stop(true)
@@ -597,6 +606,9 @@ impl Axio {
             format!("HEAD · {}", snapshot.base)
         };
         let clean = snapshot.files.is_empty() && !snapshot.truncated;
+        // Only an up-to-date comparison can say that nothing changed.
+        let checking = p.inspecting && !history;
+        let outdated = p.stale && !p.inspecting;
         let branch = if history {
             format!("Commit · {}", snapshot.branch)
         } else if snapshot.branch.is_empty() {
@@ -635,17 +647,14 @@ impl Axio {
                     cx,
                 ))
             })
-            .when(p.stale && !clean, |s| {
+            .when(outdated && !clean, |s| {
                 s.child(
                     muted("Snapshot may be out of date. Refresh to compare again.")
                         .text_color(STATUS_WARNING_FG),
                 )
             })
             .when(snapshot.truncated, |s| {
-                s.child(
-                    muted("Partial result · comparison limit reached")
-                        .text_color(STATUS_WARNING_FG),
-                )
+                s.child(muted(snapshot.partial()).text_color(STATUS_WARNING_FG))
             })
             .when_some(
                 if history {
@@ -655,7 +664,33 @@ impl Axio {
                 },
                 |s, text| s.child(muted(text)),
             );
+        // Work that nobody finds here can look lost.
+        let absent = (!history && p.reference.is_none()).then(|| {
+            muted("Not listed: files that Git ignores, and what is already committed, also by an agent.")
+        });
         if clean {
+            let (background, glyph, heading) = if checking {
+                (SURFACE_RAISED, Icon::Reload, "Checking for changes…")
+            } else if p.stale {
+                (
+                    STATUS_WARNING_BG,
+                    Icon::Reload,
+                    "Refresh to check for changes",
+                )
+            } else if !snapshot.nothing() {
+                (STATUS_WARNING_BG, Icon::File, "Some changes can’t be shown")
+            } else {
+                let heading = match p.change_scope {
+                    _ if history => "No visible file changes in this commit",
+                    _ if p.reference.is_some() => "No tracked changes since the split",
+                    All => "No changes since the last commit",
+                    Tracked => "No tracked changes",
+                    Staged => "No staged changes",
+                    Unstaged => "No unstaged changes",
+                    Untracked => "No new files",
+                };
+                (STATUS_SUCCESS_BG, Icon::Check, heading)
+            };
             return scroll(list)
                 .child(
                     column()
@@ -669,43 +704,25 @@ impl Axio {
                                 .size(px(42.))
                                 .justify_center()
                                 .rounded_full()
-                                .bg(if p.stale {
-                                    STATUS_WARNING_BG
-                                } else {
-                                    STATUS_SUCCESS_BG
-                                })
-                                .child(icon(if p.stale { Icon::Reload } else { Icon::Check })),
+                                .bg(background)
+                                .child(icon(glyph)),
                         )
                         .child(
                             div()
                                 .text_size(type_size(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(if p.stale {
-                                    "Refresh to check for changes"
-                                } else {
-                                    match p.change_scope {
-                                        Tracked if history => {
-                                            "No visible file changes in this commit"
-                                        }
-                                        Tracked if p.reference.is_some() => {
-                                            "No tracked changes since the split"
-                                        }
-                                        Tracked => "No tracked changes",
-                                        Staged => "No staged changes",
-                                        Unstaged => "No unstaged changes",
-                                        Untracked => "No eligible new files",
-                                    }
-                                }),
+                                .child(heading),
                         )
                         .child(muted(if has_drafts {
                             "Review your unsaved edits above."
                         } else if history {
                             "Select another commit in History."
                         } else if p.reference.is_some() {
-                            "Choose Untracked to check new files."
+                            "Choose All changes to check new files."
                         } else {
                             "Refresh to check again."
                         }))
+                        .children(absent.map(|s| s.max_w(px(300.)).text_center()))
                         .child(
                             button("recheck", "Refresh", Icon::Reload, Command::Compare, cx)
                                 .bg(ACTION_SECONDARY)
@@ -746,16 +763,18 @@ impl Axio {
         for (i, file) in snapshot.files.iter().enumerate() {
             let open = p.patch == Some(i);
             let mut entry = column().gap(px(6.)).flex_shrink_0().child(
+                // Named by the file, so focus stays with it when rows move.
                 button(
-                    format!("delta-{i}"),
+                    format!("delta-{}-{}", file.kind.word(), file.path),
                     file.path.clone(),
                     if open { Icon::Down } else { Icon::File },
                     Command::Patch(i),
                     cx,
                 )
                 .aria_label(format!(
-                    "{} · {}",
+                    "{} · {} · {}",
                     file.path,
+                    file.kind.word(),
                     if open { "expanded" } else { "collapsed" }
                 ))
                 .aria_expanded(open)
@@ -765,10 +784,14 @@ impl Axio {
                     SURFACE_RAISED
                 })
                 .child(div().flex_1())
+                .child(muted(file.kind.word()).flex_shrink_0())
                 .child(counts(file.added, file.removed)),
             );
             if open {
-                let mut actions = row().flex_wrap().gap(px(4.));
+                let mut actions = row().flex_wrap().gap(px(4.)).min_h(px(32.));
+                if outdated {
+                    actions = actions.child(muted("This patch may be out of date."));
+                }
                 if p.root.join(&file.path).is_file() {
                     actions = actions.child(button(
                         "edit-change",
@@ -814,12 +837,7 @@ impl Axio {
                     .line_height(type_size(19.));
                 for (n, diff) in file.pages.view(&file.patch, page) {
                     let line = diff.text;
-                    let (fg, bg) = match line.as_bytes().first() {
-                        Some(b'+') => (STATUS_SUCCESS_FG, DIFF_ADDED_BG),
-                        Some(b'-') => (STATUS_DANGER_FG, DIFF_REMOVED_BG),
-                        Some(b'@') => (STATUS_INFO_FG, DIFF_HUNK_BG),
-                        _ => (TEXT_SECONDARY, DIFF_CONTEXT_BG),
-                    };
+                    let (fg, bg) = diff_colors(line);
                     let shown = if line.len() > changes::PREVIEW_WIDTH {
                         format!("{}…", line.chars().take(250).collect::<String>())
                     } else {
@@ -895,7 +913,8 @@ impl Axio {
             }
             list = list.child(entry);
         }
-        list.into_any_element()
+        list.children(absent.map(|s| s.mt(px(8.)).flex_shrink_0()))
+            .into_any_element()
     }
 
     // Both controls keep their place on every page, so clicking Next again
@@ -957,6 +976,49 @@ impl Project {
         let list = &self.change_scroll;
         if let Some(row) = self.patch.and_then(|file| list.bounds_for_item(file + 1)) {
             list.set_offset(gpui::point(px(0.), list.bounds().top() - row.top()));
+        }
+    }
+
+    /// The files whose place on screen matters, the most important first. At
+    /// the top of the list nothing does, unless a patch is open there.
+    pub fn rows_on_screen(&self) -> Vec<usize> {
+        let (list, Some(Ok(snapshot))) = (&self.change_scroll, &self.snapshot) else {
+            return Vec::new();
+        };
+        let (view, offset) = (list.bounds(), list.offset().y);
+        let seen = |&file: &usize| {
+            list.bounds_for_item(file + 1).is_some_and(|row| {
+                row.bottom() + offset > view.top() && row.top() + offset < view.bottom()
+            })
+        };
+        let mut rows: Vec<_> = self.patch.filter(seen).into_iter().collect();
+        if offset < px(0.) {
+            rows.extend((0..snapshot.files.len()).filter(seen));
+        }
+        rows
+    }
+
+    /// Keeps a file where it is on screen while its row moves in the list.
+    pub fn hold_row(&mut self, from: usize, to: usize) {
+        // The height of a closed row with the gap below it.
+        const STEP: f32 = 38.;
+        let list = &self.change_scroll;
+        let Some(row) = list.bounds_for_item(from + 1) else {
+            return;
+        };
+        let moved = px(STEP * (to as f32 - from as f32));
+        list.set_offset(list.offset() - gpui::point(px(0.), moved));
+        self.settling = Some((to, row.top() + moved));
+    }
+
+    /// Makes up for a change in the lines above the files, whose height is
+    /// known only once they were drawn.
+    pub fn settle_row(&mut self) {
+        let list = &self.change_scroll;
+        if let Some((file, top)) = self.settling.take()
+            && let Some(row) = list.bounds_for_item(file + 1)
+        {
+            list.set_offset(list.offset() + gpui::point(px(0.), top - row.top()));
         }
     }
 }

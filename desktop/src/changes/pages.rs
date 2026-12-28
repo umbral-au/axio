@@ -149,6 +149,7 @@ impl Project {
         if self.comparing || file >= snapshot.files.len() {
             return;
         }
+        self.settling = None;
         self.patch = (self.patch != Some(file)).then_some(file);
         self.place = self.place_at(0);
     }
@@ -189,6 +190,38 @@ impl Project {
         }
         self.snapshot = Some(result);
     }
+
+    /// Puts a newer comparison in place of the one on screen, which keeps the
+    /// rows a person sees where they are. A patch that is being read stays as
+    /// it is if the file changed again or the comparison failed, and says so.
+    pub fn refresh_comparison(&mut self, result: Result<Snapshot, &'static str>) {
+        let reading = self.place.as_ref().filter(|_| self.patch.is_some());
+        let keep = match (&self.snapshot, &result) {
+            (_, Ok(next)) => {
+                reading.is_some_and(|at| !next.files.iter().any(|file| at.shows(file)))
+            }
+            (shown, Err(_)) => matches!(shown, Some(Ok(_))),
+        };
+        let seen = self.rows_on_screen();
+        let held = if keep {
+            self.stale = true;
+            seen.first().map(|&row| (row, row))
+        } else {
+            let held = match (&self.snapshot, &result) {
+                (Some(Ok(shown)), Ok(next)) => seen.iter().find_map(|&row| {
+                    let name = |file: &Change| (file.path.clone(), file.kind.word());
+                    let file = name(shown.files.get(row)?);
+                    Some((row, next.files.iter().position(|f| name(f) == file)?))
+                }),
+                _ => None,
+            };
+            self.finish_comparison(result);
+            held
+        };
+        if let Some((from, to)) = held {
+            self.hold_row(from, to);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -201,6 +234,7 @@ pub(crate) fn long_snapshot(held: bool) -> Snapshot {
     }
     Snapshot {
         files: vec![Change {
+            kind: super::Kind::Changed,
             stamp: Some("fixture".into()),
             path: "long.txt".into(),
             added,
@@ -217,7 +251,7 @@ mod tests {
     use super::*;
     use crate::changes::tests::{Repo, find};
     use crate::changes::{
-        Change, CommentTarget, Reference, Scope, Snapshot, branches, diff, inspect_scope,
+        Change, CommentTarget, Kind, Reference, Scope, Snapshot, branches, diff, inspect_scope,
         inspect_since, numbered,
     };
     use crate::project::{Dock, Project};
@@ -231,6 +265,7 @@ mod tests {
     }
     fn change(path: &str, patch: String) -> Change {
         Change {
+            kind: Kind::Changed,
             stamp: None,
             path: path.into(),
             added: 1,
@@ -511,6 +546,43 @@ mod tests {
             assert_eq!((p.patch, p.patch_page()), (Some(before), 2));
             assert!(p.comment_context(1, &comment).is_ok());
         }
+    }
+
+    #[test]
+    fn a_refresh_by_itself_never_takes_away_the_patch_being_read() {
+        let list = |files: &[(&str, usize)]| {
+            let files = files.iter().map(|(name, n)| change(name, added(*n)));
+            Ok(snapshot(files.collect()))
+        };
+        let shown = |p: &Project| {
+            let files = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files;
+            files.iter().map(|f| f.path.clone()).collect::<Vec<_>>()
+        };
+        let mut p = reviewing(vec![change("long.txt", added(900))]);
+        p.toggle_patch(0);
+        turn(&mut p, 2);
+        p.refresh_comparison(list(&[("early.txt", 1), ("long.txt", 900)]));
+        assert_eq!((p.patch, p.patch_page(), p.stale), (Some(1), 2, false));
+        assert!(!comments(&p).is_empty());
+        for result in [
+            list(&[("long.txt", 901), ("next.txt", 1)]),
+            list(&[("next.txt", 1)]),
+            Err("Git took too long to respond."),
+        ] {
+            p.stale = false;
+            p.refresh_comparison(result);
+            assert_eq!(shown(&p), ["early.txt", "long.txt"]);
+            assert_eq!((p.patch, p.patch_page()), (Some(1), 2));
+            // It can still be read, but not used.
+            assert!(p.stale && comments(&p).is_empty());
+        }
+        p.toggle_patch(1);
+        p.stale = false;
+        p.refresh_comparison(list(&[("long.txt", 901), ("next.txt", 1)]));
+        assert_eq!(shown(&p), ["long.txt", "next.txt"]);
+        assert_eq!((p.patch, p.stale), (None, false));
+        p.refresh_comparison(Err("Git took too long to respond."));
+        assert!(p.stale && shown(&p).len() == 2);
     }
 
     #[test]

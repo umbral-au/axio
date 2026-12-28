@@ -36,7 +36,7 @@ Compaction content and the model's view of history are shared with
 | SES-024 | Hand off to a focused session |  | 13 | Deferred |
 | SES-025 | Session titles |  | 06 | Partially implemented |
 | SES-026 | List and search sessions | ✓ | 06 | Partially implemented |
-| SES-027 | List live sessions |  | 13 | Deferred |
+| SES-027 | List live sessions |  | 13 | Partially implemented |
 | SES-028 | Print a session transcript |  | 06 | Planned |
 | SES-029 | Session statistics |  | 13 | Planned |
 | SES-030 | Recover a damaged session |  | 13 | Planned |
@@ -58,7 +58,7 @@ Compaction content and the model's view of history are shared with
 | SES-046 | Share a session by link |  | 13 | Deferred |
 | SES-047 | Read sessions written by other tools |  | 13 | Deferred |
 | SES-048 | What changed since you left |  | 06 | Partially implemented |
-| SES-049 | Pending requests survive a restart |  | 07 | Planned |
+| SES-049 | Pending requests survive a restart |  | 07 | Partially implemented |
 | SES-050 | Branch a running session at a clean cut |  | 06 | Planned |
 | SES-051 | Rebuildable session index |  | 06 | Planned |
 | SES-052 | Compress inactive session logs |  | 13 | Research required |
@@ -722,10 +722,19 @@ Compaction content and the model's view of history are shared with
   1. A session open in another process is listed as live.
   2. A stale lock is not listed as live.
 - **Verification.** Command test.
-- **Stage.** 13 · **Status.** Deferred. Reporting live state needs the
-  optional background service. Revisit with
+- **Stage.** 13 · **Status.** Partially implemented: for the turns of
+  Axio Desktop. `axio runs` lists the ones that work or wait, for how long
+  and on what, without a prompt, command or file name, and `axio runs stop`
+  ends one. Evidence: `tests/cli/runs/listing.rs`
+  `a_working_turn_is_listed_with_its_tool_until_it_dies`,
+  `a_question_is_listed_until_it_is_answered_without_what_it_is_about`,
+  `a_turn_that_died_with_an_open_question_no_longer_waits` and
+  `stopping_ends_one_turn_and_approves_nothing`. Not tested on Windows.
+  Sessions in a terminal and their delegated agents are not listed. That
+  needs the optional background service. Revisit with
   [`axio serve`](../target-architecture.md#background-service-and-remote-clients). ·
-  **Docs.** [Background service and remote clients](../target-architecture.md#background-service-and-remote-clients)
+  **Docs.** [Desktop](../architecture.md#desktop) and [background service
+  and remote clients](../target-architecture.md#background-service-and-remote-clients)
 
 ## SES-028 · Print a session transcript
 
@@ -1183,7 +1192,19 @@ Compaction content and the model's view of history are shared with
      written.
   3. No pending request is answered during resume.
 - **Verification.** Unit test; PTY script.
-- **Stage.** 07 · **Status.** Planned · **Docs.** [No accidental answers](../interaction.md#review-and-permission)
+- **Stage.** 07 · **Status.** Partially implemented: the statements hold
+  for turns in Axio Desktop while their engine lives. A question waits when
+  the app closes or crashes and the next launch shows it
+  (`a_question_waits_for_its_answer_and_silence_approves_nothing` in
+  `tests/cli/runs.rs`,
+  `every_turn_that_went_on_is_counted_by_what_it_needs` in
+  `desktop/src/meanwhile.rs` and the restart trial in
+  `desktop/tests/window/agents.rs`). A file that changed meanwhile is not
+  written (`stopped_malformed_declined_or_stale_review_cannot_write` in
+  `tests/cli/desktop.rs`). A question ends with its engine, as at a
+  log-out, and the terminal client does not keep one. Not tested on
+  Windows. ·
+  **Docs.** [Desktop](../architecture.md#desktop)
 
 ## SES-050 · Branch a running session at a clean cut
 

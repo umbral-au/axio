@@ -24,7 +24,7 @@ fn run_child() -> ! {
 
     // Separate the turn's stdout from libtest's banner.
     println!("\nbegin");
-    let turn = crate::start_turn().unwrap();
+    let (turn, _) = crate::start_turn().unwrap();
     let token = turn.stop_token();
     let code = run_turn(
         turn,

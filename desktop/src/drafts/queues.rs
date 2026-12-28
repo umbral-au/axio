@@ -223,7 +223,7 @@ fn refill(chat: &mut Chat, items: Vec<FollowUp>) {
     chat.queue_version = Arc::default();
 }
 
-fn owns(chat: &Chat, key: &str) -> bool {
+pub(super) fn owns(chat: &Chat, key: &str) -> bool {
     chat.agent
         .session
         .as_ref()

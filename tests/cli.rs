@@ -43,6 +43,8 @@ mod reasoning;
 mod resume;
 #[path = "cli/retry.rs"]
 mod retry;
+#[path = "cli/runs.rs"]
+mod runs;
 #[path = "cli/scenario.rs"]
 mod scenario;
 #[path = "cli/search.rs"]

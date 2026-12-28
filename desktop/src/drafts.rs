@@ -89,11 +89,11 @@ pub(super) fn data_dir() -> io::Result<PathBuf> {
 }
 
 #[cfg(windows)]
-fn private(meta: &fs::Metadata, _mask: u32) -> bool {
+pub(super) fn private(meta: &fs::Metadata, _mask: u32) -> bool {
     crate::disk::plain(meta)
 }
 #[cfg(unix)]
-fn private(meta: &fs::Metadata, mask: u32) -> bool {
+pub(super) fn private(meta: &fs::Metadata, mask: u32) -> bool {
     meta.uid() == unsafe { libc::geteuid() } && meta.mode() & mask == 0
 }
 
@@ -291,7 +291,7 @@ fn opaque(token: &str) -> bool {
 
 // Identifiers and paths join words. Random values mix case and digits, or run
 // on without vowels or breaks.
-fn readable(token: &str) -> bool {
+pub(crate) fn readable(token: &str) -> bool {
     let (mut words, mut letters, mut numbered) = (0, 0, 0);
     for part in token.split(|c: char| !c.is_ascii_alphanumeric()) {
         if part.contains(|c: char| c.is_ascii_digit()) {

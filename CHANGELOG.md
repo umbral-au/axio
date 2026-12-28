@@ -24,7 +24,8 @@ who like to try things.
 ### What is new
 
 - **[An app for Mac](README.md#axio-desktop-on-a-mac).** Ask, review
-  edits, read changes, edit files and use a terminal in one window.
+  edits, read changes, edit files and use a terminal in one window. Agents
+  can [keep working after you quit it](desktop/README.md#keep-agents-working-after-you-quit).
 - **[Sign in with ChatGPT](README.md#sign-in-with-chatgpt)** to use your
   plan instead of an API key.
 - **More in the terminal.** Add a message while Axio works, read the whole
@@ -39,6 +40,8 @@ who like to try things.
   against `SHA256SUMS`.
 - The app needs Apple silicon and macOS 15 or later. There is no app
   download for Linux or Windows, and no voice in this one.
+- The Windows command passes the automated tests, but nobody has tried it
+  by hand yet.
 - The app and an `axio-alpha` set up as the README shows keep separate
   settings and chats.
 - Nothing updates Axio for you. Commands it runs have no sandbox, so read
@@ -63,11 +66,44 @@ was working. They return when you update again.
   later, and installs as Axio Alpha beside any earlier Axio app. Mac
   files are published only once they are signed and Apple has approved
   them.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
+  ([#242](https://github.com/umbral-au/axio/pull/242))
 - [Third-party notices](docs/alpha.md#licences) in every download. The new
   `THIRD-PARTY-NOTICES.txt` lists the open-source software inside, with
   each licence and a link to the source.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
+  ([#242](https://github.com/umbral-au/axio/pull/242))
+- [Keep agents working after you quit](desktop/README.md#keep-agents-working-after-you-quit)
+  Desktop. Axio lists the agents at work and asks whether to keep them
+  working, stop them or cancel. The next launch lists what finished, what
+  stopped and what waits for your answer. A question is never approved
+  because nobody answered, and a crash does not count as your choice.
+  Not tested on Windows yet.
+  ([#240](https://github.com/umbral-au/axio/pull/240))
+- [See everything an agent changed](desktop/README.md#work-beside-a-chat)
+  in one list in Desktop. **All changes** opens first and shows new files
+  beside changed and deleted ones. It follows an agent's work by itself
+  and keeps the patch you are reading in place. The green tick appears
+  only when nothing changed, and changes left out of the list are counted.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
+- [Follow an agent's work in order](desktop/README.md#read-a-reply) in
+  Desktop. A running or finished turn shows its text, steps and command
+  output in the order they arrived, one line per step. Long runs of reads
+  and searches share a line, and output stays folded unless the command
+  failed. The chat says when a turn had more than the 128 steps it shows.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
+- [See why a command failed](desktop/README.md#what-is-hidden-in-output)
+  in Desktop. Output keeps its indentation, ordinary paths, commits and
+  test names, and shows its first and last lines with **Show all** for
+  the rest. Likely secrets stay hidden, now also whole private keys.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
+- `axio runs` lists the turns that Axio Desktop started and that still work
+  or wait for you, also after you closed it. `axio runs stop ID` ends one.
+  It shows no prompt, command or file name.
+  ([#240](https://github.com/umbral-au/axio/pull/240))
+- Approve a short command or change in Desktop with one click. Its whole
+  text shows above **Run once** or **Apply once**, in the chat. A longer
+  one, or a command that may run more than one, still opens in full first
+  and says why. Such a command then asks twice.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
 - [Open where you left off](desktop/README.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
   with their saved chat, tabs, layout and unsent drafts. It is off until
@@ -342,12 +378,19 @@ was working. They return when you update again.
 - When Desktop asks you to sign in or save a key, it shows the full
   command, with the `axio` inside the app. Before, that command did not
   work without a separate install, or saved the key where the app does not
-  look. ([#239](https://github.com/umbral-au/axio/pull/239))
+  look. ([#242](https://github.com/umbral-au/axio/pull/242))
+- [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
+  in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
+  hiding the sidebar or closing a dialog such as **History…**, they did
+  nothing until you clicked into a text field, and an edited file stayed
+  unsaved with no message. ⌘S or Ctrl+S now also saves an edited file while
+  Changes, Files or the chat covers it, and names the file it saved.
+  ([#241](https://github.com/umbral-au/axio/pull/241))
 - The [install steps](README.md#install-the-alpha) for `0.1.0-alpha.1`
   now work when you paste them into a Mac's terminal, and Linux has steps
   of its own. A download that fails or does not match its checksum is no
   longer installed, on Windows either.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
+  ([#239](https://github.com/umbral-au/axio/pull/239))
 - `axio ask` now runs as a [background job of a script](README.md#run-one-task)
   (`axio ask … &`) instead of stopping with "Could not register the
   interrupt handler". Ctrl+C leaves it running, as it does other

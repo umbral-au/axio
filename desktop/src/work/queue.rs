@@ -37,6 +37,9 @@ impl Chat {
     /// Lets the queue go on after a turn that finished. Any other end may
     /// change what the next message should say, so that is up to the user.
     pub fn turn_ended(&mut self) {
+        if self.earlier == project::Earlier::Failed {
+            self.earlier = project::Earlier::Waits;
+        }
         let finished = self
             .agent
             .history

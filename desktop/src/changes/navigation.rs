@@ -149,6 +149,7 @@ fn scope_label(scope: super::Scope, reference: Option<&super::Reference>) -> Str
         None => {}
     }
     match scope {
+        super::Scope::All => "Uncommitted",
         super::Scope::Tracked => "Tracked",
         super::Scope::Staged => "Staged",
         super::Scope::Unstaged => "Unstaged",

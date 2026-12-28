@@ -8,32 +8,6 @@ use crate::{
 use std::{collections::BTreeMap, time::Duration};
 pub(super) use terminals::terminal_label;
 
-#[cfg(unix)]
-pub fn shutdown(
-    child: &mut std::process::Child,
-    signal: i32,
-    grace: Duration,
-    mut drain: impl FnMut(),
-) {
-    if !matches!(child.try_wait(), Ok(None)) {
-        return;
-    }
-    // A child that has not been reaped still owns this PID.
-    unsafe {
-        libc::kill(child.id() as i32, signal);
-    }
-    let deadline = std::time::Instant::now() + grace;
-    while std::time::Instant::now() < deadline {
-        drain();
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(8));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 // Runs `start` while this process ignores SIGINT, as it does when a script
 // starts the app as a background job. Tests that change it take turns.
 #[cfg(all(unix, test))]
@@ -70,7 +44,7 @@ impl Default for Work {
         }
     }
 }
-fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, target: &Path) -> bool {
+pub(super) fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, target: &Path) -> bool {
     let resolved = std::cell::OnceCell::new();
     buffers.iter().any(|(name, buffer)| {
         if !buffer.dirty() && buffer.conflict.is_none() {
@@ -177,6 +151,7 @@ impl Work {
 /// Something that happened in a project after its Changes snapshot.
 pub enum Activity<'a> {
     Saved,
+    Wrote,
     Typed(&'a [u8]),
     TurnEnded,
 }
@@ -184,7 +159,7 @@ pub enum Activity<'a> {
 /// Whether the activity could have changed files, so the snapshot is out of date.
 pub fn outdates(activity: Activity) -> bool {
     match activity {
-        Activity::Saved | Activity::TurnEnded => true,
+        Activity::Saved | Activity::Wrote | Activity::TurnEnded => true,
         // Return submits a line to the shell or the program reading it.
         Activity::Typed(keys) => keys.iter().any(|&b| b == b'\r' || b == b'\n'),
     }
@@ -222,6 +197,24 @@ pub fn default_interrupt(cmd: &mut std::process::Command) {
         });
     }
 }
+
+/// Gives the engine a session of its own, so closing the app, or the terminal
+/// that started it, does not end the turn.
+#[cfg(unix)]
+pub fn own_session(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe.
+    unsafe {
+        cmd.pre_exec(|| match libc::setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
+// A Windows process already outlives the one that started it.
+#[cfg(windows)]
+pub fn own_session(_cmd: &mut std::process::Command) {}
 
 #[cfg(windows)]
 pub fn default_interrupt(cmd: &mut std::process::Command) {
@@ -274,6 +267,15 @@ impl Axio {
     pub fn work_mut(&mut self) -> &mut Work {
         &mut self.project_mut().work
     }
+    /// Every chat, also those of turns whose project is not open.
+    pub fn chats(&self) -> impl Iterator<Item = &Chat> {
+        let open = self.projects.iter().flat_map(|p| &p.work.chats);
+        open.chain(self.returned.iter().map(|r| &r.chat))
+    }
+    pub fn chats_mut(&mut self) -> impl Iterator<Item = &mut Chat> {
+        let open = self.projects.iter_mut().flat_map(|p| &mut p.work.chats);
+        open.chain(self.returned.iter_mut().map(|r| &mut r.chat))
+    }
     pub fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.editor.view.focus_handle(cx), cx);
         self.editor.focus_text();
@@ -281,18 +283,13 @@ impl Axio {
     /// Keeps the count in the window title current. A covered window may not
     /// draw, so the work loop calls this as well as each draw.
     pub fn show_waiting(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let count = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.work.chats)
-            .filter(|c| c.waiting().any())
-            .count();
+        let count = self.chats().filter(|c| c.waiting().any()).count();
         if let Some(title) = self.badge.show(count) {
             // Setting a native title in the middle of a draw could re-enter it.
             cx.defer_in(window, move |_, window, _| window.set_window_title(&title));
         }
     }
-    fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return;
         }
@@ -325,7 +322,12 @@ impl Axio {
                             let before = chat.waiting();
                             #[cfg(axio_appkit)]
                             let waiting = chat.agent.pending_review().is_some();
+                            let writes = chat.agent.writes();
                             let changed = chat.agent.pump();
+                            if chat.agent.writes() != writes {
+                                p.stale |= outdates(Activity::Wrote);
+                                refresh |= i == app.index && p.dock == Some(Dock::Changes);
+                            }
                             // Before anything counts or announces a review.
                             let approved = chat.agent.approve_alone(|path| {
                                 pending_edit(&p.root, &p.buffers, &p.root.join(path))
@@ -377,6 +379,16 @@ impl Axio {
                             refresh |= i == app.index;
                         }
                     }
+                    for turn in &mut app.returned {
+                        let before = turn.chat.waiting();
+                        redraw |= turn.pump();
+                        signal |= attention::needed(active, before, turn.chat.waiting());
+                    }
+                    redraw |= app
+                        .asked
+                        .as_mut()
+                        .is_some_and(|asked| asked.ripens(std::time::Instant::now()));
+                    app.read_earlier(window, cx);
                     // Output on the other side does not change the hovered location.
                     if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
                     {
@@ -398,7 +410,9 @@ impl Axio {
                     if signal && !app.quiet {
                         window.request_attention();
                     }
-                    let busy = waits || app.projects.iter().any(|p| p.work.busy());
+                    app.show_arrivals(redraw, window, cx);
+                    let busy =
+                        waits || app.expects_turns() || app.projects.iter().any(|p| p.work.busy());
                     app.show_waiting(window, cx);
                     if refresh {
                         app.refresh_visible(window, cx);
@@ -411,7 +425,7 @@ impl Axio {
                             && let Some(filter) = picker.activity
                             && filter != picker::Filter::All
                         {
-                            picker.filter_activity(filter, &app.projects);
+                            picker.filter_activity(filter, &app.projects, &app.returned);
                         }
                         cx.notify();
                     }
@@ -452,16 +466,8 @@ impl Axio {
         if self.work().panel {
             self.work_mut().panel = false;
             self.work_mut().expanded = false;
-            if let Some(dock) = self.project().dock
-                && self.compact(window)
-            {
-                // The composer is hidden. Use a persistent target, since the
-                // controls in the dock can be replaced on the next draw.
-                match dock {
-                    Dock::Files => window.focus(&self.file_browser.focus, cx),
-                    Dock::Editor => self.focus_surface(window, cx),
-                    Dock::Changes => window.focus(&self.dock_focus, cx),
-                }
+            if self.project().dock.is_some() && self.compact(window) {
+                self.focus_surface(window, cx);
             } else {
                 self.focus_editor(window, cx);
             }
@@ -542,6 +548,10 @@ impl Axio {
                 })
                 .min_by_key(|&pos| (pos <= here, pos));
         let Some((i, n)) = target else {
+            let away = self.returned.iter().find(|r| filter.includes(&r.chat));
+            if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
+                return self.open_returned(turn, window, cx);
+            }
             self.tell(if filter == picker::Filter::Unread {
                 "No unread replies."
             } else {
@@ -614,37 +624,38 @@ impl Axio {
                 .decide(id, request, false);
             return;
         }
+        // The button belongs to one request. A click counts once that request
+        // has been on screen in full.
+        if !self
+            .asked
+            .as_ref()
+            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
+        {
+            return;
+        }
         let p = self.project();
-        let Some(review) = ready_action(p, id, request) else {
-            self.fail("Review the current request and save any edits to its file first.");
+        let Some((_, review)) = p.chat().agent.pending_review() else {
             return;
         };
-        let (title, detail, accept) = if review.shell() {
-            (
-                "Run this command once?",
-                format!(
-                    "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
-                    p.root.display(),
-                    review.preview
-                ),
-                "Run once",
-            )
-        } else {
-            (
-                "Apply the reviewed change?",
-                format!(
-                    "Project\n{}\n\nFile\n{}\n\nThis writes the reviewed version to disk.",
-                    p.root.display(),
-                    review.path
-                ),
-                "Apply once",
-            )
-        };
+        if !(review.open && review.shell()) {
+            self.approve(id, request);
+            return;
+        }
+        // Too long to show whole beside its button, or with letters that can
+        // look like others. A command cannot be undone, so ask once more.
+        let detail = format!(
+            "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
+            p.root.display(),
+            review.preview
+        );
         let decision = window.prompt(
             PromptLevel::Warning,
-            title,
+            "Run this command once?",
             Some(&detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(accept)],
+            &[
+                PromptButton::cancel("Cancel"),
+                PromptButton::new("Run once"),
+            ],
             cx,
         );
         self.confirming = true;
@@ -653,20 +664,34 @@ impl Axio {
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
                 if accepted {
-                    app.capture();
-                    if ready_action(app.project(), id, request).is_none()
-                        || !app.project_mut().chat_mut().agent.decide(id, request, true)
-                    {
-                        app.fail("The request or editor changed. No approval was sent.");
-                    } else {
-                        app.follow_reply();
-                        app.project_mut().stale = true;
-                    }
+                    app.approve(id, request);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn approve(&mut self, id: u64, request: u64) {
+        self.capture();
+        let agent = &mut self.project_mut().chat_mut().agent;
+        let open = agent.pending_review().is_some_and(|(_, r)| r.open);
+        agent.show_review(id, request, true);
+        if ready_action(self.project(), id, request).is_none() {
+            let agent = &mut self.project_mut().chat_mut().agent;
+            agent.show_review(id, request, open);
+            self.fail("The request changed, or its file has unsaved edits. Nothing was approved.");
+        } else if self
+            .project_mut()
+            .chat_mut()
+            .agent
+            .decide(id, request, true)
+        {
+            self.follow_reply();
+            self.project_mut().stale = true;
+        } else {
+            self.fail("The request changed. Nothing was approved.");
+        }
     }
 
     pub fn output_target(&self, cx: &App) -> OutputTarget {
@@ -968,13 +993,8 @@ impl Axio {
         let agent = &mut chat.agent;
         #[cfg(feature = "voice-local")]
         let full = agent.history.len() == agent::HISTORY_LIMIT;
-        agent.start(cmd, prompt)?;
-        if mode == agent::Mode::Alone {
-            agent.leave_alone();
-        }
-        if let (Some(plan), Some(answer)) = (plan, agent.history.last_mut()) {
-            answer.used = plan.label();
-        }
+        let used = plan.map(choice::Plan::label).unwrap_or_default();
+        agent.start(cmd, mode, used, prompt)?;
         #[cfg(feature = "voice-local")]
         if full {
             chat.dialogue.retire_agent_turn();
@@ -1124,6 +1144,7 @@ fn the_setup_check_is_typed_but_never_submitted() {
 #[test]
 fn only_a_save_a_submitted_command_or_a_finished_turn_outdates_changes() {
     assert!(outdates(Activity::Saved));
+    assert!(outdates(Activity::Wrote));
     assert!(outdates(Activity::TurnEnded));
     for line in [&b"\r"[..], b"make\r", b"\n", b"\x1b[200~a\nb\x1b[201~"] {
         assert!(outdates(Activity::Typed(line)), "{line:?}");

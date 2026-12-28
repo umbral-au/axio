@@ -485,8 +485,8 @@ which are **unencrypted text** on macOS and Linux.
 Quitting no longer asks about drafts and edits that have a copy. A copy
 lasts seven days from your last change to that draft, or from when you
 queued a follow-up, so quitting still asks once one is three days old. It
-also asks about the scratchpad, skipped drafts, follow-ups without a copy
-and running tasks.
+also asks about the scratchpad, skipped drafts, follow-ups without a copy,
+open terminals and [agents at work](#keep-agents-working-after-you-quit).
 
 - **A folder is missing, moved or slow.** The other projects open
   without it. After ten seconds at most, Axio names the folder it
@@ -1068,36 +1068,49 @@ Windows command can finish later. Returning to the window checks again.
   displayed text without the margin. Selecting across a replacement
   includes both its old and new lines. Choose **Edit** to return to
   the draft with its undo history intact.
-- In a Git working tree, the first visit also compares tracked files
-  on disk with HEAD. Expand a file to inspect its patch. **Refresh**
-  takes a new snapshot. The snapshot is marked out of date after you
-  save a file, submit a command in the terminal or a turn ends. Typing
-  without pressing Return leaves it alone. Refresh yourself after
-  switching branches or changing files elsewhere, which can go
-  undetected.
+- In a Git working tree, **All changes** shows every file that differs
+  from the last commit, new files included. Each row says **New**,
+  **Changed** or **Deleted**. Expand a file to inspect its patch.
+  Files that Git ignores are not listed. Neither is work that is already
+  committed, also when an agent committed it. Find that in **History…**
+  or **Compare…**.
+
+Changes compares again by itself when you open it, when an agent
+finishes a step that can write files, and when a turn ends. Your open
+patch, page, scroll position and focus stay. If the file you are reading
+changes again, you keep the patch you have, marked out of date, until you
+close it or choose **Refresh**. The list is also marked out of date after
+you save a file or submit a command in the terminal. Typing without
+pressing Return leaves it alone. Refresh yourself after switching
+branches or changing files elsewhere while Changes is open.
 
 Choose what to review in Changes.
 
 | View | What it compares |
 | --- | --- |
-| Tracked | Tracked files on disk with HEAD, including staged deletions |
+| All changes | Tracked and new files on disk with HEAD, including staged deletions |
 | Staged | The Git index with HEAD, even if later edits cancel out the staged change |
 | Unstaged | Saved working files with the Git index |
-| Untracked | New text files Git lists after applying ignore rules |
 | Compare… | Tracked files on disk with the commit shared with a local branch |
 | History… | One saved commit with its first parent, or an initial commit with an empty tree |
+
+**Review tracked files** and **Review untracked files** in Commands show
+one half of All changes, for a list too long to read at once. A view you
+choose stays until you choose another. A file that left the index but is
+still on disk has two rows, one deleted and one new, as in `git status`.
 
 Choose **Compare with branch…** in Commands to see the same comparison.
 It includes your branch's commits and saved edits. Changes made only on
 the other branch after the split stay out. Unsaved editor text stays
-in its tab. Choose **Tracked** to return to a comparison with HEAD.
+in its tab. Choose **All changes** to return to a comparison with HEAD.
 Reopen the branch list if the chosen branch moves. Axio needs a single
 merge base and up to 1,000 local branches with visible names.
 
-**Untracked** reads files only when you request that view. It skips
-Axio’s data folder and linked, binary, oversized or sensitive-looking
-files. The view counts omissions. Secret detection can miss sensitive text
-or hide ordinary files.
+For new files, Axio skips its data folder and linked, binary, oversized or
+sensitive-looking files. Hidden files stay out of every list. The view says
+how many changes it leaves out and why. The green tick appears only when
+nothing changed and nothing was left out. Secret detection can miss
+sensitive text or hide ordinary files.
 Use the command palette to switch comparisons from the keyboard.
 **Open working copy** opens the file on disk. Browsing comparisons
 leaves the Git index alone. [Stage and commit](#stage-and-commit)
@@ -1126,12 +1139,13 @@ marked stale first. The snapshot reflects the last comparison, even if
 another program has since changed the file. Check for sensitive content
 before sending. Axio can miss secrets.
 
-The comparison skips hidden paths and can miss submodule or mode-only
-changes. Unstaged ignores a difference consisting only of CRLF conversion
-when the repository settings or text attributes explain it. Other
-comparisons use raw bytes. Personal settings and filters can make Git's
-own diff look different. Large comparisons may be partial. The view lists up
-to 500 changes. Binary files and files over 1 MiB have no text preview.
+The comparison only counts changed hidden files and can miss submodule
+or mode-only changes. Unstaged ignores a difference consisting only of
+CRLF conversion when the repository settings or text attributes explain
+it. Other comparisons use raw bytes. Personal settings and filters can
+make Git's own diff look different. Large comparisons may be partial.
+The view lists up to 500 changes and says how many files are left out.
+Binary files and files over 1 MiB have no text preview.
 
 A patch over 400 lines opens in pages. Use **Previous lines** and **Next
 lines** above or below the patch, or **Next patch lines** in Commands.
@@ -1157,7 +1171,7 @@ asks you to check the checkout. It never downloads history.
 
 Expand a file to read its patch. **Add patch to draft** and line comments put
 a labelled snapshot in the draft for review. Staged changes, later
-edits and unsaved buffers stay separate. Choose **Tracked** to return
+edits and unsaved buffers stay separate. Choose **All changes** to return
 to your working files. History never checks out a commit, stages a file
 or creates a commit.
 
@@ -1168,12 +1182,12 @@ If the selected commit leaves the recent list, reopen History.
 
 ### Stage and commit
 
-1. In **Changes**, choose **Unstaged** or **Untracked**. Expand a file
-   and choose **Stage file…**. This takes the entire saved file, including a
-   deletion. To undo staging, expand it in **Staged** and choose
-   **Unstage file…**. Both actions leave your working copy alone.
-   If the staged version has its own edits, either action can lose them.
-   Cancel to keep that version.
+1. In **Changes**, choose **Unstaged** for an existing file or **All
+   changes** for a new one. Expand it and choose **Stage file…**. This
+   takes the entire saved file, including a deletion. To undo staging,
+   expand it in **Staged** and choose **Unstage file…**. Both actions
+   leave your working copy alone. If the staged version has its own
+   edits, either action can lose them. Cancel to keep that version.
 2. Read **Staged** to see what would go into the commit. Choose
    **Commit staged changes…** and enter a one-line message of up to
    200 characters. Review the branch, identity and list of files. Return
@@ -1254,15 +1268,27 @@ the effects of its commands. For work you may want to throw away,
 
 With **Review actions**:
 
-- **Review change** shows the full hunk for a project file. Choose
-  **Apply…** and confirm **Apply once** to write it to disk. Save any
-  unsaved edits to that file first. A changed base requires a fresh
-  proposal. Hidden paths, links and previews over 32 KiB are refused.
-- **Review command** shows the full command. **Run…** and **Run once**
-  run it from the project folder with your account permissions. It can
-  read or change other files and use the network. The command runs
-  outside the manual terminal. Only single-line foreground requests up
-  to 4 KiB are offered. Output can go to the provider.
+- A short command or change shows in full above the buttons, and one
+  click on **Run once** or **Apply once** approves it. Any other shows
+  **Review command** or **Review change** first, which opens the whole
+  text and says why. A change then takes one click on **Apply once**. A
+  command asks once more after **Run…**, because it cannot be undone.
+- The whole text opens first if it does not fit above the buttons or has
+  letters outside plain ASCII. So does a command that may run more than
+  one, with `;`, `&`, `|`, a backtick, `$(`, `<(` or `>(` anywhere in it,
+  or one with two spaces in a row. That includes `cargo test 2>&1` and a
+  sign in quotes.
+- A click counts once the text has been on screen for a moment. Coming
+  back to the window starts that moment again. A double click, a key you
+  hold down or a press that began on the question before approves nothing.
+- **Apply once** writes the change to disk. Save any unsaved edits to
+  that file first. A changed base requires a fresh proposal. Hidden
+  paths, links and previews over 32 KiB are refused.
+- **Run once** runs the command from the project folder with your
+  account permissions. It can read or change other files and use the
+  network. The command runs outside the manual terminal. Only
+  single-line foreground requests up to 4 KiB are offered. Output can go
+  to the provider.
 - **Chat** returns to the conversation without deciding. **Decline**
   skips only that action. **Declined** records your choice. **Blocked**
   identifies a refusal by Axio. An allow rule cannot skip review. **Stop**
@@ -1275,9 +1301,10 @@ With **Review actions**:
   as part of the tool result and the session keeps it. Avoid secrets.
   Desktop rejects likely credentials, invisible characters and notes
   over 1,024 UTF-8 bytes. Some long paths can trip this check too.
-- Command results include a short, redacted excerpt. Redaction can miss
-  secrets. **Finished with errors** means a tool failed during the turn,
-  even if a later retry succeeded. Check each result.
+- Command results show their output with [likely secrets
+  hidden](#what-is-hidden-in-output). It can miss some. **Finished with
+  errors** means a tool failed during the turn, even if a later retry
+  succeeded. Check each result.
 
 Axio refuses commands, paths and changes containing invisible formatting
 controls, fillers or variation selectors. Even a legitimate emoji can
@@ -1373,13 +1400,76 @@ tables and code. Select any part of the conversation and copy it with
 Long code lines wrap. Tables are simplified to plain rows of text, and
 HTML in a reply is shown as text.
 
-Each tool step names what it acted on, such as the file it read or the
-pattern it searched for, up to 80 characters. A file inside the project
-is shown as a link. A link to a file in the project opens it beside the
-chat. A web link
-asks first and shows the full address. Any other link is refused. In
-the conversation, Tab and ⇧Tab walk its links and Return follows the
-selected one. VoiceOver announces when a reply finishes.
+A turn shows its text and tool steps in the order they arrived, while it
+runs and afterwards. Each step has a line that names what it acted on,
+such as the file it read or the pattern it searched for, up to 80
+characters.
+
+- More than five finished reads and searches in a row share one line,
+  such as **Read 9 files, searched 2 times**. Choose **Show** to list
+  them. Changes, commands and any step that did not end as **Done** keep
+  their own line.
+- A command's output belongs to its step. It stays folded behind **Show
+  output** if the command succeeded and is open if it failed.
+- Output of more than 24 lines or 2,000 bytes shows its first 8 and last
+  16 lines, or less if they are long, and says how many lines are left
+  out between them. **Show all** opens the rest, up to 2,000 lines and
+  64 KB. **Show less** beside the step closes it again.
+- Likely secrets in output are replaced with `[redacted]`. See
+  [what is hidden](#what-is-hidden-in-output).
+- Nothing folds while you read further up, select text or use Find. It
+  waits until you are back at the end. Opening or closing a line leaves
+  the rows above it where they are.
+- A turn lists its first 128 steps and says how many more followed.
+- Find looks only at output that is open.
+
+A file inside the project is shown as a link. A link to a file in the
+project opens it beside the chat. A web link asks first and shows the
+full address. Any other link is refused. In the conversation, Tab and
+⇧Tab walk its links and Return follows the selected one. VoiceOver
+announces when a reply finishes.
+
+### What is hidden in output
+
+Desktop judges a command's whole output before it shortens it. It hides:
+
+- the rest of a line after a name such as `password`, `DB_PASS`, `token`
+  or `api_key` with `=` or `:`, also with a space before it, and what
+  follows `Bearer` or `Basic`
+- the rest of a line after an option such as `--password` or `--token`,
+  and after `-u` or `--user` with a `user:password`
+- keys and tokens of known services, whole private keys and any word
+  with an `@`
+- any other run of 32 letters, digits, `_`, `-`, `+`, `/` or `=`, or of
+  20 with both letters and digits. That includes hexadecimal keys and
+  base64.
+
+These show, because they tell why a command failed:
+
+- a path that starts with `/`, `./`, `../` or `~/`, or ends like a file,
+  if nearly all of it is spelled in words. A slash alone is not enough,
+  and an address with `://` never counts as a path.
+- the 40 digits of a commit straight after the word `commit`
+- the name of a test after `::`, if it is made of words
+- a line number after the name of a source file, such as
+  `src/token.rs:12`, and what a compiler says there after `error:`,
+  `warning:`, `note:` or `help:`. The text of that line, as a search shows
+  it, stays hidden if the file is named like a secret.
+- the missing name after `KeyError:`
+- lines that only divide, and spaces, so a marker such as `^^^^` stands
+  where it belongs. Your home folder shows as `~`.
+
+What Desktop cannot tell from a secret stays hidden. That can hit a path
+with a long number or hash in it. The opposite can happen too. These can
+show:
+
+- a short password with no name beside it, or after a name with neither
+  `=` nor `:`, since it looks like any other word
+- a value on the line after its name
+- a key or token that is split over two lines
+- a password after an option that does not name it, such as `-p`
+
+### Keep your place
 
 Scroll up to read while a reply arrives. Switch chats or projects and
 return to the same line and selected words. Desktop keeps your place
@@ -1584,6 +1674,66 @@ results. The signal depends on your window manager. Switch off **Signal
 background reviews and replies** in Settings to keep
 just the counts. Save preferences to carry that choice to new windows.
 
+## Keep agents working after you quit
+
+Close the window or quit while agents work, and Axio lists them with their
+projects and asks what to do. With more than eight it names eight and
+counts the rest. Your answer covers all of them:
+
+- **Keep working** lets each turn finish after Axio closes.
+- **Stop them** ends each turn now and saves its chat.
+- **Cancel** keeps Axio open and changes nothing.
+
+Axio asks each time. If you would lose unsaved work, it asks about that
+first. Open terminals always stop.
+
+While Axio is closed:
+
+- **Read only** turns run to the end.
+- **Review actions** turns stop at their next proposal and wait, for as
+  long as it takes. Nothing is approved because nobody answered.
+- **Work without asking** turns go on changing files and running
+  commands. Your deny rules and the limit on requests still apply. A
+  question that was open when you closed Axio still waits for you, also
+  after the next launch. Axio no longer knows about unsaved edits in your
+  open files, so save them first. If a turn changes a file that has a
+  recovery copy, the file on disk and the copy both stay, and opening the
+  copy shows the conflict.
+- Queued messages are not sent.
+- Nothing appears on screen, and Axio does not keep the computer awake.
+
+The next launch opens **Activity** with every turn that went on or ended
+meanwhile: finished, waiting for your answer, stopped, or cut off. A turn
+that was cut off during an action says that it may have partly run. Axio
+never runs it again by itself. Choose a turn to open its project and chat.
+Earlier messages in that chat appear once the turn ends.
+
+If Axio crashes or is forced to quit, nobody has chosen what happens next.
+A turn that works without asking then finishes its reply and waits before
+its next change. The next launch says so. Choose **Go on without asking**
+or **Stop** in its chat.
+
+Logging out or restarting the computer ends every turn, including one
+you left working. If the system ends Axio without giving it time to ask,
+its agents stop too. The next launch lists them.
+
+In a terminal, `axio runs` lists these turns and `axio runs stop ID`
+stops one, whether or not Axio is open. You answer questions only here.
+
+This is not tested on Windows yet. There an agent may end when Axio
+closes, and one that ends with a log-out may not save its result. Stop
+your agents before you quit if their work matters.
+
+After an update, a turn that is still working stays on the version that
+started it. If the new version cannot read it, Axio says so and can only
+stop it.
+
+Each turn keeps its prompt, events and answers in `runs` under the Axio
+data folder until Axio has shown the result. On macOS and Linux only your
+account can open it. Axio does not check that on Windows. It is
+**unencrypted text**. File tools cannot reach it. A command
+you allowed could, and so approve a later action without you.
+
 ## Review this turn
 
 After an approved file edit, choose **Review this turn** below the latest
@@ -1606,10 +1756,10 @@ session changed. Each restore is atomic for one file. A disk error or
 a concurrent write after the last check can leave a partial result.
 Check the files before continuing if Axio cannot verify the outcome.
 
-After a turn writes a file, **Review tracked changes** in its reply
-opens a fresh comparison of saved tracked files against HEAD. This can
-include edits from other sources. Choose **Untracked** in Changes to
-inspect new files. The link expires when another turn starts in that chat.
+After a turn writes a file, **Review all changes** in its reply opens a
+fresh comparison of all saved files, new ones included, with HEAD. This
+can include edits from other sources. The link expires when another turn
+starts in that chat.
 
 ## Terminal and shortcuts
 
@@ -1813,6 +1963,15 @@ open, and only then the window. When the side pane fills a narrow
 workspace, hiding the terminal returns keyboard focus to that pane.
 With no file open, ⇧⌘E opens **Files**.
 
+Some buttons go away when you use them, such as **Refresh** while it
+compares. The keyboard then moves to the open file, or to the prompt if
+no file is showing, so shortcuts keep working. It stays where it is while
+the control you used is still there.
+
+⌘S saves the file in the editor. An edited file is also saved while
+Changes, Files or the chat covers it, and a message names it. Without
+unsaved edits there, ⌘S offers to save your prompt as a new file.
+
 On Linux, confirmations open with the safe choice focused. Tab and
 Shift+Tab move between choices. Enter or Space picks the focused one.
 Escape cancels and returns to the previous control. Read long details
@@ -1835,12 +1994,13 @@ jobs that ignore hangup may survive closing the window.
 ## Limits
 
 - Each chat displays up to 100 new turns, with a 4 MiB limit per message
-  or event, and lists up to 128 tool steps per turn. Failure details
-  read the first 16 KiB of the engine's error output. Each page of saved
-  history displays up to 200 parts and 128 KiB of text. The CLI still
-  reads the log for each page. A read taking over 20 seconds times out.
-  To keep drafts across restarts, save copies, opt in to project
-  recovery or choose to open where you left off.
+  or event, and lists up to 128 tool steps per turn with up to 2,000
+  lines and 64 KB of output each. Failure details read the first 16 KiB
+  of the engine's error output. Each page of saved history displays up
+  to 200 parts and 128 KiB of text. The CLI still reads the log for each
+  page. A read taking over 20 seconds times out. To keep drafts across
+  restarts, save copies, opt in to project recovery or choose to open
+  where you left off.
 - Replies show images as links and never load them. Nested lists stop
   indenting after seven levels.
 - Files shows up to 500 entries per folder, 32 expanded folders and
@@ -1880,6 +2040,10 @@ Both editors receive synthetic file drops into a selected draft. The
 trial checks path order, Undo, a refused group and a later draft edit.
 It also checks scrolling and selecting words across chat and project
 switches, inserted tool steps, streaming replies and Find jumps.
+It clicks buttons that go away, such as **Refresh**, **Combine separate
+edits** and **Hide sidebar**, and saves by shortcut after each. It checks
+that a refresh never takes the keyboard from the prompt, the terminal, a
+picker or a button that is still there.
 The trial switches between two disposable worktrees, checks separate
 drafts and edits, compares with a local branch and rejects stale choices.
 It also reviews a past commit, checks that Git writes are unavailable
@@ -1902,7 +2066,7 @@ pending review and a declined edit until manually loaded. Two more send
 themselves in order while another chat is open, without changing either
 draft. A refused action pauses a queue until **Send next**. The trial also
 checks queue ordering, stale selection, the read-only shortcuts list,
-Settings focus and tracked changes after a simulated write. It changes text size
+Settings focus and all changes after a simulated write. It changes text size
 with a selection, a filtered list and a running shell. On Unix it compares
 the shell’s reported dimensions with the visible grid and verifies a
 composed input reaches the shell once. A quit and reopen test checks that
@@ -1956,6 +2120,10 @@ Six launches in a row quit and start the app with two projects. They
 check the choice, the order, the open saved chat, tabs, file edits and
 drafts, then end one process without closing it, remove a folder, start a
 second copy, start with a folder and delete the copies.
+Six more leave agents at work. They cancel the question, keep two agents
+working while both programs are replaced, end the app in the middle of a
+turn, stop an agent and let the platform end the app. The script checks
+between launches which files the agents made.
 On macOS and Linux another trial starts the app with only the system
 folders on PATH, sends a prompt whose command needs a tool that a
 disposable startup file adds, then opens a terminal with and without

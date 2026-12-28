@@ -66,6 +66,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     for action in ["edit", "navigate", "escape", "undo", "focus"] {
+        let mut lost = false;
         handle
             .update(cx, |app, w, cx| {
                 app.act(Command::ProjectSearch, w, cx);
@@ -89,11 +90,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                         assert_ne!(app.field.revision(), before);
                     }
                     "navigate" => app.update_picker(1, w, cx),
-                    "focus" => app.focus_surface(w, cx),
+                    "focus" => {
+                        app.focus_surface(w, cx);
+                        // Nothing is drawn there, so the field gets the
+                        // keyboard back. The Return from before stays gone.
+                        lost = true;
+                    }
                     _ => app.act(Command::CancelField, w, cx),
                 }
             })
             .unwrap();
+        if lost {
+            clicks::draw(handle, cx);
+        }
         settle(handle, cx).await;
         handle
             .read_with(cx, |app, _| {
@@ -125,6 +134,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     symbols::run(handle, cx);
     lines::run(handle, cx).await;
     project_replace::run(handle, cx).await;
+    clicks::run(handle, original, cx).await;
     worktrees::run(handle, original, cx).await;
 }
 
@@ -530,6 +540,9 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     eprintln!("Replace kept the selected occurrence and the paired replacement.");
 }
+
+#[path = "clicks.rs"]
+pub mod clicks;
 
 #[path = "reading.rs"]
 mod reading;

@@ -264,6 +264,13 @@ impl Project {
     }
 }
 
+impl Place {
+    /// Whether projects from the last launch are still being opened.
+    pub fn reopening(&self) -> bool {
+        self.restoring
+    }
+}
+
 impl Axio {
     // Reserves a slot for each project so they keep their order however long
     // each folder takes. Returns whether to open them now.
@@ -425,6 +432,7 @@ impl Axio {
             std::mem::replace(&mut self.projects[slot], p).absent
         };
         if self.place.is_none() {
+            self.place_turns(slot, window, cx);
             return slot;
         }
         self.keep_copies(
@@ -433,6 +441,7 @@ impl Axio {
             window,
             cx,
         );
+        self.place_turns(slot, window, cx);
         if let Some(key) = self.projects[slot].left_in(row) {
             self.resume_chat(slot, key, window, cx);
         }

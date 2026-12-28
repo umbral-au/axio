@@ -369,6 +369,8 @@ thread_local! {
     static PATCH: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    static QUESTION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -519,6 +521,52 @@ pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     REVIEW.set(items);
 }
 
+/// Presses or lets go of the button that approves the question on screen.
+pub fn press_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool, count: usize) {
+    let position = REVIEW.with_borrow(|items| items.last().unwrap().center());
+    let event = if down {
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position,
+            click_count: count,
+            ..Default::default()
+        })
+    } else {
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position,
+            click_count: count,
+            ..Default::default()
+        })
+    };
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
+}
+
+/// A key goes down, stays down for `repeats` more presses and comes up.
+pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
+    let keystroke = gpui::Keystroke::parse(key).unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            for n in 0..=repeats {
+                let event = gpui::KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: n > 0,
+                    prefer_character_input: false,
+                };
+                w.dispatch_event(gpui::PlatformInput::KeyDown(event), cx);
+            }
+            w.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        })
+        .unwrap();
+}
+
+pub fn measure_question(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
+    QUESTION.set(items);
+}
+
 pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, request: u64) {
     let (width, sidebar, size) = handle
         .update(cx, |app, _, _| {
@@ -542,6 +590,7 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
                 })
                 .unwrap();
             REVIEW.take();
+            QUESTION.take();
             draw(handle, cx);
             let actions = REVIEW.take();
             let container = *COMPOSER.take().last().unwrap();
@@ -550,7 +599,9 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
                 "expected narrow split {container:?}"
             );
             assert_eq!(actions.len(), 5 + usize::from(open));
-            for item in actions {
+            let whole = QUESTION.take();
+            assert_eq!(whole.len(), if open { 0 } else { 3 });
+            for item in actions.into_iter().chain(whole) {
                 assert!(
                     item.left() >= container.left() && item.right() <= container.right(),
                     "review clipped at {percent}% open={open} {item:?} in {container:?}"
@@ -678,7 +729,7 @@ pub fn measure_decision(items: Rects, scroll: &gpui::ScrollHandle) {
     DECISION.set(items);
 }
 
-fn click(
+pub fn click(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     position: gpui::Point<Pixels>,

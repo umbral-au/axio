@@ -3,23 +3,37 @@
 use crate::markdown;
 use serde_json::Value;
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
+    io,
+    ops::Range,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::mpsc::{self, Receiver, TryRecvError},
-    time::{Duration, Instant},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{self, Receiver, TryRecvError},
+    },
+    time::{Duration, Instant, SystemTime},
 };
 
+mod run;
+pub use run::{expire, left};
+
+pub(crate) mod redact;
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;
-#[path = "../../src/redact/token.rs"]
-mod token;
+pub use redact::redact;
 use review_text::{DECLINED, NOTED};
 
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
 const LIMIT: usize = 4 * 1024 * 1024;
+/// The steps a turn lists. Later ones are only counted.
+pub const STEPS: usize = 128;
+// This many finished reads and searches in a row still show line by line.
+const FEW: usize = 5;
+const INVALID: &str = "Invalid engine stream";
+const UNREADABLE: &str = "From another version of Axio";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -52,7 +66,7 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
             "--deny",
             "edit_file",
         ]),
-        Mode::Review | Mode::Alone => cmd.arg("--desktop-review"),
+        Mode::Review | Mode::Alone => &mut cmd,
     };
     if let Some(model) = model {
         cmd.args(["--model", model]);
@@ -67,7 +81,7 @@ pub fn valid_decline_note(note: &str) -> bool {
         && !crate::drafts::sensitive("prompt", note)
         && !note
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
-            .any(token::secret)
+            .any(redact::token::secret)
 }
 
 // Whether the user turned the action down, with or without a note. Any other
@@ -94,7 +108,7 @@ fn without_notes(text: &str) -> String {
 }
 
 /// One tool call of a turn: what it was and what it acted on.
-#[derive(Default, Debug, Clone, Hash)]
+#[derive(Default, Debug, Clone)]
 pub struct Step {
     pub name: &'static str,
     // Untrusted text from the model, cleaned to one short line.
@@ -107,7 +121,48 @@ pub struct Step {
     // Waiting for the user's approval, without which it cannot run.
     pub(crate) held: bool,
     pub result: &'static str,
+    // As `redact::output` keeps it.
     pub output: String,
+    // The part of a long output that shows only once the user asks for it.
+    pub(crate) gap: Option<Range<usize>>,
+    pub(crate) all: bool,
+    // One of a long run of reads and searches that share a line.
+    pub(crate) folded: bool,
+    // The user asked for the opposite of what a step shows by itself.
+    pub(crate) flipped: bool,
+}
+impl Step {
+    pub fn searched(&self) -> bool {
+        matches!(self.name, "Find files" | "Search files")
+    }
+    // A read or a search that ended well, which says little on its own.
+    fn quiet(&self) -> bool {
+        self.result == "Done" && (self.name == "Read file" || self.searched())
+    }
+    /// Whether the output is on screen. By itself only that of a step which
+    /// did not end as Done is.
+    pub fn open(&self) -> bool {
+        !self.output.is_empty() && (self.result != "Done") != self.flipped
+    }
+}
+
+// Every change on screen hashes every step. An output can be long and comes
+// once, together with the result, so its length stands for it.
+impl std::hash::Hash for Step {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.name, &self.target, &self.file, self.id).hash(state);
+        (self.result, self.output.len(), self.all).hash(state);
+        (self.folded, self.flipped).hash(state);
+    }
+}
+
+/// A part of a turn, as `Answer::pieces` puts them in order.
+pub enum Piece<'a> {
+    Text(&'a str),
+    /// Steps with no text between them, as a range of `tools`.
+    Steps(Range<usize>),
+    /// How many more steps there were than `tools` holds.
+    Unlisted(usize),
 }
 
 #[derive(Debug, Hash)]
@@ -122,6 +177,16 @@ pub struct Review {
 impl Review {
     pub fn shell(&self) -> bool {
         self.path.is_empty()
+    }
+    #[cfg(test)]
+    pub fn sample(path: &str, preview: &str) -> Self {
+        Self {
+            call: None,
+            request: 1,
+            path: path.into(),
+            preview: preview.into(),
+            open: false,
+        }
     }
     fn parse(v: &Value, expected: u64) -> Result<Self, ()> {
         let path = v["path"].as_str().ok_or(())?;
@@ -151,12 +216,16 @@ impl Review {
 
 #[derive(Default)]
 pub struct Answer {
+    // Finished steps that may have changed a file, also past the cap below.
+    writes: usize,
     // The visible step list is capped. Approvals beyond it still need a result.
     approved: std::collections::BTreeSet<String>,
     pub prompt: String,
     pub text: String,
     pub status: &'static str,
     pub tools: Vec<Step>,
+    // The item ids of the steps past `STEPS`.
+    unlisted: Vec<u64>,
     pub review: Option<Review>,
     last_request: u64,
     receipt: Option<String>,
@@ -185,6 +254,9 @@ pub struct Answer {
     // Each message of the turn by item id, until the result: a reply that is
     // sent again voids its own. `text` joins them.
     messages: Vec<(Option<u64>, String)>,
+    // Where each message that says something lies in `text`, which outlives
+    // `messages`.
+    said: Vec<(Option<u64>, Range<usize>)>,
     // The result's own account of a turn that did not complete.
     error: String,
     why: Option<&'static str>,
@@ -192,6 +264,10 @@ pub struct Answer {
 impl Answer {
     pub fn complete(&self) -> bool {
         self.status == "Complete"
+    }
+    /// Whether the saved chat has this turn, and this window all of it.
+    pub fn recorded(&self) -> bool {
+        self.session.is_some() && self.status != UNREADABLE
     }
     /// Whether the agent got to the end with nothing left for the user to
     /// settle. A tool that failed on the way is the agent's own business.
@@ -209,6 +285,7 @@ impl Answer {
             "Stopped" => "Stopped",
             "Tool refused" if self.why == Some(USER_DECLINED) => "Declined",
             "Tool refused" => "Blocked",
+            UNREADABLE => "Unknown",
             _ => "Failed",
         }
     }
@@ -226,16 +303,100 @@ impl Answer {
     // same once it is reopened.
     fn join(&mut self) {
         self.text.clear();
-        for (_, message) in &self.messages {
+        self.said.clear();
+        for (id, message) in &self.messages {
             if message.trim().is_empty() {
                 continue;
             }
             self.text.truncate(self.text.trim_end().len());
-            if !self.text.is_empty() {
+            if let Some((_, last)) = self.said.last_mut() {
+                last.end = self.text.len();
                 self.text.push_str("\n\n");
             }
+            let start = self.text.len();
             self.text.push_str(message);
+            self.said.push((*id, start..self.text.len()));
         }
+    }
+    /// The turn's text and steps in the order they arrived. The engine's item
+    /// ids increase in that order. Text that no message holds comes last.
+    pub fn pieces(&self) -> Vec<Piece<'_>> {
+        let held = self.said.last().map_or(0, |(_, text)| text.end);
+        let rest = (Some(u64::MAX), held..self.text.len());
+        let mut out = Vec::new();
+        let mut placed = 0;
+        let mut unlisted = self.unlisted.first();
+        for (id, text) in self.said.iter().chain([&rest]) {
+            let from = placed;
+            placed += self.tools[from..].partition_point(|step| Some(step.id) < *id);
+            if from < placed {
+                out.push(Piece::Steps(from..placed));
+            }
+            if unlisted.is_some_and(|first| Some(*first) < *id) {
+                unlisted = None;
+                out.push(Piece::Unlisted(self.unlisted.len()));
+            }
+            if !text.is_empty() {
+                out.push(Piece::Text(&self.text[text.clone()]));
+            }
+        }
+        out
+    }
+    /// How many steps `tools` leaves out.
+    pub fn unlisted(&self) -> usize {
+        self.unlisted.len()
+    }
+    // The ranges of `tools` with no text between their steps.
+    fn runs(&self) -> Vec<Range<usize>> {
+        self.pieces()
+            .into_iter()
+            .filter_map(|piece| match piece {
+                Piece::Steps(steps) => Some(steps),
+                _ => None,
+            })
+            .collect()
+    }
+    // Gives each long run of finished reads and searches one line.
+    fn fold(&mut self) {
+        if self.tools.len() <= FEW {
+            return;
+        }
+        for steps in self.runs() {
+            for run in self.tools[steps].chunk_by_mut(|a, b| a.quiet() && b.quiet()) {
+                if run.len() > FEW {
+                    run.iter_mut().for_each(|step| step.folded = true);
+                }
+            }
+        }
+    }
+    /// Shows all of the output of step `id`, or its two ends again. False if
+    /// nothing is left out.
+    pub fn widen(&mut self, id: u64) -> bool {
+        let step = self.tools.iter_mut().find(|step| step.id == id);
+        let Some(step) = step.filter(|step| step.gap.is_some()) else {
+            return false;
+        };
+        step.all = !step.all;
+        true
+    }
+    /// Shows or hides what is behind the link of step `id`: the steps folded
+    /// into its line, or its output. False without such a link.
+    pub fn toggle(&mut self, id: u64) -> bool {
+        let Some(at) = self.tools.iter().position(|step| step.id == id) else {
+            return false;
+        };
+        let end = self.runs().into_iter().find(|steps| steps.contains(&at));
+        let steps = &mut self.tools[at..end.map_or(at + 1, |steps| steps.end)];
+        if steps[0].folded {
+            let count = steps.iter().take_while(|step| step.folded).count();
+            let open = steps[..count].iter().any(|step| step.flipped);
+            steps[..count].iter_mut().for_each(|s| s.flipped = !open);
+        } else if steps[0].output.is_empty() {
+            return false;
+        } else {
+            steps[0].flipped = !steps[0].flipped;
+        }
+        true
     }
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
@@ -253,16 +414,7 @@ impl Answer {
                 if v["version"] != 1 || self.session.is_some() {
                     return Err(());
                 }
-                let id = v["session"].as_str().ok_or(())?;
-                if id.is_empty()
-                    || id.len() > 128
-                    || !id
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                {
-                    return Err(());
-                }
-                self.session = Some(id.into());
+                self.session = Some(session(&v).ok_or(())?);
                 self.status = "Thinking";
             }
             "item.delta" if v["kind"] == "message" => {
@@ -278,8 +430,9 @@ impl Answer {
                 let message = &mut self.messages[at].1;
                 let appends = last && !message.trim().is_empty();
                 message.push_str(delta);
-                if appends {
+                if appends && let Some((_, text)) = self.said.last_mut() {
                     self.text.push_str(delta);
+                    text.end = self.text.len();
                 } else {
                     self.join();
                 }
@@ -310,12 +463,15 @@ impl Answer {
                     _ => "Tool requested",
                 };
                 self.status = name;
-                if self.tools.len() < 128 {
+                let id = v["id"].as_u64().ok_or(())?;
+                if self.tools.len() < STEPS {
                     self.tools.push(Step {
                         name,
-                        id: v["id"].as_u64().ok_or(())?,
+                        id,
                         ..Default::default()
                     });
+                } else {
+                    self.unlisted.push(id);
                 }
             }
             // The arguments are complete only once the call is.
@@ -369,6 +525,12 @@ impl Answer {
                 ) {
                     self.approved.remove(call);
                 }
+                // A tool or command that failed can have written something.
+                let step = self.tools.iter().rev().find(|s| s.call_id == call);
+                self.writes += usize::from(
+                    item["status"] != "not_run"
+                        && step.is_none_or(|s| s.name.ends_with(" requested")),
+                );
                 if let Some(step) = self
                     .tools
                     .iter_mut()
@@ -386,10 +548,11 @@ impl Answer {
                     };
                     // A declined call's output only repeats that to the model.
                     if !step.declined && (step.name == "Shell requested" || step.result != "Done") {
-                        step.output = redact(
+                        step.output = redact::output(
                             item["output"].as_str().unwrap_or_default(),
                             std::env::home_dir().as_deref(),
                         );
+                        step.gap = redact::excerpt(&step.output);
                     }
                     step.name = match step.name {
                         "Shell requested" => "Command",
@@ -417,6 +580,7 @@ impl Answer {
                 let void = v["discarded"].as_array().ok_or(())?;
                 let gone = |id: u64| void.iter().any(|v| v.as_u64() == Some(id));
                 self.tools.retain(|s| !gone(s.id));
+                self.unlisted.retain(|id| !gone(*id));
                 self.messages.retain(|(id, _)| !id.is_some_and(gone));
                 self.join();
                 self.status = retrying(v["attempt"].as_u64());
@@ -494,6 +658,28 @@ impl Answer {
         }
         Ok(())
     }
+    // Closes the open question, once it has an answer.
+    fn answered(&mut self, allow: bool) {
+        let Some(review) = self.review.take() else {
+            return;
+        };
+        if allow && let Some(call) = review.call {
+            if let Some(step) = self.tools.iter_mut().rev().find(|s| s.call_id == call) {
+                step.held = false;
+            }
+            self.approved.insert(call);
+        }
+        self.status = if allow { "Running action" } else { "Declined" };
+    }
+    // Another window can answer first, and a turn picked up again may have
+    // been answered long ago.
+    fn see_answer(&mut self, run: &run::Run) -> bool {
+        let Some(allow) = self.review.as_ref().and_then(|r| run.answered(r.request)) else {
+            return false;
+        };
+        self.answered(allow);
+        true
+    }
     // Settles the steps whose result never arrived, once the engine is gone.
     // Only a call that provably never started counts as not run.
     fn settle(&mut self) {
@@ -515,6 +701,13 @@ impl Answer {
             self.notice = UNSETTLED.into();
         }
     }
+}
+
+// The chat an event names.
+fn session(event: &Value) -> Option<String> {
+    let id = event["session"].as_str()?;
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    (!id.is_empty() && id.len() <= 128 && id.bytes().all(plain)).then(|| id.to_owned())
 }
 
 fn stop(value: &Value) -> Option<&'static str> {
@@ -648,14 +841,17 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
         ("Finished with errors", _) => {
             "The agent finished, but at least one tool failed. Check each result, including any retry."
         }
-        ("Invalid engine stream", _) => "The engine sent output that this app could not read.",
+        (INVALID, _) => "The engine sent output that this app could not read.",
+        (UNREADABLE, _) => {
+            "A different version of Axio ran this turn, so this one cannot show its steps."
+        }
         (_, Some("provider")) => "The model provider returned an error or could not be reached.",
         (_, Some("step_limit")) => {
             "The turn reached its step limit while the model was still using tools."
         }
         (_, Some("tool")) => "A tool stopped before it answered.",
         (_, Some("output")) => "The engine could not write its reply.",
-        (_, Some("input")) => "The engine could not read the prompt.",
+        (_, Some("input")) => "The engine could not read the answer to its question.",
         ("Could not start", _) => "The engine stopped before the turn began.",
         ("Engine failed", _) => "The engine reported a result but exited with an error.",
         _ => "The engine ended without a complete reply.",
@@ -751,166 +947,96 @@ fn evidence(error: &str, printed: String) -> String {
     redact(&out, None)
 }
 
-const SHOWN_LINES: usize = 24;
-const SHOWN_BYTES: usize = 2000;
-
-/// Bound diagnostic and tool output, strip controls and mask likely secrets.
-/// An unlabelled value can still show. Never use this to preview a command
-/// for approval, since that needs the exact original text.
-pub fn redact(text: &str, home: Option<&Path>) -> String {
-    const NAMES: [&str; 10] = [
-        "key",
-        "token",
-        "secret",
-        "passw",
-        "pwd",
-        "auth",
-        "credential",
-        "cookie",
-        "signature",
-        "private",
-    ];
-    let home = home
-        .and_then(Path::to_str)
-        .filter(|h| h.len() > 1)
-        .map(|h| h.trim_end_matches('/'));
-    let mut out = String::new();
-    let mut lines = 0;
-    for line in text.lines() {
-        let mut line = markdown::clean(line).replace('\t', " ");
-        if let Some(home) = home {
-            let mut from = 0;
-            while let Some(at) = line[from..].find(home).map(|at| at + from) {
-                let end = at + home.len();
-                if line[end..].starts_with(|c: char| c.is_alphanumeric() || "._-".contains(c)) {
-                    from = end;
-                } else {
-                    line.replace_range(at..end, "~");
-                    from = at + 1;
-                }
-            }
-        }
-        for base in ["/Users/", "/home/", r"\Users\"] {
-            while let Some(at) = line.find(base) {
-                let rest = &line[at + base.len()..];
-                let end = if base.starts_with('\\') {
-                    rest.find(['\\', '/', '"', '\'', ')'])
-                } else {
-                    rest.find(['/', ' ', '"', '\'', ')'])
-                }
-                .unwrap_or(rest.len());
-                line.replace_range(at..at + base.len() + end, "~");
-            }
-        }
-        let mut shown = Vec::new();
-        let mut previous = String::new();
-        for word in line.split_whitespace() {
-            // A named value, as in `token=…`, `"api_key": …` or `?key=…`.
-            let named = word.match_indices(['=', ':']).find(|(at, _)| {
-                let name = word[..*at]
-                    .rsplit(|c: char| !(c.is_alphanumeric() || "_-.\"'".contains(c)))
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                NAMES.iter().any(|s| name.contains(s))
-            });
-            if let Some((at, _)) = named {
-                // The value may run on, as in `Authorization: Bearer …`.
-                let gap = if at + 1 == word.len() { " " } else { "" };
-                shown.push(format!("{}{gap}[redacted]", &word[..=at]));
-                break;
-            }
-            if matches!(previous.as_str(), "bearer" | "basic") || word.contains('@') {
-                shown.push("[redacted]".into());
-            } else {
-                shown.push(tokens(word));
-            }
-            previous = word.to_ascii_lowercase();
-        }
-        let line = shown.join(" ");
-        if line.is_empty() {
-            continue;
-        }
-        if lines == SHOWN_LINES || out.len() + line.len() > SHOWN_BYTES {
-            let room = SHOWN_BYTES.saturating_sub(out.len());
-            if lines < SHOWN_LINES && room > 0 {
-                out.extend(line.chars().scan(0, |n, c| {
-                    *n += c.len_utf8();
-                    (*n <= room).then_some(c)
-                }));
-            }
-            out.push('…');
-            break;
-        }
-        out.push_str(&line);
-        out.push('\n');
-        lines += 1;
-    }
-    out.trim_end_matches('\n').to_owned()
-}
-
-// Replaces each long run of key-like characters that mixes letters and
-// digits, or is long enough to be a key without digits.
-fn tokens(word: &str) -> String {
-    let keyish = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '/' | '=');
-    let mut out = String::new();
-    let mut run = String::new();
-    let flush = |run: &mut String, out: &mut String| {
-        let digits = run.chars().any(|c| c.is_ascii_digit());
-        let letters = run.chars().any(|c| c.is_ascii_alphabetic());
-        if run.len() >= 32 || run.len() >= 20 && digits && letters {
-            out.push_str("[redacted]");
-        } else {
-            out.push_str(run);
-        }
-        run.clear();
-    };
-    for c in word.chars() {
-        if keyish(c) {
-            run.push(c);
-        } else {
-            flush(&mut run, &mut out);
-            out.push(c);
-        }
-    }
-    flush(&mut run, &mut out);
-    out
-}
-
-enum Output {
-    Line(Vec<u8>),
-    Problem(&'static str),
-    Diagnostic(Option<&'static str>, String),
-}
 struct Flight {
     id: u64,
     started: Instant,
-    child: Child,
-    events: Receiver<Output>,
-    replies: Option<mpsc::SyncSender<Value>>,
-    alone: bool,
+    run: run::Run,
+    // The engine, when this app started it. Any other turn is followed only
+    // through its folder.
+    child: Option<Child>,
+    lock: run::Lock,
+    // Tells the thread that reads the record that nothing more will come.
+    over: Arc<AtomicBool>,
+    events: Receiver<run::Output>,
+    mode: Mode,
+    // When it was sent, if an earlier window sent it.
+    sent: Option<SystemTime>,
+    // The last question the user had seen when they let the turn work without
+    // asking. Up to it, only they answer. Without a number Axio closed and
+    // nobody chose, so every question waits for them.
+    kept: Option<u64>,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
     diagnostic: String,
+    left: bool,
+}
+impl Flight {
+    fn alive(&mut self) -> bool {
+        match &mut self.child {
+            Some(child) => matches!(child.try_wait(), Ok(None)),
+            None => self.lock.state() != run::State::Ended,
+        }
+    }
+    // Ends an engine that did not stop in time. One that another app started
+    // ends by itself soon after it is asked to.
+    fn kill(&mut self) {
+        match &mut self.child {
+            Some(child) => {
+                let _ = child.kill();
+            }
+            None => {
+                let _ = self.run.stop();
+            }
+        }
+    }
+    // Ends an engine that cannot be understood. One that this app did not
+    // start may be from another version, and only the user can stop that.
+    fn give_up(&mut self, error: &'static str, answer: &mut Answer) {
+        if self.child.is_some() {
+            self.error = Some(error);
+            self.kill();
+        } else {
+            self.error = Some(UNREADABLE);
+            answer.review = None;
+            answer.notice.clear();
+            answer.status = UNREADABLE;
+        }
+    }
+    fn stop(&mut self) {
+        if self.run.stop().is_err() {
+            self.kill();
+        }
+    }
+    /// Stops following the turn and lets it work on.
+    fn leave(mut self) {
+        self.run.leave();
+        self.left = true;
+    }
 }
 impl Drop for Flight {
     fn drop(&mut self) {
-        self.replies.take();
-        // Keep draining the channel while the engine flushes the interrupted turn.
-        #[cfg(windows)]
-        {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        self.over.store(true, Ordering::Release);
+        if self.left {
+            return;
         }
-        #[cfg(unix)]
-        crate::work::shutdown(&mut self.child, libc::SIGINT, STOP_GRACE, || {
-            for _ in 0..128 {
-                if self.events.try_recv().is_err() {
-                    break;
-                }
+        if self.alive() {
+            self.stop();
+            // Several can have been asked at once, and share that time.
+            let deadline = self.stopped.unwrap_or_else(Instant::now) + STOP_GRACE;
+            while self.alive() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(8));
             }
-        });
+            if self.alive() {
+                self.kill();
+            }
+            if let Some(child) = &mut self.child {
+                let _ = child.wait();
+            }
+        }
+        if !self.alive() {
+            self.run.remove();
+        }
     }
 }
 #[derive(Default)]
@@ -953,6 +1079,11 @@ impl Agent {
         }
     }
 
+    /// Grows with each step of the latest turn that may have changed a file.
+    pub fn writes(&self) -> usize {
+        self.history.last().map_or(0, |answer| answer.writes)
+    }
+
     pub fn changes_link(&self) -> Option<String> {
         if self.latest_id == 0 || self.running() {
             return None;
@@ -965,12 +1096,23 @@ impl Agent {
             .then(|| format!("axio:changes/{}", self.latest_id))
     }
 
+    /// Folds what the turns looked at, once nobody reads there.
+    pub fn fold(&mut self) {
+        self.history.iter_mut().for_each(Answer::fold);
+    }
+
     pub fn elapsed(&self) -> String {
         elapsed(self.elapsed_seconds)
     }
     pub fn activity(&self) -> String {
-        let status = self.history.last().map_or("Idle", |turn| turn.status);
-        let quiet = self.elapsed_seconds - self.last_update;
+        let last = self.history.last();
+        let mut status = last.map_or("Idle", |turn| turn.status).to_owned();
+        if self.held().is_some() && self.pending_review().is_none() {
+            status.push_str(" · waits before its next change");
+        } else if last.is_some_and(|turn| turn.notice == UNSETTLED) {
+            status.push_str(" · an action may have partly run");
+        }
+        let quiet = self.elapsed_seconds.saturating_sub(self.last_update);
         if self.running() && self.pending_review().is_none() && quiet >= 15 {
             format!("{status} · {} · quiet {}", self.elapsed(), elapsed(quiet))
         } else {
@@ -990,7 +1132,15 @@ impl Agent {
     fn last(&self) -> &Answer {
         self.history.last().unwrap()
     }
-    pub fn start(&mut self, mut cmd: Command, prompt: &str) -> io::Result<()> {
+    /// Starts a turn in a folder of its own. `used` names the model and level
+    /// it is sent with.
+    pub fn start(
+        &mut self,
+        mut cmd: Command,
+        mode: Mode,
+        used: String,
+        prompt: &str,
+    ) -> io::Result<()> {
         if self.running()
             || prompt.trim().is_empty()
             || prompt.len() > 65536
@@ -1000,105 +1150,116 @@ impl Agent {
                 "Use a non-empty prompt up to 64 KiB and wait for the current turn.",
             ));
         }
+        let about = run::About {
+            mode,
+            prompt: prompt.to_owned(),
+            project: cmd
+                .get_current_dir()
+                .map(Path::to_owned)
+                .unwrap_or_default(),
+            session: self.session.clone(),
+            used,
+            started: SystemTime::now(),
+            known: true,
+        };
+        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about)?;
+        cmd.args(["--desktop-run", run.id()]);
         if let Some(id) = &self.session {
             cmd.args(["--session", id]);
         }
         crate::work::default_interrupt(&mut cmd);
-        let root = cmd
-            .get_current_dir()
-            .map(Path::to_owned)
-            .unwrap_or_default();
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let mut input = child.stdin.take().unwrap();
-        let mut output = BufReader::new(child.stdout.take().unwrap());
-        let mut diagnostic = child.stderr.take().unwrap();
-        let (tx, events) = mpsc::sync_channel(64);
-        use std::sync::atomic::{AtomicU64, Ordering};
+        crate::work::own_session(&mut cmd);
+        let child = cmd
+            .stdin(Stdio::null())
+            .stdout(record)
+            .stderr(errors)
+            .spawn();
+        match child {
+            Ok(child) => self.follow(run, Some(child), about, Some(0)),
+            Err(e) => {
+                run.remove();
+                Err(e)
+            }
+        }
+    }
+
+    /// Follows a turn that this app did not start, from its first event.
+    /// Returns the turn's project and whether its chat has earlier messages.
+    pub fn attach(&mut self, dir: &Path) -> io::Result<(PathBuf, bool)> {
+        if self.running() {
+            return Err(io::Error::other("Wait for the current turn."));
+        }
+        let (run, about, kept) = run::Run::attach(dir)?;
+        if self.session.is_some() && self.session != about.session {
+            return Err(io::Error::other("This turn belongs to another chat."));
+        }
+        let continues = about.session.is_some();
+        if self.session.is_none() {
+            self.session = about.session.clone().or_else(|| run.session());
+        }
+        let project = about.project.clone();
+        self.follow(run, None, about, kept)?;
+        Ok((project, continues))
+    }
+
+    /// Takes over what `other` shows and follows. Both belong to one chat.
+    pub fn adopt(&mut self, other: Self) {
+        self.forget_turn_files();
+        self.history.extend(other.history);
+        if self.session.is_none() {
+            self.session = other.session;
+        }
+        self.latest_id = other.latest_id;
+        self.elapsed_seconds = other.elapsed_seconds;
+        self.last_update = other.last_update;
+        self.flight = other.flight;
+    }
+
+    fn follow(
+        &mut self,
+        run: run::Run,
+        child: Option<Child>,
+        about: run::About,
+        kept: Option<u64>,
+    ) -> io::Result<()> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let review = cmd.get_args().any(|arg| arg == "--desktop-review");
-        let (replies, decisions) = mpsc::sync_channel::<Value>(1);
+        let (tx, events) = mpsc::sync_channel(64);
+        let (dir, over) = (run.dir().to_owned(), Arc::new(AtomicBool::new(false)));
+        let age = about.started.elapsed().unwrap_or_default();
+        let sent = child.is_none().then_some(about.started);
         let flight = Flight {
-            replies: review.then_some(replies),
-            alone: false,
-            started: Instant::now(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
+            started: Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
+            lock: run::Lock::of(&dir, sent),
+            run,
             child,
+            over: over.clone(),
             events,
+            mode: about.mode,
+            sent,
+            kept,
             stopped: None,
-            error: None,
+            error: (!about.known).then_some(UNREADABLE),
             hint: None,
             diagnostic: String::new(),
+            left: false,
         };
-        let text = prompt.to_owned();
-        let err = tx.clone();
-        std::thread::Builder::new()
-            .name("axio-input".into())
-            .spawn(move || {
-                if review {
-                    let prompt = serde_json::Value::String(text);
-                    if writeln!(input, "{prompt}").is_err() {
-                        return;
-                    }
-                    for reply in decisions {
-                        if writeln!(input, "{reply}").is_err() {
-                            break;
-                        }
-                    }
-                } else {
-                    let _ = input.write_all(text.as_bytes());
-                }
-            })?;
-        std::thread::Builder::new()
-            .name("axio-status".into())
-            .spawn(move || {
-                // Raw stderr is classified and redacted here and never kept.
-                let mut buf = Vec::new();
-                let _ = diagnostic.by_ref().take(16384).read_to_end(&mut buf);
-                if io::copy(&mut diagnostic, &mut io::sink()).is_ok_and(|n| n > 0) {
-                    // The cut can fall inside a secret, so drop the partial line.
-                    let whole = buf.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
-                    buf.truncate(whole);
-                }
-                let s = without_notes(&String::from_utf8_lossy(&buf));
-                let shown = redact(&s, std::env::home_dir().as_deref());
-                let _ = err.send(Output::Diagnostic(hint(&s), shown));
-            })?;
-        std::thread::Builder::new()
-            .name("axio-stream".into())
-            .spawn(move || {
-                loop {
-                    let mut line = Vec::new();
-                    match output
-                        .by_ref()
-                        .take((LIMIT + 1) as u64)
-                        .read_until(b'\n', &mut line)
-                    {
-                        Ok(0) => break,
-                        Ok(n) if n <= LIMIT && line.last() == Some(&b'\n') => {
-                            if tx.send(Output::Line(line)).is_err() {
-                                break;
-                            }
-                        }
-                        _ => {
-                            let _ = tx.send(Output::Problem("Invalid engine stream"));
-                            break;
-                        }
-                    }
-                }
-            })?;
+        let lock = run::Lock::of(&dir, sent);
+        if about.known {
+            std::thread::Builder::new()
+                .name("axio-stream".into())
+                .spawn(move || run::follow(lock, &dir, over, &tx))?;
+        }
         self.forget_turn_files();
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
         self.last_update = 0;
         self.flight = Some(flight);
         self.history.push(Answer {
-            prompt: prompt.to_owned(),
-            status: "Starting",
-            root,
+            prompt: about.prompt,
+            used: about.used,
+            status: if about.known { "Starting" } else { UNREADABLE },
+            root: about.project,
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {
@@ -1114,7 +1275,9 @@ impl Agent {
             .map(|f| f.id)
     }
     pub fn reviewing(&self) -> bool {
-        self.flight.as_ref().is_some_and(|f| f.replies.is_some())
+        self.flight
+            .as_ref()
+            .is_some_and(|f| f.mode != Mode::ReadOnly)
     }
 
     /// What a turn may do without asking again, for the same provider only.
@@ -1123,18 +1286,91 @@ impl Agent {
             .filter(|_| self.consent.as_deref() == Some(provider))
     }
 
-    /// Lets Axio approve the running turn's actions as they arrive.
-    pub fn leave_alone(&mut self) {
-        if let Some(f) = &mut self.flight {
-            f.alone = f.replies.is_some();
-        }
-    }
+    /// Whether Axio approves the running turn's actions as they arrive.
     pub fn alone(&self) -> bool {
-        self.flight.as_ref().is_some_and(|f| f.alone)
+        self.flight
+            .as_ref()
+            .is_some_and(|f| f.mode == Mode::Alone && f.kept.is_some())
     }
 
-    /// Approves the waiting action of a turn that works alone. A change to a
-    /// file with unsaved edits stays with the user, who can lose them.
+    // Whether only the user may answer `request`.
+    fn waits(&self, request: u64) -> bool {
+        let kept = self.flight.as_ref().and_then(|f| f.kept);
+        kept.is_none_or(|seen| request <= seen)
+    }
+
+    /// The running turn, if it works without asking and yet waits for the
+    /// user. Either Axio closed without asking them about it, or its question
+    /// was on screen when they let it work on.
+    pub fn held(&self) -> Option<u64> {
+        let flight = self.flight.as_ref().filter(|f| f.mode == Mode::Alone)?;
+        let asked = self.pending_review().map(|(_, review)| review.request);
+        self.target()
+            .filter(|_| flight.kept.is_none() || asked.is_some_and(|n| self.waits(n)))
+    }
+
+    /// Lets a held turn work without asking again.
+    pub fn go_on(&mut self, id: u64) -> bool {
+        if self.held() != Some(id) {
+            return false;
+        }
+        self.flight.as_mut().unwrap().kept = Some(0);
+        true
+    }
+
+    /// Records that the user lets the running turn work on without the app.
+    pub fn keep(&self) -> io::Result<()> {
+        let (Some(flight), Some(answer)) = (&self.flight, self.history.last()) else {
+            return Ok(());
+        };
+        // This window may close before it has read what an earlier one showed.
+        let seen = flight.kept.unwrap_or_default().max(answer.last_request);
+        flight.run.keep(seen)
+    }
+
+    /// Takes that back while the app stays open after all.
+    pub fn forget_choice(&self) {
+        if let Some(flight) = &self.flight {
+            let _ = flight.run.forget_choice();
+        }
+    }
+
+    /// Stops following the running turn, which works on as `keep` recorded.
+    pub fn leave(&mut self) {
+        if let Some(flight) = self.flight.take() {
+            flight.leave();
+        }
+    }
+
+    /// Asks the running turn to stop and does not wait for it. Its folder
+    /// stays for the next launch to read.
+    pub fn quit(&mut self) {
+        if let Some(mut flight) = self.flight.take() {
+            if flight.stopped.is_none() {
+                flight.stop();
+            }
+            flight.leave();
+        }
+    }
+
+    /// What the running turn does about its next action, in a few words.
+    pub fn stance(&self) -> &'static str {
+        if self.pending_review().is_some() {
+            "waiting for your answer"
+        } else if self.held().is_some() {
+            "waits before its next change"
+        } else if self.alone() {
+            "works without asking"
+        } else if self.reviewing() {
+            "asks before each action"
+        } else {
+            "reads only"
+        }
+    }
+
+    /// Approves the waiting action of a turn that works alone. A question the
+    /// user was told would wait stays with them, and so does a change to a
+    /// file with unsaved edits, which they can lose.
     pub fn approve_alone(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
         if !self.alone() {
             return false;
@@ -1142,17 +1378,16 @@ impl Agent {
         let Some((run, review)) = self.pending_review() else {
             return false;
         };
-        if !review.shell() && unsaved(&review.path) {
+        let request = review.request;
+        if self.waits(request) || !review.shell() && unsaved(&review.path) {
             return false;
         }
-        let request = review.request;
         self.show_review(run, request, true);
         self.decide(run, request, true)
     }
 
     pub fn pending_review(&self) -> Option<(u64, &Review)> {
-        let id = self.target()?;
-        self.flight.as_ref()?.replies.as_ref()?;
+        let id = self.target().filter(|_| self.reviewing())?;
         Some((id, self.history.last()?.review.as_ref()?))
     }
 
@@ -1188,29 +1423,28 @@ impl Agent {
         {
             return false;
         }
-        let Some(sender) = self.flight.as_ref().and_then(|f| f.replies.as_ref()) else {
+        let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
             return false;
         };
         let mut reply = serde_json::json!({"request":request,"allow":allow});
         if let Some(note) = note {
             reply["note"] = note.into();
         }
-        if sender.try_send(reply).is_err() {
-            self.stop();
-            return false;
-        }
-        let answer = self.history.last_mut().unwrap();
-        if let Some(review) = answer.review.take()
-            && allow
-            && let Some(call) = review.call
-        {
-            if let Some(step) = answer.tools.iter_mut().rev().find(|s| s.call_id == call) {
-                step.held = false;
+        match flight.run.answer(request, &reply) {
+            Ok(()) => {
+                answer.answered(allow);
+                true
             }
-            answer.approved.insert(call);
+            // The first answer counts, and this one came second.
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                answer.see_answer(&flight.run);
+                false
+            }
+            Err(_) => {
+                self.stop();
+                false
+            }
         }
-        answer.status = if allow { "Running action" } else { "Declined" };
-        true
     }
 
     pub fn stop_target(&mut self, id: u64) -> bool {
@@ -1224,14 +1458,8 @@ impl Agent {
         if let Some(f) = &mut self.flight
             && f.stopped.is_none()
         {
-            // This unreaped child still owns its PID. Let the engine flush its session first.
-            #[cfg(windows)]
-            let _ = f.child.kill();
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(f.child.id() as i32, libc::SIGINT);
-            }
-            f.replies.take();
+            // Lets the engine end its commands and save the chat first.
+            f.stop();
             f.stopped = Some(Instant::now());
             let answer = self.history.last_mut().unwrap();
             answer.review = None;
@@ -1245,7 +1473,10 @@ impl Agent {
             return false;
         };
         if f.stopped.is_some_and(|at| at.elapsed() >= STOP_GRACE) {
-            let _ = f.child.kill();
+            f.kill();
+        }
+        if f.child.is_some() && !f.alive() {
+            f.over.store(true, Ordering::Release);
         }
         let seconds = f.started.elapsed().as_secs();
         let mut changed = seconds != self.elapsed_seconds;
@@ -1253,16 +1484,18 @@ impl Agent {
         let answer = self.history.last_mut().unwrap();
         for _ in 0..128 {
             match f.events.try_recv() {
-                Ok(Output::Line(line)) => {
+                // What follows an event that cannot be read is not reliable.
+                Ok(run::Output::Line(_)) if f.error.is_some() => {}
+                Ok(run::Output::Line(line)) => {
                     self.last_update = seconds;
+                    answer.see_answer(&f.run);
                     if answer.event(&line).is_err()
-                        || (answer.review.is_some() && f.replies.is_none())
+                        || (answer.review.is_some() && f.mode == Mode::ReadOnly)
                         || (self.session.is_some()
                             && answer.session.is_some()
                             && self.session != answer.session)
                     {
-                        f.error = Some("Invalid engine stream");
-                        let _ = f.child.kill();
+                        f.give_up(INVALID, answer);
                     }
                     if f.stopped.is_some() {
                         answer.notice.clear();
@@ -1273,28 +1506,41 @@ impl Agent {
                     }
                     changed = true;
                 }
-                Ok(Output::Problem(e)) => {
-                    f.error = Some(e);
-                    let _ = f.child.kill();
+                Ok(run::Output::Problem(e)) => f.give_up(e, answer),
+                // Raw error output is classified and redacted here and never kept.
+                Ok(run::Output::Printed(mut bytes, whole)) => {
+                    if !whole {
+                        // The cut can fall inside a secret, so drop the partial line.
+                        let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
+                        bytes.truncate(end);
+                    }
+                    let text = without_notes(&String::from_utf8_lossy(&bytes));
+                    f.hint = hint(&text);
+                    f.diagnostic = redact(&text, std::env::home_dir().as_deref());
                 }
-                Ok(Output::Diagnostic(hint, text)) => {
-                    f.hint = hint;
-                    f.diagnostic = text;
+                Err(TryRecvError::Empty) => {
+                    changed |= answer.see_answer(&f.run);
+                    break;
                 }
-                Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    let status = match f.child.try_wait() {
-                        Ok(None) => break,
-                        Ok(Some(s)) => s.success(),
-                        Err(_) => false,
+                    // The result has to speak for an engine that another app started.
+                    let status = match f.child.as_mut().map(Child::try_wait) {
+                        Some(Ok(None)) => break,
+                        Some(Ok(Some(s))) => s.success(),
+                        Some(Err(_)) => false,
+                        // The record cannot be read to its end.
+                        None if f.lock.state() != run::State::Ended => break,
+                        None => true,
                     };
+                    // The engine may have died after an answer let it act.
+                    answer.see_answer(&f.run);
                     answer.review = None;
                     answer.notice.clear();
                     // A turn can finish before Stop reaches it. Any other
                     // result may only describe the interruption.
                     let finished =
                         status && f.error.is_none() && answer.outcome == Some("Complete");
-                    if f.error.is_some() || f.replies.is_none() {
+                    if f.error.is_some() || f.mode == Mode::ReadOnly {
                         answer.receipt = None;
                     }
                     answer.status = if f.stopped.is_some() && !finished {
@@ -1322,6 +1568,10 @@ impl Agent {
                         answer.diagnostic =
                             evidence(&answer.error, std::mem::take(&mut f.diagnostic));
                     }
+                    // It may have ended long before this window opened.
+                    if let Some(took) = f.sent.and_then(|sent| f.run.lasted(sent)) {
+                        self.elapsed_seconds = took.as_secs();
+                    }
                     self.flight = None;
                     return true;
                 }
@@ -1331,4 +1581,4 @@ impl Agent {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

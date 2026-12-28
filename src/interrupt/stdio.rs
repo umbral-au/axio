@@ -189,7 +189,7 @@ fn child(case: &str) -> ! {
 /// Reads a prompt from a terminal as `axio ask` reads one from a pipe.
 /// `axio ask` itself refuses a terminal on stdin without reading it.
 fn read_terminal() -> u8 {
-    let turn = crate::start_turn().unwrap();
+    let (turn, _) = crate::start_turn().unwrap();
     let token = turn.stop_token();
     match crate::read_prompt(crate::stdio::input(&token)) {
         Ok(_) => 0,

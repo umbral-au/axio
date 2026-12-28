@@ -32,11 +32,62 @@ views. Linux and Windows share [Rust text views](../desktop/src/portable/mod.rs)
 for the composer, editor, review and conversation.
 
 For each confirmed agent turn the [agent adapter](../desktop/src/agent.rs) starts the bundled
-CLI in the project directory, passes the prompt on stdin and reads the
-versioned JSON Lines stream. The CLI owns credentials, tool permissions
-and session storage. By default the adapter denies `shell`, `write_file`
-and `edit_file`. It checks the final result against the turn and process
-outcomes.
+CLI in the project directory and reads its versioned JSON Lines stream.
+The CLI owns credentials, tool permissions and session storage. By
+default the adapter denies `shell`, `write_file` and `edit_file`. It
+checks the final result against the turn and process outcomes.
+
+Each turn has a folder of its own, `runs/ID` in the data folder, as
+private as the saved sessions. Desktop writes what to do in `about`, with
+a format number, and starts `axio --print --json --strict --desktop-run
+ID`, on macOS and Linux in its own process session. The stream goes to the
+file `record` and error output to `errors`. The
+[engine](../crates/axio-runtime/src/runs.rs) refuses a folder of another
+format and one that was used before, and on macOS and Linux one that
+others can open. It then holds `lock` for as long as it lives. The system
+releases a lock however its process ends, so a turn that died never looks
+alive. Desktop [reads the record](../desktop/src/agent/run.rs) from its
+start, whether or not this app started the turn, and ignores a last line
+that was never finished. It deletes the folder once it has read the
+result and no other window is reading it.
+
+A turn does not need the app that started it. [Closing the
+window](../desktop/src/closing.rs) asks whether to keep the turns at work
+going, stop them or cancel. It names up to eight and counts the rest. The
+answer covers only the turns it counted. Keeping them writes `keep` in
+each turn's folder, or in none of them if one cannot be written, and the
+window then stays open. If the system ends the app without a chance to
+ask, the app tells its turns to stop. After a crash or a forced quit they
+carry on, but nobody chose that, so none of them changes anything by
+itself. On Windows none of this has been tested. A turn started inside a
+job that ends its children would end with the app, a log-out may end it
+without a result, and nothing checks who else can open its folder.
+
+The next launch [finds each turn](../desktop/src/meanwhile.rs) that no
+window follows, reads it from the start and lists it in Activity with how
+it ended or what it waits for. A turn returns to its chat, or opens its
+project when chosen. The earlier messages load once its engine has let go
+of the session. A folder from another version can be named and stopped but
+not answered. A window that follows a turn makes a damaged `desktop` file
+again. If two apps do that at once, only the later file keeps the name, so
+the engine sees only that app. A folder in the file's place is moved aside
+and goes with the turn. A turn's folder that still cannot be followed stays
+for a week, and for as long as its engine works.
+
+[`axio runs`](../src/runs.rs) lists the turns that have not ended, oldest
+first. A turn is `starting` for up to a minute after Desktop sent it,
+`working` while its engine holds `lock`, `waiting` when the last question
+in its record has no answer file, and `stopping` once `stop` is there. The
+time of a waiting turn is when its record last grew. `--json` writes one
+object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
+`retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
+`null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
+`null`). It prints no prompt, reply, command or file name, and escapes
+control and direction characters in `project`. A turn from another version
+or with a damaged `about` has no `doing`. `axio runs stop ID` writes `stop`
+and waits up to 10 seconds for the lock. It exits 1 if the turn still works
+then, or had already ended, and 2 for an empty ID. The command cannot
+answer a question or write `keep`.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -45,12 +96,13 @@ request changes runs alone in that project until its child exits.
 Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
-For a turn with individual reviews, the bundled pair uses a private
-[duplex protocol](../src/ask/desktop.rs) over `--print --json --strict
---desktop-review`. The first input line is a JSON string containing the
-draft. Each `desktop.review` event carries a numbered request and the full
-file hunk or foreground command. Desktop waits for each request before
-writing exactly one answer. It never pipelines decisions. The reply
+A turn that can change something [asks first](../src/ask/desktop.rs).
+Each `desktop.review` event carries a numbered request and the full
+file hunk or foreground command. The answer is a file, `answer-N`, that
+appears whole and only once, so the first window to answer decides. The
+engine waits for it without a time limit. An answer that was there before
+its question, that is a link or that others could have written stops the
+turn. The reply
 contains the current integer `request` and boolean `allow`. A refusal
 can also carry a `note`, one visible line of at most 1,024 UTF-8 bytes.
 Duplicate keys, additional fields, stale numbers and notes on approvals
@@ -61,12 +113,38 @@ history and full exports can include it. The diagnostic, refusal event
 and final refusal summary give only the decision. Both sides
 [check the text](../src/ask/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
-The adapter checks the active run, open review and editor state. The CLI
-checks the rules before asking and rechecks the path and file snapshot
+The adapter checks the active run, open review and editor state. An
+approval counts only for a request that has been on screen for at least
+700 milliseconds, either whole [above its
+button](../desktop/src/question.rs) or open in the full view. Above the
+button goes a command of up to six rows, or a change of up to twelve lines
+that fit without wrapping, in printable ASCII only. A command there also
+has no two spaces in a row and no `;`, `&`, `|`, backtick, `$(`, `<(` or
+`>(`, not even in quotes. The full view says which of these it was. Any
+other command asks a second time after the full view. The time starts again when the request,
+its text or folder changes and when the window was not in front. Each
+request has a button of its own that takes no press before then, so a
+press that began earlier ends nowhere, and a held key does not count. The
+CLI checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
+
+The adapter keeps each message and step of a turn with the item id the
+engine gave it. Ids increase in start order, so the
+[conversation](../desktop/src/transcript.rs) merges both lists by id, and
+keeps doing so once the result arrives. Folding is state of the steps,
+set only while the view follows the end, and only the user's own click
+opens or closes a line.
+
+The `--json` stream carries tool output as the model gets it, so Desktop
+masks it on arrival and keeps nothing else. Both share the judgement of
+known tokens and private keys in [token.rs](../src/redact/token.rs).
+[Desktop's rules](../desktop/src/agent/redact.rs) also hide every other
+long value and then except paths, commits and test names. They first
+remove whole terminal sequences, which could split a name, and run on the
+whole output, before the chat leaves out its middle.
 
 A saved review turn with file edits can return a digest of the complete
 committed session log. Desktop keeps it with the run in memory. Its
@@ -82,10 +160,31 @@ undo checks before recording the outcome. A stale request cannot repair
 a torn log. Each file has a separate final check and rename or unlink.
 A concurrent filesystem change can still race that last operation.
 
-Stop asks for confirmation and checks the turn ID again.
-On macOS and Linux it sends SIGINT and allows a bounded wait for cleanup.
-On Windows it terminates the selected child, which can leave a partial
-session.
+A turn that works without asking still asks Desktop while an app follows
+it, which holds back changes to files with unsaved edits. Once the app is
+gone, the engine allows an action itself only if `keep` is there, and
+writes the same `answer-N` that the app would have. `keep` names the last
+question the app had seen, so one that was on screen still waits for its
+answer. Without `keep`, or with one that is damaged, is a link or that
+others could have written, the turn finishes its reply and what only
+reads, then waits at its next change. The next app to follow a turn
+deletes `keep`, so quitting asks again. It leaves the same questions to
+the user, whether or not the turn's project is open, until they answer or
+let the turn go on. After a crash that is every question. Deny rules and
+the request limit apply in the engine either way.
+
+File tools, searches and mentions refuse or skip every turn's folder, so
+a model cannot answer its own questions with them. A command the user
+allowed can do whatever the user can, so it could write an answer or
+`keep` there and approve a later action unseen. It gains no access that
+way. Closing this gap needs commands to run in a sandbox.
+
+Stop asks for confirmation and checks the turn ID again. It puts a file
+named `stop` in the turn's folder. The engine ends its commands, saves the
+session and writes its result. It does the same if the folder is deleted,
+since nobody could then answer or stop it. Desktop ends an engine it
+started if that takes over 3.5 seconds, and an engine ends itself after
+five. On macOS and Linux a log-out stops a turn in the same way.
 
 Each project owns its chats, file buffers and terminal. On request the
 [history reader](../desktop/src/saved.rs) runs the bundled CLI's
@@ -120,6 +219,17 @@ from HEAD or the index with each other or with files on disk. A
 the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
+Changed hidden files are compared last, so they never use up a limit that
+a listed file needs, and are only counted.
+
+The [workspace](../desktop/src/workspace.rs) lets one worker per project
+read Git for Changes. Opening the pane, a finished tool step that may have
+written and the end of a turn mark the snapshot out of date and ask for
+a refresh. No timer does. A request made during a read starts when it
+ends, and a view chosen meanwhile replaces that read's result. A refresh
+swaps the snapshot behind the list and moves the scroll offset with the
+file being read. If that file's patch changed, the old snapshot stays,
+marked out of date, and nothing in it can be staged or quoted.
 
 [Commit history](../desktop/src/changes/history.rs) lists up to 100
 commits reachable from HEAD and rechecks the selected full ID. For a
@@ -170,8 +280,12 @@ The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
 before switching tabs. Adding an expanded patch to a draft checks the
 project, chat, comparison, path and patch digest again before insertion.
-Only the explicit untracked view lists nonignored new files and reads
-eligible local text through the same guarded file reader. Unsaved edits have
+**All changes** and the untracked view list nonignored new files with one
+further Git call and read eligible local text through the same guarded
+file reader. One function adds new files to either list, so both screen
+them alike. Together the files of a combined list share the limits on
+files and patch text. The snapshot counts what it leaves out, and only
+an empty one that left nothing out counts as unchanged. Unsaved edits have
 a separate comparison against the editor's last loaded or saved text.
 It uses the same line alignment as Git previews. After trimming a shared
 prefix and suffix, both compare at most two million pairs of lines in
@@ -307,12 +421,19 @@ confirmation. An agent reply keeps message boundaries across retries.
 The result distinguishes a declined request from a failed turn and
 displays usage and estimated cost only when the engine supplies them.
 
-The latest finished agent turn can link to tracked project changes after
+The latest finished agent turn can link to all project changes after
 a successful write. The conversation rechecks its run ID and opens the
 existing project comparison on request, including other saved edits.
 The [shortcut guide](../desktop/src/picker/shortcuts.rs) renders the active
 build’s GPUI bindings. The picker provides no executable choice in this
 view.
+
+GPUI sends keys and menu commands along the path from the root to the
+focused element. If that element is no longer drawn, they stop at the
+root, above the app’s own handlers. `keep_keyboard` in
+[main.rs](../desktop/src/main.rs) runs only when GPUI reports that loss.
+It focuses the picker’s field, or else the surface in use, and falls back
+to the window’s own container.
 
 Each project owns up to four [terminal tabs](../desktop/src/work/terminals.rs).
 A tab keeps its name in memory and owns one [shell](../desktop/src/terminal.rs).
@@ -3550,7 +3671,8 @@ cannot ask, so it refuses those calls.
   A refusal does not end the run. By default a completed turn exits 0.
 - **Protected paths.** Rules never widen the file tools' own refusals.
   Writes inside `.git`, `.hg`, `.jj` and `.svn`, to links and to
-  hard-linked files fail even when a rule allows the call.
+  hard-linked files fail even when a rule allows the call. So does any
+  read or write in the [folder of a Desktop turn](#desktop).
 
 **Output.** Without `--json`, assistant text streams to stdout as it
 arrives, each fragment written in full before the next, with a line

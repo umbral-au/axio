@@ -2,6 +2,135 @@ use super::*;
 use crate::project::fixture;
 use std::time::{Duration, Instant};
 
+/// A shell script in place of the engine. `$run` is the turn's folder. The
+/// app's own arguments follow the script, so `$1` is the turn's id.
+#[cfg(unix)]
+pub(crate) fn stand_in(dir: &Path, script: &str) -> Command {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.env_clear()
+        .current_dir(dir)
+        .env("PATH", "/usr/bin:/bin")
+        .env("AXIO_DIR", dir.join("data"))
+        .arg("-c")
+        .arg(format!("run=\"$AXIO_DIR/runs/$1\"\n{script}"));
+    cmd
+}
+
+/// Script text that waits until the turn's folder holds `name`.
+#[cfg(unix)]
+pub(crate) fn awaiting(name: &str) -> String {
+    format!("until [ -e \"$run/{name}\" ]; do sleep 0.02; done")
+}
+
+/// A turn that an earlier window sent and nobody follows. `None` as its mode
+/// stands for another version. Its engine is at work until the file it holds
+/// is unlocked.
+pub(crate) fn left_behind(
+    data: &Path,
+    mode: Option<Mode>,
+    session: Option<&str>,
+    events: &[Value],
+) -> (PathBuf, std::fs::File) {
+    use std::io::Write;
+    let about = run::About {
+        mode: mode.unwrap_or(Mode::Review),
+        prompt: "check the tide".into(),
+        project: data.to_owned(),
+        session: session.map(str::to_owned),
+        used: String::new(),
+        started: SystemTime::now(),
+        known: true,
+    };
+    let (mut run, mut record, _errors) = run::Run::create(data, &about).unwrap();
+    for event in events {
+        writeln!(record, "{event}").unwrap();
+    }
+    let dir = run.dir().to_owned();
+    let mut held = crate::disk::create(&dir.join("lock")).unwrap();
+    held.lock().unwrap();
+    held.write_all(b"held\n").unwrap();
+    run.leave();
+    if mode.is_none() {
+        let other = std::fs::read_to_string(dir.join("about")).unwrap();
+        std::fs::write(
+            dir.join("about"),
+            other.replace("\"format\":1", "\"format\":2"),
+        )
+        .unwrap();
+    }
+    (dir, held)
+}
+
+/// A turn of a chat that Axio saved.
+pub(crate) fn recorded(prompt: &str) -> Answer {
+    Answer {
+        prompt: prompt.into(),
+        session: Some("bay".into()),
+        status: "Complete",
+        ..Default::default()
+    }
+}
+
+/// What an engine writes for a turn that ends by itself.
+pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
+    use serde_json::json;
+    vec![
+        json!({"type":"turn.started","session":session,"version":1}),
+        json!({"type":"item.completed","id":1,"item":{"type":"message","text":reply}}),
+        json!({"type":"turn.ended","outcome":"completed"}),
+        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}),
+    ]
+}
+
+#[test]
+fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
+    let data = fixture();
+    let (first, engine) = left_behind(
+        &data,
+        Some(Mode::ReadOnly),
+        None,
+        &whole_turn("bay", "Low."),
+    );
+    engine.unlock().unwrap();
+    // It took a minute, and that was two hours ago.
+    let about = std::fs::read_to_string(first.join("about")).unwrap();
+    let mut value: Value = serde_json::from_str(&about).unwrap();
+    let sent = value["started"].as_u64().unwrap() - 2 * 60 * 60 * 1000;
+    value["started"] = sent.into();
+    std::fs::write(first.join("about"), value.to_string()).unwrap();
+    let ended = SystemTime::UNIX_EPOCH + Duration::from_millis(sent) + Duration::from_secs(60);
+    let record = std::fs::File::options()
+        .append(true)
+        .open(first.join("record"))
+        .unwrap();
+    record.set_modified(ended).unwrap();
+
+    let mut agent = Agent::default();
+    let (project, continues) = agent.attach(&first).unwrap();
+    assert_eq!((project, continues), (data.to_path_buf(), false));
+    assert_eq!(agent.session.as_deref(), Some("bay"), "before any event");
+    finish(&mut agent);
+    assert_eq!(agent.activity(), "Complete · 1:00");
+    assert!(!first.exists());
+
+    let (next, engine) = left_behind(&data, Some(Mode::Review), Some("bay"), &[]);
+    let mut other = Agent::default();
+    assert!(other.attach(&next).unwrap().1, "its chat has a past");
+    agent.adopt(other);
+    assert_eq!(agent.history.len(), 2);
+    assert_eq!(agent.session.as_deref(), Some("bay"));
+    assert!(agent.target().is_some());
+    // The platform ends the app. The turn is asked to stop, and its folder
+    // tells the next launch about it.
+    agent.quit();
+    assert!(!agent.running() && next.join("stop").exists());
+    engine.unlock().unwrap();
+    let mut last = Agent::default();
+    last.attach(&next).unwrap();
+    assert!(last.session.is_some());
+    finish(&mut last);
+}
+
 #[test]
 fn an_unsent_first_turn_keeps_the_workspace_dirty_until_it_has_a_session() {
     let mut p = crate::project::Project::default();
@@ -22,16 +151,15 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     #[cfg(windows)]
     let mut cmd = {
         let mut c = Command::new(std::env::current_exe().unwrap());
-        c.args(["--exact", "agent::tests::sleeping_process"])
-            .env("AXIO_TEST_SLEEP", "yes");
+        c.args(["--exact", "agent::tests::sleeping_process", "--"])
+            .env("AXIO_TEST_SLEEP", "yes")
+            .env("AXIO_DIR", dir.join("data"));
         c
     };
     #[cfg(unix)]
-    let mut cmd = Command::new("/bin/sleep");
-    #[cfg(unix)]
-    cmd.env_clear().arg("60");
+    let mut cmd = stand_in(&dir, &awaiting("stop"));
     cmd.current_dir(&*dir);
-    a.start(cmd, "wait").unwrap();
+    a.start(cmd, Mode::ReadOnly, String::new(), "wait").unwrap();
     a.flight.as_mut().unwrap().started -= Duration::from_secs(65);
     assert!(a.pump());
     assert_eq!(a.elapsed(), "1:05");
@@ -83,7 +211,8 @@ fn bundled_engine_streams_resumes_and_stops_without_accessing_an_account() {
     let run = |a: &mut Agent, script_text: &str| {
         std::fs::write(&script, script_text).unwrap();
         let cmd = fixture_command(&dir, &data, &script);
-        a.start(cmd, "--test\nsecond line").unwrap();
+        a.start(cmd, Mode::ReadOnly, String::new(), "--test\nsecond line")
+            .unwrap();
     };
     run(
         &mut a,
@@ -148,8 +277,13 @@ fn agent_refuses_shell_and_file_writes_even_if_provider_requests_them() {
     let script = data.join("script.json");
     std::fs::write(&script,r#"{"replies":[[{"tool_call":{"id":"c1","name":"shell","arguments":{"command":"touch marker"}}},{"tool_call":{"id":"c2","name":"write_file","arguments":{"path":"touched.txt","content":"test"}}}],[{"text":"done"}]]}"#).unwrap();
     let mut a = Agent::default();
-    a.start(fixture_command(&dir, &data, &script), "fixture")
-        .unwrap();
+    a.start(
+        fixture_command(&dir, &data, &script),
+        Mode::ReadOnly,
+        String::new(),
+        "fixture",
+    )
+    .unwrap();
     finish(&mut a);
     assert!(!dir.join("marker").exists() && !dir.join("touched.txt").exists());
     assert_eq!(a.last().status, "Tool refused");
@@ -305,13 +439,15 @@ fn redaction_bounds_what_it_shows() {
 #[cfg(unix)]
 fn a_turn_that_cannot_start_says_why_and_keeps_only_redacted_output() {
     let dir = fixture();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear().current_dir(&*dir).arg("-c").arg(
+    let cmd = stand_in(
+        &dir,
         "echo 'No model is configured. Choose one with --model.' >&2; \
          echo 'Authorization: Bearer synthetic-token-0000aaaa1111' >&2; exit 2",
     );
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     finish(&mut agent);
     let answer = agent.last();
     assert_eq!(answer.status, "Could not start");
@@ -334,8 +470,13 @@ fn a_failed_turn_names_the_provider_and_shows_the_engine_error() {
     let script = data.join("script.json");
     std::fs::write(&script, r#"{"replies":[[{"text":"part"},{"fail":true}]]}"#).unwrap();
     let mut a = Agent::default();
-    a.start(fixture_command(&dir, &data, &script), "fixture")
-        .unwrap();
+    a.start(
+        fixture_command(&dir, &data, &script),
+        Mode::ReadOnly,
+        String::new(),
+        "fixture",
+    )
+    .unwrap();
     finish(&mut a);
     assert_eq!(a.last().status, "Turn failed");
     assert!(a.last().cause.contains("provider"), "{}", a.last().cause);
@@ -363,11 +504,21 @@ fn engine_reads_a_project_file_and_refuses_to_replace_a_busy_turn() {
     let script = data.join("script.json");
     std::fs::write(&script,r#"{"replies":[[{"tool_call":{"id":"read-1","name":"read_file","arguments":{"path":"README.md"}}}],[{"text":"checked"}]]}"#).unwrap();
     let mut a = Agent::default();
-    a.start(fixture_command(&dir, &data, &script), "check")
-        .unwrap();
+    a.start(
+        fixture_command(&dir, &data, &script),
+        Mode::ReadOnly,
+        String::new(),
+        "check",
+    )
+    .unwrap();
     assert!(
-        a.start(fixture_command(&dir, &data, &script), "replace")
-            .is_err()
+        a.start(
+            fixture_command(&dir, &data, &script),
+            Mode::ReadOnly,
+            String::new(),
+            "replace"
+        )
+        .is_err()
     );
     finish(&mut a);
     assert!(a.last().complete(), "{:?}", a.last().status);
@@ -385,13 +536,10 @@ fn engine_reads_a_project_file_and_refuses_to_replace_a_busy_turn() {
 #[cfg(unix)]
 fn an_engine_started_while_the_app_ignores_interrupts_can_still_be_interrupted() {
     let dir = fixture();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear()
-        .current_dir(&*dir)
-        .arg("-c")
-        .arg("kill -INT $$; echo survived > survived");
+    let cmd = stand_in(&dir, "kill -INT $$; echo survived > survived");
     let mut agent = Agent::default();
-    crate::work::ignoring_interrupts(|| agent.start(cmd, "check")).unwrap();
+    crate::work::ignoring_interrupts(|| agent.start(cmd, Mode::ReadOnly, String::new(), "check"))
+        .unwrap();
     finish(&mut agent);
     assert!(
         !dir.join("survived").exists(),
@@ -403,10 +551,15 @@ fn an_engine_started_while_the_app_ignores_interrupts_can_still_be_interrupted()
 #[cfg(unix)]
 fn closing_a_running_turn_allows_the_child_to_record_its_interruption() {
     let dir = fixture();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear().current_dir(&*dir).arg("-c").arg("trap '/bin/sleep 0.7; echo saved > interrupted; exit 130' INT; echo started > ready; while :; do /bin/sleep 0.02; done");
+    let stopped = awaiting("stop");
+    let cmd = stand_in(
+        &dir,
+        &format!("echo started > ready; {stopped}; sleep 0.7; echo saved > interrupted; exit 130"),
+    );
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(2);
     while !dir.join("ready").exists() {
         assert!(Instant::now() < end, "child did not start");
@@ -433,7 +586,12 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
             std::fs::write(&script, reply.to_string()).unwrap();
             let question = format!("local {i} request {round}");
             agent
-                .start(fixture_command(&folders[i], &data[i], &script), &question)
+                .start(
+                    fixture_command(&folders[i], &data[i], &script),
+                    Mode::ReadOnly,
+                    String::new(),
+                    &question,
+                )
                 .unwrap();
             assert_eq!(agent.pending_prompt(), Some(question.as_str()));
             if let Some(old) = previous[i] {
@@ -508,7 +666,13 @@ fn review_turn(dir: &Path, data: &Path, calls: Value) -> Agent {
         .env("AXIO_DEV_SCRIPT", script)
         .env("PATH", "/usr/bin:/bin");
     let mut a = Agent::default();
-    a.start(cmd, "first line\nsecond line").unwrap();
+    a.start(
+        cmd,
+        Mode::Review,
+        "Sample model".into(),
+        "first line\nsecond line",
+    )
+    .unwrap();
     a
 }
 
@@ -737,6 +901,8 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
             .agent
             .start(
                 fixture_command(&dir, &data, &script),
+                Mode::ReadOnly,
+                String::new(),
                 &format!("question {i}"),
             )
             .unwrap();
@@ -835,13 +1001,13 @@ fn review_rejects_invisible_controls_in_command_diff_and_path() {
     assert!(request("edit_file", "a", "-a\n+\tb\n").is_ok());
 }
 
-fn feed(answer: &mut Answer, events: &[Value]) {
+pub(super) fn feed(answer: &mut Answer, events: &[Value]) {
     for event in events {
         answer.event(event.to_string().as_bytes()).unwrap();
     }
 }
 
-fn begun() -> Answer {
+pub(super) fn begun() -> Answer {
     let mut answer = Answer::default();
     feed(
         &mut answer,
@@ -862,7 +1028,7 @@ fn completed(id: u64, text: &str) -> Value {
     serde_json::json!({"type":"item.completed","id":id,"item":{"type":"message","text":text},"stop":null})
 }
 
-fn call(id: u64, name: &str, arguments: Value) -> [Value; 2] {
+pub(super) fn call(id: u64, name: &str, arguments: Value) -> [Value; 2] {
     let item = |arguments: String| serde_json::json!({"type":"tool_call","call_id":format!("c{id}"),"name":name,"arguments":arguments});
     [
         serde_json::json!({"type":"item.started","id":id,"item":item(String::new())}),
@@ -1150,14 +1316,11 @@ fn scripted(events: &[Value], stderr: &str, code: u8) -> Agent {
     let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
     std::fs::write(dir.join("events"), lines).unwrap();
     std::fs::write(dir.join("errors"), stderr).unwrap();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear()
-        .current_dir(&*dir)
-        .arg("-c")
-        .arg(format!("cat errors >&2; cat events; exit {code}"))
-        .env("PATH", "/usr/bin:/bin");
+    let cmd = stand_in(&dir, &format!("cat errors >&2; cat events; exit {code}"));
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     finish(&mut agent);
     agent
 }
@@ -1422,13 +1585,15 @@ fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
     let late = opened(1, "reasoning");
     std::fs::write(dir.join("events"), format!("{start}\n{wait}\n")).unwrap();
     std::fs::write(dir.join("late"), format!("{late}\n")).unwrap();
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear().current_dir(&*dir).arg("-c").arg(
-        "trap 'cat late; /bin/sleep 0.4; exit 130' INT; cat events; while :; do /bin/sleep 0.02; done",
+    let stopped = awaiting("stop");
+    let cmd = stand_in(
+        &dir,
+        &format!("cat events; {stopped}; cat late; sleep 0.4; exit 130"),
     );
-    cmd.env("PATH", "/usr/bin:/bin");
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::ReadOnly, String::new(), "check")
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(3);
     while agent.last().notice.is_empty() {
         assert!(Instant::now() < end, "no wait was shown");
@@ -1449,8 +1614,8 @@ fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
     assert_eq!(agent.last().status, "Stopped");
 }
 
-/// Starts `script` in a shell that takes review decisions on standard input,
-/// with `events` in a file and `late` in another.
+/// Starts `script` in place of an engine that asks before each action, with
+/// `events` in a file and `late` in another.
 #[cfg(unix)]
 fn reviewed(events: &[Value], late: &[Value], script: &str) -> (Agent, crate::project::Fixture) {
     let dir = fixture();
@@ -1458,13 +1623,11 @@ fn reviewed(events: &[Value], late: &[Value], script: &str) -> (Agent, crate::pr
         let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
         std::fs::write(dir.join(name), lines).unwrap();
     }
-    let mut cmd = Command::new("/bin/sh");
-    cmd.env_clear()
-        .current_dir(&*dir)
-        .args(["-c", script, "sh", "--desktop-review"])
-        .env("PATH", "/usr/bin:/bin");
+    let cmd = stand_in(&dir, script);
     let mut agent = Agent::default();
-    agent.start(cmd, "check").unwrap();
+    agent
+        .start(cmd, Mode::Review, String::new(), "check")
+        .unwrap();
     (agent, dir)
 }
 
@@ -1553,7 +1716,7 @@ fn an_approved_action_past_the_visible_step_limit_still_warns_on_lost_results() 
         let (mut agent, _dir) = reviewed(
             &events,
             &late,
-            "cat events; read -r prompt; read -r decision; cat late; exit 3",
+            &format!("cat events; {}; cat late; exit 3", awaiting("answer-1")),
         );
         until(&mut agent, |a| a.pending_review().is_some());
         let run = agent.target().unwrap();
@@ -1573,9 +1736,8 @@ fn only_an_approved_action_may_have_partly_run() {
     events.extend(call(1, "shell", serde_json::json!({"command":"make"})));
     events.push(serde_json::json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}));
     for approve in [true, false] {
-        // The prompt is the first line and the decision the second.
-        let script = "cat events; read -r prompt; read -r decision; exit 3";
-        let (mut agent, _dir) = reviewed(&events, &[], script);
+        let next = awaiting(if approve { "answer-1" } else { "stop" });
+        let (mut agent, _dir) = reviewed(&events, &[], &format!("cat events; {next}; exit 3"));
         until(&mut agent, |a| a.pending_review().is_some());
         let run = agent.target().unwrap();
         if approve {
@@ -1608,7 +1770,7 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
     ];
     let none = serde_json::json!({});
     let complete = ended("completed", Value::Null, none.clone());
-    let closed = serde_json::json!({"error":"Could not read stdin."});
+    let closed = serde_json::json!({"error":"Could not read the answer from Desktop."});
     for (late, code, status) in [
         (&complete[..], 0, "Complete"),
         // Only a result the engine then exits on counts as confirmed.
@@ -1620,12 +1782,10 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
             130,
             "Stopped",
         ),
-        // Stop closes the reply pipe, which the engine can report first.
+        // The engine can report that it will get no answer first.
         (&ended("failed", "input".into(), closed), 1, "Stopped"),
     ] {
-        let script = format!(
-            "trap 'cat late; exit {code}' INT; cat events; while :; do /bin/sleep 0.02; done"
-        );
+        let script = format!("cat events; {}; cat late; exit {code}", awaiting("stop"));
         let (mut agent, _dir) = reviewed(&start, late, &script);
         until(&mut agent, |a| !a.last().text.is_empty());
         let run = agent.target().unwrap();
@@ -1709,8 +1869,11 @@ fn a_decline_sends_one_exact_frame_for_the_review_it_answers() {
             serde_json::json!({"request":1,"allow":false,"note":note}),
         ),
     ] {
-        let script = "cat events; read -r prompt; head -n 1 > sent; exit 3";
-        let (mut agent, dir) = reviewed(&events, &[], script);
+        let script = format!(
+            "cat events; {}; cat \"$run/answer-1\" > sent; exit 3",
+            awaiting("answer-1")
+        );
+        let (mut agent, dir) = reviewed(&events, &[], &script);
         until(&mut agent, |a| a.pending_review().is_some());
         let run = agent.target().unwrap();
         assert!(!agent.decline_with_note(run + 1, 1, "other run"));
@@ -1786,13 +1949,15 @@ fn turn_files_bind_to_the_reviewed_result_and_expire_on_new_input() {
         .env("AXIO_DIR", &*data)
         .env("AXIO_DEV_SCRIPT", next)
         .env("PATH", "/usr/bin:/bin");
-    chat.agent.start(cmd, "what changed?").unwrap();
+    chat.agent
+        .start(cmd, Mode::Review, String::new(), "what changed?")
+        .unwrap();
     assert!(chat.agent.turn_files().is_none());
     finish(&mut chat.agent);
     assert!(chat.agent.turn_files().is_none());
 }
 
-fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) -> Agent {
+pub(crate) fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) -> Agent {
     let script = data.join("script.json");
     std::fs::write(
         &script,
@@ -1812,12 +1977,11 @@ fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) -> Agent {
         .env("AXIO_DEV_SCRIPT", script)
         .env("PATH", "/usr/bin:/bin");
     let mut a = Agent::default();
-    a.start(cmd, "work").unwrap();
-    a.leave_alone();
+    a.start(cmd, Mode::Alone, String::new(), "work").unwrap();
     a
 }
 
-fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
+pub(crate) fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
     let end = Instant::now() + Duration::from_secs(8);
     while a.running() {
         a.pump();
@@ -1916,4 +2080,325 @@ fn agreed_access_covers_one_provider_and_carries_to_a_new_chat() {
     let agent = &p.chat().agent;
     assert!(agent.agreed("openai") == Some(Mode::Alone));
     assert!(agent.agreed("anthropic").is_none());
+}
+
+pub(super) fn answered(id: u64, status: &str, output: &str) -> Value {
+    serde_json::json!({"type":"item.completed","id":id + 1000,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":status,"output":output}})
+}
+
+/// A chat with one turn, whose text and links a test can compare.
+fn shown_turn(events: &[Value]) -> crate::project::Chat {
+    let mut answer = begun();
+    feed(&mut answer, events);
+    let mut chat = crate::project::Chat::default();
+    chat.agent.history.push(answer);
+    chat
+}
+
+/// What the turn shows below its header, a line for each line on screen.
+pub(super) fn below(chat: &crate::project::Chat) -> Vec<String> {
+    crate::transcript::blocks(chat, false)[2..]
+        .iter()
+        .flat_map(|b| b.text().lines().map(str::to_owned).collect::<Vec<_>>())
+        .collect()
+}
+
+pub(super) fn hrefs(chat: &crate::project::Chat, words: &str) -> Vec<String> {
+    crate::transcript::blocks(chat, false)
+        .iter()
+        .flat_map(|b| b.runs.clone())
+        .filter(|r| r.text == words)
+        .filter_map(|r| r.href)
+        .collect()
+}
+
+#[test]
+fn a_turn_shows_its_steps_and_text_in_the_order_they_arrived() {
+    let mut events = vec![
+        opened(1, "message"),
+        delta(1, "message", "First the size.\n\n```\na\n```"),
+        completed(1, "First the size.\n\n```\na\n```"),
+    ];
+    events.extend(call(2, "shell", serde_json::json!({"command":"wc -l"})));
+    events.push(answered(2, "failed", "no such file"));
+    events.extend([
+        opened(4, "message"),
+        delta(4, "message", "Now the readme.\n\n```\nb\n```"),
+    ]);
+    events.extend(call(
+        5,
+        "read_file",
+        serde_json::json!({"path":"README.md"}),
+    ));
+    events.push(answered(5, "done", ""));
+    events.extend([opened(7, "message"), delta(7, "message", "All good.")]);
+    let mut chat = shown_turn(&events);
+    let order = [
+        "First the size.",
+        "a",
+        "Command wc -l · Failed   Hide output",
+        "no such file",
+        "Now the readme.",
+        "b",
+        "Read file README.md · Done",
+        "All good.",
+    ];
+    assert_eq!(below(&chat), order);
+    let codes = |chat: &crate::project::Chat| -> Vec<String> {
+        crate::transcript::blocks(chat, false)
+            .into_iter()
+            .filter_map(|b| b.href)
+            .collect()
+    };
+    assert_eq!(codes(&chat), ["axio:code/0/0", "axio:code/0/1"]);
+    let copied = chat.agent.history[0].text.clone();
+
+    // The end of the turn moves nothing.
+    feed(
+        &mut chat.agent.history[0],
+        &ended(
+            "completed",
+            Value::Null,
+            serde_json::json!({"outcome":"tool_failed","exit_code":1}),
+        ),
+    );
+    assert_eq!(below(&chat), order);
+    let answer = &chat.agent.history[0];
+    assert_eq!(answer.text, copied);
+    assert_eq!(crate::transcript::code_in(answer, 0).as_deref(), Some("a"));
+    assert_eq!(crate::transcript::code_in(answer, 1).as_deref(), Some("b"));
+    assert_eq!(crate::transcript::code_in(answer, 2), None);
+}
+
+#[test]
+fn an_open_fence_ends_with_its_message_and_its_copy_link_matches() {
+    let mut events = vec![opened(1, "message"), delta(1, "message", "```\ncut off")];
+    events.extend(call(2, "read_file", serde_json::json!({"path":"a.rs"})));
+    events.extend([
+        opened(3, "message"),
+        delta(3, "message", "Then this.\n\n```\nwhole\n```"),
+    ]);
+    let chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        ["cut off", "Read file a.rs", "Then this.", "whole"]
+    );
+    let answer = &chat.agent.history[0];
+    assert_eq!(
+        crate::transcript::code_in(answer, 1).as_deref(),
+        Some("whole")
+    );
+}
+
+#[test]
+fn a_reply_sent_again_leaves_the_order_of_the_rest() {
+    let mut events = vec![opened(1, "message"), delta(1, "message", "One.")];
+    events.extend(call(2, "read_file", serde_json::json!({"path":"a.rs"})));
+    events.push(answered(2, "done", ""));
+    events.extend([opened(4, "message"), delta(4, "message", "Tw")]);
+    events.extend(call(5, "read_file", serde_json::json!({"path":"void.rs"})));
+    events.push(retrying(2, &[4, 5], serde_json::json!({"broken":true})));
+    events.extend([opened(6, "message"), delta(6, "message", "Two.")]);
+    events.extend(call(7, "read_file", serde_json::json!({"path":"b.rs"})));
+    let chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        ["One.", "Read file a.rs · Done", "Two.", "Read file b.rs"]
+    );
+}
+
+#[test]
+fn output_stays_folded_under_a_command_that_succeeded() {
+    let mut events = Vec::new();
+    for (id, status) in [(1, "done"), (3, "failed")] {
+        events.extend(call(
+            id,
+            "shell",
+            serde_json::json!({"command":format!("make {id}")}),
+        ));
+        events.push(answered(id, status, &format!("output {id}")));
+    }
+    let mut chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        [
+            "Command make 1 · Done   Show output",
+            "Command make 3 · Failed   Hide output",
+            "output 3"
+        ]
+    );
+    assert_eq!(hrefs(&chat, "Show output"), ["axio:step/0/1"]);
+    assert_eq!(hrefs(&chat, "Hide output"), ["axio:step/0/3"]);
+    for id in [1, 3] {
+        assert!(chat.agent.history[0].toggle(id));
+    }
+    assert_eq!(
+        below(&chat),
+        [
+            "Command make 1 · Done   Hide output",
+            "output 1",
+            "Command make 3 · Failed   Show output"
+        ]
+    );
+    // A step that is gone, or has nothing to show, takes no toggle.
+    assert!(!chat.agent.history[0].toggle(9));
+}
+
+#[test]
+fn more_than_five_finished_reads_in_a_row_become_one_line() {
+    let look = |id: u64, name: &str, target: &str, status: &str| {
+        let key = if name == "read_file" {
+            "path"
+        } else {
+            "pattern"
+        };
+        let mut events = call(id, name, serde_json::json!({key: target})).to_vec();
+        events.push(answered(id, status, "gone"));
+        events
+    };
+    let mut events = Vec::new();
+    for id in 1..=5 {
+        events.extend(look(id, "read_file", &format!("{id}.rs"), "done"));
+    }
+    let mut chat = shown_turn(&events);
+    chat.agent.fold();
+    assert_eq!(below(&chat).len(), 5, "five stay as they are");
+    // The same file again counts once.
+    feed(
+        &mut chat.agent.history[0],
+        &[
+            look(6, "read_file", "1.rs", "done"),
+            look(7, "search_files", "tide", "done"),
+        ]
+        .concat(),
+    );
+    // Nothing folds until the view says that nobody reads there.
+    assert_eq!(below(&chat).len(), 7);
+    chat.agent.fold();
+    assert_eq!(below(&chat), ["Read 5 files, searched 1 time   Show"]);
+    assert_eq!(hrefs(&chat, "Show"), ["axio:step/0/1"]);
+
+    // A step that did not end as Done, a command and a change keep their own
+    // lines, and so do the few reads between them.
+    let answer = &mut chat.agent.history[0];
+    feed(answer, &look(8, "read_file", "missing.rs", "failed"));
+    feed(answer, &look(9, "read_file", "9.rs", "done"));
+    feed(
+        answer,
+        &call(10, "read_file", serde_json::json!({"path":"10.rs"})),
+    );
+    chat.agent.fold();
+    let rest = [
+        "Read file missing.rs · Failed   Hide output",
+        "gone",
+        "Read file 9.rs · Done",
+        "Read file 10.rs",
+    ];
+    assert_eq!(below(&chat)[1..], rest);
+
+    // The line that was followed stays, with the steps under it.
+    assert!(chat.agent.history[0].toggle(1));
+    let open = below(&chat);
+    assert_eq!(open[0], "Read 5 files, searched 1 time   Hide");
+    assert_eq!(open[1], "Read file 1.rs · Done");
+    assert_eq!(open[7], "Search files tide · Done");
+    assert_eq!(open[8..], rest);
+    assert!(chat.agent.history[0].toggle(1));
+    assert_eq!(below(&chat)[1..], rest);
+}
+
+#[test]
+fn text_between_reads_keeps_them_in_separate_runs() {
+    let mut events = Vec::new();
+    for id in 1..=14u64 {
+        if id == 7 {
+            events.extend([opened(7, "message"), delta(7, "message", "Half way.")]);
+            continue;
+        }
+        events.extend(call(
+            id,
+            "find_files",
+            serde_json::json!({"pattern":format!("*.{id}")}),
+        ));
+        events.push(answered(id, "done", ""));
+    }
+    let mut chat = shown_turn(&events);
+    chat.agent.fold();
+    assert_eq!(
+        below(&chat),
+        [
+            "Searched 6 times   Show",
+            "Half way.",
+            "Searched 7 times   Show"
+        ]
+    );
+    // Opening one leaves the other folded.
+    assert!(chat.agent.history[0].toggle(1));
+    assert_eq!(below(&chat).len(), 9);
+}
+
+#[test]
+fn a_chat_says_when_more_steps_ran_than_it_shows() {
+    let mut events = Vec::new();
+    for id in 1..=130 {
+        events.extend(call(id, "shell", serde_json::json!({"command":"ls"})));
+        events.push(answered(id, "done", ""));
+    }
+    events.extend([opened(131, "message"), delta(131, "message", "Done.")]);
+    let mut chat = shown_turn(&events);
+    let shown = below(&chat);
+    assert_eq!(shown.len(), 130);
+    assert_eq!(
+        shown[128..],
+        [
+            "Only the first 128 steps are shown. 2 more followed.",
+            "Done."
+        ]
+    );
+    // A step of a reply that is sent again never ran.
+    let [started, _] = call(132, "shell", serde_json::json!({"command":"ls"}));
+    let answer = &mut chat.agent.history[0];
+    feed(answer, &[started]);
+    feed(
+        answer,
+        &[retrying(2, &[132], serde_json::json!({"broken":true}))],
+    );
+    assert_eq!(below(&chat)[128..129], shown[128..129]);
+}
+
+#[test]
+#[cfg(unix)]
+fn each_step_that_may_have_written_counts_once_it_ended() {
+    let result = |id: u64, status: &str| serde_json::json!({"type":"item.completed","id":id,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":status,"output":""}});
+    let mut events = Vec::new();
+    let mut step = |id, name, status: Option<&str>| {
+        events.extend(call(
+            id,
+            name,
+            serde_json::json!({"path":"a","command":"a"}),
+        ));
+        events.extend(status.map(|status| result(id, status)));
+        turn(events.clone(), "", 1).writes()
+    };
+    assert_eq!(step(1, "read_file", Some("done")), 0);
+    assert_eq!(step(2, "search_files", Some("failed")), 0);
+    assert_eq!(step(3, "write_file", Some("done")), 1);
+    assert_eq!(step(4, "edit_file", Some("not_run")), 1);
+    // A command can write and then fail.
+    assert_eq!(step(5, "shell", Some("failed")), 2);
+    assert_eq!(step(6, "shell", Some("interrupted")), 3);
+    assert_eq!(step(7, "another_tool", Some("done")), 4);
+    assert_eq!(step(8, "write_file", None), 4);
+    // Steps past the ones a reply lists still count.
+    let many = (9..140).flat_map(|id| {
+        let mut events = call(id, "read_file", Value::Null).to_vec();
+        events.push(result(id, "done"));
+        events
+    });
+    events.extend(many);
+    events.extend(call(140, "write_file", Value::Null));
+    events.push(result(140, "done"));
+    let agent = turn(events, "", 1);
+    assert!(agent.last().tools.iter().all(|s| s.id != 140));
+    assert!(agent.writes() > 4);
 }

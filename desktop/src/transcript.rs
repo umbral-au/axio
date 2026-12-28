@@ -5,8 +5,12 @@ mod reading;
 pub use reading::Reading;
 
 use super::{
+    agent::{
+        Answer, Piece, STEPS, Step,
+        redact::{around, left_out},
+    },
     markdown::{self, Block, Kind, Run},
-    project::Chat,
+    project::{Chat, Earlier},
     saved::Part,
 };
 #[cfg(axio_appkit)]
@@ -44,6 +48,8 @@ mod apple {
         fn axio_transcript_latest(view: *mut c_void);
         fn axio_transcript_start(view: *mut c_void);
         fn axio_transcript_follow(view: *mut c_void);
+        fn axio_transcript_hold(view: *mut c_void);
+        fn axio_transcript_following(view: *mut c_void) -> bool;
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
         fn axio_transcript_enter(view: *mut c_void, forward: bool);
         fn axio_transcript_activate(view: *mut c_void) -> bool;
@@ -189,6 +195,17 @@ mod apple {
             // SAFETY: the view validates the UTF-16 range before selecting it.
             unsafe { axio_transcript_restore(self.raw.as_ptr(), at, dy, start, end) }
         }
+        /// Keeps the rows on screen where they are at the next change, which
+        /// opens or closes something in view.
+        pub fn hold(&self) {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_hold(self.raw.as_ptr()) }
+        }
+        /// Whether the reader only waits for what comes next.
+        pub fn following(&self) -> bool {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_following(self.raw.as_ptr()) }
+        }
         /// Shows the end at the next change, wherever the view is scrolled to.
         pub fn follow(&self) {
             unsafe { axio_transcript_follow(self.raw.as_ptr()) }
@@ -240,6 +257,122 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
     blocks
 }
 
+// A line for each step or folded run, and the output that is open under it.
+fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
+    let mut lines = Vec::new();
+    let mut line = |out: &mut Vec<Block>, runs: Vec<Run>, output: Vec<Run>| {
+        if !lines.is_empty() {
+            lines.push(Run::new("\n", 0));
+        }
+        lines.extend(runs);
+        if !output.is_empty() {
+            out.push(Block::new(Kind::Label, std::mem::take(&mut lines)));
+            let mut code = Block::new(Kind::Code, output);
+            code.label = "Output, redacted".into();
+            out.push(code);
+        }
+    };
+    let toggle = |words: &str, step: &Step| {
+        [
+            Run::new("   ", 0),
+            Run::link(words, format!("axio:step/{answer}/{}", step.id)),
+        ]
+    };
+    for run in steps.chunk_by(|a, b| a.folded && b.folded) {
+        if run[0].folded {
+            let open = run.iter().any(|step| step.flipped);
+            let mut runs = vec![Run::new(looked(run), 0)];
+            runs.extend(toggle(if open { "Hide" } else { "Show" }, &run[0]));
+            line(out, runs, Vec::new());
+            if !open {
+                continue;
+            }
+        }
+        for step in run {
+            let mut runs = vec![Run::new(step.name, 0)];
+            if !step.target.is_empty() {
+                runs.push(Run::new(" ", 0));
+                // The leading `./` keeps a file name from reading as an action.
+                let href = step.file.as_ref().map(|file| format!("./{file}"));
+                runs.push(Run {
+                    text: step.target.clone(),
+                    style: markdown::CODE,
+                    href,
+                });
+            }
+            if !step.result.is_empty() {
+                let style = if step.result == "Done" {
+                    markdown::SUCCESS
+                } else {
+                    markdown::WARNING
+                };
+                runs.push(Run::new(format!(" · {}", step.result), style));
+            }
+            if !step.output.is_empty() {
+                let words = if step.open() {
+                    "Hide output"
+                } else {
+                    "Show output"
+                };
+                runs.extend(toggle(words, step));
+            }
+            if step.open() && step.all {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Show less", all(answer, step)));
+            }
+            line(out, runs, output(answer, step));
+        }
+    }
+    if !lines.is_empty() {
+        out.push(Block::new(Kind::Label, lines));
+    }
+}
+
+fn all(answer: usize, step: &Step) -> String {
+    format!("axio:all/{answer}/{}", step.id)
+}
+
+/// What shows of a step's output, with a line where some of it is left out.
+pub fn output(answer: usize, step: &Step) -> Vec<Run> {
+    match &step.gap {
+        _ if !step.open() => Vec::new(),
+        Some(gap) if !step.all => {
+            let said = left_out(&step.output, gap);
+            let [head, above, mark, below, tail] = around(&step.output, gap, &said);
+            vec![
+                Run::new([head, above].concat(), 0),
+                Run::new(format!("{mark}   "), markdown::MUTED),
+                Run::link("Show all", all(answer, step)),
+                Run::new([below, tail].concat(), 0),
+            ]
+        }
+        _ => vec![Run::new(step.output.clone(), 0)],
+    }
+}
+
+// What a folded run did, with each file counted once.
+fn looked(run: &[Step]) -> String {
+    let searches = run.iter().filter(|step| step.searched()).count();
+    let files: std::collections::HashSet<_> = run
+        .iter()
+        .filter(|step| !step.searched())
+        .map(|step| (&step.file, &step.target))
+        .collect();
+    let some = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    match (files.len(), searches) {
+        (0, searches) => format!("Searched {}", some(searches, "time")),
+        (files, 0) => format!("Read {}", some(files, "file")),
+        (files, searches) => format!(
+            "Read {}, searched {}",
+            some(files, "file"),
+            some(searches, "time")
+        ),
+    }
+}
+
+const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
+const SEEN: &str = "This question was open when you closed Axio, so it still waits for your answer. After that the turn goes on without asking.";
+
 /// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     // The approval view contains no provider-authored links or message blocks.
@@ -264,6 +397,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         return vec![
             label(title, markdown::BOLD),
             label(notice, markdown::WARNING),
+            label(crate::question::why(review), markdown::MUTED),
             Block::new(Kind::Code, vec![Run::new(review.preview.clone(), 0)]),
         ];
     }
@@ -354,6 +488,16 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             out.push(Block::new(Kind::Rule, Vec::new()));
         }
     }
+    let earlier = match chat.earlier {
+        Earlier::Shown => "",
+        Earlier::Waits if chat.agent.running() => "Earlier messages appear when this turn ends",
+        Earlier::Waits | Earlier::Reading => "Reading earlier messages…",
+        Earlier::Failed => "Earlier messages could not be read. They are still saved.",
+    };
+    if !earlier.is_empty() {
+        out.push(label(earlier, markdown::MUTED));
+        out.push(Block::new(Kind::Rule, Vec::new()));
+    }
     #[cfg(feature = "voice-local")]
     let local = |out: &mut Vec<Block>, after: usize| {
         for turn in chat.dialogue.turns.iter().filter(|t| t.after == after) {
@@ -386,7 +530,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if i == last
             && let Some(href) = chat.agent.changes_link()
         {
-            actions.push(Run::link("Review tracked changes", href));
+            actions.push(Run::link("Review all changes", href));
         }
         if reusable && i == last && !answer.complete() && chat.agent.latest_id != 0 {
             let (label, action) = if chat.note.is_empty() {
@@ -405,42 +549,21 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             markdown::MUTED
         };
         out.push(head(answer.status, style, actions));
-        if !answer.tools.is_empty() {
-            let mut runs = Vec::new();
-            for step in &answer.tools {
-                if !runs.is_empty() {
-                    runs.push(Run::new("  ·  ", 0));
-                }
-                runs.push(Run::new(step.name, 0));
-                if !step.target.is_empty() {
-                    runs.push(Run::new(" ", 0));
-                    // The leading `./` keeps a file name from reading as an action.
-                    let href = step.file.as_ref().map(|file| format!("./{file}"));
-                    runs.push(Run {
-                        text: step.target.clone(),
-                        style: markdown::CODE,
-                        href,
-                    });
-                }
-                if !step.result.is_empty() {
-                    let style = if step.result == "Done" {
-                        markdown::SUCCESS
-                    } else {
-                        markdown::WARNING
-                    };
-                    runs.push(Run::new(format!(" · {}", step.result), style));
-                }
-            }
-            out.push(Block::new(Kind::Label, runs));
-            for step in answer.tools.iter().filter(|step| !step.output.is_empty()) {
-                out.push(label(
-                    format!("{} · {} · redacted output", step.target, step.result),
+        let mut codes = 0;
+        for piece in answer.pieces() {
+            match piece {
+                Piece::Steps(range) => steps(&mut out, i, &answer.tools[range]),
+                Piece::Unlisted(more) => out.push(label(
+                    format!("Only the first {STEPS} steps are shown. {more} more followed."),
                     markdown::MUTED,
-                ));
-                out.push(Block::new(
-                    Kind::Code,
-                    vec![Run::new(step.output.clone(), 0)],
-                ));
+                )),
+                Piece::Text(text) => {
+                    // The links count the code blocks of the whole answer.
+                    let first = codes;
+                    let blocks = reply(text, |n| format!("axio:code/{i}/{}", first + n));
+                    codes += blocks.iter().filter(|b| b.kind == Kind::Code).count();
+                    out.extend(blocks);
+                }
             }
         }
         if !answer.cause.is_empty() {
@@ -471,12 +594,26 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 out.push(details);
             }
         }
-        out.extend(reply(&answer.text, |n| format!("axio:code/{i}/{n}")));
         if i == last
             && !chat.archived
             && let Some(target) = chat.agent.turn_files()
         {
             crate::turn_files::blocks(&mut out, target.run, chat.agent.turn_review.as_deref());
+        }
+        if i == last
+            && let Some(turn) = chat.agent.held()
+        {
+            let why = if chat.agent.alone() { SEEN } else { HELD };
+            out.push(Block::new(
+                Kind::Label,
+                vec![
+                    Run::new(why, markdown::WARNING),
+                    Run::new("   ", 0),
+                    Run::link("Go on without asking", format!("axio:go-on/{turn}")),
+                    Run::new("   ", 0),
+                    Run::link("Stop", format!("axio:stop/{turn}")),
+                ],
+            ));
         }
         for line in [&answer.notice, &answer.usage] {
             if !line.is_empty() {
@@ -498,10 +635,24 @@ pub fn code(text: &str, n: usize) -> Option<String> {
         .map(Block::text)
 }
 
+/// The text of the `n`th code block in a turn, counted as `blocks` does.
+pub fn code_in(answer: &Answer, n: usize) -> Option<String> {
+    answer
+        .pieces()
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Text(text) => Some(markdown::parse(text)),
+            _ => None,
+        })
+        .flatten()
+        .filter(|b| b.kind == Kind::Code)
+        .nth(n)
+        .map(|b| b.text())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{Answer, Step};
 
     #[test]
     fn fragments_stay_inert_and_actions_belong_to_the_page_on_display() {
@@ -685,7 +836,7 @@ mod tests {
         assert_eq!(steps.kind, Kind::Label);
         assert_eq!(
             steps.text(),
-            "Read file src/a.rs  ·  Find files **/*.rs  ·  Tool requested"
+            "Read file src/a.rs\nFind files **/*.rs\nTool requested"
         );
         let links: Vec<_> = steps
             .runs
@@ -747,6 +898,71 @@ mod tests {
         let shown = last(&chat);
         assert_eq!(shown.kind, Kind::Label);
         assert_eq!(shown.text(), "830 tokens in · 49 out");
+    }
+
+    #[test]
+    fn a_held_turn_offers_to_go_on_or_stop_and_says_where_its_past_is() {
+        use crate::agent::{Mode, tests};
+        let data = crate::project::fixture();
+        let start = tests::whole_turn("bay", "").swap_remove(0);
+        let (dir, engine) = tests::left_behind(
+            &data,
+            Some(Mode::Alone),
+            Some("bay"),
+            std::slice::from_ref(&start),
+        );
+        let mut chat = Chat {
+            earlier: Earlier::Waits,
+            ..Default::default()
+        };
+        chat.agent.attach(&dir).unwrap();
+        let shown = |chat: &Chat| {
+            let blocks = blocks(chat, false);
+            let runs: Vec<_> = blocks.iter().flat_map(|b| &b.runs).collect();
+            let links = runs
+                .iter()
+                .filter_map(|r| r.href.clone())
+                .collect::<Vec<_>>();
+            let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+            (text, links)
+        };
+        let turn = chat.agent.target().unwrap();
+        let (text, links) = shown(&chat);
+        assert!(text.contains("Earlier messages appear when this turn ends"));
+        assert!(text.contains("It waits before its next change"));
+        assert_eq!(
+            links,
+            [format!("axio:go-on/{turn}"), format!("axio:stop/{turn}")]
+        );
+        assert!(
+            chat.agent
+                .activity()
+                .contains("waits before its next change")
+        );
+        assert!(chat.agent.go_on(turn));
+        chat.earlier = Earlier::Shown;
+        let (text, links) = shown(&chat);
+        assert!(!text.contains("waits before") && !text.contains("Earlier"));
+        assert!(links.is_empty());
+        engine.unlock().unwrap();
+
+        // The user had this question on screen when they let the turn work on.
+        let ask = serde_json::json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
+        let (dir, _engine) = tests::left_behind(&data, Some(Mode::Alone), None, &[start, ask]);
+        std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
+        let mut chat = Chat::default();
+        chat.agent.attach(&dir).unwrap();
+        while chat.agent.pending_review().is_none() {
+            chat.agent.pump();
+        }
+        let turn = chat.agent.target().unwrap();
+        let (text, links) = shown(&chat);
+        assert!(text.contains("This question was open when you closed Axio"));
+        assert!(!text.contains("before you chose"));
+        assert_eq!(
+            links,
+            [format!("axio:go-on/{turn}"), format!("axio:stop/{turn}")]
+        );
     }
 }
 
