@@ -133,6 +133,9 @@ fn render(entry: &Entry, reasoning: &mut usize) -> String {
         Entry::Item(Item::Reasoning { text }) => {
             ("[reasoning]".to_owned(), text.as_str(), ITEM_LIMIT)
         }
+        Entry::Item(Item::Search { query, .. }) => {
+            ("[web search]".to_owned(), query.as_str(), ITEM_LIMIT)
+        }
         Entry::Item(Item::ToolCall {
             name, arguments, ..
         }) => (

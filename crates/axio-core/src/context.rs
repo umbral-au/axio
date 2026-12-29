@@ -96,6 +96,8 @@ impl Entry {
 fn item_bytes(item: &Item) -> usize {
     match item {
         Item::Steer { text } | Item::Message { text } | Item::Reasoning { text } => text.len(),
+        // Only the reply that searched uses what was found.
+        Item::Search { .. } => 0,
         Item::ToolCall {
             call_id,
             name,

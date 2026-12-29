@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use crate::context::{Entry, Prompt};
 use crate::tool::{Entry as Planning, Planned, plan};
-use crate::{Event, Item, ItemId, Reason, State, Status, Stop, StopToken, Stream, Tool, Turn};
+use crate::{
+    Event, Found, Item, ItemId, Reason, State, Status, Stop, StopToken, Stream, Tool, Turn,
+};
 
 /// A finite default for the number of requests in one turn. Hosts may
 /// choose another limit for each turn.
@@ -497,11 +499,15 @@ impl Run<'_> {
     fn close(&mut self, outcome: Result<(), Stop>) {
         if let Err(stop) = outcome {
             for (id, mut item) in std::mem::take(&mut self.open) {
-                if let Item::ToolResult { status, output, .. } = &mut item
-                    && *status == Status::Running
-                {
-                    *status = Status::Interrupted;
-                    *output = INTERRUPTED.into();
+                match &mut item {
+                    Item::ToolResult { status, output, .. } if *status == Status::Running => {
+                        *status = Status::Interrupted;
+                        *output = INTERRUPTED.into();
+                    }
+                    Item::Search { found, .. } if *found == Found::Running => {
+                        *found = Found::Failed;
+                    }
+                    _ => {}
                 }
                 let _ = (self.emit)(Event::ItemCompleted {
                     id,
