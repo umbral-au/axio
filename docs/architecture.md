@@ -32,7 +32,10 @@ words. It does no I/O and starts nothing: the caller owns the process and
 its pipes, files and time limits. It depends only on `serde_json`, and
 nothing uses it yet. Its docs list what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It cannot show steps
-or requests yet, so it declines every request. Its
+or requests yet, so it declines every request. A command that the person's
+own Codex rules allow, or the rules of a project they trust in Codex, runs
+without a question and outside the sandbox, in every mode, so Codex cannot
+promise to only read. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 
