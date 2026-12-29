@@ -4,20 +4,19 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::agent::Mode;
 use crate::choice::Catalogue;
+use crate::runner::shipped;
 use crate::work::queue::Flow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) -> bool {
-    let asked = handle
-        .update(cx, |app, w, cx| {
-            app.focus_editor(w, cx);
-            app.editor.raw.borrow_mut().insert(prompt);
-            app.act(Command::Ask, w, cx);
-            assert_eq!(app.confirming, w.has_active_prompt());
-            app.confirming
-        })
-        .unwrap();
+    let asked = shipped(handle, cx, |app, w, cx| {
+        app.focus_editor(w, cx);
+        app.editor.raw.borrow_mut().insert(prompt);
+        app.act(Command::Ask, w, cx);
+        assert_eq!(app.confirming, w.has_active_prompt());
+        app.confirming
+    });
     draw(handle, cx);
     asked
 }

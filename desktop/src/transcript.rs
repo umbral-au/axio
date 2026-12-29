@@ -408,7 +408,8 @@ fn looked(run: &[Step]) -> String {
 }
 
 const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
-const SEEN: &str = "This question was open when you closed Axio, so it still waits for your answer. After that the turn goes on without asking.";
+const SEEN: &str =
+    "This question still waits for your answer. After that the turn goes on without asking.";
 
 /// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
@@ -670,17 +671,20 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if i == last
             && let Some(turn) = chat.agent.held()
         {
-            let why = if chat.agent.alone() { SEEN } else { HELD };
-            out.push(Block::new(
-                Kind::Label,
-                vec![
-                    Run::new(why, markdown::WARNING),
-                    Run::new("   ", 0),
-                    Run::link("Go on without asking", format!("axio:go-on/{turn}")),
-                    Run::new("   ", 0),
-                    Run::link("Stop", format!("axio:stop/{turn}")),
-                ],
-            ));
+            let goes_on = chat.agent.alone();
+            let mut runs = vec![
+                Run::new(if goes_on { SEEN } else { HELD }, markdown::WARNING),
+                Run::new("   ", 0),
+            ];
+            if !goes_on {
+                runs.push(Run::link(
+                    "Go on without asking",
+                    format!("axio:go-on/{turn}"),
+                ));
+                runs.push(Run::new("   ", 0));
+            }
+            runs.push(Run::link("Stop", format!("axio:stop/{turn}")));
+            out.push(Block::new(Kind::Label, runs));
         }
         for line in [&answer.notice, &answer.usage] {
             if !line.is_empty() {
@@ -1000,7 +1004,7 @@ mod tests {
                 .activity()
                 .contains("waits before its next change")
         );
-        assert!(chat.agent.go_on(turn));
+        assert!(chat.agent.go_on(turn).unwrap());
         chat.earlier = Earlier::Shown;
         let (text, links) = shown(&chat);
         assert!(!text.contains("waits before") && !text.contains("Earlier"));
@@ -1018,12 +1022,10 @@ mod tests {
         }
         let turn = chat.agent.target().unwrap();
         let (text, links) = shown(&chat);
-        assert!(text.contains("This question was open when you closed Axio"));
+        assert!(text.contains("This question still waits for your answer"));
         assert!(!text.contains("before you chose"));
-        assert_eq!(
-            links,
-            [format!("axio:go-on/{turn}"), format!("axio:stop/{turn}")]
-        );
+        // It goes on after that anyway, so there is nothing to choose.
+        assert_eq!(links, [format!("axio:stop/{turn}")]);
     }
 }
 

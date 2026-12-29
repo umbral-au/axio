@@ -1,11 +1,60 @@
-// Linux uses an in-window prompt. Give it its own focus order so Tab cannot
-// leave a pending decision and reach a control behind it.
-use super::{FocusNext, FocusPrevious, theme::*};
+// Linux uses an in-window prompt, and so does `ask` everywhere. Give it its
+// own focus order so Tab cannot leave a pending decision and reach a control
+// behind it.
+use super::{FocusNext, FocusPrevious, question, theme::*};
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, PromptButton, PromptHandle,
-    PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle, Window, div,
-    prelude::*, px, rgba,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global,
+    PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
+    ScrollHandle, Window, div, prelude::*, px, rgba,
 };
+
+/// Whether every question shows in the window, not only those from `ask`.
+struct Everywhere;
+
+impl Global for Everywhere {}
+
+/// Shows every question in the window, for a system without a dialog of its
+/// own and for the window trials.
+#[cfg(any(target_os = "linux", feature = "navigation-trial"))]
+pub fn everywhere(cx: &mut App) {
+    cx.set_global(Everywhere);
+    cx.set_prompt_builder(prompt);
+}
+
+/// Leaves questions to the system again, as in the app on macOS and Windows.
+#[cfg(feature = "navigation-trial")]
+pub fn as_shipped(cx: &mut App) {
+    if cx.has_global::<Everywhere>() {
+        cx.remove_global::<Everywhere>();
+    }
+    cx.reset_prompt_builder();
+}
+
+/// Asks something whose answer can give an agent rights or send to a provider.
+/// It always shows in the window with the keyboard on Cancel, because a
+/// system's dialog can start elsewhere. On macOS, Space presses the last
+/// button. Each answer carries what it stands for, so a list that varies
+/// cannot mix them up.
+pub fn ask<T: 'static>(
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, T)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    let mut buttons = vec![PromptButton::cancel("Cancel")];
+    let mut meanings = vec![None];
+    for (label, meaning) in answers {
+        buttons.push(PromptButton::new(label));
+        meanings.push(Some(meaning));
+    }
+    cx.set_prompt_builder(prompt);
+    let reply = window.prompt(PromptLevel::Info, title, Some(detail), &buttons, cx);
+    if !cx.has_global::<Everywhere>() {
+        cx.reset_prompt_builder();
+    }
+    async move { meanings.into_iter().nth(reply.await.ok()?)? }
+}
 
 pub fn prompt(
     level: PromptLevel,
@@ -29,8 +78,18 @@ pub fn prompt(
         cancel,
         scroll: ScrollHandle::new(),
     });
-    // The scroll extent is known after layout.
-    view.update(cx, |_, cx| cx.on_next_frame(window, |_, _, cx| cx.notify()));
+    #[cfg(axio_appkit)]
+    let words = format!("{title} {}", detail.unwrap_or_default());
+    view.update(cx, |_, cx| {
+        cx.on_next_frame(window, move |_, _, cx| {
+            // VoiceOver may name only the button that has the keyboard, and it
+            // says this after that.
+            #[cfg(axio_appkit)]
+            super::transcript::announce(&words);
+            // The scroll extent is known after layout.
+            cx.notify()
+        })
+    });
     handle.with_view(view, window, cx)
 }
 
@@ -118,8 +177,13 @@ impl Render for Decision {
                     .px(px(12.))
                     .py(px(7.))
                     .child(label.clone())
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(PromptResponse(index));
+                    .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+                        // A key held since before the button had the keyboard
+                        // was not meant for it.
+                        let held = event.is_keyboard() && !question::tapped(cx);
+                        if index == view.cancel || !held {
+                            cx.emit(PromptResponse(index));
+                        }
                         cx.stop_propagation();
                     }))
             });
@@ -173,7 +237,7 @@ impl Render for Decision {
                 )
             })
             .child(actions);
-        div()
+        question::followed(div())
             .key_context("Decision")
             .absolute()
             .inset_0()
