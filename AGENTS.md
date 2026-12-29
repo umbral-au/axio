@@ -26,8 +26,8 @@ limits. CLI tests are in `tests/cli.rs`.
   capability's behaviour updates its status and evidence in the same PR.
 - Describe Axio in its own terms. Do not compare Axio with other coding
   agents or cite them as design references in the repository. Open
-  protocols and formats that Axio implements, and development tools the
-  project uses, are fine to name.
+  protocols and formats that Axio implements, agents that Axio can run,
+  and development tools the project uses, are fine to name.
 
 ## Orchestration and pull requests
 

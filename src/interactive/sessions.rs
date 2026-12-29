@@ -6,7 +6,7 @@
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
-use axio_runtime::session::{FORMAT, Store, Summary};
+use axio_runtime::session::{Store, Summary};
 use axio_term::{Key, KeyCode, Modifiers, Style};
 
 use super::{BOLD, CHOSEN, DIM};
@@ -34,7 +34,7 @@ pub(super) struct Sessions {
     query: String,
     matches: Vec<usize>,
     picked: usize,
-    note: Option<&'static str>,
+    note: Option<String>,
 }
 
 /// Lists the sessions of `workspace` other than `current`. An error is
@@ -193,7 +193,7 @@ impl Sessions {
                         whens[index], sizes[index]
                     );
                     if let Some(tag) = tag(row) {
-                        text.push_str(tag);
+                        text.push_str(&tag);
                         text.push_str(" · ");
                     }
                     match &row.first {
@@ -220,7 +220,7 @@ impl Sessions {
                     &format!("ID {} · {}/{}", rows[picked].id, picked + 1, rows.len()),
                     DIM,
                 ));
-                out.push(line(self.note.unwrap_or(HINT), DIM));
+                out.push(line(self.note.as_deref().unwrap_or(HINT), DIM));
             }
         }
         (out, column)
@@ -228,32 +228,34 @@ impl Sessions {
 }
 
 /// Why a session cannot be continued here, if it cannot.
-fn refusal(summary: &Summary) -> Option<&'static str> {
-    if summary.format > FORMAT {
-        Some(
-            "That session was written by a newer version of Axio, so it cannot be continued \
-             here.",
-        )
+fn refusal(summary: &Summary) -> Option<String> {
+    let reason = if summary.newer() {
+        "That session was written by a newer version of Axio, so it cannot be continued here."
+    } else if let Some(agent) = &summary.agent {
+        return Some(crate::session::belongs(&agent.name));
     } else if summary.locked {
-        Some("That session is open in another Axio. Close it there, or choose another.")
+        "That session is open in another Axio. Close it there, or choose another."
     } else if summary.damaged {
-        Some("That session's log is damaged. Start with --session and its id to open it read-only.")
+        "That session's log is damaged. Start with --session and its id to open it read-only."
     } else {
-        None
-    }
+        return None;
+    };
+    Some(reason.to_owned())
 }
 
-/// The short state a row shows before the prompt, if any.
-pub(crate) fn tag(summary: &Summary) -> Option<&'static str> {
-    if summary.format > FORMAT {
-        Some("newer format")
+/// The short state a row shows before the prompt, if any, or the agent the
+/// session belongs to.
+pub(crate) fn tag(summary: &Summary) -> Option<String> {
+    let state = if summary.newer() {
+        "newer format"
     } else if summary.locked {
-        Some("in use")
+        "in use"
     } else if summary.damaged {
-        Some("damaged")
+        "damaged"
     } else {
-        None
-    }
+        return summary.agent.as_ref().map(|agent| one_line(&agent.name));
+    };
+    Some(state.to_owned())
 }
 
 /// How long ago `then` was, in the largest whole unit.

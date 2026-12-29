@@ -13,7 +13,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axio_core::{Item, Picture, Source, Status};
-use axio_runtime::session::{Body, FORMAT, Log, Record, Store, Summary};
+use axio_runtime::session::{Body, Delivery, Log, Record, Store, Summary, deliveries};
 use serde_json::json;
 
 use crate::interactive::sessions::{one_line, tag, turns};
@@ -391,7 +391,7 @@ fn list(store: &Store, workspace: &str, mut flags: Flags) -> u8 {
     let mut out = String::new();
     if flags.json {
         for row in rows {
-            let state = if row.format > FORMAT {
+            let state = if row.newer() {
                 "newer_format"
             } else if row.locked {
                 "in_use"
@@ -408,6 +408,10 @@ fn list(store: &Store, workspace: &str, mut flags: Flags) -> u8 {
                 "state": state,
                 "turns": row.turns,
             });
+            if let Some(agent) = &row.agent {
+                object["agent"] =
+                    json!({"id": agent.id, "kind": agent.kind, "name": one_line(&agent.name)});
+            }
             if let Some(found) = matches.remove(&row.id) {
                 object["match"] = found;
             }
@@ -463,7 +467,7 @@ fn table(rows: &[Summary]) -> String {
             row.id
         ));
         if let Some(tag) = tag(row) {
-            out.push_str(tag);
+            out.push_str(&tag);
             out.push_str(" · ");
         }
         match &row.first {
@@ -616,7 +620,7 @@ fn save(path: &str, text: &str) -> u8 {
 
 enum Part {
     /// What the user sent, and how many of its bytes they typed. The rest
-    /// says which pictures came with it.
+    /// says which pictures came with it, and if it did not reach the agent.
     Question(String, usize),
     Reply(String),
     Interrupted,
@@ -679,21 +683,27 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(
             _ => None,
         })
         .collect();
+    let states = deliveries(&log.records);
     let mut parts = Vec::new();
     let mut messages = Vec::new();
     for record in &chain {
+        let arrival = match states.get(&record.seq) {
+            Some(Delivery::NotArrived) => "\n\n(This message did not arrive.)",
+            Some(Delivery::Sending) => "\n\n(Nobody knows whether this message arrived.)",
+            Some(Delivery::Arrived) | None => "",
+        };
         match &record.body {
             Body::Prompt { text, pictures, .. } => {
                 messages.push((parts.len(), 0));
                 let text = clean(text, redactor);
                 let typed = text.len();
-                parts.push(Part::Question(text + &shown(pictures), typed));
+                parts.push(Part::Question(text + &shown(pictures) + arrival, typed));
             }
             Body::Item(Item::Steer { text }, _) => {
                 messages.push((parts.len(), 0));
                 let text = clean(text, redactor);
                 let typed = text.len();
-                parts.push(Part::Question(text, typed));
+                parts.push(Part::Question(text + arrival, typed));
             }
             Body::Item(Item::Message { text }, _) => {
                 let out = answer(&mut parts);
@@ -783,6 +793,10 @@ fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {
         "# Session {id}\n\nStarted {}.\n",
         timestamp(started, ' ', " UTC", false)
     );
+    let agent = match &log.header.agent {
+        Some(agent) => one_line(&agent.name),
+        None => "Axio".to_owned(),
+    };
     let mut answered = true;
     for part in parts {
         match part {
@@ -792,7 +806,7 @@ fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {
             }
             Part::Reply(text) => {
                 if !answered {
-                    out.push_str("\n## Axio\n");
+                    out.push_str(&format!("\n## {agent}\n"));
                     answered = true;
                 }
                 out.push_str(&text);

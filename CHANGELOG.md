@@ -84,6 +84,11 @@ adds its entry under Unreleased.
   reply and says why. Not tried together with Axio's own tools on a real
   plan yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- Axio keeps a chat that another coding agent answers apart from its
+  own. It lists, searches, exports and deletes one like any other, but
+  never goes on with it under its own model. Nothing makes such a chat
+  yet
+  ([#256](https://github.com/umbral-au/axio/pull/256)).
 - [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because
@@ -130,6 +135,10 @@ adds its entry under Unreleased.
   beyond that. A change refused for its length or for characters that do
   not show now says which
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- Only one turn from Desktop at a time changes files in a folder, also
+  across windows and after a window closed. Turns that only read share
+  it. If the folder is taken, the new turn says so and sends nothing
+  ([#253](https://github.com/umbral-au/axio/pull/253)).
 - [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
   in Desktop. A file of more than about 1,400 lines with changes in
   several places appeared as one removed and one added block with almost
