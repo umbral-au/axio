@@ -1259,7 +1259,8 @@ do…** in Commands. That sends nothing.
 
 A question that gives an agent rights or sends something opens inside the
 window, with the keyboard on **Cancel**. Return, Space or a key you hold
-down gives and sends nothing. Tab moves to the other answers.
+down gives and sends nothing. Tab moves to the other answers, and a short
+press of Space or Return chooses one.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -1691,7 +1692,8 @@ counts the rest. Your answer covers all of them:
 Axio asks each time. If you would lose unsaved work, it asks about that
 first. Open terminals always stop. With **Keep working**, Axio first reads
 what your agents have written so far. If that takes longer than about a
-second, it stays open and nothing changes. Try again in a moment.
+second, it stays open and your agents go on as before. Try again in a
+moment.
 
 While Axio is closed:
 

@@ -1736,6 +1736,13 @@ impl Render for Axio {
         row()
             .size_full()
             .key_context("Axio")
+            .capture_key_down(cx.listener(|app, e: &gpui::KeyDownEvent, _, _| {
+                app.press
+                    .down(&e.keystroke.key, e.is_held, std::time::Instant::now());
+            }))
+            .capture_key_up(cx.listener(|app, e: &gpui::KeyUpEvent, _, _| {
+                app.press.up(&e.keystroke.key, std::time::Instant::now());
+            }))
             // The editor can own keyboard focus while the pointer is over the grid.
             .when_some(grid, |s, frame: std::rc::Rc<terminal_click::Frame>| {
                 s.on_modifiers_changed(cx.listener(
@@ -2882,17 +2889,14 @@ impl Axio {
             let face =
                 face(gpui::ElementId::Name(id.into()), label, Icon::Check, false).aria_label(once);
             if self.asked.as_ref().is_some_and(|asked| asked.ready) {
-                face.on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, _| {
-                    app.press.down(event.is_held, std::time::Instant::now());
-                }))
-                .on_click(cx.listener(
-                    move |app, event: &gpui::ClickEvent, window, cx| {
-                        let held = event.is_keyboard() && !app.press.up(std::time::Instant::now());
+                face.on_click(
+                    cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                        let held = event.is_keyboard() && !app.press.tapped();
                         if event.click_count() == 1 && !held {
                             app.act(Command::DecideAction(run, request, true), window, cx);
                         }
-                    },
-                ))
+                    }),
+                )
             } else {
                 face.opacity(0.6)
             }

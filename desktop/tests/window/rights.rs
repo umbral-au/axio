@@ -106,7 +106,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // Nor does a key that is held on an answer, or that was already down when
     // the keyboard came to it.
     for key in ["space", "enter"] {
-        for early in [false, true] {
+        // X11 does not mark a repeated press, and the first takes a while.
+        for (early, marked) in [(false, true), (true, true), (true, false)] {
             ask(handle, cx);
             if early {
                 down(handle, cx, key, false);
@@ -115,7 +116,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 list_key(handle, cx, "tab");
             }
             if early {
-                down(handle, cx, key, true);
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                down(handle, cx, key, marked);
                 up(handle, cx, key);
             } else {
                 hold(handle, cx, key, 5);

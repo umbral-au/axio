@@ -173,7 +173,7 @@ impl Render for Decision {
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
                         // A key held since before the button had the keyboard
                         // was not meant for it.
-                        let held = event.is_keyboard() && !view.press.up(Instant::now());
+                        let held = event.is_keyboard() && !view.press.tapped();
                         if index == view.cancel || !held {
                             cx.emit(PromptResponse(index));
                         }
@@ -241,13 +241,16 @@ impl Render for Decision {
             .items_center()
             .justify_center()
             .child(panel)
+            .capture_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, _| {
+                view.press.down(&e.keystroke.key, e.is_held, Instant::now());
+            }))
+            .capture_key_up(cx.listener(|view, e: &gpui::KeyUpEvent, _, _| {
+                view.press.up(&e.keystroke.key, Instant::now());
+            }))
             .on_action(cx.listener(|view, _: &FocusNext, w, cx| view.cycle(false, w, cx)))
             .on_action(cx.listener(|view, _: &FocusPrevious, w, cx| view.cycle(true, w, cx)))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, cx| {
                 let key = &e.keystroke;
-                if matches!(key.key.as_str(), "space" | "enter") {
-                    view.press.down(e.is_held, Instant::now());
-                }
                 if key.modifiers != Default::default() {
                     return;
                 }
