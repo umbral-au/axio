@@ -311,11 +311,19 @@ fn a_message_that_was_not_sent_stays_on_disk_even_without_room_in_the_queue() {
     send(&mut p);
     assert_eq!(turns(), 1);
 
+    // The copy of a message just like it, in another chat, is not its own.
+    let twin = p.work.chats[0].follow_ups[0].clone();
+    let last = p.work.chats.last_mut().unwrap();
+    last.follow_ups = [twin].into();
+    assert_eq!(p.save_queues(drafts::now()).unwrap(), 1);
+    send(&mut p);
+    assert_eq!(turns(), 2);
+
     // Nobody can tell what is in a copy that something else changed.
     for dir in std::fs::read_dir(data.join("desktop/queues")).unwrap() {
         let copy = dir.unwrap().path().join("queues.json");
         std::fs::write(copy, "changed elsewhere").unwrap();
     }
     send(&mut p);
-    assert_eq!(turns(), 2);
+    assert_eq!(turns(), 3);
 }

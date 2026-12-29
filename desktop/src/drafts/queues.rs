@@ -177,6 +177,17 @@ impl Queues {
         self.saved.iter().any(|row| row.items.contains(item))
     }
 
+    // Whether every message like `item` has a copy. The same text can wait in
+    // two chats, and then nobody can tell whose copy one is.
+    fn covers(&self, item: &FollowUp, chats: &[Chat]) -> bool {
+        let like = |rows: &[Row]| {
+            let items = rows.iter().flat_map(|row| &row.items);
+            items.filter(|i| *i == item).count()
+        };
+        let open = chats.iter().flat_map(|chat| &chat.follow_ups);
+        like(&self.saved) >= like(&self.waiting) + open.filter(|i| *i == item).count()
+    }
+
     fn save(&mut self, chats: &mut [Chat], now: u64) -> io::Result<usize> {
         let result = self.update(chats, now);
         self.failed = result.is_err();
@@ -349,7 +360,9 @@ impl Project {
     pub fn next_is_copied(&mut self, n: usize) -> bool {
         let saved = self.save_queues(now());
         match (&self.queues, self.work.chats[n].follow_ups.front()) {
-            (Some(queues), Some(item)) => item.private || saved.is_ok() && queues.contains(item),
+            (Some(queues), Some(item)) => {
+                item.private || saved.is_ok() && queues.covers(item, &self.work.chats)
+            }
             _ => true,
         }
     }
