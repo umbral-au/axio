@@ -1094,18 +1094,23 @@ project's main folder is open in this window. The sidebar has one heading
 for them. Its chats are in one list, pinned ones first and then the
 newest. A chat that works in a worktree shows its branch on a second line.
 Without a branch it shows the folder's name and **(detached)**.
-Search, archived and saved chats cover all of them. A search for the
-branch finds the worktree's chats. A folded heading sums up every chat
-below it.
+Search and archived chats cover all of them. So do saved chats while one
+of these folders is on screen. A search for the branch finds the
+worktree's open chats. A folded heading sums up every chat below it.
 
 The same names appear in Commands, **Activity**, questions about closing
 and turns that went on after Axio closed: the project, the branch and the
 chat. The button below the prompt shows the branch a chat works on, so
 you can check it before you send. **New chat** always starts in the main
 folder. To start one beside a worktree's chat, choose
-**New chat in this worktree** in Commands. A chat that was never used
-leaves the list when you move on, and Axio returns to it for the next new
-chat in that folder.
+**New chat in this worktree** in Commands. In the same folder a new chat
+may do what the chat on screen may. In another folder Axio asks again when
+you send.
+
+While a worktree is open, a chat that was never used leaves the list when
+you move on. It stays if its folder has unsaved edits, an open terminal or
+copies to recover and no other chat leads there. Axio takes back what a
+chat without a row was allowed to do.
 
 Each folder keeps its own files, Changes, terminals, drafts and follow-ups.
 Agents can work in several worktrees at once. In one folder, only one
@@ -1118,9 +1123,10 @@ uses Git in one of them, all stay open and a message names it. In a
 worktree's chat, **Close project…** closes that worktree alone. Folders
 and branches stay on disk. **Remove Project…** applies to one folder.
 
-Axio reads this from Git's own records each time a folder opens and when
-its branch may have changed. It doesn't save it, and it never opens a
-folder because of it. If the main folder isn't open, or the records don't
+Axio reads this from Git's own records right after a folder opens and when
+its branch may have changed. On a slow disk the worktree has a heading of
+its own until then. Axio doesn't save this, and it never opens a folder
+because of it. If the main folder isn't open, or the records don't
 belong to the folder, a worktree appears as a project of its own. So does
 a submodule.
 

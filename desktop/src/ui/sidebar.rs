@@ -288,12 +288,10 @@ impl Axio {
                 continue;
             }
             let p = self.project();
+            // Each folder has recovery copies of its own.
+            let own = |label: &str| in_branch(label, group::branch(&self.projects, self.index));
             if here && !self.archived && query.is_empty() && (p.recoverable || p.drafts.is_some()) {
-                // Each folder has recovery copies of its own.
-                let label = in_branch(
-                    p.drafts.as_ref().map_or("Recover workspace…", |r| r.label),
-                    group::branch(&self.projects, self.index),
-                );
+                let label = own(p.drafts.as_ref().map_or("Recover workspace…", |r| r.label));
                 items.push(
                     button(
                         "project-recovery",
@@ -311,7 +309,7 @@ impl Axio {
                 items.push(
                     button(
                         "project-queues",
-                        "Recover follow-ups…",
+                        own("Recover follow-ups…"),
                         Icon::History,
                         Command::FollowUpRecovery,
                         cx,

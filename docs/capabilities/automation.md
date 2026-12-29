@@ -1161,9 +1161,13 @@ permission modes keep working names until the first terminal release.
       draft. Say when the provider's variable comes first.
   72. List a project and its open worktrees under one heading, in one
       order for the screen and the keyboard. Name a worktree's chat by
-      its project and branch in every list and question, and show the
-      branch beside the prompt before sending. Start new chats in the
-      main folder unless asked otherwise. Close the project with its
+      its branch there, by project and branch in Commands, in Activity
+      and in the question about agents at work, and show the branch
+      beside the prompt before sending. Keep a row for a worktree with
+      unsaved edits, an open terminal or copies to recover. Start new
+      chats in the main folder unless asked otherwise. Only one in the
+      same folder may do what the chat on screen may, and an unused chat
+      without a row keeps no permission. Close the project with its
       worktrees after one question, or none of them. Read the relation
       from Git's records without starting Git, save nothing about it and
       open no folder because of it. Without its main folder, or with
@@ -1172,15 +1176,18 @@ permission modes keep working names until the first terminal release.
       writer at a time.
 - **Verification for 72.** [Group tests](../../desktop/src/group.rs) read
   records that Git wrote, for named, detached and nested worktrees and a
-  submodule, and refuse copied, moved and altered ones. They cover the
-  order of the list, unused chats, saved chats and writers in two
-  folders. [Agent tests](../../desktop/src/agent/tests.rs) let the engine
-  write in both at once. [Recovery tests](../../desktop/src/drafts/tests.rs)
-  close a group whole or not at all, and [place tests](../../desktop/src/drafts/place/tests.rs)
+  submodule, and refuse copied, moved and altered ones and links to a
+  name with hidden characters. They cover the order of the list, unused
+  chats and what they may do, saved chats and writers in two folders.
+  [Agent tests](../../desktop/src/agent/tests.rs) let the engine write in
+  both at once. [Recovery tests](../../desktop/src/drafts/tests.rs)
+  close a group whole or not at all, without stopping the worker that
+  saves drafts, and [place tests](../../desktop/src/drafts/place/tests.rs)
   restore one from a list that says nothing about it and know when the
   next window is full. [Picker tests](../../desktop/src/picker.rs) cover
   the names. The [window trial](../../desktop/tests/window/worktrees.rs)
-  walks and folds the list, starts chats in both folders and closes them.
+  walks and folds the list, starts chats in both folders, checks that no
+  permission comes back with an unused one and closes them.
 - **Verification for 71.** [Key tests](../../desktop/src/api_key.rs) cover
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and

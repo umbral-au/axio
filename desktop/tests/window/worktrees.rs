@@ -253,14 +253,29 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
             .unwrap();
     }
     branches(handle, "New chat in this worktree", cx).await;
-    handle
+    let unused = handle
         .update(cx, |app, w, cx| {
             assert!(app.index == tree && app.project().chat().untouched());
             let unused = on_screen(app);
+            let agent = &mut app.project_mut().chat_mut().agent;
+            let _ = agent.agree(crate::agent::Mode::Alone);
+            agent.consent = Some("openai".into());
             app.act(Command::NewChat, w, cx);
             assert_eq!(app.index, original, "New chat starts in the main folder");
+            let agent = &app.project().chat().agent;
+            assert!(agent.access.is_none() && agent.consent.is_none());
             let rows = group::rows(&app.projects, original, "", false, on_screen(app));
             assert!(!rows.contains(&unused), "an unused chat stayed in the list");
+            unused
+        })
+        .unwrap();
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            let agent = &app.projects[unused.0].work.chats[unused.1].agent;
+            assert!(agent.access.is_none(), "a chat without a row kept a right");
             app.act(Command::Chat(before.0, before.1), w, cx);
             app.act(Command::Project(tree), w, cx);
         })
