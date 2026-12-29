@@ -88,8 +88,8 @@ in the target architecture. The user-facing behaviour is in
   the front window for 700 ms, and a held key never does (tests in
   `desktop/src/question.rs`, and `decide` and `commands` in
   `desktop/tests/window/agents.rs`). A question that gives a chat rights,
-  or deletes a chat, a file or edits, starts on the button that does
-  nothing on every system, so a stray key does neither
+  or deletes a chat, a file, edits or saved copies, starts on the button
+  that does nothing on every system, so a stray key does neither
   (`desktop/tests/window/rights.rs`).
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash

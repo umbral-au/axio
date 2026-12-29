@@ -1,4 +1,4 @@
-use super::controls::{Manage, close_together, closing_question, recovery_offers};
+use super::controls::{Manage, close_together, closing_question, recovery_answers};
 use super::*;
 use crate::project::fixture;
 #[cfg(unix)]
@@ -461,37 +461,29 @@ fn the_question_about_closing_names_each_folder_with_unsaved_work() {
 
 #[test]
 fn every_button_about_recovery_does_what_it_says() {
-    let said = |on, layout, available| {
-        let offers = recovery_offers(on, layout, available);
-        assert_eq!(offers[0], (None, "Cancel"));
-        offers[1..].to_vec()
-    };
     let (drafts, both) = (
         Manage::Keep { layout: false },
         Manage::Keep { layout: true },
     );
     for (layout, switch) in [(true, "Switch to drafts only"), (false, "Include layout")] {
         assert_eq!(
-            said(true, layout, false),
+            recovery_answers(true, layout, false),
             [
-                (Some(Manage::SwitchLayout), switch),
-                (Some(Manage::Forget), "Turn off and delete")
+                (switch, Manage::SwitchLayout),
+                ("Turn off and delete", Manage::Forget)
             ]
         );
     }
     assert_eq!(
-        said(false, false, false),
-        [
-            (Some(drafts), "Drafts only"),
-            (Some(both), "Drafts + layout")
-        ]
+        recovery_answers(false, false, false),
+        [("Drafts only", drafts), ("Drafts + layout", both)]
     );
     assert_eq!(
-        said(false, false, true),
+        recovery_answers(false, false, true),
         [
-            (Some(drafts), "Recover drafts only"),
-            (Some(both), "Recover drafts + layout"),
-            (Some(Manage::Forget), "Delete copies")
+            ("Recover drafts only", drafts),
+            ("Recover drafts + layout", both),
+            ("Delete copies", Manage::Forget)
         ]
     );
 }

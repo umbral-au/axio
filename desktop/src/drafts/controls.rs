@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Axio, Context, PromptLevel, Window, ask, group, ui};
+use crate::{Axio, Context, PromptLevel, Window, ask, decision, group, ui};
 use std::collections::BTreeSet;
 
 const SAVED: &str = "Recovery on";
@@ -243,30 +243,32 @@ pub(super) enum Manage {
 
 /// What a project offers about its recovery copies, by whether they are kept
 /// now, with the layout, and whether there are some to recover.
-pub(super) fn recovery_offers(on: bool, layout: bool, available: bool) -> Vec<ask::Offer<Manage>> {
-    let drafts = Some(Manage::Keep { layout: false });
-    let both = Some(Manage::Keep { layout: true });
-    let mut offers = vec![(None, "Cancel")];
-    offers.extend(match (on, available) {
+pub(super) fn recovery_answers(
+    on: bool,
+    layout: bool,
+    available: bool,
+) -> Vec<(&'static str, Manage)> {
+    let drafts = Manage::Keep { layout: false };
+    let both = Manage::Keep { layout: true };
+    match (on, available) {
         (true, _) => vec![
             (
-                Some(Manage::SwitchLayout),
                 if layout {
                     "Switch to drafts only"
                 } else {
                     "Include layout"
                 },
+                Manage::SwitchLayout,
             ),
-            (Some(Manage::Forget), "Turn off and delete"),
+            ("Turn off and delete", Manage::Forget),
         ],
         (false, true) => vec![
-            (drafts, "Recover drafts only"),
-            (both, "Recover drafts + layout"),
-            (Some(Manage::Forget), "Delete copies"),
+            ("Recover drafts only", drafts),
+            ("Recover drafts + layout", both),
+            ("Delete copies", Manage::Forget),
         ],
-        (false, false) => vec![(drafts, "Drafts only"), (both, "Drafts + layout")],
-    });
-    offers
+        (false, false) => vec![("Drafts only", drafts), ("Drafts + layout", both)],
+    }
 }
 
 /// Asks about closing these projects, the one on screen first. Those in
@@ -473,12 +475,12 @@ impl Axio {
         if let Some(active) = p.drafts.as_ref().filter(|r| r.excluded.count() > 0) {
             message = format!("{message}\n\n{}", active.excluded.message());
         }
-        let offers = if remove {
-            vec![(None, "Cancel"), (Some(Manage::Remove), "Remove project")]
+        let answers = if remove {
+            vec![("Remove project", Manage::Remove)]
         } else {
-            recovery_offers(on, layout, available)
+            recovery_answers(on, layout, available)
         };
-        let decision = ask::choose(PromptLevel::Warning, title, &message, offers, window, cx);
+        let decision = decision::ask(title, &message, answers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let choice = decision.await;
@@ -747,11 +749,10 @@ impl Axio {
             "{}\n\nRemove the names, pins and archive choices Axio keeps for this project. Open chats keep them until you close the window. Saved chats and drafts stay.",
             root.display()
         );
-        let choice = ask::choose(
-            PromptLevel::Warning,
+        let choice = decision::ask(
             "Delete saved names and pins?",
             &detail,
-            vec![(None, "Cancel"), (Some(()), "Delete")],
+            vec![("Delete", ())],
             window,
             cx,
         );
