@@ -24,6 +24,7 @@ mod saved;
 mod session;
 mod sessions;
 mod settings;
+mod speech_model;
 mod stdio;
 mod usage;
 
@@ -102,6 +103,7 @@ fn main() -> ExitCode {
                 2.into()
             };
         }
+        Some("--desktop-speech-model") if args.len() == 0 => return speech_model::main().into(),
         Some("ask") => return ask::main(args, false).into(),
         Some("-p" | "--print") => return ask::main(args, true).into(),
         Some("auth") => {
