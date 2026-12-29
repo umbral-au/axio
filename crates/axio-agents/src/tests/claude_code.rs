@@ -464,7 +464,7 @@ fn a_request_shows_all_of_what_it_would_do() {
         assert_eq!(approval.kind, kind);
         assert_eq!(approval.title.unfiltered(), title);
         assert_eq!(approval.action.unfiltered(), action);
-        assert!(approval.reasons && !approval.leaves_planning);
+        assert!(approval.reasons && !approval.leaves_planning && !approval.tried);
         // It never says which folder a command runs in.
         assert!(approval.complete && !approval.repeat && approval.folder.is_none());
         let why = (input["description"] == "Build it").then(|| Raw::text("Build it"));

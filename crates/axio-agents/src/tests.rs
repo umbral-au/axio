@@ -229,6 +229,7 @@ impl Driver for Echo {
                 outside: Vec::new(),
                 why: None,
                 from: None,
+                tried: false,
                 reasons: false,
                 leaves_planning: false,
             }));

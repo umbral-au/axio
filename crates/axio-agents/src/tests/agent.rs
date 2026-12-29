@@ -83,10 +83,11 @@ fn only_a_sandbox_counts_as_reading_only() {
 }
 
 #[test]
-fn only_codex_acts_without_a_request_and_only_when_it_works_alone() {
-    for access in [Access::Read, Access::Review, Access::Alone] {
-        assert!(!Agent::ClaudeCode.acts_unasked(access));
-        assert_eq!(Agent::Codex.acts_unasked(access), access == Access::Alone);
+fn every_agent_acts_without_a_request_when_it_works_alone() {
+    for agent in Agent::ALL {
+        assert!(agent.acts_unasked(Access::Alone));
+        assert!(!agent.acts_unasked(Access::Read));
+        assert!(!agent.acts_unasked(Access::Review));
     }
 }
 
@@ -237,6 +238,7 @@ fn every_failure_has_one_next_step() {
     for agent in Agent::ALL {
         assert_eq!(agent.next_step(Completed), None);
         assert_eq!(agent.next_step(Interrupted), None);
+        assert_eq!(agent.next_step(Unattended), None);
         for cause in [
             Limit,
             NotSignedIn,

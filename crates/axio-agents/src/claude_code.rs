@@ -839,6 +839,8 @@ impl ClaudeCode {
                 .or_else(|| some(&request["decision_reason"]))
                 .map(|it| Raw::text(&it)),
             from,
+            // It asks before it begins, and a new try is a new step.
+            tried: false,
             reasons: true,
             leaves_planning: name == "ExitPlanMode",
         }));

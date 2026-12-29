@@ -972,6 +972,7 @@ impl Codex {
             folder: some(&params["cwd"]).map(|it| Raw::written_out(exact_line(&it))),
             why: some(&params["reason"]).map(|it| Raw::text(&it)),
             from,
+            tried: false,
             reasons: ABILITIES.reasons,
             leaves_planning: false,
         }));
