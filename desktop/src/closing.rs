@@ -163,13 +163,15 @@ impl Axio {
             } else {
                 "Close workspace"
             };
-            let mut choices = vec![PromptButton::cancel("Cancel"), PromptButton::new(accept)];
-            choices.extend(offer.map(|_| PromptButton::new("Keep and quit")));
-            window.prompt(
+            // Whether to keep the work for the next window.
+            let mut offers = vec![(None, "Cancel"), (Some(false), accept)];
+            offers.extend(offer.map(|_| (Some(true), "Keep and quit")));
+            ask::choose(
                 PromptLevel::Warning,
                 "Close this workspace?",
-                Some(detail.trim_start()),
-                &choices,
+                detail.trim_start(),
+                offers,
+                window,
                 cx,
             )
         });
@@ -183,11 +185,11 @@ impl Axio {
             if let Some(first) = first {
                 match first.await {
                     // Some may have ended while that question was open.
-                    Ok(1) => {
+                    Some(false) => {
                         let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
                         next = asked.ok().flatten();
                     }
-                    Ok(2) => {
+                    Some(true) => {
                         let _ = this.update_in(cx, |app, window, cx| {
                             // Closing starts over, and may ask about agents.
                             app.closing = false;
@@ -200,15 +202,11 @@ impl Axio {
                         });
                         return;
                     }
-                    _ => answer = None,
+                    None => answer = None,
                 }
             }
             if let Some((asked, reply)) = next {
-                answer = match reply.await {
-                    Some(1) => Some((asked, false)),
-                    Some(2) => Some((asked, true)),
-                    _ => None,
-                };
+                answer = reply.await.map(|keep| (asked, keep));
             }
             let _ = this.update_in(cx, |app, window, cx| {
                 if let Some((asked, keep)) = answer
@@ -231,12 +229,13 @@ impl Axio {
         }
     }
 
-    // Asks about the turns at work now, and names them for the answer.
+    // Asks about the turns at work now, and names them for the answer, which
+    // is whether they go on.
     fn ask_about_agents(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(BTreeSet<u64>, impl Future<Output = Option<usize>> + use<>)> {
+    ) -> Option<(BTreeSet<u64>, impl Future<Output = Option<bool>> + use<>)> {
         let agents = self.at_work();
         if agents.is_empty() {
             return None;
@@ -247,14 +246,14 @@ impl Axio {
         } else {
             "Stop them"
         };
-        let choices = [
-            PromptButton::cancel("Cancel"),
-            PromptButton::new(stop),
-            PromptButton::new("Keep working"),
+        let offers = vec![
+            (None, "Cancel"),
+            (Some(false), stop),
+            (Some(true), "Keep working"),
         ];
-        let reply = window.prompt(PromptLevel::Warning, &title, Some(&detail), &choices, cx);
+        let reply = ask::choose(PromptLevel::Warning, &title, &detail, offers, window, cx);
         let turns = agents.iter().map(|a| a.turn).collect();
-        Some((turns, async move { reply.await.ok() }))
+        Some((turns, reply))
     }
 
     // Does what the user chose for the turns in `asked`.

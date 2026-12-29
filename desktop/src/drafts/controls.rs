@@ -1,5 +1,6 @@
 use super::*;
-use crate::{Axio, Context, PromptButton, PromptLevel, Window, group, ui};
+use crate::{Axio, Context, PromptLevel, Window, ask, group, ui};
+use std::collections::BTreeSet;
 
 const SAVED: &str = "Recovery on";
 const SKIPPED: &str = "Some drafts skipped";
@@ -186,8 +187,8 @@ impl Project {
         })
     }
     /// Unsaved work that closing this project would lose, or may.
-    fn closing_loses(&self) -> Option<&'static str> {
-        Some(if self.unavailable_files().next().is_some() {
+    fn closing_loses(&self, unavailable: bool) -> Option<&'static str> {
+        Some(if unavailable {
             "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
         } else if !self.dirty() {
             return None;
@@ -232,18 +233,57 @@ impl Project {
     }
 }
 
-/// Asks about closing these projects, the one on screen first.
-pub(super) fn closing_question(projects: &[Project], which: &[usize]) -> (String, String) {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Manage {
+    Remove,
+    SwitchLayout,
+    Forget,
+    Keep { layout: bool },
+}
+
+/// What a project offers about its recovery copies, by whether they are kept
+/// now, with the layout, and whether there are some to recover.
+pub(super) fn recovery_offers(on: bool, layout: bool, available: bool) -> Vec<ask::Offer<Manage>> {
+    let drafts = Some(Manage::Keep { layout: false });
+    let both = Some(Manage::Keep { layout: true });
+    let mut offers = vec![(None, "Cancel")];
+    offers.extend(match (on, available) {
+        (true, _) => vec![
+            (
+                Some(Manage::SwitchLayout),
+                if layout {
+                    "Switch to drafts only"
+                } else {
+                    "Include layout"
+                },
+            ),
+            (Some(Manage::Forget), "Turn off and delete"),
+        ],
+        (false, true) => vec![
+            (drafts, "Recover drafts only"),
+            (both, "Recover drafts + layout"),
+            (Some(Manage::Forget), "Delete copies"),
+        ],
+        (false, false) => vec![(drafts, "Drafts only"), (both, "Drafts + layout")],
+    });
+    offers
+}
+
+/// Asks about closing these projects, the one on screen first. Those in
+/// `unavailable` have an open file that is gone from the disk.
+pub(super) fn closing_question(
+    projects: &[Project],
+    which: &[usize],
+    unavailable: &BTreeSet<usize>,
+) -> (String, String) {
     const STAYS: &str =
         "Recovery copies, recent projects and the names and pins of chats will stay on disk.";
     let label = |i| ui::project_label(projects, i);
+    let loses = |i: usize| projects[i].closing_loses(unavailable.contains(&i));
     let root = projects[which[0]].root.display();
     let [only] = which else {
         let mut detail = group::closes_with(projects, which);
-        let losses: Vec<_> = which
-            .iter()
-            .filter_map(|&i| Some((i, projects[i].closing_loses()?)))
-            .collect();
+        let losses: Vec<_> = which.iter().filter_map(|&i| Some((i, loses(i)?))).collect();
         for &(i, loss) in losses.iter().take(LISTED) {
             detail.push_str(&format!("\n\n{}: {loss}", label(i)));
         }
@@ -255,7 +295,7 @@ pub(super) fn closing_question(projects: &[Project], which: &[usize]) -> (String
         }
         return (format!("Close {root} and its worktrees?"), detail);
     };
-    let detail = projects[*only].closing_loses().unwrap_or(STAYS);
+    let detail = loses(*only).unwrap_or(STAYS);
     if group::branch(projects, *only).is_none() {
         return (format!("Close {root}?"), detail.into());
     }
@@ -317,29 +357,24 @@ impl Axio {
         for &i in &which {
             let _ = self.projects[i].save_queues(now());
         }
-        let files = |app: &Self| {
-            let open = which.iter().map(|&i| &app.projects[i]);
-            open.flat_map(Project::unavailable_files).collect()
+        let (mut unavailable, mut gone) = (BTreeSet::new(), BTreeSet::new());
+        for &i in &which {
+            for path in self.projects[i].unavailable_files() {
+                unavailable.insert(path);
+                gone.insert(i);
+            }
+        }
+        let (title, detail) = closing_question(&self.projects, &which, &gone);
+        let close = if group::branch(&self.projects, owner).is_some() {
+            "Close worktree"
+        } else {
+            "Close project"
         };
-        let unavailable: std::collections::BTreeSet<_> = files(self);
-        let (title, detail) = closing_question(&self.projects, &which);
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &title,
-            Some(&detail),
-            &[
-                PromptButton::cancel("Keep open"),
-                PromptButton::new(if group::branch(&self.projects, owner).is_some() {
-                    "Close worktree"
-                } else {
-                    "Close project"
-                }),
-            ],
-            cx,
-        );
+        let offers = vec![(None, "Keep open"), (Some(()), close)];
+        let answer = ask::choose(PromptLevel::Warning, &title, &detail, offers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let close = matches!(answer.await, Ok(1));
+            let close = answer.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if close && owner == app.index {
@@ -395,7 +430,6 @@ impl Axio {
         let on = p.drafts.is_some();
         let available = p.recoverable;
         let layout = p.panes.is_some();
-        let mut choices = vec![PromptButton::cancel("Cancel")];
         let storage = if cfg!(windows) {
             "encrypted for this Windows user"
         } else {
@@ -408,11 +442,10 @@ impl Axio {
              Include layout to reopen up to 16 tabs and restore paths, cursors and pane sizes. \
              Drafts only removes saved layout data. Recovery never sends or saves your edits."
         );
-        let (title, detail, action) = if remove {
+        let (title, detail) = if remove {
             (
                 "Remove project from this window?",
                 "Discard this project’s open drafts, chats, queued follow-ups and local copies, including the recent shortcut and the names and pins of its chats. Project files and saved sessions stay on disk.",
-                "Remove project",
             )
         } else if on {
             (
@@ -422,38 +455,12 @@ impl Axio {
                 } else {
                     recovery.as_str()
                 },
-                if layout {
-                    "Switch to drafts only"
-                } else {
-                    "Include layout"
-                },
             )
         } else {
-            (
-                "Keep recovery copies on this device?",
-                recovery.as_str(),
-                if available {
-                    "Recover drafts only"
-                } else {
-                    "Drafts only"
-                },
-            )
+            ("Keep recovery copies on this device?", recovery.as_str())
         };
-        choices.push(PromptButton::new(action));
-        if on && !remove {
-            choices.push(PromptButton::new("Turn off and delete"));
-        } else if !remove {
-            choices.push(PromptButton::new(if available {
-                "Recover drafts + layout"
-            } else {
-                "Drafts + layout"
-            }));
-        }
-        if available && !on && !remove {
-            choices.push(PromptButton::new("Delete copies"));
-        }
         let mut message = format!("{}\n\n{detail}", root.display());
-        let mut unavailable = std::collections::BTreeSet::new();
+        let mut unavailable = BTreeSet::new();
         if remove {
             unavailable.extend(p.unavailable_files());
             if !unavailable.is_empty() {
@@ -466,14 +473,19 @@ impl Axio {
         if let Some(active) = p.drafts.as_ref().filter(|r| r.excluded.count() > 0) {
             message = format!("{message}\n\n{}", active.excluded.message());
         }
-        let count = choices.len();
-        let decision = window.prompt(PromptLevel::Warning, title, Some(&message), &choices, cx);
+        let offers = if remove {
+            vec![(None, "Cancel"), (Some(Manage::Remove), "Remove project")]
+        } else {
+            recovery_offers(on, layout, available)
+        };
+        let decision = ask::choose(PromptLevel::Warning, title, &message, offers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let choice = decision.await.unwrap_or(0);
+            let choice = decision.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
-                if choice == 0 || choice >= count || app.index != i
+                let Some(choice) = choice else { return };
+                if app.index != i
                     || app.project().root != root
                     || app.project().panes.is_some() != layout
                     || app.project().drafts.is_some() != on
@@ -486,24 +498,27 @@ impl Axio {
                     app.fail("Axio needs an absolute data folder for recovery.");
                     return;
                 };
-                if remove {
-                    app.leave_project(Some(&data), &unavailable, window, cx);
-                } else if on && choice == 1 {
-                    let panes = (!layout).then(|| app.current_panes());
-                    match app.project_mut().set_layout(panes) {
-                        Ok(0) if layout => app.tell("Keeping drafts only. Saved layout removed."),
-                        Ok(0) => app.tell("Saving drafts and workspace layout."),
-                        Ok(_) => app.tell("Recovery changed. Some drafts were skipped."),
-                        Err(_) => app.fail("Could not change recovery. Your previous setting is still in effect."),
+                match choice {
+                    Manage::Remove => app.leave_project(Some(&data), &unavailable, window, cx),
+                    Manage::SwitchLayout => {
+                        let panes = (!layout).then(|| app.current_panes());
+                        match app.project_mut().set_layout(panes) {
+                            Ok(0) if layout => app.tell("Keeping drafts only. Saved layout removed."),
+                            Ok(0) => app.tell("Saving drafts and workspace layout."),
+                            Ok(_) => app.tell("Recovery changed. Some drafts were skipped."),
+                            Err(_) => app.fail("Could not change recovery. Your previous setting is still in effect."),
+                        }
                     }
-                } else if on || choice == 3 {
-                    if app.project_mut().forget(&data).is_err() {
-                        app.fail("Could not delete recovery copies. Check the folder and any other open window.");
-                    } else {
-                        app.tell("Recovery off. Copies deleted. Current edits kept.");
+                    Manage::Forget => {
+                        if app.project_mut().forget(&data).is_err() {
+                            app.fail("Could not delete recovery copies. Check the folder and any other open window.");
+                        } else {
+                            app.tell("Recovery off. Copies deleted. Current edits kept.");
+                        }
                     }
-                } else {
-                    app.begin_recovery(&data, available, choice == 2, window, cx);
+                    Manage::Keep { layout } => {
+                        app.begin_recovery(&data, available, layout, window, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -513,7 +528,7 @@ impl Axio {
     fn leave_project(
         &mut self,
         remove_from: Option<&Path>,
-        unavailable: &std::collections::BTreeSet<std::path::PathBuf>,
+        unavailable: &BTreeSet<std::path::PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -732,16 +747,17 @@ impl Axio {
             "{}\n\nRemove the names, pins and archive choices Axio keeps for this project. Open chats keep them until you close the window. Saved chats and drafts stay.",
             root.display()
         );
-        let choice = window.prompt(
+        let choice = ask::choose(
             PromptLevel::Warning,
             "Delete saved names and pins?",
-            Some(&detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new("Delete")],
+            &detail,
+            vec![(None, "Cancel"), (Some(()), "Delete")],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(choice.await, Ok(1));
+            let accepted = choice.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
                 if !accepted

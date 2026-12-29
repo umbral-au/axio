@@ -584,19 +584,17 @@ impl Axio {
             self.project().root.display(),
             self.project().chat().label()
         );
-        let decision = window.prompt(
+        let decision = ask::choose(
             PromptLevel::Warning,
             "Stop this turn?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Stop turn"),
-            ],
+            &detail,
+            vec![(None, "Cancel"), (Some(()), "Stop turn")],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(decision.await, Ok(1));
+            let accepted = decision.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
                 if accepted
@@ -734,16 +732,11 @@ impl Axio {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let decision = window.prompt(
-            PromptLevel::Warning,
-            title,
-            Some(detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(yes)],
-            cx,
-        );
+        let offers = vec![(None, "Cancel"), (Some(()), yes)];
+        let decision = ask::choose(PromptLevel::Warning, title, detail, offers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(decision.await, Ok(1));
+            let accepted = decision.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if accepted {
@@ -981,13 +974,9 @@ impl Axio {
                 ),
             ),
         };
-        let mut choices = vec![
-            PromptButton::cancel("Cancel"),
-            PromptButton::new("Read only"),
-        ];
+        let mut modes = vec![agent::Mode::ReadOnly];
         if can_review {
-            choices.push(PromptButton::new("Review actions"));
-            choices.push(PromptButton::new("Work without asking"));
+            modes.extend([agent::Mode::Review, agent::Mode::Alone]);
             detail.push_str(&format!("\n\n{REMEMBERED}"));
             if self.project().chat().agent.web_search() {
                 detail.push_str(&format!("\n\n{UNSEARCHES}"));
@@ -995,15 +984,11 @@ impl Axio {
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
-        let decision = window.prompt(PromptLevel::Info, &title, Some(&detail), &choices, cx);
+        let offers = offer_modes(&modes);
+        let decision = ask::choose(PromptLevel::Info, &title, &detail, offers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let mode = match decision.await {
-                Ok(1) => Some(agent::Mode::ReadOnly),
-                Ok(2) if can_review => Some(agent::Mode::Review),
-                Ok(3) if can_review => Some(agent::Mode::Alone),
-                _ => None,
-            };
+            let mode = decision.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
@@ -1118,28 +1103,18 @@ impl Axio {
             String::new()
         };
         let access = access(&self.project().root);
-        let decision = window.prompt(
+        use agent::Mode::*;
+        let decision = ask::choose(
             PromptLevel::Info,
             "What may this chat do?",
-            Some(&format!(
-                "Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing."
-            )),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Read only"),
-                PromptButton::new("Review actions"),
-                PromptButton::new("Work without asking"),
-            ],
+            &format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing."),
+            offer_modes(&[ReadOnly, Review, Alone]),
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let mode = match decision.await {
-                Ok(1) => Some(agent::Mode::ReadOnly),
-                Ok(2) => Some(agent::Mode::Review),
-                Ok(3) => Some(agent::Mode::Alone),
-                _ => None,
-            };
+            let mode = decision.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
@@ -1180,19 +1155,17 @@ impl Axio {
         }
         let detail = searching(agent.choice.model.as_deref());
         let (index, selected) = (self.index, self.project().selected);
-        let decision = window.prompt(
+        let decision = ask::choose(
             PromptLevel::Info,
             "Let this chat search the web?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Switch on"),
-            ],
+            &detail,
+            vec![(None, "Cancel"), (Some(()), "Switch on")],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let on = matches!(decision.await, Ok(1));
+            let on = decision.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if !on || app.index != index || app.project().selected != selected {
@@ -1210,6 +1183,12 @@ impl Axio {
         })
         .detach();
     }
+}
+
+// Each button has the name of the mode that it gives.
+fn offer_modes(modes: &[agent::Mode]) -> Vec<ask::Offer<agent::Mode>> {
+    let offers = modes.iter().map(|&mode| (Some(mode), mode.label()));
+    std::iter::once((None, "Cancel")).chain(offers).collect()
 }
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";

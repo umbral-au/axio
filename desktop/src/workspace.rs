@@ -267,19 +267,17 @@ impl Axio {
                 if self.decision_pending(window) {
                     return;
                 }
-                let answer = window.prompt(
+                let answer = ask::choose(
                     PromptLevel::Info,
                     "Open this link in your browser?",
-                    Some(&address),
-                    &[
-                        PromptButton::cancel("Cancel"),
-                        PromptButton::new("Open link"),
-                    ],
+                    &address,
+                    vec![(None, "Cancel"), (Some(()), "Open link")],
+                    window,
                     cx,
                 );
                 self.confirming = true;
                 cx.spawn_in(window, async move |this, cx| {
-                    let open = matches!(answer.await, Ok(1));
+                    let open = answer.await.is_some();
                     let _ = this.update_in(cx, move |app, _, cx| {
                         app.confirming = false;
                         if open {

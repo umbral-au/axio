@@ -244,11 +244,11 @@ impl Axio {
             at.root.display()
         );
         let title = format!("Stop “{}”?", at.chat.label());
-        let choices = [PromptButton::cancel("Cancel"), PromptButton::new("Stop it")];
-        let answer = window.prompt(PromptLevel::Warning, &title, Some(&detail), &choices, cx);
+        let offers = vec![(None, "Cancel"), (Some(()), "Stop it")];
+        let answer = ask::choose(PromptLevel::Warning, &title, &detail, offers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let stop = matches!(answer.await, Ok(1));
+            let stop = answer.await.is_some();
             let _ = this.update(cx, |app, cx| {
                 app.confirming = false;
                 if stop {

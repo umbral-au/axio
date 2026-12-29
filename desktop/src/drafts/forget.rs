@@ -4,7 +4,7 @@
 use super::*;
 use crate::project::Chat;
 use crate::saved::delete::{self, Outcome, Unsent};
-use crate::{Axio, Context, PromptButton, PromptLevel, Window, work};
+use crate::{Axio, Context, PromptLevel, Window, ask, work};
 
 /// A chat on its way out. The rest is what only the disk had about it, for the
 /// case that the chat stays after all.
@@ -226,14 +226,12 @@ impl Axio {
                     return None;
                 };
                 let chat = p.chat();
-                let answer = window.prompt(
+                let answer = ask::choose(
                     PromptLevel::Warning,
                     &format!("Delete “{}” for good?", chat.label()),
-                    Some(&delete::question(contents.as_ref(), unsent)),
-                    &[
-                        PromptButton::cancel("Keep chat"),
-                        PromptButton::new("Delete chat"),
-                    ],
+                    &delete::question(contents.as_ref(), unsent),
+                    vec![(None, "Keep chat"), (Some(()), "Delete chat")],
+                    window,
                     cx,
                 );
                 app.confirming = true;
@@ -242,7 +240,7 @@ impl Axio {
             let Ok(Some((exe, data, contents, answer))) = asked else {
                 return;
             };
-            let yes = matches!(answer.await, Ok(1));
+            let yes = answer.await.is_some();
             let taken = this.update_in(cx, |app, window, cx| {
                 app.confirming = false;
                 cx.notify();

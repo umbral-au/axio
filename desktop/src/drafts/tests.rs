@@ -1,4 +1,4 @@
-use super::controls::{close_together, closing_question};
+use super::controls::{Manage, close_together, closing_question, recovery_offers};
 use super::*;
 use crate::project::fixture;
 #[cfg(unix)]
@@ -433,8 +433,10 @@ fn the_question_about_closing_names_each_folder_with_unsaved_work() {
         project("/trees/one", Some("fix-tide")),
         project("/work/shore", None),
     ];
-    let asked =
-        |projects: &[Project], i| closing_question(projects, &crate::group::members(projects, i));
+    let mut gone = std::collections::BTreeSet::new();
+    let asked = |projects: &[Project], i| {
+        closing_question(projects, &crate::group::members(projects, i), &gone)
+    };
     let (title, detail) = asked(&projects, 3);
     assert_eq!(title, "Close /work/shore?");
     assert!(detail.starts_with("Recovery copies, recent projects"));
@@ -450,6 +452,48 @@ fn the_question_about_closing_names_each_folder_with_unsaved_work() {
     let (title, detail) = asked(&projects, 2);
     assert_eq!(title, "Close the worktree reef · fix-tide?");
     assert!(detail.contains("The project stays open.") && detail.contains("/trees/one"));
+    // The caller has looked at the disk already, so nothing looks again.
+    gone.insert(2);
+    let which = crate::group::members(&projects, 1);
+    let (_, detail) = closing_question(&projects, &which, &gone);
+    assert!(detail.contains("\n\nreef · fix-tide: An open file is unavailable on disk."));
+}
+
+#[test]
+fn every_button_about_recovery_does_what_it_says() {
+    let said = |on, layout, available| {
+        let offers = recovery_offers(on, layout, available);
+        assert_eq!(offers[0], (None, "Cancel"));
+        offers[1..].to_vec()
+    };
+    let (drafts, both) = (
+        Manage::Keep { layout: false },
+        Manage::Keep { layout: true },
+    );
+    for (layout, switch) in [(true, "Switch to drafts only"), (false, "Include layout")] {
+        assert_eq!(
+            said(true, layout, false),
+            [
+                (Some(Manage::SwitchLayout), switch),
+                (Some(Manage::Forget), "Turn off and delete")
+            ]
+        );
+    }
+    assert_eq!(
+        said(false, false, false),
+        [
+            (Some(drafts), "Drafts only"),
+            (Some(both), "Drafts + layout")
+        ]
+    );
+    assert_eq!(
+        said(false, false, true),
+        [
+            (Some(drafts), "Recover drafts only"),
+            (Some(both), "Recover drafts + layout"),
+            (Some(Manage::Forget), "Delete copies")
+        ]
+    );
 }
 
 #[test]
