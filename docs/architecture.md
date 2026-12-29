@@ -25,7 +25,7 @@ the codecs through the runtime's providers. Core depends only on
 lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
-that a person has installed, which is Claude Code so far. It has
+that a person has installed, which are Claude Code and Codex so far. It has
 one module for each agent's protocol. A driver turns the agent's lines and
 the person's commands into messages for the agent and events in Axio's own
 words. It does no I/O and starts nothing: the caller owns the process and

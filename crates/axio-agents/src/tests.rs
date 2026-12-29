@@ -6,6 +6,7 @@ use crate::*;
 
 mod agent;
 mod claude_code;
+mod codex;
 mod shared;
 
 const FRESH: &str = "5b0c9a51-3f0e-4c55-9d0e-0a1b2c3d4e5f";
@@ -44,7 +45,7 @@ struct Script {
 impl Script {
     fn new(agent: Agent, setup: Setup) -> Self {
         let mut script = Self {
-            driver: agent.driver(setup).unwrap(),
+            driver: agent.driver(setup),
             sent: Vec::new(),
             events: Vec::new(),
             closing: false,
