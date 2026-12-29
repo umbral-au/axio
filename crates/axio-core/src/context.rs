@@ -353,8 +353,8 @@ impl History {
 
     /// Replaces the entries before `cut` with `summary`, marked `mark`,
     /// keeping every prompt, the latest prompt's pictures and every final
-    /// answer among them in order before it. Earlier summaries before the cut are dropped: the new summary
-    /// carries their ledger forward.
+    /// answer among them in order before it. Earlier summaries before the
+    /// cut are dropped: the new summary carries their ledger forward.
     pub fn compact(&mut self, cut: usize, mark: u64, summary: String) {
         let finals = self.finals();
         let shown = self.latest_pictures();

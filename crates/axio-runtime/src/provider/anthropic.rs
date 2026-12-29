@@ -194,14 +194,15 @@ impl Messages {
         }
     }
 
-    /// Encodes the request: the instructions as the system prompt, then
-    /// the conversation before the turn, the prompt and the turn's items.
-    /// Prompts and summaries go as user text, a prompt after its pictures; one that follows tool results
-    /// joins their user message, after them. The n-th reasoning item of the turn is the
-    /// n-th thinking block this provider decoded in it; it is sent back only
-    /// while its text is unchanged. Earlier turns' thinking is left out, as
-    /// its signature is not kept. Blank messages are left out, since the
-    /// API refuses blank text.
+    /// Encodes the request: the instructions as the system prompt, then the
+    /// conversation before the turn, the prompt and the turn's items.
+    /// Prompts and summaries go as user text, a prompt after its pictures;
+    /// one that follows tool results joins their user message, after them.
+    /// The n-th reasoning item of the turn is the n-th thinking block this
+    /// provider decoded in it; it is sent back only while its text is
+    /// unchanged. Earlier turns' thinking is left out, as its signature is
+    /// not kept. Blank messages are left out, since the API refuses blank
+    /// text.
     fn body(&self, request: &axio_core::Request<'_>) -> Result<Vec<u8>, Failure> {
         let tools: Vec<Tool<'_>> = request
             .tools
