@@ -411,7 +411,7 @@ fn a_key_or_a_listed_plan_model_searches_the_web() {
             }
             Err(why) => {
                 assert!(!works && why.contains(spec), "{why}");
-                assert_eq!(why.contains("OpenAI's documentation"), on_plan(spec));
+                assert_eq!(why.contains("OpenAI doesn't list"), on_plan(spec));
             }
         }
     }

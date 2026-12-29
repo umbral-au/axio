@@ -153,6 +153,7 @@ fn models_filters_and_writes_one_json_object_per_model() {
             "prices": null,
             "reasoning": null,
             "pictures": false,
+            "web_search": false,
             "key_variable": ENDPOINT_VARIABLE,
             "credentials": "set",
             "default": false,
