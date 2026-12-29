@@ -40,6 +40,15 @@
 //! in every case as it does a child it runs to the end, including when
 //! the handle is dropped and when the runtime shuts down.
 //!
+//! [`Runtime::start_dialogue`] starts a child that Axio talks with, such as
+//! another agent, and returns a [`Dialogue`]. Its standard output comes
+//! apart from its standard error, in order and without a gap: when
+//! [`UNREAD`] bytes of it wait for the caller, the pipe is left alone until
+//! they are taken, so a child that never stops writing cannot fill memory.
+//! Only the end of its standard error is kept. Input is written as for
+//! any background child, so a child that does not read its input holds up
+//! neither its output nor the caller.
+//!
 //! On Unix a descendant that starts a session or group of its own leaves
 //! the group and is not ended. Containment closes that gap later.
 //!
@@ -69,14 +78,17 @@ use crate::cancel::Wake;
 use crate::{Cancel, Runtime, Work};
 
 mod capture;
+mod dialogue;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
 mod windows;
 
 pub use capture::{Keep, Kept, Limits, Output};
+pub use dialogue::{Dialogue, ERRORS_KEPT, Said, UNREAD};
 
 use capture::Capture;
+use dialogue::Unread;
 #[cfg(unix)]
 use unix::{Group, prepare};
 #[cfg(windows)]
@@ -88,6 +100,9 @@ pub const TIMEOUT: Duration = Duration::from_secs(120);
 pub const GRACE: Duration = Duration::from_secs(3);
 /// The grace left to a group when the runtime shuts down.
 const CLOSING_GRACE: Duration = Duration::from_millis(250);
+/// How long what a [`Dialogue`]'s child started may stay after it without
+/// counting as left behind.
+const LEAVE: Duration = Duration::from_millis(500);
 /// How long a killed group may take to exit and close its output.
 const REAP: Duration = Duration::from_secs(2);
 /// How often to check whether a group has emptied.
@@ -97,6 +112,8 @@ const POLL: Duration = Duration::from_millis(10);
 const TEND: Duration = Duration::from_secs(1);
 /// The most read from one pipe at a time.
 const READ: usize = 16 * 1024;
+/// The place of standard output among a child's pipes.
+const STDOUT: usize = 0;
 /// The most input a background child may have waiting to be written.
 pub const QUEUED_INPUT: usize = 1024 * 1024;
 
@@ -448,18 +465,22 @@ impl Runtime {
     /// [`Runtime::run_process_keeping`].
     pub fn start_process(
         &self,
-        mut spec: Spec,
+        spec: Spec,
         keep: Option<Box<dyn Keep>>,
     ) -> Result<Background, StartError> {
-        // A deadline past what the clock can hold never fires.
-        spec.timeout = Duration::MAX;
-        spec.piped = true;
         let capture = match keep {
             Some(keep) => Capture::keeping(spec.limits, keep),
             None => Capture::new(spec.limits),
         }
         .tracking(spec.limits);
-        let handoff = Arc::new(Handoff::new(capture));
+        self.start_child(spec, Handoff::new(capture))
+    }
+
+    fn start_child(&self, mut spec: Spec, handoff: Handoff) -> Result<Background, StartError> {
+        // A deadline past what the clock can hold never fires.
+        spec.timeout = Duration::MAX;
+        spec.piped = true;
+        let handoff = Arc::new(handoff);
         let stop = Cancel::new();
         let (input, feed) = mpsc::unbounded_channel();
         let queued = Arc::new(AtomicUsize::new(0));
@@ -534,7 +555,8 @@ pub enum InputError {
     Ended,
     /// Its input was closed earlier.
     Closed,
-    /// More than [`QUEUED_INPUT`] bytes would wait to be written.
+    /// More bytes would wait to be written than may: [`QUEUED_INPUT`] for
+    /// a [`Background`] child.
     Full,
 }
 
@@ -630,7 +652,7 @@ impl Background {
         let Some(sender) = input.as_ref() else {
             return Err(InputError::Closed);
         };
-        if self.queued.load(Ordering::SeqCst) + bytes.len() > QUEUED_INPUT {
+        if self.queued.load(Ordering::SeqCst) + bytes.len() > self.handoff.room {
             return Err(InputError::Full);
         }
         if !bytes.is_empty() {
@@ -696,6 +718,11 @@ struct Handoff {
     changed: Condvar,
     /// Shared so a cancelled caller can return the output so far.
     capture: Mutex<Capture>,
+    /// The standard output of a [`Dialogue`], which then stays out of
+    /// `capture`.
+    unread: Option<Mutex<Unread>>,
+    /// The most input that may wait to be written.
+    room: usize,
 }
 
 #[derive(Default)]
@@ -725,6 +752,8 @@ impl Handoff {
             slot: Mutex::default(),
             changed: Condvar::new(),
             capture: Mutex::new(capture),
+            unread: None,
+            room: QUEUED_INPUT,
         }
     }
 
@@ -873,8 +902,11 @@ async fn supervise(
     let mut tend = pin!(sleep(TEND));
     let end = poll_fn(|cx| {
         watch.poll(cx);
-        if let Some(feed) = &mut feed {
-            feed.poll(cx);
+        if let Some(feed) = &mut feed
+            && !feed.poll(cx)
+            && let Some(unread) = &handoff.unread
+        {
+            unread.lock().unwrap().deaf = true;
         }
         #[cfg(windows)]
         while tend.as_mut().poll(cx).is_ready() {
@@ -897,14 +929,37 @@ async fn supervise(
     // Input still waiting goes nowhere, and a child waiting for more sees
     // its end.
     drop(feed);
+    if end == Some(End::Cancelled)
+        && let Some(unread) = &handoff.unread
+    {
+        unread.lock().unwrap().ignore();
+    }
 
+    let mut check = pin!(sleep(POLL));
+    if let Some(unread) = &handoff.unread
+        && watch.status.is_some()
+        && !group.is_empty()
+    {
+        let mut leave = pin!(sleep(LEAVE));
+        let left = poll_fn(|cx| {
+            watch.poll(cx);
+            if poll_ended(&watch, &mut group, check.as_mut(), cx).is_ready() {
+                return Poll::Ready(false);
+            }
+            if stopped.poll(cx) || closed.poll(cx) {
+                return Poll::Ready(true);
+            }
+            leave.as_mut().poll(cx).map(|()| true)
+        })
+        .await;
+        unread.lock().unwrap().left = left && !group.is_empty();
+    }
     // The child may have left members behind, or still be running.
     if watch.status.is_none() || !group.is_empty() {
         group.terminate();
     }
     let mut shortened = false;
     let mut grace = pin!(sleep(spec.grace));
-    let mut check = pin!(sleep(POLL));
     let ended = poll_fn(|cx| {
         watch.poll(cx);
         if !shortened && closed.poll(cx) {
@@ -924,6 +979,9 @@ async fn supervise(
     let cleanup = if ended {
         Cleanup::Done
     } else {
+        if let Some(unread) = &handoff.unread {
+            unread.lock().unwrap().killed = true;
+        }
         group.kill();
         let mut reap = pin!(sleep(REAP));
         let ended = poll_fn(|cx| {
@@ -972,21 +1030,23 @@ fn poll_grace(grace: Pin<&mut tokio::time::Sleep>, cx: &mut Context<'_>) -> Poll
 
 /// Ready once the child has exited, its output has closed and no process
 /// of its group or job is left. A closed output alone does not show that:
-/// a process closes its handles before it has ended.
+/// a process closes its handles before it has ended. The group is asked at
+/// every check, even while a process outside it keeps the output open: once
+/// it is empty its id can go to others, and it must not be signalled again.
 fn poll_ended<W: Future<Output = io::Result<ExitStatus>>>(
     watch: &Watch<'_, W>,
     group: &mut Group,
     mut check: Pin<&mut tokio::time::Sleep>,
     cx: &mut Context<'_>,
 ) -> Poll<()> {
-    if !watch.settled() {
-        return Poll::Pending;
-    }
     while !group.is_empty() {
         std::task::ready!(check.as_mut().poll(cx));
         check.as_mut().reset(tokio::time::Instant::now() + POLL);
     }
-    Poll::Ready(())
+    match watch.settled() {
+        true => Poll::Ready(()),
+        false => Poll::Pending,
+    }
 }
 
 fn exit(status: ExitStatus) -> End {
@@ -1022,20 +1082,40 @@ impl<W: Future<Output = io::Result<ExitStatus>>> Watch<'_, W> {
         {
             self.status = Some(status);
         }
-        for slot in &mut self.pipes {
+        let exited = self.status.is_some();
+        for (index, slot) in self.pipes.iter_mut().enumerate() {
+            let unread = self.handoff.unread.as_ref().filter(|_| index == STDOUT);
             while let Some(pipe) = slot {
+                if let Some(unread) = unread
+                    && !unread.lock().unwrap().has_room(exited, cx)
+                {
+                    break;
+                }
                 let mut read = ReadBuf::new(&mut self.buffer);
+                let mut cleanly = true;
                 match pipe.as_mut().poll_read(cx, &mut read) {
                     Poll::Pending => break,
                     Poll::Ready(Ok(())) if read.filled().is_empty() => *slot = None,
                     Poll::Ready(Ok(())) => {
-                        self.handoff.capture.lock().unwrap().push(read.filled());
+                        match unread {
+                            Some(unread) => unread.lock().unwrap().push(read.filled()),
+                            None => self.handoff.capture.lock().unwrap().push(read.filled()),
+                        }
                         if self.notify {
                             self.handoff.wake();
                         }
                     }
                     Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {}
-                    Poll::Ready(Err(_)) => *slot = None,
+                    Poll::Ready(Err(_)) => {
+                        *slot = None;
+                        cleanly = false;
+                    }
+                }
+                if let Some(unread) = unread
+                    && slot.is_none()
+                {
+                    unread.lock().unwrap().end(cleanly);
+                    self.handoff.wake();
                 }
             }
         }
@@ -1061,30 +1141,45 @@ struct Feed {
 
 impl Feed {
     /// Writes what it can without blocking. A child that closed its input
-    /// gets nothing more, and what was waiting for it is dropped.
-    fn poll(&mut self, cx: &mut Context<'_>) {
+    /// gets nothing more, and what was waiting for it is dropped. Returns
+    /// whether the child took all it was offered this time.
+    fn poll(&mut self, cx: &mut Context<'_>) -> bool {
         loop {
             let Some(stdin) = &mut self.stdin else {
-                return;
+                return true;
             };
             if self.at < self.pending.len() {
                 match stdin.as_mut().poll_write(cx, &self.pending[self.at..]) {
-                    Poll::Pending => return,
+                    Poll::Pending => return true,
                     Poll::Ready(Ok(written)) if written > 0 => {
                         self.at += written;
                         self.queued.fetch_sub(written, Ordering::SeqCst);
                     }
                     Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {}
-                    Poll::Ready(_) => self.close(),
+                    Poll::Ready(_) => {
+                        self.close();
+                        return false;
+                    }
                 }
                 continue;
             }
+            // On Windows another thread writes, and only this tells whether
+            // it could.
+            match stdin.as_mut().poll_flush(cx) {
+                Poll::Pending => return true,
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Poll::Ready(Err(_)) => {
+                    self.close();
+                    return false;
+                }
+            }
             if self.ending {
                 self.close();
-                return;
+                return true;
             }
             match self.queue.poll_recv(cx) {
-                Poll::Pending => return,
+                Poll::Pending => return true,
                 Poll::Ready(Some(Input::Bytes(bytes))) => {
                     self.pending = bytes;
                     self.at = 0;

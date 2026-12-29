@@ -126,6 +126,9 @@ adds its entry under Unreleased.
   - Commands finds open and recent projects, chats and every setting by name.
   - The header names the project, and the model's button drops the provider
     so that the model's own name fits.
+- Axio no longer signals a command's old process group once everything
+  in it has ended
+  ([#254](https://github.com/umbral-au/axio/pull/254)).
 - The agent can [make large file changes](desktop/README.md#choose-what-the-agent-may-do)
   in Desktop. Every change with more than 32 KiB of diff was refused, even
   with **Work without asking**, where length no longer matters. **Review
