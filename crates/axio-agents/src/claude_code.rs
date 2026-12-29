@@ -163,7 +163,9 @@ impl ClaudeCode {
         id
     }
 
-    fn say(id: &str, words: &str, pictures: &[Picture], out: &mut Output) {
+    /// Text that goes `as_written` opens no file and runs none of the
+    /// agent's own commands.
+    fn say(id: &str, words: &str, as_written: bool, pictures: &[Picture], out: &mut Output) {
         // Text alone goes as it is, so that its own commands still work.
         let content = if pictures.is_empty() {
             json!(words)
@@ -176,7 +178,7 @@ impl ClaudeCode {
             let words = (!words.is_empty()).then(|| json!({ "type": "text", "text": words }));
             pictures.chain(words).collect()
         };
-        out.messages.push(json!({
+        let mut message = json!({
             "type": "user",
             "message": { "role": "user", "content": content },
             "parent_tool_use_id": null,
@@ -184,7 +186,11 @@ impl ClaudeCode {
             "uuid": id,
             // Without it, it is not counted among those that wait.
             "origin": { "kind": "human" },
-        }));
+        });
+        if as_written {
+            message["client_composed"] = json!(true);
+        }
+        out.messages.push(message);
     }
 
     fn send(&mut self, prompt: Prompt, out: &mut Output) {
@@ -209,11 +215,13 @@ impl ClaudeCode {
             out.notice("Claude Code goes on with the effort it was started with.");
         }
         self.begin();
-        let words = match prompt.earlier.filter(|_| self.resume.is_none()) {
-            Some(earlier) => format!("{earlier}\n\n{}", prompt.text),
-            None => prompt.text,
+        let (words, as_written) = match prompt.earlier.filter(|_| self.resume.is_none()) {
+            // It also holds what an agent wrote, and an `@` in that must not
+            // open a file.
+            Some(earlier) => (format!("{earlier}\n\n{}", prompt.text), true),
+            None => (prompt.text, false),
         };
-        Self::say(&prompt.id, &words, &prompt.pictures, out);
+        Self::say(&prompt.id, &words, as_written, &prompt.pictures, out);
         self.sent.prompt(prompt.id);
     }
 
@@ -1074,7 +1082,7 @@ impl Driver for ClaudeCode {
             Command::Send(prompt) => self.send(prompt, out),
             Command::Steer { id, text, pictures } => {
                 if self.running && self.abilities.steer && !self.interrupted {
-                    Self::say(&id, &text, &pictures, out);
+                    Self::say(&id, &text, false, &pictures, out);
                     self.sent.addition(id);
                 } else {
                     out.delivery(id, Delivery::Refused);
