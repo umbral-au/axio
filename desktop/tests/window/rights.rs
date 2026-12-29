@@ -7,10 +7,9 @@ use crate::{
     StopAgent, agent::Mode, decision,
 };
 use gpui::{
-    AnyWindowHandle, AsyncApp, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, WindowHandle,
+    AnyWindowHandle, AsyncApp, Context, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window,
+    WindowHandle,
 };
-#[cfg(feature = "window-trial")]
-use gpui::{Context, Window};
 use std::time::{Duration, Instant};
 
 /// Does `act` as the app people use on macOS and Windows does, where the
@@ -55,12 +54,17 @@ fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeat
     up(handle, cx, key);
 }
 
+// In a narrow window the side pane covers the prompt, and the steps before
+// these can leave it open.
+fn focus_prompt(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
+    app.project_mut().dock = None;
+    app.focus_editor(w, cx);
+}
+
 fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            // In a narrow window the side pane covers the prompt.
-            app.project_mut().dock = None;
-            app.focus_editor(w, cx);
+            focus_prompt(app, w, cx);
             app.act(Command::Access, w, cx);
             assert!(app.confirming, "nothing was asked");
             assert!(w.has_active_prompt(), "the system asked");
@@ -79,8 +83,7 @@ fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.project_mut().dock = None;
-            app.focus_editor(w, cx);
+            focus_prompt(app, w, cx);
             app.act(Command::Settings, w, cx);
             app.field.set("what this chat may do", 8, 21, "", cx);
             app.update_picker(0, w, cx);
@@ -145,9 +148,7 @@ fn menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             draw(handle, cx);
         }
     };
-    handle
-        .update(cx, |app, w, cx| app.focus_editor(w, cx))
-        .unwrap();
+    handle.update(cx, focus_prompt).unwrap();
     draw(handle, cx);
     reach(cx, false);
     let before = handle
