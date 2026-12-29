@@ -8,6 +8,7 @@ pub mod interaction;
 pub mod launch;
 pub mod pictures;
 pub mod place;
+pub mod pull_requests;
 pub mod sign_in;
 use crate::runner::{checked, list_key, prepare_viewport};
 // Dispatch only to the fixture window. No desktop input injection, clipboard
@@ -165,6 +166,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             deletion::run(handle, cx).await;
         } else if option == "--test-sign-in" {
             sign_in::run(handle, cx).await;
+        } else if option == "--test-pull-requests" {
+            pull_requests::run(handle, cx).await;
         } else {
             workspace(handle, cx).await;
             if option == "--test-reopen" {
