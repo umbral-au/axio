@@ -187,7 +187,7 @@ impl Axio {
             let _ = this.update_in(cx, |app, window, cx| {
                 app.closing = false;
                 if let Some((asked, keep)) = answer
-                    && app.finish_closing(&unavailable, &asked, keep)
+                    && app.finish_closing(&unavailable, &asked, keep, window)
                 {
                     window.remove_window();
                 }
@@ -227,6 +227,7 @@ impl Axio {
         unavailable: &BTreeSet<PathBuf>,
         asked: &BTreeSet<u64>,
         keep: bool,
+        window: &Window,
     ) -> bool {
         if self
             .projects
@@ -243,7 +244,7 @@ impl Axio {
             self.fail("Another turn started. Workspace kept open. Close it again to choose what your agents do.");
             return false;
         }
-        if keep && let Err(e) = self.keep_agents() {
+        if keep && let Err(e) = self.keep_agents(window) {
             self.fail(if e.kind() == std::io::ErrorKind::WouldBlock {
                 "Axio hasn’t read all that your agents did yet, so it stays open and they go on as before. Try again in a moment."
             } else {
@@ -263,13 +264,13 @@ impl Axio {
     }
 
     // Records the choice for every turn, or for none of them.
-    fn keep_agents(&mut self) -> std::io::Result<()> {
+    fn keep_agents(&mut self, window: &Window) -> std::io::Result<()> {
         let end = Instant::now() + READING;
-        let front = self.index;
+        let front = self.shows_chat(window).then_some(self.index);
         for (i, p) in self.projects.iter_mut().enumerate() {
             for (n, chat) in p.work.chats.iter_mut().enumerate() {
                 let writes = chat.agent.writes();
-                let ended = chat.catch_up(end, (i, n) == (front, p.selected), |path| {
+                let ended = chat.catch_up(end, (Some(i), n) == (front, p.selected), |path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
                 p.stale |= ended || chat.agent.writes() != writes;

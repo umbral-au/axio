@@ -71,6 +71,28 @@ fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
+// A shortcut takes the press that opens the question, so nothing in the window
+// sees it, and the key stays down.
+fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().dock = None;
+            app.focus_editor(w, cx);
+            app.act(Command::Commands, w, cx);
+            app.field.set("what this chat may do", 8, 21, "", cx);
+            app.update_picker(0, w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    down(handle, cx, "enter", false);
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, _| {
+            assert!(app.picker.is_none() && app.confirming && w.has_active_prompt());
+        })
+        .unwrap();
+}
+
 async fn chosen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<Mode> {
     let end = Instant::now() + Duration::from_secs(3);
     while handle.read_with(cx, |app, _| app.confirming).unwrap() {
@@ -134,6 +156,24 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(chosen(handle, cx).await.is_none());
         }
     }
+    // Nor one that was down before there was a question at all.
+    ask_with_return(handle, cx);
+    for _ in 0..modes.len() {
+        list_key(handle, cx, "tab");
+    }
+    cx.background_executor()
+        .timer(Duration::from_millis(150))
+        .await;
+    down(handle, cx, "enter", false);
+    up(handle, cx, "enter");
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, _| {
+            assert!(app.confirming && w.has_active_prompt(), "it answered");
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    assert!(chosen(handle, cx).await.is_none());
     for (n, mode) in modes.into_iter().enumerate() {
         ask(handle, cx);
         for _ in 0..=n {

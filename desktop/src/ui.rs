@@ -1303,11 +1303,7 @@ impl Render for Axio {
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
-        if window.is_window_active()
-            && self.picker.is_none()
-            && !self.work().expanded
-            && (self.project().dock.is_none() || !self.compact(window))
-        {
+        if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
         self.show_waiting(window, cx);
@@ -1733,16 +1729,9 @@ impl Render for Axio {
                 cx.listener(|app, _: &$action, window, cx| app.act(Command::$cmd, window, cx))
             };
         }
-        row()
+        question::followed(row())
             .size_full()
             .key_context("Axio")
-            .capture_key_down(cx.listener(|app, e: &gpui::KeyDownEvent, _, _| {
-                app.press
-                    .down(&e.keystroke.key, e.is_held, std::time::Instant::now());
-            }))
-            .capture_key_up(cx.listener(|app, e: &gpui::KeyUpEvent, _, _| {
-                app.press.up(&e.keystroke.key, std::time::Instant::now());
-            }))
             // The editor can own keyboard focus while the pointer is over the grid.
             .when_some(grid, |s, frame: std::rc::Rc<terminal_click::Frame>| {
                 s.on_modifiers_changed(cx.listener(
@@ -2891,7 +2880,7 @@ impl Axio {
             if self.asked.as_ref().is_some_and(|asked| asked.ready) {
                 face.on_click(
                     cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                        let held = event.is_keyboard() && !app.press.tapped();
+                        let held = event.is_keyboard() && !question::tapped(cx);
                         if event.click_count() == 1 && !held {
                             app.act(Command::DecideAction(run, request, true), window, cx);
                         }

@@ -441,7 +441,6 @@ struct Axio {
     transcript: transcript::Transcript,
     // The question an agent asks, once its whole text is on screen.
     asked: Option<question::Shown>,
-    press: question::Press,
     // What the conversation view last showed, to skip unchanged redraws.
     shown: u64,
     reader: Option<(usize, usize, Option<saved::Cursor>)>,
@@ -772,7 +771,6 @@ impl Axio {
             picker: None,
             transcript,
             asked: None,
-            press: question::Press::default(),
             shown: 0,
             reader: None,
             input: None,
@@ -2823,6 +2821,7 @@ fn main() -> std::process::ExitCode {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             cx.bind_keys(keys::bindings());
+            question::follow_keys(cx);
             #[cfg(any(target_os = "linux", feature = "window-trial"))]
             if cfg!(target_os = "linux") || trial {
                 decision::everywhere(cx);

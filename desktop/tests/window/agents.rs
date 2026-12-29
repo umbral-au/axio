@@ -140,9 +140,9 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     // An answer covers only the turns that the question named.
     handle
-        .update(cx, |app, _, _| {
+        .update(cx, |app, w, _| {
             for keep in [false, true] {
-                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep));
+                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w));
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
         })

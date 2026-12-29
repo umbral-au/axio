@@ -1,13 +1,12 @@
 // Linux uses an in-window prompt, and so does `ask` everywhere. Give it its
 // own focus order so Tab cannot leave a pending decision and reach a control
 // behind it.
-use super::{FocusNext, FocusPrevious, question::Press, theme::*};
+use super::{FocusNext, FocusPrevious, question, theme::*};
 use gpui::{
     App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global,
     PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
     ScrollHandle, Window, div, prelude::*, px, rgba,
 };
-use std::time::Instant;
 
 /// Whether every question shows in the window, not only those from `ask`.
 struct Everywhere;
@@ -77,7 +76,6 @@ pub fn prompt(
             .map(|b| (b.label().clone(), cx.focus_handle()))
             .collect(),
         cancel,
-        press: Press::default(),
         scroll: ScrollHandle::new(),
     });
     // The scroll extent is known after layout.
@@ -90,7 +88,6 @@ struct Decision {
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
     cancel: usize,
-    press: Press,
     scroll: ScrollHandle,
 }
 
@@ -173,7 +170,7 @@ impl Render for Decision {
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
                         // A key held since before the button had the keyboard
                         // was not meant for it.
-                        let held = event.is_keyboard() && !view.press.tapped();
+                        let held = event.is_keyboard() && !question::tapped(cx);
                         if index == view.cancel || !held {
                             cx.emit(PromptResponse(index));
                         }
@@ -230,7 +227,7 @@ impl Render for Decision {
                 )
             })
             .child(actions);
-        div()
+        question::followed(div())
             .key_context("Decision")
             .absolute()
             .inset_0()
@@ -241,12 +238,6 @@ impl Render for Decision {
             .items_center()
             .justify_center()
             .child(panel)
-            .capture_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, _| {
-                view.press.down(&e.keystroke.key, e.is_held, Instant::now());
-            }))
-            .capture_key_up(cx.listener(|view, e: &gpui::KeyUpEvent, _, _| {
-                view.press.up(&e.keystroke.key, Instant::now());
-            }))
             .on_action(cx.listener(|view, _: &FocusNext, w, cx| view.cycle(false, w, cx)))
             .on_action(cx.listener(|view, _: &FocusPrevious, w, cx| view.cycle(true, w, cx)))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, cx| {

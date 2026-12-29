@@ -301,6 +301,14 @@ impl Axio {
             cx.defer_in(window, move |_, window, _| window.set_window_title(&title));
         }
     }
+    /// Whether the user can see the selected chat, so that a reply there needs
+    /// no mark.
+    pub fn shows_chat(&self, window: &Window) -> bool {
+        window.is_window_active()
+            && self.picker.is_none()
+            && !self.work().expanded
+            && (self.project().dock.is_none() || !self.compact(window))
+    }
     pub fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return;
@@ -314,10 +322,7 @@ impl Axio {
                     .await;
                 let Ok(next) = this.update_in(cx, |app, window, cx| {
                     let active = window.is_window_active();
-                    let visible = active
-                        && app.picker.is_none()
-                        && !app.work().expanded
-                        && (app.project().dock.is_none() || !app.compact(window));
+                    let visible = app.shows_chat(window);
                     let mut redraw = false;
                     let mut partner_changed = false;
                     let mut draining = false;
