@@ -460,6 +460,39 @@ fn a_command_is_asked_about_as_it_stands() {
 }
 
 #[test]
+fn a_second_question_says_that_it_was_tried() {
+    let run = "item/commandExecution/requestApproval";
+    let edit = "item/fileChange/requestApproval";
+    for (method, more, tried) in [
+        (run, json!({}), false),
+        (
+            run,
+            json!({ "approvalId": null, "reason": "To check" }),
+            false,
+        ),
+        // A command that only a person may allow has an id of its own.
+        (run, json!({ "approvalId": "0b5a9c1e" }), false),
+        (run, json!({ "approvalId": "sandbox-retry:0b5a9c1e" }), true),
+        (
+            run,
+            json!({ "approvalId": "call-1", "kind": "writeStdin" }),
+            false,
+        ),
+        (edit, json!({}), false),
+        (edit, json!({ "reason": null }), false),
+        (edit, json!({ "reason": "command failed; retry?" }), true),
+    ] {
+        let mut params = json!({ "threadId": "th", "turnId": "tu", "itemId": "i",
+            "command": "ls", "cwd": "/work/app" });
+        let fields = more.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(fields);
+        let mut script = working(Access::Alone);
+        script.hear(json!({ "id": 7, "method": method, "params": params }));
+        assert_eq!(script.approval().tried, tried, "{method} {more}");
+    }
+}
+
+#[test]
 fn a_change_of_files_is_asked_about_with_all_of_it() {
     let mut script = working(Access::Review);
     let item = json!({ "type": "fileChange", "id": "f", "status": "inProgress", "changes": [
