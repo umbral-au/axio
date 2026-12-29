@@ -131,8 +131,6 @@ impl Agent {
         Self::ALL.into_iter().find(|agent| agent.kind() == kind)
     }
 
-    /// That of Claude Code tells of no steps, helpers or work in the
-    /// background yet, and declines every request.
     pub fn driver(self, setup: Setup) -> Box<dyn Driver> {
         match self {
             Self::ClaudeCode => Box::new(ClaudeCode::new(setup)),

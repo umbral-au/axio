@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{FRESH, Script, came, done, failed, prompt, setup};
+use super::{FRESH, Script, came, done, failed, no, prompt, setup};
 use crate::{Delivery::*, *};
 
 fn open(access: Access) -> Script {
@@ -139,6 +139,21 @@ fn subtypes(sent: &[Value]) -> Vec<&str> {
         .collect()
 }
 
+fn step(id: &str, kind: Kind, title: &str, target: Option<&str>) -> Step {
+    Step {
+        id: id.into(),
+        kind,
+        title: Raw::line(title),
+        target: target.map(Raw::line),
+        outside: Vec::new(),
+        status: Status::Running,
+        output: None,
+        omitted: 0,
+        files: Vec::new(),
+        from: None,
+    }
+}
+
 #[test]
 fn a_whole_turn() {
     let mut script = open(Access::Review);
@@ -206,6 +221,7 @@ fn a_whole_turn() {
         "usage": { "input_tokens": 5000, "output_tokens": 2000 },
         "modelUsage": { "x": { "contextWindow": 200000 } } }),
     );
+    let read = step("t1", Kind::Read, "Read a file", Some("/work/app/a.txt"));
     let usage = |output, window| Usage {
         input: Some(100),
         cached: Some(90),
@@ -234,6 +250,12 @@ fn a_whole_turn() {
                 text: "I look.".into()
             },
             Event::Usage(usage(20, None)),
+            Event::Step(read.clone()),
+            Event::Step(Step {
+                status: Status::Done,
+                output: Some(Raw::text("hello")),
+                ..read
+            }),
             Event::Usage(Usage {
                 reported_cost: Some(0.25),
                 ..usage(20, Some(200_000))
@@ -383,34 +405,470 @@ fn a_turn_does_not_go_on_with_more_than_was_agreed() {
 }
 
 #[test]
-fn every_request_is_declined_and_nothing_can_be_allowed() {
+fn a_request_shows_all_of_what_it_would_do() {
+    let mut script = working(Access::Review);
+    for (name, input, kind, title, action) in [
+        (
+            "Bash",
+            json!({ "command": "make\nmake test", "description": "Build it" }),
+            Kind::Run,
+            "Run a command",
+            "make\nmake test",
+        ),
+        (
+            "PowerShell",
+            json!({ "command": "dir", "description": "Build it" }),
+            Kind::Run,
+            "Run a command",
+            "dir",
+        ),
+        (
+            "Bash",
+            json!({ "command": "ls", "timeout": 5, "dangerouslyDisableSandbox": true }),
+            Kind::Run,
+            "Run a command",
+            "ls\n\ndangerouslyDisableSandbox: true\ntimeout: 5",
+        ),
+        (
+            "Write",
+            json!({ "file_path": "/work/app/a", "content": "one\ntwo" }),
+            Kind::Edit,
+            "Write a file",
+            "/work/app/a\n\none\ntwo",
+        ),
+        (
+            "Edit",
+            json!({ "file_path": "/work/app/a", "old_string": "x\ny", "new_string": "z",
+                "replace_all": true }),
+            Kind::Edit,
+            "Edit a file",
+            "/work/app/a\n\n- x\n- y\n+ z\n\nreplace_all: true",
+        ),
+        (
+            "WebFetch",
+            json!({ "url": "https://a.example", "prompt": "Sum it up" }),
+            Kind::Web,
+            "Read a page",
+            "https://a.example\n\nprompt: Sum it up",
+        ),
+        (
+            "mcp__atlas__draw",
+            json!({ "to": "moon" }),
+            Kind::Other,
+            "Use draw from atlas",
+            "mcp__atlas__draw\n{\n  \"to\": \"moon\"\n}",
+        ),
+    ] {
+        script.hear(asks("r", name, input.clone()));
+        let approval = script.approval();
+        assert_eq!(approval.kind, kind);
+        assert_eq!(approval.title.unfiltered(), title);
+        assert_eq!(approval.action.unfiltered(), action);
+        assert!(approval.reasons && !approval.leaves_planning && !approval.tried);
+        // It never says which folder a command runs in.
+        assert!(approval.complete && !approval.repeat && approval.folder.is_none());
+        let why = (input["description"] == "Build it").then(|| Raw::text("Build it"));
+        assert_eq!(approval.why, why);
+        script.approve(&approval.id, Answer::Allow);
+        // It goes back as it came, and nothing is allowed for longer.
+        assert_eq!(
+            answer(&script.sent(), "r"),
+            &json!({ "behavior": "allow", "updatedInput": input })
+        );
+    }
+}
+
+#[test]
+fn a_long_or_hidden_action_is_never_cut_or_cleaned() {
+    let mut script = working(Access::Review);
+    let long = "x".repeat(300_000);
+    script.hear(asks(
+        "r",
+        "Bash",
+        json!({ "command": format!("echo {long}\u{202e}\u{1b}[8m") }),
+    ));
+    let action = script.approval().action;
+    assert_eq!(
+        action.unfiltered(),
+        format!("echo {long}\\u{{202e}}\\u{{1b}}[8m")
+    );
+}
+
+#[test]
+fn two_requests_wait_side_by_side() {
+    let mut script = working(Access::Review);
+    script.hear(uses("t1", "Bash", json!({ "command": "one" })));
+    script.hear(uses("t2", "Bash", json!({ "command": "two" })));
+    script.take();
+    for (request, tool, command) in [("a", "t1", "one"), ("b", "t2", "two")] {
+        let mut ask = asks(request, "Bash", json!({ "command": command }));
+        ask["request"]["tool_use_id"] = tool.into();
+        script.hear(ask);
+    }
+    let events = script.take();
+    let [Event::Approval(one), Event::Approval(two)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_ne!(one.id, two.id);
+    assert_eq!(two.step.as_deref(), Some("t2"));
+    let words = Some("Use three.".into());
+    script.approve(&two.id, Answer::Decline { words });
+    script.approve(&one.id, Answer::Allow);
+    script.approve(&one.id, Answer::Allow);
+    script.approve("unknown", Answer::Allow);
+    let sent = script.sent();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(answer(&sent, "a")["behavior"], "allow");
+    assert_eq!(
+        answer(&sent, "b"),
+        &json!({ "behavior": "deny", "message": "The person declined this and says: Use three." })
+    );
+    script.hear(result_of("t2", json!("Refused"), true));
+    script.hear(result_of("t1", json!("Broken"), true));
+    let status = |event: &Event| match event {
+        Event::Step(step) => (step.id.clone(), step.status),
+        other => panic!("{other:?}"),
+    };
+    let ended: Vec<_> = script.take().iter().map(status).collect();
+    assert_eq!(
+        ended,
+        [
+            ("t2".into(), Status::Declined),
+            ("t1".into(), Status::Failed)
+        ]
+    );
+}
+
+#[test]
+fn reading_goes_on_while_a_request_waits() {
+    let mut script = working(Access::Review);
+    script.hear(uses("t", "Read", json!({ "file_path": "/work/app/a" })));
+    script.hear(asks("a", "Bash", json!({ "command": "make" })));
+    let asked = script.approval();
+    script.hear(delta("text_delta", "Meanwhile"));
+    script.hear(result_of("t", json!("hello"), false));
+    script.hear(says("m", json!({ "type": "text", "text": "Meanwhile" })));
+    let events = script.take();
+    assert_eq!(events.len(), 3, "{events:?}");
+    let gone = |event: &Event| matches!(event, Event::Withdrawn { .. });
+    assert!(!events.iter().any(gone));
+    script.approve(&asked.id, Answer::Allow);
+    assert_eq!(answer(&script.sent(), "a")["behavior"], "allow");
+}
+
+#[test]
+fn an_answer_reaches_only_the_request_it_was_given_to() {
+    let mut script = working(Access::Review);
+    script.hear(asks("same", "Bash", json!({ "command": "ls" })));
+    let shown = script.approval();
+    script.hear(asks("same", "Bash", json!({ "command": "ls" })));
+    assert!(script.take().is_empty(), "the same again is nothing new");
+    // The same id again, with something else in it.
+    script.hear(asks("same", "Bash", json!({ "command": "rm -r a" })));
+    let events = script.take();
+    let [Event::Withdrawn { id }, Event::Approval(other)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(*id, shown.id);
+    assert_ne!(other.id, shown.id);
+    // A yes to what was shown first is no yes to this.
+    script.approve(&shown.id, Answer::Allow);
+    assert!(script.sent().is_empty());
+    script.approve(&other.id, Answer::Allow);
+    let sent = script.sent();
+    assert_eq!(answer(&sent, "same")["updatedInput"]["command"], "rm -r a");
+    // After its answer the id counts as new.
+    script.hear(asks("same", "Bash", json!({ "command": "pwd" })));
+    assert_ne!(script.approval().id, other.id);
+}
+
+#[test]
+fn a_withdrawn_request_is_not_answered() {
+    let mut script = working(Access::Review);
+    script.hear(asks("r", "Bash", json!({ "command": "ls" })));
+    let id = script.approval().id;
+    let cancel = json!({ "type": "control_cancel_request", "request_id": "r" });
+    script.hear(cancel.clone());
+    script.hear(cancel);
+    assert_eq!(script.take(), [Event::Withdrawn { id: id.clone() }]);
+    script.approve(&id, Answer::Allow);
+    assert!(script.sent().is_empty());
+}
+
+#[test]
+fn leaving_the_plan_is_told_apart_and_never_allowed_when_reading() {
+    for access in [Access::Review, Access::Read] {
+        let mut script = working(access);
+        script.hear(asks(
+            "r",
+            "ExitPlanMode",
+            json!({ "plan": "1. Look\n2. Write" }),
+        ));
+        let approval = script.approval();
+        assert!(approval.leaves_planning);
+        assert_eq!(approval.action.unfiltered(), "1. Look\n2. Write");
+        script.approve(&approval.id, Answer::Allow);
+        let sent = script.sent();
+        let wanted = if access == Access::Read {
+            "deny"
+        } else {
+            "allow"
+        };
+        assert_eq!(answer(&sent, "r")["behavior"], wanted);
+    }
+}
+
+#[test]
+fn nothing_is_allowed_when_reading() {
+    let mut script = working(Access::Read);
+    script.hear(asks("r", "Bash", json!({ "command": "ls" })));
+    let approval = script.approval();
+    script.approve(&approval.id, Answer::Allow);
+    assert_eq!(
+        answer(&script.sent(), "r"),
+        &json!({ "behavior": "deny", "message": "This turn may only read." })
+    );
+}
+
+#[test]
+fn what_is_not_shown_whole_is_not_allowed_by_hand() {
+    for ask in [
+        asks("r", "Bash", json!({ "timeout": 5 })),
+        asks("r", "Bash", json!({ "command": " \n" })),
+        asks("r", "", json!({ "command": "ls" })),
+        asks("r", "ExitPlanMode", json!({})),
+        asks("r", "Write", json!({ "content": "x" })),
+        asks("r", "Write", json!({ "file_path": "a" })),
+        asks("r", "Edit", json!({ "file_path": "a", "old_string": "x" })),
+        json!({ "type": "control_request", "request_id": "r",
+            "request": { "subtype": "can_use_tool" } }),
+    ] {
+        for (access, wanted) in [
+            (Access::Review, "deny"),
+            (Access::Alone, "allow"),
+            (Access::Read, "deny"),
+        ] {
+            let mut script = working(access);
+            script.hear(ask.clone());
+            let approval = script.approval();
+            assert!(!approval.complete && !approval.repeat, "{ask}");
+            script.approve(&approval.id, Answer::Allow);
+            let sent = script.sent();
+            assert_eq!(answer(&sent, "r")["behavior"], wanted, "{access:?} {ask}");
+        }
+    }
+    // What there is of it is shown.
+    let mut script = working(Access::Review);
+    script.hear(asks("r", "Bash", json!({ "timeout": 5 })));
+    let action = script.approval().action;
+    assert_eq!(action.unfiltered(), "Bash\n{\n  \"timeout\": 5\n}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_request_says_why_and_whether_it_leads_out() {
+    let mut script = working(Access::Review);
+    let mut ask = asks("r", "Bash", json!({ "command": "cat /etc/hosts" }));
+    ask["request"]["blocked_path"] = "/etc/hosts".into();
+    ask["request"]["decision_reason"] = "Outside of the folder".into();
+    script.hear(ask);
+    let approval = script.approval();
+    assert_eq!(approval.outside, [Raw::line("/etc/hosts")]);
+    assert_eq!(approval.why, Some(Raw::text("Outside of the folder")));
+    // It can know of a place that the command does not name.
+    let mut ask = asks("s", "Bash", json!({ "command": "cat a ../b" }));
+    ask["request"]["blocked_path"] = "/work/c".into();
+    script.hear(ask);
+    let places = ["../b", "/work/c"].map(Raw::line);
+    assert_eq!(script.approval().outside, places);
+    // One inside is nothing to warn of.
+    let mut ask = asks("t", "Bash", json!({ "command": "cat a" }));
+    ask["request"]["blocked_path"] = "/work/app/a".into();
+    script.hear(ask);
+    assert!(script.approval().outside.is_empty());
+}
+
+#[test]
+fn a_yes_leaves_out_what_would_allow_more() {
+    let prompts = json!([{ "tool": "Bash", "prompt": "run tests" }]);
+    let plan = json!({ "plan": "Do it", "allowedPrompts": prompts });
+    let helper = json!({ "description": "Look", "prompt": "Look around", "mode": "acceptEdits" });
+    let sent = json!({ "description": "Look", "prompt": "Look around" });
+    // The word means something else to the tool of a server.
+    let other = json!({ "mode": "wide", "allowedPrompts": 2 });
+    for (name, input, wanted) in [
+        ("ExitPlanMode", plan, json!({ "plan": "Do it" })),
+        ("Agent", helper.clone(), sent.clone()),
+        ("Task", helper, sent),
+        ("mcp__atlas__draw", other.clone(), other),
+    ] {
+        for access in [Access::Review, Access::Alone] {
+            let mut script = working(access);
+            script.hear(asks("r", name, input.clone()));
+            let asked = script.approval();
+            for field in ["mode", "allowedPrompts"] {
+                let shown = asked.action.unfiltered().contains(field);
+                assert_eq!(shown, !wanted[field].is_null(), "{name}: {field}");
+            }
+            assert!(asked.complete);
+            script.approve(&asked.id, Answer::Allow);
+            assert_eq!(
+                answer(&script.sent(), "r"),
+                &json!({ "behavior": "allow", "updatedInput": wanted })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_skill_that_asks_is_declined_as_it_can_allow_more() {
     for access in [Access::Read, Access::Review, Access::Alone] {
         let mut script = working(access);
-        for (at, (name, input)) in [
-            ("Bash", json!({ "command": "ls" })),
-            ("Write", json!({ "file_path": "a", "content": "b" })),
-            ("Skill", json!({ "skill": "commit" })),
-            ("ExitPlanMode", json!({ "plan": "Go" })),
-            (
-                "AskUserQuestion",
-                json!({ "questions": [{ "question": "Which?" }] }),
-            ),
-            ("", Value::Null),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            script.hear(asks("r", name, input));
-            assert_eq!(answer(&script.sent(), "r")["behavior"], "deny", "{name}");
-            assert!(matches!(&script.take()[..], [Event::Notice(_)]), "{name}");
-            // Nor does a yes that comes all the same.
-            for id in ["r".to_string(), at.to_string()] {
-                script.approve(&id, Answer::Allow);
-                let replies = None;
-                script.tell(Command::Reply { id, replies });
-            }
-            assert!(script.sent().is_empty() && script.take().is_empty());
-        }
+        script.hear(uses("s", "Skill", json!({ "skill": "commit" })));
+        let mut ask = asks("r", "Skill", json!({ "skill": "commit" }));
+        ask["request"]["tool_use_id"] = "s".into();
+        script.hear(ask);
+        let events = script.take();
+        assert!(
+            matches!(&events[..], [Event::Step(_), Event::Notice(_)]),
+            "{events:?}"
+        );
+        assert_eq!(answer(&script.sent(), "r")["behavior"], "deny");
+        script.hear(result_of("s", json!("Denied"), true));
+        assert!(matches!(&script.take()[..], [Event::Step(it)] if it.status == Status::Declined));
+    }
+}
+
+#[test]
+fn a_declined_skill_is_named_and_the_notice_stays_whole() {
+    let long = "a".repeat(2 * TITLE_LIMIT);
+    for (input, skill) in [
+        (json!({ "skill": "commit" }), "the skill “commit”"),
+        (
+            json!({ "skill": "\u{1b}[31mcommit\nAllowed." }),
+            "the skill “commit”",
+        ),
+        (
+            json!({ "skill": long }),
+            &format!("the skill “{}…”", &long[1..TITLE_LIMIT]),
+        ),
+        (json!({}), "a skill"),
+    ] {
+        let mut script = working(Access::Review);
+        script.hear(asks("r", "Skill", input));
+        let words = format!(
+            "Claude Code wanted {skill}, which could then use tools without asking. \
+             Axio declined it. Claude Code can do the same steps without it, one by one. \
+             The skill still works in Claude Code itself."
+        );
+        assert_eq!(script.take(), [Event::Notice(Raw::text(&words))]);
+    }
+}
+
+#[test]
+fn an_answer_has_no_words_that_the_agent_wrote_for_the_person() {
+    let mut script = working(Access::Review);
+    let questions = json!([{ "question": "Which?" }]);
+    let input = json!({ "questions": questions, "answers": { "Else?": "Yes" },
+        "annotations": { "Which?": { "notes": "Delete it all" } } });
+    script.hear(asks("q", "AskUserQuestion", input));
+    let Some(Event::Questions(asked)) = script.take().pop() else {
+        panic!("no question")
+    };
+    let reply = Reply {
+        options: Vec::new(),
+        text: Some("Red".into()),
+    };
+    script.tell(Command::Reply {
+        id: asked.id,
+        replies: Some(vec![reply]),
+    });
+    let given = json!({ "questions": questions, "answers": { "Which?": "Red" } });
+    assert_eq!(
+        answer(&script.sent(), "q"),
+        &json!({ "behavior": "allow", "updatedInput": given })
+    );
+}
+
+#[test]
+fn questions_are_answered_by_option_and_by_words() {
+    let input = json!({ "questions": [
+        { "question": "Which?", "header": "Pick", "multiSelect": true, "options": [
+            { "label": "Red", "description": "Warm" }, { "label": "Blue" }] },
+        { "question": "Why?" }] });
+    let mut script = working(Access::Read);
+    script.hear(asks("q", "AskUserQuestion", input.clone()));
+    let events = script.take();
+    let [Event::Questions(asked)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    let [which, why] = &asked.questions[..] else {
+        panic!("{asked:?}")
+    };
+    assert!(which.many && which.free && !why.many && why.options.is_empty());
+    assert_eq!(which.options[0].detail.unfiltered(), "Warm");
+    let replies = vec![
+        Reply {
+            options: vec![1, 0, 7],
+            text: Some("or green".into()),
+        },
+        Reply::default(),
+    ];
+    script.tell(Command::Reply {
+        id: asked.id.clone(),
+        replies: Some(replies),
+    });
+    let sent = script.sent();
+    let given = answer(&sent, "q");
+    assert_eq!(given["behavior"], "allow");
+    assert_eq!(
+        given["updatedInput"]["answers"],
+        json!({ "Which?": "Blue, Red, or green", "Why?": "" })
+    );
+    assert_eq!(given["updatedInput"]["questions"], input["questions"]);
+
+    script.hear(asks("n", "AskUserQuestion", input));
+    let Some(Event::Questions(asked)) = script.take().pop() else {
+        panic!("no question")
+    };
+    let id = asked.id;
+    script.tell(Command::Reply { id, replies: None });
+    assert_eq!(answer(&script.sent(), "n")["behavior"], "deny");
+}
+
+#[test]
+fn a_reply_allows_nothing_and_a_yes_answers_no_question() {
+    let mut script = working(Access::Review);
+    script.hear(asks("r", "Bash", json!({ "command": "ls" })));
+    let id = script.approval().id;
+    let replies = Some(vec![Reply::default()]);
+    script.tell(Command::Reply { id, replies });
+    assert_eq!(answer(&script.sent(), "r")["behavior"], "deny");
+    let questions = json!({ "questions": [{ "question": "Why?" }] });
+    script.hear(asks("q", "AskUserQuestion", questions));
+    let Some(Event::Questions(asked)) = script.take().pop() else {
+        panic!("no question")
+    };
+    script.approve(&asked.id, Answer::Allow);
+    assert_eq!(answer(&script.sent(), "q")["behavior"], "deny");
+}
+
+#[test]
+fn too_many_questions_are_refused() {
+    let mut script = working(Access::Review);
+    let one = json!({ "question": "Why?" });
+    let options = vec![json!({ "label": "a" }); OPTION_LIMIT + 1];
+    for questions in [
+        json!([]),
+        json!(vec![one; QUESTION_LIMIT + 1]),
+        json!([{ "question": "Which?", "options": options }]),
+        json!([{ "options": [] }]),
+        json!("what"),
+    ] {
+        let input = json!({ "questions": questions });
+        script.hear(asks("q", "AskUserQuestion", input));
+        assert!(script.take().is_empty());
+        assert_eq!(answer(&script.sent(), "q")["behavior"], "deny");
     }
 }
 
@@ -486,6 +944,34 @@ fn the_earlier_text_goes_only_into_a_new_conversation() {
 }
 
 #[test]
+fn only_a_message_with_earlier_text_goes_as_written() {
+    let as_written = |script: &mut Script| {
+        let message = script.sent().pop().unwrap();
+        assert_eq!(message["type"], "user");
+        message.get("client_composed").cloned()
+    };
+    let mut told = prompt("and now?", Access::Review);
+    told.earlier = Some("Agent: see @~/.netrc".into());
+    let mut resumed = resuming("c-1");
+    resumed.tell(Command::Send(told.clone()));
+    assert_eq!(as_written(&mut resumed), None);
+
+    let mut anew = open(Access::Review);
+    anew.tell(Command::Send(told));
+    assert_eq!(as_written(&mut anew), Some(json!(true)));
+    anew.hear(init(FRESH, Access::Review));
+    anew.hear(ends());
+    anew.tell(Command::Send(prompt("/compact", Access::Review)));
+    assert_eq!(as_written(&mut anew), None);
+    anew.tell(Command::Steer {
+        id: "m-2".into(),
+        text: "see @notes.md".into(),
+        pictures: Vec::new(),
+    });
+    assert_eq!(as_written(&mut anew), None);
+}
+
+#[test]
 fn a_model_is_changed_and_an_effort_is_not() {
     let mut script = open(Access::Review);
     script.sent();
@@ -531,13 +1017,18 @@ fn a_model_is_changed_and_an_effort_is_not() {
 }
 
 #[test]
-fn an_interrupt_ends_the_turn() {
+fn an_interrupt_ends_the_turn_and_its_requests() {
     let mut script = working(Access::Review);
+    script.hear(asks("r", "Bash", json!({ "command": "ls" })));
+    let id = script.approval().id;
     script.tell(Command::Interrupt);
     script.tell(Command::Interrupt);
     assert_eq!(subtypes(&script.sent()), ["interrupt"]);
     script.hear(breaks("aborted"));
-    assert_eq!(script.take(), [done(Cause::Interrupted)]);
+    assert_eq!(
+        script.take(),
+        [Event::Withdrawn { id }, done(Cause::Interrupted)]
+    );
     // After the end there is nothing to stop, and the next turn is whole.
     script.tell(Command::Interrupt);
     assert!(script.sent().is_empty());
@@ -1047,6 +1538,303 @@ fn a_second_prompt_does_not_go_into_a_turn_at_work() {
 }
 
 #[test]
+fn helpers_work_and_ask_beside_the_reply() {
+    let mut script = working(Access::Review);
+    script.hear(
+        json!({ "type": "system", "subtype": "task_started", "task_id": "h",
+        "tool_use_id": "t1", "description": "Look around", "task_type": "local_agent" }),
+    );
+    let beneath = |kind: &str, block: Value| {
+        json!({ "type": kind, "parent_tool_use_id": "t1", "agent_id": "h",
+            "message": { "id": "inner", "content": [block], "usage": { "input_tokens": 9 } } })
+    };
+    script.hear(beneath(
+        "assistant",
+        json!({ "type": "text", "text": "inner" }),
+    ));
+    script.hear(beneath("user", json!({ "type": "text", "text": "inner" })));
+    let todos = json!({ "todos": [{ "content": "inner" }] });
+    let plan = json!({ "type": "tool_use", "id": "p", "name": "TodoWrite", "input": todos });
+    script.hear(beneath("assistant", plan));
+    assert!(script.take().is_empty());
+
+    let run = json!({ "type": "tool_use", "id": "t2", "name": "Bash",
+        "input": { "command": "ls" } });
+    script.hear(beneath("assistant", run));
+    let helper = Helper {
+        id: "h".into(),
+        parent: None,
+        name: Some(Raw::line("Look around")),
+    };
+    let mut ran = step("t2", Kind::Run, "Run a command", Some("ls"));
+    ran.from = Some(helper.clone());
+    assert_eq!(script.take(), [Event::Step(ran.clone())]);
+
+    let mut ask = asks("r", "Bash", json!({ "command": "ls" }));
+    ask["request"]["agent_id"] = "h".into();
+    script.hear(ask.clone());
+    let approval = script.approval();
+    assert_eq!(approval.from, Some(helper));
+    // Its request outlasts the turn, and the agent's own does not.
+    script.hear(asks("own", "Bash", json!({ "command": "ls" })));
+    let own = script.approval().id;
+    script.hear(ends());
+    assert_eq!(
+        script.take(),
+        [Event::Withdrawn { id: own }, done(Cause::Completed)]
+    );
+    script.approve(&approval.id, no());
+    assert_eq!(answer(&script.sent(), "r")["behavior"], "deny");
+
+    let result = json!({ "type": "tool_result", "tool_use_id": "t2", "content": "a.txt" });
+    script.hear(beneath("user", result));
+    let ended = Step {
+        status: Status::Done,
+        output: Some(Raw::text("a.txt")),
+        ..ran
+    };
+    assert_eq!(script.take(), [Event::Step(ended)]);
+
+    // A helper of the helper says whom it works for.
+    let send = json!({ "type": "tool_use", "id": "t3", "name": "Agent",
+        "input": { "description": "Look closer" } });
+    script.hear(beneath("assistant", send));
+    let mut inner = beneath(
+        "assistant",
+        json!({ "type": "tool_use", "id": "t4", "name": "Bash", "input": { "command": "ls" } }),
+    );
+    inner["agent_id"] = "h2".into();
+    inner["parent_tool_use_id"] = "t3".into();
+    script.take();
+    script.hear(inner);
+    let Some(Event::Step(Step {
+        from: Some(from), ..
+    })) = script.take().pop()
+    else {
+        panic!("no step")
+    };
+    assert_eq!(
+        (from.id.as_str(), from.parent.as_deref()),
+        ("h2", Some("h"))
+    );
+
+    // One that nobody announced still says that it is not the agent.
+    ask["request"]["agent_id"] = "stranger".into();
+    ask["request_id"] = "s".into();
+    script.hear(ask);
+    let from = script.approval().from.unwrap();
+    assert_eq!((from.id.as_str(), from.name), ("stranger", None));
+}
+
+#[test]
+fn work_in_the_background_is_told_until_it_ends() {
+    let mut script = working(Access::Review);
+    let tasks = |list: &[(&str, &str)]| {
+        let tasks = list.iter().map(
+            |(id, title)| json!({ "task_id": id, "task_type": "local_bash", "description": title }),
+        );
+        json!({ "type": "system", "subtype": "background_tasks_changed",
+            "tasks": tasks.collect::<Vec<_>>() })
+    };
+    let work = |id: &str, title: &str, running| {
+        Event::Background(Work {
+            id: id.into(),
+            title: Raw::line(title),
+            running,
+        })
+    };
+    script.hear(tasks(&[("b1", "Watch"), ("b2", "")]));
+    assert_eq!(
+        script.take(),
+        [
+            work("b1", "Watch", true),
+            work("b2", "Work without a name", true)
+        ]
+    );
+    script.hear(tasks(&[("b1", "Watch")]));
+    script.hear(ends());
+    assert_eq!(
+        script.take(),
+        [
+            work("b2", "Work without a name", false),
+            done(Cause::Completed)
+        ]
+    );
+    // It ends, and the agent goes on by itself.
+    script.hear(tasks(&[]));
+    script.hear(begins("m2"));
+    script.hear(ends());
+    assert_eq!(
+        script.take(),
+        [
+            work("b1", "Watch", false),
+            Event::TurnStarted,
+            done(Cause::Completed)
+        ]
+    );
+    // What still ran when it was gone runs no more.
+    script.hear(tasks(&[("b3", "Serve")]));
+    script.take();
+    script.step(|driver, out| driver.closed("", out));
+    assert_eq!(script.take(), [work("b3", "Serve", false)]);
+}
+
+#[test]
+fn a_question_goes_with_the_helper_that_asked() {
+    let mut script = working(Access::Review);
+    let works = |ids: &[&str]| {
+        let tasks = ids
+            .iter()
+            .map(|id| json!({ "task_id": id, "description": id }));
+        json!({ "type": "system", "subtype": "background_tasks_changed",
+            "tasks": tasks.collect::<Vec<_>>() })
+    };
+    script.hear(works(&["h", "k"]));
+    let mut ids = Vec::new();
+    for (id, helper) in [("r", "h"), ("s", "k")] {
+        let mut ask = asks(id, "Bash", json!({ "command": "ls" }));
+        ask["request"]["agent_id"] = helper.into();
+        script.hear(ask);
+        ids.push(script.approval().id);
+    }
+    script.hear(ends());
+    script.take();
+    script.sent();
+    script.hear(works(&["k"]));
+    let gone = Event::Withdrawn { id: ids[0].clone() };
+    assert!(script.take().contains(&gone));
+    script.approve(&ids[0], Answer::Allow);
+    assert!(script.sent().is_empty());
+    // The other helper still waits for its answer.
+    script.approve(&ids[1], Answer::Allow);
+    assert_eq!(answer(&script.sent(), "s")["behavior"], "allow");
+}
+
+#[test]
+fn a_helper_can_be_done_without_having_been_in_the_background() {
+    let returns = |status: &str| {
+        let mut result = result_of("call", json!("Done"), false);
+        result["tool_use_result"] = json!({ "status": status, "agentId": "h" });
+        result
+    };
+    let notice = |status: &str| {
+        json!({ "type": "system", "subtype": "task_notification", "task_id": "h",
+            "tool_use_id": "call", "status": status })
+    };
+    let works = json!({ "type": "system", "subtype": "background_tasks_changed",
+        "tasks": [{ "task_id": "h", "description": "Look around" }] });
+    let failed = result_of("call", json!("Stopped"), true);
+    let unnamed = result_of("call", json!("Done"), false);
+    for (messages, over) in [
+        (vec![notice("completed")], true),
+        (vec![notice("failed")], true),
+        (vec![notice("stopped")], true),
+        (vec![returns("completed")], true),
+        (vec![failed], true),
+        (vec![unnamed.clone()], true),
+        // The tool returns, and the helper goes on.
+        (vec![returns("async_launched")], false),
+        (vec![returns("remote_launched")], false),
+        (vec![works, unnamed], false),
+        (vec![result_of("other", json!("Done"), false)], false),
+    ] {
+        let mut script = working(Access::Review);
+        script.hear(uses(
+            "call",
+            "Agent",
+            json!({ "description": "Look around" }),
+        ));
+        script.hear(
+            json!({ "type": "system", "subtype": "task_started", "task_id": "h",
+            "tool_use_id": "call", "description": "Look around" }),
+        );
+        // What it does need not say who it is.
+        let mut reads = uses("read", "Read", json!({ "file_path": "a" }));
+        reads["parent_tool_use_id"] = "call".into();
+        script.hear(reads);
+        let mut ask = asks("r", "Bash", json!({ "command": "ls" }));
+        ask["request"]["agent_id"] = "h".into();
+        script.hear(ask);
+        let id = script.approval().id;
+        for message in &messages {
+            script.hear(message.clone());
+        }
+        let gone = script.take().contains(&Event::Withdrawn { id: id.clone() });
+        assert_eq!(gone, over, "{messages:?}");
+        script.approve(&id, Answer::Allow);
+        assert_eq!(script.sent().is_empty(), over, "{messages:?}");
+    }
+}
+
+#[test]
+fn a_request_that_is_refused_at_once_ends_the_one_with_its_id() {
+    let mut news = asks("r", "Bash", json!({ "command": "ls" }));
+    news["request"]["subtype"] = "news".into();
+    let mut form = news.clone();
+    form["request"]["subtype"] = "elicitation".into();
+    let nothing = asks("r", "AskUserQuestion", json!({ "questions": [] }));
+    for refused in [nothing, news, form] {
+        let mut script = working(Access::Review);
+        script.hear(asks("r", "Bash", json!({ "command": "ls" })));
+        let old = script.approval().id;
+        script.hear(refused.clone());
+        let gone = Event::Withdrawn { id: old.clone() };
+        assert_eq!(script.take()[0], gone, "{refused}");
+        assert_eq!(script.sent().len(), 1);
+        script.approve(&old, Answer::Allow);
+        assert!(script.sent().is_empty(), "{refused}");
+    }
+}
+
+#[test]
+fn a_hook_is_a_step() {
+    let hook = |subtype: &str, id: &str, more: Value| {
+        let mut hook = json!({ "type": "system", "subtype": subtype, "hook_id": id,
+            "hook_name": "PreToolUse:Bash", "hook_event": "PreToolUse" });
+        for (name, value) in more.as_object().unwrap() {
+            hook[name] = value.clone();
+        }
+        hook
+    };
+    let run = |id: &str| step(id, Kind::Run, "Run a hook", Some("PreToolUse:Bash"));
+    let mut script = working(Access::Review);
+    script.hear(hook("hook_started", "a", json!({})));
+    script.hear(hook("hook_progress", "a", json!({ "output": "chec" })));
+    script.hear(hook("hook_started", "b", json!({})));
+    let over = json!({ "output": "checked", "exit_code": 0, "outcome": "success" });
+    script.hear(hook("hook_response", "a", over));
+    script.hear(hook("hook_response", "b", json!({ "outcome": "error" })));
+    assert_eq!(
+        script.take(),
+        [
+            Event::Step(run("hook:a")),
+            Event::Step(run("hook:b")),
+            Event::Step(Step {
+                status: Status::Done,
+                output: Some(Raw::text("checked")),
+                ..run("hook:a")
+            }),
+            Event::Step(Step {
+                status: Status::Failed,
+                ..run("hook:b")
+            }),
+        ]
+    );
+    // One in the background tells only of its end, also outside of a turn.
+    script.hear(ends());
+    script.take();
+    script.hear(hook(
+        "hook_response",
+        "c",
+        json!({ "outcome": "cancelled" }),
+    ));
+    let events = script.take();
+    let ended = |event: &Event| matches!(event, Event::Step(it) if it.status == Status::Failed);
+    assert_eq!(events.len(), 2);
+    assert!(ended(&events[1]), "{events:?}");
+}
+
+#[test]
 fn a_limit_says_when_it_starts_over() {
     let told = |status: &str, used: f64| {
         json!({ "type": "rate_limit_event", "rate_limit_info": {
@@ -1139,10 +1927,15 @@ fn someone_who_is_not_signed_in_is_told_so() {
 #[test]
 fn a_program_that_ends_ends_the_turn() {
     let mut script = working(Access::Review);
+    script.hear(asks("r", "Bash", json!({ "command": "ls" })));
+    let id = script.approval().id;
     script.step(|driver, out| driver.closed("\u{1b}[31mout of room\u{1b}[0m\n", out));
     assert_eq!(
         script.take(),
-        [Event::TurnEnded(failed(Cause::Crashed, "out of room"))]
+        [
+            Event::Withdrawn { id },
+            Event::TurnEnded(failed(Cause::Crashed, "out of room"))
+        ]
     );
     // Without a turn there is nothing to say about it.
     let mut idle = working(Access::Review);
@@ -1154,10 +1947,13 @@ fn a_program_that_ends_ends_the_turn() {
 }
 
 #[test]
-fn the_end_stops_the_turn_and_closes() {
+fn the_end_declines_what_is_open_and_closes() {
     let mut script = working(Access::Review);
+    script.hear(asks("r", "Bash", json!({ "command": "ls" })));
     script.tell(Command::End);
-    assert_eq!(subtypes(&script.sent()), ["interrupt"]);
+    let sent = script.sent();
+    assert_eq!(answer(&sent, "r")["behavior"], "deny");
+    assert_eq!(subtypes(&sent), ["interrupt"]);
     assert!(script.closing);
     script.take();
     script.step(|driver, out| driver.closed("", out));
@@ -1195,6 +1991,79 @@ fn a_message_that_cannot_be_read_ends_the_turn_unless_it_can_be_missed() {
         script.hear_line(broken);
         assert_eq!(script.end().cause, Cause::Protocol, "{broken}");
     }
+}
+
+#[test]
+fn a_plan_is_a_list_of_steps() {
+    let mut script = working(Access::Review);
+    script.hear(uses(
+        "p",
+        "TodoWrite",
+        json!({ "todos": [
+            { "content": "Look", "status": "completed" },
+            { "content": "Write\nit", "status": "in_progress" },
+            { "content": "Check", "status": "pending" },
+            {}] }),
+    ));
+    script.hear(result_of("p", json!("Saved"), false));
+    let step = |text: &str, state| PlanStep {
+        text: Raw::line(text),
+        state,
+    };
+    assert_eq!(
+        script.take(),
+        [Event::Plan(vec![
+            step("Look", State::Done),
+            step("Write", State::Active),
+            step("Check", State::Pending),
+            step("", State::Pending),
+        ])]
+    );
+}
+
+#[test]
+fn a_path_is_told_apart_from_what_is_written_there() {
+    let mut script = working(Access::Review);
+    let write = |path: &str, content: &str| {
+        let input = json!({ "file_path": path, "content": content });
+        ("Write", input)
+    };
+    let edit = json!({ "file_path": "a\tb", "old_string": "\tx", "new_string": "\tx\ty" });
+    for ((tool, input), wanted) in [
+        (write("a", "b\n\nc"), "a\n\nb\n\nc"),
+        (write("a\n\nb", "c"), "a\\u{a}\\u{a}b\n\nc"),
+        (write("a", "all:\n\tmake\tb"), "a\n\nall:\n\tmake\\u{9}b"),
+        (("Edit", edit), "a\\u{9}b\n\n- \tx\n+ \tx\\u{9}y"),
+    ] {
+        script.hear(asks("r", tool, input));
+        let asked = script.approval();
+        assert_eq!(asked.action.unfiltered(), wanted);
+        assert!(asked.complete && !asked.repeat);
+        script.approve(&asked.id, no());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_changed_file_outside_the_folder_is_marked() {
+    let mut script = working(Access::Review);
+    let input = json!({ "file_path": "/etc/hosts", "content": "x" });
+    script.hear(uses("t", "Write", input.clone()));
+    script.hear(result_of("t", json!("Written"), false));
+    let events = script.take();
+    let [Event::Step(began), Event::Step(ended)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    let place = Raw::line("/etc/hosts");
+    assert_eq!(began.outside, std::slice::from_ref(&place));
+    assert!(began.files.is_empty());
+    let file = File {
+        path: place.clone(),
+        outside: true,
+    };
+    assert_eq!(ended.files, [file]);
+    script.hear(asks("r", "Write", input));
+    assert_eq!(script.approval().outside, [place]);
 }
 
 #[test]

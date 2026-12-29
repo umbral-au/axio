@@ -76,6 +76,11 @@ impl Steps {
         self.0.contains_key(id)
     }
 
+    /// The helper that began a step.
+    pub fn helper(&self, id: &str) -> Option<&Helper> {
+        self.0.get(id)?.step.from.as_ref()
+    }
+
     /// The person said no to it. The agent reports that as a failure.
     pub fn decline(&mut self, id: &str) {
         if let Some(open) = self.0.get_mut(id) {
