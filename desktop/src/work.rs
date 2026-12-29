@@ -1217,7 +1217,7 @@ impl Axio {
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat and web search is off. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
-pub(super) const NO_GIT: &str =
+const NO_GIT: &str =
     "This folder isn't in Git, so there is no simple way back from what a command changes.";
 const WITH_A_KEY: &str = "With an OpenAI or Anthropic API key, a message gets at most 5 searches, each about $0.01 plus tokens. What it finds can count as tokens at each step of that answer, but not in later messages.";
 const WITH_A_PLAN: &str = "With a ChatGPT plan, searches use up the plan, and OpenAI doesn't say how much. They read OpenAI's saved copies of pages, which can be out of date. It only works with models that OpenAI's documentation lists for web search.\n\nA message on the plan gets at most 5 searches too, but only Axio counts them. Within one reply it can stop a sixth search only after it has started. The reply then ends unfinished.";

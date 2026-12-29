@@ -147,7 +147,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::Model);
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
     pick(handle, cx, 0);
-    told(handle, cx, "Web search is off now").await;
+    told(handle, cx, "Web search is off now: ").await;
 
     // A model that needs a key offers the plan next to the key.
     act(handle, cx, Command::Model);

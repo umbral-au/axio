@@ -356,13 +356,15 @@ impl Axio {
             }
         };
         let choice = choice.clone();
-        let mut said = dropped.unwrap_or_else(|| {
-            let label = choice.label();
-            format!("This chat and new ones here use {label}. Nothing sent.")
-        });
-        if agent.search_ends(&before) {
-            said += " Web search is off now, because this model pays for it in another way.";
-        }
+        let label = choice.label();
+        // The notice shows about 80 characters without scrolling.
+        let said = if agent.search_ends(&before) {
+            let ended = format!("Web search is off now: {label} pays for it in another way.");
+            dropped.map_or(ended.clone(), |dropped| format!("{ended} {dropped}"))
+        } else {
+            let used = || format!("This chat and new ones here use {label}. Nothing sent.");
+            dropped.unwrap_or_else(used)
+        };
         if self.remember_choice(&choice) {
             self.tell(said);
         } else {

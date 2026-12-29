@@ -1179,7 +1179,7 @@ impl Axio {
                     app.capture();
                     let opened = app.open(&paths[0], window, cx);
                     if opened && !project::in_git(&app.project().root) {
-                        app.tell(format!("Project opened. {}", work::NO_GIT));
+                        app.tell("This folder isn't in Git: a command's changes have no simple way back.");
                     }
                     if move_draft && app.index!=0 && opened {
                         let (scratch,rest)=app.projects.split_at_mut(1);
