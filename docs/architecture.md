@@ -510,9 +510,11 @@ event if the hardware state changed first.
 The [dictation key](../desktop/src/dictation_key.rs) belongs to the prompt
 and the scratchpad and works in every build. A modifier counts only when
 it goes down alone. Any other key ends the hold, also one bound to a
-command, without a message when it was brief. macOS and Windows report which of two modifiers was
-pressed. Linux does not, so it uses Control and Space. Axio asks macOS
-for the microphone only from the button that a refused hold shows.
+command, without a message when it was brief. macOS and Windows report
+which of two modifiers was pressed. Linux does not, so it uses Control and
+Space. X11 repeats a held key as releases and presses, so there a release
+counts only when no press follows within 30 ms. Axio asks macOS for the
+microphone only from the button that a refused hold shows.
 
 The [dictation crate](../desktop/dictation/src/lib.rs) records, recognises
 speech and turns what was heard into the text to insert. It knows nothing
@@ -524,7 +526,9 @@ about Axio, opens no window and uses no network, so another app can use it.
 - **[The engine](../desktop/dictation/src/engine.rs)** loads while the user
   starts to speak and is freed after five idle minutes. It runs on the
   processor alone. Long recordings are
-  [split at pauses](../desktop/dictation/src/sound.rs).
+  [split at pauses](../desktop/dictation/src/sound.rs). Each part gets a
+  second of silence at its end, because from less than about a second of
+  sound the model makes up a word.
 - **[The text rules](../desktop/dictation/src/text.rs)** receive the text on
   both sides of the cursor and decide on capitals, spaces and the last full
   stop from that. They can't tell a name from the first word of a sentence

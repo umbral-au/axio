@@ -1938,8 +1938,10 @@ mod tests {
     #[test]
     fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
         let mut list = Picker::shortcuts();
-        assert_eq!(list.matches.len(), keys::bindings().len());
+        // The repeats of the dictation key are nothing to press.
+        assert_eq!(list.matches.len(), keys::bindings().len() - 1);
         for entry in &list.entries {
+            assert!(!entry.label.contains("SpaceDown"));
             assert!(!entry.hint.is_empty());
             assert!(!entry.label.contains("::"));
         }

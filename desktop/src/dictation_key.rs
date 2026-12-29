@@ -4,6 +4,7 @@ use super::*;
 use crate::voice::{Input, Mode};
 use crate::writing::{SPELLINGS, Style};
 use gpui::{Div, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent};
+use std::time::{Duration, Instant};
 
 // A modifier pressed alone can't clash with a system shortcut. Linux doesn't
 // report which of the two was pressed, and the left one is used too often.
@@ -108,6 +109,87 @@ fn another(pressed: &Keystroke, space: bool) -> bool {
     !own && pressed.key != "escape" && !pressed.is_modifier_key()
 }
 
+// X11 reports the repeats of a held key as releases and presses. GPUI joins
+// each pair, but not when the two arrive apart, so a release counts only when
+// no press follows it.
+const REPEATS_COME_APART: bool = cfg!(target_os = "linux");
+const APART: Duration = Duration::from_millis(30);
+// Once Control is up, a Space that was silent for longer than it takes to
+// start repeating, or to go on, is a new one.
+const FIRST_REPEAT: Duration = Duration::from_secs(1);
+const NEXT_REPEAT: Duration = Duration::from_millis(250);
+
+#[derive(Debug, PartialEq)]
+enum Press {
+    First,
+    Repeat,
+    // Space on its own, which belongs in the draft.
+    Typed,
+}
+
+/// Space, from the press that made it part of the dictation key until it
+/// comes up. On X11 GPUI drops its release if Control comes up right after.
+#[derive(Default)]
+pub struct Space {
+    pressed: Option<Instant>,
+    repeats: bool,
+    control_up: bool,
+    // Counts releases, so that a later press can take back the last one.
+    releases: u64,
+    rising: bool,
+}
+
+impl Space {
+    pub fn down(&self) -> bool {
+        self.pressed.is_some()
+    }
+
+    fn press(&mut self, control: bool, now: Instant) -> Press {
+        let silence = if self.repeats {
+            NEXT_REPEAT
+        } else {
+            FIRST_REPEAT
+        };
+        let held = self
+            .pressed
+            .is_some_and(|at| !self.control_up || !control && now - at < silence);
+        if held {
+            self.pressed = Some(now);
+            self.repeats = true;
+            self.rising = false;
+            return Press::Repeat;
+        }
+        self.reset();
+        if !control {
+            return Press::Typed;
+        }
+        self.pressed = Some(now);
+        Press::First
+    }
+
+    fn release(&mut self) -> u64 {
+        self.releases += 1;
+        self.rising = true;
+        self.releases
+    }
+
+    // Whether no press has taken back the release.
+    fn came_up(&mut self, release: u64) -> bool {
+        let up = self.down() && self.rising && self.releases == release;
+        if up {
+            self.reset();
+        }
+        up
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self {
+            releases: self.releases,
+            ..Self::default()
+        };
+    }
+}
+
 impl Axio {
     pub fn uses_space(&self) -> bool {
         self.space_key || !ALONE
@@ -123,7 +205,7 @@ impl Axio {
 
     // Appended to the key context of the prompt that has the key.
     pub fn key_context(&self) -> &'static str {
-        match (self.uses_space(), self.key_down) {
+        match (self.uses_space(), self.space.down()) {
             (true, true) => " SpaceKey SpaceDown",
             (true, false) => " SpaceKey",
             _ => "",
@@ -146,7 +228,7 @@ impl Axio {
 
     pub fn toggle_dictation_key(&mut self) {
         self.space_key = !self.space_key;
-        self.key_down = false;
+        self.space.reset();
         let key = self.dictation_key();
         if self.space_key && taken_by_system() {
             self.tell("macOS already uses Ctrl+Space, often to switch the input source, so Axio may not receive it. Change it in System Settings → Keyboard → Keyboard Shortcuts, or use right Option.");
@@ -189,6 +271,7 @@ impl Axio {
 
     fn modifiers_changed(&mut self, now: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.modifiers, now);
+        self.space.control_up |= before.control && !now.control;
         let space = self.uses_space();
         let control = space || !cfg!(target_os = "macos");
         let right = !space && right_key();
@@ -228,19 +311,51 @@ impl Axio {
             )
             // A held key repeats. Only its first press starts a recording.
             .on_action(cx.listener(|app, _: &HoldDictate, window, cx| {
-                if !std::mem::replace(&mut app.key_down, true) {
+                if app.space.press(true, Instant::now()) == Press::First {
                     app.act(Command::Voice(Input::KeyDown), window, cx);
                 }
             }))
-            .on_key_up(cx.listener(|app, event: &KeyUpEvent, window, cx| {
-                if event.keystroke.key == "space" && std::mem::take(&mut app.key_down) {
-                    if app.holding_key() {
-                        app.act(Command::Voice(Input::KeyUp), window, cx);
-                    } else {
-                        cx.notify();
-                    }
+            .on_action(cx.listener(|app, _: &HeldSpace, _, cx| {
+                if app.space.press(false, Instant::now()) == Press::Typed {
+                    cx.notify();
+                    cx.propagate();
                 }
             }))
+            .on_key_up(cx.listener(|app, event: &KeyUpEvent, window, cx| {
+                if event.keystroke.key != "space" || !app.space.down() {
+                    return;
+                }
+                let release = app.space.release();
+                if !REPEATS_COME_APART {
+                    app.space_up(release, Duration::ZERO, window, cx);
+                    return;
+                }
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(APART).await;
+                    let _ = this.update_in(cx, |app, window, cx| {
+                        app.space_up(release, APART, window, cx)
+                    });
+                })
+                .detach();
+            }))
+    }
+
+    fn space_up(
+        &mut self,
+        release: u64,
+        waited: Duration,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.space.came_up(release) {
+            return;
+        }
+        if self.holding_key() {
+            self.voice.held_until(waited);
+            self.act(Command::Voice(Input::KeyUp), window, cx);
+        } else {
+            cx.notify();
+        }
     }
 }
 
@@ -260,6 +375,52 @@ mod tests {
         for key in ["ctrl-space", "space"] {
             assert!(!another(key, true) && another(key, false), "{key}");
         }
+    }
+
+    #[test]
+    fn a_repeat_that_arrives_in_two_parts_does_not_let_go() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut space = Space::default();
+        assert_eq!(space.press(true, at(0)), Press::First);
+        let early = space.release();
+        assert_eq!(space.press(true, at(660)), Press::Repeat);
+        assert!(!space.came_up(early) && space.down());
+        let again = space.release();
+        assert!(!space.came_up(early) && space.came_up(again) && !space.down());
+        // Nothing is left to come up twice, and the next hold is a new one.
+        assert!(!space.came_up(again));
+        assert_eq!(space.press(true, at(700)), Press::First);
+    }
+
+    #[test]
+    fn a_lost_release_neither_ignores_the_next_hold_nor_eats_a_typed_space() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let held = || {
+            let mut space = Space::default();
+            assert_eq!(space.press(true, at(0)), Press::First);
+            assert_eq!(space.press(true, at(660)), Press::Repeat);
+            space.control_up = true;
+            space
+        };
+        // Space can still be down when Control comes up.
+        assert_eq!(held().press(false, at(700)), Press::Repeat);
+        assert_eq!(held().press(true, at(700)), Press::First);
+        let mut space = held();
+        assert_eq!(space.press(false, at(1200)), Press::Typed);
+        assert!(!space.down());
+        // It had not begun to repeat, so its first repeat may be on its way.
+        let mut space = Space::default();
+        assert_eq!(space.press(true, at(0)), Press::First);
+        space.control_up = true;
+        assert_eq!(space.press(false, at(600)), Press::Repeat);
+        // After a shortcut the key is still held, and must not start again.
+        let mut space = Space::default();
+        assert_eq!(space.press(true, at(0)), Press::First);
+        assert_eq!(space.press(true, at(700)), Press::Repeat);
+        assert_eq!(space.press(true, at(740)), Press::Repeat);
+        assert_eq!(space.press(true, at(3000)), Press::Repeat);
     }
 
     #[test]
