@@ -322,7 +322,9 @@ fn drive(path: &str) -> Option<String> {
         .then(|| path.to_owned())
 }
 pub(crate) fn network(path: &str) -> bool {
-    path.starts_with(['/', '\\']) && path[1..].starts_with(['/', '\\']) && drive(path).is_none()
+    let slashed = path.replace('\\', "/");
+    // Windows opens a share by its device name as well.
+    (slashed.starts_with("//") || slashed.starts_with("/??/")) && drive(path).is_none()
 }
 
 fn visible(text: &str) -> bool {
@@ -414,6 +416,33 @@ mod tests {
         let found = parse(text.as_bytes(), Path::new("/elsewhere/.git"));
         let name = |r: &Worktree| r.path.file_name().unwrap().to_str().unwrap().to_owned();
         (found.rows.iter().map(name).collect(), found.skipped)
+    }
+
+    #[test]
+    fn a_network_place_is_known_in_every_spelling() {
+        for path in [
+            r"\\server\share\.git",
+            "//server/share/.git",
+            r"\/server\share",
+            r"\\?\UNC\server\share\.git",
+            "//?/UNC/server/share",
+            r"\\.\UNC\server\share",
+            r"\??\UNC\server\share",
+            r"/??/UNC/server/share",
+        ] {
+            assert!(network(path), "{path}");
+        }
+        for path in [
+            r"C:\work\.git",
+            "C:/work/.git",
+            r"\\?\C:\work\.git",
+            "/work/.git",
+            "../../work",
+            "/",
+            "",
+        ] {
+            assert!(!network(path), "{path}");
+        }
     }
 
     #[test]

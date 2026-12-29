@@ -21,7 +21,7 @@ impl Linked {
     /// Reads the records without starting Git. Anything unusual about them
     /// leaves the folder a project of its own.
     pub fn read(root: &Path) -> Option<Linked> {
-        if root.to_str().is_none_or(network) {
+        if !ordinary(root) {
             return None;
         }
         let place = Place {
@@ -42,6 +42,7 @@ impl Linked {
             Some(Some(head)) => head
                 .strip_prefix("refs/heads/")
                 .filter(|branch| branch.len() <= BRANCH && *branch != ".invalid")
+                .filter(|branch| !branch.trim().is_empty())
                 .map_or(folder.clone().into(), str::to_owned),
             Some(None) => format!("{folder} (detached)"),
             None => folder.into(),
@@ -75,9 +76,18 @@ fn line(path: &Path) -> Option<String> {
         .then(|| text.to_owned())
 }
 
+// Checked before the place is touched, and again where a link led.
 fn named(from: &Path, line: &str, prefix: &str) -> Option<PathBuf> {
     let path = line.strip_prefix(prefix).filter(|path| !network(path))?;
-    from.join(path).canonicalize().ok()
+    let place = from.join(path).canonicalize().ok()?;
+    ordinary(&place).then_some(place)
+}
+
+fn ordinary(place: &Path) -> bool {
+    let shows = |path: &str| crate::agent::review_text::visible(path, false);
+    place
+        .to_str()
+        .is_some_and(|path| !network(path) && shows(path))
 }
 
 fn open(p: &Project) -> bool {
@@ -409,6 +419,8 @@ pub(crate) mod tests {
             ),
             ("ref: refs/heads/.invalid\n", "one"),
             ("ref: refs/heads/a\u{7}b\n", "one"),
+            ("ref: refs/heads/\n", "one"),
+            ("ref: refs/heads/ \u{3000}\n", "one"),
             ("ref: refs/remotes/reef\n", "one"),
         ] {
             fs::write(admin.join("HEAD"), head).unwrap();
@@ -422,6 +434,63 @@ pub(crate) mod tests {
             std::os::unix::fs::symlink(base.join("elsewhere"), tree.join(".git")).unwrap();
             assert_eq!(name(&tree), None);
         }
+    }
+
+    // A record can name a harmless link that leads somewhere else.
+    #[test]
+    #[cfg(unix)]
+    fn a_record_is_judged_by_the_place_it_leads_to() {
+        use std::os::unix::fs::symlink;
+        let base = fixture();
+        let base = base.canonicalize().unwrap();
+        for (n, hidden) in ["re\u{202e}ef", "re\nef"].into_iter().enumerate() {
+            let (main, tree) = (base.join(hidden), base.join(format!("tree-{n}")));
+            let plain = base.join(format!("plain-{n}"));
+            for folder in [&main, &tree] {
+                fs::create_dir(folder).unwrap();
+            }
+            symlink(&main, &plain).unwrap();
+            link(&plain, &tree, "tide");
+            assert!(crate::agent::review_text::visible(
+                fs::read_to_string(tree.join(".git")).unwrap().trim(),
+                false
+            ));
+            assert_eq!(name(&tree), None, "{hidden:?}");
+        }
+        // The name of the place a link leads to is what counts elsewhere too.
+        let (main, tree) = (base.join("reef"), base.join("tree"));
+        for folder in [&main, &tree] {
+            fs::create_dir(folder).unwrap();
+        }
+        symlink(&main, base.join("shore")).unwrap();
+        link(&base.join("shore"), &tree, "tide");
+        assert_eq!(Linked::read(&tree).unwrap().main, main);
+    }
+
+    #[test]
+    fn records_with_relative_paths_are_found_from_a_canonical_folder() {
+        let base = fixture();
+        let base = base.canonicalize().unwrap();
+        #[cfg(windows)]
+        assert!(base.to_str().unwrap().starts_with(r"\\?\"));
+        let (main, tree) = (base.join("reef"), base.join("one"));
+        for folder in [&main, &tree] {
+            fs::create_dir(folder).unwrap();
+        }
+        link(&main, &tree, "tide");
+        // Git writes these with worktree.useRelativePaths, and commondir always.
+        let admin = main.join(".git").join("worktrees").join("tide");
+        fs::write(tree.join(".git"), "gitdir: ../reef/.git/worktrees/tide\n").unwrap();
+        fs::write(admin.join("gitdir"), "../../../../one/.git\n").unwrap();
+        fs::write(admin.join("commondir"), "../..\n").unwrap();
+        let read = Linked::read(&tree).unwrap();
+        assert_eq!(read.name, "tide");
+        let projects = [
+            Project::default(),
+            Project::open(&main).unwrap(),
+            Project::open(&tree).unwrap(),
+        ];
+        assert_eq!(members(&projects, 1), [1, 2]);
     }
 
     fn chat(title: &str) -> crate::project::Chat {
