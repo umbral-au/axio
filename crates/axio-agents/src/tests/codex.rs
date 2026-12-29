@@ -239,7 +239,7 @@ fn a_whole_turn() {
 fn a_thread_opens_read_only_and_every_turn_sets_its_sandbox() {
     for (access, policy, kind) in [
         (Access::Read, "never", "readOnly"),
-        // Every change is asked about, as nothing can be written without.
+        // The sandbox allows no change, so that each is asked about.
         (Access::Review, "on-request", "readOnly"),
         (Access::Alone, "on-request", "workspaceWrite"),
     ] {

@@ -255,7 +255,7 @@ impl Agent {
                 "Start a new conversation with {name}. It gets the earlier text of this chat."
             ),
             Cause::CannotReadOnly => {
-                "Choose Review actions, or another agent for Read only.".into()
+                "Choose Review actions, or Axio's own agent for Read only.".into()
             }
             Cause::FolderBusy => {
                 format!("Wait until the other turn in this folder is over, {again}.")
