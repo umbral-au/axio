@@ -1331,7 +1331,8 @@ impl Agent {
     /// user. Either Axio closed without asking them about it, or its question
     /// was already waiting when they let it work on.
     pub fn held(&self) -> Option<u64> {
-        let mode = self.flight.as_ref()?.mode;
+        // Nobody could tell what one that cannot be read does next.
+        let mode = self.flight.as_ref().filter(|f| f.error.is_none())?.mode;
         let asked = self.pending_review().map(|(_, review)| review.request);
         let waits = !self.alone() || asked.is_some_and(|n| self.waits(n));
         self.target().filter(|_| mode == Mode::Alone && waits)

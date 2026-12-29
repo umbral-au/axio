@@ -185,6 +185,20 @@ fn a_turn_goes_on_only_once_it_is_clear_what_it_has_asked() {
     std::fs::rename(&away, &record).unwrap();
     assert!(a.go_on(turn).unwrap() && a.alone());
     a.quit();
+
+    // Nor one whose record makes no sense.
+    let data = fixture();
+    let odd = json!({"type":"desktop.review","request":7});
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[odd]);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    let turn = a.held().unwrap();
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    assert!(a.running() && a.held().is_none(), "it offers to go on");
+    assert!(!a.go_on(turn).unwrap() && !a.alone());
+    a.keep().unwrap();
+    assert!(!dir.join("keep").exists(), "nobody knows what it asked");
+    a.quit();
 }
 
 #[test]

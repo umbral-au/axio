@@ -265,18 +265,18 @@ impl Axio {
     // Records the choice for every turn, or for none of them.
     fn keep_agents(&mut self) -> std::io::Result<()> {
         let end = Instant::now() + READING;
-        // Axio still sees here which files have unsaved edits. The engine won't.
-        for p in &mut self.projects {
-            for chat in &mut p.work.chats {
-                chat.agent.catch_up(end);
-                chat.agent.approve_alone(|path| {
+        let front = self.index;
+        for (i, p) in self.projects.iter_mut().enumerate() {
+            for (n, chat) in p.work.chats.iter_mut().enumerate() {
+                let writes = chat.agent.writes();
+                let ended = chat.catch_up(end, (i, n) == (front, p.selected), |path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
+                p.stale |= ended || chat.agent.writes() != writes;
             }
         }
         for turn in &mut self.returned {
-            turn.chat.agent.catch_up(end);
-            turn.pump();
+            turn.catch_up(end);
         }
         let kept = self
             .chats()
@@ -314,9 +314,50 @@ impl Axio {
     }
 }
 
+impl Chat {
+    // Reads all that the running turn did by now, for a window that is about
+    // to close and may stay open after all. The work loop then never sees the
+    // turn end, so what follows from that happens here. True if it ended.
+    fn catch_up(&mut self, end: Instant, shown: bool, unsaved: impl Fn(&str) -> bool) -> bool {
+        let running = self.agent.running();
+        self.agent.catch_up(end);
+        // Axio still sees here which files have unsaved edits. The engine won't.
+        self.agent.approve_alone(unsaved);
+        let ended = running && !self.agent.running();
+        if ended {
+            self.turn_ended();
+            self.unread = !shown && !self.moves_on();
+        }
+        ended
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turn_that_ends_while_quitting_still_counts_if_axio_stays_open() {
+        use crate::agent::tests::{left_behind, whole_turn};
+        for shown in [true, false] {
+            let data = project::fixture();
+            let turn = whole_turn("reef", "High.");
+            let (dir, engine) = left_behind(&data, Some(agent::Mode::Review), None, &turn);
+            let mut chat = Chat::default();
+            chat.agent.attach(&dir).unwrap();
+            chat.turn_started();
+            let next = project::FollowUp::new("And the low tide?", drafts::now());
+            chat.follow_ups.push_back(next);
+            drop(engine);
+            let end = Instant::now() + Duration::from_secs(5);
+            while !chat.catch_up(end, shown, |_| false) {
+                assert!(chat.agent.running() && Instant::now() < end);
+            }
+            assert!(!chat.queue_paused(), "the queue does not go on");
+            assert!(matches!(chat.flow, work::queue::Flow::Due));
+            assert_eq!(chat.unread, !shown);
+        }
+    }
 
     fn agent(project: &str, stance: &'static str, alone: bool, asks: bool) -> AtWork {
         AtWork {

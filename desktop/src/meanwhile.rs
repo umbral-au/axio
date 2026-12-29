@@ -30,8 +30,20 @@ impl Returned {
 
     /// Reads what the turn did. True if anything changed.
     pub fn pump(&mut self) -> bool {
+        self.read(agent::Agent::pump)
+    }
+
+    /// Reads all that it did by now, but not past `end`.
+    pub fn catch_up(&mut self, end: Instant) {
+        self.read(|agent| {
+            agent.catch_up(end);
+            true
+        });
+    }
+
+    fn read(&mut self, read: impl FnOnce(&mut agent::Agent) -> bool) -> bool {
         let running = self.chat.agent.running();
-        let changed = self.chat.agent.pump();
+        let changed = read(&mut self.chat.agent);
         // No file of this project is open here, so none has unsaved edits.
         let approved = self.chat.agent.approve_alone(|_| false);
         self.chat.unread |= running && !self.chat.agent.running();
