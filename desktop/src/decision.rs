@@ -78,8 +78,18 @@ pub fn prompt(
         cancel,
         scroll: ScrollHandle::new(),
     });
-    // The scroll extent is known after layout.
-    view.update(cx, |_, cx| cx.on_next_frame(window, |_, _, cx| cx.notify()));
+    #[cfg(axio_appkit)]
+    let words = format!("{title} {}", detail.unwrap_or_default());
+    view.update(cx, |_, cx| {
+        cx.on_next_frame(window, move |_, _, cx| {
+            // VoiceOver may name only the button that has the keyboard, and it
+            // says this after that.
+            #[cfg(axio_appkit)]
+            super::transcript::announce(&words);
+            // The scroll extent is known after layout.
+            cx.notify()
+        })
+    });
     handle.with_view(view, window, cx)
 }
 

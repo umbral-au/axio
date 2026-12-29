@@ -2,7 +2,10 @@
 //! system, and a stray key gives nothing.
 use super::clicks::draw;
 use super::list_key;
-use crate::{Axio, Command, agent::Mode, decision};
+use crate::{
+    AskAgent, Axio, CloseProject, CloseWindow, Command, Commands, NextReview, Quit, StartChat,
+    StopAgent, agent::Mode, decision,
+};
 use gpui::{
     AnyWindowHandle, AsyncApp, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, WindowHandle,
 };
@@ -111,8 +114,58 @@ async fn chosen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<Mode> {
         .unwrap()
 }
 
+// The Mac's menu stays usable while a question of Axio's own is open. What it
+// asks for reaches the window through the element with the keyboard.
+fn menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let commands: [fn() -> Box<dyn gpui::Action>; 8] = [
+        || Box::new(AskAgent),
+        || Box::new(StopAgent),
+        || Box::new(StartChat),
+        || Box::new(NextReview),
+        || Box::new(Commands),
+        || Box::new(CloseProject),
+        || Box::new(CloseWindow),
+        || Box::new(Quit),
+    ];
+    let reach = |cx: &mut AsyncApp, open: bool| {
+        for command in commands {
+            let command = command();
+            handle
+                .update(cx, |app, w, cx| {
+                    let name = command.name();
+                    assert_eq!(app.confirming, open, "after {name}");
+                    assert_eq!(w.is_action_available(&*command, cx), !open, "{name}");
+                    if open {
+                        w.dispatch_action(command, cx);
+                    }
+                })
+                .unwrap();
+            draw(handle, cx);
+        }
+    };
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    draw(handle, cx);
+    reach(cx, false);
+    let before = handle
+        .read_with(cx, |app, _| (app.index, app.project().selected))
+        .unwrap();
+    ask(handle, cx);
+    reach(cx, true);
+    handle
+        .update(cx, |app, w, _| {
+            assert!(app.confirming && w.has_active_prompt() && app.picker.is_none());
+            assert_eq!((app.index, app.project().selected), before);
+        })
+        .unwrap();
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.update(decision::as_shipped);
+    menu(handle, cx);
+    list_key(handle, cx, "escape");
+    assert!(chosen(handle, cx).await.is_none());
     for (key, repeats) in [
         ("space", 0),
         ("enter", 0),
