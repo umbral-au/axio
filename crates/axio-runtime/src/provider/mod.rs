@@ -461,6 +461,11 @@ impl Responses {
         self.searches.on = on && !self.uses_plan();
     }
 
+    /// Whether the latest request offered that search.
+    pub fn offers_web_search(&self) -> bool {
+        self.searches.offered().is_some()
+    }
+
     pub fn set_max_output_tokens(&mut self, tokens: u32) {
         self.max_output_tokens = tokens;
     }

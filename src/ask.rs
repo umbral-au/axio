@@ -265,7 +265,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         stdio::diagnostic(notice);
     }
     let applied = loaded.settings();
-    let provider = match provider::choose(&applied) {
+    let mut provider = match provider::choose(&applied) {
         Ok(provider) => provider,
         Err(message) => return report(2, &message),
     };
@@ -280,6 +280,17 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             &format!(
                 "Axio does not know whether {model} reads pictures, so nothing was sent. Choose \
                  another model or remove the pictures."
+            ),
+        );
+    }
+    let searches = folder.as_ref().is_some_and(|folder| folder.web_search());
+    if searches && !provider.search_web() {
+        let model = provider.spec().unwrap_or_default();
+        return report(
+            2,
+            &format!(
+                "{model} can't search the web through Axio, so nothing was sent. Choose another \
+                 model or switch web search off for this chat."
             ),
         );
     }
@@ -480,11 +491,14 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let review = folder
         .filter(|folder| folder.mode() != runs::Mode::Read)
         .map(|folder| desktop::Review { folder, asked: 0 });
-    let instructions = if review.is_some() {
+    let mut instructions = if review.is_some() {
         context::review_instructions(&found, environment.as_deref())
     } else {
         context::instructions(&found, environment.as_deref())
     };
+    if searches {
+        instructions.push_str(&context::web_search());
+    }
     let output = Output {
         review,
         strict: options.strict,

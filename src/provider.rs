@@ -706,6 +706,24 @@ impl Provider {
         }
     }
 
+    /// Lets the provider's own web search run in this turn. `false` when
+    /// Axio does not offer it for this way to the model, which then stays
+    /// without it.
+    pub(crate) fn search_web(&mut self) -> bool {
+        match self {
+            Provider::Script { .. } => true,
+            Provider::Responses { provider, .. } if !provider.uses_plan() => {
+                provider.set_web_search(true);
+                true
+            }
+            Provider::Messages { provider, .. } => {
+                provider.set_web_search(true);
+                true
+            }
+            Provider::Responses { .. } | Provider::Chat { .. } => false,
+        }
+    }
+
     /// The reasoning levels the model accepts, in increasing order, as the
     /// registry records them for a built-in provider's model or the
     /// endpoint lists them. `None` when they are unknown, as they are for
@@ -943,6 +961,23 @@ impl Provider {
     /// Why the latest step ended the turn with `Stop::Provider`, as one
     /// line for the user. It never holds a key, header or response body.
     pub(crate) fn failure(&self) -> Option<String> {
+        // Nothing lists the models and accounts that offer a search, so a
+        // refused request names it as one possible reason.
+        let refused = |failure: Failure, searched: bool| {
+            let invalid = matches!(
+                failure,
+                Failure::Status {
+                    class: Class::Invalid,
+                    ..
+                }
+            );
+            if searched && invalid {
+                " This account or model may not offer web search: switch it off for this chat, or \
+                 choose another model."
+            } else {
+                ""
+            }
+        };
         match self {
             Provider::Script { missing, .. } => {
                 missing.map(|step| format!("The script has no reply for request {step}."))
@@ -953,12 +988,16 @@ impl Provider {
                 if provider.uses_plan() {
                     explain_plan(failure, provider.attempts())
                 } else {
-                    explain(failure, *variable, provider.attempts())
+                    let text = explain(failure, *variable, provider.attempts());
+                    text + refused(failure, provider.offers_web_search())
                 }
             }),
             Provider::Messages {
                 provider, variable, ..
-            } => (provider.failure()).map(|f| explain(f, Some(variable), provider.attempts())),
+            } => (provider.failure()).map(|failure| {
+                let text = explain(failure, Some(variable), provider.attempts());
+                text + refused(failure, provider.offers_web_search())
+            }),
             Provider::Chat {
                 provider, variable, ..
             } => (provider.failure()).map(|f| explain(f, variable.as_deref(), provider.attempts())),

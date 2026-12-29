@@ -12,7 +12,7 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axio_core::{Item, Picture, Status};
+use axio_core::{Item, Picture, Source, Status};
 use axio_runtime::session::{Body, FORMAT, Log, Record, Store, Summary};
 use serde_json::json;
 
@@ -702,6 +702,25 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(
                 messages.push((parts.len() - 1, start));
             }
             Body::Item(
+                Item::Search {
+                    query,
+                    found,
+                    sources,
+                },
+                _,
+            ) => {
+                let Some(row) = search(query, *found, sources, &safe) else {
+                    continue;
+                };
+                let out = answer(&mut parts);
+                out.push_str(&format!("\n- {row}\n"));
+                if full && !query.is_empty() {
+                    for source in sources {
+                        out.push_str(&format!("  - {}\n", code(&safe(source.url()))));
+                    }
+                }
+            }
+            Body::Item(
                 Item::ToolCall {
                     call_id,
                     name,
@@ -730,6 +749,34 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(
         }
     }
     (parts, messages)
+}
+
+/// The row of a web search, or `None` for one that runs only in a later
+/// reply, which has its own row. A search without words opened one page.
+fn search(
+    query: &str,
+    found: axio_core::Found,
+    sources: &[Source],
+    safe: &impl Fn(&str) -> String,
+) -> Option<String> {
+    use axio_core::Found;
+    let outcome = match (found, sources.len()) {
+        (Found::Later, _) => return None,
+        (Found::Running, _) => "running".to_owned(),
+        (Found::Failed, _) => "failed".to_owned(),
+        _ if query.is_empty() => "done".to_owned(),
+        (_, 1) => "1 page".to_owned(),
+        (_, pages) => format!("{pages} pages"),
+    };
+    let (name, about) = match (query.is_empty(), sources) {
+        (true, [page, ..]) => ("web page", page.url()),
+        _ => ("web search", query),
+    };
+    Some(format!(
+        "{} {} · {outcome}",
+        code(name),
+        code(&shorten(&safe(about)))
+    ))
 }
 
 fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {
@@ -889,6 +936,32 @@ mod tests {
             timestamp(at(1_797_292_799), ' ', " UTC", false),
             "2026-12-14 23:59 UTC"
         );
+    }
+
+    #[test]
+    fn a_web_search_is_one_row_whatever_its_words_are() {
+        use axio_core::Found;
+        let safe = |text: &str| axio_term::sanitize(text);
+        let page = Source::new("https://example.com/a", "A").unwrap();
+        let row = |query, found, pages: &[Source]| search(query, found, pages, &safe);
+        assert_eq!(
+            row(
+                "a`b\u{1b}[2J\n# c",
+                Found::Done,
+                &[page.clone(), page.clone()]
+            )
+            .unwrap(),
+            "`web search` ``a`b …`` · 2 pages"
+        );
+        assert_eq!(
+            row("", Found::Done, &[page]).unwrap(),
+            "`web page` `https://example.com/a` · done"
+        );
+        assert_eq!(
+            row("x", Found::Failed, &[]).unwrap(),
+            "`web search` `x` · failed"
+        );
+        assert_eq!(row("x", Found::Later, &[]), None);
     }
 
     #[test]

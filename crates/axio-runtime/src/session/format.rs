@@ -5,7 +5,7 @@
 use std::io::Write;
 use std::num::NonZeroU32;
 
-use axio_core::{Item, Picture, PictureFormat, Reason, Status, Stop};
+use axio_core::{Found, Item, Picture, PictureFormat, Reason, Source, Status, Stop};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -165,6 +165,12 @@ enum ItemOut<'a> {
     Reasoning {
         text: &'a str,
     },
+    WebSearch {
+        query: &'a str,
+        status: &'static str,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<SourceOut<'a>>,
+    },
     ToolCall {
         call_id: &'a str,
         name: &'a str,
@@ -181,6 +187,20 @@ enum ItemOut<'a> {
         seen: Option<SeenOut<'a>>,
         output: &'a str,
     },
+}
+
+#[derive(Serialize)]
+struct SourceOut<'a> {
+    url: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    title: &'a str,
+}
+
+#[derive(Deserialize)]
+struct SourceIn {
+    url: String,
+    #[serde(default)]
+    title: String,
 }
 
 /// A file a call left the model knowing: its resolved path and the
@@ -310,6 +330,12 @@ enum ItemIn {
     Reasoning {
         text: String,
     },
+    WebSearch {
+        query: String,
+        status: String,
+        #[serde(default)]
+        sources: Vec<SourceIn>,
+    },
     ToolCall {
         call_id: String,
         name: String,
@@ -388,6 +414,20 @@ fn item_out<'a>(item: &'a Item, seen: Option<&'a Seen>) -> Option<ItemOut<'a>> {
         Item::Steer { text } => ItemOut::Steer { text },
         Item::Message { text } => ItemOut::Message { text },
         Item::Reasoning { text } => ItemOut::Reasoning { text },
+        Item::Search {
+            query,
+            found,
+            sources,
+        } => ItemOut::WebSearch {
+            query,
+            status: found.name(),
+            sources: (sources.iter())
+                .map(|source| SourceOut {
+                    url: source.url(),
+                    title: source.title(),
+                })
+                .collect(),
+        },
         Item::ToolCall {
             call_id,
             name,
@@ -720,7 +760,7 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
 fn decode_item(body: Value) -> Option<Body> {
     let known = matches!(
         body.get("type").and_then(Value::as_str),
-        Some("steer" | "message" | "reasoning" | "tool_call" | "tool_result")
+        Some("steer" | "message" | "reasoning" | "web_search" | "tool_call" | "tool_result")
     );
     let unknown = Body::Unknown {
         kind: "item".into(),
@@ -733,6 +773,21 @@ fn decode_item(body: Value) -> Option<Body> {
         ItemIn::Steer { text } => Item::Steer { text },
         ItemIn::Message { text } => Item::Message { text },
         ItemIn::Reasoning { text } => Item::Reasoning { text },
+        // An address that no longer passes the checks is left out.
+        ItemIn::WebSearch {
+            query,
+            status,
+            sources,
+        } => match Found::named(&status) {
+            Some(found) => Item::Search {
+                query,
+                found,
+                sources: (sources.iter())
+                    .filter_map(|source| Source::new(&source.url, &source.title))
+                    .collect(),
+            },
+            None => return Some(unknown),
+        },
         ItemIn::ToolCall {
             call_id,
             name,

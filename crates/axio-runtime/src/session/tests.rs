@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axio_core::script::{self, Step};
 use axio_core::summary;
-use axio_core::{Effect, Entry, History, Item, Prompt, Reason, Status, Stop, Tool};
+use axio_core::{Effect, Entry, Found, History, Item, Prompt, Reason, Source, Status, Stop, Tool};
 
 use super::fault::{Fault, Journal, Op};
 use super::format::crc32c;
@@ -67,6 +67,19 @@ fn call(call_id: &str, name: &str, arguments: &str) -> Item {
     }
 }
 
+fn search(query: &str, found: Found, pages: usize) -> Item {
+    Item::Search {
+        query: query.into(),
+        found,
+        sources: (0..pages)
+            .map(|n| {
+                let url = format!("https://example.com/notes_({n})?q=✓");
+                Source::new(&url, ["", "All \"notes\" ✓"][n % 2]).unwrap()
+            })
+            .collect(),
+    }
+}
+
 /// One item of every kind and every tool result status.
 fn every_item() -> Vec<Item> {
     vec![
@@ -76,6 +89,10 @@ fn every_item() -> Vec<Item> {
         Item::Reasoning {
             text: "thinking".into(),
         },
+        search("newest example release", Found::Done, 2),
+        search("example \"notes\"", Found::Failed, 0),
+        search("example notes", Found::Later, 0),
+        search("", Found::Done, 1),
         call("c1", "read_file", r#"{"path":"a.txt"}"#),
         result("c1", Status::Running, ""),
         result("c1", Status::Done, "contents"),
@@ -453,6 +470,59 @@ fn unknown_kinds_open_as_placeholders_and_the_log_stays_writable() {
     let log = store.read("unknown").unwrap();
     assert_eq!(log.records.len(), 6);
     assert_eq!(log.committed, 6);
+}
+
+/// A log can be edited by hand or damaged in a way its checksum misses, so
+/// a page is checked again before anything can link to it.
+#[test]
+fn a_recorded_search_is_checked_again_when_it_is_read() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    fs::create_dir(store.dir()).unwrap();
+    let mut bytes = header(FORMAT, "pages").into_bytes();
+    let pages = r#"[{"url":"javascript:alert(1)","title":"Run"},
+        {"url":"https://user:secret@example.com/","title":"Sign in"},
+        {"url":"https://example.com/a","title":"\u202eTwo\nlines"},
+        {"url":"https://example.com/b"}]"#
+        .replace('\n', "");
+    for (seq, body) in [
+        format!(r#"{{"type":"web_search","query":"x","status":"done","sources":{pages}}}"#),
+        r#"{"type":"web_search","query":"x","status":"queued"}"#.into(),
+        r#"{"type":"web_search","query":"x","status":"running"}"#.into(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let seq = seq as u64 + 1;
+        bytes.extend(line(seq, Some(seq - 1), "item", body).bytes());
+    }
+    fs::write(log_path(&store, "pages"), &bytes).unwrap();
+    let log = store.read("pages").unwrap();
+    assert_eq!(log.damage, None);
+    assert_eq!(
+        items(&log),
+        [
+            Item::Search {
+                query: "x".into(),
+                found: Found::Done,
+                sources: vec![
+                    Source::new("https://example.com/a", "Two lines").unwrap(),
+                    Source::new("https://example.com/b", "").unwrap(),
+                ],
+            },
+            Item::Search {
+                query: "x".into(),
+                found: Found::Running,
+                sources: Vec::new(),
+            },
+        ]
+    );
+    assert_eq!(
+        log.records[1].body,
+        Body::Unknown {
+            kind: "item".into()
+        }
+    );
 }
 
 /// What a scripted session asks the writer to do.

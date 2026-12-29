@@ -157,6 +157,11 @@ impl Messages {
         self.searches.on = on;
     }
 
+    /// Whether the latest request offered that search.
+    pub fn offers_web_search(&self) -> bool {
+        self.searches.offered().is_some()
+    }
+
     pub fn set_max_tokens(&mut self, tokens: u32) {
         self.max_tokens = tokens;
     }

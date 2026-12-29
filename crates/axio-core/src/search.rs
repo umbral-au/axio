@@ -14,6 +14,24 @@ pub enum Found {
     Later,
 }
 
+impl Found {
+    /// The name a session record and a turn's output use.
+    pub fn name(self) -> &'static str {
+        match self {
+            Found::Running => "running",
+            Found::Done => "done",
+            Found::Failed => "failed",
+            Found::Later => "later",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Found> {
+        [Found::Running, Found::Done, Found::Failed, Found::Later]
+            .into_iter()
+            .find(|found| found.name() == name)
+    }
+}
+
 /// The longest address kept, in bytes.
 const URL_LIMIT: usize = 2048;
 /// The longest title kept, in characters.

@@ -5,6 +5,8 @@
 //! which refuses a folder that others can open. It holds:
 //!
 //! - `about`: what to do, as JSON. [`FORMAT`] says how to read the folder.
+//!   `web_search` is `true` when the user switched the provider's search on
+//!   for the chat, which a turn that works without asking never has.
 //! - `picture-N`: the prompt's pictures, from 1. `about` lists the
 //!   digest and size of each in the same order.
 //! - `record` and `errors`: the engine's standard output and error, which
@@ -127,6 +129,7 @@ pub struct Run {
     mode: Mode,
     prompt: String,
     pictures: Vec<Picture>,
+    web_search: bool,
     _lock: File,
 }
 
@@ -239,6 +242,16 @@ impl Run {
             Some("alone") => Mode::Alone,
             _ => return Err(refuse("the turn's folder is not complete")),
         };
+        let web_search = match &about["web_search"] {
+            Value::Null => false,
+            Value::Bool(on) => *on,
+            _ => return Err(refuse("the turn's folder is not complete")),
+        };
+        if web_search && mode == Mode::Alone {
+            return Err(refuse(
+                "a turn that works without asking cannot search the web",
+            ));
+        }
         let prompt = about["prompt"]
             .as_str()
             .ok_or_else(|| refuse("the turn's folder is not complete"))?
@@ -250,6 +263,7 @@ impl Run {
             mode,
             prompt,
             pictures,
+            web_search,
         })
     }
 
@@ -264,6 +278,11 @@ impl Run {
     /// The prompt's pictures with their files.
     pub fn pictures(&self) -> &[Picture] {
         &self.pictures
+    }
+
+    /// Whether the user switched web search on for the chat.
+    pub fn web_search(&self) -> bool {
+        self.web_search
     }
 
     /// Whether the turn has to stop, because someone asked for that or

@@ -67,6 +67,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Steer => "steer",
         Kind::Message => "message",
         Kind::Reasoning => "reasoning",
+        Kind::Search => "web_search",
         Kind::ToolCall => "tool_call",
         Kind::ToolResult => "tool_result",
         _ => "unknown",
@@ -252,6 +253,21 @@ fn item(item: &Item) -> Value {
         Item::Steer { text } => json!({ "type": "steer", "text": text }),
         Item::Message { text } => json!({ "type": "message", "text": text }),
         Item::Reasoning { text } => json!({ "type": "reasoning", "text": text }),
+        Item::Search {
+            query,
+            found,
+            sources,
+        } => {
+            let sources: Vec<Value> = (sources.iter())
+                .map(|page| json!({ "url": page.url(), "title": page.title() }))
+                .collect();
+            json!({
+                "type": "web_search",
+                "query": query,
+                "status": found.name(),
+                "sources": sources,
+            })
+        }
         Item::ToolCall {
             call_id,
             name,
