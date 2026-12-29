@@ -388,12 +388,12 @@ int main(void) {
         expect(!axio_draft_stamp(chat) && !axio_draft_insert(chat, 1, "bad", 3),
             "scratchpad allowed as a prompt");
         load(chat, "Hold here", 3, "words");
-        expect(axio_dictate(chat, axio_draft_stamp(chat), "explain this.", 13), "dictation failed");
-        expect(shows(chat, @"Hold here explain this."), "dictation ran words together");
+        expect(axio_draft_insert(chat, axio_draft_stamp(chat), " explain this.", 14), "dictation failed");
+        expect(shows(chat, @"Hold here explain this."), "dictation lost its place");
         undo(chat);
         expect(shows(chat, @"Hold here"), "separator must undo with the words");
         textView(chat).selectedRange=NSMakeRange(5,4);
-        expect(axio_dictate(chat, axio_draft_stamp(chat), "there", 5), "replace failed");
+        expect(axio_draft_insert(chat, axio_draft_stamp(chat), "there", 5), "replace failed");
         expect(shows(chat, @"Hold there"), "selection replacement added a space");
 
         load(chat, "A", 3, "typing");

@@ -2,6 +2,7 @@
 //! that it was part of a shortcut or of a character being typed.
 use super::*;
 use crate::voice::{Input, Mode};
+use crate::writing::{SPELLINGS, Style};
 use gpui::{Div, KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent};
 
 // A modifier pressed alone can't clash with a system shortcut. Linux doesn't
@@ -113,6 +114,30 @@ impl Axio {
         } else {
             self.tell(format!("Hold {key} in the prompt to dictate."));
         }
+    }
+
+    pub fn toggle_dictation_style(&mut self) {
+        let symbols = self.writing.style == Style::Sentences;
+        self.writing.style = if symbols {
+            Style::Symbols
+        } else {
+            Style::Sentences
+        };
+        self.tell(if symbols {
+            "Dictation writes commands and code. Say symbols by name, such as “dash dash all”."
+        } else {
+            "Dictation writes sentences."
+        });
+    }
+
+    pub fn next_spelling(&mut self) {
+        let at = SPELLINGS
+            .iter()
+            .position(|(spelling, _)| *spelling == self.writing.spelling)
+            .unwrap_or(0);
+        let (spelling, name) = SPELLINGS[(at + 1) % SPELLINGS.len()];
+        self.writing.spelling = spelling;
+        self.tell(format!("Dictation uses {name} spelling."));
     }
 
     fn holding_key(&self) -> bool {

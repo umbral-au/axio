@@ -1,6 +1,9 @@
 //! Explicitly saved local presentation preferences. No project identity,
 //! conversation data, microphone choice, provider or permission is stored.
 use super::*;
+#[cfg(feature = "voice-local")]
+use crate::writing::Style;
+use crate::writing::{SPELLINGS, Spelling, spelling_name};
 
 const FILE: Location = Location("desktop/preferences", "settings.json");
 const CAP: u64 = 8192;
@@ -15,6 +18,8 @@ struct Preferences {
     short: bool,
     wait: bool,
     space: bool,
+    symbols: bool,
+    spelling: Spelling,
 }
 
 impl Preferences {
@@ -27,6 +32,8 @@ impl Preferences {
         doc["short"] = json!(self.short);
         doc["wait"] = json!(self.wait);
         doc["space_key"] = json!(self.space);
+        doc["symbols"] = json!(self.symbols);
+        doc["spelling"] = json!(spelling_name(self.spelling));
         doc
     }
     fn parse(doc: &Value) -> Option<Self> {
@@ -44,6 +51,11 @@ impl Preferences {
             short: doc["short"].as_bool()?,
             wait: doc["wait"].as_bool()?,
             space: newer("space_key")?,
+            symbols: newer("symbols")?,
+            spelling: match doc.get("spelling") {
+                None => Spelling::default(),
+                Some(name) => SPELLINGS.iter().find(|(_, n)| name == n)?.0,
+            },
         })
     }
 }
@@ -93,6 +105,10 @@ impl crate::Axio {
             self.replies.short = settings.short;
             self.voice.wait_for_playback = settings.wait;
             self.space_key = settings.space;
+            self.writing.spelling = settings.spelling;
+            if settings.symbols {
+                self.writing.style = Style::Symbols;
+            }
         }
     }
 
@@ -110,6 +126,8 @@ impl crate::Axio {
                 short: self.replies.short,
                 wait: self.voice.wait_for_playback,
                 space: self.space_key,
+                symbols: self.writing.style == Style::Symbols,
+                spelling: self.writing.spelling,
                 ..Default::default()
             };
             save(
@@ -138,7 +156,7 @@ mod tests {
 
     #[test]
     fn newer_settings_are_optional_but_never_mistake_text_for_a_boolean() {
-        for name in ["quiet", "bare_shell", "space_key"] {
+        for name in ["quiet", "bare_shell", "space_key", "symbols"] {
             let mut doc = Preferences::default().json();
             doc.as_object_mut().unwrap().remove(name);
             let old = Preferences::parse(&doc).unwrap();
@@ -148,6 +166,20 @@ mod tests {
             doc[name] = json!("false");
             assert!(Preferences::parse(&doc).is_none());
         }
+    }
+
+    #[test]
+    fn an_unknown_spelling_is_refused_and_a_missing_one_is_not() {
+        let mut doc = Preferences::default().json();
+        assert_eq!(doc["spelling"], "Australian");
+        doc["spelling"] = json!("British");
+        assert!(Preferences::parse(&doc).unwrap().spelling == Spelling::British);
+        for wrong in [json!("Martian"), json!(true), json!(null)] {
+            doc["spelling"] = wrong;
+            assert!(Preferences::parse(&doc).is_none());
+        }
+        doc.as_object_mut().unwrap().remove("spelling");
+        assert!(Preferences::parse(&doc).unwrap().spelling == Spelling::Australian);
     }
 
     #[test]
@@ -164,6 +196,8 @@ mod tests {
             short: true,
             wait: true,
             space: true,
+            symbols: true,
+            spelling: Spelling::American,
         };
         save(&base, Some(&wanted)).unwrap();
         let got = read(&base).unwrap().unwrap();

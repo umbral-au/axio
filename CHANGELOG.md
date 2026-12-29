@@ -22,6 +22,12 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   first need it. Windows uses right Ctrl and Linux Ctrl+Space. Both still
   need speech components that you install yourself.
   ([#243](https://github.com/umbral-au/axio/pull/243))
+- [Dictated words fit your draft](desktop/README.md#how-dictated-words-are-written).
+  Axio leaves out "um", adds spaces and capitals to match the text around
+  the cursor and writes marks you say by name. "Scratch that" takes back
+  the last part. Choose Australian, British or American spelling, list
+  names to write your way, or switch to commands and code.
+  ([#243](https://github.com/umbral-au/axio/pull/243))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists

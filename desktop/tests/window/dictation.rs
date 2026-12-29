@@ -25,6 +25,37 @@ fn key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str, down: 
         .unwrap();
 }
 
+// The user's own words are added in one field and written into the draft.
+fn own_words(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::DictationWords, w, cx);
+            app.field.set("tide tables = TideTables", 31, 24, "", cx);
+            app.choose(w, cx);
+            assert!(app.picker.as_ref().is_some_and(|p| p.is_dictionary()));
+            assert!(app.writing.words.len() == 1 && app.field.text().is_empty());
+            app.act(Command::CancelField, w, cx);
+            assert!(app.picker.is_none());
+            app.editor.set("fix the", 3, 7, "hold", cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            let now = app.target();
+            let id = app.voice.begin(Mode::Dictate, now, false).unwrap();
+            app.voice.release(Mode::Dictate, now, false).unwrap();
+            let effect = app.voice.event(id, 1, true, now, "Um, tide tables.");
+            app.apply_voice(effect, false, false, w, cx);
+            assert_eq!(app.editor.text(), "fix the TideTables.");
+            app.editor.set("", 3, 0, "hold", cx);
+        })
+        .unwrap();
+}
+
 // The key works in the ordinary prompt, without choosing voice first.
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let project = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap()).join("hold");
@@ -92,7 +123,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.apply_voice(effect, false, false, w, cx);
             app.act(Command::Sidebar, w, cx);
             assert!(matches!(app.voice_message, Some(crate::VoiceMessage::Kept)));
-            assert_eq!(app.kept_words.as_deref(), Some("tide tables"));
+            assert_eq!(app.kept_words.as_deref(), Some("Tide tables."));
             assert_eq!(app.editor.text(), "a draft");
             app.act(Command::Commands, w, cx);
             let offered = |app: &Axio| {
@@ -110,6 +141,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     list_key(handle, cx, "escape");
+    own_words(handle, cx);
     // The scratchpad takes words too.
     handle
         .update(cx, |app, w, cx| {

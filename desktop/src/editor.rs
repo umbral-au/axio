@@ -71,8 +71,6 @@ unsafe extern "C" {
     fn axio_draft_stamp(view: *mut c_void) -> u64;
     fn axio_draft_insert(view: *mut c_void, stamp: u64, text: *const c_char, length: usize)
     -> bool;
-    #[cfg(feature = "voice-demo")]
-    fn axio_dictate(view: *mut c_void, stamp: u64, text: *const c_char, length: usize) -> bool;
     fn axio_prompt_history(view: *mut c_void, bytes: *const u8, length: usize);
     fn axio_text_history(redo: bool);
     fn axio_current_line(view: *mut c_void) -> usize;
@@ -291,11 +289,6 @@ impl Editor {
         // SAFETY: AppKit copies the bytes before returning. It validates
         // focus and the selection again at the point of insertion.
         unsafe { axio_draft_insert(self.raw.as_ptr(), stamp, words.as_ptr().cast(), words.len()) }
-    }
-    #[cfg(feature = "voice-demo")]
-    pub fn dictate(&self, stamp: u64, words: &str) -> bool {
-        // SAFETY: the native editor validates the stamp and copies the bytes synchronously.
-        unsafe { axio_dictate(self.raw.as_ptr(), stamp, words.as_ptr().cast(), words.len()) }
     }
     pub fn line(&self) -> usize {
         // SAFETY: the main thread owns the attached editor.

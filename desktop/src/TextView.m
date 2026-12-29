@@ -918,7 +918,7 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor
     text.draft=mode==0||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
     [text updateDragTypeRegistration];
-    text.accessibilityLabel=mode==30?@"Commit title, date or ID":mode==29?@"Terminal name":mode==28?@"Commit message":mode==27?@"New branch name":mode==26?@"Local branch":mode==25?@"Note for the agent":mode==24?@"Branch, folder or commit":mode==23?@"Search symbols in this file":mode==22?@"Search choices for this chat":mode==21?@"New path for this file":mode==20?@"New folder path":mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
+    text.accessibilityLabel=mode==31?@"Dictation words":mode==30?@"Commit title, date or ID":mode==29?@"Terminal name":mode==28?@"Commit message":mode==27?@"New branch name":mode==26?@"Local branch":mode==25?@"Note for the agent":mode==24?@"Branch, folder or commit":mode==23?@"Search symbols in this file":mode==22?@"Search choices for this chat":mode==21?@"New path for this file":mode==20?@"New folder path":mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
     NSColor *bg=text.draft?[NSColor colorWithSRGBRed:27/255. green:29/255. blue:35/255. alpha:1]:
         [NSColor colorWithSRGBRed:18/255. green:20/255. blue:26/255. alpha:1];
     text.backgroundColor=bg;
@@ -973,26 +973,6 @@ void axio_review_lines(void *view, const uint8_t *marks, size_t count) {
 }
 
 // Separate adjacent words at a caret, without changing literal selection replacements.
-bool axio_dictate(void *view, uint64_t stamp, const char *s, size_t length) {
-    if (!stamp || stamp!=axio_draft_stamp(view)) return false;
-    AxioTextView *text=textView(view);
-    NSRange range=text.selectedRange;
-    NSString *words=axioBufferText(s,length);
-    if (!words.length) return false;
-    NSCharacterSet *letters=NSCharacterSet.alphanumericCharacterSet;
-    if (!range.length && range.location &&
-        [letters characterIsMember:[text.string characterAtIndex:range.location-1]] &&
-        [letters characterIsMember:[words characterAtIndex:0]]) {
-        words=[@" " stringByAppendingString:words];
-    }
-    if (!range.length && range.location<text.string.length &&
-        [letters characterIsMember:[text.string characterAtIndex:range.location]] &&
-        [letters characterIsMember:[words characterAtIndex:words.length-1]]) {
-        words=[words stringByAppendingString:@" "];
-    }
-    return axio_draft_insert(view,stamp,words.UTF8String,[words lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
-}
-
 void axio_select_output(void *view) {
     AxioTextView *text=textView(view);
     if (!text.editable) text.selectedRange=NSMakeRange(0,text.string.length);

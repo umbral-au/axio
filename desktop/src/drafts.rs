@@ -16,6 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod chats;
 pub use chats::Organization;
 mod controls;
+#[cfg(feature = "voice-local")]
+pub mod dictionary;
 mod layout;
 mod place;
 mod preferences;

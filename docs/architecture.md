@@ -504,7 +504,19 @@ and works without entering local voice. A modifier counts only when it
 goes down alone, and any other key ends the hold without a message when
 it was brief. macOS and Windows report which of two modifiers was
 pressed. Linux does not, so it uses Control and Space. Axio asks macOS
-for the microphone only from the button that a refused hold shows. Explicit status requests
+for the microphone only from the button that a refused hold shows.
+
+The [dictation crate](../desktop/dictation/src/lib.rs) turns what was
+heard into the text to insert. It has no dependencies, knows nothing
+about Axio and neither opens a window nor writes to disk, so another app
+can use it. It receives the text on both sides of the cursor and decides
+on capitals, spaces and the last full stop from that. It can't tell a name
+from the first word of a sentence by itself. In the middle of a sentence
+it keeps a capital for the user's own words, dates and words that the
+draft already writes that way, and lowers the others. Desktop keeps the
+[choices and the user's words](../desktop/src/drafts/dictionary.rs).
+
+Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
 confirmation as the Stop button.
 

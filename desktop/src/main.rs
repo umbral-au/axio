@@ -49,6 +49,7 @@ mod ui;
 mod voice;
 mod work;
 mod workspace;
+mod writing;
 
 use editor::Editor;
 use gpui::{
@@ -222,6 +223,18 @@ enum Command {
     AllowMicrophone,
     #[cfg(feature = "voice-local")]
     ToggleDictationKey,
+    #[cfg(feature = "voice-local")]
+    ToggleDictationStyle,
+    #[cfg(feature = "voice-local")]
+    NextSpelling,
+    #[cfg(feature = "voice-local")]
+    DictationWords,
+    #[cfg(feature = "voice-local")]
+    AddWord(dictation::text::Entry),
+    #[cfg(feature = "voice-local")]
+    EditWord(dictation::text::Entry),
+    #[cfg(feature = "voice-local")]
+    RemoveWord(dictation::text::Entry),
     #[cfg(feature = "voice-local")]
     VoiceSetup,
     #[cfg(feature = "voice-local")]
@@ -414,6 +427,8 @@ impl Notice {
 
 #[cfg(feature = "voice-demo")]
 const KEPT_WORDS: &str = "The draft changed, so your words weren’t inserted.";
+#[cfg(feature = "voice-demo")]
+const NOTHING_LEFT: &str = "Nothing left to insert.";
 
 #[cfg(feature = "voice-demo")]
 enum VoiceMessage {
@@ -447,6 +462,8 @@ struct Axio {
     // Dictated words whose place in the draft changed. Held in memory only.
     #[cfg(feature = "voice-demo")]
     kept_words: Option<String>,
+    #[cfg(feature = "voice-demo")]
+    writing: writing::Writing,
     #[cfg(feature = "voice-local")]
     space_key: bool,
     // Space, once it has started a hold, until it comes up again.
@@ -796,6 +813,8 @@ impl Axio {
             voice_message: None,
             #[cfg(feature = "voice-demo")]
             kept_words: None,
+            #[cfg(feature = "voice-demo")]
+            writing: Default::default(),
             #[cfg(feature = "voice-local")]
             space_key: false,
             #[cfg(feature = "voice-local")]
@@ -855,6 +874,8 @@ impl Axio {
             badge: attention::Badge::default(),
         };
         app.load_preferences();
+        #[cfg(feature = "voice-local")]
+        app.load_words();
         let reopen = app.find_place(cx);
         app.pick_up_turns();
         if let Some(path) = std::env::args_os()
@@ -1468,8 +1489,13 @@ impl Axio {
     }
 
     #[cfg(feature = "voice-demo")]
-    fn keep_words(&mut self, words: &str) {
-        self.kept_words = Some(words.to_owned());
+    fn keep_words(&mut self, heard: &str) {
+        let words = self.writing.write(heard, "", 0..0);
+        if words.is_empty() {
+            self.voice_message(NOTHING_LEFT.into());
+            return;
+        }
+        self.kept_words = Some(words);
         #[cfg(axio_appkit)]
         transcript::announce(KEPT_WORDS);
         self.voice_message = Some(VoiceMessage::Kept);
@@ -1487,17 +1513,25 @@ impl Axio {
         use voice::Effect;
         let message = match effect {
             Effect::None => return,
-            Effect::Insert(target, text) => {
-                if self.editor.dictate(target, text) {
-                    self.capture_prompt();
-                    voice::insert_feedback(limited)
-                } else {
-                    self.keep_words(text);
-                    return;
+            Effect::Insert(target, heard) => {
+                let words = self
+                    .editor
+                    .prompt_range()
+                    .map(|at| self.writing.write(heard, &self.editor.text(), at));
+                match words {
+                    Some(words) if words.is_empty() => NOTHING_LEFT.into(),
+                    Some(words) if self.editor.insert(target, &words) => {
+                        self.capture_prompt();
+                        voice::insert_feedback(limited)
+                    }
+                    _ => {
+                        self.keep_words(heard);
+                        return;
+                    }
                 }
             }
-            Effect::Keep(text) => {
-                self.keep_words(text);
+            Effect::Keep(heard) => {
+                self.keep_words(heard);
                 return;
             }
             #[cfg(feature = "voice-local")]
@@ -1932,11 +1966,24 @@ impl Axio {
                 Command::ToggleReplies
                 | Command::ToggleInterruption
                 | Command::ToggleDictationKey
+                | Command::ToggleDictationStyle
+                | Command::NextSpelling
                 | Command::ToggleShortReplies => true,
                 _ => false,
             };
+        #[cfg(feature = "voice-local")]
+        let keep_words = matches!(
+            cmd,
+            Command::DictationWords
+                | Command::AddWord(_)
+                | Command::EditWord(_)
+                | Command::RemoveWord(_)
+        );
+        #[cfg(not(feature = "voice-local"))]
+        let keep_words = false;
         if self.picker.is_some()
             && !keep_settings
+            && !keep_words
             && !cmd.changes_text_size()
             && !matches!(
                 cmd,
@@ -2037,6 +2084,18 @@ impl Axio {
             Command::AllowMicrophone => self.allow_microphone(window, cx),
             #[cfg(feature = "voice-local")]
             Command::ToggleDictationKey => self.toggle_dictation_key(),
+            #[cfg(feature = "voice-local")]
+            Command::ToggleDictationStyle => self.toggle_dictation_style(),
+            #[cfg(feature = "voice-local")]
+            Command::NextSpelling => self.next_spelling(),
+            #[cfg(feature = "voice-local")]
+            Command::DictationWords => self.open_picker(cmd, window, cx),
+            #[cfg(feature = "voice-local")]
+            Command::EditWord(word) => self.edit_word(&word, cx),
+            #[cfg(feature = "voice-local")]
+            Command::AddWord(word) => self.change_word(&word, true, cx),
+            #[cfg(feature = "voice-local")]
+            Command::RemoveWord(word) => self.change_word(&word, false, cx),
             #[cfg(feature = "voice-local")]
             Command::StartConversation => self.start_conversation(window, cx),
             #[cfg(feature = "voice-local")]

@@ -725,7 +725,13 @@ permission modes keep working names until the first terminal release.
 - **Behaviour.** Hold a key in the prompt to dictate, or choose dictation
   or a question with a button before speaking. Dictation
   edits only the focused draft. Words that arrive after the draft changed
-  are kept in memory to copy and are never inserted.
+  are kept in memory to copy and are never inserted. The
+  [text rules](../../desktop/dictation/src/text.rs) drop fillers and
+  spoken corrections, write marks by name, use the user's own words and
+  Australian, British or American spelling, and fit the result to the
+  text around the cursor. Their
+  [tests](../../desktop/dictation/tests/text.rs) use typed transcripts,
+  not real speech.
   [Key tests](../../desktop/src/dictation_key.rs) tell the key from a
   shortcut, [session tests](../../desktop/src/voice.rs) cover taps, late
   words and a changed draft, and the

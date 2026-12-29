@@ -11,12 +11,12 @@ portable-ui = []
 navigation-trial = []
 window-trial = ["portable-ui", "navigation-trial"]
 audio-fixtures = ["portable-ui", "voice-local"]
-voice-demo = ["dep:dictation"]
+voice-demo = []
 voice-integrated = ["voice-local"]
 voice-local = ["voice-demo", "dep:libloading"]
 
 [dependencies]
-dictation = { path = "dictation", optional = true }
+dictation = { path = "dictation" }
 libloading = { version = "0.8.9", optional = true }
 serde_json = "1"
 sha2 = "0.11"

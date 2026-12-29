@@ -208,25 +208,6 @@ impl Editor {
         self.state.changed(true);
         true
     }
-    #[cfg(feature = "voice-demo")]
-    pub fn dictate(&self, stamp: u64, words: &str) -> bool {
-        let d = self.raw.borrow();
-        let mut value = String::from(words);
-        if d.range().is_empty() {
-            if d.text[..d.caret].ends_with(char::is_alphanumeric)
-                && words.starts_with(char::is_alphanumeric)
-            {
-                value.insert(0, ' ');
-            }
-            if d.text[d.caret..].starts_with(char::is_alphanumeric)
-                && words.ends_with(char::is_alphanumeric)
-            {
-                value.push(' ');
-            }
-        }
-        drop(d);
-        self.insert(stamp, &value)
-    }
     pub fn line(&self) -> usize {
         self.raw.borrow().position().0
     }

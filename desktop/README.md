@@ -193,6 +193,36 @@ Settings.
 - **You leave the window while still holding.** The recording stops and
   nothing goes in.
 
+### How dictated words are written
+
+Axio fits your words to the text around the cursor. It adds the spaces,
+starts a sentence with a capital and goes on in lower case in the middle
+of one. It leaves out "um" and "uh" and changes nothing else you said.
+
+| Say | Axio writes |
+| --- | --- |
+| "comma", "full stop", "question mark", "colon" | The mark. In "remove the trailing comma" it stays a word. |
+| "new line", "new paragraph" | A line break or an empty line |
+| "Fix the header, scratch that, fix the footer" | "Fix the footer". The part since the last pause goes. |
+
+Change the rest in **Settings**. Save your preferences to keep the first
+two for new windows. Your words are kept at once.
+
+- **Dictation style** switches from sentences to commands and code. Axio
+  then writes only what you say, with symbols by name. "cargo test dash
+  dash all" becomes `cargo test --all` and "main dot rs" becomes
+  `main.rs`. Say "word dot" for the word itself.
+- **Dictation spelling** is Australian, British or American. Words that
+  look like code keep their spelling.
+- **Dictation words…** lists names and terms that Axio should write your
+  way. Type `Seabreeze` to fix its capital. If it is heard as something
+  else, type both, as in `sea breeze = Seabreeze`. Choose a word to change
+  or remove it.
+
+The list holds up to 500 words in `desktop/dictionary` under the Axio data
+folder. On macOS and Linux it is a private, unencrypted file. On Windows it
+is encrypted for your account. Avoid secrets in it.
+
 Axio writes no audio to disk and no words to a log. Words in your draft
 are kept like text you type. On macOS the recognizer that comes with the
 system does the work on the Mac. On
