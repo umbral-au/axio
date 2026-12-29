@@ -1,4 +1,4 @@
-"""Find Rust code that deletes, renames, starts or ends something.
+"""Find Rust code that deletes, overwrites, renames, starts or ends something.
 
 `test_sources.py` uses this to keep the risky list in `changes.py`
 complete. It reads text, not types, so it sees direct calls only. A call
@@ -23,9 +23,13 @@ CALLS = re.compile(
     r"remove_file|remove_dir|remove_dir_all|rename|Command::new|process::run"
     r"|fork|forkpty|execv\w*|posix_spawnp?|kill|killpg|unlink|unlinkat|rmdir"
     r"|renameat|renameat2|renamex_np|renameatx_np"
+    # These empty a file that exists.
+    r"|fs::write|File::create|ftruncate"
     r"|(?:DeleteFile|RemoveDirectory|MoveFile|ReplaceFile|CreateProcess|ShellExecute)\w*"
     r"|TerminateProcess|TerminateJobObject"
     r")\s*\("
+    # Text has a `truncate` too, but takes a length.
+    r"|\.truncate\s*\(\s*true\b|\.set_len\s*\("
     # A child process that another function prepared.
     r"|\.(?:spawn|exec|kill)\s*\(\s*\)"
     # The runtime's own ways to start one.

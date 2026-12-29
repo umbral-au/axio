@@ -28,7 +28,7 @@ class SourceTests(unittest.TestCase):
     def found(self, text, path="src/tide.rs"):
         return sources.calls({path: text}).get(path, [])
 
-    def test_code_that_deletes_renames_starts_or_ends_something_is_found(self):
+    def test_code_that_deletes_overwrites_starts_or_ends_something_is_found(self):
         for text in (
             "fs::remove_file(path)?;", "std::fs::remove_dir_all(dir)", "remove_dir(dir)",
             "fs::rename(a, b)", "unsafe { libc::renamex_np(a, b, 0) }", "libc::unlinkat(d, p, 0)",
@@ -37,6 +37,9 @@ class SourceTests(unittest.TestCase):
             "MoveFileExW(a, b, 0)", "DeleteFileW(a)", "TerminateJobObject(job, 1)",
             "CreateProcessW(a)", "runtime.run_process(spec, &cancel)", "runtime\n    .start_process(spec)",
             "children.spawn(process::run(job))",
+            "fs::write(path, text)?;", "std::fs::write(path, text)", "File::create(path)?",
+            "fs::File::create(path)", "File::options().write(true).truncate(true).open(path)",
+            "OpenOptions::new()\n    .truncate( true )", "file.set_len(0)?", "libc::ftruncate(fd, 0)",
         ):
             with self.subTest(text=text):
                 self.assertEqual(len(self.found(f"fn f() {{ {text} }}")), 1)
@@ -46,6 +49,8 @@ class SourceTests(unittest.TestCase):
             "// fs::remove_file(path)", "/* Command::new(a)\n */", 'say("fs::rename(a, b)")',
             'say(r#"child.kill() "now""#)', "editor.kill(range)", "tabs.rename(id, name)",
             "thread::spawn(work)", "scope.spawn(|| work())", "fn rename(from: &str) {}",
+            "text.truncate(80)", "truncate(&mut line, width)", "options.truncate(false)",
+            "File::create_new(path)?", "file.write(bytes)", "fs::write",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.found(f"fn f() {{ {text} }}"), [])
