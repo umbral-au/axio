@@ -1477,7 +1477,10 @@ before the turn starts if one is missing, changed or not listed.
   stays when the pictures leave. Compaction keeps those of the latest
   prompt.
 - **Models.** Only a model whose registry entry lists `image` input gets
-  pictures. With another one a new picture is refused before anything is
+  pictures. For a [ChatGPT plan](#chatgpt-plan-access) the entry of the
+  API model with the same ID counts, since a plan serves
+  [what its model accepts](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+  With another one a new picture is refused before anything is
   recorded or sent, and pictures from before the switch stay out of its
   requests. The note about the switch says so. They go along again after
   a switch back. `axio models --json` gives the same fact as `pictures`.

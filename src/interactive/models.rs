@@ -177,6 +177,7 @@ pub(crate) fn add_plan(rows: &mut Vec<Row>) {
 }
 
 fn plan_row((id, label): (String, String)) -> Row {
+    let pictures = crate::provider::plan_reads_pictures(&id);
     Row {
         spec: format!("chatgpt:{id}"),
         provider: "chatgpt".into(),
@@ -185,7 +186,7 @@ fn plan_row((id, label): (String, String)) -> Row {
         window: None,
         prices: None,
         levels: None,
-        pictures: false,
+        pictures,
         key: None,
         key_set: true,
         saved_key: false,

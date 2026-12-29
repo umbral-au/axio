@@ -141,6 +141,51 @@ fn chatgpt_login_refresh_once_and_sign_out_are_bound_to_one_registration() {
 }
 
 #[test]
+fn chatgpt_gets_the_pictures_of_a_prompt() {
+    let folder = Folder::new();
+    let mut replies = grants(credentials());
+    replies.push(Reply::stream(TEXT));
+    let server = Server::start(replies);
+    let store = chatgpt::Store::fixture(folder.path(), &server.base());
+    let runtime = Runtime::start(Config::default()).unwrap();
+    store
+        .login(&runtime, &Cancel::new(), None, browser)
+        .unwrap();
+    let mut provider = Responses::chatgpt(store.session("example").unwrap());
+    let ended = turn().0.run_steps(
+        Prompt {
+            history: &shown(),
+            text: "And this?",
+            ..Prompt::default()
+        },
+        &[],
+        1,
+        |request, stream| provider.step(&runtime, request, stream),
+        |_| unreachable!("no tools"),
+        |_| Ok(()),
+    );
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let requests: Vec<_> = server
+        .finish()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Request(request) => Some(request),
+            _ => None,
+        })
+        .collect();
+    let (_, body) = split(&requests[3]);
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["store"], false);
+    assert_eq!(
+        body["input"][2],
+        json!({"type":"message", "role":"user", "content":[
+            {"type":"input_image", "image_url":"data:image/jpeg;base64,dGlkZQ=="},
+            {"type":"input_text", "text":"And this?"}]})
+    );
+    released(runtime);
+}
+
+#[test]
 fn chatgpt_refuses_unsigned_or_ungranted_sign_in_without_replacing_a_session() {
     for change in ["signature", "scope"] {
         let folder = Folder::new();

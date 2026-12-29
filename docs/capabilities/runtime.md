@@ -647,7 +647,12 @@ I/O thread carries it out. See the
   nothing, and nothing is recorded. After a switch, the line that names a
   prompt's pictures stands in for them, and the note about the switch says
   so. Tests in `tests/cli/runs/pictures.rs` send to both wire formats and
-  to an unknown model · **Docs.** [Pictures](../architecture.md#pictures)
+  to an unknown model. For a ChatGPT plan,
+  `a_plan_model_reads_pictures_where_the_api_model_of_that_name_does` in
+  `src/interactive/models/tests.rs` checks which models qualify and
+  `chatgpt_gets_the_pictures_of_a_prompt` in
+  `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
+  **Docs.** [Pictures](../architecture.md#pictures)
 
 ## RUN-022 · Steer the agent mid-turn
 

@@ -437,6 +437,16 @@ pub(crate) fn route_with<'a>(
     }
 }
 
+/// Whether a ChatGPT plan's model `id` is known to read pictures. A plan
+/// names its models as the API does, whose documentation says what each
+/// one reads.
+pub(crate) fn plan_reads_pictures(id: &str) -> bool {
+    models::bundled()
+        .ok()
+        .and_then(|catalogue| catalogue.find(PROVIDER_OPENAI, id))
+        .is_some_and(Model::reads_pictures)
+}
+
 /// The refusal of `given`, from `source`, whose provider `name` is
 /// neither built in nor one of the user's endpoints. Model ids are not
 /// secret, so it shows how to keep `given` as an OpenAI id.
@@ -689,6 +699,9 @@ impl Provider {
     pub(crate) fn reads_pictures(&self) -> bool {
         match self {
             Provider::Script { .. } => true,
+            Provider::Responses {
+                provider, model, ..
+            } if provider.uses_plan() => plan_reads_pictures(model),
             _ => self.known().is_some_and(Model::reads_pictures),
         }
     }

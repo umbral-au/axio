@@ -1409,8 +1409,9 @@ find those in a picture.
 
 The first question in a chat says how many pictures go to which provider.
 If Axio does not know that the chosen model reads pictures, it sends
-nothing and keeps your draft. That includes models of your own endpoint,
-of OpenCode Go and of a ChatGPT plan.
+nothing and keeps your draft. That includes models of your own endpoint
+and of OpenCode Go. A model of your ChatGPT plan gets pictures if OpenAI
+documents that the model of that name reads them.
 
 - The conversation names the pictures of each question with their size.
 - Later questions in the chat send the newest pictures again, up to 20 of

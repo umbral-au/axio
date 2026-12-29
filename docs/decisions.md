@@ -538,6 +538,11 @@ itself.
   undo.
 - **Scope.** The approval covers Axio Desktop. The CLI and its crates
   check a picture without decoding it and gain no package.
+- **ChatGPT plan.** Approved 29 December 2026. A plan's model gets
+  pictures when OpenAI documents them for the API model with the same ID.
+  OpenAI's pages on plan use list picture input as supported and name no
+  separate charge for it. Models of OpenCode Go and of a user's own
+  endpoint stay without pictures.
 
 **Changes.** [TOOL-003](capabilities/tools.md#tool-003--image-normalisation-for-models),
 [RUN-019](capabilities/runtime.md#run-019--image-budget-per-request) and
