@@ -163,7 +163,7 @@ see [target architecture](../target-architecture.md#distribution).
   hold. The platform jobs in `.github/workflows/ci.yml` use
   `.github/ci/verify.py` to run
   `cargo test --locked --workspace` on three platforms with the
-  toolchain pinned in `rust-toolchain.toml` on code PRs and nightly on
+  toolchain pinned in `rust-toolchain.toml` after each merge and daily on
   main. Documentation-only PRs skip the build. No install
   command is documented. · **Docs.** [Development setup](../../CONTRIBUTING.md#development-setup)
 
@@ -237,8 +237,9 @@ see [target architecture](../target-architecture.md#distribution).
      libraries.
 - **Verification.** Manual check of the hosted CI run; manual check.
 - **Stage.** 07 · **Status.** Partially implemented. Statement 1 holds:
-  `.github/workflows/ci.yml` runs on `ubuntu-latest` (x86-64) and
-  `macos-latest` (arm64) for code PRs and nightly on main. Both run
+  `.github/workflows/ci.yml` runs on `ubuntu-latest` (x86-64) for code
+  PRs, on `macos-latest` (arm64) for risky and Mac changes, and on both
+  after each merge and daily. Both run
   in [rehearsal](../alpha.md). Linux arm64, Intel macOS and older Linux
   compatibility still need verification. · **Docs.** [Baseline](../performance.md#baseline--12-december-2026-utc)
 
@@ -263,7 +264,7 @@ see [target architecture](../target-architecture.md#distribution).
   script; manual check.
 - **Stage.** 07 · **Status.** Partially implemented. Statements 1 and 2
   hold: `.github/workflows/ci.yml` runs on `windows-latest` for code
-  PRs and nightly on main, and
+  PRs, after each merge and daily on main, and
   `interrupt_terminal_without_another_key_or_mode_change` in
   `src/interrupt/stdio.rs` checks the console mode, using
   `src/stdio/windows.rs`. · **Docs.** [Accessibility and terminal compatibility](../interaction.md#accessibility-and-terminal-compatibility)
@@ -430,7 +431,8 @@ see [target architecture](../target-architecture.md#distribution).
 - **Verification.** Manual check.
 - **Stage.** 12 · **Status.** Partially implemented. The manual
   [rehearsal](../alpha.md) packages and checks unsigned builds on three
-  hosted runners, with Axio Desktop on the Mac one. The renamed candidate must name its launcher in help.
+  hosted runners, with Axio Desktop on the Mac one, and runs every
+  Desktop test and window trial on all three. The renamed candidate must name its launcher in help.
   `the_alpha_launcher_keeps_help_and_setup_on_that_channel` and
   `setup_uses_the_alpha_launcher_in_the_terminal` cover command hints.
   `changing_providers_keeps_the_conversation_and_sends_only_the_next_prompt`
@@ -483,7 +485,7 @@ see [target architecture](../target-architecture.md#distribution).
 - **Stage.** 12 · **Status.** Partially implemented. Statements 1 and 2
   hold. `.github/ci/verify.py` passes `--locked` to Clippy and tests.
   Every workflow pins each action to a full commit: `actions/checkout`
-  in all four, and `actions/upload-artifact` and
+  in every one, and `actions/upload-artifact` and
   `actions/download-artifact` in the release workflow. See
   `test_workflows_are_pinned_uncached_and_only_the_release_job_writes`
   in `.github/ci/test_workflows.py`. Dependabot proposes weekly updates as configured in

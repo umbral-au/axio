@@ -52,10 +52,13 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 
 - **Need.** Catch platform regressions without making every merge wait
   for a scarce runner.
-- **Behaviour.** Code PRs run on Linux, Windows and macOS. Linux and
-  Windows are required. macOS is advisory for merges. Linux alone checks
-  documentation-only changes, including privacy and public guide tests.
-  Main runs in full nightly. Rehearsal requires all three platforms.
+- **Behaviour.** Code PRs run on Linux and Windows, which are required.
+  Desktop runs when it or its checks change. macOS runs for risky
+  changes, code for the Mac, unknown paths and the label `full`. Linux
+  alone checks documentation-only changes, including privacy and public
+  guide tests. Each merge to main and the daily run check everything.
+  Rehearsal and release require the engine and Desktop on all three
+  platforms.
 - **Scope.** Routine CI. Benchmarks are separate (OPS-019).
 - **Depends on.** —
 - **Acceptance.**
@@ -66,16 +69,24 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   5. A pull request takes the shorter documentation check only when Git
      shows every changed file is documentation. Any other change, an
      empty diff, a doubt or an error runs everything.
-  6. Nightly and manual verification run in full even after a green PR.
+  6. Verification after a merge, daily and by hand runs in full even
+     after a green PR.
   7. Each rehearsal job checks the workspace before packaging.
+  8. The draft release is not created unless every Desktop job passed on
+     the same commit. A job that failed, was cancelled, is missing or
+     was wrongly skipped counts as not passed.
+  9. A waiting Mac job holds up no Linux or Windows job.
+  10. A label can add checks and never remove or restart a required one.
 - **Verification.** Workflow tests and hosted runs.
 - **Stage.** 03 · **Status.** Implemented. `.github/ci/verify.py` runs
   locked Clippy and workspace tests, offline script tests and the
   temporary directory check. Linux runs formatting once. In
   `.github/ci/`, `test_changes.py` covers Git classification, fallback
-  and the summary. `test_workflows.py` checks job names, triggers,
-  permissions and rehearsal order. Required checks live in the main
-  ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
+  and the summary. `test_verdict.py` covers the Desktop verdict and
+  `test_linux_packages.py` the limit on package downloads.
+  `test_workflows.py` checks job names, triggers, permissions, queues,
+  switches, the label and rehearsal and release order. Statements 8 to 10
+  still need a hosted run. Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
 
 ## OPS-002 · Guards on CI configuration
 
@@ -97,7 +108,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 - **Verification.** Unit test and manual review.
 - **Stage.** 04 · **Status.** Partially implemented. Statements 1 and 4 hold.
   `test_local_and_hosted_rust_checks_match` compares the Cargo commands.
-  `WorkflowTests` in `.github/ci/test_workflows.py` covers the three
+  `WorkflowTests` in `.github/ci/test_workflows.py` covers the
   workflows, pins, permissions, checkout credentials and caching.
   · **Docs.** [Local checks](../../CONTRIBUTING.md#local-checks)
 
