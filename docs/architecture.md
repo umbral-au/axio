@@ -685,11 +685,11 @@ answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
 step asks for the same under a new number or for another reason. In a
-read-only turn the process declines every request itself. No agent can
-promise that nothing changes then, which is why such a turn holds the folder
-alone too. In Claude Code the mode only limits what the agent is told and
-given. Codex runs its commands in a closed sandbox, but not those that a rule
-allows.
+read-only turn the process declines every request itself. Codex gets none,
+as a command that a rule allows runs outside its sandbox. Claude Code has no
+tool then that runs a command or changes a file. That limits what the agent
+is given and is no sandbox, which is why such a turn holds the folder alone
+too.
 
 Everything the agent says is cut to a limit, stripped of control characters
 and [filtered](../src/agent/filter.rs) for credentials before it is written.

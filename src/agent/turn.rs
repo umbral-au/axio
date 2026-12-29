@@ -239,6 +239,9 @@ impl Turn {
                 _ => Over::failed("This version of Axio cannot run this agent."),
             });
         };
+        if !known.accesses().contains(&access) {
+            return Err(Over::new(Cause::CannotReadOnly));
+        }
         self.unasked = known.acts_unasked(access);
         if self.alone() {
             return Err(Over::new(Cause::Unattended));
