@@ -195,6 +195,60 @@ fn a_turn_holds_its_lock_while_it_works_and_leaves_its_whole_record() {
     assert!(fs::metadata(turn.dir.join("lock")).unwrap().len() > 0);
 }
 
+const BUSY: &str = "Another turn is working in this folder. Wait until it is done or stop it, then \
+                    try again.\n";
+
+#[test]
+fn turns_that_may_change_files_work_in_a_folder_one_at_a_time() {
+    let w = Workspace::new();
+    let mut first = begin(&w, "review", json!([write()]), &[]);
+    first.asked(1);
+    let elsewhere = w.0.join("alias");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(w.work(), &elsewhere).unwrap();
+    #[cfg(windows)]
+    let elsewhere = elsewhere.with_file_name("work/../work");
+    for (mode, folder) in [
+        ("review", w.work()),
+        ("alone", elsewhere),
+        ("read", w.work()),
+    ] {
+        let mut second = begin_with(&w, mode, json!([[{"text":"never"}]]), |command| {
+            command.current_dir(folder);
+        });
+        assert_eq!(second.end(), [] as [Value; 0], "{mode}");
+        assert_eq!(second.child.wait().unwrap().code(), Some(2));
+        assert_eq!(second.errors(), BUSY, "{mode}");
+    }
+    // The command in a terminal is the user's own hand.
+    let script = fixture("answer.json");
+    assert!(ask(&w, Some(&script), &["Hello"]).status.success());
+    allow(&first.dir, 1);
+    assert_eq!(result(&first.end())["outcome"], "completed");
+    let mut next = begin_with(&w, "review", json!([[{"text":"mine now"}]]), |_| {});
+    assert_eq!(result(&next.end())["outcome"], "completed");
+}
+
+#[test]
+fn turns_that_only_read_share_a_folder() {
+    let w = Workspace::new();
+    let slow = json!([[{"text":"first"},{"pause_ms":1500},{"text":" reply"}]]);
+    let mut first = begin_with(&w, "read", slow, |_| {});
+    wait_for("the first words", || {
+        (first.events().len() > 1).then_some(())
+    });
+    let mut second = begin_with(&w, "read", json!([[{"text":"beside it"}]]), |_| {});
+    let beside = second.end();
+    assert!(working(&first.dir), "{}", first.errors());
+    assert_eq!(
+        result(&beside)["outcome"],
+        "completed",
+        "{}",
+        second.errors()
+    );
+    assert_eq!(result(&first.end())["outcome"], "completed");
+}
+
 #[test]
 fn a_question_waits_for_its_answer_and_silence_approves_nothing() {
     let w = Workspace::new();

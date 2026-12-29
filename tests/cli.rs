@@ -13,6 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
+#[path = "cli/agent.rs"]
+mod agent;
 #[path = "cli/auth.rs"]
 mod auth;
 #[path = "cli/background.rs"]

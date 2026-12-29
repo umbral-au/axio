@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    Body, Checkpoint, CommandChanges, Damage, Error, FileChange, Header, Listed, Reasoning, Record,
-    Seen, UndoRecord,
+    Body, Checkpoint, CommandChanges, Conversation, Damage, Delivery, Error, FileChange, Header,
+    Listed, Reasoning, Record, Seen, TurnEnd, UndoRecord,
 };
 use crate::files::Digest;
 use crate::reasoning::Level;
@@ -61,6 +61,9 @@ pub(super) enum Entry<'a> {
     FileChange(&'a FileChange),
     CommandChanges(&'a CommandChanges),
     Undo(&'a UndoRecord),
+    Agent(&'a Conversation),
+    Delivery(&'a str, Delivery),
+    TurnEnded(&'a TurnEnd),
     Commit,
 }
 
@@ -86,6 +89,18 @@ struct Text<'a> {
     reads: Vec<SeenOut<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pictures: Vec<PictureOut<'a>>,
+}
+
+#[derive(Serialize)]
+struct DeliveryOut<'a> {
+    message: &'a str,
+    state: Delivery,
+}
+
+#[derive(Deserialize)]
+struct DeliveryIn {
+    message: String,
+    state: Delivery,
 }
 
 #[derive(Serialize)]
@@ -476,6 +491,9 @@ pub(super) fn encode(
         Entry::FileChange(_) => "file_change",
         Entry::CommandChanges(_) => "command_changes",
         Entry::Undo(_) => "undo",
+        Entry::Agent(_) => "agent",
+        Entry::Delivery(..) => "delivery",
+        Entry::TurnEnded(_) => "turn_ended",
         Entry::Commit => "commit",
     };
     let parent = match parent {
@@ -581,6 +599,11 @@ pub(super) fn encode(
                 },
             )
         }
+        Entry::Agent(conversation) => serde_json::to_writer(&mut *line, conversation),
+        &Entry::Delivery(message, state) => {
+            serde_json::to_writer(&mut *line, &DeliveryOut { message, state })
+        }
+        Entry::TurnEnded(end) => serde_json::to_writer(&mut *line, end),
         Entry::Commit => serde_json::to_writer(&mut *line, &Empty {}),
     }
     .map_err(std::io::Error::from)?;
@@ -740,6 +763,15 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
                 restored: parsed.restored.into_iter().map(Into::into).collect(),
                 kept: parsed.kept.into_iter().map(Into::into).collect(),
             })
+        }
+        "agent" => Body::Agent(serde_json::from_value(envelope.body).map_err(|_| malformed)?),
+        "delivery" => {
+            let DeliveryIn { message, state } =
+                serde_json::from_value(envelope.body).map_err(|_| malformed)?;
+            Body::Delivery(message, state)
+        }
+        "turn_ended" => {
+            Body::TurnEnded(serde_json::from_value(envelope.body).map_err(|_| malformed)?)
         }
         "commit" => Body::Commit,
         _ => Body::Unknown {
