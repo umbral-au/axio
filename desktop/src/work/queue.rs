@@ -71,6 +71,18 @@ impl Chat {
         })
     }
 
+    pub fn launch(&mut self, turn: agent::Prepared) -> Result<(), agent::NotStarted> {
+        #[cfg(feature = "voice-local")]
+        let full = self.agent.history.len() == agent::HISTORY_LIMIT;
+        self.agent.launch(turn)?;
+        #[cfg(feature = "voice-local")]
+        if full {
+            self.dialogue.retire_agent_turn();
+        }
+        self.turn_started();
+        Ok(())
+    }
+
     pub fn turn_started(&mut self) {
         self.unread = false;
         if !matches!(self.flow, Flow::Held) {
@@ -120,7 +132,40 @@ impl Chat {
     }
 }
 
+fn not_started(e: std::io::Error) -> String {
+    format!("Could not start the bundled Axio engine. {e}")
+}
+
 impl Project {
+    /// Starts `turn`, which holds the next message of chat `n`. The message
+    /// leaves the queue in between, when its turn's folder has it and no
+    /// engine can have sent it. So a crash neither loses it nor sends it
+    /// twice.
+    fn start_queued(&mut self, n: usize, turn: agent::Prepared) -> Result<(), String> {
+        let item = match self.take_queued(n, 0) {
+            Ok(item) => item,
+            Err(reason) => {
+                self.discard_if_queued(n, turn);
+                return Err(reason.into());
+            }
+        };
+        self.work.chats[n].launch(turn).map_err(|failed| {
+            let (e, turn) = *failed;
+            self.work.chats[n].follow_ups.push_front(item);
+            self.discard_if_queued(n, turn);
+            not_started(e)
+        })
+    }
+
+    // Only the turn's folder has the message for certain until the queue's
+    // copy has it again. The next launch shows a folder that stays as a turn
+    // that could not start, and never sends it.
+    fn discard_if_queued(&mut self, n: usize, turn: agent::Prepared) {
+        if self.next_is_copied(n) {
+            turn.discard();
+        }
+    }
+
     fn next_queued(&self, n: usize) -> Next {
         let chat = &self.work.chats[n];
         if !matches!(chat.flow, Flow::Due)
@@ -247,15 +292,12 @@ impl Axio {
         let Some(mode) = self.projects[i].work.chats[n].agent.agreed(provider) else {
             return self.keep_queued(i, n, UNASKED, window, cx);
         };
-        let item = match self.projects[i].take_queued(n, 0) {
-            Ok(item) => item,
-            Err(reason) => return self.keep_queued(i, n, reason, window, cx),
-        };
-        if let Err(e) = self.launch_turn(i, n, mode, plan.as_ref(), (&*item.text).into()) {
-            let p = &mut self.projects[i];
-            p.work.chats[n].follow_ups.push_front(item);
-            let _ = p.save_queues(drafts::now());
-            let reason = format!("Could not start the bundled Axio engine. {e}");
+        let text = self.projects[i].work.chats[n].follow_ups[0].text.clone();
+        let started = self
+            .prepare_turn(i, n, mode, plan.as_ref(), (&*text).into())
+            .map_err(not_started)
+            .and_then(|turn| self.projects[i].start_queued(n, turn));
+        if let Err(reason) = started {
             return self.keep_queued(i, n, &reason, window, cx);
         }
         if self.on_screen(i, n) {
