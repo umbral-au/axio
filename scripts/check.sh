@@ -118,7 +118,7 @@ step() {
 }
 step "1/3 Formatting" cargo fmt --all -- --check
 step "2/3 Lint" cargo clippy --locked --workspace --all-targets -- -D warnings
-step "3/3 Tests" cargo test --locked --workspace
+step "3/3 Tests" cargo test --no-fail-fast --locked --workspace
 storage
 head=$(git rev-parse HEAD)
 if [ "$head" != "$commit" ]; then

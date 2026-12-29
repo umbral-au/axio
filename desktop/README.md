@@ -25,7 +25,7 @@ engine.
   controls and a little Swift for speech. It runs on macOS 14.2 or later.
 - **Linux** needs Bash, a C/C++ compiler, pkg-config, the X11, Wayland,
   xkbcommon, XCB, fontconfig and ALSA development packages, and a Vulkan
-  driver for the window. The [desktop CI job](../.github/workflows/ci.yml)
+  driver for the window. [This script](../.github/ci/linux_packages.sh)
   lists the Ubuntu packages. Both X11 and Wayland backends are enabled.
   The finished app needs `libasound.so.2`.
 - **Windows** needs the MSVC C++ build tools and Windows SDK, a Windows

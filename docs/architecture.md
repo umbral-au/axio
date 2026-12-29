@@ -31,9 +31,10 @@ the person's commands into messages for the agent and events in Axio's own
 words. It does no I/O and starts nothing: the caller owns the process and
 its pipes, files and time limits. It depends only on `serde_json`, and
 nothing uses it yet. Its docs list what the caller must do. A driver allows
-nothing by itself and never lifts an agent's limits. It cannot show steps
-or requests yet, so it declines every request. Claude Code goes only by the
-person's own settings: hooks, rules, tool servers and skills that a
+nothing by itself and never lifts an agent's limits. It answers a request
+with exactly what was shown, for one action. A request that the agent did
+not describe in full cannot be allowed by hand. Claude Code goes only by
+the person's own settings: hooks, rules, tool servers and skills that a
 repository brings stay off until a person can agree to them. The project's
 `CLAUDE.md` is not loaded either, nor what the person set for that folder
 alone. Its
@@ -2407,7 +2408,9 @@ grace to 250 ms and waits for every cleanup. A missed deadline is
 reported in the outcome, and a child that does not exit after SIGKILL
 stays owned, so shutdown hands back the I/O thread in `Lingering`
 rather than detaching it. On Unix a descendant that starts a session or
-group of its own leaves the group and is not ended; containment will
+group of its own leaves the group and is not ended. A caller can
+[look for those](../crates/axio-runtime/src/process/strays.rs) while the
+command works, and end them, but none does so yet. Containment will
 close that gap.
 
 If Axio itself dies first, because it is killed, crashes or exits

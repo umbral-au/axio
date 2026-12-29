@@ -30,6 +30,19 @@ pub(crate) fn list(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
+/// Every field that was not shown in another way, so that nobody agrees to
+/// something they could not see.
+pub(crate) fn others(object: &Value, shown: &[&str]) -> String {
+    let fields = object.as_object().into_iter().flatten();
+    fields
+        .filter(|(name, value)| !shown.contains(&name.as_str()) && !value.is_null())
+        .map(|(name, value)| match value.as_str() {
+            Some(text) => format!("\n{name}: {text}"),
+            None => format!("\n{name}: {value}"),
+        })
+        .collect()
+}
+
 /// The first value of a field in the start of a message that could not be
 /// read whole.
 pub(crate) fn heading(head: &[u8], name: &str) -> String {
