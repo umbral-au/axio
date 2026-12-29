@@ -145,22 +145,23 @@ impl Project {
         let item = match self.take_queued(n, 0) {
             Ok(item) => item,
             Err(reason) => {
-                turn.discard();
+                self.discard_if_queued(n, turn);
                 return Err(reason.into());
             }
         };
         self.work.chats[n].launch(turn).map_err(|failed| {
             let (e, turn) = *failed;
-            self.return_queued(n, item, turn);
+            self.work.chats[n].follow_ups.push_front(item);
+            self.discard_if_queued(n, turn);
             not_started(e)
         })
     }
 
-    // Until the queue's copy has the message again, the turn's folder has the
-    // only one. Then the next start shows it as a turn that could not start.
-    fn return_queued(&mut self, n: usize, item: crate::project::FollowUp, turn: agent::Prepared) {
-        self.work.chats[n].follow_ups.push_front(item);
-        if self.save_queues(drafts::now()).is_ok() {
+    // Only the turn's folder has the message for certain until the queue's
+    // copy has it again. The next launch shows a folder that stays as a turn
+    // that could not start, and never sends it.
+    fn discard_if_queued(&mut self, n: usize, turn: agent::Prepared) {
+        if self.next_is_copied(n) {
             turn.discard();
         }
     }

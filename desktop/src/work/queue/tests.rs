@@ -262,17 +262,60 @@ fn a_sent_message_is_in_its_turn_before_it_leaves_the_queue() {
     assert!(texts(p.chat()).is_empty());
     assert_eq!((queued(), turns()), (0, 1));
     p.chat_mut().agent = Default::default();
+}
 
-    // If it can't go back into the queue's copy, its turn's folder stays.
+#[cfg(unix)]
+#[test]
+fn a_message_that_was_not_sent_stays_on_disk_even_without_room_in_the_queue() {
+    let (root, data) = (fixture(), fixture());
+    let turns = || {
+        let dirs = std::fs::read_dir(data.join("runs")).into_iter().flatten();
+        dirs.flatten()
+            .map(|dir| std::fs::read_to_string(dir.path().join("about")).unwrap())
+            .filter(|about| about.contains("low tide at noon"))
+            .count()
+    };
+    let send = |p: &mut Project| {
+        let mut cmd = std::process::Command::new("/no/such/engine");
+        cmd.current_dir(&*root).env("AXIO_DIR", &*data);
+        let text = p.work.chats[0].follow_ups[0].text.clone();
+        let agent = &p.work.chats[0].agent;
+        let turn = agent.prepare(cmd, agent::Mode::Review, String::new(), &*text);
+        assert!(p.start_queued(0, turn.unwrap()).is_err());
+        assert_eq!(&*p.work.chats[0].follow_ups[0].text, &*text);
+    };
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, drafts::now()).unwrap();
+    // Axio keeps no copy of what may be a secret, here neither.
+    queue(
+        p.chat_mut(),
+        "low tide at noon, api_key = \"0123456789abcdef0123\"",
+    );
+    assert!(p.chat().follow_ups[0].private);
+    send(&mut p);
+    assert_eq!(turns(), 0);
+    p.chat_mut().follow_ups.clear();
+
     queue(p.chat_mut(), "low tide at noon");
-    p.save_queues(drafts::now()).unwrap();
-    let turn = ready(&p, "/no/such/engine");
-    let item = p.take_queued(0, 0).unwrap();
-    let dirs = std::fs::read_dir(data.join("desktop/queues")).unwrap();
-    for dir in dirs.flatten() {
-        std::fs::write(dir.path().join("queues.json"), "changed elsewhere").unwrap();
+    for n in 1..drafts::MAX_COUNT {
+        if n.is_multiple_of(project::MAX_FOLLOW_UPS) {
+            p.new_chat();
+        }
+        queue(p.chat_mut(), &format!("item {n}"));
     }
-    p.return_queued(0, item, turn);
-    assert_eq!(texts(p.chat()), ["low tide at noon"]);
-    assert_eq!((queued(), turns()), (0, 1));
+    assert_eq!(p.save_queues(drafts::now()).unwrap(), 0);
+    // One that had no room gets the place when the first one leaves.
+    p.new_chat();
+    queue(p.chat_mut(), "one too many");
+    assert_eq!(p.save_queues(drafts::now()).unwrap(), 1);
+    send(&mut p);
+    assert_eq!(turns(), 1);
+
+    // Nobody can tell what is in a copy that something else changed.
+    for dir in std::fs::read_dir(data.join("desktop/queues")).unwrap() {
+        let copy = dir.unwrap().path().join("queues.json");
+        std::fs::write(copy, "changed elsewhere").unwrap();
+    }
+    send(&mut p);
+    assert_eq!(turns(), 2);
 }

@@ -344,6 +344,16 @@ impl Project {
         }
     }
 
+    /// Saves the queues and tells whether the copy has the next message of
+    /// chat `n`, if it is one that Axio copies.
+    pub fn next_is_copied(&mut self, n: usize) -> bool {
+        let saved = self.save_queues(now());
+        match (&self.queues, self.work.chats[n].follow_ups.front()) {
+            (Some(queues), Some(item)) => item.private || saved.is_ok() && queues.contains(item),
+            _ => true,
+        }
+    }
+
     /// How many follow-ups of a chat the user has not chosen to recover.
     pub(super) fn unrecovered(&self, data: &Path, key: &str, now: u64) -> io::Result<usize> {
         if self.queues.is_some() || !FILE.available(data, &self.root) {

@@ -304,23 +304,34 @@ impl Axio {
     // Records the choice for every turn, or for none of them.
     fn keep_agents(&mut self) -> std::io::Result<()> {
         let end = Instant::now() + READING;
-        // Axio still sees here which files have unsaved edits. The engine won't.
+        let mut kept = Ok(());
+        // Another window can close meanwhile and leave a question it had
+        // shown. So nothing comes between reading a turn and its choice.
+        let mut keep = |chat: &Chat| {
+            if kept.is_ok() && chat.agent.target().is_some() {
+                kept = chat.agent.keep();
+            }
+        };
         for p in &mut self.projects {
             for chat in &mut p.work.chats {
+                let running = chat.agent.running();
                 chat.agent.catch_up(end);
+                // Axio still sees here which files have unsaved edits. The
+                // engine won't.
                 chat.agent.approve_unasked(|path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
+                keep(chat);
+                if running && !chat.agent.running() {
+                    chat.turn_ended();
+                }
             }
         }
         for turn in &mut self.returned {
             turn.chat.agent.catch_up(end);
             turn.pump();
+            keep(&turn.chat);
         }
-        let kept = self
-            .chats()
-            .filter(|c| c.agent.target().is_some())
-            .try_for_each(|c| c.agent.keep());
         if kept.is_err() {
             for chat in self.chats_mut() {
                 chat.agent.forget_choice();

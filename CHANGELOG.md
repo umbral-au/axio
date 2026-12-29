@@ -134,7 +134,7 @@ adds its entry under Unreleased.
 - [Letting an agent keep working](desktop/README.md#keep-agents-working-after-you-quit)
   as you quit no longer lets it answer a question that Axio had not read
   yet. Axio reads what the agent has written so far first. If that takes
-  more than a second, it stays open and says so
+  longer than about a second, it stays open and says so
   ([#245](https://github.com/umbral-au/axio/pull/245)).
 - [A queued follow-up](desktop/README.md#queue-follow-ups) stays in the queue
   until its turn's own folder has it, so a crash in between no longer
