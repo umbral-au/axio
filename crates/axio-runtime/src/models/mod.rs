@@ -27,7 +27,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::reasoning::Level;
-use crate::usage::Usage;
+use crate::usage::{SEARCH_PRICE, Usage};
 
 /// The catalogue format this build reads. A catalogue in a newer format
 /// is refused.
@@ -255,7 +255,8 @@ impl Prices {
         let read = cached(usage.cache_read, rates.cache_read)?;
         let written = cached(usage.cache_write, rates.cache_write)?;
         let plain = usage.input.checked_sub(read)?.checked_sub(written)?;
-        let mut sum = 0u128;
+        let searches = u128::from(usage.searches.unwrap_or(0));
+        let mut sum = searches * u128::from(SEARCH_PRICE);
         for (count, rate) in [
             (plain, rates.input),
             (read, rates.cache_read),

@@ -132,6 +132,7 @@ impl Tokens {
                 .as_ref()
                 .and_then(|d| d.cache_write_tokens),
             reasoning: self.output_tokens_details.and_then(|d| d.reasoning_tokens),
+            searches: None,
         };
         let cache = usage
             .cached

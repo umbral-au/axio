@@ -178,6 +178,7 @@ mod tests {
                 cache_read: read,
                 cache_write: write,
                 reasoning: None,
+                searches: None,
             }),
             cost,
         });

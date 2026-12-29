@@ -41,6 +41,7 @@ fn usage(input: u64, output: u64, cached: u64, reasoning: u64) -> Usage {
         cached: Some(cached),
         cache_write: None,
         reasoning: Some(reasoning),
+        searches: None,
     }
 }
 
@@ -202,6 +203,7 @@ fn usage_is_optional_and_may_come_with_the_finish() {
         cached: None,
         cache_write: None,
         reasoning: None,
+        searches: None,
     };
     assert_eq!(decoded([&stream[..]]).0, Ok(Some(expected)));
 }

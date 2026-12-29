@@ -89,6 +89,9 @@ pub struct Usage {
     /// Input tokens written to the cache.
     pub cache_write: Option<u64>,
     pub reasoning: Option<u64>,
+    /// Web searches the provider bills, when the reply could search. The
+    /// provider doesn't report them, so they are counted from its items.
+    pub searches: Option<u64>,
 }
 
 /// One reasoning item of a reply, kept opaque so it can be sent back.

@@ -97,6 +97,7 @@ fn split_unicode_deltas_and_optional_usage() {
                 cached: Some(2),
                 cache_write: None,
                 reasoning: Some(1),
+                searches: None,
             }))
         );
     }

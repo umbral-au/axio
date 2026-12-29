@@ -24,6 +24,7 @@ mod chat;
 mod plan;
 mod retry;
 mod server;
+mod web_search;
 
 use server::{BOUND, Event, Reply, Server};
 

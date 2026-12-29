@@ -1154,6 +1154,7 @@ fn spent(purpose: &str, input: u64, cost: Option<u64>) -> Spent {
             cache_read: Some(input / 2),
             cache_write: None,
             reasoning: Some(4),
+            searches: None,
         }),
         cost,
     }

@@ -43,6 +43,7 @@ fn usage(input: u64, output: u64, cached: u64, written: u64) -> Option<Usage> {
         total: input + output,
         cached: Some(cached),
         cache_write: Some(written),
+        searches: None,
     })
 }
 

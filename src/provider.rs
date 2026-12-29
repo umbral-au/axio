@@ -809,8 +809,8 @@ impl Provider {
     /// the summary or before it no longer fits the turn, so it is forgotten.
     pub(crate) fn summarising(&mut self, on: bool) {
         match self {
-            Provider::Responses { provider, .. } => provider.forget(),
-            Provider::Messages { provider, .. } => provider.forget(),
+            Provider::Responses { provider, .. } => provider.summarising(on),
+            Provider::Messages { provider, .. } => provider.summarising(on),
             Provider::Chat { .. } | Provider::Script { .. } => {}
         }
         let sent = self.applied().sent;

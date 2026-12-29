@@ -23,6 +23,8 @@ pub(super) struct Search {
     message: Option<ItemId>,
     /// The pages the open text block cites.
     cited: Vec<Source>,
+    /// Whether a search was asked for or returned something.
+    began: bool,
 }
 
 impl Search {
@@ -36,10 +38,18 @@ impl Search {
         }
     }
 
+    pub(super) fn began(&self) -> bool {
+        self.began
+    }
+
     /// Keeps the block a `content_block_start` event holds.
     pub(super) fn block(&mut self, data: &str) -> Result<(), Error> {
         let mut event: Value = serde_json::from_str(data).map_err(|_| Error::Protocol)?;
         self.block = event["content_block"].take();
+        self.began |= matches!(
+            self.block["type"].as_str(),
+            Some("server_tool_use" | "web_search_tool_result")
+        );
         self.input.clear();
         self.cited.clear();
         if self.block["type"] == "text" && !self.block["citations"].is_array() {

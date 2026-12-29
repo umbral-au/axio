@@ -185,6 +185,12 @@ impl Decoder {
         }
     }
 
+    /// Whether the model asked for a search in this reply or got what one
+    /// returned. The provider may bill that even if the reply breaks off.
+    pub fn searched(&self) -> bool {
+        self.state.searched()
+    }
+
     /// Decodes one chunk, returning the reply at the terminal event. It
     /// checks for a stop during long chunks and before each event. Items
     /// still open after an error are Core's to complete. Discard usage if

@@ -104,6 +104,7 @@ impl Tokens {
             reasoning: self
                 .completion_tokens_details
                 .and_then(|d| d.reasoning_tokens),
+            searches: None,
         };
         if usage.cached.is_some_and(|n| n > input) || usage.reasoning.is_some_and(|n| n > output) {
             return Err(Error::Protocol);

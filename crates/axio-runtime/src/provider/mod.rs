@@ -49,6 +49,9 @@ pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";
 /// The default limit on output tokens per reply, reasoning included.
 pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
 
+/// The most web searches one message from the user may lead to.
+pub const SEARCHES: u32 = 5;
+
 /// The most bytes of an error response read to classify it.
 const ERROR_LIMIT: usize = 16 * 1024;
 
@@ -288,6 +291,62 @@ enum Outcome {
     Failed(Failure),
     /// An error status, with the wait its `Retry-After` asked for.
     Refused(Failure, Option<Duration>),
+    /// A failure after the reply searched the web. Sending the request
+    /// again could search, and cost, once more.
+    Searched(Failure),
+}
+
+impl Outcome {
+    /// The same outcome for a reply that searched the web.
+    fn searched(self) -> Outcome {
+        match self {
+            Outcome::Failed(failure) | Outcome::Refused(failure, _) => Outcome::Searched(failure),
+            other => other,
+        }
+    }
+}
+
+/// Whether a turn's requests offer web search, and how often it may still
+/// be used.
+#[derive(Clone, Copy, Debug)]
+struct Searches {
+    on: bool,
+    /// Whether the next request writes a compaction's summary, which never
+    /// searches.
+    summary: bool,
+    /// The most searches since the count began, and how many there were.
+    most: u32,
+    used: u32,
+}
+
+impl Searches {
+    const NONE: Searches = Searches {
+        on: false,
+        summary: false,
+        most: SEARCHES,
+        used: 0,
+    };
+
+    /// The most searches a request may offer, or `None` to offer none.
+    fn offered(&self) -> Option<u32> {
+        (self.on && !self.summary && self.most > 0).then_some(self.most)
+    }
+
+    /// A new turn starts a new count. A summary request is part of the
+    /// turn it interrupts.
+    fn turn(&mut self) {
+        if !self.summary {
+            (self.most, self.used) = (SEARCHES, 0);
+        }
+    }
+
+    /// Goes to a summary request or back from it, with what is left of the
+    /// count.
+    fn summarising(&mut self, on: bool) {
+        self.summary = on;
+        self.most = self.most.saturating_sub(self.used);
+        self.used = 0;
+    }
 }
 
 impl Responses {
@@ -402,9 +461,11 @@ impl Responses {
         self.failure
     }
 
-    /// Forgets the turn's reasoning, once a compaction has replaced part of
-    /// the conversation before it.
-    pub fn forget(&mut self) {
+    /// Sends the next requests as a compaction's summary request with
+    /// `true`, and as the turn's again with `false`. The turn's reasoning is
+    /// forgotten, as a compaction replaces part of the conversation before
+    /// it.
+    pub fn summarising(&mut self, _on: bool) {
         self.replay.clear();
     }
 
@@ -825,7 +886,7 @@ fn settle(outcome: Result<(), Outcome>, failure: &mut Option<Failure>) -> Result
     match outcome {
         Ok(()) => Ok(()),
         Err(Outcome::Stopped(stop)) => Err(stop),
-        Err(Outcome::Failed(failed) | Outcome::Refused(failed, _)) => {
+        Err(Outcome::Failed(failed) | Outcome::Refused(failed, _) | Outcome::Searched(failed)) => {
             *failure = Some(failed);
             Err(Stop::Provider)
         }

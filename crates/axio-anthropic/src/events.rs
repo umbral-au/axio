@@ -195,6 +195,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn searched(&self) -> bool {
+        self.search.as_ref().is_some_and(Search::began)
+    }
+
     pub(super) fn searching(waiting: Vec<Waiting>) -> Self {
         State {
             search: Some(Search::new(waiting)),
