@@ -6,6 +6,8 @@ use super::pictures::{act, paste, picture, png, told, waiting};
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle};
 use crate::drafts::fingerprint;
 use crate::runner::press;
+use crate::saved::delete;
+use crate::work;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -254,6 +256,25 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(!p.chat().has_messages() && p.chat().agent.session.is_none());
             assert_eq!(p.matching("", false).len(), 1);
             assert!(p.catalog.as_ref().is_none_or(|page| page.rows.is_empty()));
+        })
+        .unwrap();
+
+    // A terminal deletes a chat that is open here. The window can let go of it.
+    let cove = send(handle, cx, "Which cove is this?", 2).await;
+    insert(handle, cx, "Unsent cove words");
+    let exe = work::executable().unwrap();
+    let shown = delete::contents(&exe, &data, &root, &cove)
+        .unwrap()
+        .unwrap();
+    let outcome = delete::delete(&exe, &data, &root, &cove, &shown);
+    assert_eq!(outcome, delete::Outcome::Deleted { all: true });
+    ask(handle, cx).await;
+    answer(handle, cx, 1).await;
+    done(handle, cx).await;
+    told(handle, cx, "Chat deleted.").await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(!app.project().chat().has_messages() && app.editor.text().is_empty());
         })
         .unwrap();
     eprintln!("Deletion passed.");

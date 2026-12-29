@@ -4,6 +4,7 @@
 use super::{base, run, selected, valid};
 use crate::drafts::fingerprint;
 use serde_json::Value;
+use std::io::ErrorKind;
 use std::path::Path;
 
 const BYTES: usize = 256 * 1024;
@@ -25,7 +26,7 @@ pub struct Contents {
     damaged: bool,
 }
 
-/// What only this window holds of a chat.
+/// What Axio Desktop holds of a chat that was never sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Unsent {
     pub draft: bool,
@@ -40,7 +41,21 @@ pub enum Outcome {
     Kept(&'static str),
 }
 
-pub fn contents(exe: &Path, root: &Path, id: &str) -> Result<Contents, &'static str> {
+/// Whether the file `sessions/ID.extension` is not there.
+fn missing(data: &Path, id: &str, extension: &str) -> bool {
+    let sessions = data.join("sessions");
+    let file = sessions.join(format!("{id}.{extension}"));
+    let found = file.symlink_metadata();
+    sessions.is_dir() && found.is_err_and(|e| e.kind() == ErrorKind::NotFound)
+}
+
+/// What the chat holds, or `None` if it was already deleted elsewhere.
+pub fn contents(
+    exe: &Path,
+    data: &Path,
+    root: &Path,
+    id: &str,
+) -> Result<Option<Contents>, &'static str> {
     if !valid(id) {
         return Err(BAD);
     }
@@ -55,11 +70,10 @@ pub fn contents(exe: &Path, root: &Path, id: &str) -> Result<Contents, &'static 
         Ok(out) => serde_json::from_str(&out)
             .ok()
             .and_then(|doc| read(&doc, id))
+            .map(Some)
             .ok_or(BAD),
-        Err(_) => Err(match state(exe, root, id) {
-            Some(Some(state)) => refused(state).unwrap_or(BAD),
-            _ => BAD,
-        }),
+        Err(_) if missing(data, id, "jsonl") => Ok(None),
+        Err(_) => Err(state(exe, root, id).and_then(refused).unwrap_or(BAD)),
     }
 }
 
@@ -87,11 +101,11 @@ fn read(doc: &Value, id: &str) -> Option<Contents> {
     })
 }
 
-/// The chat's state in the list of saved chats, or `None` if it is not there.
-/// The outer one is empty if the list could not be read.
-fn state(exe: &Path, root: &Path, id: &str) -> Option<Option<&'static str>> {
+/// The chat's state in the list of saved chats. The CLI says why it refused
+/// only to a person.
+fn state(exe: &Path, root: &Path, id: &str) -> Option<&'static str> {
     let rows = selected(exe, root, &[fingerprint(id.as_bytes())]).ok()?;
-    Some(rows.first().map(|row| row.state))
+    rows.first().map(|row| row.state)
 }
 
 fn refused(state: &str) -> Option<&'static str> {
@@ -107,7 +121,7 @@ fn refused(state: &str) -> Option<&'static str> {
 }
 
 /// Deletes the chat if it is still as `contents` describes it.
-pub fn delete(exe: &Path, root: &Path, id: &str, contents: &Contents) -> Outcome {
+pub fn delete(exe: &Path, data: &Path, root: &Path, id: &str, contents: &Contents) -> Outcome {
     let args = [
         "sessions",
         "delete",
@@ -125,17 +139,18 @@ pub fn delete(exe: &Path, root: &Path, id: &str, contents: &Contents) -> Outcome
             all: doc["left"].is_null(),
         };
     }
-    // The CLI says why only to a person, and an answer can get lost.
-    match state(exe, root, id) {
-        Some(None) => Outcome::Deleted { all: true },
-        Some(Some(state)) => Outcome::Kept(
-            refused(state)
-                .unwrap_or("This chat changed after you were asked. Nothing was deleted."),
-        ),
-        None => Outcome::Kept(
-            "Axio could not tell whether the chat was deleted. Refresh the saved chats to see.",
-        ),
+    // An answer can get lost, but a deletion begins by renaming this file.
+    if missing(data, id, "jsonl") {
+        return Outcome::Deleted {
+            all: missing(data, id, "deleting"),
+        };
     }
+    Outcome::Kept(match state(exe, root, id) {
+        Some("ready") => "This chat changed after you were asked. Nothing was deleted.",
+        state => state
+            .and_then(refused)
+            .unwrap_or("Axio could not delete this chat. Nothing was deleted."),
+    })
 }
 
 /// Has the CLI remove what is left of deletions that were cut off, if there
@@ -161,20 +176,28 @@ fn list(items: &[String]) -> String {
 }
 
 /// The text of the question, below its title.
-pub fn question(contents: &Contents, unsent: Unsent) -> String {
-    let mut goes = vec![count(contents.turns, "turn", "turns")];
-    if contents.pictures > 0 {
-        goes.push(count(contents.pictures, "picture", "pictures"));
-    }
-    if contents.outputs {
-        goes.push("saved command output".into());
-    }
-    let mut parts = vec![format!(
-        "This deletes {} from this computer. This can’t be undone.",
-        list(&goes)
-    )];
-    if contents.damaged {
-        parts.push("The chat is damaged, so it may hold more than this.".into());
+pub fn question(contents: Option<&Contents>, unsent: Unsent) -> String {
+    let mut parts = Vec::new();
+    if let Some(contents) = contents {
+        let mut goes = vec![count(contents.turns, "turn", "turns")];
+        if contents.pictures > 0 {
+            goes.push(count(contents.pictures, "picture", "pictures"));
+        }
+        if contents.outputs {
+            goes.push("saved command output".into());
+        }
+        parts.push(format!(
+            "This deletes {} from this computer. This can’t be undone.",
+            list(&goes)
+        ));
+        if contents.damaged {
+            parts.push("The chat is damaged, so it may hold more than this.".into());
+        }
+    } else {
+        parts.push(
+            "This chat was already deleted outside this window. This also removes what is left of it here. This can’t be undone."
+                .into(),
+        );
     }
     let queued = count(
         unsent.queued as u64,
@@ -188,8 +211,9 @@ pub fn question(contents: &Contents, unsent: Unsent) -> String {
         (false, 1) => parts.push(format!("{queued} goes too.")),
         (false, _) => parts.push(format!("{queued} go too.")),
     }
-    let mut files: Vec<_> = contents.files.iter().take(SHOWN).cloned().collect();
-    let more = contents.more + (contents.files.len() - files.len()) as u64;
+    let (named, more) = contents.map_or((&[][..], 0), |c| (&c.files[..], c.more));
+    let mut files: Vec<_> = named.iter().take(SHOWN).cloned().collect();
+    let more = more + (named.len() - files.len()) as u64;
     if more > 0 {
         files.push(count(more, "more file", "more files"));
     }
@@ -225,7 +249,7 @@ mod tests {
     fn the_question_names_all_that_is_lost_and_what_stays() {
         assert_eq!(
             question(
-                &reef(),
+                Some(&reef()),
                 Unsent {
                     draft: true,
                     queued: 2
@@ -246,7 +270,7 @@ mod tests {
             ..reef()
         };
         assert_eq!(
-            question(&plain, Unsent::default()),
+            question(Some(&plain), Unsent::default()),
             "This deletes 1 turn from this computer. This can’t be undone.\n\n\
              Your project files stay as they are.\n\n\
              The AI provider may still have a copy of this chat."
@@ -255,13 +279,20 @@ mod tests {
             draft: false,
             queued: 1,
         };
-        assert!(question(&plain, queued).contains("\n\n1 queued follow-up goes too.\n\n"));
+        assert!(question(Some(&plain), queued).contains("\n\n1 queued follow-up goes too.\n\n"));
+        assert_eq!(
+            question(None, queued),
+            "This chat was already deleted outside this window. This also removes what is left \
+             of it here. This can’t be undone.\n\n1 queued follow-up goes too.\n\n\
+             Your project files stay as they are.\n\n\
+             The AI provider may still have a copy of this chat."
+        );
         let one = Contents {
             pictures: 1,
             damaged: true,
             ..plain
         };
-        let text = question(&one, Unsent::default());
+        let text = question(Some(&one), Unsent::default());
         assert!(text.contains("deletes 1 turn and 1 picture from"));
         assert!(text.contains("The chat is damaged, so it may hold more than this."));
     }
@@ -273,13 +304,13 @@ mod tests {
             more: 4,
             ..reef()
         };
-        let text = question(&many, Unsent::default());
+        let text = question(Some(&many), Unsent::default());
         assert!(text.contains("changed in 0.rs, 1.rs, 2.rs, 3.rs, 4.rs and 19 more files."));
         let next = Contents {
             files: (0..6).map(|n| format!("{n}.rs")).collect(),
             ..reef()
         };
-        let text = question(&next, Unsent::default());
+        let text = question(Some(&next), Unsent::default());
         assert!(text.contains("4.rs and 1 more file."), "{text}");
     }
 
@@ -314,6 +345,14 @@ mod tests {
             })
         }
 
+        /// The session's file in the data folder, which the stand-in leaves alone.
+        fn log(dir: &Path) -> std::path::PathBuf {
+            std::fs::create_dir_all(dir.join("sessions")).unwrap();
+            let log = dir.join(format!("sessions/{ID}.jsonl"));
+            std::fs::write(&log, "").unwrap();
+            log
+        }
+
         fn listed(state: &str) -> String {
             format!(r#"{{"first":"Fix the tide","id":"{ID}","state":"{state}","turns":3}}"#)
         }
@@ -323,12 +362,13 @@ mod tests {
             let dir = fixture();
             let exe = fake(&dir);
             std::fs::write(dir.join("show"), shown().to_string()).unwrap();
-            let contents = contents(&exe, &dir, ID).unwrap();
+            let contents = contents(&exe, &dir, &dir, ID).unwrap().unwrap();
             assert_eq!(contents, reef());
             for (left, all) in [("null", true), ("\"no space\"", false)] {
                 let answer = format!(r#"{{"id":"{ID}","deleted":true,"left":{left}}}"#);
                 std::fs::write(dir.join("delete"), answer).unwrap();
-                assert_eq!(delete(&exe, &dir, ID, &contents), Outcome::Deleted { all });
+                let outcome = delete(&exe, &dir, &dir, ID, &contents);
+                assert_eq!(outcome, Outcome::Deleted { all });
             }
             let show = format!("sessions delete {ID} --json");
             let go = format!("{show} --snapshot {}", contents.snapshot);
@@ -357,9 +397,9 @@ mod tests {
                 let mut doc = shown();
                 doc[field] = value;
                 std::fs::write(dir.join("show"), doc.to_string()).unwrap();
-                assert_eq!(contents(&exe, &dir, ID), Err(BAD), "{doc}");
+                assert_eq!(contents(&exe, &dir, &dir, ID), Err(BAD), "{doc}");
             }
-            assert!(contents(&exe, &dir, "--latest").is_err());
+            assert!(contents(&exe, &dir, &dir, "--latest").is_err());
             let said = std::fs::read_to_string(dir.join("args.log")).unwrap();
             assert!(!said.contains("--latest") && !said.contains("--snapshot"));
         }
@@ -385,13 +425,15 @@ mod tests {
         fn a_refusal_says_why_the_chat_is_still_there() {
             let dir = fixture();
             let exe = fake(&dir);
+            log(&dir);
             for (state, words) in [
                 ("ready", "changed"),
                 ("in_use", "in use"),
                 ("newer_format", "newer version"),
+                ("unreadable", "could not delete"),
             ] {
                 std::fs::write(dir.join("list"), listed(state)).unwrap();
-                let Outcome::Kept(why) = delete(&exe, &dir, ID, &reef()) else {
+                let Outcome::Kept(why) = delete(&exe, &dir, &dir, ID, &reef()) else {
                     panic!("{state} counts as deleted");
                 };
                 assert!(
@@ -399,31 +441,47 @@ mod tests {
                     "{why}"
                 );
             }
-            std::fs::write(dir.join("list"), listed("in_use")).unwrap();
-            assert!(contents(&exe, &dir, ID).unwrap_err().contains("in use"));
+            for (state, words) in [("in_use", "in use"), ("ready", "could not tell")] {
+                std::fs::write(dir.join("list"), listed(state)).unwrap();
+                let why = contents(&exe, &dir, &dir, ID).unwrap_err();
+                assert!(why.contains(words), "{why}");
+            }
         }
 
         /// The process can be cut off after the chat went, or its answer lost.
+        /// Its file settles that, even if no list can be read.
         #[test]
-        fn a_lost_answer_is_settled_by_whether_the_chat_is_still_listed() {
+        fn a_lost_answer_is_settled_by_the_file_of_the_chat() {
             let dir = fixture();
             let exe = fake(&dir);
-            std::fs::write(dir.join("list"), "").unwrap();
+            let log = log(&dir);
             for answer in [None, Some("{"), Some("{}")] {
                 if let Some(answer) = answer {
                     std::fs::write(dir.join("delete"), answer).unwrap();
                 }
-                assert_eq!(
-                    delete(&exe, &dir, ID, &reef()),
-                    Outcome::Deleted { all: true },
-                    "{answer:?}"
-                );
+                let Outcome::Kept(why) = delete(&exe, &dir, &dir, ID, &reef()) else {
+                    panic!("{answer:?}: deleted with its file still there");
+                };
+                assert!(why.ends_with("Nothing was deleted."), "{why}");
             }
-            std::fs::remove_file(dir.join("list")).unwrap();
-            let Outcome::Kept(why) = delete(&exe, &dir, ID, &reef()) else {
-                panic!("counts as deleted without knowing");
-            };
-            assert!(why.contains("could not tell"), "{why}");
+            let left = log.with_extension("deleting");
+            std::fs::rename(&log, &left).unwrap();
+            let outcome = || delete(&exe, &dir, &dir, ID, &reef());
+            assert_eq!(outcome(), Outcome::Deleted { all: false });
+            std::fs::remove_file(left).unwrap();
+            assert_eq!(outcome(), Outcome::Deleted { all: true });
+            // Without the folder, as on a disk that is gone, nothing is known.
+            std::fs::remove_dir(dir.join("sessions")).unwrap();
+            assert!(matches!(outcome(), Outcome::Kept(_)));
+            assert!(contents(&exe, &dir, &dir, ID).is_err());
+        }
+
+        #[test]
+        fn a_chat_that_was_deleted_elsewhere_holds_nothing_any_more() {
+            let dir = fixture();
+            let exe = fake(&dir);
+            std::fs::remove_file(log(&dir)).unwrap();
+            assert_eq!(contents(&exe, &dir, &dir, ID), Ok(None));
         }
     }
 }

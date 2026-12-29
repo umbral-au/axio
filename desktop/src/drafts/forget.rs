@@ -6,6 +6,20 @@ use crate::project::Chat;
 use crate::saved::delete::{self, Outcome, Unsent};
 use crate::{Axio, Context, PromptButton, PromptLevel, Window, work};
 
+/// A chat on its way out. The rest is what only the disk had about it, for the
+/// case that the chat stays after all.
+#[derive(Default)]
+pub(super) struct Taken {
+    chat: Chat,
+    choice: Option<chats::Preference>,
+    queue: Option<queues::Row>,
+    drafts: BTreeMap<String, (Draft, u64)>,
+    // Whether the project's shortcut led to the chat.
+    shortcut: bool,
+}
+
+const BUSY: &str = "Axio could not clear what it keeps about this chat, such as its name or draft. Close other Axio windows, then try again. Nothing was deleted.";
+
 impl Project {
     /// The saved session of a chat that can be deleted now, or why it cannot.
     fn deletable(&self, n: usize) -> Result<&str, &'static str> {
@@ -22,7 +36,7 @@ impl Project {
 
     /// Takes the chat with this session out of the window, along with every
     /// local copy about it. If one of those cannot go, all of it stays.
-    pub(super) fn take_chat(&mut self, data: &Path, n: usize, now: u64) -> io::Result<Chat> {
+    pub(super) fn take_chat(&mut self, data: &Path, n: usize, now: u64) -> io::Result<Taken> {
         let id = self.work.chats[n].agent.session.clone();
         let id = id.ok_or_else(reject)?;
         let key = fingerprint(id.as_bytes());
@@ -30,13 +44,12 @@ impl Project {
             deleted: true,
             ..Default::default()
         };
-        let chat = std::mem::replace(&mut self.work.chats[n], empty);
-        let erased = self
-            .drop_choice(&key, now)
-            .and_then(|()| self.drop_queue(data, &key, now))
-            .and_then(|()| self.drop_draft(data, &key, now));
-        if let Err(error) = erased {
-            self.put_back(data, n, chat, now);
+        let mut taken = Taken {
+            chat: std::mem::replace(&mut self.work.chats[n], empty),
+            ..Default::default()
+        };
+        if let Err(error) = self.erase_traces(data, &key, &mut taken, now) {
+            self.put_back(data, n, taken, now)?;
             return Err(error);
         }
         self.left.retain(|left| left.key != key);
@@ -48,34 +61,104 @@ impl Project {
                 None => self.new_chat(),
             }
         }
-        Ok(chat)
+        Ok(taken)
     }
 
-    /// Returns a chat that was not deleted after all.
-    pub(super) fn put_back(&mut self, data: &Path, n: usize, chat: Chat, now: u64) {
-        self.work.chats[n] = chat;
-        // The chat is whole without its name, and the window still has that.
-        let _ = self.remember_chat(data, n, now);
-        let _ = self.save_queues(now);
+    fn erase_traces(
+        &mut self,
+        data: &Path,
+        key: &str,
+        taken: &mut Taken,
+        now: u64,
+    ) -> io::Result<()> {
+        taken.choice = self.drop_choice(data, key, now)?;
+        taken.queue = self.drop_queue(data, key, now)?;
+        taken.drafts = self.drop_drafts(data, key, now)?;
+        taken.shortcut = recent::leave_chat(data, key, now)?;
+        Ok(())
+    }
+
+    /// Returns a chat that was not deleted after all. The chat is whole even
+    /// if one of the copies about it cannot be saved again.
+    pub(super) fn put_back(
+        &mut self,
+        data: &Path,
+        n: usize,
+        taken: Taken,
+        now: u64,
+    ) -> io::Result<()> {
+        let id = taken.chat.agent.session.as_deref();
+        let key = id.map(|id| fingerprint(id.as_bytes()));
+        self.work.chats[n] = taken.chat;
+        let key = key.ok_or_else(reject)?;
+        let choice = match taken.choice {
+            Some(choice) => self.return_choice(data, &key, choice, now),
+            None => self.remember_chat(data, n, now).map(drop),
+        };
+        let queue = match taken.queue {
+            Some(row) => self.return_queue(data, row, now),
+            None => self.save_queues(now).map(drop),
+        };
+        let drafts = self.return_drafts(data, taken.drafts, now);
+        let shortcut = match taken.shortcut {
+            true => recent::return_to(data, &self.root, &key, now),
+            false => Ok(()),
+        };
+        choice.and(queue).and(drafts).and(shortcut)
+    }
+
+    /// What was written in the chat and never sent, also in copies that the
+    /// user has not chosen to recover.
+    fn unsent(&self, data: &Path, n: usize, key: &str, now: u64) -> io::Result<Unsent> {
+        let chat = &self.work.chats[n];
+        let mut unsent = Unsent {
+            draft: chat.has_draft(),
+            queued: chat.follow_ups.len() + self.unrecovered(data, key, now)?,
+        };
+        if self.drafts.is_none() && Store::available(data, &self.root) {
+            let store = Store::open(data, &self.root, now)?;
+            unsent.draft |= store.entries.values().any(|entry| shown_in(entry, key));
+        }
+        Ok(unsent)
     }
 
     // A draft of an open chat goes by its place. One that nobody recovered yet
-    // can name the chat it was shown with.
-    fn drop_draft(&mut self, data: &Path, key: &str, now: u64) -> io::Result<()> {
+    // can name the chat it was shown with. Returns those.
+    fn drop_drafts(
+        &mut self,
+        data: &Path,
+        key: &str,
+        now: u64,
+    ) -> io::Result<BTreeMap<String, (Draft, u64)>> {
         if self.drafts.is_some() {
-            return self.flush_recovery(false).map(drop);
+            return self.flush_recovery(false).map(|_| BTreeMap::new());
         }
         if !Store::available(data, &self.root) {
-            return Ok(());
+            return Ok(BTreeMap::new());
         }
         let mut store = Store::open(data, &self.root, now)?;
-        let mut entries = store.entries.clone();
-        entries.retain(|_, (draft, _)| draft.shown.as_deref() != Some(key));
-        if entries.len() != store.entries.len() {
-            store.version = store.write(&entries, store.layout.as_ref())?;
-            store.entries = entries;
+        let (own, rest) = std::mem::take(&mut store.entries)
+            .into_iter()
+            .partition::<BTreeMap<_, _>, _>(|(_, entry)| shown_in(entry, key));
+        if !own.is_empty() {
+            store.write(&rest, store.layout.as_ref())?;
         }
-        Ok(())
+        Ok(own)
+    }
+
+    fn return_drafts(
+        &mut self,
+        data: &Path,
+        drafts: BTreeMap<String, (Draft, u64)>,
+        now: u64,
+    ) -> io::Result<()> {
+        if drafts.is_empty() {
+            return self.flush_recovery(false).map(drop);
+        }
+        let store = Store::open(data, &self.root, now)?;
+        let mut entries = store.entries.clone();
+        entries.extend(drafts);
+        store.write(&entries, store.layout.as_ref()).map(drop)
     }
 
     /// Takes a deleted chat out of the lists of saved chats.
@@ -90,6 +173,10 @@ impl Project {
         self.catalog.take_if(|page| page.paged());
         self.saved_matches.take_if(|(_, page)| page.paged());
     }
+}
+
+fn shown_in((draft, _): &(Draft, u64), key: &str) -> bool {
+    draft.shown.as_deref() == Some(key)
 }
 
 impl Axio {
@@ -108,8 +195,9 @@ impl Axio {
         let (folder, session) = (root.clone(), id.clone());
         let looked = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
-            let contents = delete::contents(&exe, &folder, &session)?;
-            Ok::<_, &str>((exe, contents))
+            let data = data_dir().map_err(|_| "Could not find Axio’s data folder.")?;
+            let contents = delete::contents(&exe, &data, &folder, &session)?;
+            Ok::<_, &str>((exe, data, contents))
         });
         // Another chat can be on screen by the time there is an answer.
         let shown = move |app: &Self, id: &str| {
@@ -123,7 +211,7 @@ impl Axio {
                     return None;
                 }
                 cx.notify();
-                let (exe, contents) = match looked {
+                let (exe, data, contents) = match looked {
                     Ok(looked) => looked,
                     Err(why) => {
                         app.fail(why);
@@ -131,15 +219,16 @@ impl Axio {
                     }
                 };
                 app.capture();
-                let chat = app.project().chat();
-                let unsent = Unsent {
-                    draft: chat.has_draft(),
-                    queued: chat.follow_ups.len(),
+                let p = app.project();
+                let Ok(unsent) = p.unsent(&data, n, &fingerprint(id.as_bytes()), now()) else {
+                    app.fail(BUSY);
+                    return None;
                 };
+                let chat = p.chat();
                 let answer = window.prompt(
                     PromptLevel::Warning,
                     &format!("Delete “{}” for good?", chat.label()),
-                    Some(&delete::question(&contents, unsent)),
+                    Some(&delete::question(contents.as_ref(), unsent)),
                     &[
                         PromptButton::cancel("Keep chat"),
                         PromptButton::new("Delete chat"),
@@ -147,9 +236,9 @@ impl Axio {
                     cx,
                 );
                 app.confirming = true;
-                Some((exe, contents, answer))
+                Some((exe, data, contents, answer))
             });
-            let Ok(Some((exe, contents, answer))) = asked else {
+            let Ok(Some((exe, data, contents, answer))) = asked else {
                 return;
             };
             let yes = matches!(answer.await, Ok(1));
@@ -163,23 +252,29 @@ impl Axio {
                     app.fail("The chat changed after you were asked. Nothing was deleted.");
                     return None;
                 }
-                let chat = app.clear_chat(&id, window, cx)?;
+                let taken = app.clear_chat(&data, window, cx)?;
                 // Nothing else is asked, and Axio stays open, until it is done.
+                // No list of saved chats is read, which could still have it.
                 app.confirming = true;
-                Some((app.project().root.clone(), chat))
+                app.project_mut().loading = true;
+                Some((app.project().root.clone(), taken))
             });
-            let Ok(Some((root, chat))) = taken else {
+            let Ok(Some((root, taken))) = taken else {
                 return;
             };
-            let session = id.clone();
-            let deleting = cx
-                .background_executor()
-                .spawn(async move { delete::delete(&exe, &root, &session, &contents) });
+            let (session, folder) = (id.clone(), data.clone());
+            let deleting = cx.background_executor().spawn(async move {
+                match contents {
+                    Some(contents) => delete::delete(&exe, &folder, &root, &session, &contents),
+                    None => Outcome::Deleted { all: true },
+                }
+            });
             let outcome = deleting.await;
             let _ = this.update(cx, |app, cx| {
                 app.confirming = false;
                 cx.notify();
                 let p = &mut app.projects[i];
+                p.loading = false;
                 match outcome {
                     Outcome::Deleted { all } => {
                         p.unlist(&id);
@@ -190,10 +285,12 @@ impl Axio {
                         });
                     }
                     Outcome::Kept(why) => {
-                        if let Ok(data) = data_dir() {
-                            p.put_back(&data, n, chat, now());
+                        if p.put_back(&data, n, taken, now()).is_ok() {
+                            app.fail(why);
+                        } else {
+                            app.fail(format!("{why} Axio could not save its name, draft or follow-ups again, so copy important text."));
                         }
-                        app.fail(why);
+                        app.reload_recent(&data);
                     }
                 }
             });
@@ -201,29 +298,34 @@ impl Axio {
         .detach();
     }
 
+    // Another window can hold the file for a moment. The old list is then
+    // better than none.
+    fn reload_recent(&mut self, data: &Path) {
+        if let Ok(rows) = recent::load(data, now()) {
+            self.recent = rows;
+        }
+    }
+
     // Takes the chat on screen out of the window and out of Axio's own files.
     fn clear_chat(
         &mut self,
-        id: &str,
+        data: &Path,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Chat> {
+    ) -> Option<Taken> {
         self.capture();
         self.close_find();
         let (i, n) = (self.index, self.project().selected);
-        let cleared = data_dir().and_then(|data| {
-            let recent = recent::leave_chat(&data, &fingerprint(id.as_bytes()), now())?;
-            Ok((recent, self.project_mut().take_chat(&data, n, now())?))
-        });
-        let Ok((recent, chat)) = cleared else {
-            self.fail("Axio could not clear what it keeps about this chat, such as its name or draft. Close other Axio windows, then try again. Nothing was deleted.");
+        let Ok(taken) = self.project_mut().take_chat(data, n, now()) else {
+            self.fail(BUSY);
             return None;
         };
-        self.recent = recent;
-        self.editor.forget(&format!("chat {i} {n}"));
+        self.reload_recent(data);
         self.switch_to_chat(window, cx);
+        // The switch sets the text of the chat aside.
+        self.editor.forget(&format!("chat {i} {n}"));
         self.save_place();
-        Some(chat)
+        Some(taken)
     }
 }
 
@@ -322,7 +424,7 @@ mod tests {
             assert!(before.contains(word), "{word} is not kept to begin with");
         }
         let taken = p.take_chat(&data, 2, now()).unwrap();
-        assert_eq!(taken.agent.session.as_deref(), Some("reef-session"));
+        assert_eq!(taken.chat.agent.session.as_deref(), Some("reef-session"));
         let after = everything(&data);
         for word in WORDS.iter().copied().chain([key.as_str()]) {
             assert!(!after.contains(word), "{word} is still on disk");
@@ -380,13 +482,17 @@ mod tests {
     fn a_chat_that_was_not_deleted_gets_everything_back() {
         let (root, data) = (fixture(), fixture());
         let mut p = two(&root, &data);
+        recent::remember(&data, &p.root, Some("reef-session"), now()).unwrap();
         let before = everything(&data);
         let taken = p.take_chat(&data, 2, now()).unwrap();
-        p.put_back(&data, 2, taken, now());
-        p.flush_recovery(false).unwrap();
-        for word in ["Reef name", "reef draft", "reef next"] {
+        let key = fingerprint(b"reef-session");
+        assert!(!everything(&data).contains(&key));
+        p.put_back(&data, 2, taken, now()).unwrap();
+        for word in ["Reef name", "reef draft", "reef next", &key] {
             assert!(before.contains(word) && everything(&data).contains(word));
         }
+        let shortcut = recent::load(&data, now()).unwrap().remove(0);
+        assert_eq!(shortcut.chat.as_ref(), Some(&key));
         assert_eq!(p.work.chats[2].label(), "Reef name");
         assert!(p.work.chats[2].pinned && !p.work.chats[2].deleted);
         assert!(p.matching("", false).contains(&2));
@@ -432,13 +538,46 @@ mod tests {
         p.check_queues(&data, now());
         assert!(p.queues_found);
         let n = p.restore(row("reef-session"), vec![]);
-        p.take_chat(&data, n, now()).unwrap();
+        let key = fingerprint(b"reef-session");
+        let unsent = p.unsent(&data, n, &key, now()).unwrap();
+        assert!(unsent.draft && unsent.queued == 1, "{unsent:?}");
+        let before = everything(&data);
+        let taken = p.take_chat(&data, n, now()).unwrap();
         let after = everything(&data);
         for word in ["Reef name", "reef draft", "reef next"] {
             assert!(!after.contains(word), "{word} is still on disk");
         }
-        assert!(after.contains("Lagoon name") && after.contains("lagoon next"));
+        for word in ["Lagoon name", "lagoon draft", "lagoon next"] {
+            assert!(after.contains(word), "{word} went as well");
+        }
         assert!(p.queues_found);
+        // This window never had them, so only the disk can give them back.
+        p.put_back(&data, n, taken, now()).unwrap();
+        let after = everything(&data);
+        for word in ["Reef name", "reef draft", "reef next", &key] {
+            assert!(before.contains(word) && after.contains(word), "{word}");
+        }
+        assert_eq!(p.unsent(&data, n, &key, now()).unwrap(), unsent);
+    }
+
+    // The file of names came after this window had looked for one.
+    #[test]
+    fn a_name_from_another_window_goes_and_comes_back() {
+        let (root, data) = (fixture(), fixture());
+        let mut p = Project::open(&root).unwrap();
+        p.open_organization(&data, now()).unwrap();
+        let n = p.restore(row("reef-session"), vec![]);
+        drop(two(&root, &data));
+        let taken = p.take_chat(&data, n, now()).unwrap();
+        let after = everything(&data);
+        assert!(!after.contains("Reef name") && after.contains("Lagoon name"));
+        p.put_back(&data, n, taken, now()).unwrap();
+        assert!(everything(&data).contains("Reef name"));
+        // While that window has it open, the chat stays.
+        let mut other = Project::open(&root).unwrap();
+        other.open_organization(&data, now()).unwrap();
+        assert!(p.take_chat(&data, n, now()).is_err() && !p.work.chats[n].deleted);
+        drop(other);
     }
 
     #[test]
@@ -447,14 +586,14 @@ mod tests {
         let p = two(&root, &data);
         recent::remember(&data, &p.root, Some("reef-session"), now()).unwrap();
         let key = fingerprint(b"reef-session");
-        let rows = recent::leave_chat(&data, &key, now()).unwrap();
+        assert!(recent::leave_chat(&data, &key, now()).unwrap());
+        let rows = recent::load(&data, now()).unwrap();
         assert!(rows.len() == 1 && rows[0].path == p.root && rows[0].chat.is_none());
         let kept = kit::stored(&data.join("desktop/recent/index/projects.json"));
         assert!(!kept.contains(&key), "{kept}");
-        assert!(recent::load(&data, now()).unwrap() == rows);
         // Another chat's shortcut is left alone.
         recent::remember(&data, &p.root, Some("lagoon-session"), now()).unwrap();
-        let rows = recent::leave_chat(&data, &key, now()).unwrap();
-        assert!(rows[0].chat.is_some());
+        assert!(!recent::leave_chat(&data, &key, now()).unwrap());
+        assert!(recent::load(&data, now()).unwrap()[0].chat.is_some());
     }
 }

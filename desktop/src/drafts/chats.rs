@@ -8,8 +8,8 @@ const CAP: usize = 1024;
 // A row takes at most about 470 bytes.
 const LIMIT: u64 = 512 * 1024;
 
-#[derive(Clone)]
-struct Preference {
+#[derive(Clone, Default)]
+pub(super) struct Preference {
     pinned: bool,
     archived: bool,
     title: String,
@@ -164,18 +164,60 @@ impl Project {
     }
 
     /// Forgets the name, pin and archive choice of a chat that is deleted.
-    pub(super) fn drop_choice(&mut self, key: &str, time: u64) -> io::Result<()> {
+    /// Returns one that another window kept since this one opened.
+    pub(super) fn drop_choice(
+        &mut self,
+        data: &Path,
+        key: &str,
+        time: u64,
+    ) -> io::Result<Option<Preference>> {
         if self.organization_unavailable {
             return Err(reject());
         }
-        let Some(active) = &mut self.organization else {
-            return Ok(());
+        let own = self.organization.is_some();
+        let removed = self.change_choice(data, time, |rows| rows.remove(key))?;
+        Ok(removed.filter(|_| !own))
+    }
+
+    pub(super) fn return_choice(
+        &mut self,
+        data: &Path,
+        key: &str,
+        choice: Preference,
+        time: u64,
+    ) -> io::Result<()> {
+        self.change_choice(data, time, |rows| {
+            rows.insert(key.to_owned(), choice);
+            Some(Preference::default())
+        })
+        .map(drop)
+    }
+
+    // Changes the file, whether or not this window has opened it, and saves it
+    // if `change` returns something.
+    fn change_choice(
+        &mut self,
+        data: &Path,
+        time: u64,
+        change: impl FnOnce(&mut Preferences) -> Option<Preference>,
+    ) -> io::Result<Option<Preference>> {
+        let mut found = None;
+        let active = match &mut self.organization {
+            Some(active) => active,
+            None if CHAT_FILE.available(data, &self.root) => {
+                match Organization::open(data, &self.root, time)? {
+                    Some(other) => found.insert(other),
+                    None => return Ok(None),
+                }
+            }
+            None => return Ok(None),
         };
         let mut rows = active.rows.clone();
-        if rows.remove(key).is_some() {
+        let changed = change(&mut rows);
+        if changed.is_some() {
             active.save(rows, time)?;
         }
-        Ok(())
+        Ok(changed)
     }
 
     pub(super) fn inactive_organization(&self, data: &Path) -> io::Result<Option<Store>> {

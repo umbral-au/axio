@@ -14,7 +14,7 @@ const FAILED: &str = "Not saving";
 const STALE: &str = "Could not update the follow-up copies. Save important text separately.";
 
 #[derive(Clone, PartialEq)]
-struct Row {
+pub(super) struct Row {
     // A fingerprint of the saved chat's ID. A chat without one is never
     // matched by position or title. Its queue opens in a separate chat.
     chat: Option<String>,
@@ -344,22 +344,45 @@ impl Project {
         }
     }
 
-    /// Forgets the follow-ups of a chat that is no longer in the window, also
-    /// if the user has not chosen to recover them.
-    pub(super) fn drop_queue(&mut self, data: &Path, key: &str, now: u64) -> io::Result<()> {
+    /// How many follow-ups of a chat the user has not chosen to recover.
+    pub(super) fn unrecovered(&self, data: &Path, key: &str, now: u64) -> io::Result<usize> {
+        if self.queues.is_some() || !FILE.available(data, &self.root) {
+            return Ok(0);
+        }
+        let (_, rows) = open(data, &self.root, now)?;
+        let mut own = rows.iter().filter(|row| row.chat.as_deref() == Some(key));
+        Ok(own.next().map_or(0, |row| row.items.len()))
+    }
+
+    /// Forgets the follow-ups of a chat that is no longer in the window.
+    /// Returns those that the user has not chosen to recover.
+    pub(super) fn drop_queue(
+        &mut self,
+        data: &Path,
+        key: &str,
+        now: u64,
+    ) -> io::Result<Option<Row>> {
         if self.queues.is_some() {
-            return self.save_queues(now).map(drop);
+            return self.save_queues(now).map(|_| None);
         }
         if !FILE.available(data, &self.root) {
-            return Ok(());
+            return Ok(None);
         }
         let (mut store, mut rows) = open(data, &self.root, now)?;
-        let all = rows.len();
-        rows.retain(|row| row.chat.as_deref() != Some(key));
-        if rows.len() != all {
+        let at = rows.iter().position(|row| row.chat.as_deref() == Some(key));
+        let own = at.map(|at| rows.remove(at));
+        if own.is_some() {
             write(&mut store, &rows)?;
         }
         self.queues_found = !rows.is_empty();
+        Ok(own)
+    }
+
+    pub(super) fn return_queue(&mut self, data: &Path, row: Row, now: u64) -> io::Result<()> {
+        let (mut store, mut rows) = open(data, &self.root, now)?;
+        rows.push(row);
+        write(&mut store, &rows)?;
+        self.queues_found = true;
         Ok(())
     }
 
