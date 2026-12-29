@@ -588,9 +588,12 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let index = handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            assert!(p.catalog.is_none() && p.organized.is_empty());
+            assert!(p.catalog.is_none());
             assert!(p.chat().note.is_empty() && p.drafts.is_none());
-            assert_eq!(p.organized_keys().len(), 2);
+            let keys = p.organized_keys();
+            assert_eq!(keys.len(), 2);
+            // By itself it looks only for these, and may have found them already.
+            assert!(p.organized.iter().all(|row| keys.contains(&row.key)));
             app.index
         })
         .unwrap();
