@@ -944,6 +944,34 @@ fn the_earlier_text_goes_only_into_a_new_conversation() {
 }
 
 #[test]
+fn only_a_message_with_earlier_text_goes_as_written() {
+    let as_written = |script: &mut Script| {
+        let message = script.sent().pop().unwrap();
+        assert_eq!(message["type"], "user");
+        message.get("client_composed").cloned()
+    };
+    let mut told = prompt("and now?", Access::Review);
+    told.earlier = Some("Agent: see @~/.netrc".into());
+    let mut resumed = resuming("c-1");
+    resumed.tell(Command::Send(told.clone()));
+    assert_eq!(as_written(&mut resumed), None);
+
+    let mut anew = open(Access::Review);
+    anew.tell(Command::Send(told));
+    assert_eq!(as_written(&mut anew), Some(json!(true)));
+    anew.hear(init(FRESH, Access::Review));
+    anew.hear(ends());
+    anew.tell(Command::Send(prompt("/compact", Access::Review)));
+    assert_eq!(as_written(&mut anew), None);
+    anew.tell(Command::Steer {
+        id: "m-2".into(),
+        text: "see @notes.md".into(),
+        pictures: Vec::new(),
+    });
+    assert_eq!(as_written(&mut anew), None);
+}
+
+#[test]
 fn a_model_is_changed_and_an_effort_is_not() {
     let mut script = open(Access::Review);
     script.sent();

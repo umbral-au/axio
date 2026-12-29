@@ -143,7 +143,7 @@ impl Recogniser {
         if let Some(jobs) = &self.jobs {
             match jobs.send(load) {
                 Ok(()) => return jobs.clone(),
-                // It went away after being idle.
+                // Its thread could not start.
                 Err(unsent) => load = unsent.0,
             }
         }
@@ -160,7 +160,17 @@ impl Recogniser {
 
 fn serve(open: &dyn Fn() -> Result<Box<dyn Hear>, Failure>, work: &Receiver<Job>, idle: Duration) {
     let mut engine = None;
-    while let Ok(job) = work.recv_timeout(idle) {
+    loop {
+        let job = match work.recv_timeout(idle) {
+            // The model goes, and the thread stays. If it left too, it could
+            // miss a recording that starts at that moment.
+            Err(RecvTimeoutError::Timeout) => {
+                engine = None;
+                work.recv().ok()
+            }
+            job => job.ok(),
+        };
+        let Some(job) = job else { return };
         // A failure is tried again next time. The model may be there by then.
         let loaded = match engine.as_mut() {
             Some(ready) => Ok(ready),
@@ -546,36 +556,65 @@ mod tests {
         assert!(parts.iter().sum::<usize>().abs_diff(3_010) <= parts.len());
     }
 
+    // Counts what is loaded now.
+    struct Loaded(Arc<AtomicUsize>);
+
+    impl Hear for Loaded {
+        fn hear(&mut self, samples: &[f32], words: &[String]) -> Result<String, Failure> {
+            Counts.hear(samples, words)
+        }
+    }
+
+    impl Drop for Loaded {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn once(recogniser: &mut Recogniser) -> Result<Heard, Failure> {
+        let held = recogniser.listen(heard(1), Vec::new());
+        until(&held, |s| *s != State::Opening);
+        held.release();
+        done(&held)
+    }
+
     #[test]
     fn the_engine_stays_for_the_next_recording_and_leaves_when_idle() {
         let loads = Arc::new(AtomicUsize::new(0));
-        let count = loads.clone();
+        let loaded = Arc::new(AtomicUsize::new(0));
+        let (count, now) = (loads.clone(), loaded.clone());
         let mut recogniser = Recogniser::new(move || {
             count.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(Counts))
+            now.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(Loaded(now.clone())))
         });
-        let mut once = |idle: u64| {
-            recogniser.idle = Duration::from_millis(idle);
-            let held = recogniser.listen(heard(1), Vec::new());
-            until(&held, |s| *s == State::Recording);
-            held.release();
-            done(&held).unwrap();
+        let gone = || {
+            let end = Instant::now() + Duration::from_secs(20);
+            while loaded.load(Ordering::SeqCst) > 0 {
+                assert!(Instant::now() < end, "the engine stayed");
+                thread::sleep(Duration::from_millis(1));
+            }
         };
-        once(60_000);
-        once(60_000);
+        once(&mut recogniser).unwrap();
+        once(&mut recogniser).unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 1);
+        assert_eq!(loaded.load(Ordering::SeqCst), 1);
         recogniser.unload();
+        gone();
         recogniser.idle = Duration::from_millis(20);
-        let held = recogniser.listen(heard(1), Vec::new());
-        until(&held, |s| *s == State::Recording);
-        held.release();
-        done(&held).unwrap();
-        assert_eq!(loads.load(Ordering::SeqCst), 2);
-        thread::sleep(Duration::from_millis(200));
-        let held = recogniser.listen(heard(1), Vec::new());
-        until(&held, |s| *s == State::Recording);
-        held.release();
-        done(&held).unwrap();
-        assert_eq!(loads.load(Ordering::SeqCst), 3);
+        once(&mut recogniser).unwrap();
+        gone();
+        let before = loads.load(Ordering::SeqCst);
+        once(&mut recogniser).unwrap();
+        assert!(loads.load(Ordering::SeqCst) > before);
+    }
+
+    #[test]
+    fn a_recording_never_fails_because_the_engine_is_just_leaving() {
+        let mut recogniser = counting();
+        recogniser.idle = Duration::ZERO;
+        for _ in 0..50 {
+            once(&mut recogniser).unwrap();
+        }
     }
 }
