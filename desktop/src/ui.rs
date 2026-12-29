@@ -1,18 +1,18 @@
 mod browse;
 pub(crate) use browse::Browser;
-#[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
 mod choice;
+#[cfg(feature = "voice-local")]
+mod conversation;
+mod dictation;
 mod dock;
 mod picker;
 mod sidebar;
 mod terminal_click;
 mod terminal_panes;
+use super::*;
 pub(crate) use sidebar::chat_names;
 pub(super) use terminal_click::TerminalPress;
 use terminal_panes::split_width;
-#[cfg(feature = "voice-demo")]
-mod voice_demo;
-use super::*;
 pub(super) fn dock_width(
     wanted: Option<gpui::Pixels>,
     available: gpui::Pixels,
@@ -2592,7 +2592,6 @@ impl Axio {
             .into_any_element()
     }
 
-    #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
     fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
         let p = self.project();
         let a = &p.chat().agent;
@@ -2838,9 +2837,9 @@ impl Axio {
             if !self.voice_controls {
                 return self.agent_controls(width, window, cx);
             }
-            #[cfg(feature = "voice-demo")]
+            #[cfg(feature = "voice-local")]
             return self.prompt_controls(window, cx);
-            #[cfg(not(feature = "voice-demo"))]
+            #[cfg(not(feature = "voice-local"))]
             return self.agent_controls(width, window, cx);
         };
         let request = r.request;
@@ -3050,35 +3049,7 @@ impl Axio {
                             "What should we work on?"
                         }),
                 )
-                .child(muted({
-                    #[cfg(feature = "voice-local")]
-                    if !self.voice_controls && self.index != 0 && speech::microphone() {
-                        match self.dictation_key() {
-                            "Ctrl+Space" => "Ask about your code, or hold Ctrl+Space to dictate.",
-                            "right Ctrl" => "Ask about your code, or hold right Ctrl to dictate.",
-                            _ => "Ask about your code, or hold right Option to dictate.",
-                        }
-                    } else if !self.voice_controls {
-                        "Ask about your code or open a file to edit it."
-                    } else if self.voice.hands_free.is_some() {
-                        "Pause when you finish. Say “stop listening” to end."
-                    } else if !speech::microphone() {
-                        keys::hint(
-                            "Try the audio sample or type a question with ⇧⌘Return.",
-                            "Try the audio sample or type a question with Ctrl+Shift+Enter.",
-                        )
-                    } else if self.replies.muted {
-                        "Start a hands-free conversation. Replies are muted."
-                    } else {
-                        if speech::has_echo_control() && !self.voice.wait_for_playback {
-                            "Talk hands-free or type a question. You can interrupt by speaking."
-                        } else {
-                            "Talk hands-free. Listening resumes after each reply."
-                        }
-                    }
-                    #[cfg(not(feature = "voice-local"))]
-                    "Ask about your code or open a file to edit it."
-                }))
+                .child(muted(self.start_hint()))
         } else {
             // Return follows the link that Tab has selected in here.
             column()
@@ -3126,134 +3097,10 @@ impl Axio {
                 |s| s.child(muted("↑  Recall prompt").mr(px(8.))),
             )
             .child(self.access_status(cx));
-        #[cfg(feature = "voice-demo")]
-        let context = {
-            let status;
-            let feedback = match &self.voice_message {
-                Some(VoiceMessage::Status) => {
-                    status = work::workspace_status(&self.projects, self.index);
-                    Some(status.as_str())
-                }
-                Some(VoiceMessage::Text(text)) => Some(text.as_str()),
-                Some(VoiceMessage::Kept) => Some(KEPT_WORDS),
-                #[cfg(feature = "voice-local")]
-                Some(VoiceMessage::Microphone(access)) => Some(access.message()),
-                None => None,
-            };
-            #[cfg(feature = "voice-local")]
-            let message = if let Some(session) = self.voice.hands_free {
-                Some(if self.voice.active.is_some_and(|h| h.released) {
-                    "Transcribing · Mic off · Esc to end"
-                } else if self.voice.active.is_some() && speech::microphone() {
-                    "Starting microphone · Esc to end"
-                } else if self.voice.active.is_some() && self.replies.speaking {
-                    "Speaking · Generated interruption · Mic off"
-                } else if self.voice.active.is_some() {
-                    "Generated speech · Mic off · Esc to end"
-                } else if self.replies.speaking
-                    && (!session.can_interrupt || !speech::has_echo_control())
-                {
-                    keys::question_hint(
-                        "Speaking · Mic off · ⇧⌘U or Speak now to interrupt",
-                        "Speaking · Mic off · Ctrl+Shift+U or Speak now to interrupt",
-                        "Speaking · Mic off · Ctrl+Shift+Y or Speak now to interrupt",
-                    )
-                } else if self.replies.speaking {
-                    feedback.unwrap_or("Speaking · Mic off · Esc to end")
-                } else if self.replies.busy() {
-                    "Thinking · Mic off · Esc to end"
-                } else {
-                    feedback.unwrap_or("Getting ready to listen · Esc to end")
-                })
-            } else if self.voice.active.is_some_and(|h| h.released) {
-                Some("Transcribing on this device · Esc to cancel")
-            } else if self.recording && self.voice.by_key() && !cfg!(target_os = "macos") {
-                Some("● Recording · Release to finish · Any other key cancels")
-            } else if self.recording {
-                Some("● Recording · Release to finish · Esc to cancel")
-            } else if self.voice.active.is_some() && speech::microphone() {
-                Some("Starting microphone · Keep holding")
-            } else if self.voice.active.is_some() {
-                Some("Generated audio · Release or repeat shortcut · Esc to cancel")
-            } else if self.replies.speaking {
-                Some(feedback.unwrap_or("Speaking · Esc to stop"))
-            } else if self.replies.busy() {
-                Some("Replying on this device · Esc to stop")
-            } else {
-                feedback
-            };
-            #[cfg(not(feature = "voice-local"))]
-            let message = if self.voice.pointer_held(voice::Mode::Dictate) {
-                Some("Release to insert · Esc to cancel")
-            } else if self.voice.pointer_held(voice::Mode::Question) {
-                Some("Release to ask about local agents · Esc to cancel")
-            } else if self.voice.holding(voice::Mode::Dictate) {
-                Some(keys::hint(
-                    "Sample dictation · ⇧⌘I to finish · Esc to cancel",
-                    "Sample dictation · Ctrl+Shift+I to finish · Esc to cancel",
-                ))
-            } else if self.voice.holding(voice::Mode::Question) {
-                Some(keys::question_hint(
-                    "Sample question · ⇧⌘U to finish · Esc to cancel",
-                    "Sample question · Ctrl+Shift+U to finish · Esc to cancel",
-                    "Sample question · Ctrl+Shift+Y to finish · Esc to cancel",
-                ))
-            } else {
-                feedback
-            };
-            #[cfg(feature = "voice-local")]
-            let live = self.voice.hands_free.and_then(|_| {
-                voice_demo::live_status(self.recording, self.replies.speaking, self.replies.paused)
-            });
-            #[cfg(feature = "voice-local")]
-            let bar = live.map(|(state, hint)| {
-                row()
-                    .h(px(33.))
-                    .flex_shrink_0()
-                    .gap(px(9.))
-                    .child(
-                        row()
-                            .id("voice-state")
-                            .role(Role::Status)
-                            .aria_label(format!("{state}. {hint}. Escape ends the conversation."))
-                            .gap(px(6.))
-                            .rounded(px(9.))
-                            .px(px(8.))
-                            .py(px(2.))
-                            .bg(STATUS_DANGER_BG)
-                            .child(dot(STATUS_DANGER_FG))
-                            .child(
-                                muted(state)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(STATUS_DANGER_FG),
-                            ),
-                    )
-                    .child(muted(hint).text_color(TEXT_PRIMARY))
-                    .when(
-                        matches!(self.voice_message, Some(VoiceMessage::Status)),
-                        |s| {
-                            s.child(
-                                muted(work::workspace_status(&self.projects, self.index))
-                                    .truncate(),
-                            )
-                        },
-                    )
-                    .child(div().flex_1())
-                    .child(muted("Esc to end"))
-            });
-            let fallback = || match message {
-                Some(text) => self.voice_feedback(text).children(self.voice_actions(cx)),
-                None => context,
-            };
-            #[cfg(feature = "voice-local")]
-            {
-                bar.unwrap_or_else(fallback)
-            }
-            #[cfg(not(feature = "voice-local"))]
-            {
-                fallback()
-            }
-        };
+        #[cfg(not(feature = "voice-local"))]
+        let context = self.dictation_row(context, cx);
+        #[cfg(feature = "voice-local")]
+        let context = self.conversation_row(context, cx);
         #[cfg(feature = "voice-local")]
         let context = if self.voice_controls && self.agent_draft_ready() && !work::scripted() {
             // An eligible draft is idle, so a voice message is what `context` shows.
@@ -3288,9 +3135,6 @@ impl Axio {
             .w_full()
             .h(editor_height)
             .child(self.editor.view.clone());
-        #[cfg(not(feature = "voice-demo"))]
-        let prompt = prompt.when(self.project_composer(), |p| p.key_context("AgentComposer"));
-        #[cfg(feature = "voice-demo")]
         let prompt = self.voice_prompt(prompt, cx);
         let prompt = prompt.when(self.project_composer(), |p| self.file_drop_target(p, cx));
         let composer = input(6., self.editor.focused(window, cx))

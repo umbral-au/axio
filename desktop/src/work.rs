@@ -96,7 +96,6 @@ impl Project {
             && (selected.session.is_none() || selected.session != other.session)
     }
 
-    #[cfg(any(feature = "voice-demo", test))]
     pub fn visible_turn(&self) -> Option<u64> {
         if self.chat().agent.running() {
             return self.chat().agent.target();
@@ -1224,7 +1223,7 @@ fn consent_distinguishes_checkouts_and_explains_hidden_file_access() {
     assert!(one.contains("provider"));
 }
 
-#[cfg(feature = "voice-demo")]
+#[cfg(feature = "voice-local")]
 #[test]
 fn status_counts_only_this_window_and_reports_the_selected_turn() {
     let mut projects = [Project::default(), Project::default()];
@@ -1246,7 +1245,7 @@ fn status_counts_only_this_window_and_reports_the_selected_turn() {
     );
 }
 
-#[cfg(feature = "voice-demo")]
+#[cfg(feature = "voice-local")]
 pub fn workspace_status(projects: &[Project], selected: usize) -> String {
     let running: usize = projects.iter().map(|p| p.work.active_count()).sum();
     let agent = &projects[selected].chat().agent;

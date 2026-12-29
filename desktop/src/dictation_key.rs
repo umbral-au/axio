@@ -13,6 +13,7 @@ const ALONE: bool = cfg!(any(axio_apple_voice, windows));
 unsafe extern "C" {
     fn axio_right_option() -> bool;
     fn axio_control_space_taken() -> bool;
+    fn axio_dictation_key_held() -> bool;
 }
 
 fn right_key() -> bool {
@@ -44,6 +45,37 @@ fn taken_by_system() -> bool {
     }
     #[cfg(not(axio_apple_voice))]
     false
+}
+
+// Whether a key that can end a hold is really down. An event can go to another
+// app, and the microphone must not stay on because of it. Linux has no answer.
+fn held(space: bool) -> bool {
+    if cfg!(feature = "navigation-trial") {
+        return true;
+    }
+    #[cfg(axio_apple_voice)]
+    {
+        let _ = space;
+        // SAFETY: reads the state of the keyboard and takes no pointer.
+        unsafe { axio_dictation_key_held() }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetAsyncKeyState(key: i32) -> i16;
+        }
+        const VK_CONTROL: i32 = 0x11;
+        const VK_RCONTROL: i32 = 0xa3;
+        let key = if space { VK_CONTROL } else { VK_RCONTROL };
+        // SAFETY: reads the state of the keyboard and takes no pointer.
+        unsafe { GetAsyncKeyState(key) < 0 }
+    }
+    #[cfg(not(any(axio_apple_voice, windows)))]
+    {
+        let _ = space;
+        true
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -138,6 +170,10 @@ impl Axio {
         let (spelling, name) = SPELLINGS[(at + 1) % SPELLINGS.len()];
         self.writing.spelling = spelling;
         self.tell(format!("Dictation uses {name} spelling."));
+    }
+
+    pub fn key_held(&self) -> bool {
+        held(self.uses_space())
     }
 
     fn holding_key(&self) -> bool {

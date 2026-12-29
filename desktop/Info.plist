@@ -10,6 +10,8 @@
     <key>CFBundleIconFile</key><string>Axio.icns</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.2</string>
+    <key>NSMicrophoneUsageDescription</key><string>Axio listens only while you hold the dictation key. Your speech stays on this Mac.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticTermination</key><false/>

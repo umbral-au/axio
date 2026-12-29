@@ -67,10 +67,6 @@ pub struct Project {
     pub work: crate::work::Work,
     pub root: PathBuf,
     /// Git kept its records at the top of this folder when it was opened.
-    #[cfg_attr(
-        all(feature = "voice-demo", not(feature = "voice-local")),
-        allow(dead_code)
-    )]
     pub git: bool,
     pub files: tree::Tree,
     pub file_scan: Option<gpui::Task<()>>,

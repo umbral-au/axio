@@ -16,7 +16,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod chats;
 pub use chats::Organization;
 mod controls;
-#[cfg(feature = "voice-local")]
 pub mod dictionary;
 mod layout;
 mod place;
@@ -25,6 +24,7 @@ pub use place::{Keep, Left, Place, Row};
 mod queues;
 pub use queues::Queues;
 pub mod recent;
+pub mod speech;
 use layout::Layout;
 pub use layout::Panes;
 #[cfg(test)]

@@ -4,7 +4,6 @@ use super::*;
 use std::sync::Arc;
 pub mod branches;
 mod decline;
-#[cfg(feature = "voice-local")]
 mod dictionary;
 mod launch;
 pub mod models;
@@ -95,7 +94,6 @@ pub struct Picker {
     destination: Option<paths::Destination>,
     pub activity: Option<Filter>,
     pub settings: bool,
-    #[cfg(feature = "voice-local")]
     pub dictionary: Option<Vec<dictation::text::Entry>>,
     pub shortcuts: bool,
     pub queue: bool,
@@ -139,10 +137,7 @@ pub fn turn_chat(returned: &[meanwhile::Returned], turn: u64) -> Option<&project
 
 impl Picker {
     pub fn is_dictionary(&self) -> bool {
-        #[cfg(feature = "voice-local")]
-        return self.dictionary.is_some();
-        #[cfg(not(feature = "voice-local"))]
-        false
+        self.dictionary.is_some()
     }
 
     pub fn reject_position(&mut self) {
@@ -526,7 +521,6 @@ impl Picker {
     }
 
     fn search(&mut self, query: &str) {
-        #[cfg(feature = "voice-local")]
         if let Some(words) = self.dictionary.take() {
             self.search_dictionary(&words, query);
             self.dictionary = Some(words);
@@ -926,15 +920,6 @@ fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, bool) {
 }
 
 impl Axio {
-    fn dictionary_picker(&self, kind: &Command) -> Option<Picker> {
-        #[cfg(feature = "voice-local")]
-        if matches!(kind, Command::DictationWords) {
-            return Some(Picker::dictionary(&self.writing.words));
-        }
-        let _ = kind;
-        None
-    }
-
     fn settings(&self) -> Picker {
         use Command::*;
         let mut picker = Picker {
@@ -948,7 +933,7 @@ impl Axio {
             if cfg!(feature = "voice-local") {
                 "Save window, editor and voice preferences"
             } else {
-                "Save window and editor preferences"
+                "Save window, editor and dictation preferences"
             },
             "New windows",
             SavePreferences,
@@ -1018,7 +1003,6 @@ impl Axio {
                     Access,
                 );
             }
-            #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
             if !work::scripted() && !p.chat().agent.running() {
                 let choice = &p.chat().agent.choice;
                 let model = choice.model.as_deref().unwrap_or("Default");
@@ -1038,28 +1022,23 @@ impl Axio {
                 ToggleVoice,
             );
         }
-        #[cfg(feature = "voice-local")]
-        if speech::microphone() {
-            self.add_dictation_key(&mut add);
-        }
-        #[cfg(feature = "voice-local")]
-        {
-            add(
-                "Dictation style",
-                if self.writing.style == writing::Style::Symbols {
-                    "Commands and code"
-                } else {
-                    "Sentences"
-                },
-                ToggleDictationStyle,
-            );
-            add(
-                "Dictation spelling",
-                writing::spelling_name(self.writing.spelling),
-                NextSpelling,
-            );
-            add("Dictation words…", &self.words_hint(), DictationWords);
-        }
+        self.add_dictation_key(&mut add);
+        add(
+            "Dictation style",
+            if self.writing.style == writing::Style::Symbols {
+                "Commands and code"
+            } else {
+                "Sentences"
+            },
+            ToggleDictationStyle,
+        );
+        add(
+            "Dictation spelling",
+            writing::spelling_name(self.writing.spelling),
+            NextSpelling,
+        );
+        add("Dictation words…", &self.words_hint(), DictationWords);
+        add("Speech model…", &self.model_hint(), SpeechModel);
         #[cfg(feature = "voice-local")]
         add(
             "Voice setup…",
@@ -1288,8 +1267,8 @@ impl Axio {
             Picker::shortcuts()
         } else if matches!(kind, Command::Settings) {
             self.settings()
-        } else if let Some(list) = self.dictionary_picker(&kind) {
-            list
+        } else if matches!(kind, Command::DictationWords) {
+            Picker::dictionary(&self.writing.words)
         } else if in_project {
             Picker {
                 project_search: true,
@@ -1386,7 +1365,6 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
-            #[cfg(feature = "voice-demo")]
             if self.kept_words.is_some() {
                 picker.entries.push(Entry::new(
                     "Copy the last dictated words".into(),

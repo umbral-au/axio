@@ -70,6 +70,18 @@ if sys.argv[2:] == ["--voice-window"]:
             sys.exit(f"{option} did not finish.")
     sys.exit(0)
 
+# Take the offer of a speech model, then dictate. Sound, words and model are
+# made up, and nothing opens a microphone or a connection.
+speech = root / "speech"
+speech.mkdir(mode=0o700)
+run = subprocess.run([app.resolve(), "--window-trial", "-", "--test-dictation"], cwd=root,
+                     env=dict({k: v for k, v in os.environ.items() if not k.startswith("AXIO_")},
+                              AXIO_DIR=str(speech)),
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Dictation key passed." not in run.stdout:
+    sys.exit("The dictation trial did not finish.")
+
 project = root / "project"
 project.mkdir()
 source = project / "wave.txt"
@@ -561,7 +573,7 @@ if [[ $(uname -s) != Darwin ]]; then
     ./build.sh
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/axio$suffix"
     "$AXIO_TEST_ENGINE" --version
-    modes=(default voice-demo)
+    modes=(default)
     if [[ ${1:-} == --voice-local ]]; then
         modes+=(voice-local)
     fi
@@ -596,8 +608,6 @@ export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"
 "$AXIO_TEST_ENGINE" --version
 cargo test --locked --offline -- --include-ignored
-cargo clippy --locked --offline --all-targets --features voice-demo --no-deps -- -D warnings
-cargo test --locked --offline --features voice-demo -- --include-ignored
 
 # Exercise the same text services and local adapter used by the other hosts.
 cargo clippy --locked --offline --all-targets --no-deps --features portable-ui,voice-local -- -D warnings

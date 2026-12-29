@@ -655,6 +655,11 @@ enum DictationKey {
   return DictationKey.isRightOption(keyCode: event.keyCode, flags: event.modifierFlags)
 }
 
+@_cdecl("axio_dictation_key_held")
+@MainActor func dictationKeyHeld() -> Bool {
+  !NSEvent.modifierFlags.isDisjoint(with: [.option, .control])
+}
+
 @_cdecl("axio_control_space_taken")
 @MainActor func controlSpaceTaken() -> Bool {
   var keys: Unmanaged<CFArray>?

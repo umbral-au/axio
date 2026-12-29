@@ -1,5 +1,4 @@
 //! Dispatch only to hidden, disposable application windows.
-#[cfg(feature = "voice-local")]
 mod dictation;
 mod navigation;
 use crate::Axio;
@@ -10,7 +9,6 @@ pub use navigation::clicks::{answers, press};
 pub use navigation::output::{grid_controls, snapshot_controls, terminal_panes, terminal_tabs};
 #[cfg(feature = "window-trial")]
 pub use navigation::paths::drawn_controls;
-#[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
 pub use navigation::paths::prompt_controls;
 pub use navigation::precision::measure_find;
 pub use navigation::project_replace::controls as replace_controls;
@@ -69,7 +67,6 @@ async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Async
         })
         .await;
     }
-    #[cfg(feature = "voice-local")]
     if std::env::args_os()
         .nth(3)
         .is_some_and(|option| option == "--test-dictation")

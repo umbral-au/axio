@@ -69,6 +69,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("shell: bash", job)
         self.assertIn("./desktop/check.sh --voice-local", job)
         self.assertIn("./desktop/fetch.sh", job)
+        # Recording needs these headers to build on Linux.
+        self.assertIn("libasound2-dev", job)
 
     def test_linux_window_check_requires_a_real_rendered_editor(self):
         job = jobs(workflow("ci.yml"))["desktop"]

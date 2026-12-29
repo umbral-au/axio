@@ -1,9 +1,5 @@
 //! The chat's model and reasoning lists. The CLI lists both offline, and
 //! choosing only changes the flags of this chat's next turn.
-#![cfg_attr(
-    all(feature = "voice-demo", not(feature = "voice-local")),
-    allow(dead_code)
-)]
 use super::*;
 use crate::choice::{Catalogue, Choice, Pick};
 
@@ -247,12 +243,11 @@ impl Axio {
         if let Some(reason) = check.left(self.project().chat()) {
             return Some(reason);
         }
+        if self.voice.active.is_some() {
+            return Some("Dictation started during the model check.");
+        }
         #[cfg(feature = "voice-local")]
-        if self.recording
-            || self.voice.active.is_some()
-            || self.voice.hands_free.is_some()
-            || self.replies.busy()
-        {
+        if self.voice.hands_free.is_some() || self.replies.busy() {
             return Some("Local voice started during the model check.");
         }
         if self.decision_pending(window) {

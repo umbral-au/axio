@@ -95,6 +95,10 @@ class PackageTests(unittest.TestCase):
                                  (DESKTOP.parent / "LICENSE").read_bytes())
                 self.assertIn("Copyright 1993, Geoff Kuenning",
                               (top / "Spelling list.txt").read_text(encoding="utf-8"))
+                licences = (top / "Speech licences.txt").read_text(encoding="utf-8")
+                for owner in ("The transcribe.cpp authors", "The ggml authors", "Silero Team",
+                              "Rich Geldreich", "NVIDIA Parakeet TDT 0.6B v2", "CC BY 4.0"):
+                    self.assertIn(owner, licences)
                 shutil.rmtree(self.root / "unpacked")
 
     def test_edits_to_the_local_sample_never_enter_a_package(self):
@@ -280,6 +284,7 @@ class CommandTests(unittest.TestCase):
         shutil.copytree(DESKTOP / "Nocturne", desktop / "Nocturne")
         shutil.copy2(DESKTOP.parent / "LICENSE", self.root)
         shutil.copytree(DESKTOP / "dictation/src", desktop / "dictation/src")
+        shutil.copy2(DESKTOP / "dictation/licences.txt", desktop / "dictation")
         for name in ("package.sh", "package.py"):
             shutil.copy2(DESKTOP / name, desktop)
         tools = self.root / "tools"

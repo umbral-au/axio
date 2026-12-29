@@ -1,9 +1,7 @@
 //! Explicitly saved local presentation preferences. No project identity,
 //! conversation data, microphone choice, provider or permission is stored.
 use super::*;
-#[cfg(feature = "voice-local")]
-use crate::writing::Style;
-use crate::writing::{SPELLINGS, Spelling, spelling_name};
+use crate::writing::{SPELLINGS, Spelling, Style, spelling_name};
 
 const FILE: Location = Location("desktop/preferences", "settings.json");
 const CAP: u64 = 8192;
@@ -99,16 +97,16 @@ impl crate::Axio {
         self.unwrapped = settings.unwrapped;
         self.quiet = settings.quiet;
         self.bare_shell = settings.bare;
+        self.space_key = settings.space;
+        self.writing.spelling = settings.spelling;
+        if settings.symbols {
+            self.writing.style = Style::Symbols;
+        }
         #[cfg(feature = "voice-local")]
         {
             self.replies.muted = settings.muted;
             self.replies.short = settings.short;
             self.voice.wait_for_playback = settings.wait;
-            self.space_key = settings.space;
-            self.writing.spelling = settings.spelling;
-            if settings.symbols {
-                self.writing.style = Style::Symbols;
-            }
         }
     }
 
@@ -117,7 +115,7 @@ impl crate::Axio {
             if reset {
                 return save(&data, None);
             }
-            // A build without speech support preserves any saved voice choices.
+            // A build without conversations preserves their saved choices.
             #[cfg(not(feature = "voice-local"))]
             let voice = read(&data)?.unwrap_or_default();
             #[cfg(feature = "voice-local")]
@@ -125,9 +123,6 @@ impl crate::Axio {
                 muted: self.replies.muted,
                 short: self.replies.short,
                 wait: self.voice.wait_for_playback,
-                space: self.space_key,
-                symbols: self.writing.style == Style::Symbols,
-                spelling: self.writing.spelling,
                 ..Default::default()
             };
             save(
@@ -137,13 +132,16 @@ impl crate::Axio {
                     unwrapped: self.unwrapped,
                     quiet: self.quiet,
                     bare: self.bare_shell,
+                    space: self.space_key,
+                    symbols: self.writing.style == Style::Symbols,
+                    spelling: self.writing.spelling,
                     ..voice
                 }),
             )
         });
         match result {
             Ok(()) if reset => self.tell("Saved settings cleared. New windows will use defaults."),
-            Ok(()) => self.tell("Window and editor preferences saved for new windows."),
+            Ok(()) => self.tell("Preferences saved for new windows."),
             Err(_) => self.fail("Could not update Desktop preferences. Check the data folder."),
         }
     }

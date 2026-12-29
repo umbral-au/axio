@@ -1,10 +1,6 @@
 //! The model and reasoning level of one chat, and what its next turn will
 //! use. The bundled CLI lists both from local settings and its bundled
 //! catalogue, so choosing never contacts a provider or starts a turn.
-#![cfg_attr(
-    all(feature = "voice-demo", not(feature = "voice-local")),
-    allow(dead_code)
-)]
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
 

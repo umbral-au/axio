@@ -126,3 +126,15 @@ fn the_model_has_one_fixed_address() {
     assert!(ENGLISH.credit.contains("NVIDIA") && ENGLISH.credit.contains("CC BY 4.0"));
     assert_eq!(ENGLISH.digest.len(), 64);
 }
+
+#[test]
+fn what_an_app_left_in_the_middle_can_be_tidied_away() {
+    let folder = Folder::new("unfinished");
+    let (model, bytes) = small();
+    assert!(!model.unfinished(&folder.0));
+    fs::write(folder.0.join("tide.gguf.part"), &bytes[..9]).unwrap();
+    assert!(model.unfinished(&folder.0) && !model.installed(&folder.0));
+    model.tidy(&folder.0).unwrap();
+    assert!(!model.unfinished(&folder.0) && folder.files().is_empty());
+    model.tidy(&folder.0).unwrap();
+}

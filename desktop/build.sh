@@ -55,8 +55,8 @@ if [[ ${1:-} == --voice-local ]]; then
     plutil -replace CFBundleIdentifier -string au.umbral.axio.desktop.trial "$app/Contents/Info.plist"
 fi
 if [[ ${1:-} == --voice-local || ${1:-} == --with-voice ]]; then
-    plutil -insert NSMicrophoneUsageDescription -string "Axio listens while you hold a key or button, or during a conversation you start. Your speech stays on this Mac." "$app/Contents/Info.plist"
-    plutil -insert LSMinimumSystemVersion -string 26.0 "$app/Contents/Info.plist"
+    plutil -replace NSMicrophoneUsageDescription -string "Axio listens while you hold a key or button, or during a conversation you start. Your speech stays on this Mac." "$app/Contents/Info.plist"
+    plutil -replace LSMinimumSystemVersion -string 26.0 "$app/Contents/Info.plist"
 fi
 install -m 644 "$scratch/Axio.icns" "$app/Contents/Resources/"
 codesign --force --sign - --timestamp=none "$app"

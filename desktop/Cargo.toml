@@ -11,9 +11,8 @@ portable-ui = []
 navigation-trial = []
 window-trial = ["portable-ui", "navigation-trial"]
 audio-fixtures = ["portable-ui", "voice-local"]
-voice-demo = []
 voice-integrated = ["voice-local"]
-voice-local = ["voice-demo", "dep:libloading"]
+voice-local = ["dep:libloading"]
 
 [dependencies]
 dictation = { path = "dictation" }

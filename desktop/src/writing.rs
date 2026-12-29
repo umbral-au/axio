@@ -1,10 +1,7 @@
 //! How dictated words are written. The rules are in the `dictation` crate.
 //! This module keeps the choices and the user's own words.
-pub use dictation::text::Spelling;
-#[cfg(feature = "voice-demo")]
-pub use dictation::text::Style;
-#[cfg(feature = "voice-demo")]
 use dictation::text::{Entry, Place, Rules};
+pub use dictation::text::{Spelling, Style};
 
 pub const SPELLINGS: [(Spelling, &str); 3] = [
     (Spelling::Australian, "Australian"),
@@ -19,7 +16,6 @@ pub fn spelling_name(spelling: Spelling) -> &'static str {
         .map_or("", |(_, name)| name)
 }
 
-#[cfg(feature = "voice-demo")]
 #[derive(Default)]
 pub struct Writing {
     pub style: Style,
@@ -27,7 +23,6 @@ pub struct Writing {
     pub words: Vec<Entry>,
 }
 
-#[cfg(feature = "voice-demo")]
 impl Writing {
     /// Fits what was heard into `text`, replacing `at`.
     pub fn write(&self, heard: &str, text: &str, at: std::ops::Range<usize>) -> String {
@@ -44,7 +39,7 @@ impl Writing {
     }
 }
 
-#[cfg(all(test, feature = "voice-demo"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -2,4 +2,6 @@
 # one in this computer. On x86-64 that means AVX2, which `engine::supported`
 # checks before the engine is used.
 [env]
+# The microphone needs this version. The app says so when it is opened.
+MACOSX_DEPLOYMENT_TARGET = "14.2"
 TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"
