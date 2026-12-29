@@ -10,8 +10,8 @@ use super::*;
 
 const PLACE: &str = "MADE_UP_WINDOW";
 /// How it is told once all of it has ended.
-const STOPPED: &str = "Axio closed before you chose to let this go on, so the turn was stopped. \
-                       What it changed stays.";
+const STOPPED: &str = "Axio closed before you chose to let this go on, so it stopped the agent and \
+                       everything it saw it start. What it changed stays.";
 
 /// Not a test: the process of a window, which holds its place in the turn's
 /// folder until it is killed.
