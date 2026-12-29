@@ -3142,31 +3142,29 @@ fn main() -> std::process::ExitCode {
             })
             .detach();
             // macOS brings an app forward that someone opens, and leaves one
-            // behind that was started in the background. Only a program
-            // outside an app, as in development, has to ask for it.
-            if !trial && !std::env::current_exe().is_ok_and(|p| in_an_app(&p)) {
+            // behind that was started in the background. Any other start, as
+            // from a terminal, has to ask for the front.
+            if !trial && !opened_by_macos() {
                 cx.activate(true);
             }
         });
     result.get()
 }
 
-fn in_an_app(program: &std::path::Path) -> bool {
-    program
-        .parent()
-        .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
+// The first process of macOS starts what someone opens.
+#[cfg(target_os = "macos")]
+fn opened_by_macos() -> bool {
+    std::os::unix::process::parent_id() == 1
+}
+
+#[cfg(not(target_os = "macos"))]
+fn opened_by_macos() -> bool {
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::Notice;
-
-    #[test]
-    fn only_a_program_outside_an_app_brings_itself_to_the_front() {
-        let app = |path: &str| super::in_an_app(path.as_ref());
-        assert!(app("/Applications/Axio.app/Contents/MacOS/axio-desktop"));
-        assert!(!app("/work/desktop/target/debug/axio-desktop"));
-    }
 
     #[test]
     fn a_later_status_can_be_read_without_losing_an_undismissed_error() {
