@@ -1435,6 +1435,9 @@ it off or close the project. A new chat starts without it.
 - One message leads to at most 5 searches. OpenAI and Anthropic charge
   about $0.01 for each, on top of the tokens. The line under the reply
   counts them.
+- What a search finds counts as tokens too, and can count again at each
+  further step of the same answer. Later messages do not send it again:
+  they keep the answer and its links, not the pages.
 - Every search shows all its words in the conversation, with links to the
   first three pages it found. **Show all** lists up to 20 with their titles.
   A link asks before it opens. A character that you could not see shows as
@@ -1451,7 +1454,6 @@ it off or close the project. A new chat starts without it.
 - It needs an OpenAI or Anthropic API key. It does not work with a ChatGPT
   plan, OpenCode Go or your own endpoint, and some models or accounts may
   not offer it.
-- Later messages in the chat keep the answer and its links, not the pages.
 
 This has not been tried with a real provider yet.
 
