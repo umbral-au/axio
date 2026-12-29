@@ -18,7 +18,7 @@ fn chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     out
 }
 
-fn png(width: u32, data: &[u8]) -> Vec<u8> {
+pub(crate) fn png(width: u32, data: &[u8]) -> Vec<u8> {
     let mut head = width.to_be_bytes().to_vec();
     head.extend([0, 0, 0, 9, 8, 2, 0, 0, 0]);
     [
@@ -30,11 +30,11 @@ fn png(width: u32, data: &[u8]) -> Vec<u8> {
     .concat()
 }
 
-fn sum(bytes: &[u8]) -> String {
+pub(crate) fn sum(bytes: &[u8]) -> String {
     digest(bytes).to_string()
 }
 
-fn put(dir: &Path, number: usize, bytes: &[u8]) {
+pub(crate) fn put(dir: &Path, number: usize, bytes: &[u8]) {
     let path = dir.join(format!("picture-{number}"));
     fs::write(&path, bytes).unwrap();
     #[cfg(unix)]

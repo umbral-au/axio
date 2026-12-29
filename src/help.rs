@@ -369,8 +369,9 @@ pub(crate) const RUNS: &str = "Usage: axio runs [--json]
 
 List the turns that Axio Desktop started and that have not ended, also
 when you closed it: id, state and for how long, what each does and its
-project. Turns in a terminal are not listed. The list never shows a
-prompt, a command or a file's name or contents.
+project. A turn of another coding agent has the agent's name. Turns in a
+terminal are not listed. The list never shows a prompt, a command or a
+file's name or contents.
 
 Examples:
   axio runs                    See what works and what waits for you
@@ -385,7 +386,8 @@ Examples:
                its commands and approves nothing. Changes already made
                stay. Exits 1 if it is still working after 10 seconds
   --json       One JSON object per line: id, state, doing, tool,
-               project, started and waiting_since
+               project, started and waiting_since, and agent for a turn
+               of another coding agent
   -h, --help   Show this help";
 
 /// The help `axio help WORDS` shows: the first screen, or a command's or

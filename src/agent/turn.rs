@@ -1,0 +1,797 @@
+//! One turn from its start to its result: the agent's program, the time it
+//! gets and the order in which things are made durable, sent and told.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use axio_agents::{
+    Access, Agent, Cause, Command, Driver, Line, Lines, Output, Picture, Prompt, Setup,
+};
+use axio_core::StopToken;
+use axio_runtime::process::{self, Dialogue, ERRORS_KEPT, InputError, Said};
+use axio_runtime::runs::{self, Mode, POLL, Run as Folder};
+use axio_runtime::session::{Cleanup, Delivery};
+use axio_runtime::{Cancel, Config, Runtime, folders, pictures};
+use serde_json::Value;
+
+use super::asked::Asked;
+use super::events::Items;
+use super::filter::Filter;
+use super::log::Log;
+use super::program;
+use super::record::{self, Parcel, Record};
+use crate::ask::desktop::BUSY;
+
+/// How long the agent may take to end the turn after an interrupt. Its
+/// group gets a second to stop then, and what is left of the 5 seconds that
+/// a stop may take in all is for the log and the result.
+const INTERRUPT: Duration = Duration::from_secs(2);
+const GRACE: Duration = Duration::from_secs(1);
+const STOPPED: Duration = Duration::from_millis(4500);
+/// How long the agent may take to leave after its last turn.
+const LEAVE: Duration = Duration::from_secs(5);
+/// How long an agent that no longer reads may go on with a turn.
+const DEAF: Duration = Duration::from_secs(5);
+/// How long one look at the agent's output may take.
+const TICK: Duration = Duration::from_millis(25);
+
+/// How the agent's part of the turn ended.
+#[derive(Clone, Debug)]
+pub(super) struct Over {
+    pub(super) cause: Cause,
+    /// What there is to say beyond the cause.
+    pub(super) said: Option<String>,
+}
+
+impl Over {
+    pub(super) fn new(cause: Cause) -> Over {
+        Over { cause, said: None }
+    }
+
+    pub(super) fn failed(said: impl Into<String>) -> Over {
+        Over {
+            cause: Cause::Failed,
+            said: Some(said.into()),
+        }
+    }
+}
+
+/// A message on its way to the agent, under an id that is new for each try.
+struct Sent {
+    id: String,
+    parcel: Parcel,
+    /// The id that Desktop gave it.
+    message: String,
+}
+
+impl Sent {
+    fn is_prompt(&self) -> bool {
+        matches!(self.parcel, Parcel::Message(_))
+    }
+}
+
+pub(super) struct Turn {
+    pub(super) folder: Arc<Folder>,
+    agent: runs::Agent,
+    /// `None` for one that Axio cannot drive.
+    known: Option<Agent>,
+    project: PathBuf,
+    data: PathBuf,
+    token: StopToken,
+    pub(super) filter: Filter,
+    pub(super) record: Record,
+    pub(super) log: Log,
+    pub(super) items: Items,
+    pub(super) asked: Asked,
+    pub(super) version: Option<String>,
+    driver: Option<Box<dyn Driver>>,
+    dialogue: Option<Dialogue>,
+    /// Keeps the agent's program going. Dropped after it.
+    runtime: Option<Arc<Runtime>>,
+    lines: Lines,
+    /// The agent says nothing more.
+    gone: bool,
+    /// Since when it takes nothing more.
+    deaf: Option<Instant>,
+    /// Its program was asked for, and may come yet.
+    starting: bool,
+    /// It has answered the greeting, and `agent.ready` was told.
+    pub(super) ready: bool,
+    /// Whether the agent works on a turn.
+    pub(super) running: bool,
+    /// How its last turn ended.
+    pub(super) ended: Option<Over>,
+    /// What it said still runs beside its turn, by its own ids.
+    pub(super) work: Vec<(String, String)>,
+    /// Something on Axio's side that ends the turn.
+    pub(super) broken: Option<Over>,
+    pub(super) stopping: Option<Instant>,
+    looked: Instant,
+    sent: Vec<Sent>,
+    /// The next word to the agent at work.
+    steer: u64,
+    /// Whether it is known what came of the prompt.
+    settled: bool,
+    /// The agent is only asked to end now.
+    ending: bool,
+}
+
+impl Turn {
+    pub(super) fn new(
+        folder: Arc<Folder>,
+        agent: runs::Agent,
+        project: &Path,
+        data: &Path,
+        token: StopToken,
+        log: Log,
+        record: Record,
+    ) -> Turn {
+        Turn {
+            items: Items::new(folder.id()),
+            folder,
+            known: Agent::from_kind(&agent.kind),
+            agent,
+            project: project.to_owned(),
+            data: data.to_owned(),
+            token,
+            filter: Filter::new(),
+            record,
+            log,
+            asked: Asked::default(),
+            version: None,
+            driver: None,
+            dialogue: None,
+            runtime: None,
+            lines: Lines::default(),
+            gone: false,
+            deaf: None,
+            starting: false,
+            ready: false,
+            running: false,
+            ended: None,
+            work: Vec::new(),
+            broken: None,
+            stopping: None,
+            looked: Instant::now(),
+            sent: Vec::new(),
+            steer: 1,
+            settled: false,
+            ending: false,
+        }
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.agent.name
+    }
+
+    pub(super) fn chosen(&self) -> (Option<&str>, Option<&str>) {
+        (self.agent.model.as_deref(), self.agent.effort.as_deref())
+    }
+
+    /// Runs the turn and gives the exit code.
+    pub(super) fn run(mut self) -> u8 {
+        self.tell(&record::started(self.log.id()));
+        let over = match self.begin() {
+            Ok(ready_by) => self.work(ready_by),
+            Err(over) => over,
+        };
+        self.finish(over)
+    }
+
+    pub(super) fn tell(&mut self, event: &Value) {
+        self.record.line(event);
+    }
+
+    pub(super) fn notice(&mut self, text: &str) {
+        self.tell(&record::notice(text));
+    }
+
+    /// Why the agent must not get anything more: nobody could tell later
+    /// what it was given, or see what it does with it.
+    fn unkept(&self) -> Option<Over> {
+        let failed = self.log.failed.as_deref();
+        failed.or(self.record.broken).map(Over::failed)
+    }
+
+    fn stopped(&self) -> bool {
+        self.token.register(|| {}).is_err()
+    }
+
+    /// Checks what has to be so before anything is started, starts the agent
+    /// and sends it the message. Gives when it has to be ready.
+    fn begin(&mut self) -> Result<Instant, Over> {
+        self.unkept().map_or(Ok(()), Err)?;
+        let access = match self.folder.mode() {
+            Mode::Read => Access::Read,
+            Mode::Review => Access::Review,
+            Mode::Alone => Access::Alone,
+        };
+        let Some(known) = self.known else {
+            return Err(match access {
+                Access::Read => Over::new(Cause::CannotReadOnly),
+                _ => Over::failed("This version of Axio cannot run this agent."),
+            });
+        };
+        // Even one that is told to only read can change files, as nothing
+        // of Axio's holds it back.
+        match folders::lock(&self.data, &self.project, true) {
+            Ok(Some(lock)) => lock.keep(),
+            Ok(None) => return Err(Over::new(Cause::FolderBusy)),
+            Err(error) => {
+                return Err(Over::failed(format!(
+                    "Could not lock the project folder: {error}."
+                )));
+            }
+        }
+        let folder = self.project.to_str();
+        let setup = Setup {
+            folder: folder
+                .ok_or_else(|| Over::failed("The folder's name is not text."))?
+                .to_owned(),
+            resume: self.log.resume(),
+            fresh: uuid(),
+            model: self.agent.model.clone(),
+            effort: self.agent.effort.clone(),
+            access,
+        };
+        let launch = known
+            .launch(&setup)
+            .map_err(|unfit| Over::failed(format!("This {} cannot be passed on.", unfit.0)))?;
+        let program = program::find(launch.program, Some(&self.project))
+            .ok_or_else(|| Over::new(Cause::NotInstalled))?;
+        if program != self.agent.program {
+            return Err(Over::new(Cause::ProgramChanged));
+        }
+
+        let name = self.agent.name.clone();
+        self.tell(&record::starting(&name));
+        self.unkept().map_or(Ok(()), Err)?;
+        let ready_by = Instant::now() + program::start_limit();
+        let runtime = Runtime::start(Config::default())
+            .map_err(|_| Over::failed("Could not start the I/O thread."))?;
+        let runtime = Arc::new(runtime);
+        // The start has no limit of its own, so this thread only waits for
+        // it. An agent that starts too late ends as soon as it has.
+        let (tell, started) = mpsc::channel();
+        let spec = program::spec(&program, &launch, &self.project).grace(GRACE);
+        self.starting = true;
+        self.runtime = Some(runtime.clone());
+        let starter = runtime.clone();
+        thread::spawn(move || {
+            let _ = tell.send(starter.start_dialogue(spec));
+        });
+        let (tell, version) = mpsc::channel();
+        let quit = Cancel::new();
+        let (command, project, stop) =
+            (known.version_command(), self.project.clone(), quit.clone());
+        thread::spawn(move || {
+            let printed = program::ask(&runtime, &program, &command, &project, &stop);
+            let _ = tell.send(printed.and_then(|(_, text)| axio_agents::version(&text)));
+        });
+        let started = self.wait_for(&started, ready_by).and_then(|started| {
+            self.dialogue = Some(started.map_err(|error| Over {
+                cause: Cause::Crashed,
+                said: Some(format!("{name} could not be started: {error}.")),
+            })?);
+            self.wait_for(&version, ready_by)
+        });
+        quit.cancel();
+        let version = started?.and_then(|it| self.filter.name(&it));
+        if let Some(old) = version.as_deref().filter(|it| known.is_too_old(it)) {
+            let lowest = known.lowest_version();
+            return Err(Over {
+                cause: Cause::TooOld,
+                said: Some(format!(
+                    "This is version {old}. Axio needs {lowest} or later."
+                )),
+            });
+        }
+        self.version = version;
+
+        let prompt = Prompt {
+            id: uuid(),
+            text: self.folder.prompt().to_owned(),
+            pictures: self.pictures(),
+            model: setup.model.clone(),
+            effort: setup.effort.clone(),
+            access,
+            earlier: self.log.earlier(),
+        };
+        let mut driver = known.driver(setup);
+        let mut out = Output::default();
+        driver.start(&mut out);
+        self.driver = Some(driver);
+        self.take(out);
+        self.send(prompt);
+        Ok(ready_by)
+    }
+
+    fn pictures(&self) -> Vec<Picture> {
+        let shown = self.folder.pictures().iter();
+        shown
+            .filter_map(|picture| {
+                Some(Picture {
+                    media: picture.format.media_type().into(),
+                    base64: pictures::encoded(picture)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Waits for another thread, unless the turn is stopped or it takes too
+    /// long.
+    fn wait_for<T>(&self, from: &mpsc::Receiver<T>, until: Instant) -> Result<T, Over> {
+        loop {
+            match from.recv_timeout(TICK) {
+                Ok(found) => return Ok(found),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(Over::new(Cause::Crashed));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if self.stopped() {
+                return Err(Over::new(Cause::Interrupted));
+            }
+            if Instant::now() > until {
+                return Err(Over::new(Cause::StartTimeout));
+            }
+        }
+    }
+
+    /// Hands over the message. The log says so first, so that after a crash
+    /// nobody takes it for one that was never sent.
+    fn send(&mut self, prompt: Prompt) {
+        if self.broken.is_some() || self.unkept().is_some() {
+            return;
+        }
+        let folder = self.folder.clone();
+        self.log.prompt(folder.prompt(), folder.pictures());
+        self.log.delivery(folder.message(), Delivery::Sending);
+        self.log.commit();
+        if self.log.failed.is_some() {
+            return;
+        }
+        self.sent.push(Sent {
+            id: prompt.id.clone(),
+            parcel: Parcel::Message(folder.message().to_owned()),
+            message: folder.message().to_owned(),
+        });
+        self.running = true;
+        self.command(Command::Send(prompt));
+    }
+
+    /// Follows the agent until its part is over.
+    fn work(&mut self, ready_by: Instant) -> Over {
+        loop {
+            // Right before anything goes out, so that none of it is for an
+            // agent that is gone or for a turn that is over.
+            if let Some(over) = self.over(ready_by) {
+                return over;
+            }
+            if self.stopping.is_none() && self.looked.elapsed() >= POLL {
+                self.looked = Instant::now();
+                self.look();
+                self.steer();
+            }
+            self.listen(TICK);
+            if self.stopping.is_none() && self.stopped() {
+                self.stopping = Some(Instant::now());
+                self.command(Command::Interrupt);
+            }
+        }
+    }
+
+    /// How it ended, once it has. What the agent said about it counts more
+    /// than that it was asked to stop, since it may have been done by then.
+    fn over(&mut self, ready_by: Instant) -> Option<Over> {
+        if let Some(over) = self.broken.take() {
+            return Some(over);
+        }
+        if let Some(over) = self.unkept() {
+            return Some(over);
+        }
+        let waits = !self.work.is_empty() && self.stopping.is_none() && !self.gone;
+        let done = !self.running && !waits;
+        if done && let Some(ended) = self.ended.take() {
+            return Some(ended);
+        }
+        if self.gone {
+            return Some(Over::new(Cause::Crashed));
+        }
+        if self.stopping.is_some_and(|at| at.elapsed() >= INTERRUPT) {
+            return Some(Over::new(Cause::Interrupted));
+        }
+        // One that took the message is at work, whether or not it has
+        // answered the greeting.
+        if !self.ready && !self.settled && Instant::now() > ready_by {
+            return Some(Over::new(Cause::StartTimeout));
+        }
+        let deaf = self.dialogue.as_ref().is_some_and(Dialogue::input_failed);
+        if deaf && self.running {
+            let since = *self.deaf.get_or_insert_with(Instant::now);
+            if since.elapsed() >= DEAF {
+                return Some(Over::new(Cause::Crashed));
+            }
+        }
+        None
+    }
+
+    /// Takes in what the agent says, waiting for it for at most `limit`.
+    fn listen(&mut self, limit: Duration) {
+        let Some(dialogue) = self.dialogue.as_ref().filter(|_| !self.gone) else {
+            return thread::sleep(limit);
+        };
+        match dialogue.read(limit) {
+            Said::Bytes(bytes) => {
+                for line in self.lines.push(&bytes) {
+                    self.heard(&line);
+                }
+            }
+            Said::Nothing => {}
+            Said::Over | Said::Lost => {
+                // Its last words on standard error often come with its end.
+                dialogue.wait(Duration::from_millis(500));
+                let errors = String::from_utf8_lossy(&dialogue.errors()).into_owned();
+                if let Some(line) = self.lines.finish() {
+                    self.heard(&line);
+                }
+                self.gone = true;
+                self.drive(|driver, out| driver.closed(&errors, out));
+            }
+        }
+    }
+
+    fn heard(&mut self, line: &Line) {
+        self.drive(|driver, out| driver.line(line, out));
+    }
+
+    pub(super) fn command(&mut self, command: Command) {
+        self.drive(|driver, out| driver.command(command, out));
+    }
+
+    fn drive(&mut self, act: impl FnOnce(&mut dyn Driver, &mut Output)) {
+        let mut out = Output::default();
+        if let Some(driver) = &mut self.driver {
+            act(driver.as_mut(), &mut out);
+        }
+        self.take(out);
+    }
+
+    /// Does what the driver wants: first what is to be kept and told, then
+    /// what goes to the agent, once the log is on disk. Without a record it
+    /// is only asked to end.
+    fn take(&mut self, out: Output) {
+        for event in out.events {
+            self.event(event);
+        }
+        if !out.messages.is_empty() {
+            self.log.commit();
+        }
+        if self.log.failed.is_some() || self.record.broken.is_some() && !self.ending {
+            return;
+        }
+        for message in &out.messages {
+            self.write(message);
+        }
+        if out.close
+            && let Some(dialogue) = &self.dialogue
+        {
+            // An agent that is gone has no input to close.
+            let _ = dialogue.write(&[], true);
+        }
+    }
+
+    fn write(&mut self, message: &Value) {
+        let Some(dialogue) = self.dialogue.as_ref().filter(|_| self.broken.is_none()) else {
+            return;
+        };
+        let line = format!("{message}\n");
+        // Whether it ended shows in its output.
+        if dialogue.write(line.as_bytes(), false) == Err(InputError::Full) {
+            self.broken = Some(Over::new(Cause::TooLarge));
+        }
+    }
+
+    /// What came of something that was sent.
+    pub(super) fn delivered(&mut self, id: &str, state: axio_agents::Delivery) {
+        let Some(at) = self.sent.iter().position(|sent| sent.id == id) else {
+            return;
+        };
+        let sent = self.sent.remove(at);
+        self.settled |= sent.is_prompt();
+        let state = match state {
+            axio_agents::Delivery::Accepted => {
+                self.log.delivery(&sent.message, Delivery::Arrived);
+                "arrived"
+            }
+            axio_agents::Delivery::Refused => {
+                self.log.delivery(&sent.message, Delivery::NotArrived);
+                "not_arrived"
+            }
+            axio_agents::Delivery::Unknown => "unknown",
+        };
+        self.tell(&record::delivery(&sent.parcel, state));
+    }
+
+    /// Asks what the agent wants to know and passes on what was answered.
+    fn look(&mut self) {
+        let mut events = Vec::new();
+        let answered = self.asked.look(&self.folder, &mut events);
+        for event in &events {
+            self.tell(event);
+        }
+        if self.record.broken.is_some() {
+            return;
+        }
+        match answered {
+            Ok(None) => {}
+            Ok(Some((question, decision))) => self.decided(question, decision),
+            Err(why) => self.broken = Some(Over::failed(why)),
+        }
+    }
+
+    /// Passes on what the user said since. It waits until the agent has the
+    /// message that it adds to, and does not arrive once that turn is over.
+    /// One goes out at a time, so that the end of the turn or a stop is
+    /// noticed before the next.
+    fn steer(&mut self) {
+        while (self.settled || !self.running) && self.broken.is_none() && self.unkept().is_none() {
+            let number = self.steer;
+            let steer = match self.folder.steer(number) {
+                Ok(None) => return,
+                Ok(Some(steer)) => steer,
+                Err(_) => {
+                    self.steer += 1;
+                    self.notice("Axio could not read a message to the agent.");
+                    self.unsent(number);
+                    continue;
+                }
+            };
+            self.steer += 1;
+            if !self.running {
+                self.unsent(number);
+                continue;
+            }
+            let id = uuid();
+            let mut out = Output::default();
+            if let Some(driver) = &mut self.driver {
+                let command = Command::Steer {
+                    id: id.clone(),
+                    text: steer.text.clone(),
+                    pictures: Vec::new(),
+                };
+                driver.command(command, &mut out);
+            }
+            if out.messages.is_empty() {
+                // It was turned down before it left.
+                self.unsent(number);
+                continue;
+            }
+            // Before it goes out, as the prompt.
+            self.log.item(&axio_core::Item::Steer { text: steer.text });
+            self.log.delivery(&steer.message, Delivery::Sending);
+            self.log.commit();
+            if self.log.failed.is_some() {
+                return self.unsent(number);
+            }
+            self.sent.push(Sent {
+                id,
+                parcel: Parcel::Steer(number),
+                message: steer.message,
+            });
+            return self.take(out);
+        }
+    }
+
+    fn unsent(&mut self, steer: u64) {
+        self.tell(&record::delivery(&Parcel::Steer(steer), "not_arrived"));
+    }
+
+    /// Ends the turn: tells what came of everything, ends the agent, and
+    /// writes the log and the result.
+    fn finish(mut self, over: Over) -> u8 {
+        self.stopping = self.stopping.or(self.stopped().then(Instant::now));
+        self.ending = true;
+        if !self.gone {
+            // The driver knows what never left it, and says so here.
+            self.command(Command::End);
+        }
+        self.settle(over.cause == Cause::Interrupted);
+        for sent in std::mem::take(&mut self.sent) {
+            self.tell(&record::delivery(&sent.parcel, "unknown"));
+            self.settled |= sent.is_prompt();
+        }
+        if !self.settled {
+            let parcel = Parcel::Message(self.folder.message().to_owned());
+            self.tell(&record::delivery(&parcel, "not_arrived"));
+        }
+        while !matches!(self.folder.steer(self.steer), Ok(None)) {
+            self.unsent(self.steer);
+            self.steer += 1;
+        }
+        self.log.commit();
+        self.tell(&record::ended(over.cause));
+        let cleanup = self.close(match over.cause {
+            // There is nothing to wait for from one that never answered or
+            // cannot be understood.
+            Cause::StartTimeout | Cause::Protocol => GRACE,
+            _ if self.gone => GRACE,
+            _ => LEAVE,
+        });
+        if let Some(dialogue) = &self.dialogue {
+            let errors = dialogue.errors();
+            let cut = errors.len() == ERRORS_KEPT;
+            let errors = self.filter.errors(&errors, cut);
+            // Nobody misses them as much as the result.
+            let _ = io::stderr().write_all(errors.as_bytes());
+        }
+        self.log.end(over.cause, cleanup);
+
+        // A turn that Axio could not keep went wrong, however it ended.
+        let lost = self.log.failed.clone();
+        let lost = lost.filter(|_| over.cause == Cause::Completed);
+        let cause = if lost.is_some() {
+            Cause::Failed
+        } else {
+            over.cause
+        };
+        let error = lost.or_else(|| self.error(&over));
+        let next = self.known.and_then(|known| known.next_step(cause));
+        self.record.last(record::result(&record::Result {
+            turn: over.cause,
+            cause,
+            error: error.as_deref(),
+            next: next.as_deref(),
+            text: self.items.last(),
+            session: self.log.id(),
+            cleanup: match cleanup {
+                Cleanup::Complete => "complete",
+                Cleanup::Incomplete => "incomplete",
+                Cleanup::Unknown => "unknown",
+            },
+        }));
+        if self.record.lost {
+            return crate::report(1, "Axio could not write the turn's record.");
+        }
+        record::outcome(cause).2
+    }
+
+    /// Lets the agent leave for as long as `patience`, and ends it and what
+    /// it left running if it does not. What had to be ended is told by its
+    /// name.
+    fn close(&mut self, patience: Duration) -> Cleanup {
+        if self.dialogue.is_none() {
+            // One that was still being started ends with this process.
+            return match self.starting {
+                true => Cleanup::Unknown,
+                false => Cleanup::Complete,
+            };
+        }
+        // Its driver does this, but there may be none yet, and once the log
+        // cannot be written nothing of the driver's goes out.
+        if (self.driver.is_none() || self.log.failed.is_some())
+            && let Some(dialogue) = &self.dialogue
+        {
+            let _ = dialogue.write(&[], true);
+        }
+        let left: Vec<String> = self.work.iter().map(|(_, title)| title.clone()).collect();
+        let start = Instant::now();
+        let ended = |turn: &Turn| turn.dialogue.as_ref().is_some_and(|it| it.exit().is_some());
+        while !ended(self) {
+            let late = match self.stopping {
+                Some(at) => at.elapsed() >= INTERRUPT,
+                None => start.elapsed() >= patience,
+            };
+            if late {
+                break;
+            }
+            self.listen(TICK);
+            self.stopping = self.stopping.or(self.stopped().then(Instant::now));
+        }
+        let forced = !ended(self);
+        let Some(dialogue) = &self.dialogue else {
+            return Cleanup::Unknown;
+        };
+        if forced {
+            dialogue.stop();
+            dialogue.wait(match self.stopping {
+                Some(at) => STOPPED.saturating_sub(at.elapsed()),
+                None => LEAVE,
+            });
+        }
+        let cleanup = match dialogue.exit() {
+            Some(Ok(exit)) => match exit.cleanup {
+                process::Cleanup::Done => Cleanup::Complete,
+                process::Cleanup::Missed(_) => Cleanup::Incomplete,
+                process::Cleanup::Pending => Cleanup::Unknown,
+            },
+            _ => Cleanup::Unknown,
+        };
+        let how = match dialogue.killed() {
+            true => "ended by force",
+            false => "ended",
+        };
+        let name = &self.agent.name;
+        let notice = if (forced || dialogue.left_behind()) && !left.is_empty() {
+            Some(format!("Still running, and {how}: {}.", left.join(", ")))
+        } else if dialogue.left_behind() {
+            Some(format!("{name} left something running, which was {how}."))
+        } else if forced {
+            Some(format!("{name} did not leave by itself and was {how}."))
+        } else {
+            None
+        };
+        if let Some(notice) = notice {
+            self.notice(&notice);
+        }
+        cleanup
+    }
+
+    fn error(&self, over: &Over) -> Option<String> {
+        let name = &self.agent.name;
+        let text = match over.cause {
+            Cause::Completed | Cause::Interrupted => return None,
+            Cause::NotInstalled => format!("Axio did not find {name} on this computer."),
+            Cause::TooOld => format!("This version of {name} is too old."),
+            Cause::NotSignedIn => format!("{name} is not signed in."),
+            Cause::StartTimeout => format!("{name} did not answer in time after it was started."),
+            Cause::Silent => format!("{name} said nothing for too long."),
+            Cause::Crashed => format!("{name} ended in the middle of the turn."),
+            Cause::Protocol => format!("Axio could not understand {name}."),
+            Cause::Limit => format!("{name} has reached a usage limit."),
+            Cause::ConversationLost => format!("{name} no longer has this conversation."),
+            Cause::CannotReadOnly => format!("{name} cannot be kept from changing files."),
+            Cause::FolderBusy => return Some(BUSY.into()),
+            Cause::TooLarge => format!("The message is too large for {name}."),
+            Cause::ProgramChanged => {
+                format!("The program that runs as {name} is not the one you allowed.")
+            }
+            Cause::Failed => String::new(),
+        };
+        let said = over.said.as_deref().unwrap_or_default().trim();
+        if over.cause == Cause::Crashed && !said.is_empty() {
+            // It never ran.
+            return Some(said.into());
+        }
+        Some(match (text.is_empty(), said.is_empty()) {
+            (true, true) => format!("{name} gave up without a reason."),
+            (true, false) => said.into(),
+            (false, true) => text,
+            (false, false) => format!("{text} {said}"),
+        })
+    }
+}
+
+/// An id that was never used before.
+fn uuid() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    // Each state has keys of its own, which the system made at random.
+    let part = |at: u8| RandomState::new().hash_one((at, std::process::id(), Instant::now()));
+    let (a, b) = (part(0), part(1));
+    format!(
+        "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
+        a >> 32,
+        a >> 16 & 0xffff,
+        a & 0xfff,
+        b >> 48 & 0x3fff | 0x8000,
+        b & 0xffff_ffff_ffff
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_id_has_the_form_of_a_random_uuid_and_is_new_each_time() {
+        let ids: std::collections::HashSet<String> = (0..1000).map(|_| super::uuid()).collect();
+        assert_eq!(ids.len(), 1000);
+        for id in ids {
+            let parts: Vec<&str> = id.split('-').collect();
+            let lengths: Vec<usize> = parts.iter().map(|part| part.len()).collect();
+            assert_eq!(lengths, [8, 4, 4, 4, 12], "{id}");
+            assert!(parts[2].starts_with('4') && parts[3].starts_with(['8', '9', 'a', 'b']));
+        }
+    }
+}

@@ -34,7 +34,7 @@ use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
 use crate::{context, report, stdio};
 
-mod desktop;
+pub(crate) mod desktop;
 pub(crate) mod json;
 pub(crate) mod turn_files;
 

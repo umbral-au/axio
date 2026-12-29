@@ -38,10 +38,10 @@
 //!
 //! # Turns of another agent
 //!
-//! The process that runs such a turn holds the folder and drives the other
-//! agent, a separate program. No command does this yet. `about` then has
-//! `message`, the UUID the prompt keeps wherever it waits and however often it
-//! is tried, and `agent`:
+//! The process that `axio agent --desktop-run ID` starts holds the folder
+//! and drives the other agent, a separate program. `about` then has `message`,
+//! the UUID the prompt keeps wherever it waits and however often it is tried,
+//! and `agent`:
 //!
 //! ```json
 //! {"id":"example-1","kind":"acp","name":"Example agent",
