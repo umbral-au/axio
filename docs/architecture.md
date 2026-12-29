@@ -67,6 +67,14 @@ start, whether or not this app started the turn, and ignores a last line
 that was never finished. It deletes the folder once it has read the
 result and no other window is reading it.
 
+Only a lock that was free, in a file an engine had written to, says that a
+turn has ended. An error while opening or trying the lock says nothing. The
+turn then counts neither as ended nor as never sent, its folder stays, and
+Desktop looks again. An error that goes away changes nothing. If it stays
+for 3.5 seconds after the user stops the turn, Desktop lets go of the turn,
+says that it may still be working and leaves the folder for the next
+launch. Quitting waits no longer than that either.
+
 A turn does not need the app that started it. [Closing the
 window](../desktop/src/closing.rs) asks whether to keep the turns at work
 going, stop them or cancel. It names up to eight and counts the rest. The
@@ -77,7 +85,9 @@ each turn's folder, or in none of them if one cannot be written, and the
 window then stays open. If the system ends the app without a chance to
 ask, the app tells its turns to stop. After a crash or a forced quit they
 carry on, but nobody chose that, so none of them changes anything by
-itself. On Windows the tests and the [window trial](../desktop/tests/window/agents.rs)
+itself. A turn of another agent that works without asking
+[ends](#turns-of-other-agents) then. On Windows the tests and the [window
+trial](../desktop/tests/window/agents.rs)
 cover this, but nobody has tried it by hand. A turn started inside a job
 that ends its children would end with the app, a log-out may end it
 without a result, and nothing checks who else can open its folder.
@@ -91,14 +101,16 @@ not answered. A window that follows a turn makes a damaged `desktop` file
 again. If two apps do that at once, only the later file keeps the name, so
 the engine sees only that app. A folder in the file's place is moved aside
 and goes with the turn. A turn's folder that still cannot be followed stays
-for a week, and for as long as its engine works.
+for a week, and for as long as its engine works or its lock cannot be
+checked.
 
 [`axio runs`](../src/runs.rs) lists the turns that have not ended, oldest
 first. A turn is `starting` for up to a minute after Desktop sent it,
 `working` while its engine holds `lock`, `waiting` when the last question
-in its record has no answer file, and `stopping` once `stop` is there. The
-time of a waiting turn is when its record last grew. `--json` writes one
-object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
+in its record has no answer file, and `stopping` once `stop` is there. It
+is `unknown` while its lock cannot be checked, whatever else is true of it.
+The time of a waiting turn is when its record last grew. `--json` writes
+one object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
 `retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
 `null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
 `null`). A [turn of another agent](#turns-of-other-agents) also has
@@ -106,11 +118,11 @@ object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
 `start` or `background`, and its `waiting_since` is `null` once more was
 written after the question. The command prints no prompt, reply, command or
 file name, and escapes control and direction characters in `project` and
-`agent`. A turn from another version
-or with a damaged `about` has no `doing`. `axio runs stop ID` writes `stop`
+`agent`. A turn from another version or with a damaged `about` has no
+`doing`, and neither has an `unknown` one. `axio runs stop ID` writes `stop`
 and waits up to 10 seconds for the lock. It exits 1 if the turn still works
-then, or had already ended, and 2 for an empty ID. The command cannot
-answer a question or write `keep`.
+then or cannot be checked, or had already ended, and 2 for an empty ID. The
+command cannot answer a question or write `keep`.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -677,13 +689,27 @@ A name that would not stay the same, such as that of a model, is left out,
 and a conversation whose id would not ends the turn. Stop has 5 seconds for
 all of it: the agent is asked to stop, its process group ends 2 seconds
 later, and the log and the result follow. Whatever the agent left running
-ends with the turn and is named in a notice. If this process is killed, the
-[watcher](#process-door-and-shell-tool) ends the agent.
+ends with the turn and is named in a notice. Agents give each command a
+process group of its own, so on Unix this process also
+[looks for those](../crates/axio-runtime/src/process/strays.rs), ten times a
+second and before each end, and ends them with the turn. A process whose
+parent ended between two looks is not found. If this process is killed, the
+[watcher](#process-door-and-shell-tool) ends the agent and its group. A
+command in a group of its own can go on then.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not
 count its tokens in the usage of the chat, and cannot tell which actions the
-agent's own settings allowed.
+agent's own settings allowed. A command that Codex asks about may run outside
+its sandbox once it has a yes.
+
+So a turn that works without asking cannot just wait when its windows are
+gone. If none follows it and the user had not let it work on, this process
+stops the agent and what it started within the same 5 seconds, and tells the
+turn as interrupted with the cause `unattended`. Nothing takes back what was
+changed until then. The record says that the turn was stopped only once all
+of it was seen to end, and otherwise that Axio cannot tell. In the same way
+a step is told as declined or not run only if none of it can have run.
 
 [`axio agents --json`](../src/agents.rs) writes one line for each agent that
 Axio knows: whether it can run, its version, how the user is signed in but
@@ -2109,9 +2135,10 @@ written in a newer format stays.
   the session. A process that stops before it leaves the session whole.
   After it, no command finds the session.
 - **Then what it used.** The [folders](../crates/axio-runtime/src/runs.rs)
-  of its ended turns go first, which Desktop has yet to show. The renamed
-  log still says which blobs it named. Those that no other log in the
-  folder names are removed, then `<id>.outputs`, the lock file and
+  of its ended turns go first, which Desktop has yet to show. One whose
+  lock cannot be checked stays, and the deletion counts as unfinished. The
+  renamed log still says which blobs it named. Those that no other log in
+  the folder names are removed, then `<id>.outputs`, the lock file and
   `<id>.deleting` last. Other logs are searched for the digests as plain
   text, so a damaged log or one in a newer format protects its blobs as
   well.
@@ -2461,8 +2488,9 @@ grace to 250 ms and waits for every cleanup. A missed deadline is
 reported in the outcome, and a child that does not exit after SIGKILL
 stays owned, so shutdown hands back the I/O thread in `Lingering`
 rather than detaching it. On Unix a descendant that starts a session or
-group of its own leaves the group and is not ended; containment will
-close that gap.
+group of its own leaves the group and is not ended, except by the
+[turn of another agent](#turns-of-other-agents), which looks for them;
+containment will close that gap.
 
 If Axio itself dies first, because it is killed, crashes or exits
 without shutting its runtime down, no command it started keeps running.

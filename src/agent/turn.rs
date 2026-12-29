@@ -11,7 +11,7 @@ use axio_agents::{
     Access, Agent, Cause, Command, Driver, Line, Lines, Output, Picture, Prompt, Setup,
 };
 use axio_core::StopToken;
-use axio_runtime::process::{self, Dialogue, ERRORS_KEPT, InputError, Said};
+use axio_runtime::process::{self, Dialogue, ERRORS_KEPT, InputError, Said, Strays};
 use axio_runtime::runs::{self, Mode, POLL, Run as Folder};
 use axio_runtime::session::{Cleanup, Delivery};
 use axio_runtime::{Cancel, Config, Runtime, folders, pictures};
@@ -37,6 +37,8 @@ const LEAVE: Duration = Duration::from_secs(5);
 const DEAF: Duration = Duration::from_secs(5);
 /// How long one look at the agent's output may take.
 const TICK: Duration = Duration::from_millis(25);
+
+const UNATTENDED: &str = "Axio closed before you chose to let this go on, so the turn";
 
 /// How the agent's part of the turn ended.
 #[derive(Clone, Debug)]
@@ -89,6 +91,8 @@ pub(super) struct Turn {
     pub(super) version: Option<String>,
     driver: Option<Box<dyn Driver>>,
     dialogue: Option<Dialogue>,
+    /// What the agent started outside its group, such as its commands.
+    strays: Option<Strays>,
     /// Keeps the agent's program going. Dropped after it.
     runtime: Option<Arc<Runtime>>,
     lines: Lines,
@@ -98,6 +102,8 @@ pub(super) struct Turn {
     deaf: Option<Instant>,
     /// Its program was asked for, and may come yet.
     starting: bool,
+    /// Its program may still be telling its version.
+    checking: bool,
     /// It has answered the greeting, and `agent.ready` was told.
     pub(super) ready: bool,
     /// Whether the agent works on a turn.
@@ -117,6 +123,11 @@ pub(super) struct Turn {
     settled: bool,
     /// The agent is only asked to end now.
     ending: bool,
+    /// The agent can act without a question, so none of its turns goes on
+    /// when nobody follows it and the user had not let it.
+    unasked: bool,
+    /// That was the case, so the turn is stopped.
+    unattended: bool,
 }
 
 impl Turn {
@@ -144,11 +155,13 @@ impl Turn {
             version: None,
             driver: None,
             dialogue: None,
+            strays: None,
             runtime: None,
             lines: Lines::default(),
             gone: false,
             deaf: None,
             starting: false,
+            checking: false,
             ready: false,
             running: false,
             ended: None,
@@ -160,6 +173,8 @@ impl Turn {
             steer: 1,
             settled: false,
             ending: false,
+            unasked: true,
+            unattended: false,
         }
     }
 
@@ -174,10 +189,13 @@ impl Turn {
     /// Runs the turn and gives the exit code.
     pub(super) fn run(mut self) -> u8 {
         self.tell(&record::started(self.log.id()));
-        let over = match self.begin() {
+        let mut over = match self.begin() {
             Ok(ready_by) => self.work(ready_by),
             Err(over) => over,
         };
+        if self.unattended && over.cause == Cause::Interrupted {
+            over.cause = Cause::Unattended;
+        }
         self.finish(over)
     }
 
@@ -200,6 +218,11 @@ impl Turn {
         self.token.register(|| {}).is_err()
     }
 
+    /// Whether the agent could go on by itself with nobody to hold it back.
+    fn alone(&self) -> bool {
+        self.unasked && self.folder.abandoned()
+    }
+
     /// Checks what has to be so before anything is started, starts the agent
     /// and sends it the message. Gives when it has to be ready.
     fn begin(&mut self) -> Result<Instant, Over> {
@@ -215,6 +238,10 @@ impl Turn {
                 _ => Over::failed("This version of Axio cannot run this agent."),
             });
         };
+        self.unasked = known.acts_unasked(access);
+        if self.alone() {
+            return Err(Over::new(Cause::Unattended));
+        }
         // Even one that is told to only read can change files, as nothing
         // of Axio's holds it back.
         match folders::lock(&self.data, &self.project, true) {
@@ -268,15 +295,20 @@ impl Turn {
         let (command, project, stop) =
             (known.version_command(), self.project.clone(), quit.clone());
         thread::spawn(move || {
-            let printed = program::ask(&runtime, &program, &command, &project, &stop);
-            let _ = tell.send(printed.and_then(|(_, text)| axio_agents::version(&text)));
+            let (printed, left) = program::ask(&runtime, &program, &command, &project, &stop);
+            let version = printed.and_then(|(_, text)| axio_agents::version(&text));
+            let _ = tell.send((version, left));
         });
+        self.checking = true;
         let started = self.wait_for(&started, ready_by).and_then(|started| {
             self.dialogue = Some(started.map_err(|error| Over {
                 cause: Cause::Crashed,
                 said: Some(format!("{name} could not be started: {error}.")),
             })?);
-            self.wait_for(&version, ready_by)
+            self.strays = self.dialogue.as_ref().and_then(Strays::of);
+            let (version, left) = self.wait_for(&version, ready_by)?;
+            self.checking = left != process::Cleanup::Done;
+            Ok(version)
         });
         quit.cancel();
         let version = started?.and_then(|it| self.filter.name(&it));
@@ -335,6 +367,9 @@ impl Turn {
             if self.stopped() {
                 return Err(Over::new(Cause::Interrupted));
             }
+            if self.alone() {
+                return Err(Over::new(Cause::Unattended));
+            }
             if Instant::now() > until {
                 return Err(Over::new(Cause::StartTimeout));
             }
@@ -373,14 +408,26 @@ impl Turn {
             }
             if self.stopping.is_none() && self.looked.elapsed() >= POLL {
                 self.looked = Instant::now();
-                self.look();
-                self.steer();
+                self.unattended = self.alone();
+                if !self.unattended {
+                    self.look();
+                    self.steer();
+                }
+                self.follow();
             }
             self.listen(TICK);
-            if self.stopping.is_none() && self.stopped() {
+            if self.stopping.is_none() && (self.unattended || self.stopped()) {
                 self.stopping = Some(Instant::now());
+                self.follow();
                 self.command(Command::Interrupt);
             }
+        }
+    }
+
+    /// Finds what the agent started, as long as it can be found.
+    fn follow(&mut self) {
+        if let Some(strays) = &mut self.strays {
+            strays.look();
         }
     }
 
@@ -543,6 +590,7 @@ impl Turn {
             let steer = match self.folder.steer(number) {
                 Ok(None) => return,
                 Ok(Some(steer)) => steer,
+                Err(error) if error.kind() != io::ErrorKind::InvalidInput => return,
                 Err(_) => {
                     self.steer += 1;
                     self.notice("Axio could not read a message to the agent.");
@@ -595,11 +643,13 @@ impl Turn {
     fn finish(mut self, over: Over) -> u8 {
         self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         self.ending = true;
+        // Once it leaves, what it started has lost its parent.
+        self.follow();
         if !self.gone {
             // The driver knows what never left it, and says so here.
             self.command(Command::End);
         }
-        self.settle(over.cause == Cause::Interrupted);
+        self.settle(matches!(over.cause, Cause::Interrupted | Cause::Unattended));
         for sent in std::mem::take(&mut self.sent) {
             self.tell(&record::delivery(&sent.parcel, "unknown"));
             self.settled |= sent.is_prompt();
@@ -608,7 +658,11 @@ impl Turn {
             let parcel = Parcel::Message(self.folder.message().to_owned());
             self.tell(&record::delivery(&parcel, "not_arrived"));
         }
-        while !matches!(self.folder.steer(self.steer), Ok(None)) {
+        // What cannot be looked for at all is named by nobody.
+        while match self.folder.steer(self.steer) {
+            Ok(steer) => steer.is_some(),
+            Err(error) => error.kind() == io::ErrorKind::InvalidInput,
+        } {
             self.unsent(self.steer);
             self.steer += 1;
         }
@@ -638,7 +692,7 @@ impl Turn {
         } else {
             over.cause
         };
-        let error = lost.or_else(|| self.error(&over));
+        let error = lost.or_else(|| self.error(&over, cleanup));
         let next = self.known.and_then(|known| known.next_step(cause));
         self.record.last(record::result(&record::Result {
             turn: over.cause,
@@ -688,36 +742,56 @@ impl Turn {
             if late {
                 break;
             }
+            self.follow();
             self.listen(TICK);
             self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         }
         let forced = !ended(self);
+        if forced && let Some(dialogue) = &self.dialogue {
+            dialogue.stop();
+            if let Some(strays) = &mut self.strays {
+                strays.stop();
+            }
+            let asked = Instant::now();
+            let limit = match self.stopping {
+                Some(at) => STOPPED.saturating_sub(at.elapsed()),
+                None => LEAVE,
+            };
+            while asked.elapsed() < limit && !dialogue.wait(TICK) {
+                if let Some(strays) = &mut self.strays {
+                    strays.look();
+                }
+            }
+        }
+        let (mut strayed, mut gone, mut killed) = (false, true, false);
+        if let Some(strays) = &mut self.strays {
+            // What the agent has told to end may need a moment for it.
+            strayed = !strays.wait(if forced { Duration::ZERO } else { GRACE / 2 });
+            gone = !strayed || strays.end(GRACE);
+            killed = strays.killed();
+        }
         let Some(dialogue) = &self.dialogue else {
             return Cleanup::Unknown;
         };
-        if forced {
-            dialogue.stop();
-            dialogue.wait(match self.stopping {
-                Some(at) => STOPPED.saturating_sub(at.elapsed()),
-                None => LEAVE,
-            });
-        }
         let cleanup = match dialogue.exit() {
             Some(Ok(exit)) => match exit.cleanup {
+                process::Cleanup::Done if !gone => Cleanup::Incomplete,
+                process::Cleanup::Done if self.checking => Cleanup::Unknown,
                 process::Cleanup::Done => Cleanup::Complete,
                 process::Cleanup::Missed(_) => Cleanup::Incomplete,
                 process::Cleanup::Pending => Cleanup::Unknown,
             },
             _ => Cleanup::Unknown,
         };
-        let how = match dialogue.killed() {
+        let how = match dialogue.killed() || killed {
             true => "ended by force",
             false => "ended",
         };
         let name = &self.agent.name;
-        let notice = if (forced || dialogue.left_behind()) && !left.is_empty() {
+        let left_behind = strayed || dialogue.left_behind();
+        let notice = if (forced || left_behind) && !left.is_empty() {
             Some(format!("Still running, and {how}: {}.", left.join(", ")))
-        } else if dialogue.left_behind() {
+        } else if left_behind {
             Some(format!("{name} left something running, which was {how}."))
         } else if forced {
             Some(format!("{name} did not leave by itself and was {how}."))
@@ -730,7 +804,7 @@ impl Turn {
         cleanup
     }
 
-    fn error(&self, over: &Over) -> Option<String> {
+    fn error(&self, over: &Over, cleanup: Cleanup) -> Option<String> {
         let name = &self.agent.name;
         let text = match over.cause {
             Cause::Completed | Cause::Interrupted => return None,
@@ -748,6 +822,15 @@ impl Turn {
             Cause::TooLarge => format!("The message is too large for {name}."),
             Cause::ProgramChanged => {
                 format!("The program that runs as {name} is not the one you allowed.")
+            }
+            Cause::Unattended if cleanup == Cleanup::Complete => {
+                return Some(format!("{UNATTENDED} was stopped. What it changed stays."));
+            }
+            Cause::Unattended => {
+                return Some(format!(
+                    "{UNATTENDED} was told to stop. Axio cannot tell whether all of it has \
+                     ended. What it changed stays."
+                ));
             }
             Cause::Failed => String::new(),
         };

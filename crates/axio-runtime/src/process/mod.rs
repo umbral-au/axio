@@ -79,6 +79,7 @@ use crate::{Cancel, Runtime, Work};
 
 mod capture;
 mod dialogue;
+mod strays;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -86,6 +87,7 @@ mod windows;
 
 pub use capture::{Keep, Kept, Limits, Output};
 pub use dialogue::{Dialogue, ERRORS_KEPT, Said, UNREAD};
+pub use strays::Strays;
 
 use capture::Capture;
 use dialogue::Unread;
@@ -731,6 +733,8 @@ struct Slot {
     gone: bool,
     /// When a background child started running, once it has.
     since: Option<Instant>,
+    /// Its process id.
+    id: Option<u32>,
 }
 
 enum Waited {
@@ -790,9 +794,9 @@ impl Handoff {
         self.changed.notify_all();
     }
 
-    fn started(&self, since: Instant) {
+    fn started(&self, since: Instant, id: Option<u32>) {
         let mut slot = self.slot.lock().unwrap();
-        slot.since = Some(since);
+        (slot.since, slot.id) = (Some(since), id);
         self.changed.notify_all();
     }
 
@@ -880,7 +884,7 @@ async fn supervise(
     ];
     if let Some(feed) = &mut feed {
         feed.stdin = child.stdin.take().map(Box::pin);
-        handoff.started(started);
+        handoff.started(started, child.id());
     }
     let notify = feed.is_some();
     let mut wait = pin!(child.wait());
@@ -1162,6 +1166,17 @@ impl Feed {
                     }
                 }
                 continue;
+            }
+            // On Windows another thread writes, and only this tells whether
+            // it could.
+            match stdin.as_mut().poll_flush(cx) {
+                Poll::Pending => return true,
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Poll::Ready(Err(_)) => {
+                    self.close();
+                    return false;
+                }
             }
             if self.ending {
                 self.close();

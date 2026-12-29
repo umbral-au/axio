@@ -1,9 +1,7 @@
 //! What the agent asks, who answers, and that nothing is ever allowed
 //! because nobody did.
 
-use std::fs::File;
-
-use super::super::super::runs::{A_WHILE, keep, put_private};
+use super::super::super::runs::{A_WHILE, keep};
 use super::*;
 
 fn run_line(line: &str) -> Value {
@@ -398,14 +396,6 @@ fn only_what_is_asked_after_the_window_left_is_allowed_without_it() {
     }
 }
 
-/// A window that follows the turn until it is dropped.
-fn open_window(dir: &Path) -> File {
-    put_private(&dir.join("desktop"), "");
-    let window = File::open(dir.join("desktop")).unwrap();
-    window.lock_shared().unwrap();
-    window
-}
-
 /// The next window finds question 2, and only its yes counts.
 fn waits_for_a_person(w: &Workspace, mut turn: Turn) {
     assert_eq!(turn.asked(2)["action"], "make one");
@@ -449,21 +439,15 @@ fn what_a_person_saw_is_theirs_too_when_the_agent_asks_for_it_again() {
         claude::answer("q0"),
         claude::done(),
     ]);
-    let turn = launch(&w, "claude", "alone", &script);
+    install(&w, "claude", &script);
+    let dir = prepare(&w, "turn-1", &about(&w, "claude", "alone"));
+    let window = open_window(&dir);
+    let turn = follow(&w, "turn-1", dir, &[]);
     turn.asked(1);
-    // The window was there too briefly for the turn to notice.
     keep(&turn.dir, 1);
+    drop(window);
     go(&w, "left");
     waits_for_a_person(&w, turn);
-}
-
-#[test]
-fn without_the_users_choice_a_turn_without_a_window_allows_nothing() {
-    let w = Workspace::new();
-    let turn = launch(&w, "claude", "alone", &asks(&["make one"]));
-    turn.asked(1);
-    std::thread::sleep(2 * A_WHILE);
-    assert_eq!(told(&w, "q0"), [] as [Value; 0]);
 }
 
 #[test]

@@ -20,12 +20,15 @@
 //! - `lock`: held by the engine while it lives. The system lets go of it
 //!   however the process ends, so a dead turn never looks alive. It is
 //!   empty until it is first held, which tells a turn that has yet to
-//!   start from one that ended.
+//!   start from one that ended. When it cannot be opened or tried, nobody
+//!   can tell, so the turn has not ended and its folder stays.
 //! - `desktop`: held, shared, by each Desktop that follows the turn. The turn
 //!   holds it alone while it allows something itself.
-//! - `keep`: the user chose to let the turn work on as they quit. Without
-//!   it, a turn whose Desktop is gone makes no change of its own, so a
-//!   crash is not a choice. The next Desktop to follow the turn removes it.
+//! - `keep`: the user chose to let the turn work on as they quit. A crash is
+//!   not a choice, so without it nothing goes on changing files once every
+//!   Desktop is gone: a turn of Axio's own waits at its next change, and one
+//!   of an agent that acts without asking [ends](Run::abandoned). The next
+//!   Desktop to follow the turn removes it.
 //! - `answer-N`: the answer to question N, the first one that is given.
 //! - `steer-N`: a word from the user to another agent at work, from 1:
 //!   `{"steer":N,"message":"UUID","text":"…"}` and a line break. It gets its
@@ -314,14 +317,15 @@ fn folder(path: &Path) -> io::Result<()> {
 }
 
 /// At most `limit` bytes of a file only the user can change, or `None`
-/// when it does not exist.
+/// when it does not exist. An [`InvalidInput`](io::ErrorKind::InvalidInput)
+/// is about the file itself, and any other error may be about them all.
 fn read(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
     let file = match storage::open(path, Access::Read) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    storage::private(path, &file.metadata()?)?;
+    storage::private(path, &file.metadata()?).map_err(|error| refuse(error.to_string()))?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
@@ -504,6 +508,24 @@ impl Run {
         file.try_lock().is_err()
     }
 
+    /// Whether the turn is left to itself: no Desktop follows it, and none
+    /// said what is to become of it, with `keep` or with `stop`. When that
+    /// cannot be told, the answer is yes, so an agent that nobody could hold
+    /// back does not go on.
+    pub fn abandoned(&self) -> bool {
+        // A Desktop that leaves says so before it lets go of its place, and one
+        // that comes waits for the place before it removes `keep`. So this
+        // holds it until the end.
+        let place = storage::open(&self.dir.join("desktop"), Access::Lock);
+        if let Ok(place) = &place
+            && matches!(place.try_lock(), Err(TryLockError::WouldBlock))
+        {
+            return false;
+        }
+        let kept = self.mode == Mode::Alone && self.kept().is_some();
+        !kept && !self.stopping()
+    }
+
     /// Whether the turn may allow the action in question `request` itself.
     /// It may only when the user chose to let it work on, no Desktop follows
     /// it, and Desktop had not shown them this question.
@@ -557,7 +579,9 @@ impl Run {
     }
 
     /// Word `number` from the user to the agent at work, or `None` while
-    /// there is none. An error means that it can never be used.
+    /// there is none. An [`InvalidInput`](io::ErrorKind::InvalidInput) means
+    /// that this one can never be used. Any other error says nothing about it,
+    /// and the next one would have the same.
     pub fn steer(&self, number: u64) -> io::Result<Option<Steer>> {
         let Some(bytes) = read(&self.dir.join(format!("steer-{number}")), ABOUT_LIMIT)? else {
             return Ok(None);
@@ -583,6 +607,8 @@ pub enum State {
     Starting,
     Working,
     Ended,
+    /// The lock could not be checked, so the turn may live or not.
+    Unknown,
 }
 
 /// What Desktop wrote about a turn, as far as another process needs it.
@@ -650,15 +676,21 @@ fn sent(dir: &Path) -> Option<Sent> {
 
 /// Deletes the folders of a session's ended turns, which hold its prompts,
 /// pictures and replies until Desktop has shown them. `step` comes before
-/// each.
+/// each. Fails at one that cannot be checked, so that a later run can try
+/// again.
 pub(crate) fn forget(
     data: &Path,
     session: &str,
     step: &mut dyn FnMut() -> io::Result<()>,
 ) -> io::Result<()> {
     for turn in all(data)? {
-        if turn.session().as_deref() != Some(session) || turn.state() != State::Ended {
+        if turn.session().as_deref() != Some(session) {
             continue;
+        }
+        match turn.state() {
+            State::Starting | State::Working => continue,
+            State::Unknown => return Err(refuse("a turn of this chat may still be working")),
+            State::Ended => {}
         }
         step()?;
         match fs::remove_dir_all(&turn.dir) {
@@ -683,31 +715,44 @@ impl Seen {
     }
 
     pub fn state(&self) -> State {
-        // Desktop starts the engine at once, unless it died before that.
-        let unused = || {
-            let sent = self.sent.as_ref().and_then(|sent| sent.at);
-            match sent.map(|at| at.elapsed()) {
-                Some(Ok(age)) if age > START => State::Ended,
-                Some(_) => State::Starting,
-                None => State::Ended,
+        match storage::open(&self.dir.join("lock"), Access::Read) {
+            Ok(file) => self.held(&file),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // Desktop deletes the folder once it has read how a turn ended.
+                match self.dir.try_exists() {
+                    Ok(true) => self.unused(),
+                    Ok(false) => State::Ended,
+                    Err(_) => State::Unknown,
+                }
             }
-        };
-        let Ok(file) = storage::open(&self.dir.join("lock"), Access::Read) else {
-            // Desktop deletes the folder once it has read how a turn ended.
-            return if self.dir.exists() {
-                unused()
-            } else {
-                State::Ended
-            };
-        };
-        match file.try_lock_shared() {
+            Err(_) => State::Unknown,
+        }
+    }
+
+    /// What a lock that no engine has held yet means. Desktop starts the
+    /// engine at once, unless it died before that.
+    fn unused(&self) -> State {
+        let sent = self.sent.as_ref().and_then(|sent| sent.at);
+        match sent.map(|at| at.elapsed()) {
+            Some(Ok(age)) if age > START => State::Ended,
+            Some(_) => State::Starting,
+            None => State::Ended,
+        }
+    }
+
+    fn held(&self, lock: &File) -> State {
+        match lock.try_lock_shared() {
             Err(TryLockError::WouldBlock) => State::Working,
-            Err(TryLockError::Error(_)) => State::Ended,
+            Err(TryLockError::Error(_)) => State::Unknown,
             Ok(()) => {
                 // An engine writes to it as soon as it holds it.
-                let used = file.metadata().is_ok_and(|file| file.len() > 0);
-                let _ = file.unlock();
-                if used { State::Ended } else { unused() }
+                let written = lock.metadata().map(|file| file.len());
+                let _ = lock.unlock();
+                match written {
+                    Ok(0) => self.unused(),
+                    Ok(_) => State::Ended,
+                    Err(_) => State::Unknown,
+                }
             }
         }
     }

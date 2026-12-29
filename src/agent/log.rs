@@ -179,7 +179,7 @@ impl Log {
         }
         let outcome = match cause {
             Cause::Completed => Ended::Completed,
-            Cause::Interrupted => Ended::Interrupted,
+            Cause::Interrupted | Cause::Unattended => Ended::Interrupted,
             _ => Ended::Failed,
         };
         let written = self.writer.turn_ended(&TurnEnd {

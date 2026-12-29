@@ -7,6 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Lines, StdinLock};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::time::Duration;
 
 use super::super::runs::wait_for;
@@ -148,6 +149,18 @@ impl Program {
             }
             "mark" => fs::write(self.place.join(text), "").unwrap(),
             "child" => self.child(text),
+            // Goes on for as long as the program does.
+            "write" => {
+                let file = PathBuf::from(text);
+                std::thread::spawn(move || {
+                    loop {
+                        let mut kept = fs::OpenOptions::new();
+                        let mut kept = kept.create(true).append(true).open(&file).unwrap();
+                        kept.write_all(b"tide\n").unwrap();
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                });
+            }
             "leave" => std::process::exit(number as i32),
             // SAFETY: these act on this process alone, which writes nothing
             // to its output afterwards.
@@ -206,10 +219,15 @@ impl Program {
         let mut child = Command::new("/bin/sh");
         let line = match how {
             "stubborn" => "trap '' TERM; while :; do /bin/sleep 1; done",
+            "writing" => "while :; do echo moon >> by-command; /bin/sleep 0.01; done",
             _ => "exec /bin/sleep 300",
         };
         child.args(["-c", line]).stdin(Stdio::null());
         child.stdout(Stdio::null()).stderr(Stdio::null());
+        if how == "writing" {
+            // Real ones give each command a group of its own.
+            child.process_group(0);
+        }
         let mut child = child.spawn().unwrap();
         self.note("processes", &child.id().to_string());
         // Reaps it once it ends.

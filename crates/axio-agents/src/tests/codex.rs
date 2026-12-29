@@ -236,24 +236,19 @@ fn a_whole_turn() {
 }
 
 #[test]
-fn sandbox_and_questions_are_set_for_the_thread_and_for_every_turn() {
-    for (access, policy, sandbox, kind) in [
-        (Access::Read, "never", "read-only", "readOnly"),
+fn a_thread_opens_read_only_and_every_turn_sets_its_sandbox() {
+    for (access, policy, kind) in [
+        (Access::Read, "never", "readOnly"),
         // Every change is asked about, as nothing can be written without.
-        (Access::Review, "on-request", "read-only", "readOnly"),
-        (
-            Access::Alone,
-            "on-request",
-            "workspace-write",
-            "workspaceWrite",
-        ),
+        (Access::Review, "on-request", "readOnly"),
+        (Access::Alone, "on-request", "workspaceWrite"),
     ] {
         let mut script = open(access);
         script.greets();
         let start = script.call("thread/start")["params"].clone();
         assert_eq!(
             (&start["approvalPolicy"], &start["sandbox"]),
-            (&json!(policy), &json!(sandbox))
+            (&json!(policy), &json!("read-only"))
         );
         // The person reviews, whatever the settings say.
         assert_eq!(start["approvalsReviewer"], "user");
@@ -268,6 +263,35 @@ fn sandbox_and_questions_are_set_for_the_thread_and_for_every_turn() {
             assert_eq!(turn["sandboxPolicy"]["networkAccess"], false);
             script.answers("turn/start", json!({ "turn": { "id": "tu" } }));
             script.ends("completed", Value::Null);
+        }
+    }
+}
+
+/// Every message about a thread, from its opening on and past a turn that
+/// may write.
+#[test]
+fn no_thread_is_ever_opened_or_resumed_to_write() {
+    for access in [Access::Read, Access::Review, Access::Alone] {
+        for (resume, method) in [(None, "thread/start"), (Some("th"), "thread/resume")] {
+            let mut setup = setup(access);
+            setup.resume = resume.map(Into::into);
+            let mut script = Script::new(Agent::Codex, setup);
+            script.greets();
+            script.answers(method, json!({ "thread": { "id": "th" } }));
+            for (text, access) in [("one", access), ("two", Access::Alone), ("three", access)] {
+                script.send(text, access);
+                script.answers("turn/start", json!({ "turn": { "id": "tu" } }));
+                script.ends("completed", Value::Null);
+            }
+            script.tell(Command::End);
+            let of_thread = |it: &&Value| it["method"].as_str().unwrap().starts_with("thread/");
+            let sent: Vec<_> = script.sent.iter().filter(of_thread).collect();
+            assert_eq!(script.calls("turn/start"), 3);
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert_eq!(
+                (&sent[0]["method"], &sent[0]["params"]["sandbox"]),
+                (&json!(method), &json!("read-only"))
+            );
         }
     }
 }
@@ -432,6 +456,39 @@ fn a_command_is_asked_about_as_it_stands() {
             script.sent(),
             [json!({ "id": 7, "result": { "decision": "accept" } })]
         );
+    }
+}
+
+#[test]
+fn a_second_question_says_that_it_was_tried() {
+    let run = "item/commandExecution/requestApproval";
+    let edit = "item/fileChange/requestApproval";
+    for (method, more, tried) in [
+        (run, json!({}), false),
+        (
+            run,
+            json!({ "approvalId": null, "reason": "To check" }),
+            false,
+        ),
+        // A command that only a person may allow has an id of its own.
+        (run, json!({ "approvalId": "0b5a9c1e" }), false),
+        (run, json!({ "approvalId": "sandbox-retry:0b5a9c1e" }), true),
+        (
+            run,
+            json!({ "approvalId": "call-1", "kind": "writeStdin" }),
+            false,
+        ),
+        (edit, json!({}), false),
+        (edit, json!({ "reason": null }), false),
+        (edit, json!({ "reason": "command failed; retry?" }), true),
+    ] {
+        let mut params = json!({ "threadId": "th", "turnId": "tu", "itemId": "i",
+            "command": "ls", "cwd": "/work/app" });
+        let fields = more.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(fields);
+        let mut script = working(Access::Alone);
+        script.hear(json!({ "id": 7, "method": method, "params": params }));
+        assert_eq!(script.approval().tried, tried, "{method} {more}");
     }
 }
 

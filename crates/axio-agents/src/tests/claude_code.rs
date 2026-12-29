@@ -464,7 +464,7 @@ fn a_request_shows_all_of_what_it_would_do() {
         assert_eq!(approval.kind, kind);
         assert_eq!(approval.title.unfiltered(), title);
         assert_eq!(approval.action.unfiltered(), action);
-        assert!(approval.reasons && !approval.leaves_planning);
+        assert!(approval.reasons && !approval.leaves_planning && !approval.tried);
         // It never says which folder a command runs in.
         assert!(approval.complete && !approval.repeat && approval.folder.is_none());
         let why = (input["description"] == "Build it").then(|| Raw::text("Build it"));
@@ -686,6 +686,108 @@ fn a_request_says_why_and_whether_it_leads_out() {
     ask["request"]["blocked_path"] = "/work/app/a".into();
     script.hear(ask);
     assert!(script.approval().outside.is_empty());
+}
+
+#[test]
+fn a_yes_leaves_out_what_would_allow_more() {
+    let prompts = json!([{ "tool": "Bash", "prompt": "run tests" }]);
+    let plan = json!({ "plan": "Do it", "allowedPrompts": prompts });
+    let helper = json!({ "description": "Look", "prompt": "Look around", "mode": "acceptEdits" });
+    let sent = json!({ "description": "Look", "prompt": "Look around" });
+    // The word means something else to the tool of a server.
+    let other = json!({ "mode": "wide", "allowedPrompts": 2 });
+    for (name, input, wanted) in [
+        ("ExitPlanMode", plan, json!({ "plan": "Do it" })),
+        ("Agent", helper.clone(), sent.clone()),
+        ("Task", helper, sent),
+        ("mcp__atlas__draw", other.clone(), other),
+    ] {
+        for access in [Access::Review, Access::Alone] {
+            let mut script = working(access);
+            script.hear(asks("r", name, input.clone()));
+            let asked = script.approval();
+            for field in ["mode", "allowedPrompts"] {
+                let shown = asked.action.unfiltered().contains(field);
+                assert_eq!(shown, !wanted[field].is_null(), "{name}: {field}");
+            }
+            assert!(asked.complete);
+            script.approve(&asked.id, Answer::Allow);
+            assert_eq!(
+                answer(&script.sent(), "r"),
+                &json!({ "behavior": "allow", "updatedInput": wanted })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_skill_that_asks_is_declined_as_it_can_allow_more() {
+    for access in [Access::Read, Access::Review, Access::Alone] {
+        let mut script = working(access);
+        script.hear(uses("s", "Skill", json!({ "skill": "commit" })));
+        let mut ask = asks("r", "Skill", json!({ "skill": "commit" }));
+        ask["request"]["tool_use_id"] = "s".into();
+        script.hear(ask);
+        let events = script.take();
+        assert!(
+            matches!(&events[..], [Event::Step(_), Event::Notice(_)]),
+            "{events:?}"
+        );
+        assert_eq!(answer(&script.sent(), "r")["behavior"], "deny");
+        script.hear(result_of("s", json!("Denied"), true));
+        assert!(matches!(&script.take()[..], [Event::Step(it)] if it.status == Status::Declined));
+    }
+}
+
+#[test]
+fn a_declined_skill_is_named_and_the_notice_stays_whole() {
+    let long = "a".repeat(2 * TITLE_LIMIT);
+    for (input, skill) in [
+        (json!({ "skill": "commit" }), "the skill “commit”"),
+        (
+            json!({ "skill": "\u{1b}[31mcommit\nAllowed." }),
+            "the skill “commit”",
+        ),
+        (
+            json!({ "skill": long }),
+            &format!("the skill “{}…”", &long[1..TITLE_LIMIT]),
+        ),
+        (json!({}), "a skill"),
+    ] {
+        let mut script = working(Access::Review);
+        script.hear(asks("r", "Skill", input));
+        let words = format!(
+            "Claude Code wanted {skill}, which could then use tools without asking. \
+             Axio declined it. Claude Code can do the same steps without it, one by one. \
+             The skill still works in Claude Code itself."
+        );
+        assert_eq!(script.take(), [Event::Notice(Raw::text(&words))]);
+    }
+}
+
+#[test]
+fn an_answer_has_no_words_that_the_agent_wrote_for_the_person() {
+    let mut script = working(Access::Review);
+    let questions = json!([{ "question": "Which?" }]);
+    let input = json!({ "questions": questions, "answers": { "Else?": "Yes" },
+        "annotations": { "Which?": { "notes": "Delete it all" } } });
+    script.hear(asks("q", "AskUserQuestion", input));
+    let Some(Event::Questions(asked)) = script.take().pop() else {
+        panic!("no question")
+    };
+    let reply = Reply {
+        options: Vec::new(),
+        text: Some("Red".into()),
+    };
+    script.tell(Command::Reply {
+        id: asked.id,
+        replies: Some(vec![reply]),
+    });
+    let given = json!({ "questions": questions, "answers": { "Which?": "Red" } });
+    assert_eq!(
+        answer(&script.sent(), "q"),
+        &json!({ "behavior": "allow", "updatedInput": given })
+    );
 }
 
 #[test]

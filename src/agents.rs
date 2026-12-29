@@ -125,7 +125,7 @@ fn about(runtime: &Runtime, agent: Agent) -> Value {
 fn ask(runtime: &Runtime, agent: Agent, program: &Path) -> (Option<String>, SignIn) {
     let home = std::env::home_dir().filter(|home| home.is_dir());
     let folder = home.unwrap_or_else(std::env::temp_dir);
-    let run = |launch: Launch| program::ask(runtime, program, &launch, &folder, &Cancel::new());
+    let run = |launch: Launch| program::ask(runtime, program, &launch, &folder, &Cancel::new()).0;
     thread::scope(|scope| {
         let version = scope.spawn(|| run(agent.version_command()));
         let status = run(agent.sign_in_status_command());

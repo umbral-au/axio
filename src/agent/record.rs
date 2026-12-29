@@ -386,7 +386,7 @@ pub(super) fn delivery(parcel: &Parcel, state: &str) -> Value {
 pub(super) fn outcome(cause: Cause) -> (&'static str, Option<&'static str>, u8) {
     match cause {
         Cause::Completed => ("completed", None, 0),
-        Cause::Interrupted => ("interrupted", Some("cancelled"), 130),
+        Cause::Interrupted | Cause::Unattended => ("interrupted", Some("cancelled"), 130),
         _ => ("failed", Some("provider"), 1),
     }
 }
@@ -408,6 +408,7 @@ pub(super) fn cause(cause: Cause) -> Option<&'static str> {
         Cause::TooLarge => "too_large",
         Cause::ProgramChanged => "program_changed",
         Cause::Failed => "agent_error",
+        Cause::Unattended => "unattended",
     })
 }
 

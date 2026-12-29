@@ -11,6 +11,10 @@ const STOP: Duration = Duration::from_millis(5200);
 
 /// Stops the turn and checks that all of it is over in time.
 fn stop(w: &Workspace, turn: &mut Turn) -> Vec<Value> {
+    stop_and_say(w, turn, "complete")
+}
+
+fn stop_and_say(w: &Workspace, turn: &mut Turn, cleanup: &str) -> Vec<Value> {
     let asked = Instant::now();
     turn.stop();
     let events = turn.end();
@@ -22,7 +26,7 @@ fn stop(w: &Workspace, turn: &mut Turn) -> Vec<Value> {
         (&result["stop"], &result["cause"]),
         (&json!("cancelled"), &Value::Null)
     );
-    assert_eq!(result["cleanup"], "complete");
+    assert_eq!(result["cleanup"], cleanup);
     gone(w);
     events
 }
@@ -92,6 +96,75 @@ fn a_stop_while_a_question_is_open_allows_nothing() {
         (&json!("item.completed"), &json!("cancelled"))
     );
     assert_eq!(text["item"]["text"], "I tidy up, ");
+}
+
+/// Codex asks again about a step when its first try did not get through.
+#[test]
+fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
+    let line = "make tidy";
+    // What the agent does after its second question, and what is decided.
+    let stopped = json!({"await": "never"});
+    let ended = codex::command("c", line, "declined");
+    for (then, declined) in [(&stopped, false), (&stopped, true), (&ended, true)] {
+        let w = Workspace::new();
+        let folder = w.work().canonicalize().unwrap();
+        let ask = |request| codex::ask(request, "c", line, folder.to_str().unwrap());
+        let mut script = codex::open();
+        script.extend([
+            codex::command("c", line, "inProgress"),
+            ask(7),
+            codex::answer(7),
+            ask(8),
+        ]);
+        if declined {
+            script.extend([codex::answer(8), json!({"mark": "told"})]);
+        }
+        script.push(then.clone());
+        script.push(json!({"await": "never"}));
+        let mut turn = launch(&w, "codex", "review", &script);
+        turn.asked(1);
+        yes(&turn.dir, 1);
+        turn.asked(2);
+        if declined {
+            reply(&turn.dir, 2, &json!({"request": 2, "allow": false}));
+            marked(&w, "told");
+        }
+        if *then == ended {
+            event(&turn, &json!({"type": "item.completed"}));
+        }
+        let events = stop(&w, &mut turn);
+        let case = format!("{declined} {then}");
+        assert_eq!(last_step(&events)["status"], "interrupted", "{case}");
+        let results = records(&w).into_iter().filter(|it| it["kind"] == "item");
+        let results = results.map(|it| it["body"].clone());
+        let results: Vec<_> = results.filter(|it| it["type"] == "tool_result").collect();
+        assert!(!results.is_empty(), "{case}");
+        let unsure = |it: &Value| it["status"] == "interrupted";
+        assert!(results.iter().all(unsure), "{case}: {results:?}");
+    }
+}
+
+/// The first question can come after a try that the sandbox stopped.
+#[test]
+fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
+    for (tried, told) in [(true, "interrupted"), (false, "not_run")] {
+        let w = Workspace::new();
+        let folder = w.work().canonicalize().unwrap();
+        let mut ask = codex::ask(7, "c", "make tidy", folder.to_str().unwrap());
+        if tried {
+            ask["say"]["params"]["approvalId"] = "sandbox-retry:1".into();
+        }
+        let mut script = codex::open();
+        script.extend([
+            codex::command("c", "make tidy", "inProgress"),
+            ask,
+            json!({"await": "never"}),
+        ]);
+        let mut turn = launch(&w, "codex", "review", &script);
+        turn.asked(1);
+        let events = stop(&w, &mut turn);
+        assert_eq!(last_step(&events)["status"], told);
+    }
 }
 
 #[test]
@@ -233,17 +306,22 @@ fn a_stop_after_the_answer_ends_what_still_runs_and_names_it() {
 
 #[test]
 fn what_nobody_announced_is_ended_and_told() {
-    let w = Workspace::new();
-    let mut script = claude::whole("Done.");
-    script.push(json!({"child": "plain"}));
-    let mut turn = launch(&w, "claude", "review", &script);
-    let events = turn.end();
-    assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
-    assert_eq!(
-        notices(&events),
-        ["Claude Code left something running, which was ended."]
-    );
-    gone(&w);
+    // One in the agent's own group and one that has a group of its own.
+    for child in ["plain", "writing"] {
+        let w = Workspace::new();
+        let mut script = vec![json!({ "child": child })];
+        script.extend(claude::whole("Done."));
+        let mut turn = launch(&w, "claude", "review", &script);
+        let events = turn.end();
+        assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
+        assert_eq!(result(&events)["cleanup"], "complete");
+        assert_eq!(
+            notices(&events),
+            ["Claude Code left something running, which was ended."],
+            "{child}"
+        );
+        gone(&w);
+    }
 }
 
 #[test]
@@ -425,16 +503,14 @@ fn error_output_that_cannot_be_kept_changes_nothing() {
 }
 
 #[test]
-fn a_stop_while_the_agent_tells_its_version_waits_for_its_end() {
+fn a_stop_while_the_agent_tells_its_version_leaves_its_end_open() {
     let w = Workspace::new();
     install(&w, "claude", &claude::whole("Never."));
-    // It never gets to say its version.
-    let version = std::ffi::CString::new(w.0.join("agent/version").to_str().unwrap()).unwrap();
-    // SAFETY: the path is a string that outlives the call.
-    assert_eq!(unsafe { libc::mkfifo(version.as_ptr(), 0o600) }, 0);
+    keep_the_version(&w);
     let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
     marked(&w, "processes");
-    let events = stop(&w, &mut turn);
+    // Nothing waits for that program once it is told to end.
+    let events = stop_and_say(&w, &mut turn, "unknown");
     assert_eq!(delivered(&events), ["not_arrived"]);
 }
 

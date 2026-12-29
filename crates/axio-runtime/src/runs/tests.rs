@@ -314,8 +314,36 @@ fn a_word_for_a_working_agent_is_read_once_it_is_whole() {
         "not json\n".to_owned(),
     ] {
         put(&dir.join("steer-2"), &text);
-        assert!(run.steer(2).is_err(), "{text}");
+        assert_eq!(kind(&run, 2), io::ErrorKind::InvalidInput, "{text}");
     }
+}
+
+/// A reader goes on to the next word only after one that is no good itself.
+#[test]
+#[cfg(unix)]
+fn a_word_that_cannot_be_used_is_told_from_a_folder_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path, mode: u32| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let data = Data::new();
+    let dir = data.turn("steered", &about(example()));
+    let (run, _) = Run::open_for_agent(&data.0, "steered").unwrap();
+    let word = json!({"steer":1, "message":MESSAGE, "text":"One"});
+    put(&dir.join("steer-1"), &format!("{word}\n"));
+    mode(&dir.join("steer-1"), 0o666);
+    std::os::unix::fs::symlink("steer-1", dir.join("steer-2")).unwrap();
+    for number in [1, 2] {
+        assert_eq!(kind(&run, number), io::ErrorKind::InvalidInput, "{number}");
+    }
+    mode(&dir, 0);
+    let unreadable = [1, 2, 3].map(|number| kind(&run, number));
+    mode(&dir, 0o700);
+    assert_eq!(unreadable, [io::ErrorKind::PermissionDenied; 3]);
+}
+
+fn kind(run: &Run, number: u64) -> io::ErrorKind {
+    run.steer(number).expect_err("an error").kind()
 }
 
 /// Between a look at who is there and the note of what was allowed, a window
@@ -345,4 +373,46 @@ fn a_turn_allows_only_while_it_has_the_place_of_the_window() {
     // The window is let in again.
     let window = File::open(dir.join("desktop")).unwrap();
     assert!(window.try_lock_shared().is_ok());
+}
+
+#[test]
+fn a_turn_is_abandoned_when_no_window_follows_it_and_none_left_word() {
+    let data = Data::new();
+    let mut sent = about(example());
+    sent["mode"] = "alone".into();
+    let dir = data.turn("alone", &sent);
+    let (run, _) = Run::open_for_agent(&data.0, "alone").unwrap();
+    assert!(run.abandoned(), "none ever came");
+    let window = File::open(dir.join("desktop")).unwrap();
+    window.lock_shared().unwrap();
+    assert!(!run.abandoned(), "one is there");
+    drop(window);
+    assert!(run.abandoned(), "it went without a word");
+    put(&dir.join("keep"), "{\"seen\":0}\n");
+    assert!(!run.abandoned(), "the user let it work on");
+    put(&dir.join("keep"), "{\"seen\":0}");
+    assert!(run.abandoned(), "nobody can tell what they chose");
+    put(&dir.join("stop"), "");
+    assert!(!run.abandoned(), "the user stopped it");
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_lock_that_cannot_be_tried_says_nothing_about_its_turn() {
+    // Neither system locks these.
+    #[cfg(target_os = "linux")]
+    let odd = {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).custom_flags(libc::O_PATH);
+        options.open("/").unwrap()
+    };
+    #[cfg(target_os = "macos")]
+    let odd = File::from(std::os::fd::OwnedFd::from(io::pipe().unwrap().0));
+    let turn = Seen {
+        id: "one".into(),
+        sent: None,
+        dir: PathBuf::new(),
+    };
+    assert_eq!(turn.held(&odd), State::Unknown);
 }

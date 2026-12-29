@@ -30,7 +30,7 @@
 //! | `agent.ready` | Once: `name`, `version`, `model`, `effort`, `can` with `resume`, `steer`, `pictures`, `plan`, `effort`, `reasons`, `usage` and `read_only`, and `models`, each with `id`, `name` and `efforts` |
 //! | `agent.can` | `can` as in `agent.ready`, when it changes after that |
 //! | `item.started`, `item.delta`, `item.completed` | A `message` or `reasoning`, as in a turn of Axio's own |
-//! | `item.started`, `item.updated`, `item.completed` | An `agent_step`, whole each time, so the last one counts: `kind` (`read`, `search`, `edit`, `run`, `web` or `other`), `title`, `target`, `outside`, true if it names a path outside the folder, and then `places`, those paths, `actor` for a helper of the agent: `id`, a text that no other helper of the chat has, `parent` and `name`. At its end `status` (`done`, `failed`, `declined`, `interrupted` or `not_run`), `output` and `omitted`, the bytes left out |
+//! | `item.started`, `item.updated`, `item.completed` | An `agent_step`, whole each time, so the last one counts: `kind` (`read`, `search`, `edit`, `run`, `web` or `other`), `title`, `target`, `outside`, true if it names a path outside the folder, and then `places`, those paths, `actor` for a helper of the agent: `id`, a text that no other helper of the chat has, `parent` and `name`. At its end `status` (`done`, `failed`, `declined`, `interrupted` or `not_run`), which is `declined` or `not_run` only if none of it can have run, `output` and `omitted`, the bytes left out |
 //! | `agent.plan` | `steps`, all of them each time: `text` and `state` (`pending`, `active` or `done`) |
 //! | `desktop.review` | A question about one action: `request`, `id` of its step if known, `tool` (always `agent`), `kind`, `title`, `action`, `folder`, `why`, `actor`, `outside` and `places` as in a step, `repeat` for a command that may be allowed again when text, folder and actor are the same, and `note` when the agent takes words with a refusal. An action over the limit has `part` and `omitted` in place of `action` |
 //! | `desktop.question` | `request`, `actor` and up to four `questions`: `text`, up to eight `options` with `label` and `detail`, `many` when several may be chosen, `free` when words may be given |
@@ -41,14 +41,16 @@
 //! | `agent.delivery` | `message` or `steer`, and the `state` of it: `arrived`, `not_arrived` or `unknown`. Only what did not arrive may be sent again. A `steer` that none names was never read |
 //! | `agent.notice` | `text`, one short line |
 //! | `turn.ended` | `outcome` and `stop` |
-//! | `result` | The last line, as in a turn of Axio's own, with `cause` and `next` for a turn that failed, and `cleanup`: `complete`, `incomplete` or `unknown`. It never has `desktop_turn`, since Axio cannot undo what another program did. A `text` that is too long for the line is cut |
+//! | `result` | The last line, as in a turn of Axio's own, with `cause` and `next` for a turn that failed, and `cleanup`: `complete`, `incomplete` or `unknown`, which is all that is said unless the end was seen. It never has `desktop_turn`, since Axio cannot undo what another program did. A `text` that is too long for the line is cut |
 //!
 //! `cause` is `not_installed`, `too_old`, `not_signed_in`, `start_timeout`,
 //! `silent`, `crashed`, `protocol`, `limit`, `conversation_lost`,
 //! `cannot_read_only`, `folder_busy`, `too_large`, `program_changed` or
 //! `agent_error`, and `next` says in one sentence what to do about it. After
 //! `conversation_lost`, `folder_busy`, `too_large` and `program_changed`
-//! nothing was sent.
+//! nothing was sent. A turn that was stopped because [nobody followed
+//! it](#the-end) has the outcome `interrupted`, the cause `unattended` and no
+//! `next`.
 //!
 //! Other events can follow while a question is open, since an agent can work
 //! on several things at once.
@@ -98,10 +100,19 @@
 //!
 //! Work that the agent said still runs is part of the turn. Stop has one
 //! deadline of 5 seconds for everything: the agent is interrupted in its own
-//! way, its process group ends 2 seconds later, and the log and the result
-//! are written in what is left. An end that the agent reported before that
+//! way, its process group and [what left it](axio_runtime::process::Strays)
+//! end 2 seconds later, and the log and the result are written in what is
+//! left. An end that the agent reported before that
 //! stays what it was. What still ran then, or was never announced, is ended
 //! and named in an `agent.notice`, which says "by force" only if it was.
+//!
+//! An agent that can act without a question does not wait when nobody is
+//! there to answer. So in a turn that works without asking, this process
+//! looks for a window all the time. If none follows the turn and none left
+//! `keep` or `stop`, as after a crash, it stops the turn in the same way, and
+//! before the agent is started it starts none. What was changed until then
+//! stays. `error` says that, and that the turn was stopped only if `cleanup`
+//! is `complete`. The chat can go on with another turn.
 
 use std::ffi::OsString;
 use std::fs::File;
