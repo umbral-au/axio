@@ -371,6 +371,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Fixed
 
+- A long turn goes on after Axio compacts the conversation in the middle
+  of it. The next requests no longer carry what the model thought before
+  the compaction or while it wrote the summary. The newest Claude models
+  refuse a request that does.
+  ([#248](https://github.com/umbral-au/axio/pull/248))
 - Smaller things that got in the way in [Desktop](desktop/README.md):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
   - A click anywhere in the prompt box puts the cursor in it, and so does

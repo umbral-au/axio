@@ -915,9 +915,11 @@ describes.
   turn's prompt and items follow.
 - **Reasoning replay.** With reasoning on, each reply's encrypted
   reasoning is kept for the rest of the turn. A later request sends the
-  n-th reasoning item of the transcript back with its encrypted content
-  only if it is the n-th one decoded and its text is unchanged.
-  Otherwise it is left out. Step 1 starts a new turn. Reasoning of
+  turn's reasoning items back as the latest ones decoded, in order, each
+  with its encrypted content and only while its text is unchanged.
+  Otherwise it is left out. Step 1 starts a new turn. After a
+  [compaction](#instructions-and-compaction) the turn's reasoning so far
+  is forgotten, the summary's own included. Reasoning of
   earlier turns is never sent, since its encrypted content is not kept.
 - **Credentials.** OpenAI uses `OPENAI_API_KEY` or its saved key. A key must be visible ASCII, cannot be printed
   and travels only in the authorization header to the configured
@@ -1055,10 +1057,12 @@ cancellation and failure handling.
   The Messages API has no prompt cache key; the codec's markers do that
   work.
 - **Thinking replay.** Each reply's thinking blocks are kept for the
-  rest of the turn. A later request sends the n-th reasoning item of the
-  transcript back as the n-th block decoded, with its signature or
+  rest of the turn. A later request sends the turn's reasoning items back
+  as the latest blocks decoded, in order, each with its signature or
   redacted data, only while its text is unchanged. Step 1 starts a new
-  turn.
+  turn. A signature covers the conversation before its block, so after a
+  [compaction](#instructions-and-compaction) the turn's thinking so far is
+  forgotten, the summary's own included.
 - **Conversation.** The conversation before the turn comes before the
   prompt, as in the Responses provider: earlier prompts and compaction
   summaries as user text, then messages, tool calls and results.

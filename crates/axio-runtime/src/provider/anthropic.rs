@@ -13,8 +13,8 @@ use axio_anthropic::{
 use axio_core::{Entry, Item, Status, Stop, Stream};
 
 use super::{
-    Class, Failure, Key, Outcome, Policy, Retry, checked_endpoint, images, open, post, retry,
-    settle, settled,
+    Class, Failure, Key, Outcome, Policy, Retry, checked_endpoint, images, latest, open, post,
+    retry, settle, settled,
 };
 use crate::models;
 use crate::reasoning::Level;
@@ -126,6 +126,12 @@ impl Messages {
         self.failure
     }
 
+    /// Forgets the turn's thinking, once a compaction has replaced part of
+    /// the conversation before it: a signature covers everything earlier.
+    pub fn forget(&mut self) {
+        self.replay.clear();
+    }
+
     /// Runs one step of [`axio_core::Turn::run_steps`]: sends the request
     /// and streams the reply into Core. Step 1 starts a new turn. A failure
     /// ends the turn with [`Stop::Provider`] and is kept for
@@ -198,11 +204,11 @@ impl Messages {
     /// conversation before the turn, the prompt and the turn's items.
     /// Prompts and summaries go as user text, a prompt after its pictures;
     /// one that follows tool results joins their user message, after them.
-    /// The n-th reasoning item of the turn is the n-th thinking block this
-    /// provider decoded in it; it is sent back only while its text is
-    /// unchanged. Earlier turns' thinking is left out, as its signature is
-    /// not kept. Blank messages are left out, since the API refuses blank
-    /// text.
+    /// The turn's latest reasoning items are the thinking blocks this
+    /// provider decoded in it, in order, and each is sent back only while its
+    /// text is unchanged. Thinking from before a compaction or of earlier
+    /// turns is left out, as its signature no longer holds or is not kept. Blank
+    /// messages are left out, since the API refuses blank text.
     fn body(&self, request: &axio_core::Request<'_>) -> Result<Vec<u8>, Failure> {
         let tools: Vec<Tool<'_>> = request
             .tools
@@ -229,7 +235,7 @@ impl Messages {
             }
         }
         input.push(user(&mut shown, request.prompt));
-        let mut replay = self.replay.iter();
+        let mut replay = latest(&self.replay, request.items);
         for item in request.items {
             push(&mut input, item, Some(&mut replay));
         }
@@ -276,13 +282,13 @@ fn user<'a>(images: &mut &'a [Image], text: &'a str) -> Input<'a> {
 fn push<'a>(
     input: &mut Vec<Input<'a>>,
     item: &'a Item,
-    replay: Option<&mut std::slice::Iter<'a, Thinking>>,
+    replay: Option<&mut dyn Iterator<Item = Option<&'a Thinking>>>,
 ) {
     match item {
         Item::Steer { text } => input.push(Input::User(text)),
         Item::Message { text } if !text.trim().is_empty() => input.push(Input::Assistant(text)),
         Item::Reasoning { text } => {
-            if let Some(thinking) = replay.and_then(Iterator::next)
+            if let Some(Some(thinking)) = replay.and_then(Iterator::next)
                 && thinking.matches(text)
             {
                 input.push(Input::Thinking(thinking));
