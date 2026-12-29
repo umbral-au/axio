@@ -37,10 +37,10 @@ fn config(addr: SocketAddr) -> Config {
     .unwrap()
 }
 
-fn observed(config: Config) -> (Config, Receiver<Phase>) {
+fn observed(config: Config) -> (Config, Receiver<(Phase, Instant)>) {
     let (sender, phases) = mpsc::channel();
     let observe: Arc<dyn Fn(Phase) + Send + Sync> = Arc::new(move |phase| {
-        let _ = sender.send(phase);
+        let _ = sender.send((phase, Instant::now()));
     });
     let config = Config {
         observe: Some(observe),
@@ -49,8 +49,14 @@ fn observed(config: Config) -> (Config, Receiver<Phase>) {
     (config, phases)
 }
 
-fn entered(phases: &Receiver<Phase>, phase: Phase) {
-    while phases.recv_timeout(BOUND).expect("a phase") != phase {}
+/// Waits until the exchange has entered `phase`, and returns when it did.
+fn entered(phases: &Receiver<(Phase, Instant)>, phase: Phase) -> Instant {
+    loop {
+        let (now, at) = phases.recv_timeout(BOUND).expect("a phase");
+        if now == phase {
+            return at;
+        }
+    }
 }
 
 fn url(tls: bool, host: &str, addr: SocketAddr) -> String {
@@ -523,13 +529,11 @@ fn a_truncated_body_is_a_network_failure() {
     assert_released(runtime);
 }
 
+/// Only the deadline that has to pass is short, and its time counts from its
+/// own phase, since a TLS handshake can take longer on a busy machine.
 #[test]
 fn each_deadline_ends_the_request_as_a_network_failure() {
-    let short = Deadlines {
-        connect: SHORT,
-        response: SHORT,
-        idle: SHORT,
-    };
+    let usual = Deadlines::default();
     let timed_out = |error: Error, phase, started: Instant| {
         assert_eq!(
             (error.kind(), error.phase()),
@@ -542,6 +546,10 @@ fn each_deadline_ends_the_request_as_a_network_failure() {
     };
 
     let backlog = Backlog::new();
+    let short = Deadlines {
+        connect: SHORT,
+        ..usual
+    };
     let runtime = Runtime::start(Config::default().deadlines(short)).unwrap();
     let started = Instant::now();
     let request = Request::new("GET", &format!("http://{}/", backlog.addr)).unwrap();
@@ -553,24 +561,30 @@ fn each_deadline_ends_the_request_as_a_network_failure() {
     assert_released(runtime);
 
     let server = Server::start(true, Stall::Head, CHUNKS);
-    let runtime = Runtime::start(config(server.addr).deadlines(short)).unwrap();
-    let started = Instant::now();
-    timed_out(
-        failure(runtime.fetch(get(true, server.addr), &Cancel::new())),
-        Phase::Request,
-        started,
-    );
+    let short = Deadlines {
+        response: SHORT,
+        ..usual
+    };
+    let (observing, phases) = observed(config(server.addr).deadlines(short));
+    let runtime = Runtime::start(observing).unwrap();
+    let error = failure(runtime.fetch(get(true, server.addr), &Cancel::new()));
+    timed_out(error, Phase::Request, entered(&phases, Phase::Request));
     server.closed();
     assert_released(runtime);
 
     let server = Server::start(true, Stall::Body, CHUNKS);
-    let runtime = Runtime::start(config(server.addr).deadlines(short)).unwrap();
+    let short = Deadlines {
+        idle: SHORT,
+        ..usual
+    };
+    let (observing, phases) = observed(config(server.addr).deadlines(short));
+    let runtime = Runtime::start(observing).unwrap();
     let mut response = runtime
         .fetch(get(true, server.addr), &Cancel::new())
         .unwrap();
     assert_eq!(read_exactly(&mut response, PREFIX.len()), PREFIX);
-    let started = Instant::now();
-    timed_out(failure(response.chunk()), Phase::Body, started);
+    let error = failure(response.chunk());
+    timed_out(error, Phase::Body, entered(&phases, Phase::Body));
     server.closed();
     drop(response);
     assert_released(runtime);
