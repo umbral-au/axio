@@ -534,7 +534,8 @@ itself.
   and memory, away from the window. A reader that fails or panics refuses
   the picture and nothing else.
 - **Kept with the chat.** Sent pictures stay in the data folder until the
-  chat's files are deleted, like file contents kept for undo.
+  chat is [deleted](architecture.md#deletion), like file contents kept for
+  undo.
 - **Scope.** The approval covers Axio Desktop. The CLI and its crates
   check a picture without decoding it and gain no package.
 

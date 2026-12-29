@@ -1727,7 +1727,10 @@ rebuilding the conversation; a newer reader on an older log sees no
 undoable changes. Prior and written file bytes are stored atomically in
 private content-addressed files under `blobs/<sha256>` (0700 directory,
 0600 files, no symlinks) beside `sessions/`. Resuming never opens blob
-files, and `/undo` verifies each blob's SHA-256 before restoring it.
+files, and `/undo` verifies each blob's SHA-256 before restoring it. A
+record that names a blob, in this or a later format, writes its digest as
+64 lowercase hexadecimal digits, because [deletion](#deletion) looks for
+those.
 Live turns and replay both track whether each write started with the
 previous write's exact bytes. A broken chain or a command touching the
 same file prevents restoring it, even if the final bytes match.
@@ -1877,6 +1880,47 @@ nightly and when started by hand. It reports the median in the job summary and f
 past 50 ms. Pull requests skip it, since wall time on shared runners is
 too noisy to gate them.
 
+### Deletion
+
+`Store::delete` removes one session. It takes the session's lock and a
+version from `Store::contents`, the SHA-256 of the whole log, so it only
+deletes what the user was shown. A session that is in use, changed or
+written in a newer format stays.
+
+- **One step counts.** Renaming `<id>.jsonl` to `<id>.deleting` deletes
+  the session. A process that stops before it leaves the session whole.
+  After it, no command finds the session.
+- **Then what it used.** The renamed log still says which blobs it named.
+  Those that no other log in the folder names are removed, then
+  `<id>.outputs`, the lock file and `<id>.deleting` last. Other logs are
+  searched for the digests as plain text, so a damaged log or one in a
+  newer format protects its blobs as well.
+- **Blobs that are being kept.** A writer holds `.blobs.lock` in the
+  sessions folder, shared, from before it stores a blob until the record
+  that names it is written. A deletion takes the same lock alone while
+  it looks for unused blobs and removes them.
+- **After a stop.** `Store::finish_deletions` finishes what a
+  `<id>.deleting` shows to be unfinished. Each turn and each `axio
+  sessions` command does so first, and Desktop runs one when it starts and
+  finds such a file.
+
+`axio sessions delete ID` prints what `Store::contents` found and a token,
+and deletes nothing. The same command with `--snapshot TOKEN` deletes. It
+accepts only the whole ID. With `--json` it reports files that could not
+be removed as `left`.
+
+Before Desktop calls it with the token, it removes its own copies about
+the chat: the row in `chats.json`, drafts, queued follow-ups and the
+entries in the lists of recent and open projects. A crash in between
+therefore loses the chat's name but never keeps a name or draft of a
+deleted chat. If the engine refuses, the chat returns to the window with
+all of them. If its answer is lost, Desktop asks for the session in the
+list to learn what happened.
+
+The [tests](../crates/axio-runtime/src/session/tests/delete.rs) stop a
+deletion before each change on disk, finish it and compare the folder with
+one in which the session never was.
+
 ### Listing and export
 
 `axio sessions` reads the headers of the logs in the data folder and
@@ -1921,9 +1965,10 @@ drops one row for each new one: the oldest whose session was missing from
 the latest list, or else the oldest that is only archived. A change time
 later than the clock counts as now. Opening a project finds its chats by
 their hashes, without reading other sessions. Removing the project also
-deletes this file. The file can contain sensitive names even with the
-draft store’s text filter. It uses owner-only permissions on Unix and
-per-user encryption on Windows. Session logs remain unchanged.
+deletes this file, and [deleting a session](#deletion) its row. The file can
+contain sensitive names even with the draft store’s text filter. It uses
+owner-only permissions on Unix and per-user encryption on Windows. Session
+logs remain unchanged.
 
 `--offset` skips matching sessions in this folder. `--limit` bounds the
 remaining rows, 50 by default, and an older remainder is counted on

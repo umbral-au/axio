@@ -444,6 +444,14 @@ use the returned snapshot with `--page N --snapshot TOKEN` to read
 an earlier page. Use `--page all --snapshot TOKEN` for
 [one JSON line per page](docs/architecture.md#listing-and-export).
 
+`axio sessions delete ID` shows what deleting a session of this folder
+would take with it and deletes nothing yet. It prints the command that
+goes ahead. That command deletes the session for good, with its pictures,
+saved output and the file versions kept for undo, unless the session
+changed since or is in use. What another session uses stays, and Axio
+never touches your project files. Your provider can still have a copy of
+what you sent.
+
 `axio runs` lists the turns that Axio Desktop started and that have not
 ended, in every project, also after you closed it. Each row shows how
 long the turn has worked, or waited for your answer, and what it does,

@@ -44,6 +44,12 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   known to read pictures gets nothing. They stay with the chat, and
   export names them with their size.
   ([#246](https://github.com/umbral-au/axio/pull/246))
+- [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
+  a session with [`axio sessions delete ID`](README.md#sessions). Axio
+  first shows what goes with it, such as pictures and saved command
+  output, and names the files in which it can no longer undo a change.
+  What another chat uses stays, and so do your project files.
+  ([#247](https://github.com/umbral-au/axio/pull/247))
 - [Allow a command in one chat](desktop/README.md#choose-what-the-agent-may-do)
   in Desktop. **Allow in chat…** shows the whole command and then stops
   asking when the agent wants exactly the same one in that chat. Your deny

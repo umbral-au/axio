@@ -1419,7 +1419,8 @@ of OpenCode Go and of a ChatGPT plan.
 - Pictures in a draft stay in this window. A recovery copy keeps the text
   without them, and closing says so.
 - Sent pictures stay in Axio's data folder, in `blobs`, readable only by
-  you. If the file of one is missing later, the chat goes on without it.
+  you, until you [delete the chat](#delete-a-chat). If the file of one is
+  missing later, the chat goes on without it.
 
 ### Choose what the agent may do
 
@@ -1731,7 +1732,7 @@ may have no selectable match. Closing the search drops the excerpts.
 Use the title menu to pin, rename or archive a chat. Clear a custom
 name and choose **Reset** to use the original title again. Choose a row
 in **Archived chats** to restore it. Archiving leaves the saved session
-intact.
+intact. To remove it from your device, [delete the chat](#delete-a-chat).
 
 Axio keeps these choices for the next launch, for up to 1,024 chats in
 each folder. A new chat is included once its first turn has a saved session.
@@ -1777,6 +1778,31 @@ newer formats cannot be opened here. Loading history sends no prompt.
 To continue in the CLI, choose **Copy ID** from the title menu and use
 `axio --session ID` in the same folder. The CLI uses its own permission
 settings when you resume there.
+
+## Delete a chat
+
+Open the chat and choose **… → Delete…**, or **Delete chat…** in Commands.
+Axio looks at what the chat holds and asks first. **Keep chat** is the
+default. The question names:
+
+- its turns, pictures and saved command output,
+- an unsent message and queued follow-ups, which go too,
+- the files in which Axio can still undo a change of this chat. It can't
+  afterwards. The files in your project stay as they are.
+
+This can't be undone. Axio also forgets the chat's name, pin, draft and
+queue copies and its place in the lists of recent and saved chats. A
+picture or file version that another chat uses stays. Your provider can
+still have a copy of what you sent, and so can your own backups.
+
+Stop a chat that is at work first. If the chat changed after you were
+asked, or another program uses it, nothing is deleted. If your computer
+stops in the middle, the chat is either still there or gone. A chat that
+is still there can have lost its name, pin and draft. Axio removes what
+is left of one that is gone the next time it starts.
+
+A damaged chat can't be opened here. Delete it with
+[`axio sessions delete ID`](../README.md#sessions).
 
 ## Queue follow-ups
 
@@ -2308,6 +2334,9 @@ It also checks terminal selection during small trackpad movements and measures t
 controls in a 470-pixel-high window at three text sizes.
 The native macOS Quit test uses a disposable
 window that first refuses and then accepts a system quit request.
+Another process sends made-up pictures in two chats and deletes both, by
+way of a kept chat, a turn at work and a chat that another program uses. It
+then searches everything Axio saved for what the first one held.
 Two launches without project arguments test recent
 projects, recovery, delayed chat loading, file focus and forgotten shortcuts.
 Another process pages through 53 sessions made with the bundled CLI,
