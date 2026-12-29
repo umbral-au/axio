@@ -740,6 +740,31 @@ fn a_skill_that_asks_is_declined_as_it_can_allow_more() {
 }
 
 #[test]
+fn a_declined_skill_is_named_and_the_notice_stays_whole() {
+    let long = "a".repeat(2 * TITLE_LIMIT);
+    for (input, skill) in [
+        (json!({ "skill": "commit" }), "the skill “commit”"),
+        (
+            json!({ "skill": "\u{1b}[31mcommit\nAllowed." }),
+            "the skill “commit”",
+        ),
+        (
+            json!({ "skill": long }),
+            &format!("the skill “{}”", &long[..64]),
+        ),
+        (json!({}), "a skill"),
+    ] {
+        let mut script = working(Access::Review);
+        script.hear(asks("r", "Skill", input));
+        let words = format!(
+            "Claude Code wanted {skill}, which could then use tools without asking. \
+             Axio declined it. It still works in Claude Code itself."
+        );
+        assert_eq!(script.take(), [Event::Notice(Raw::text(&words))]);
+    }
+}
+
+#[test]
 fn an_answer_has_no_words_that_the_agent_wrote_for_the_person() {
     let mut script = working(Access::Review);
     let questions = json!([{ "question": "Which?" }]);
