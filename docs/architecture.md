@@ -726,7 +726,9 @@ files.
 
 The [tests](../tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
-search path that holds nothing else. They run on macOS and Linux.
+search path that holds nothing else. They run on macOS, Linux and Windows,
+except for the few that need something only Unix has, such as a limit for
+the size of a file or a request to stop that a program can ignore.
 
 ## Data flow
 
