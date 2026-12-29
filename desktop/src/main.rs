@@ -310,6 +310,7 @@ enum Command {
     ApplyTitle,
     Search,
     CancelField,
+    PullRequest(changes::pull_request::Action),
     LoadSaved,
     SearchSaved,
     SearchMessages,
@@ -478,6 +479,7 @@ struct Axio {
     document_search: find::Options,
     find_revision: u64,
     replacement: Option<Editor>,
+    pulls: changes::pull_request::Pulls,
     find: Option<find::Surface>,
     find_count: String,
     page_find: find::History,
@@ -763,6 +765,7 @@ impl Axio {
             app.cancel_voice();
             app.speech.model.stop();
             app.signing_in = None;
+            app.pulls.stop();
             #[cfg(feature = "voice-local")]
             app.interrupt_reply();
             app.stop_agents();
@@ -831,6 +834,7 @@ impl Axio {
             document_search: Default::default(),
             find_revision: 0,
             replacement: None,
+            pulls: Default::default(),
             find: None,
             find_count: String::new(),
             page_find: find::History::default(),
@@ -2460,6 +2464,7 @@ impl Axio {
             Command::Rename => self.show_field(Field::Rename, window, cx),
             Command::ApplyTitle => self.apply_title(window, cx),
             Command::CancelField => self.cancel_field(window, cx),
+            Command::PullRequest(action) => self.pull_request(action, window, cx),
             Command::Pin => {
                 self.project_mut().chat_mut().pinned = !self.project().chat().pinned;
                 self.remember_current(self.project().selected);

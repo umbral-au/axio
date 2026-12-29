@@ -1,7 +1,7 @@
 // Signs in to ChatGPT through the real buttons and questions, starting from a
 // message that has no model. A made-up tool stands in for the one that opens
 // the browser, so nothing leaves the device.
-use super::access::{answer, clear_draft, until};
+use super::access::{answer, choose, clear_draft, next_question, until};
 use super::interaction::draw;
 use super::pictures::{act, says, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
@@ -9,6 +9,7 @@ use crate::runner::press;
 use std::path::{Path, PathBuf};
 
 const DRAFT: &str = "Which reef is this?";
+const QUESTION: &str = "Sign in with ChatGPT";
 
 fn picker(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<(String, String)> {
     handle
@@ -22,16 +23,11 @@ fn picker(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<(String, String)
         .unwrap()
 }
 
-async fn asked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    until(handle, cx, "a question", |app| app.confirming).await;
-    draw(handle, cx);
-}
-
 /// Agrees to open the browser and waits for the stand-in to notice.
 async fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
     let log = tool.with_file_name("asked");
     let before = std::fs::read_to_string(&log).unwrap_or_default();
-    asked(handle, cx).await;
+    next_question(handle, cx, QUESTION).await;
     answer(handle, cx, 1).await;
     until(handle, cx, "the browser", |app| {
         app.signing_in.as_ref().is_some_and(|a| a.waiting())
@@ -128,7 +124,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| assert_eq!(app.notice.problem, None))
         .unwrap();
     act(handle, cx, Command::SignIn);
-    asked(handle, cx).await;
+    next_question(handle, cx, "Waiting for your browser").await;
     answer(handle, cx, 0).await;
     browser("approve");
     ended(handle, cx).await;
@@ -161,9 +157,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     remembered(handle, cx, &tool);
     act(handle, cx, Command::Ask);
-    asked(handle, cx).await;
-    answer(handle, cx, 2).await;
-    asked(handle, cx).await;
+    next_question(handle, cx, "OpenAI API key").await;
+    choose(handle, cx, 2);
+    next_question(handle, cx, QUESTION).await;
     answer(handle, cx, 0).await;
 
     // One that still waits ends with the app. The check script looks at that.

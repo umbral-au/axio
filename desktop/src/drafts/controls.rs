@@ -424,6 +424,7 @@ impl Axio {
             self.fail("Project kept. Finish active tasks and check the recovery folder.");
             return;
         }
+        self.keep_pulls();
         if let Some(data) = remove_from {
             self.recent = recent::load(data, now()).unwrap_or_default();
         }
