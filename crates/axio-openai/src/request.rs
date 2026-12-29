@@ -41,10 +41,36 @@ pub struct Function<'a> {
     pub parameters: &'a Value,
 }
 
+/// A picture as the request carries it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Image {
+    /// `image/png` or `image/jpeg`.
+    pub media_type: &'static str,
+    /// The file in standard base64.
+    pub data: String,
+}
+
+impl Image {
+    pub(crate) fn valid(&self) -> bool {
+        matches!(self.media_type, "image/png" | "image/jpeg")
+            && !self.data.is_empty()
+            && self
+                .data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    }
+}
+
 /// One item of the transcript, in order.
 #[derive(Clone, Copy, Debug)]
 pub enum Input<'a> {
     User(&'a str),
+    /// User text about the pictures before it. The Chat Completions
+    /// encoder refuses it.
+    Shown {
+        images: &'a [Image],
+        text: &'a str,
+    },
     Assistant(&'a str),
     /// Reasoning from an earlier reply of the same model, replayed with
     /// its encrypted content.
@@ -203,6 +229,9 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
     for item in input {
         let fine = match *item {
             Input::User(text) => !text.trim().is_empty(),
+            Input::Shown { images, text } => {
+                !text.trim().is_empty() && images.iter().all(Image::valid)
+            }
             Input::Assistant(_) => true,
             Input::Reasoning(reasoning) => valid_id(&reasoning.id) && reasoning.encrypted.is_some(),
             Input::Thought(_) => false,
@@ -276,7 +305,7 @@ impl Serialize for WireInput<'_> {
         enum Wire<'a> {
             Message {
                 role: &'static str,
-                content: &'a str,
+                content: Content<'a>,
             },
             Reasoning {
                 id: &'a str,
@@ -298,11 +327,15 @@ impl Serialize for WireInput<'_> {
         match self.0 {
             Input::User(content) => Wire::Message {
                 role: "user",
-                content,
+                content: Content::Text(content),
+            },
+            Input::Shown { images, text } => Wire::Message {
+                role: "user",
+                content: Content::Shown(images, text),
             },
             Input::Assistant(content) => Wire::Message {
                 role: "assistant",
-                content,
+                content: Content::Text(content),
             },
             Input::Reasoning(reasoning) => Wire::Reasoning {
                 id: &reasoning.id,
@@ -326,6 +359,36 @@ impl Serialize for WireInput<'_> {
             }
         }
         .serialize(serializer)
+    }
+}
+
+/// A message's text, or pictures and the text about them.
+enum Content<'a> {
+    Text(&'a str),
+    Shown(&'a [Image], &'a str),
+}
+
+impl Serialize for Content<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Part<'a> {
+            InputImage { image_url: String },
+            InputText { text: &'a str },
+        }
+        match *self {
+            Content::Text(text) => serializer.serialize_str(text),
+            Content::Shown(images, text) => {
+                let mut seq = serializer.serialize_seq(Some(images.len() + 1))?;
+                for image in images {
+                    seq.serialize_element(&Part::InputImage {
+                        image_url: format!("data:{};base64,{}", image.media_type, image.data),
+                    })?;
+                }
+                seq.serialize_element(&Part::InputText { text })?;
+                seq.end()
+            }
+        }
     }
 }
 

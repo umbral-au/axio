@@ -332,3 +332,52 @@ fn refuses_a_body_past_the_request_limit() {
     let input = [Input::User(&fits)];
     assert!(encode(&options(None), &[], &input).is_ok());
 }
+
+fn image(media_type: &'static str, data: &str) -> Image {
+    Image {
+        media_type,
+        data: data.into(),
+    }
+}
+
+#[test]
+fn pictures_come_before_the_text_about_them_in_one_message() {
+    let images = [
+        image("image/png", "c2hvcmU="),
+        image("image/jpeg", "dGlkZQ=="),
+    ];
+    let input = [
+        Input::Output {
+            call_id: "toolu_read",
+            output: "one",
+            error: false,
+        },
+        Input::Shown {
+            images: &images,
+            text: "What is this?",
+        },
+    ];
+    let bytes = encode(&options(None), &[], &input).unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        body["messages"],
+        json!([{"role":"user", "content":[
+            {"type":"tool_result", "tool_use_id":"toolu_read", "content":"one"},
+            {"type":"image", "source":{"type":"base64", "media_type":"image/png", "data":"c2hvcmU="}},
+            {"type":"image", "source":{"type":"base64", "media_type":"image/jpeg", "data":"dGlkZQ=="}},
+            {"type":"text", "text":"What is this?"}]}])
+    );
+    for (media_type, data, text) in [
+        ("image/svg+xml", "c2hvcmU=", "Look."),
+        ("image/png", "", "Look."),
+        ("image/png", "not base64\"", "Look."),
+        ("image/png", "c2hvcmU=", " "),
+    ] {
+        let images = [image(media_type, data)];
+        let input = [Input::Shown {
+            images: &images,
+            text,
+        }];
+        assert_eq!(encode(&options(None), &[], &input), Err(Error::Input));
+    }
+}

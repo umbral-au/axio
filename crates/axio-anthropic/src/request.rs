@@ -49,11 +49,36 @@ pub struct Tool<'a> {
     pub input_schema: &'a Value,
 }
 
+/// A picture as the request carries it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Image {
+    /// `image/png` or `image/jpeg`.
+    pub media_type: &'static str,
+    /// The file in standard base64.
+    pub data: String,
+}
+
+impl Image {
+    pub(crate) fn valid(&self) -> bool {
+        matches!(self.media_type, "image/png" | "image/jpeg")
+            && !self.data.is_empty()
+            && self
+                .data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    }
+}
+
 /// One item of the transcript, in order. Consecutive assistant items form
 /// one assistant message and consecutive user items one user message.
 #[derive(Clone, Copy, Debug)]
 pub enum Input<'a> {
     User(&'a str),
+    /// User text about the pictures before it.
+    Shown {
+        images: &'a [Image],
+        text: &'a str,
+    },
     /// Assistant text. Blank text is refused, as the API refuses it.
     Assistant(&'a str),
     /// Thinking from an earlier reply of the same model, sent back as it
@@ -76,7 +101,10 @@ pub enum Input<'a> {
 
 impl Input<'_> {
     fn user(&self) -> bool {
-        matches!(self, Input::User(_) | Input::Output { .. })
+        matches!(
+            self,
+            Input::User(_) | Input::Shown { .. } | Input::Output { .. }
+        )
     }
 }
 
@@ -211,6 +239,9 @@ fn check(options: &Options<'_>, tools: &[Tool<'_>], input: &[Input<'_>]) -> Resu
     for item in input {
         let fine = match *item {
             Input::User(text) | Input::Assistant(text) => !text.trim().is_empty(),
+            Input::Shown { images, text } => {
+                !text.trim().is_empty() && images.iter().all(Image::valid)
+            }
             Input::Thinking(Thinking::Signed { signature, .. }) => !signature.is_empty(),
             Input::Thinking(Thinking::Redacted { data }) => !data.is_empty(),
             Input::Call { call_id, name, .. } => valid_id(call_id) && valid_name(name),
@@ -303,6 +334,9 @@ impl Serialize for Blocks<'_> {
             Text {
                 text: &'a str,
             },
+            Image {
+                source: Source<'a>,
+            },
             Thinking {
                 thinking: &'a str,
                 signature: &'a str,
@@ -322,11 +356,30 @@ impl Serialize for Blocks<'_> {
                 is_error: bool,
             },
         }
+        #[derive(Serialize)]
+        struct Source<'a> {
+            #[serde(rename = "type")]
+            kind: &'static str,
+            media_type: &'a str,
+            data: &'a str,
+        }
         let empty = Value::Object(Map::new());
-        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        let mut seq = serializer.serialize_seq(None)?;
         for item in self.0 {
             match *item {
                 Input::User(text) | Input::Assistant(text) => {
+                    seq.serialize_element(&Wire::Text { text })?
+                }
+                Input::Shown { images, text } => {
+                    for image in images {
+                        seq.serialize_element(&Wire::Image {
+                            source: Source {
+                                kind: "base64",
+                                media_type: image.media_type,
+                                data: &image.data,
+                            },
+                        })?;
+                    }
                     seq.serialize_element(&Wire::Text { text })?
                 }
                 Input::Thinking(Thinking::Signed { text, signature }) => {

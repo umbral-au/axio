@@ -124,6 +124,7 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
     for item in input {
         let fine = match *item {
             Input::User(text) => !text.trim().is_empty(),
+            Input::Shown { .. } => false,
             Input::Assistant(_) | Input::Thought(_) => true,
             Input::Reasoning(_) => false,
             Input::Call { call_id, name, .. } => valid_id(call_id) && valid_id(name),
@@ -235,7 +236,7 @@ impl Serialize for Messages<'_> {
                     taken
                 }
                 // Refused before encoding.
-                Input::Reasoning(_) => 1,
+                Input::Reasoning(_) | Input::Shown { .. } => 1,
             };
             rest = &rest[taken..];
         }

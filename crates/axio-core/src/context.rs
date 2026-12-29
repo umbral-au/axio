@@ -5,14 +5,65 @@
 //! sees them: earlier prompts, finished items and compaction summaries.
 //! Compaction keeps every prompt and each turn's final answer verbatim,
 //! keeps the newest entries within a budget, and replaces everything else
-//! with one summary. It never separates a tool call from its result.
+//! with one summary. It never separates a tool call from its result, or
+//! the latest prompt from its pictures. Earlier pictures are dropped.
+
+use std::fmt;
+use std::sync::Arc;
 
 use crate::{Item, Tool};
+
+/// A picture the user sent with a prompt.
+#[derive(Clone, Eq, PartialEq)]
+pub struct Picture {
+    /// Names the picture in the host's store.
+    pub key: String,
+    pub format: PictureFormat,
+    pub width: u32,
+    pub height: u32,
+    /// The file, or `None` while the host leaves it out of requests.
+    pub bytes: Option<Arc<[u8]>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PictureFormat {
+    Png,
+    Jpeg,
+}
+
+impl PictureFormat {
+    pub fn media_type(self) -> &'static str {
+        match self {
+            PictureFormat::Png => "image/png",
+            PictureFormat::Jpeg => "image/jpeg",
+        }
+    }
+}
+
+impl Picture {
+    /// A cautious token count: one token for every 750 pixels.
+    fn tokens(&self) -> usize {
+        (self.width as usize * self.height as usize).div_ceil(750)
+    }
+}
+
+// What a picture shows stays out of every log.
+impl fmt::Debug for Picture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Picture({:?}, {} × {})",
+            self.format, self.width, self.height
+        )
+    }
+}
 
 /// One entry of the conversation before a turn's prompt.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum Entry {
+    /// The pictures of the prompt that follows directly.
+    Pictures(Vec<Picture>),
     /// The prompt that opened a turn.
     Prompt(String),
     /// A finished item of a turn.
@@ -25,6 +76,12 @@ impl Entry {
     /// The bytes of content a request sends for the entry.
     pub fn bytes(&self) -> usize {
         match self {
+            // As many bytes as make their tokens at four bytes each.
+            Entry::Pictures(pictures) => pictures
+                .iter()
+                .filter(|picture| picture.bytes.is_some())
+                .map(|picture| picture.tokens() * 4)
+                .sum(),
             Entry::Prompt(text) | Entry::Summary(text) => text.len(),
             Entry::Item(item) => item_bytes(item),
         }
@@ -199,6 +256,28 @@ impl History {
         self.marks.push(mark);
     }
 
+    /// Every picture of the conversation, the newest first.
+    pub fn pictures_mut(&mut self) -> impl Iterator<Item = &mut Picture> {
+        self.entries
+            .iter_mut()
+            .rev()
+            .filter_map(|entry| match entry {
+                Entry::Pictures(pictures) => Some(pictures.iter_mut().rev()),
+                _ => None,
+            })
+            .flatten()
+    }
+
+    /// Where the pictures of the latest prompt are, if it has any.
+    fn latest_pictures(&self) -> Option<usize> {
+        let prompt = self
+            .entries
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::Prompt(_)))?;
+        let before = prompt.checked_sub(1)?;
+        matches!(self.entries[before], Entry::Pictures(_)).then_some(before)
+    }
+
     /// The estimated tokens of every entry.
     pub fn tokens(&self) -> u64 {
         self.entries.iter().map(Entry::tokens).sum()
@@ -216,7 +295,10 @@ impl History {
     pub fn plan(&self, keep: u64) -> Option<usize> {
         let finals = self.finals();
         let length = self.entries.len();
-        let first = (0..length).find(|&index| droppable(&self.entries[index], finals[index]))?;
+        let shown = self.latest_pictures();
+        let first = (0..length).find(|&index| {
+            Some(index) != shown && droppable(&self.entries[index], finals[index])
+        })?;
         // Walk back from the end, tracking calls whose results are kept.
         let mut kept = 0;
         let mut open: Vec<&str> = Vec::new();
@@ -243,7 +325,9 @@ impl History {
             if !open.is_empty() {
                 continue;
             }
-            if matches!(entry, Entry::Prompt(_)) {
+            if matches!(self.entries[cut - 1], Entry::Pictures(_)) {
+                // They belong to the prompt here, so the turn starts there.
+            } else if matches!(entry, Entry::Prompt(_) | Entry::Pictures(_)) {
                 best_boundary = cut;
             } else if cut > last_prompt {
                 best_within = cut;
@@ -268,17 +352,19 @@ impl History {
     }
 
     /// Replaces the entries before `cut` with `summary`, marked `mark`,
-    /// keeping every prompt and final answer among them in order before
-    /// it. Earlier summaries before the cut are dropped: the new summary
+    /// keeping every prompt, the latest prompt's pictures and every final
+    /// answer among them in order before it. Earlier summaries before the cut are dropped: the new summary
     /// carries their ledger forward.
     pub fn compact(&mut self, cut: usize, mark: u64, summary: String) {
         let finals = self.finals();
+        let shown = self.latest_pictures();
         let rest_entries = self.entries.split_off(cut);
         let rest_marks = self.marks.split_off(cut);
         let entries = std::mem::take(&mut self.entries);
         let marks = std::mem::take(&mut self.marks);
-        for ((entry, mark), last) in entries.into_iter().zip(marks).zip(finals) {
-            if matches!(entry, Entry::Prompt(_)) || last {
+        for (index, ((entry, mark), last)) in entries.into_iter().zip(marks).zip(finals).enumerate()
+        {
+            if matches!(entry, Entry::Prompt(_)) || last || Some(index) == shown {
                 self.push(mark, entry);
             }
         }
@@ -313,5 +399,5 @@ impl History {
 /// Whether compaction would drop the entry rather than keep it verbatim.
 /// Summaries are replaced, but replacing only them gains nothing.
 fn droppable(entry: &Entry, last: bool) -> bool {
-    matches!(entry, Entry::Item(_)) && !last
+    matches!(entry, Entry::Item(_) | Entry::Pictures(_)) && !last
 }

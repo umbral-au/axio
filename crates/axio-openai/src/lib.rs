@@ -17,7 +17,7 @@ mod fields;
 mod request;
 mod sse;
 
-pub use request::{Function, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
+pub use request::{Function, Image, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
 
 const TOOL_NAMESPACE: &str = "axio";
 

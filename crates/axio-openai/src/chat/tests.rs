@@ -796,3 +796,12 @@ fn a_rate_limit_or_overload_before_any_delta_is_busy() {
     )]);
     assert_eq!(decoded([&other[..]]).0, Err(Error::Failed));
 }
+
+#[test]
+fn pictures_are_refused() {
+    let shown = Input::Shown {
+        images: &[],
+        text: "What is this?",
+    };
+    assert_eq!(encode(&options(), &[], &[shown]), Err(Error::Input));
+}
