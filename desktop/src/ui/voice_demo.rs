@@ -146,7 +146,10 @@ impl Axio {
             #[cfg(feature = "voice-local")]
             Some(VoiceMessage::Microphone(access)) => access
                 .action()
-                .map(|label| button("microphone", label, None, Command::AllowMicrophone, cx))
+                .map(|label| {
+                    button("microphone", label, None, Command::AllowMicrophone, cx)
+                        .on_mouse_down(Left, |_, window, _| window.prevent_default())
+                })
                 .into_iter()
                 .collect(),
             _ => vec![],

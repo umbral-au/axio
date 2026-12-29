@@ -110,5 +110,20 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     list_key(handle, cx, "escape");
+    // The scratchpad takes words too.
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Project(0), w, cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .read_with(cx, |app, _| assert!(app.index == 0 && app.voice.by_key()))
+        .unwrap();
+    key(handle, cx, "ctrl-space", false);
     eprintln!("Dictation key passed.");
 }

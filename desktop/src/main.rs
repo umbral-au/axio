@@ -1301,21 +1301,25 @@ impl Axio {
     #[cfg(feature = "voice-demo")]
     fn voice_allowed(&self, window: &Window) -> bool {
         #[cfg(feature = "voice-local")]
-        if !self.voice_controls && !self.voice.by_key() {
+        if self.voice.by_key() {
+            return self.can_dictate(window);
+        } else if !self.voice_controls {
             return false;
         }
         self.can_dictate(window)
+            && self.project().chat().agent.pending_review().is_none()
+            && self.index != 0
     }
 
+    // The key edits a draft just as typing does, also in the scratchpad and
+    // while an agent waits for an answer. It can't give that answer.
     #[cfg(feature = "voice-demo")]
     fn can_dictate(&self, window: &Window) -> bool {
         // The trial's window stays hidden, so it is never the active one.
         (window.is_window_active() || cfg!(feature = "navigation-trial"))
-            && self.project().chat().agent.pending_review().is_none()
             && !self.decision_pending(window)
             && self.input.is_none()
             && self.picker.is_none()
-            && self.index != 0
             && !self.work().expanded
             && !(self.project().dock.is_some() && self.compact(window))
     }

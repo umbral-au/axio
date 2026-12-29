@@ -263,12 +263,13 @@ impl Axio {
                         cx.background_executor()
                             .timer(Duration::from_millis(250))
                             .await;
-                        let more = this.update_in(cx, |app, _, cx| {
+                        let more = this.update_in(cx, |app, window, cx| {
                             match Access::now() {
                                 Access::Ask => return true,
                                 Access::Allowed if app.voice.active.is_none() => {
                                     let key = app.dictation_key();
                                     app.voice_message(format!("Ready. Hold {key} and speak."));
+                                    app.focus_editor(window, cx);
                                 }
                                 Access::Allowed => {}
                                 _ => app.offer_microphone(),
