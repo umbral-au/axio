@@ -728,7 +728,8 @@ Compaction content and the model's view of history are shared with
   ends one. Evidence: `tests/cli/runs/listing.rs`
   `a_working_turn_is_listed_with_its_tool_until_it_dies`,
   `a_question_is_listed_until_it_is_answered_without_what_it_is_about`,
-  `a_turn_that_died_with_an_open_question_no_longer_waits` and
+  `a_turn_that_died_with_an_open_question_no_longer_waits`,
+  `a_turn_that_cannot_be_checked_is_listed_and_never_said_to_have_ended` and
   `stopping_ends_one_turn_and_approves_nothing`. Not tried by hand on
   Windows.
   Sessions in a terminal and their delegated agents are not listed. That
