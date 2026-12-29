@@ -808,7 +808,7 @@ fn only_matching_filenames_need_their_distinguishing_parent_folders() {
 pub(super) fn project_label(projects: &[Project], index: usize) -> String {
     if let Some(branch) = group::branch(projects, index) {
         let home = project_label(projects, group::home(projects, index));
-        return format!("{home} · {branch}");
+        return format!("{home} · {}", group::short(branch, 60));
     }
     let root = &projects[index].root;
     for parent in root.ancestors().skip(1) {

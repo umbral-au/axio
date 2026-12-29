@@ -1,9 +1,11 @@
 use super::*;
-use crate::{Axio, Context, PromptButton, PromptLevel, Window};
+use crate::{Axio, Context, PromptButton, PromptLevel, Window, group, ui};
 
 const SAVED: &str = "Recovery on";
 const SKIPPED: &str = "Some drafts skipped";
 const FAILED: &str = "Recovery failed";
+// More names would push a question's buttons off a small screen.
+const LISTED: usize = 8;
 
 impl Project {
     pub fn check_recovery(&mut self) {
@@ -165,23 +167,49 @@ impl Project {
         Ok(())
     }
     fn removable(&self) -> bool {
-        !self.root.as_os_str().is_empty()
-            && !self.work.busy()
-            && !self.loading
-            && !self.comparing
-            && !self.inspecting
-            && !self.git_writing
+        !self.root.as_os_str().is_empty() && self.in_the_way().is_none()
     }
-    pub(super) fn close_preserving_data(&mut self) -> io::Result<()> {
-        if !self.removable() {
-            return Err(reject());
+    /// What has to end before this project can close.
+    pub fn in_the_way(&self) -> Option<&'static str> {
+        Some(if self.work.running() {
+            "an agent is working"
+        } else if self.work.terminals.running() {
+            "a terminal is open"
+        } else if self.git_writing {
+            "Git is still writing"
+        } else if self.loading || self.comparing || self.inspecting {
+            "Axio is still reading"
+        } else {
+            return None;
+        })
+    }
+    /// Unsaved work that closing this project would lose, or may.
+    fn closing_loses(&self) -> Option<&'static str> {
+        Some(if self.unavailable_files().next().is_some() {
+            "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
+        } else if !self.dirty() {
+            return None;
+        } else if self.loses_follow_ups() {
+            "Queued follow-ups, drafts and edits without recovery copies will be lost."
+        } else if self.drafts.is_none() {
+            "Draft recovery is off. Unsaved edits and drafts will be lost. Follow-up copies stay on disk."
+        } else if self.loses_pictures() {
+            "Pictures in drafts are not kept. Recovery stays on disk. Any other unsaved work without a recovery copy will be lost."
+        } else {
+            "Recovery stays on disk. Any unsaved work without a recovery copy will be lost."
+        })
+    }
+    // After a close that another project of the same heading prevented.
+    pub(super) fn reopen_recovery(&self) {
+        if let Some(active) = &self.drafts
+            && let Ok(mut store) = active.store.lock()
+        {
+            store.closed = false;
         }
-        // Queue writes are synchronous. Keep their lease usable if flushing
-        // drafts fails and this project has to stay open.
-        self.save_queues(now())?;
-        self.flush_recovery(true)?;
-        *self = Project::default();
-        Ok(())
+    }
+    #[cfg(test)]
+    pub(super) fn close_preserving_data(&mut self) -> Result<(), usize> {
+        close_together(std::slice::from_mut(self), &[0])
     }
     pub(super) fn remove(&mut self, data: &Path) -> io::Result<()> {
         if !self.removable() {
@@ -210,40 +238,101 @@ impl Project {
     }
 }
 
+/// Asks about closing these projects, the one on screen first.
+pub(super) fn closing_question(projects: &[Project], which: &[usize]) -> (String, String) {
+    const STAYS: &str =
+        "Recovery copies, recent projects and the names and pins of chats will stay on disk.";
+    let label = |i| ui::project_label(projects, i);
+    let root = projects[which[0]].root.display();
+    let [only] = which else {
+        let mut detail = group::closes_with(projects, which);
+        let losses: Vec<_> = which
+            .iter()
+            .filter_map(|&i| Some((i, projects[i].closing_loses()?)))
+            .collect();
+        for &(i, loss) in losses.iter().take(LISTED) {
+            detail.push_str(&format!("\n\n{}: {loss}", label(i)));
+        }
+        if losses.len() > LISTED {
+            let more = losses.len() - LISTED;
+            detail.push_str(&format!("\n\n{more} more have unsaved work as well."));
+        } else if losses.is_empty() {
+            detail.push_str(&format!("\n\n{STAYS}"));
+        }
+        return (format!("Close {root} and its worktrees?"), detail);
+    };
+    let detail = projects[*only].closing_loses().unwrap_or(STAYS);
+    if group::branch(projects, *only).is_none() {
+        return (format!("Close {root}?"), detail.into());
+    }
+    let title = format!("Close the worktree {}?", label(*only));
+    let stays = "The project stays open. The worktree’s folder and branch stay on disk.";
+    (title, format!("{root}\n\n{stays} {detail}"))
+}
+
+/// Closes all of these projects, or none and says which one was in the way.
+/// Recovery copies stay.
+pub(super) fn close_together(projects: &mut [Project], which: &[usize]) -> Result<(), usize> {
+    if let Some(&i) = which.iter().find(|&&i| !projects[i].removable()) {
+        return Err(i);
+    }
+    // Queue writes are synchronous. Keep their lease usable if flushing
+    // drafts fails and these projects have to stay open.
+    for &i in which {
+        let kept = projects[i].save_queues(now());
+        kept.and_then(|_| projects[i].flush_recovery(false))
+            .map_err(|_| i)?;
+    }
+    for (closed, &i) in which.iter().enumerate() {
+        if projects[i].flush_recovery(true).is_err() {
+            for &i in &which[..closed] {
+                projects[i].reopen_recovery();
+            }
+            return Err(i);
+        }
+    }
+    for &i in which {
+        projects[i] = Project::default();
+    }
+    Ok(())
+}
+
 impl Axio {
+    /// Asks before it closes the project on screen. A main folder takes its
+    /// open worktrees with it. A worktree closes alone.
     pub fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.decision_pending(window) {
             return;
         }
         let owner = self.index;
-        if owner == 0 || !self.project().removable() {
-            self.fail("Open a project, finish its tasks and close its terminal first.");
+        if owner == 0 {
+            self.fail("Open a project first.");
             return;
         }
-        let _ = self.project_mut().save_queues(now());
-        let p = self.project();
-        let unavailable: std::collections::BTreeSet<_> = p.unavailable_files().collect();
-        let detail = if !unavailable.is_empty() {
-            "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
-        } else if !p.dirty() {
-            "Recovery copies, recent projects and the names and pins of chats will stay on disk."
-        } else if p.loses_follow_ups() {
-            "Queued follow-ups, drafts and edits without recovery copies will be lost."
-        } else if p.drafts.is_none() {
-            "Draft recovery is off. Unsaved edits and drafts will be lost. Follow-up copies stay on disk."
-        } else if p.loses_pictures() {
-            "Pictures in drafts are not kept. Recovery stays on disk. Any other unsaved work without a recovery copy will be lost."
-        } else {
-            "Recovery stays on disk. Any unsaved work without a recovery copy will be lost."
+        let which = group::members(&self.projects, owner);
+        if !self.can_close(&which) {
+            return;
+        }
+        for &i in &which {
+            let _ = self.projects[i].save_queues(now());
+        }
+        let files = |app: &Self| {
+            let open = which.iter().map(|&i| &app.projects[i]);
+            open.flat_map(Project::unavailable_files).collect()
         };
-        let title = format!("Close {}?", p.root.display());
+        let unavailable: std::collections::BTreeSet<_> = files(self);
+        let (title, detail) = closing_question(&self.projects, &which);
         let answer = window.prompt(
             PromptLevel::Warning,
             &title,
-            Some(detail),
+            Some(&detail),
             &[
                 PromptButton::cancel("Keep open"),
-                PromptButton::new("Close project"),
+                PromptButton::new(if group::branch(&self.projects, owner).is_some() {
+                    "Close worktree"
+                } else {
+                    "Close project"
+                }),
             ],
             cx,
         );
@@ -254,12 +343,37 @@ impl Axio {
                 app.confirming = false;
                 if close && owner == app.index {
                     app.capture();
-                    app.leave_project(None, &unavailable, window, cx);
+                    if group::members(&app.projects, owner) == which {
+                        app.leave_project(None, &unavailable, window, cx);
+                    } else {
+                        app.fail(
+                            "The project’s open worktrees changed. Nothing was closed. Try again.",
+                        );
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    // Says what is in the way of closing, by name.
+    fn can_close(&mut self, which: &[usize]) -> bool {
+        let busy: Vec<_> = which
+            .iter()
+            .filter_map(|&i| Some((i, self.projects[i].in_the_way()?)))
+            .map(|(i, why)| format!("{}: {why}.", ui::project_label(&self.projects, i)))
+            .collect();
+        if busy.is_empty() {
+            return true;
+        }
+        let more = match busy.len().saturating_sub(LISTED) {
+            0 => String::new(),
+            more => format!(" And {more} more."),
+        };
+        let shown = busy[..busy.len().min(LISTED)].join(" ");
+        self.fail(format!("Nothing was closed. {shown}{more}"));
+        false
     }
 
     pub fn manage_drafts(&mut self, remove: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -344,6 +458,9 @@ impl Axio {
             if !unavailable.is_empty() {
                 message.push_str("\n\nAn open file is unavailable on disk. Save a copy before removing this project.");
             }
+            if group::members(&self.projects, i).len() > 1 {
+                message.push_str("\n\nIts worktrees stay open, each as a project of its own.");
+            }
         }
         if let Some(active) = p.drafts.as_ref().filter(|r| r.excluded.count() > 0) {
             message = format!("{message}\n\n{}", active.excluded.message());
@@ -399,51 +516,68 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .project()
-            .unavailable_files()
+        let i = self.index;
+        let which = match remove_from {
+            Some(_) => vec![i],
+            None => group::members(&self.projects, i),
+        };
+        if which
+            .iter()
+            .flat_map(|&i| self.projects[i].unavailable_files())
             .any(|path| !unavailable.contains(&path))
         {
             self.fail("A file became unavailable. Project kept open. Save a copy before closing.");
             return;
         }
-        let i = self.index;
-        let chats = self.work().chats.len();
-        let files = self
-            .project()
-            .buffers
-            .keys()
-            .chain(self.project().closed.iter().map(|tab| &tab.path))
-            .cloned()
-            .collect::<Vec<_>>();
-        let result = match remove_from {
-            Some(data) => self.project_mut().remove(data),
-            None => self.project_mut().close_preserving_data(),
+        let home = group::home(&self.projects, i);
+        // The editors keep undo steps by these names.
+        let mut kept = Vec::new();
+        for &i in &which {
+            let p = &self.projects[i];
+            let files = p.buffers.keys().chain(p.closed.iter().map(|tab| &tab.path));
+            let files: Vec<_> = files.map(|path| format!("file {i} {path}")).collect();
+            kept.push((i, p.work.chats.len(), files));
+        }
+        let failed = match remove_from {
+            Some(data) => self.project_mut().remove(data).map_err(|_| i),
+            None => close_together(&mut self.projects, &which),
         };
-        if result.is_err() {
-            self.fail("Project kept. Finish active tasks and check the recovery folder.");
+        if let Err(at) = failed {
+            if self.can_close(&which) {
+                self.fail(format!(
+                    "{} kept. Check the recovery folder.",
+                    ui::project_label(&self.projects, at)
+                ));
+            }
             return;
         }
         if let Some(data) = remove_from {
             self.recent = recent::load(data, now()).unwrap_or_default();
         }
-        self.index = self
-            .projects
-            .iter()
-            .rposition(|p| !p.root.as_os_str().is_empty())
+        let open = |i: &usize| !self.projects[*i].root.as_os_str().is_empty();
+        self.index = Some(home)
+            .filter(open)
+            .or_else(|| (0..self.projects.len()).rfind(open))
             .unwrap_or(0);
         self.archived = false;
         self.display(window, cx);
-        for n in 0..chats {
-            self.editor.forget(&format!("chat {i} {n}"));
-        }
-        for path in files {
-            self.document.forget(&format!("file {i} {path}"));
+        for (i, chats, files) in kept {
+            for n in 0..chats {
+                self.editor.forget(&format!("chat {i} {n}"));
+            }
+            for file in files {
+                self.document.forget(&file);
+            }
         }
         self.tell(if remove_from.is_some() {
-            "Project removed from this window."
+            "Project removed from this window.".into()
+        } else if home != i {
+            "Worktree closed. Its folder and branch stay on disk.".into()
+        } else if let more @ 1.. = which.len() - 1 {
+            let s = if more == 1 { "" } else { "s" };
+            format!("Project closed with {more} worktree{s}.")
         } else {
-            "Project closed."
+            "Project closed.".to_owned()
         });
     }
 

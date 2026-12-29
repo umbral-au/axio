@@ -641,11 +641,7 @@ fn second_line(branch: Option<&str>, preview: Option<String>) -> Option<Div> {
         return Some(muted(branch?.to_owned()).truncate());
     };
     if let Some(branch) = branch {
-        let mut short: String = branch.chars().take(16).collect();
-        if short.len() < branch.len() {
-            short.push('…');
-        }
-        text = format!("{short} · {text}");
+        text = format!("{} · {text}", group::short(branch, 16));
     }
     Some(muted(text).truncate().text_color(STATUS_INFO_FG))
 }

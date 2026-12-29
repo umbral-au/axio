@@ -54,6 +54,8 @@ impl Linked {
     }
 }
 
+const NAMED: usize = 8;
+
 fn line(path: &Path) -> Option<String> {
     let mut text = String::new();
     let file = crate::disk::read(path).ok()?;
@@ -154,6 +156,44 @@ pub fn after(projects: &[Project], here: (usize, usize)) -> Vec<(usize, usize)> 
         .map_or(0, |at| at + 1);
     order.rotate_left(next);
     order
+}
+
+/// What closes with a main folder, for the question about it. `members` has
+/// that folder first.
+pub fn closes_with(projects: &[Project], members: &[usize]) -> String {
+    let worktrees = &members[1..];
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    let used = worktrees.iter().flat_map(|&i| &projects[i].work.chats);
+    let chats = used.filter(|c| !c.deleted && !c.untouched()).count();
+    let trees = format!("{} worktree{}", worktrees.len(), s(worktrees.len()));
+    let (what, one) = match chats {
+        0 => (trees, worktrees.len() == 1),
+        n => (format!("{n} chat{} in {trees}", s(n)), n == 1),
+    };
+    let names = worktrees.iter().filter_map(|&i| branch(projects, i));
+    let mut names: Vec<_> = names.take(NAMED).map(|name| short(name, 60)).collect();
+    if worktrees.len() > NAMED {
+        names.push(format!("and {} more", worktrees.len() - NAMED));
+    }
+    format!(
+        "{what} close{} with it: {}. The folders and branches stay on disk.",
+        if one { "s" } else { "" },
+        names.join(", ")
+    )
+}
+
+/// A name that fits, with its beginning and its end.
+pub fn short(name: &str, limit: usize) -> String {
+    let count = name.chars().count();
+    if count <= limit {
+        return name.to_owned();
+    }
+    let end = (limit - 1) / 2;
+    let start = name.chars().take(limit - 1 - end);
+    start
+        .chain(['…'])
+        .chain(name.chars().skip(count - end))
+        .collect()
 }
 
 /// The saved chats under one heading that are not open. Only for the project
@@ -438,6 +478,38 @@ pub(crate) mod tests {
         assert_eq!(homes(&projects).collect::<Vec<_>>(), [2, 3]);
         projects[2] = Project::default();
         assert_eq!(homes(&projects).collect::<Vec<_>>(), [1, 3, 4]);
+    }
+
+    #[test]
+    fn the_question_about_closing_counts_what_goes_with_the_project() {
+        let mut projects = projects();
+        let said = |projects: &[Project]| closes_with(projects, &members(projects, 2));
+        assert_eq!(
+            said(&projects),
+            "2 worktrees close with it: fix-tide, add-lamp. The folders and branches stay on disk."
+        );
+        projects[4].work.chats.push(chat("lamp"));
+        assert!(said(&projects).starts_with("1 chat in 2 worktrees closes with it: fix-tide,"));
+        projects[1].work.chats.push(chat("tide"));
+        assert!(said(&projects).starts_with("2 chats in 2 worktrees close with it: "));
+        projects[4] = Project::default();
+        assert!(said(&projects).starts_with("1 chat in 1 worktree closes with it: fix-tide."));
+        let mut many = projects.into_iter().collect::<Vec<_>>();
+        for n in 0..9 {
+            many.push(Project {
+                root: format!("/trees/more-{n}").into(),
+                linked: Some(linked("/work/reef", &format!("more-{n}"))),
+                ..Default::default()
+            });
+        }
+        assert!(said(&many).contains("more-6, and 2 more. The folders"));
+    }
+
+    #[test]
+    fn a_long_name_keeps_both_ends() {
+        assert_eq!(short("fix-tide", 8), "fix-tide");
+        assert_eq!(short("fix-the-tide", 8), "fix-…ide");
+        assert_eq!(short("ééééééééé", 4), "éé…é");
     }
 
     #[test]
