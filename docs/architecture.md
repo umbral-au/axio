@@ -21,8 +21,17 @@ The [interactive CLI](../src/interactive.rs) uses
 [axio-term](../crates/axio-term/src/lib.rs) for inline rendering and
 terminal input. The CLI depends on Core and the runtime, and reaches
 the codecs through the runtime's providers. Core depends only on
-`serde_json` to check tool arguments. All six packages share one
+`serde_json` to check tool arguments. All seven packages share one
 lockfile and set `publish = false`.
+
+[axio-agents](../crates/axio-agents/src/lib.rs) is for driving other coding
+agents that a person has installed, which are Claude Code and Codex so far.
+It has the command line of each, reads what they print about their version
+and sign-in, and describes a turn in Axio's own words. No driver speaks an
+agent's protocol yet. It does no I/O and starts nothing: the caller owns
+the process and its pipes, files and time limits. It depends only on
+`serde_json`, and nothing uses it yet. Its docs list what the caller must
+do.
 
 ## Desktop
 

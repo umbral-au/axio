@@ -75,7 +75,9 @@ jobs:
     name: check (macos-latest)
     needs: classify
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs != 'true') }}
-    runs-on: macos-latest
+    # The repository's settings can name another Mac for pull requests from its
+    # own branches. Forks and every other run get GitHub's machine.
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
