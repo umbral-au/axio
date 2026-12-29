@@ -74,6 +74,10 @@ impl Axio {
             .child(div().flex_1())
             .child(muted(keys::hint("⌘O", "Ctrl+O"))),
         );
+        let reading = self
+            .folders_here()
+            .iter()
+            .any(|&i| self.projects[i].loading);
         if let Some(field) = self.input {
             top = top.child(
                 column()
@@ -107,7 +111,7 @@ impl Axio {
                                     && !self.archived
                                     && !query.is_empty(),
                                 |s| {
-                                    if self.project().loading {
+                                    if reading {
                                         s.child(muted("Reading…"))
                                     } else {
                                         s.child(
@@ -147,7 +151,7 @@ impl Axio {
                 && self.index != 0
                 && !self.archived
                 && !query.is_empty()
-                && !self.project().loading
+                && !reading
             {
                 top = top.child(
                     button(

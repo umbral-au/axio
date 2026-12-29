@@ -588,7 +588,9 @@ follow the [recovery rules](#opt-in-to-project-recovery).
 [Queued follow-ups](#queue-follow-ups) keep their own choice.
 
 This one choice turns on **Drafts + layout** recovery, with its limits
-and expiry, for every project you open. Axio also keeps a list of up to
+and expiry, for every project you open. Each worktree counts as one. If
+the next window would leave a new worktree out, Axio says so before it
+creates it. Axio also keeps a list of up to
 32 open projects in `desktop/recent/open` under the Axio data folder. The
 list holds folder paths, which project was on screen and when you last used
 each one. For up to 64 open chats per project it holds a hash of the
@@ -1085,6 +1087,43 @@ missing or unusable entries and refuses network share paths. Switching
 doesn't create, remove or check out branches, run project setup or start
 an agent.
 
+### One project with several worktrees
+
+A linked worktree appears under the project it belongs to while the
+project's main folder is open in this window. The sidebar has one heading
+for them. Its chats are in one list, pinned ones first and then the
+newest. A chat that works in a worktree shows its branch on a second line.
+Without a branch it shows the folder's name and **(detached)**.
+Search, archived and saved chats cover all of them. A search for the
+branch finds the worktree's chats. A folded heading sums up every chat
+below it.
+
+The same names appear in Commands, **Activity**, questions about closing
+and turns that went on after Axio closed: the project, the branch and the
+chat. The button below the prompt shows the branch a chat works on, so
+you can check it before you send. **New chat** always starts in the main
+folder. To start one beside a worktree's chat, choose
+**New chat in this worktree** in Commands. A chat that was never used
+leaves the list when you move on, and Axio returns to it for the next new
+chat in that folder.
+
+Each folder keeps its own files, Changes, terminals, drafts and follow-ups.
+Agents can work in several worktrees at once. In one folder, only one
+agent may change files at a time.
+
+**Close project…** in the main folder closes its worktrees too. Axio asks
+once, says how many worktree chats close with it and names each folder
+with unsaved work. If an agent works, a terminal is open or Axio still
+uses Git in one of them, all stay open and a message names it. In a
+worktree's chat, **Close project…** closes that worktree alone. Folders
+and branches stay on disk. **Remove Project…** applies to one folder.
+
+Axio reads this from Git's own records each time a folder opens and when
+its branch may have changed. It doesn't save it, and it never opens a
+folder because of it. If the main folder isn't open, or the records don't
+belong to the folder, a worktree appears as a project of its own. So does
+a submodule.
+
 ## Start a task in a worktree
 
 From the top folder of a trusted Git project, choose **New worktree…**
@@ -1095,9 +1134,9 @@ Start with a letter or digit. Git and Windows naming rules also apply.
 
 Review the branch, starting commit and folder. Return alone cancels.
 **Create worktree** creates the branch and a new folder with the same
-name beside your project. It opens as a separate project in this window.
-Your staged files, edits, drafts and running terminals stay in the
-original project. Only committed files go into the new worktree. That
+name beside your project. It opens in this window, [under the same
+project](#one-project-with-several-worktrees). Your staged files, edits,
+drafts and running terminals stay in the original folder. Only committed files go into the new worktree. That
 includes the project's own Axio ask and deny rules, which apply there at
 once.
 
@@ -2377,6 +2416,9 @@ It signs in to ChatGPT with a made-up tool in place of the browser: called
 off, declined, approved and still open when the app ends.
 The trial switches between two disposable worktrees, checks separate
 drafts and edits, compares with a local branch and rejects stale choices.
+It walks the chats of a project and its worktree by keyboard, folds their
+heading and starts chats in both folders. The portable trial then closes
+all of them after one question.
 It also reviews a past commit, checks that Git writes are unavailable
 and measures the History controls in a narrow split at two text sizes.
 The portable trial cancels and confirms creation from the selected
