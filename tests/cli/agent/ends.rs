@@ -283,17 +283,22 @@ fn a_stop_after_the_answer_ends_what_still_runs_and_names_it() {
 
 #[test]
 fn what_nobody_announced_is_ended_and_told() {
-    let w = Workspace::new();
-    let mut script = claude::whole("Done.");
-    script.push(json!({"child": "plain"}));
-    let mut turn = launch(&w, "claude", "review", &script);
-    let events = turn.end();
-    assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
-    assert_eq!(
-        notices(&events),
-        ["Claude Code left something running, which was ended."]
-    );
-    gone(&w);
+    // One in the agent's own group and one that has a group of its own.
+    for child in ["plain", "writing"] {
+        let w = Workspace::new();
+        let mut script = vec![json!({ "child": child })];
+        script.extend(claude::whole("Done."));
+        let mut turn = launch(&w, "claude", "review", &script);
+        let events = turn.end();
+        assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
+        assert_eq!(result(&events)["cleanup"], "complete");
+        assert_eq!(
+            notices(&events),
+            ["Claude Code left something running, which was ended."],
+            "{child}"
+        );
+        gone(&w);
+    }
 }
 
 #[test]

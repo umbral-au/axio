@@ -536,8 +536,9 @@ ORC-029 is about coding agents that are not Axio's own.
      every request.
   4. No `AXIO_*` variable reaches the agent, and no known credential in
      what it says reaches the record or the session log.
-  5. However a turn ends, also when Axio is killed at any step, nothing
-     that the agent started in its process group keeps running.
+  5. However a turn ends, nothing that the agent was seen to start keeps
+     running, also what has a process group of its own. When Axio is killed
+     at any step, this holds for the agent and its group.
   6. After a crash the session log tells whether a message or an action got
      through or that nobody knows, and Axio repeats neither by itself. The
      next turn goes on with the agent's own conversation.

@@ -98,8 +98,9 @@
 //!
 //! Work that the agent said still runs is part of the turn. Stop has one
 //! deadline of 5 seconds for everything: the agent is interrupted in its own
-//! way, its process group ends 2 seconds later, and the log and the result
-//! are written in what is left. An end that the agent reported before that
+//! way, its process group and [what left it](axio_runtime::process::Strays)
+//! end 2 seconds later, and the log and the result are written in what is
+//! left. An end that the agent reported before that
 //! stays what it was. What still ran then, or was never announced, is ended
 //! and named in an `agent.notice`, which says "by force" only if it was.
 

@@ -11,7 +11,7 @@ use axio_agents::{
     Access, Agent, Cause, Command, Driver, Line, Lines, Output, Picture, Prompt, Setup,
 };
 use axio_core::StopToken;
-use axio_runtime::process::{self, Dialogue, ERRORS_KEPT, InputError, Said};
+use axio_runtime::process::{self, Dialogue, ERRORS_KEPT, InputError, Said, Strays};
 use axio_runtime::runs::{self, Mode, POLL, Run as Folder};
 use axio_runtime::session::{Cleanup, Delivery};
 use axio_runtime::{Cancel, Config, Runtime, folders, pictures};
@@ -89,6 +89,8 @@ pub(super) struct Turn {
     pub(super) version: Option<String>,
     driver: Option<Box<dyn Driver>>,
     dialogue: Option<Dialogue>,
+    /// What the agent started outside its group, such as its commands.
+    strays: Option<Strays>,
     /// Keeps the agent's program going. Dropped after it.
     runtime: Option<Arc<Runtime>>,
     lines: Lines,
@@ -146,6 +148,7 @@ impl Turn {
             version: None,
             driver: None,
             dialogue: None,
+            strays: None,
             runtime: None,
             lines: Lines::default(),
             gone: false,
@@ -281,6 +284,7 @@ impl Turn {
                 cause: Cause::Crashed,
                 said: Some(format!("{name} could not be started: {error}.")),
             })?);
+            self.strays = self.dialogue.as_ref().and_then(Strays::of);
             let (version, left) = self.wait_for(&version, ready_by)?;
             self.checking = left != process::Cleanup::Done;
             Ok(version)
@@ -382,12 +386,21 @@ impl Turn {
                 self.looked = Instant::now();
                 self.look();
                 self.steer();
+                self.follow();
             }
             self.listen(TICK);
             if self.stopping.is_none() && self.stopped() {
                 self.stopping = Some(Instant::now());
+                self.follow();
                 self.command(Command::Interrupt);
             }
+        }
+    }
+
+    /// Finds what the agent started, as long as it can be found.
+    fn follow(&mut self) {
+        if let Some(strays) = &mut self.strays {
+            strays.look();
         }
     }
 
@@ -603,6 +616,8 @@ impl Turn {
     fn finish(mut self, over: Over) -> u8 {
         self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         self.ending = true;
+        // Once it leaves, what it started has lost its parent.
+        self.follow();
         if !self.gone {
             // The driver knows what never left it, and says so here.
             self.command(Command::End);
@@ -700,22 +715,40 @@ impl Turn {
             if late {
                 break;
             }
+            self.follow();
             self.listen(TICK);
             self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         }
         let forced = !ended(self);
+        if forced && let Some(dialogue) = &self.dialogue {
+            dialogue.stop();
+            if let Some(strays) = &mut self.strays {
+                strays.stop();
+            }
+            let asked = Instant::now();
+            let limit = match self.stopping {
+                Some(at) => STOPPED.saturating_sub(at.elapsed()),
+                None => LEAVE,
+            };
+            while asked.elapsed() < limit && !dialogue.wait(TICK) {
+                if let Some(strays) = &mut self.strays {
+                    strays.look();
+                }
+            }
+        }
+        let (mut strayed, mut gone, mut killed) = (false, true, false);
+        if let Some(strays) = &mut self.strays {
+            // What the agent has told to end may need a moment for it.
+            strayed = !strays.wait(if forced { Duration::ZERO } else { GRACE / 2 });
+            gone = !strayed || strays.end(GRACE);
+            killed = strays.killed();
+        }
         let Some(dialogue) = &self.dialogue else {
             return Cleanup::Unknown;
         };
-        if forced {
-            dialogue.stop();
-            dialogue.wait(match self.stopping {
-                Some(at) => STOPPED.saturating_sub(at.elapsed()),
-                None => LEAVE,
-            });
-        }
         let cleanup = match dialogue.exit() {
             Some(Ok(exit)) => match exit.cleanup {
+                process::Cleanup::Done if !gone => Cleanup::Incomplete,
                 process::Cleanup::Done if self.checking => Cleanup::Unknown,
                 process::Cleanup::Done => Cleanup::Complete,
                 process::Cleanup::Missed(_) => Cleanup::Incomplete,
@@ -723,14 +756,15 @@ impl Turn {
             },
             _ => Cleanup::Unknown,
         };
-        let how = match dialogue.killed() {
+        let how = match dialogue.killed() || killed {
             true => "ended by force",
             false => "ended",
         };
         let name = &self.agent.name;
-        let notice = if (forced || dialogue.left_behind()) && !left.is_empty() {
+        let left_behind = strayed || dialogue.left_behind();
+        let notice = if (forced || left_behind) && !left.is_empty() {
             Some(format!("Still running, and {how}: {}.", left.join(", ")))
-        } else if dialogue.left_behind() {
+        } else if left_behind {
             Some(format!("{name} left something running, which was {how}."))
         } else if forced {
             Some(format!("{name} did not leave by itself and was {how}."))

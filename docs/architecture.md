@@ -677,8 +677,13 @@ A name that would not stay the same, such as that of a model, is left out,
 and a conversation whose id would not ends the turn. Stop has 5 seconds for
 all of it: the agent is asked to stop, its process group ends 2 seconds
 later, and the log and the result follow. Whatever the agent left running
-ends with the turn and is named in a notice. If this process is killed, the
-[watcher](#process-door-and-shell-tool) ends the agent.
+ends with the turn and is named in a notice. Agents give each command a
+process group of its own, so on Unix this process also
+[looks for those](../crates/axio-runtime/src/process/strays.rs), ten times a
+second and before each end, and ends them with the turn. A process whose
+parent ended between two looks is not found. If this process is killed, the
+[watcher](#process-door-and-shell-tool) ends the agent and its group. A
+command in a group of its own can go on then.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not
@@ -2455,8 +2460,9 @@ grace to 250 ms and waits for every cleanup. A missed deadline is
 reported in the outcome, and a child that does not exit after SIGKILL
 stays owned, so shutdown hands back the I/O thread in `Lingering`
 rather than detaching it. On Unix a descendant that starts a session or
-group of its own leaves the group and is not ended; containment will
-close that gap.
+group of its own leaves the group and is not ended, except by the
+[turn of another agent](#turns-of-other-agents), which looks for them;
+containment will close that gap.
 
 If Axio itself dies first, because it is killed, crashes or exits
 without shutting its runtime down, no command it started keeps running.
