@@ -2356,6 +2356,14 @@ often it is told depends on the interval and never on how fast the
 child writes, and a slow caller delays only its next report. What it
 sees changes nothing about the outcome.
 
+`Runtime::start_dialogue` starts a [child to talk
+with](../crates/axio-runtime/src/process/dialogue.rs). Its standard output
+reaches the caller whole and apart from its standard error, of which the
+last 64 KiB are kept. Up to 256 KiB of output wait for the caller, and then
+the pipe is left alone, so a child that never stops writing waits too.
+Up to 16 MiB of input wait for the child, and writing it never holds up
+reading. Such a child has no timeout. It ends as every other does.
+
 - [Unix](../crates/axio-runtime/src/process/unix.rs): the child calls
   `setsid` before it executes, so it and everything it starts share a
   new process group and have no controlling terminal. A command that
