@@ -3,7 +3,9 @@
 
 use serde_json::Value;
 
-use crate::{Access, Cause, Raw, Setup, fields::text, text::clean};
+use crate::{
+    Access, Cause, Driver, Raw, Setup, claude_code::ClaudeCode, fields::text, text::clean,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
@@ -128,7 +130,18 @@ impl Agent {
         Self::ALL.into_iter().find(|agent| agent.kind() == kind)
     }
 
-    /// Starts it for one conversation.
+    /// None for an agent that Axio cannot drive yet.
+    pub fn driver(self, setup: Setup) -> Option<Box<dyn Driver>> {
+        match self {
+            Self::ClaudeCode => Some(Box::new(ClaudeCode::new(setup))),
+            Self::Codex => None,
+        }
+    }
+
+    /// Starts it for one conversation. Claude Code goes only by the person's
+    /// own settings then. What a folder brings stays off: hooks, rules, tool
+    /// servers, skills, helpers and `CLAUDE.md`. So does what the person
+    /// keeps for that folder alone.
     pub fn launch(self, setup: &Setup) -> Result<Launch, Unfit> {
         let arguments = match self {
             Self::ClaudeCode => claude_code_arguments(setup)?,
@@ -143,7 +156,8 @@ impl Agent {
     }
 
     /// Prints whether someone is signed in, for [`Agent::sign_in`]. It asks
-    /// the agent, which alone reads its own files, and signs nobody in.
+    /// the agent, which alone reads its own files, and signs nobody in. Run
+    /// it outside of any project, whose settings could claim a sign-in.
     pub fn sign_in_status_command(self) -> Launch {
         let words: &[&str] = match self {
             Self::ClaudeCode => &["auth", "status"],
@@ -181,10 +195,10 @@ impl Agent {
     /// The oldest version that keeps what the driver promises.
     pub fn lowest_version(self) -> &'static str {
         match self {
-            // Before it, a request of a helper in the background was
-            // declined without a word to Axio. Before 2.1.261, an interrupt
-            // right after the first prompt was passed over.
-            Self::ClaudeCode => "2.1.285",
+            // Before it, settings files that were shut out still had a say
+            // in some things. Before 2.1.285, a request of a helper in the
+            // background was declined without a word to Axio.
+            Self::ClaudeCode => "2.1.314",
             // The oldest one looked at. Of others nothing is known.
             Self::Codex => "0.180.0",
         }
@@ -201,6 +215,18 @@ impl Agent {
         numbers(version) < numbers(self.lowest_version())
     }
 
+    /// Whether the agent can change something when nobody answers it, so that
+    /// a turn nobody follows has to end. Every agent can when it works alone:
+    /// Codex writes inside its sandbox without a request, and with Claude
+    /// Code the tool servers, hooks and commands that the person's settings
+    /// allow run without one. For an agent of which nobody can tell, it is
+    /// true as well.
+    pub fn acts_unasked(self, access: Access) -> bool {
+        match self {
+            Self::ClaudeCode | Self::Codex => access == Access::Alone,
+        }
+    }
+
     /// Reads what [`Agent::sign_in_status_command`] printed to its output and its
     /// error output together. `succeeded` tells whether it ended well.
     pub fn sign_in(self, succeeded: bool, printed: &str) -> SignIn {
@@ -211,13 +237,13 @@ impl Agent {
         }
     }
 
-    /// The one thing to do next, for the person to read. None when a turn
-    /// ended as it should.
+    /// The one thing to do next, for the person to read. None when nothing
+    /// is wrong with the agent.
     pub fn next_step(self, cause: Cause) -> Option<String> {
         let (name, program, sign_in) = (self.name(), self.program(), self.sign_in_command());
         let again = "then send the message again";
         Some(match cause {
-            Cause::Completed | Cause::Interrupted => return None,
+            Cause::Completed | Cause::Interrupted | Cause::Unattended => return None,
             Cause::NotInstalled => {
                 format!("Install {name} so that `{program}` runs in a terminal, {again}.")
             }
@@ -272,6 +298,12 @@ pub fn version(printed: &str) -> Option<String> {
 /// so [`Abilities::read_only`](crate::Abilities::read_only) stays false.
 const READERS: &str = "Read,Glob,Grep,WebFetch,WebSearch,TodoWrite,AskUserQuestion,ExitPlanMode";
 
+/// Whose settings Claude Code goes by: the person's, and nothing of the
+/// folder, as `-p` asks nobody whether to trust it. The hooks of a folder
+/// would run, its servers start and its rules count. This is the one place
+/// to open once a person can agree to them.
+const SETTING_SOURCES: &str = "user";
+
 /// The word Claude Code has for an access. The person is asked in every
 /// one but the first, which changes nothing.
 pub(crate) fn permission_mode(access: Access) -> &'static str {
@@ -294,6 +326,8 @@ fn claude_code_arguments(setup: &Setup) -> Result<Vec<String>, Unfit> {
         // Requests come as messages. Without it they would be refused.
         "--permission-prompt-tool",
         "stdio",
+        "--setting-sources",
+        SETTING_SOURCES,
         "--permission-mode",
         permission_mode(setup.access),
     ];

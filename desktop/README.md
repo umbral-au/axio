@@ -25,7 +25,7 @@ engine.
   controls and a little Swift for speech. It runs on macOS 14.2 or later.
 - **Linux** needs Bash, a C/C++ compiler, pkg-config, the X11, Wayland,
   xkbcommon, XCB, fontconfig and ALSA development packages, and a Vulkan
-  driver for the window. The [desktop CI job](../.github/workflows/ci.yml)
+  driver for the window. [This script](../.github/ci/linux_packages.sh)
   lists the Ubuntu packages. Both X11 and Wayland backends are enabled.
   The finished app needs `libasound.so.2`.
 - **Windows** needs the MSVC C++ build tools and Windows SDK, a Windows
@@ -1343,6 +1343,37 @@ before writing. Other programs can still make changes while Git runs.
 If Git times out or the result is uncertain, check `git status` and
 `git log` before retrying. Axio never retries a write automatically or
 removes an existing lock.
+
+### See a pull request
+
+Axio uses GitHub's own program, `gh`, and your sign-in there. Install it
+from [cli.github.com](https://cli.github.com) and run `gh auth login` in a
+terminal first. If you are signed out, **Sign in in the terminal…** opens
+a new tab with the command typed, and you press Return. On Windows, Axio
+shows the command with **Copy** instead, for a terminal outside Axio, since
+its own tab lacks what `gh` needs there. Axio never reads or keeps the
+token. A sign-in that exists only as `GH_TOKEN` or `GITHUB_TOKEN` does not
+count, because Axio passes neither on.
+
+The first row of **Changes** names your branch. Choose **Show pull
+request**. Nothing in the project asks GitHub anything before this click.
+Axio then finds the remote and asks `gh` for the pull request of this
+branch, in a fork at the repository yours was forked from. If several
+remotes are possible, choose one.
+
+The row shows the pull request and its state, for example "#12 Fix the
+tide table · Open". An open one counts before a closed one, and the newest
+comes first. **Open in browser** opens the page of that pull request.
+Axio asks again only when you choose **Look again**. The same actions are
+in **Commands**. Closing the project or Axio ends a question to GitHub
+that is still open.
+
+Axio only reads. Opening, merging, closing and commenting stay on GitHub.
+
+A host alias from your SSH settings is not recognised as GitHub. Axio
+leaves a remote alone if it has several addresses, reads from one
+repository and pushes to another, or has an address with unusual signs
+before the server's name.
 
 ## Ask about a project
 
