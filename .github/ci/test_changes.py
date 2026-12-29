@@ -119,8 +119,8 @@ EVERYTHING = {"engine", "desktop", "variants", "mac"}
 # change to them waits for the merge to see that variant.
 MOSTLY_BOTH = {f"desktop/{name}.rs" for name in (
     "src/drafts/preferences", "src/keys", "src/main", "src/picker", "src/picker/models",
-    "src/picker/paths", "src/project", "src/transcript", "src/ui", "src/work", "src/workspace",
-    "tests/window/trial")}
+    "src/picker/paths", "src/project", "src/transcript", "src/ui", "src/work", "src/work/queue",
+    "src/workspace", "tests/window/trial")}
 
 
 def repository():
