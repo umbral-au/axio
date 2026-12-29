@@ -6,6 +6,8 @@ use crate::server::{Reply, Server};
 const SEARCH: &[u8] = include_bytes!("../../../crates/axio-openai/tests/fixtures/search.sse");
 const CLAUDE_SEARCH: &[u8] =
     include_bytes!("../../../crates/axio-anthropic/tests/fixtures/search.sse");
+const PAUSED: &[u8] =
+    include_bytes!("../../../crates/axio-anthropic/tests/fixtures/search-paused.sse");
 const CLAUDE_TEXT: &[u8] = include_bytes!("../../../crates/axio-anthropic/tests/fixtures/text.sse");
 
 /// Models with a price, so a search adds to a known cost.
@@ -188,6 +190,68 @@ fn a_model_whose_provider_has_no_search_gets_nothing_at_all() {
         errors(&dir)
     );
     assert!(server.finish().is_empty(), "a request was sent");
+}
+
+/// The search is billed once it ran, so Axio neither sends the request
+/// again nor makes it fit by compacting, and does not call the cost known.
+#[test]
+fn a_reply_that_fails_after_a_search_is_not_sent_again_and_says_so() {
+    let long = r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens > 200000 maximum"}}"#;
+    let search = std::str::from_utf8(SEARCH).unwrap();
+    let ran = search.find("event: response.output_text").unwrap();
+    for (id, model, replies, usage) in [
+        (
+            "paused",
+            CLAUDE,
+            vec![
+                Reply::stream(PAUSED),
+                Reply::status(400, "application/json", long),
+            ],
+            json!([2100]),
+        ),
+        (
+            "cut",
+            OPENAI,
+            vec![Reply::stream(&SEARCH[..ran])],
+            json!([null]),
+        ),
+    ] {
+        let w = Workspace::new();
+        let requests = replies.len();
+        let server = Server::start(replies);
+        let dir = sent(&w, id, "What is new?", "review", &json!(true));
+        let code = ask(&w, &server, id, &dir, model, "--new-session");
+        assert_eq!(code, 1, "{id}: {}", errors(&dir));
+        for _ in 0..requests {
+            received(&server);
+        }
+        assert!(server.finish().is_empty(), "{id}: sent again");
+        let said = errors(&dir);
+        assert!(
+            said.contains("It had searched the web, so Axio did not send the request again."),
+            "{id}: {said}"
+        );
+        assert!(!said.contains("may not offer web search"), "{id}: {said}");
+        let events = events(&dir);
+        let spent: Vec<_> = (events.iter())
+            .filter(|event| event["type"] == "step.usage")
+            .map(|event| event["usage"]["input_tokens"].clone())
+            .collect();
+        assert_eq!(Value::from(spent), usage, "{id}");
+        assert!(
+            events
+                .iter()
+                .all(|event| event["type"] != "compaction.started"),
+            "{id}"
+        );
+        let open = (events.iter())
+            .filter(|event| event["type"] == "item.completed")
+            .any(|event| event["item"]["status"] == "running");
+        assert!(!open, "{id}");
+        if id == "cut" {
+            assert_eq!(events.last().unwrap()["cost"], Value::Null);
+        }
+    }
 }
 
 /// An account can have the search switched off. The refusal says so rather

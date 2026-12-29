@@ -1765,6 +1765,22 @@ fn each_setup_problem_names_its_own_fix() {
         assert!(says(text).starts_with(start), "{text} gave {}", says(text));
     }
     assert_eq!(hint("Provider failed."), None);
+    // The engine's own words, whatever else the message says.
+    let provider = include_str!("../../../src/provider.rs");
+    for (said, shown) in [
+        (
+            "It had searched the web, so Axio did not send the request again.",
+            "each search costs",
+        ),
+        (
+            "This account or model may not offer web search",
+            "Switch it off",
+        ),
+    ] {
+        assert!(provider.contains(said), "{said}");
+        let text = format!("The conversation is too long for the model (status 400). {said}");
+        assert!(says(&text).contains(shown), "{}", says(&text));
+    }
 }
 
 #[test]
@@ -2389,6 +2405,16 @@ fn an_allowed_command_runs_again_word_for_word_and_nothing_else_does() {
     next.allowed.clone_from(&a.allowed);
     assert!(asks_until_done(&mut next).is_empty());
     assert_eq!(next.last().tools[0].result, "Done");
+
+    // A page can try to make the model run it, so it asks while the turn
+    // can search the web.
+    let data = fixture();
+    let mut web = review_turn(&dir, &data, serde_json::json!([shell("a", "echo tide")]));
+    web.allowed.clone_from(&a.allowed);
+    web.flight.as_mut().unwrap().web = true;
+    assert_eq!(asks_until_done(&mut web), ["echo tide"]);
+    assert_eq!(web.allowed().unwrap(), "1 command allowed");
+
     let _ = next.agree(Mode::Review);
     assert_eq!(next.allowed(), None);
 }
@@ -2879,6 +2905,27 @@ fn a_web_search_shows_its_words_and_links_to_its_pages() {
         ]
     );
     assert_eq!(hrefs(&chat, "Moon phases"), ["http://example.net"]);
+}
+
+// It left this machine, so nothing of it may be missing.
+#[test]
+fn everything_a_search_or_an_opened_page_sent_out_is_shown() {
+    let words = "tide ".repeat(700);
+    let words = words.trim_end();
+    let address = format!("example.com/?q={}", "tide".repeat(400));
+    let page = serde_json::json!([{"url":format!("https://{address}"),"title":""}]);
+    let mut events = Vec::from(searched(1, words, "done", serde_json::json!([])));
+    events.extend(searched(2, "", "done", page));
+    events.extend(searched(3, "", "done", serde_json::json!([])));
+    let chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        [
+            &*format!("Web search {words} · Done"),
+            &*format!("Web page {address} · Done"),
+            "Web page address not given · Done",
+        ]
+    );
 }
 
 #[test]

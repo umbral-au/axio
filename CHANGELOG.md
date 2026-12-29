@@ -49,7 +49,8 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   switch it on for one chat. The provider runs the search, at most 5 times
   for each message, and each search costs extra. The chat shows the words
   of every search and links the pages it found. A chat that works without
-  asking cannot search. Not tried with a real provider yet.
+  asking cannot search, and while search is on Axio asks before every
+  command. Not tried with a real provider yet.
   ([#248](https://github.com/umbral-au/axio/pull/248))
 - [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
   a session with [`axio sessions delete ID`](README.md#sessions). Axio

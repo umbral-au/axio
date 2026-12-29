@@ -189,11 +189,15 @@ fn a_paused_reply_goes_on_within_the_same_step() {
             text: "The search did not work.".into()
         })
     );
-    // One reply to the user, for which both requests are paid.
+    // One reply to the user, for which both requests are paid. Each has
+    // its own price and size, so they are not added up.
     let usage: Vec<_> = (provider.usage().iter())
         .map(|usage| usage.map(|usage| (usage.input, usage.output, usage.searches)))
         .collect();
-    assert_eq!(usage, [Some((4200, 40, Some(0)))]);
+    assert_eq!(
+        usage,
+        [Some((2100, 20, Some(0))), Some((2100, 20, Some(0)))]
+    );
     let bodies = bodies(&server, 2);
     let sent = bodies[1]["messages"].as_array().unwrap();
     assert_eq!(sent.len(), 2);
@@ -252,6 +256,20 @@ fn a_reply_that_broke_off_is_sent_again_only_before_it_searched() {
     let ended = run(&runtime, &mut provider, |_, _| {});
     assert_eq!(ended.outcome, Err(Stop::Provider));
     assert_eq!(provider.failure(), Some(Failure::Truncated));
+    assert_eq!(provider.attempts(), 1);
+
+    // Nor is a reply that broke off while the search of the reply before
+    // it ran.
+    let result = String::from_utf8(RESULT_FIRST.to_vec()).unwrap();
+    let begun = result.find("event: content_block_start").unwrap();
+    let server = Server::start(vec![
+        Reply::stream(WITH_CALL),
+        Reply::stream(&result.as_bytes()[..begun]),
+        Reply::stream(RESULT_FIRST),
+    ]);
+    let mut provider = messages(&server);
+    let ended = run(&runtime, &mut provider, |_, _| {});
+    assert_eq!(ended.outcome, Err(Stop::Provider));
     assert_eq!(provider.attempts(), 1);
 
     // Nor is the request that goes on with a paused reply.

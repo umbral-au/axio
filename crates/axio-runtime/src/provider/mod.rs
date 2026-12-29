@@ -277,7 +277,9 @@ pub struct Responses {
     searches: Searches,
     /// The turn's web searches as they came, in transcript order.
     searched: Vec<Value>,
-    usage: Vec<Option<Usage>>,
+    usage: Reported<Usage>,
+    /// Whether the latest step failed after its reply had searched the web.
+    billed: bool,
     failure: Option<Failure>,
     retry: Policy,
     /// The attempts the latest step made.
@@ -298,6 +300,28 @@ enum Outcome {
     /// A failure after the reply searched the web. Sending the request
     /// again could search, and cost, once more.
     Searched(Failure),
+}
+
+/// What a turn's replies reported, `None` for one that reported nothing,
+/// and how many of them the host has taken.
+#[derive(Debug)]
+struct Reported<U> {
+    replies: Vec<Option<U>>,
+    taken: usize,
+}
+
+impl<U: Copy> Reported<U> {
+    const NONE: Self = Reported {
+        replies: Vec::new(),
+        taken: 0,
+    };
+
+    /// The replies since the last call.
+    fn take(&mut self) -> Vec<Option<U>> {
+        let fresh = self.replies[self.taken..].to_vec();
+        self.taken = self.replies.len();
+        fresh
+    }
 }
 
 impl Outcome {
@@ -402,7 +426,8 @@ impl Responses {
             replay: Vec::new(),
             searches: Searches::NONE,
             searched: Vec::new(),
-            usage: Vec::new(),
+            usage: Reported::NONE,
+            billed: false,
             failure: None,
             retry: Policy::DEFAULT,
             attempts: 0,
@@ -461,9 +486,9 @@ impl Responses {
         self.searches.on = on && !self.uses_plan();
     }
 
-    /// Whether the latest request offered that search.
+    /// Whether a request offers that search, with any left for the turn.
     pub fn offers_web_search(&self) -> bool {
-        self.searches.offered().is_some()
+        self.searches.left().is_some()
     }
 
     pub fn set_max_output_tokens(&mut self, tokens: u32) {
@@ -478,7 +503,19 @@ impl Responses {
     /// Usage reported by each reply of the latest turn, in order. `None`
     /// for a reply that reported none. Core has no place for usage yet.
     pub fn usage(&self) -> &[Option<Usage>] {
-        &self.usage
+        &self.usage.replies
+    }
+
+    /// The usage of the replies since the last call. A failed reply that
+    /// had searched the web is one that reported none.
+    pub fn take_usage(&mut self) -> Vec<Option<Usage>> {
+        self.usage.take()
+    }
+
+    /// Whether the latest step failed after its reply had searched the web,
+    /// so the request must not be sent again.
+    pub fn failed_after_search(&self) -> bool {
+        self.billed
     }
 
     /// Why the latest step failed, if it failed.
@@ -521,7 +558,7 @@ impl Responses {
         if request.step == 1 {
             self.replay.clear();
             self.searched.clear();
-            self.usage.clear();
+            self.usage = Reported::NONE;
             self.searches.turn();
         }
         if matches!(request.items.last(), Some(Item::Steer { .. })) {
@@ -536,6 +573,7 @@ impl Responses {
             })
         });
         self.attempts = made;
+        self.billed = matches!(outcome, Err(Outcome::Searched(_)));
         settle(outcome, &mut self.failure)
     }
 
@@ -598,7 +636,7 @@ impl Responses {
                 // Returning drops the response, which closes the connection
                 // without reading to its end.
                 Ok(Some(reply)) => {
-                    self.usage.push(reply.usage);
+                    self.usage.replies.push(reply.usage);
                     self.replay.extend(reply.reasoning);
                     self.searches.used += reply.searches.len() as u32;
                     self.searched.extend(reply.searches);
@@ -607,10 +645,11 @@ impl Responses {
                 Err(error) => break decoded(stream, error),
             }
         };
-        Err(match decoder.searched() {
-            true => outcome.searched(),
-            false => outcome,
-        })
+        if decoder.searched() {
+            self.usage.replies.push(None);
+            return Err(outcome.searched());
+        }
+        Err(outcome)
     }
 
     /// Encodes the request: the instructions, then the conversation before

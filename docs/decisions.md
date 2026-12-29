@@ -563,7 +563,8 @@ the earlier choice to send no tool that a provider runs.
   without it.
 - **Never without the user.** A chat that works without asking does not
   search. Changing a chat to that switches its search off and says so. The
-  engine refuses a turn that asks for both.
+  engine refuses a turn that asks for both. While search is on, Axio asks
+  before every command, also one the user allowed in that chat.
 - **At most 5.** One message from the user leads to at most 5 searches. The
   provider bills them, at $0.01 each on 29 December 2026, and Axio adds
   them to its estimate.
@@ -571,8 +572,8 @@ the earlier choice to send no tool that a provider runs.
   ChatGPT plan, OpenCode Go and a user's own endpoints get no search. `axio`
   in a terminal has none yet: a headless run acts on rules and not on
   answers, which is close to working without asking.
-- **Shown.** The chat shows the words of every search and links the pages
-  it found.
+- **Shown.** The chat shows all the words of every search and links the
+  pages it found.
 
 **Risk that stays.** The model writes the words, so they can hold something
 from the chat or the project, and a page could try to make it search for

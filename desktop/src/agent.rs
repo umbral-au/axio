@@ -633,15 +633,16 @@ impl Answer {
                 } else if let Some(step) = self.tools.iter_mut().find(|s| s.id == id) {
                     let pages = item["sources"].as_array().map_or(&[][..], Vec::as_slice);
                     step.pages = pages.iter().filter_map(Page::parse).collect();
-                    // These words left this machine, so more of them show
-                    // than of what a call acts on.
-                    step.target = one_line(item["query"].as_str().unwrap_or_default(), 300);
-                    if step.target.is_empty()
-                        && let [page] = &step.pages[..]
-                    {
+                    // It left this machine, so all of it shows. The engine
+                    // bounds it and marks what it had to cut.
+                    step.target = one_line(item["query"].as_str().unwrap_or_default(), LIMIT);
+                    if step.target.is_empty() && item["status"] == "done" {
                         step.name = "Web page";
-                        let address = page.url.split_once("://").map_or("", |(_, rest)| rest);
-                        step.target = one_line(address, 80);
+                        step.target = match &step.pages[..] {
+                            [page] => page.url.split_once("://").map_or("", |(_, rest)| rest),
+                            _ => "address not given",
+                        }
+                        .into();
                     }
                     step.result = match item["status"].as_str() {
                         Some("done") => "Done",
@@ -1063,7 +1064,15 @@ pub const NO_KEY: &str = "The provider has no usable API key.";
 // also mentions signing in, and a used-up quota is not a missing key.
 fn hint(text: &str) -> Option<&'static str> {
     const SIGNED_OUT: &str = "You are not signed in. Run axio auth login chatgpt in the terminal.";
-    const HINTS: [(&str, &str); 18] = [
+    const HINTS: [(&str, &str); 20] = [
+        (
+            "It had searched the web",
+            "The reply broke off after it searched the web. Axio did not send your message again, because each search costs. Send it again if you want to.",
+        ),
+        (
+            "may not offer web search",
+            "The provider refused the request. This account or model may not offer web search. Switch it off for this chat, or choose another model.",
+        ),
         (
             "open for writing in another process",
             "Another Axio process has this chat open. Finish or close it there, then try again.",
@@ -1658,7 +1667,8 @@ impl Agent {
     }
 
     /// Approves the waiting action if the user needs no question about it. The
-    /// turn works alone, or they allowed this command in this chat. A question
+    /// turn works alone, or they allowed this command in this chat and the
+    /// turn cannot search the web. A question
     /// they were told would wait stays with them, and so does a change to a
     /// file with unsaved edits, which they can lose.
     pub fn approve_unasked(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
@@ -1670,7 +1680,11 @@ impl Agent {
         let agreed = if alone {
             !self.waits(request) && (review.shell() || !unsaved(&review.path))
         } else {
-            self.held().is_none() && review.shell() && self.allowed.contains(&review.preview)
+            // A web page can try to make the model run one of them.
+            !self.web_search()
+                && self.held().is_none()
+                && review.shell()
+                && self.allowed.contains(&review.preview)
         };
         if !agreed {
             return false;

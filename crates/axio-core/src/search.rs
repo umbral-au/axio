@@ -36,6 +36,8 @@ impl Found {
 const URL_LIMIT: usize = 2048;
 /// The longest title kept, in characters.
 const TITLE_LIMIT: usize = 200;
+/// The longest words kept of what a search looked for, in characters.
+const WORDS_LIMIT: usize = 4000;
 
 /// A page a web search found or a reply cites. Addresses and titles come
 /// from the open web, so only a plain web address becomes a source, and
@@ -80,9 +82,10 @@ impl Source {
                 }
             }
         }
+        let shown = (title.chars()).map(|c| if c.is_control() { ' ' } else { c });
         (url.len() <= URL_LIMIT).then(|| Source {
             url,
-            title: clean(title),
+            title: line(shown.filter(|c| !hidden(*c)), TITLE_LIMIT),
         })
     }
 
@@ -108,18 +111,37 @@ impl Source {
     }
 }
 
-/// `text` on one line, without characters that are invisible or reorder
-/// what is around them, and shortened.
-fn clean(text: &str) -> String {
-    let hidden = |c: char| {
-        matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}')
+/// What a search looked for, on one line. It left the user's machine, so a
+/// character nobody would see becomes `\u{fffd}`, and `…` says that some of
+/// it is missing.
+pub fn words(text: &str) -> String {
+    let shown = |c: char| match c {
+        c if c.is_control() => ' ',
+        c if hidden(c) => '\u{fffd}',
+        c => c,
     };
-    let shown: String = text
-        .chars()
-        .filter(|c| !hidden(*c))
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    line(text.chars().map(shown), WORDS_LIMIT)
+}
+
+/// Characters that show nothing: controls, formatting, fillers, variation
+/// selectors and tags. Desktop and the engine keep the same list for what
+/// they ask the user to review.
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}'
+            | '\u{70f}' | '\u{890}'..='\u{891}' | '\u{8e2}' | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// `text` on one line of at most `limit` characters and a `…` after them.
+fn line(text: impl Iterator<Item = char>, limit: usize) -> String {
+    let shown: String = text.collect();
     let mut line = String::new();
     for word in shown.split_whitespace() {
         if !line.is_empty() {
@@ -127,7 +149,7 @@ fn clean(text: &str) -> String {
         }
         line.push_str(word);
     }
-    if let Some((end, _)) = line.char_indices().nth(TITLE_LIMIT) {
+    if let Some((end, _)) = line.char_indices().nth(limit) {
         line.truncate(end);
         line.push('…');
     }

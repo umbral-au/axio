@@ -896,9 +896,23 @@ impl Provider {
         }
     }
 
+    /// Whether the latest step failed after its reply had searched the web.
+    fn failed_after_search(&self) -> bool {
+        match self {
+            Provider::Responses { provider, .. } => provider.failed_after_search(),
+            Provider::Messages { provider, .. } => provider.failed_after_search(),
+            Provider::Chat { .. } | Provider::Script { .. } => false,
+        }
+    }
+
     /// The latest step's failure when the provider refused its request as
-    /// too long for the model before any of the reply arrived.
+    /// too long for the model before any of the reply arrived. Not when
+    /// that went on with a reply that had searched the web, as the next
+    /// request would search again.
     pub(crate) fn too_long(&self) -> Option<Failure> {
+        if self.failed_after_search() {
+            return None;
+        }
         let failure = match self {
             Provider::Script { .. } => None,
             Provider::Responses { provider, .. } => provider.failure(),
@@ -931,31 +945,35 @@ impl Provider {
                 }))
     }
 
-    /// The latest reply, for `purpose`: the usage it reported and its
-    /// estimated cost. Call it after a step that returned `Ok`. `None` for
-    /// the script, which has no model.
-    pub(crate) fn spent(&self, purpose: &str) -> Option<Spent> {
-        let usage = match self {
-            Provider::Script { .. } => return None,
-            Provider::Responses { provider, .. } => {
-                provider.usage().last().copied().flatten().map(Usage::from)
-            }
-            Provider::Messages { provider, .. } => {
-                provider.usage().last().copied().flatten().map(Usage::from)
-            }
-            Provider::Chat { provider, .. } => {
-                provider.usage().last().copied().flatten().map(Usage::from)
-            }
+    /// What the latest step's replies spent, for `purpose`: the usage each
+    /// reported and its estimated cost. Call it once after every step. One
+    /// reply after a step that returned `Ok`, more if the provider paused
+    /// it. After a failed step only what a search made it cost, and nothing
+    /// for the script, which has no model.
+    pub(crate) fn spent(&mut self, purpose: &str) -> Vec<Spent> {
+        fn read<U>(replies: Vec<Option<U>>) -> Vec<Option<Usage>>
+        where
+            Usage: From<U>,
+        {
+            let read = |usage: Option<U>| usage.map(Usage::from);
+            replies.into_iter().map(read).collect()
+        }
+        let replies = match self {
+            Provider::Script { .. } => return Vec::new(),
+            Provider::Responses { provider, .. } => read(provider.take_usage()),
+            Provider::Messages { provider, .. } => read(provider.take_usage()),
+            Provider::Chat { provider, .. } => read(provider.take_usage()),
         };
-        Some(Spent {
+        let spent = |usage: Option<Usage>| Spent {
             purpose: purpose.into(),
             provider: self.name().into(),
-            model: self.model()?.into(),
+            model: self.model().unwrap_or_default().into(),
             cost: usage
                 .zip(self.known())
                 .and_then(|(usage, known)| known.cost(&usage)),
             usage,
-        })
+        };
+        replies.into_iter().map(spent).collect()
     }
 
     /// Why the latest step ended the turn with `Stop::Provider`, as one
@@ -963,7 +981,11 @@ impl Provider {
     pub(crate) fn failure(&self) -> Option<String> {
         // Nothing lists the models and accounts that offer a search, so a
         // refused request names it as one possible reason.
+        let after_search = self.failed_after_search();
         let refused = |failure: Failure, searched: bool| {
+            if after_search {
+                return " It had searched the web, so Axio did not send the request again.";
+            }
             let invalid = matches!(
                 failure,
                 Failure::Status {

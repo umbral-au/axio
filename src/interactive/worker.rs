@@ -625,7 +625,7 @@ impl Worker {
                         summary_retry: &mut |retry| retrying(&out, &name, retry),
                     },
                 )?;
-                let reply = provider.spent(usage::TURN);
+                let reply = provider.spent(usage::TURN).pop();
                 automatic.replied(request.items, reply.as_ref());
                 if let Some(reply) = reply {
                     recorder.borrow_mut().usage(&reply);

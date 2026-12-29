@@ -1,5 +1,5 @@
 use crate::script::{self, Step};
-use crate::{Entry, Event, Found, Item, Source, Stop, turn};
+use crate::{Entry, Event, Found, Item, Source, Stop, turn, words};
 
 fn source(url: &str, title: &str) -> Source {
     Source::new(url, title).unwrap()
@@ -57,6 +57,7 @@ fn a_title_stays_on_one_line_and_cannot_hide_or_reorder_text() {
     let title = |text: &str| source("https://example.com", text).title().to_owned();
     assert_eq!(title("  A\n\ttitle \u{1b}[31m "), "A title [31m");
     assert_eq!(title("safe\u{202e}exe.\u{200b}txt\u{feff}"), "safeexe.txt");
+    assert_eq!(title("a\u{ad}b\u{3164}c\u{e0041}d"), "abcd");
     assert_eq!(title(&"é".repeat(300)), format!("{}…", "é".repeat(200)));
 }
 
@@ -169,4 +170,16 @@ fn a_search_takes_no_context_but_a_summary_names_it() {
     assert_eq!(entry.bytes(), 0);
     let asked = crate::summary::request(&[Entry::Prompt("Go".into()), entry], &[], "");
     assert!(asked.contains("[web search]\nrust releases\n"), "{asked}");
+}
+
+/// They left the user's machine, so a sign stands for what is missing.
+#[test]
+fn the_words_of_a_search_hide_nothing() {
+    assert_eq!(words(" tide\n\t times\u{1b}[2J "), "tide times [2J");
+    assert_eq!(
+        words("key\u{200b}\u{e0041}\u{202e}\u{fe01}"),
+        "key\u{fffd}\u{fffd}\u{fffd}\u{fffd}"
+    );
+    assert_eq!(words(&"é".repeat(4000)), "é".repeat(4000));
+    assert_eq!(words(&"é".repeat(4001)), format!("{}…", "é".repeat(4000)));
 }

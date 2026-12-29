@@ -2940,7 +2940,9 @@ impl Axio {
             "Review change"
         };
         let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
-        let allow = (r.shell() && (r.open || shown)).then(|| {
+        // A turn that can search the web asks about every command.
+        let searching = self.project().chat().agent.web_search();
+        let allow = (r.shell() && !searching && (r.open || shown)).then(|| {
             button(
                 "allow-command",
                 if compact { "" } else { "Allow in chat…" },

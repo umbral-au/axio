@@ -1,7 +1,7 @@
 //! A reply whose model may search the web: its blocks as they came, the
 //! searches that wait for a result and the pages the text cites.
 
-use axio_core::{Found, Item, ItemId, Source, Stream};
+use axio_core::{Found, Item, ItemId, Source, Stream, words};
 use serde_json::{Map, Value};
 
 use super::{Error, Searched, Waiting, valid_id};
@@ -9,8 +9,6 @@ use super::{Error, Searched, Waiting, valid_id};
 /// The most pages kept from one search, and linked after one claim.
 const PAGES: usize = 20;
 const LINKS: usize = 3;
-/// The longest shown search, in characters.
-const QUERY: usize = 400;
 
 #[derive(Default)]
 pub(super) struct Search {
@@ -23,13 +21,15 @@ pub(super) struct Search {
     message: Option<ItemId>,
     /// The pages the open text block cites.
     cited: Vec<Source>,
-    /// Whether a search was asked for or returned something.
+    /// Whether a search was asked for or returned something. The provider
+    /// runs one that waits before the reply's first block.
     began: bool,
 }
 
 impl Search {
     pub(super) fn new(waiting: Vec<Waiting>) -> Search {
         Search {
+            began: !waiting.is_empty(),
             reply: Searched {
                 waiting,
                 ..Searched::default()
@@ -118,7 +118,7 @@ impl Search {
             return Err(Error::Protocol);
         }
         let input: Value = serde_json::from_str(input).unwrap_or_default();
-        let query = line(input["query"].as_str().unwrap_or_default());
+        let query = words(input["query"].as_str().unwrap_or_default());
         self.reply.searches += 1;
         self.reply.waiting.push(Waiting {
             id,
@@ -246,10 +246,4 @@ fn add(pages: &mut Vec<Source>, page: Source, limit: usize) {
     if pages.len() < limit && !pages.iter().any(|known| known.url() == page.url()) {
         pages.push(page);
     }
-}
-
-/// `text` on one line and shortened.
-fn line(text: &str) -> String {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    words.join(" ").chars().take(QUERY).collect()
 }

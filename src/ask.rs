@@ -673,7 +673,7 @@ impl Run {
             self.max_steps,
             |request, stream| {
                 let step = request.step;
-                automatic.step(
+                let stepped = automatic.step(
                     request,
                     stream,
                     &mut self.provider,
@@ -688,19 +688,21 @@ impl Run {
                                 .retrying(step, usage::COMPACTION, &name, retry);
                         },
                     },
-                )?;
+                );
                 // The reply is complete, so its text can no longer be
                 // discarded.
-                if host.borrow_mut().out.release().is_err() {
+                if stepped.is_ok() && host.borrow_mut().out.release().is_err() {
                     return Err(Stop::Output);
                 }
                 let spent = self.provider.spent(usage::TURN);
-                automatic.replied(request.items, spent.as_ref());
-                if let Some(spent) = spent {
-                    let context = automatic.context(request.items, window);
-                    host.borrow_mut().spent(request.step, &spent, &context);
+                if stepped.is_ok() {
+                    automatic.replied(request.items, spent.last());
                 }
-                Ok(())
+                let context = automatic.context(request.items, window);
+                for spent in &spent {
+                    host.borrow_mut().spent(request.step, spent, &context);
+                }
+                stepped
             },
             |batch| {
                 answer(

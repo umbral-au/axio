@@ -16,8 +16,8 @@ use axio_core::{Entry, Item, Status, Stop, Stream};
 use serde_json::Value;
 
 use super::{
-    Class, Failure, Key, Outcome, Policy, Retry, Searches, checked_endpoint, images, latest, open,
-    post, retry, settle, settled,
+    Class, Failure, Key, Outcome, Policy, Reported, Retry, Searches, checked_endpoint, images,
+    latest, open, post, retry, settle, settled,
 };
 use crate::models;
 use crate::reasoning::Level;
@@ -60,7 +60,9 @@ pub struct Messages {
     searches: Searches,
     /// The turn's replies that could search the web, in order.
     kept: Vec<Kept>,
-    usage: Vec<Option<Usage>>,
+    usage: Reported<Usage>,
+    /// Whether the latest step failed after its reply had searched the web.
+    billed: bool,
     failure: Option<Failure>,
     retry: Policy,
     /// The attempts the latest step made.
@@ -113,7 +115,8 @@ impl Messages {
             replay: Vec::new(),
             searches: Searches::NONE,
             kept: Vec::new(),
-            usage: Vec::new(),
+            usage: Reported::NONE,
+            billed: false,
             failure: None,
             retry: Policy::DEFAULT,
             attempts: 0,
@@ -172,9 +175,22 @@ impl Messages {
     }
 
     /// Usage reported by each reply of the latest turn, in order. `None`
-    /// for a reply that reported none.
+    /// for a reply that reported none. A step whose reply the provider
+    /// paused has one for each part.
     pub fn usage(&self) -> &[Option<Usage>] {
-        &self.usage
+        &self.usage.replies
+    }
+
+    /// The usage of the replies since the last call. A failed reply that
+    /// had searched the web is one that reported none.
+    pub fn take_usage(&mut self) -> Vec<Option<Usage>> {
+        self.usage.take()
+    }
+
+    /// Whether the latest step failed after its reply had searched the web,
+    /// so the request must not be sent again.
+    pub fn failed_after_search(&self) -> bool {
+        self.billed
     }
 
     /// Why the latest step failed, if it failed.
@@ -218,7 +234,7 @@ impl Messages {
         if request.step == 1 {
             self.replay.clear();
             self.kept.clear();
-            self.usage.clear();
+            self.usage = Reported::NONE;
             self.searches.turn();
         }
         if matches!(request.items.last(), Some(Item::Steer { .. })) {
@@ -237,12 +253,13 @@ impl Messages {
                     return self.search(runtime, request, &body, stream);
                 }
                 let reply = self.exchange(runtime, &body, Decoder::new(), stream)?;
-                self.usage.push(reply.usage);
+                self.usage.replies.push(reply.usage);
                 self.replay.extend(reply.thinking);
                 Ok(())
             })
         });
         self.attempts = made;
+        self.billed = matches!(outcome, Err(Outcome::Searched(_)));
         settle(outcome, &mut self.failure)
     }
 
@@ -260,7 +277,6 @@ impl Messages {
             ..Kept::default()
         };
         let mut body = body.clone();
-        let mut usage = None;
         for pauses in 0..=PAUSES {
             let decoder = Decoder::searching(std::mem::take(&mut kept.waiting));
             let reply = self.exchange(runtime, &body, decoder, stream);
@@ -268,17 +284,13 @@ impl Messages {
                 0 => outcome,
                 _ => outcome.searched(),
             })?;
-            usage = match (usage, reply.usage) {
-                (Some(before), Some(after)) => Some(sum(before, after)),
-                (before, after) => after.or(before),
-            };
+            self.usage.replies.push(reply.usage);
             let searched = reply.searched.unwrap_or_default();
             self.searches.used = self.searches.used.saturating_add(searched.searches);
             kept.items += searched.items;
             kept.blocks.extend(searched.blocks);
             kept.waiting = searched.waiting;
             if !searched.paused {
-                self.usage.push(usage);
                 if kept.items > 0 {
                     self.kept.push(kept);
                 }
@@ -292,7 +304,7 @@ impl Messages {
 
     /// Sends one request and decodes its reply.
     fn exchange(
-        &self,
+        &mut self,
         runtime: &Runtime,
         body: &Bytes,
         mut decoder: Decoder,
@@ -319,10 +331,11 @@ impl Messages {
                 Err(error) => break decoded(stream, error),
             }
         };
-        Err(match decoder.searched() {
-            true => outcome.searched(),
-            false => outcome,
-        })
+        if decoder.searched() {
+            self.usage.replies.push(None);
+            return Err(outcome.searched());
+        }
+        Err(outcome)
     }
 
     /// Encodes the request: the instructions as the system prompt, then the
@@ -431,22 +444,6 @@ fn blocks(blocks: &[Value]) -> impl Iterator<Item = Input<'_>> {
         block["type"] == "text" && text.is_none_or(|text| text.trim().is_empty())
     };
     (blocks.iter().filter(move |block| !blank(block))).map(Input::Block)
-}
-
-/// The usage of a reply that went on after a pause.
-fn sum(before: Usage, after: Usage) -> Usage {
-    let add = |before: Option<u64>, after: Option<u64>| match (before, after) {
-        (Some(before), Some(after)) => Some(before.saturating_add(after)),
-        (before, after) => after.or(before),
-    };
-    Usage {
-        input: before.input.saturating_add(after.input),
-        output: before.output.saturating_add(after.output),
-        total: before.total.saturating_add(after.total),
-        cached: add(before.cached, after.cached),
-        cache_write: add(before.cache_write, after.cache_write),
-        searches: add(before.searches, after.searches),
-    }
 }
 
 /// The thinking budget for a level, below the output limit in use.

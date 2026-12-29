@@ -13,7 +13,7 @@ mod tool;
 
 pub use context::{Entry, History, Measure, Picture, PictureFormat, Prompt};
 pub use item::{Event, Item, ItemId, Kind, Reason, Status};
-pub use search::{Found, Source};
+pub use search::{Found, Source, words};
 pub use step::{Batch, Call, Ended, Request, STEP_LIMIT};
 pub use tool::{Effect, Tool};
 

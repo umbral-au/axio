@@ -324,3 +324,26 @@ fn a_request_offers_at_least_one_search_and_no_tool_of_the_same_name() {
     );
     assert!(encode(&options(None), &[tool], &input).is_ok());
 }
+
+/// What the model looked for left the user's machine, so none of it may be
+/// missing from what is shown without a sign of it.
+#[test]
+fn everything_the_model_looked_for_is_shown() {
+    let text = String::from_utf8(WITH_CALL.to_vec()).unwrap();
+    for (words, shown) in [
+        ("tide ".repeat(100), "tide ".repeat(100).trim_end().into()),
+        ("é".repeat(5000), format!("{}…", "é".repeat(4000))),
+        (
+            "tide\u{e0041}s\u{200b}".into(),
+            "tide\u{fffd}s\u{fffd}".into(),
+        ),
+    ] {
+        let reply = text.replace("example notes format", &words);
+        let (result, items) = searched(Vec::new(), reply.as_bytes());
+        result.unwrap();
+        let Item::Search { query, .. } = &items[1] else {
+            panic!("{:?}", items[1]);
+        };
+        assert_eq!(*query, shown);
+    }
+}

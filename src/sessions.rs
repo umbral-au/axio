@@ -772,11 +772,9 @@ fn search(
         (true, [page, ..]) => ("web page", page.url()),
         _ => ("web search", query),
     };
-    Some(format!(
-        "{} {} · {outcome}",
-        code(name),
-        code(&shorten(&safe(about)))
-    ))
+    // All of it left this machine, so none of it is left out.
+    let about = safe(about).split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(format!("{} {} · {outcome}", code(name), code(&about)))
 }
 
 fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {
@@ -951,7 +949,13 @@ mod tests {
                 &[page.clone(), page.clone()]
             )
             .unwrap(),
-            "`web search` ``a`b …`` · 2 pages"
+            "`web search` ``a`b # c`` · 2 pages"
+        );
+        // The words left this machine, so none are missing.
+        let words = "tide table ".repeat(300);
+        assert_eq!(
+            row(&words, Found::Done, &[]).unwrap(),
+            format!("`web search` `{}` · 0 pages", words.trim_end())
         );
         assert_eq!(
             row("", Found::Done, &[page]).unwrap(),

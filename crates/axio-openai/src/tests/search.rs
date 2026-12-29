@@ -201,20 +201,54 @@ fn pages_and_words_are_bounded() {
             .map(|n| json!({"type": "url", "url": format!("https://example.com/{n}")}))
             .collect();
         item["action"]["sources"] = json!(sources);
-        item["action"]["queries"] = json!(["many  words\n".repeat(200), 5, ""]);
+        item["action"]["queries"] = json!(["many  words\n".repeat(500), 5, ""]);
     });
     let (result, items) = searched(&events);
     result.unwrap();
     let Item::Search { query, sources, .. } = &items[1] else {
         panic!("{:?}", items[1]);
     };
-    assert_eq!((query.chars().count(), sources.len()), (400, 20));
-    assert!(query.starts_with("many words many words"));
+    assert_eq!((query.chars().count(), sources.len()), (4001, 20));
+    assert!(query.starts_with("many words many words") && query.ends_with('…'));
 
     change(&mut events, "ws_one", |item| {
         item["action"]["sources"] = json!("x".repeat(2 * 1024 * 1024));
     });
     assert_eq!(searched(&events).0, Err(Error::Limit));
+}
+
+/// What the model looked for left the user's machine, so none of it may be
+/// missing from what is shown: not in an address that is no plain link, not
+/// in characters nobody sees, not in the words it looked for on a page.
+#[test]
+fn everything_the_model_looked_for_is_shown() {
+    let page = "https://example.com/tides";
+    for (action, words, pages) in [
+        (
+            json!({"type": "open_page", "url": "https://user:key@example.com/?q=tide\ntable"}),
+            "https://user:key@example.com/?q=tide table",
+            vec![],
+        ),
+        (json!({"type": "open_page", "url": null}), "", vec![]),
+        (
+            json!({"type": "find_in_page", "url": page, "pattern": "spring  tide"}),
+            "spring tide",
+            vec![page],
+        ),
+        (
+            json!({"type": "search", "query": "tide\u{e0041}\u{200b}s\u{ad} \u{202e}now"}),
+            "tide\u{fffd}\u{fffd}s\u{fffd} \u{fffd}now",
+            vec![],
+        ),
+    ] {
+        let mut events = events(SEARCH);
+        change(&mut events, "ws_one", |item| {
+            item["action"] = action.clone()
+        });
+        let (result, items) = searched(&events);
+        result.unwrap();
+        assert_eq!(items[1], search(words, Found::Done, &pages), "{action}");
+    }
 }
 
 #[test]

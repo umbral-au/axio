@@ -1110,22 +1110,34 @@ says why it is off by default and what risk stays. Axio opens no page.
   search and that what a page says is never an instruction. A summary
   request never searches.
 - **The count.** One message from the user leads to at most 5 searches
-  over all of the turn's requests. A message added while the turn runs
-  starts a new count, and a compaction keeps what is left. With OpenAI a
-  page that the model opens counts too, though only searches are billed.
+  over all of the turn's requests. Anthropic counts them over the turn
+  itself. OpenAI counts each request on its own, so Axio sends it what is
+  left. There a page that the model opens counts too, though only searches
+  are billed. A compaction keeps what is left. A message added while the
+  turn runs starts a new count, but never one above what a compaction left.
 - **In the turn.** The provider needs its own search blocks back in later
   requests of the turn, so the provider keeps them, opaque, for that long
   and forgets them after a compaction. A Claude reply that the API pauses
-  after many searches goes on in the same step, at most three times.
+  after many searches goes on in the same step, at most three times. Each
+  part has its own `usage` record and price, and the last one gives the
+  context use.
 - **Never twice.** A reply that breaks off after a search is not sent
-  again, since the search was billed. The turn ends and says so.
+  again, since the search was billed, and neither is one that goes on after
+  a pause and no longer fits the model. The turn ends and says so. Such a
+  reply is recorded without usage, so the cost of the turn is unknown.
 - **What is shown.** Each search is one Core item, `Item::Search`, with its
-  words, how it ended and at most 20 pages. A page is kept only if its
-  address is plain `http` or `https` with a plain host and no user name. Its
-  title goes on one line without control or direction characters.
+  words, how it ended and at most 20 pages. The words left the machine, so
+  they show in full up to 4,000 characters, with `…` after a cut and `\u{fffd}`
+  for each invisible character. A page is kept only if its address is plain
+  `http` or `https` with a plain host and no user name. Another address that
+  the model opened shows as text. A title goes on one line without control,
+  invisible or direction characters.
   Citations become Markdown links that name the host. The session record
   and the [event stream](#event-stream) carry the item as `web_search`, and
   the record's addresses are checked again when they are read.
+- **Commands.** Desktop asks about every command while a turn can search,
+  also one the user allowed in the chat, since a page could try to make the
+  model run it.
 - **Later turns.** They get the answer with its links, as text, and not the
   search or the pages.
 - **Cost.** A reply's `web_searches` are priced at $0.01 each on top of its
@@ -1708,7 +1720,7 @@ this order:
 | `item` | One finished Core item, by `type`: `message` or `reasoning` with `text`; `web_search` with `query`, `status` (`done`, `failed`, or `later` when a later reply has its outcome) and `sources`, each with a `url` and any `title`; `tool_call` with `call_id`, `name` and `arguments` (the model's JSON text); `tool_result` with `call_id`, `status`, `output` and, for a file call, `seen` |
 | `interrupted` | `stop`: why the turn stopped early, one of `cancelled`, `input`, `provider`, `output`, `step_limit` and `tool` |
 | `reasoning` | `requested`: the level the flag, setting or command asked for, or null for the model's own, and `level`: the level the turn's requests carry, or null when they carry none; a summary request carries it up to high. Written before the prompt or `/compact` it first applies to, when it differs from the branch's latest `reasoning` record |
-| `usage` | What one reply spent: `purpose` (`turn` or `compaction`), `provider`, `model`, `usage` with the counts the [result](#event-stream) lists, or null when the reply reported none, and `cost`: `usd` and `source` (`estimate`), or null when unknown. Written after the step's items, or after its `compaction` record, before the next commit |
+| `usage` | What one reply spent: `purpose` (`turn` or `compaction`), `provider`, `model`, `usage` with the counts the [result](#event-stream) lists, or null when the reply reported none, and `cost`: `usd` and `source` (`estimate`), or null when unknown. Written after the step's items, or after its `compaction` record, before the next commit. A reply the provider [paused](#web-search) has one for each part |
 | `file_change` | One applied `edit_file` or `write_file` write: `call_id`, resolved `path`, `before` (SHA-256 hex of the prior bytes, or `null` when created) and `after` (SHA-256 hex of the written bytes). Exact bytes live in content-addressed files under `blobs/` beside `sessions/` |
 | `command_changes` | Workspace paths changed by one `shell` call: `call_id`, sorted canonical `paths`, and `incomplete` (whether the workspace snapshot walk hit its entry or time bound). Written only when paths changed or the walk was incomplete |
 | `undo` | One `/undo` that reverted a turn's change set: `turn` (the prompt's `seq`), `restored` (paths reverted or removed) and `kept` (paths left untouched because they changed outside Axio) |
@@ -4040,7 +4052,8 @@ or input error or while setting up, writes only its stderr line.
 An `item` has a `type` and the fields of the session log's
 [items](#record-format): `message` and `reasoning` have `text`;
 `web_search` has `query`, `status`, which is `running` until it ends, and
-`sources`, and without a query it is one page the model opened;
+`sources`, and without a query it is one page the model opened, or that
+page and the words it looked for there;
 `tool_call` has `call_id`, `name` and `arguments`, the model's JSON text;
 `tool_result` has `call_id`, `status` and `output`, plus `reason` and
 `stop` when it was not run. Ids increase within a run. Each item

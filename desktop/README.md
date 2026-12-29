@@ -1435,12 +1435,19 @@ it off or close the project. A new chat starts without it.
 - One message leads to at most 5 searches. OpenAI and Anthropic charge
   about $0.01 for each, on top of the tokens. The line under the reply
   counts them.
-- Every search shows its words in the conversation, with links to the first
-  three pages it found. **Show all** lists the rest with their titles. A
-  link asks before it opens.
+- Every search shows all its words in the conversation, with links to the
+  first three pages it found. **Show all** lists up to 20 with their titles.
+  A link asks before it opens. A character that you could not see shows as
+  `�`, and `…` marks words cut after 4,000 characters. A page that the model
+  opened shows its whole address. A chat you open again shows the words and
+  how many pages there were.
 - A web page can try to make the model do something. So a chat that works
   without asking cannot search. If you change a chat to **Work without
-  asking**, its web search goes off and Axio says so.
+  asking**, its web search goes off and Axio says so. While search is on,
+  Axio also asks before each command that you allowed in the chat.
+- If a reply breaks off after a search, Axio does not send your message
+  again by itself, since the search was billed. It says so, and the cost
+  shows as unknown.
 - It needs an OpenAI or Anthropic API key. It does not work with a ChatGPT
   plan, OpenCode Go or your own endpoint, and some models or accounts may
   not offer it.
@@ -1510,6 +1517,7 @@ With **Review actions**:
   chat. Only the same text counts, down to the last space. The chat marks
   each such run with **Allowed in this chat**. The command can do something
   else once the files it uses have changed, so read the changes you apply.
+  While [web search](#let-a-chat-search-the-web) is on, every command asks.
   To take it back, choose **Ask before every command again** in Commands or
   make a new choice under **What this chat may do…**. It also ends when you
   archive the chat, change provider or close the project, and Axio never
@@ -1645,7 +1653,7 @@ characters.
   out between them. **Show all** opens the rest, up to 2,000 lines and
   64 KB. **Show less** beside the step closes it again.
 - A web search shows its words and links up to three of its pages. **Show
-  all** lists the rest. See [Let a chat search the web](#let-a-chat-search-the-web).
+  all** lists the others. See [Let a chat search the web](#let-a-chat-search-the-web).
 - Likely secrets in output are replaced with `[redacted]`. See
   [what is hidden](#what-is-hidden-in-output).
 - Nothing folds while you read further up, select text or use Find. It

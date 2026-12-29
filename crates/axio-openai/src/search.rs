@@ -1,14 +1,12 @@
 //! What a reply says about the web searches the provider ran for it.
 
-use axio_core::Source;
+use axio_core::{Source, words};
 use serde_json::Value;
 
 use super::Error;
 
 /// The most pages kept from one search or one message.
 const PAGES: usize = 20;
-/// The longest shown search, in characters.
-const QUERY: usize = 400;
 
 /// The item of an event, as it came.
 pub(super) fn item(data: &str) -> Result<Value, Error> {
@@ -17,13 +15,18 @@ pub(super) fn item(data: &str) -> Result<Value, Error> {
 }
 
 /// The words a search looked for and the pages it found. A page the model
-/// opened has no words.
+/// opened has no words, unless it looked for some there or its address is no
+/// plain one, which then shows as text.
 pub(super) fn shown(item: &Value) -> (String, Vec<Source>) {
     let action = &item["action"];
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     if action["type"] != "search" {
-        let page = Source::new(&text(&action["url"]), "");
-        return (String::new(), page.into_iter().collect());
+        let (url, pattern) = (text(&action["url"]), words(&text(&action["pattern"])));
+        return match Source::new(&url, "") {
+            Some(page) => (pattern, vec![page]),
+            None if pattern.is_empty() => (words(&url), Vec::new()),
+            None => (words(&format!("{pattern}, {url}")), Vec::new()),
+        };
     }
     let queries: Vec<String> = match &action["queries"] {
         Value::Array(queries) if !queries.is_empty() => queries.iter().map(text).collect(),
@@ -38,9 +41,7 @@ pub(super) fn shown(item: &Value) -> (String, Vec<Source>) {
         .map(|query| query.trim())
         .filter(|query| !query.is_empty())
         .collect();
-    let words = queries.join(", ");
-    let words: Vec<&str> = words.split_whitespace().collect();
-    (words.join(" ").chars().take(QUERY).collect(), pages)
+    (words(&queries.join(", ")), pages)
 }
 
 /// Links to the pages a finished message cites and its text doesn't link
