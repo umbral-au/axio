@@ -456,6 +456,7 @@ struct Axio {
     voice: voice::Session,
     speech: dictate::Speech,
     signing_in: Option<sign_in::Attempt>,
+    sign_in_problem: Option<String>,
     #[cfg(feature = "voice-local")]
     voice_controls: bool,
     recording: bool,
@@ -805,6 +806,7 @@ impl Axio {
             index: 0,
             speech: dictate::Speech::new(),
             signing_in: None,
+            sign_in_problem: None,
             #[cfg(not(feature = "voice-local"))]
             voice: voice::Session::default(),
             #[cfg(feature = "voice-local")]

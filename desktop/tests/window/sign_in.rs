@@ -3,7 +3,7 @@
 // the browser, so nothing leaves the device.
 use super::access::{answer, clear_draft, until};
 use super::interaction::draw;
-use super::pictures::{act, told};
+use super::pictures::{act, says, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::press;
 use std::path::{Path, PathBuf};
@@ -63,7 +63,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     // A message without a model leads to the list, and the plan is on top.
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
-    told(handle, cx, "Nothing was sent").await;
+    says(handle, cx, "Nothing was sent").await;
     let rows = picker(handle, cx);
     assert_eq!(rows[0].0, "Default model");
     assert_eq!(rows[1].0, "Sign in with ChatGPT…");
@@ -85,19 +85,22 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     open(handle, cx, &tool).await;
     browser("refuse");
     ended(handle, cx).await;
-    told(handle, cx, "was declined").await;
-    act(handle, cx, Command::Dismiss);
+    says(handle, cx, "was declined").await;
 
-    // Asking again while one waits offers to stop it, and Enter keeps it.
+    // The next try takes the place of that message. Asking again while it waits
+    // offers to stop it, and Enter keeps it.
     act(handle, cx, Command::SignIn);
     open(handle, cx, &tool).await;
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.notice.problem, None))
+        .unwrap();
     act(handle, cx, Command::SignIn);
     asked(handle, cx).await;
     answer(handle, cx, 0).await;
     browser("approve");
     ended(handle, cx).await;
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
-    told(handle, cx, "Signed in to ChatGPT. Choose a model").await;
+    says(handle, cx, "Signed in to ChatGPT. Choose a model").await;
 
     // A model that needs a key offers the plan next to the key.
     for _ in 0..openai {

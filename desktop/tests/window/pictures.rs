@@ -61,6 +61,12 @@ pub async fn waiting(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize
 
 /// Waits for a message. A paste reaches the app a moment later.
 pub async fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
+    says(handle, cx, part).await;
+    act(handle, cx, Command::Dismiss);
+}
+
+/// The same, but leaves the message and an open list alone.
+pub async fn says(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
     let end = Instant::now() + Duration::from_secs(5);
     loop {
         let said = handle
@@ -70,7 +76,7 @@ pub async fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
             })
             .unwrap();
         if said.iter().any(|s| s.contains(part)) {
-            return act(handle, cx, Command::Dismiss);
+            return;
         }
         assert!(Instant::now() < end, "{part:?}: {said:?}");
         cx.background_executor()

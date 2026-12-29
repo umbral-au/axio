@@ -225,7 +225,13 @@ impl Axio {
         let mut args = vec!["auth", "login", "chatgpt", "--app"];
         args.extend(account.as_deref());
         match login(&args).and_then(|mut tool| Attempt::start(&mut tool)) {
-            Ok(attempt) => self.follow_sign_in(attempt, window, cx),
+            Ok(attempt) => {
+                // This try answers the error of the last one, and no other.
+                if self.notice.problem == self.sign_in_problem {
+                    self.notice.problem = None;
+                }
+                self.follow_sign_in(attempt, window, cx);
+            }
             Err(_) => self.fail("Could not find the bundled engine."),
         }
     }
@@ -251,7 +257,10 @@ impl Axio {
                         Err(_) if cancelled => {
                             app.tell("ChatGPT sign-in cancelled. Nothing was changed.");
                         }
-                        Err(why) => app.fail(why),
+                        Err(why) => {
+                            app.sign_in_problem = Some(why.clone());
+                            app.fail(why);
+                        }
                     }
                     cx.notify();
                     None
