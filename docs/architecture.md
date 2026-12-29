@@ -692,24 +692,26 @@ later, and the log and the result follow. Whatever the agent left running
 ends with the turn and is named in a notice. Agents give each command a
 process group of its own, so on Unix this process also
 [looks for those](../crates/axio-runtime/src/process/strays.rs), ten times a
-second and before each end, and ends them with the turn. A process whose
-parent ended between two looks is not found. If this process is killed, the
-[watcher](#process-door-and-shell-tool) ends the agent and its group. A
-command in a group of its own can go on then.
+second and before each end, and ends them with the turn. That can also be a
+helper that a command leaves running on purpose, such as a key agent or a
+build server. A process whose parent ended between two looks is not found. If
+this process is killed, the [watcher](#process-door-and-shell-tool) ends the
+agent and its group. A command in a group of its own can go on then.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not
 count its tokens in the usage of the chat, and cannot tell which actions the
-agent's own settings allowed. A command that Codex asks about may run outside
-its sandbox once it has a yes.
+agent's own settings allowed. A command of Codex that the user allows by hand
+may run outside its sandbox, and the question in the window has to say so.
 
 So a turn that works without asking cannot just wait when its windows are
 gone. If none follows it and the user had not let it work on, this process
 stops the agent and what it started within the same 5 seconds, and tells the
 turn as interrupted with the cause `unattended`. Nothing takes back what was
-changed until then. The record says that the turn was stopped only once all
-of it was seen to end, and otherwise that Axio cannot tell. In the same way
-a step is told as declined or not run only if none of it can have run.
+changed until then. The record says that the agent and everything it was
+seen to start were stopped only once all of that has ended, and otherwise
+that Axio cannot tell. In the same way a step is told as declined or not run
+only if none of it can have run.
 
 The [tests](../tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
