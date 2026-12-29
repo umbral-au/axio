@@ -20,7 +20,9 @@ impl List {
     }
     pub fn note(self) -> &'static str {
         match self {
-            Self::Models => "Choosing sends nothing. To use an unlisted model, type PROVIDER:ID.",
+            Self::Models => {
+                "Choosing sends nothing. New chats use it too. To use an unlisted model, type PROVIDER:ID."
+            }
             Self::Levels => "Choosing sends nothing. It applies from this chat's next turn.",
         }
     }
@@ -351,10 +353,20 @@ impl Axio {
                 None
             }
         };
-        let label = choice.label();
-        self.tell(
-            dropped.unwrap_or_else(|| format!("This chat's next turn uses {label}. Nothing sent.")),
-        );
+        let choice = choice.clone();
+        let said = dropped.unwrap_or_else(|| {
+            format!(
+                "This chat and new ones use {}. Nothing sent.",
+                choice.label()
+            )
+        });
+        if self.remember_choice(&choice) {
+            self.tell(said);
+        } else {
+            self.fail(format!(
+                "{said} Axio could not keep that for its next start. Check the data folder."
+            ));
+        }
         self.focus_editor(window, cx);
         cx.notify();
     }

@@ -504,10 +504,11 @@ impl Axio {
     // Puts a newly opened project in the slot that waited for it, or a new one.
     pub fn add_project(
         &mut self,
-        p: Project,
+        mut p: Project,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        p.chat_mut().agent.choice = self.last_choice.clone();
         let slot = self
             .projects
             .iter()

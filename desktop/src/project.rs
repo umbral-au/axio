@@ -747,6 +747,13 @@ fn read_bounded(file: fs::File) -> io::Result<String> {
     }
     Ok(text)
 }
+/// Whether this folder or one above it is in Git, so that its files have an
+/// earlier version to go back to.
+pub fn in_git(root: &Path) -> bool {
+    root.ancestors()
+        .any(|folder| folder.join(".git").symlink_metadata().is_ok())
+}
+
 impl Project {
     pub fn chat(&self) -> &Chat {
         &self.work.chats[self.selected]
@@ -775,6 +782,8 @@ impl Project {
             transcript: Some(parts),
             ..Default::default()
         };
+        // Its transcript does not say which model it had.
+        chat.agent.choice = self.chat().agent.choice.clone();
         self.apply_organization(&mut chat, &row.key);
         self.attach_queue(&mut chat, &row.key, crate::drafts::now());
         self.left.retain(|left| left.key != row.key);
@@ -802,6 +811,7 @@ impl Project {
             self.left.retain(|left| left.key != key);
             turn.archived = false;
         }
+        turn.agent.choice = self.chat().agent.choice.clone();
         self.work.chats.push(turn);
         self.work.chats.len() - 1
     }
@@ -2656,4 +2666,28 @@ fn pictures_stay_with_their_draft_and_never_wait_in_the_queue() {
     assert!(!p.chat_mut().pictures.settle(at, Some(picture)));
     assert_eq!(p.chat().message().unwrap().pictures.len(), 1);
     assert!(!p.chat().still_says(&message));
+}
+
+#[test]
+fn every_new_chat_of_a_project_starts_with_the_model_chosen_there() {
+    let chosen = crate::choice::Choice {
+        model: Some("openai:gpt-tide".into()),
+        reasoning: Some("low"),
+    };
+    let mut p = Project::default();
+    p.chat_mut().agent.choice = chosen.clone();
+    p.new_chat();
+    let row = |id: &str| crate::saved::Saved {
+        id: id.into(),
+        key: crate::drafts::fingerprint(id.as_bytes()),
+        title: String::new(),
+        turns: 1,
+        state: "ready",
+    };
+    p.restore(row("saved"), Vec::new());
+    p.place_turn(Chat::default());
+    assert_eq!(p.work.chats.len(), 4);
+    for chat in &p.work.chats {
+        assert_eq!(chat.agent.choice, chosen);
+    }
 }

@@ -40,10 +40,11 @@ impl Project {
         let id = self.work.chats[n].agent.session.clone();
         let id = id.ok_or_else(reject)?;
         let key = fingerprint(id.as_bytes());
-        let empty = Chat {
+        let mut empty = Chat {
             deleted: true,
             ..Default::default()
         };
+        empty.agent.choice = self.work.chats[n].agent.choice.clone();
         let mut taken = Taken {
             chat: std::mem::replace(&mut self.work.chats[n], empty),
             ..Default::default()
@@ -409,6 +410,19 @@ mod tests {
         assert_eq!(p.deletable(n), Ok("reef-session"));
         p.loading = true;
         assert!(p.deletable(n).is_err());
+    }
+
+    #[test]
+    fn the_chat_after_the_only_one_was_deleted_keeps_its_model() {
+        let (root, data) = (fixture(), fixture());
+        let mut p = Project::open(&root).unwrap();
+        let agent = &mut p.chat_mut().agent;
+        agent.session = Some("reef-session".into());
+        agent.choice.model = Some("openai:gpt-tide".into());
+        p.take_chat(&data, 0, now()).unwrap();
+        let agent = &p.chat().agent;
+        assert!(p.selected == 1 && agent.session.is_none());
+        assert_eq!(agent.choice.model.as_deref(), Some("openai:gpt-tide"));
     }
 
     #[test]

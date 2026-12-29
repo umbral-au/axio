@@ -538,7 +538,8 @@ voice builds. Choose **Save window and editor preferences** (also labelled
 with voice when included) to keep pane sizes, sidebar visibility, text
 size, wrapping and terminal startup files for new windows. Voice builds
 also save mute, reply length and whether to wait through playback. **Clear
-saved preferences** returns new windows to defaults. Neither action changes
+saved preferences** returns new windows to defaults and forgets the last
+model you chose. Neither action changes
 microphone access, starts a conversation or saves chat text.
 
 Open **Keyboard shortcuts** from Settings, the command palette or the
@@ -1349,7 +1350,19 @@ at once come first. For an unlisted model
 enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 **Reasoning** to choose a supported level. Unknown models use their
 default. Choosing a model sends nothing. The buttons under the
-prompt show the choice for the next turn, and so does the confirmation. The helper uses the CLI's settings, credentials
+prompt show the choice for the next turn, and so does the confirmation.
+
+Axio remembers the last model and reasoning level you chose, also after you
+quit. The next project you open starts with them. A new chat, or a saved one
+that you open again, starts with those of the chat you were in. Choose
+**Default model** or **Clear saved preferences** in Settings to go back.
+Only the model's name and the level are kept, in Axio's data folder. If the
+model needs a key or a sign-in that is gone, Axio says so when you send.
+
+If a folder you open is not in Git, Axio tells you, because nothing there
+can bring back what a command changes. Choose your project's own folder.
+
+The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
 Axio finds the [tools you installed](#find-your-developer-tools) for
 commands and Git hooks.

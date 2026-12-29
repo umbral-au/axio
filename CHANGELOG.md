@@ -81,6 +81,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   reply and says why. Not tried together with Axio's own tools on a real
   plan yet.
   ([#250](https://github.com/umbral-au/axio/pull/250))
+- [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
+  Desktop. The next project you open and the next start of Axio begin with
+  it. Axio also tells you when a folder you open is not in Git, because
+  nothing there can bring back what a command changes.
+  ([#250](https://github.com/umbral-au/axio/pull/250))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists

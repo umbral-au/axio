@@ -51,6 +51,32 @@ async fn ended(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+/// The model chosen last goes to the next project and the next start of Axio,
+/// until the user clears their settings.
+fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
+    let folder = tool.with_file_name("next project");
+    std::fs::create_dir(&folder).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            let (from, chosen) = (app.index, app.project().chat().agent.choice.clone());
+            assert!(chosen.model.is_some());
+            app.capture();
+            assert!(app.open(&folder, w, cx));
+            assert_eq!(app.project().chat().agent.choice, chosen);
+            app.last_choice = Default::default();
+            app.load_last_choice();
+            assert_eq!(app.last_choice, chosen);
+            app.act(Command::ClearPreferences, w, cx);
+            assert_eq!(app.last_choice, Default::default());
+            app.load_last_choice();
+            assert_eq!(app.last_choice, Default::default());
+            app.act(Command::Project(from), w, cx);
+            assert_eq!(app.project().chat().agent.choice, chosen);
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let tool = PathBuf::from(std::env::var_os("AXIO_TRIAL_SIGN_IN").unwrap());
     let browser = |says: &str| std::fs::write(tool.with_file_name(says), "").unwrap();
@@ -113,6 +139,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(model.unwrap().starts_with("openai:"), "{model:?}");
         })
         .unwrap();
+    remembered(handle, cx, &tool);
     act(handle, cx, Command::Ask);
     asked(handle, cx).await;
     answer(handle, cx, 2).await;

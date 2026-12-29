@@ -113,7 +113,9 @@ impl crate::Axio {
     pub fn save_preferences(&mut self, reset: bool) {
         let result = data_dir().and_then(|data| {
             if reset {
-                return save(&data, None);
+                save(&data, None)?;
+                self.last_choice = Default::default();
+                return last_choice::save(&data, &self.last_choice);
             }
             // A build without conversations preserves their saved choices.
             #[cfg(not(feature = "voice-local"))]

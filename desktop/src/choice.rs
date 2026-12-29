@@ -30,6 +30,24 @@ impl Choice {
             self.reasoning,
         )
     }
+
+    pub fn json(&self) -> Value {
+        serde_json::json!({"model":self.model,"reasoning":self.reasoning})
+    }
+
+    /// `None` for anything the lists could not have offered.
+    pub fn read(doc: &Value) -> Option<Self> {
+        Some(Self {
+            model: match &doc["model"] {
+                Value::Null => None,
+                spec => Some(spec.as_str().filter(|spec| valid(spec))?.to_owned()),
+            },
+            reasoning: match &doc["reasoning"] {
+                Value::Null => None,
+                name => Some(level(name).ok()?),
+            },
+        })
+    }
 }
 
 fn label(model: &str, reasoning: Option<&str>) -> String {

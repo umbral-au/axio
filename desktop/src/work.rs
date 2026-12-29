@@ -1120,11 +1120,12 @@ impl Axio {
         } else {
             String::new()
         };
+        let access = access(&self.project().root);
         let decision = window.prompt(
             PromptLevel::Info,
             "What may this chat do?",
             Some(&format!(
-                "Now: {now}{allowed}\n\n{ACCESS}{search}\n\nThis sends nothing."
+                "Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing."
             )),
             &[
                 PromptButton::cancel("Cancel"),
@@ -1216,6 +1217,8 @@ impl Axio {
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat and web search is off. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+pub(super) const NO_GIT: &str =
+    "This folder isn't in Git, so there is no simple way back from what a command changes.";
 const WITH_A_KEY: &str = "With an OpenAI or Anthropic API key, a message gets at most 5 searches, each about $0.01 plus tokens. What it finds can count as tokens at each step of that answer, but not in later messages.";
 const WITH_A_PLAN: &str = "With a ChatGPT plan, searches use up the plan, and OpenAI doesn't say how much. They read OpenAI's saved copies of pages, which can be out of date. It only works with models that OpenAI's documentation lists for web search.\n\nA message on the plan gets at most 5 searches too, but only Axio counts them. Within one reply it can stop a sixth search only after it has started. The reply then ends unfinished.";
 
@@ -1314,9 +1317,19 @@ pub(super) fn ready_action(p: &Project, id: u64, request: u64) -> Option<&agent:
 
 fn consent_detail(root: &std::path::Path) -> String {
     format!(
-        "Project on this device\n{}\n\n{PROVIDER}\n\n{ACCESS}",
-        root.display()
+        "Project on this device\n{}\n\n{PROVIDER}\n\n{}",
+        root.display(),
+        access(root)
     )
+}
+
+// What the agent may do in a folder, and what is missing there.
+fn access(root: &std::path::Path) -> String {
+    if crate::project::in_git(root) {
+        ACCESS.into()
+    } else {
+        format!("{ACCESS}\n\n{NO_GIT}")
+    }
 }
 
 #[cfg(unix)]
@@ -1356,6 +1369,19 @@ fn consent_distinguishes_checkouts_and_explains_hidden_file_access() {
     assert!(one.contains("/work/one/example"));
     assert!(one.contains("hidden files"));
     assert!(one.contains("provider"));
+    assert!(one.contains(NO_GIT));
+}
+
+#[test]
+fn a_folder_in_git_or_below_one_has_a_way_back() {
+    let base = crate::project::fixture();
+    let inside = base.join("crates/tide");
+    std::fs::create_dir_all(&inside).unwrap();
+    assert!(consent_detail(&inside).contains(NO_GIT));
+    std::fs::create_dir(base.join(".git")).unwrap();
+    for folder in [&*base, &inside] {
+        assert_eq!(access(folder), ACCESS);
+    }
 }
 
 #[test]

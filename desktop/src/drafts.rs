@@ -18,6 +18,7 @@ pub use chats::Organization;
 mod controls;
 pub mod dictionary;
 mod forget;
+mod last_choice;
 mod layout;
 mod place;
 mod preferences;

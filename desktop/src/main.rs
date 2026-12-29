@@ -448,6 +448,8 @@ struct Axio {
     place: Option<drafts::Place>,
     // Another window holds the list of open projects, or it can't be read.
     place_unavailable: bool,
+    /// What the user chose last, for the first chat of the next project.
+    last_choice: choice::Choice,
     projects: Vec<Project>,
     // Turns that an earlier window started in projects not open here.
     returned: Vec<meanwhile::Returned>,
@@ -800,6 +802,7 @@ impl Axio {
                 .unwrap_or_default(),
             place: None,
             place_unavailable: false,
+            last_choice: Default::default(),
             projects: vec![Project::default()],
             returned: Vec::new(),
             arrivals: None,
@@ -877,6 +880,7 @@ impl Axio {
         };
         app.load_preferences();
         app.load_words();
+        app.load_last_choice();
         let reopen = app.find_place(cx);
         app.pick_up_turns();
         cx.background_executor()
@@ -1174,6 +1178,9 @@ impl Axio {
                 Ok(Ok(Some(paths))) if !paths.is_empty() => {
                     app.capture();
                     let opened = app.open(&paths[0], window, cx);
+                    if opened && !project::in_git(&app.project().root) {
+                        app.tell(format!("Project opened. {}", work::NO_GIT));
+                    }
                     if move_draft && app.index!=0 && opened {
                         let (scratch,rest)=app.projects.split_at_mut(1);
                         let target=&mut rest[app.index-1];
