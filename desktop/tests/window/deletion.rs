@@ -58,8 +58,9 @@ async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str, access:
         .unwrap()
 }
 
-/// Presses the button and waits for the question.
+/// Presses the button among the chat's tools and waits for the question.
 async fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    act(handle, cx, Command::Manage);
     press(handle, cx, "delete-chat");
     until(handle, cx, "the question", |app| app.confirming).await;
     draw(handle, cx);
@@ -136,6 +137,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::DeleteChat);
     told(handle, cx, "Stop this chat first").await;
     act(handle, cx, Command::Stop);
+    answer(handle, cx, 1).await;
     until(handle, cx, "the turn to stop", |app| {
         !app.project().chat().agent.running()
     })
