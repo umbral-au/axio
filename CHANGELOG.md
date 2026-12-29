@@ -12,7 +12,8 @@ adds its entry under Unreleased.
 
 - [Building Axio Desktop](desktop/README.md#build-and-open) needs CMake, on
   a Mac the macOS 26 SDK and on Linux the ALSA development package. An app
-  you build runs on macOS 14.2 or later. The download still needs macOS 15.
+  you build runs on macOS 14.2 or later. The download still needs macOS 15
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 
 ### Added
 
@@ -21,67 +22,80 @@ adds its entry under Unreleased.
   Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
   recognises the speech. There is no account, no service and nothing to set
   up. If the draft changed before the words arrive, Axio keeps them for you
-  to copy. Not tried with a microphone on Windows and Linux yet.
+  to copy. Not tried with a microphone on Windows and Linux yet
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Get the speech model](desktop/README.md#get-the-speech-model) with one
   click. Axio downloads its 475 MB once, checks them and keeps them on your
   device until you remove them in Settings. A Mac with macOS 26 can dictate
-  without it. The model is by NVIDIA and recognises English.
+  without it. The model is by NVIDIA and recognises English
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Dictated words fit your draft](desktop/README.md#how-dictated-words-are-written).
   Axio leaves out "um", adds spaces and capitals to match the text around
   the cursor and writes marks you say by name. "Scratch that" takes back
   the last part. Choose Australian, British or American spelling, list
-  names to write your way, or switch to commands and code.
+  names to write your way, or switch to commands and code
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Send pictures](desktop/README.md#send-pictures) with a question in
   Desktop. Paste, drop or choose up to five. Each one waits above the
   prompt with its size and a button to remove it. Axio makes a large one
   smaller and leaves out where a photo was taken. A model that isn't
   known to read pictures gets nothing. They stay with the chat, and
-  export names them with their size.
+  export names them with their size
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Let a chat search the web](desktop/README.md#let-a-chat-search-the-web)
   in Desktop with an OpenAI or Anthropic API key. It is off until you
   switch it on for one chat. The provider runs the search, at most 5 times
   for each message, and each search costs extra. The chat shows the words
   of every search and links the pages it found. A chat that works without
   asking cannot search, and while search is on Axio asks before every
-  command. Not tried with a real provider yet.
+  command. Not tried with a real provider yet
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
   a session with [`axio sessions delete ID`](README.md#sessions). Axio
   first shows what goes with it, such as pictures and saved command
   output, and names the files in which it can no longer undo a change.
-  What another chat uses stays, and so do your project files.
+  What another chat uses stays, and so do your project files
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Allow a command in one chat](desktop/README.md#choose-what-the-agent-may-do)
   in Desktop. **Allow in chat…** shows the whole command and then stops
   asking when the agent wants exactly the same one in that chat. Your deny
-  rules still apply, file changes still ask, and it ends with the chat.
+  rules still apply, file changes still ask, and it ends with the chat
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Save a provider's key](desktop/README.md#save-a-providers-key) in
   Desktop without a terminal. Copy it and choose **Save from clipboard**.
   Axio also asks when you send to a model whose key is missing. The key
-  goes where `axio auth set` keeps it and is never shown.
+  goes where `axio auth set` keeps it and is never shown
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Sign in with ChatGPT](desktop/README.md#sign-in-with-chatgpt) in Desktop
   without a terminal. **Open browser** starts it, and Axio then opens the
   model list. The list says which models use your ChatGPT plan and which
   need an API key, and what you can use at once comes first. Sending
-  without a model opens the list and keeps your draft.
+  without a model opens the list and keeps your draft
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Let a chat search the web with your ChatGPT plan](desktop/README.md#let-a-chat-search-the-web).
   It follows the same rules as with an API key and uses up your plan. Axio
   allows it only for models that OpenAI's documentation lists for web
   search. If the model starts a sixth search for one message, Axio ends the
   reply and says why. Not tried together with Axio's own tools on a real
-  plan yet.
+  plan yet
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because
-  nothing there can bring back what a command changes.
+  nothing there can bring back what a command changes
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists
   the other chats you had open, with how each ended and what you have not
   read. If closing would lose drafts or edits, **Keep and quit** turns it
-  on and copies them first.
+  on and copies them first
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 
 ### Fixed
 
-- Smaller things that got in the way in [Desktop](desktop/README.md):
+- Smaller things that got in the way in [Desktop](desktop/README.md)
+  ([#244](https://github.com/umbral-au/axio/pull/244)):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
   - A click anywhere in the prompt box puts the cursor in it, and so does
     choosing what a chat may do.
@@ -103,17 +117,20 @@ adds its entry under Unreleased.
   with **Work without asking**, where length no longer matters. **Review
   actions** shows up to 1 MiB in full and asks the agent for smaller parts
   beyond that. A change refused for its length or for characters that do
-  not show now says which.
+  not show now says which
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
   in Desktop. A file of more than about 1,400 lines with changes in
   several places appeared as one removed and one added block with almost
   every line in it. Changes, History, comparing with a branch and the
-  editor's own review now find the unchanged lines and count like Git.
+  editor's own review now find the unchanged lines and count like Git
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Stage and commit a change of any length](desktop/README.md#stage-and-commit)
   in Desktop, as long as you can page through all of it. A change of more
   than 400 lines had no **Stage file…** button and could not be committed.
   Where a file still cannot be staged or committed, such as one with a
-  line too long to show whole, Changes says why and names the file.
+  line too long to show whole, Changes says why and names the file
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 
