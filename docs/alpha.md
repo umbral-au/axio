@@ -43,7 +43,8 @@ later releases.
 
 1. Check that the intended features are merged. Run **Alpha rehearsal**
    manually on main. Verify the workflow SHA and require all three jobs
-   to pass. Each platform runs full workspace checks before packaging.
+   to pass, and Desktop's tests and window trials beside them. Each
+   platform runs full workspace checks before packaging.
    Linux also checks formatting, privacy and CI scripts.
    Optionally enable
    `terminal_latency` for [first frame, idle echo and streaming echo](performance.md#terminal-latency-of-a-prebuilt-binary)
