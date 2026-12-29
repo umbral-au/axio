@@ -59,14 +59,15 @@
 //! every message, and never tells an agent to stop asking. An answer goes
 //! to the request that was shown, with exactly what stood in it, and holds
 //! for that one action. An unknown message is passed over and an unknown
-//! request is refused, so nothing waits for ever. What an agent's own
-//! settings already allow runs without a request here too, and still shows
-//! as a [`Step`]. So do the hooks that it tells of.
+//! request is refused, so nothing waits for ever. What the person's own
+//! settings of an agent already allow runs without a request here too, and
+//! still shows as a [`Step`]. So do the hooks that it tells of.
 #![forbid(unsafe_code)]
 
 use serde_json::Value;
 
 mod agent;
+mod claude_code;
 mod codex;
 mod command;
 mod event;

@@ -19,6 +19,14 @@ impl Sent {
         self.additions.push(id);
     }
 
+    pub fn is_prompt(&self, id: &str) -> bool {
+        self.prompt.as_deref() == Some(id)
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.prompt.is_some() || !self.additions.is_empty()
+    }
+
     pub fn settle_prompt(&mut self, state: Delivery, out: &mut Output) {
         if let Some(id) = self.prompt.take() {
             out.delivery(id, state);

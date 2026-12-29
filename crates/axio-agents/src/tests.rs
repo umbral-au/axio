@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use crate::*;
 
 mod agent;
+mod claude_code;
 mod codex;
 mod shared;
 
@@ -44,7 +45,7 @@ struct Script {
 impl Script {
     fn new(agent: Agent, setup: Setup) -> Self {
         let mut script = Self {
-            driver: agent.driver(setup).unwrap(),
+            driver: agent.driver(setup),
             sent: Vec::new(),
             events: Vec::new(),
             closing: false,

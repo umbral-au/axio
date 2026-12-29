@@ -22,12 +22,37 @@ fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) -> bool {
 }
 
 // Escape cancels, and Tab reaches each choice in the order it is shown.
-pub async fn answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     for _ in 0..choice {
         list_key(handle, cx, "tab");
     }
     list_key(handle, cx, "enter");
+}
+
+// For an answer that leads to another question, use `choose` and
+// `next_question`. The next one can be there before a look sees this one gone.
+pub async fn answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+    choose(handle, cx, choice);
     wait_for_answer(handle, cx).await;
+}
+
+/// Waits for the question with this title.
+pub async fn next_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp, title: &str) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !handle
+        .update(cx, |app, w, cx| {
+            (app.confirming || app.closing)
+                && w.has_active_prompt()
+                && crate::decision::latest_title(cx) == title
+        })
+        .unwrap()
+    {
+        assert!(Instant::now() < end, "nothing asked: {title}");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
+    draw(handle, cx);
 }
 
 pub async fn finish(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> &'static str {

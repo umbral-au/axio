@@ -389,7 +389,9 @@ impl Axio {
                 .p(px(15.))
                 .gap(px(6.))
         };
-        let mut list = column().gap(px(6.));
+        let pull_row = self.pull_row(cx);
+        let named = pull_row.is_some();
+        let mut list = column().gap(px(6.)).children(pull_row);
         let mut drafts = p.buffers.iter().filter(|(_, b)| b.dirty()).peekable();
         let has_drafts = drafts.peek().is_some();
         if has_drafts {
@@ -623,14 +625,16 @@ impl Axio {
                     .gap(px(7.))
                     .mb(px(7.))
                     .flex_shrink_0()
-                    .child(icon(Icon::Branch))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(branch),
-                    )
+                    // The row at the top has the name already.
+                    .when(!named, |s| {
+                        s.child(icon(Icon::Branch)).child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(branch),
+                        )
+                    })
                     .child(muted(base).flex_shrink_0())
                     .child(div().flex_1())
                     .when(!clean, |r| r.child(counts(added, removed))),
