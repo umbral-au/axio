@@ -1341,6 +1341,9 @@ impl Render for Axio {
         {
             self.project_mut().chat_mut().unread = false;
         }
+        // From this frame on nobody sees them.
+        let shown = (self.index, self.project().selected);
+        group::drop_rights(&mut self.projects, shown);
         self.show_waiting(window, cx);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);

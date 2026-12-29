@@ -2496,14 +2496,10 @@ impl Axio {
             }
             Command::NewChat if self.index == 0 => self.pick(false, window, cx),
             Command::NewChat | Command::NewChatHere => {
-                let home = group::home(&self.projects, self.index);
-                let grouped = group::members(&self.projects, home).len() > 1;
-                let elsewhere = matches!(cmd, Command::NewChat) && self.index != home;
-                if elsewhere {
-                    self.index = home;
-                }
-                self.project_mut().start_chat(grouped);
-                if elsewhere {
+                let from = self.index;
+                let here = matches!(cmd, Command::NewChatHere);
+                self.index = group::start_chat(&mut self.projects, from, here);
+                if self.index != from {
                     self.display(window, cx);
                 }
                 self.switch_to_chat(window, cx);

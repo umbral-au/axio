@@ -136,14 +136,11 @@ pub fn rows(
     }
     let chat = |(i, n): (usize, usize)| &projects[i].work.chats[n];
     if members.len() > 1 {
-        let unused = rows.iter().copied().find(|&at| chat(at).untouched());
-        // The chat of the last window is still being read into this one.
-        let loads =
-            |(i, n): (usize, usize)| projects[i].returning.as_ref().is_some_and(|r| r.0 == n);
-        rows.retain(|&at| at == shown || loads(at) || !chat(at).untouched());
+        let first = rows.iter().copied().find(|&at| chat(at).untouched());
+        rows.retain(|&(i, n)| !unused(&projects[i], n, (i, n) == shown));
         // A heading without any row would look like a project without chats.
         if rows.is_empty() && query.is_empty() {
-            rows.extend(unused);
+            rows.extend(first);
         }
     }
     rows.sort_by_key(|&at| (!chat(at).pinned, std::cmp::Reverse(chat(at).added)));
@@ -162,6 +159,39 @@ pub fn after(projects: &[Project], here: (usize, usize)) -> Vec<(usize, usize)> 
         .map_or(0, |at| at + 1);
     order.rotate_left(next);
     order
+}
+
+/// Starts a chat in the main folder, or in the folder on screen, and says
+/// which project that is. The chat on screen sets what the new one may do.
+pub fn start_chat(projects: &mut [Project], index: usize, here: bool) -> usize {
+    let main = home(projects, index);
+    let grouped = members(projects, main).len() > 1;
+    let to = if here { index } else { main };
+    let agent = projects[index].chat().agent.next(to == index);
+    projects[to].start_chat(grouped, agent);
+    to
+}
+
+// Never used, not on screen, and not the chat of the last window that is
+// still being read.
+fn unused(p: &Project, n: usize, shown: bool) -> bool {
+    !shown && p.work.chats[n].untouched() && p.returning.as_ref().is_none_or(|r| r.0 != n)
+}
+
+/// Takes back what unused chats of a group may do. Nobody sees them, so none
+/// may bring a permission along when it comes on screen again.
+pub fn drop_rights(projects: &mut [Project], shown: (usize, usize)) {
+    for i in 1..projects.len() {
+        if members(projects, home(projects, i)).len() < 2 {
+            continue;
+        }
+        let p = &mut projects[i];
+        for n in 0..p.work.chats.len() {
+            if unused(p, n, (i, n) == shown) {
+                p.work.chats[n].agent.forget_rights();
+            }
+        }
+    }
 }
 
 /// What closes with a main folder, for the question about it. `members` has
@@ -529,14 +559,14 @@ pub(crate) mod tests {
         assert_eq!(rows(&projects, (2, 0)), [(2, 0), (1, 0)]);
         assert_eq!(self::rows(&projects, 3, "", false, (0, 0)), [(3, 0)]);
         // New chat goes to it again, and it comes first like any new one.
-        projects[2].start_chat(true);
+        start_chat(&mut projects, 2, false);
         assert_eq!(projects[2].work.chats.len(), 1);
         assert_eq!(rows(&projects, (2, 0)), [(2, 0), (1, 0)]);
         projects[1].work.chats[0].note.clear();
-        projects[1].start_chat(true);
+        start_chat(&mut projects, 1, true);
         projects[1].chat_mut().note = "check the lamp".into();
         assert_eq!(rows(&projects, (2, 0)), [(1, 0), (2, 0)]);
-        projects[1].start_chat(true);
+        start_chat(&mut projects, 1, true);
         assert_eq!(projects[1].work.chats.len(), 2);
         // Without its worktrees the project lists every chat, as before.
         for i in [1, 4] {
@@ -544,6 +574,74 @@ pub(crate) mod tests {
         }
         projects[2].work.chats.push(chat("tide"));
         assert_eq!(rows(&projects, (0, 0)), [(2, 1), (2, 0)]);
+    }
+
+    #[test]
+    fn a_new_chat_may_do_what_the_one_on_screen_may_and_only_in_that_folder() {
+        use crate::agent::Mode;
+        let agreed = |chat: &mut crate::project::Chat, mode, provider: &str| {
+            let _ = chat.agent.agree(mode);
+            chat.agent.consent = Some(provider.into());
+            chat.agent.choice.model = Some(format!("{provider}/tide"));
+        };
+        let mut projects = projects();
+        for i in [1, 2] {
+            // Unused, and it may do anything. The one after it is on screen.
+            agreed(projects[i].chat_mut(), Mode::Alone, "openai");
+            projects[i].chat_mut().agent.set_web_search(true);
+            projects[i].work.chats.push(chat("lamp"));
+            projects[i].choose_chat(1);
+            agreed(projects[i].chat_mut(), Mode::ReadOnly, "anthropic");
+        }
+        let has = |p: &Project| {
+            let agent = &p.chat().agent;
+            let (model, consent) = (agent.choice.model.clone(), agent.consent.clone());
+            (p.selected, agent.access, consent, model)
+        };
+        let (own, model) = (Some("anthropic".to_owned()), Some("anthropic/tide".into()));
+        // In the same folder it is the unused one, as the one on screen is.
+        assert_eq!(start_chat(&mut projects, 1, true), 1);
+        assert!(has(&projects[1]) == (0, Some(Mode::ReadOnly), own.clone(), model.clone()));
+        // From a worktree to the main folder only the model goes along,
+        // whatever the chats there may do.
+        assert_eq!(start_chat(&mut projects, 1, false), 2);
+        assert!(has(&projects[2]) == (0, None, None, model.clone()));
+        projects[2].chat_mut().title = "used".into();
+        projects[2].choose_chat(1);
+        assert_eq!(start_chat(&mut projects, 1, false), 2);
+        assert!(has(&projects[2]) == (2, None, None, model.clone()));
+        // Without a worktree each new chat is one of its own, as before.
+        agreed(projects[3].chat_mut(), Mode::Review, "anthropic");
+        assert_eq!(start_chat(&mut projects, 3, false), 3);
+        assert!(has(&projects[3]) == (1, Some(Mode::Review), own, model));
+    }
+
+    #[test]
+    fn an_unused_chat_that_nobody_sees_keeps_no_rights() {
+        use crate::agent::Mode;
+        let mut projects = projects();
+        for p in &mut projects[1..] {
+            p.new_chat();
+            for chat in &mut p.work.chats {
+                let _ = chat.agent.agree(Mode::Review);
+                chat.agent.set_web_search(true);
+                chat.agent.consent = Some("openai".into());
+                chat.agent.choice.model = Some("openai/tide".into());
+            }
+        }
+        projects[4].work.chats[1].note = "check the lamp".into();
+        drop_rights(&mut projects, (2, 1));
+        let keeps = |i: usize, n: usize| {
+            let agent = &projects[i].work.chats[n].agent;
+            assert!(agent.choice.model.is_some());
+            let any = agent.access.is_some() || agent.consent.is_some() || agent.web_search();
+            assert_eq!(any, agent.agreed("openai").is_some());
+            any
+        };
+        assert!(keeps(2, 1), "on screen");
+        assert!(keeps(4, 1), "has a draft and its own row");
+        assert!(keeps(3, 0) && keeps(3, 1), "a folder alone lists all");
+        assert!(!keeps(1, 0) && !keeps(1, 1) && !keeps(2, 0) && !keeps(4, 0));
     }
 
     #[test]

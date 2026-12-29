@@ -1662,6 +1662,25 @@ impl Agent {
         self.allowed.clear();
     }
 
+    /// Takes back all the user agreed to in this chat.
+    pub fn forget_rights(&mut self) {
+        self.access = None;
+        self.consent = None;
+        self.web = false;
+        self.allowed.clear();
+    }
+
+    /// The agent of a new chat that starts from this one. What the user agreed
+    /// to holds for one folder, so in another one only the model goes along.
+    pub fn next(&self, same_folder: bool) -> Self {
+        Self {
+            choice: self.choice.clone(),
+            access: self.access.filter(|_| same_folder),
+            consent: self.consent.clone().filter(|_| same_folder),
+            ..Self::default()
+        }
+    }
+
     /// Approves the waiting command like `decide`, and the same command in
     /// this chat from now on.
     pub fn allow_command(&mut self, id: u64, request: u64) -> bool {

@@ -857,27 +857,27 @@ impl Project {
     }
 
     pub fn new_chat(&mut self) {
-        let mut next = Chat::default();
-        let agent = &self.chat().agent;
-        next.agent.choice = agent.choice.clone();
-        next.agent.access = agent.access;
-        next.agent.consent = agent.consent.clone();
-        self.work.chats.push(next);
-        self.choose_chat(self.work.chats.len() - 1);
+        self.start_chat(false, self.chat().agent.next(true));
     }
     /// A new chat, or one that was never used. An unused one of a group has no
     /// row in the list, so without this there would soon be many of them.
-    pub fn start_chat(&mut self, grouped: bool) {
+    pub fn start_chat(&mut self, grouped: bool, agent: crate::agent::Agent) {
         // The chat of the last window is still being read into this one.
         let loads =
             |n| self.awaiting == Some(n) || self.returning.as_ref().is_some_and(|r| r.0 == n);
         let mut chats = self.work.chats.iter().enumerate();
         let unused = chats.find(|&(n, chat)| grouped && chat.untouched() && !loads(n));
-        let Some((n, _)) = unused else {
-            return self.new_chat();
+        let n = unused.map_or(self.work.chats.len(), |(n, _)| n);
+        let next = Chat {
+            agent,
+            ..Default::default()
         };
+        if n == self.work.chats.len() {
+            self.work.chats.push(next);
+        } else {
+            self.work.chats[n] = next;
+        }
         self.choose_chat(n);
-        self.chat_mut().added = Added::default();
     }
     pub fn archive_chat(&mut self) {
         if self.chat().agent.running() || !self.chat().follow_ups.is_empty() {
