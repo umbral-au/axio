@@ -1423,6 +1423,31 @@ documents that the model of that name reads them.
   you, until you [delete the chat](#delete-a-chat). If the file of one is
   missing later, the chat goes on without it.
 
+### Let a chat search the web
+
+**Web search off** under the prompt, or **Search the web in this chat…** in
+Commands, lets the model use its provider's own web search. Axio first says
+what that means. The button then shows **Web search on** until you switch
+it off or close the project. A new chat starts without it.
+
+- The model decides when to search and writes the words. They go to your
+  provider and can contain something from the chat or your project.
+- One message leads to at most 5 searches. OpenAI and Anthropic charge
+  about $0.01 for each, on top of the tokens. The line under the reply
+  counts them.
+- Every search shows its words in the conversation, with links to the first
+  three pages it found. **Show all** lists the rest with their titles. A
+  link asks before it opens.
+- A web page can try to make the model do something. So a chat that works
+  without asking cannot search. If you change a chat to **Work without
+  asking**, its web search goes off and Axio says so.
+- It needs an OpenAI or Anthropic API key. It does not work with a ChatGPT
+  plan, OpenCode Go or your own endpoint, and some models or accounts may
+  not offer it.
+- Later messages in the chat keep the answer and its links, not the pages.
+
+This has not been tried with a real provider yet.
+
 ### Choose what the agent may do
 
 - **Read only** blocks file changes and shell commands. A blocked step
@@ -1619,6 +1644,8 @@ characters.
   16 lines, or less if they are long, and says how many lines are left
   out between them. **Show all** opens the rest, up to 2,000 lines and
   64 KB. **Show less** beside the step closes it again.
+- A web search shows its words and links up to three of its pages. **Show
+  all** lists the rest. See [Let a chat search the web](#let-a-chat-search-the-web).
 - Likely secrets in output are replaced with `[redacted]`. See
   [what is hidden](#what-is-hidden-in-output).
 - Nothing folds while you read further up, select text or use Find. It

@@ -32,7 +32,7 @@ the target architecture.
 | TOOL-021 | Agent markers in the child environment |  | 04 | Partially implemented |
 | TOOL-022 | PowerShell tool for Windows |  | 13 | Planned |
 | TOOL-023 | Command rewrite before spawn |  | 10 | Planned |
-| TOOL-024 | Search the web |  | 09 | Planned |
+| TOOL-024 | Search the web |  | 09 | Partially implemented |
 | TOOL-025 | Fetch a URL as Markdown |  | 09 | Planned |
 | TOOL-026 | Questions to the user |  | 07 | Planned |
 | TOOL-027 | Task list |  | 13 | Implemented |
@@ -784,7 +784,21 @@ the target architecture.
   2. Every result carries its address and is marked as untrusted text.
   3. With network access off, the tool is unavailable and says why.
 - **Verification.** Unit test; scripted provider fixture
-- **Stage.** 09 · **Status.** Planned · **Docs.** [09 · Containment](../roadmap.md#09--containment)
+- **Stage.** 09 · **Status.** Partially implemented. A chat in Axio
+  Desktop can [use its provider's search](../architecture.md#web-search),
+  off by default and never while it works without asking.
+  Statement 2 holds as far as Axio sees the results: each one has its
+  checked web address, and the turn's instructions say that a page is
+  information and never an instruction, in
+  `a_chat_with_web_search_on_shows_what_it_searched_and_what_that_cost`,
+  `a_recorded_search_is_checked_again_when_it_is_read` and
+  `a_change_after_a_search_still_waits_for_the_user`. The provider hands
+  the pages to the model, so Axio cannot mark their text itself.
+  `a_turn_that_works_without_asking_never_searches` and
+  `web_search_belongs_to_one_chat_and_ends_with_work_without_asking` hold
+  the limits. Statements 1 and 3 wait for the network policy, and the
+  terminal has no search. No search has run against a live provider. ·
+  **Docs.** [09 · Containment](../roadmap.md#09--containment)
 
 ## TOOL-025 · Fetch a URL as Markdown
 

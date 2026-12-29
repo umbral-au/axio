@@ -44,6 +44,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   known to read pictures gets nothing. They stay with the chat, and
   export names them with their size.
   ([#246](https://github.com/umbral-au/axio/pull/246))
+- [Let a chat search the web](desktop/README.md#let-a-chat-search-the-web)
+  in Desktop with an OpenAI or Anthropic API key. It is off until you
+  switch it on for one chat. The provider runs the search, at most 5 times
+  for each message, and each search costs extra. The chat shows the words
+  of every search and links the pages it found. A chat that works without
+  asking cannot search. Not tried with a real provider yet.
+  ([#248](https://github.com/umbral-au/axio/pull/248))
 - [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
   a session with [`axio sessions delete ID`](README.md#sessions). Axio
   first shows what goes with it, such as pictures and saved command
@@ -375,7 +382,7 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   of it. The next requests no longer carry what the model thought before
   the compaction or while it wrote the summary. The newest Claude models
   refuse a request that does.
-  ([#248](https://github.com/umbral-au/axio/pull/248))
+  ([#242](https://github.com/umbral-au/axio/pull/242))
 - Smaller things that got in the way in [Desktop](desktop/README.md):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
   - A click anywhere in the prompt box puts the cursor in it, and so does

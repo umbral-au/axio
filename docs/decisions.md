@@ -548,3 +548,39 @@ itself.
 [RUN-019](capabilities/runtime.md#run-019--image-budget-per-request) and
 [RUN-021](capabilities/runtime.md#run-021--images-and-text-only-models)
 list what is built.
+
+## 32 · Web search in Axio Desktop
+
+Recorded 29 December 2026.
+
+**Decision.** A chat in Axio Desktop can let the model use its provider's
+own web search. The owner approved this on 29 December 2026. It changes
+the earlier choice to send no tool that a provider runs.
+
+- **Off by default.** The user switches it on for one chat, after Axio
+  says where the words go, what a search costs and what a page could try.
+  No setting or project file can switch it on, and a new chat starts
+  without it.
+- **Never without the user.** A chat that works without asking does not
+  search. Changing a chat to that switches its search off and says so. The
+  engine refuses a turn that asks for both.
+- **At most 5.** One message from the user leads to at most 5 searches. The
+  provider bills them, at $0.01 each on 29 December 2026, and Axio adds
+  them to its estimate.
+- **Only a provider's own key.** OpenAI and Anthropic with an API key. A
+  ChatGPT plan, OpenCode Go and a user's own endpoints get no search. `axio`
+  in a terminal has none yet: a headless run acts on rules and not on
+  answers, which is close to working without asking.
+- **Shown.** The chat shows the words of every search and links the pages
+  it found.
+
+**Risk that stays.** The model writes the words, so they can hold something
+from the chat or the project, and a page could try to make it search for
+such a thing. Axio tells the model to keep keys, private names and code out
+of them, but only the shown words let the user check. A page's text also
+reaches the model without passing through Axio, so Axio cannot filter it.
+What the model does next still follows the chat's rules.
+
+**Changes.** [TOOL-024](capabilities/tools.md#tool-024--search-the-web)
+lists what is built. A search tool of Axio's own, with blocked domains
+under the network policy, stays planned there.

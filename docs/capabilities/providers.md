@@ -1513,9 +1513,12 @@ router is set out in
   1. A rejection naming the tool leads to one resend without it.
   2. The resend is disclosed.
 - **Verification.** Scripted provider fixture
-- **Stage.** 14 · **Status.** Deferred: Axio does not send provider-hosted
-  tools in its first releases; web access uses its own tools (TOOL-024,
-  TOOL-025). Revisit if provider-hosted tools are adopted. ·
+- **Stage.** 14 · **Status.** Deferred. The one provider-hosted tool Axio
+  sends is [web search](../architecture.md#web-search), and only in a chat
+  where the user switched it on (TOOL-024). A provider that refuses such a
+  request ends the turn, and the message says that the search may be why
+  (`a_refused_request_says_that_the_search_may_be_why`). Sending it again
+  without the search would answer a different question unasked. ·
   **Docs.** [Tools](../target-architecture.md#tools)
 
 ## PRV-063 · Usage-limit errors with reset times

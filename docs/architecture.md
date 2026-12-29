@@ -1092,6 +1092,50 @@ compacted conversation that still alternates; each error type; a redirect; unsaf
 endpoints; cancellation during lookup, while waiting for the head and
 while reading the body; and a reply cut off mid-call.
 
+## Web search
+
+A chat in Axio Desktop can let the model use the search that OpenAI or
+Anthropic runs itself. [Decision 32](decisions.md#32--web-search-in-axio-desktop)
+says why it is off by default and what risk stays. Axio opens no page.
+
+- **The switch.** Desktop keeps it [with the chat](../desktop/src/agent.rs),
+  in memory only, and writes `web_search` into the turn's `about`. The
+  engine takes it from nowhere else: no flag, setting or project file
+  offers it. A turn with mode `alone` and `web_search` is refused before
+  anything is created, and so is one whose model Axio offers no search
+  for.
+- **The request.** OpenAI gets the tool `web_search` with
+  `max_tool_calls` and asks for the sources, Anthropic
+  `web_search_20250305` with `max_uses`. The turn's instructions say when to
+  search and that what a page says is never an instruction. A summary
+  request never searches.
+- **The count.** One message from the user leads to at most 5 searches
+  over all of the turn's requests. A message added while the turn runs
+  starts a new count, and a compaction keeps what is left. With OpenAI a
+  page that the model opens counts too, though only searches are billed.
+- **In the turn.** The provider needs its own search blocks back in later
+  requests of the turn, so the provider keeps them, opaque, for that long
+  and forgets them after a compaction. A Claude reply that the API pauses
+  after many searches goes on in the same step, at most three times.
+- **Never twice.** A reply that breaks off after a search is not sent
+  again, since the search was billed. The turn ends and says so.
+- **What is shown.** Each search is one Core item, `Item::Search`, with its
+  words, how it ended and at most 20 pages. A page is kept only if its
+  address is plain `http` or `https` with a plain host and no user name. Its
+  title goes on one line without control or direction characters.
+  Citations become Markdown links that name the host. The session record
+  and the [event stream](#event-stream) carry the item as `web_search`, and
+  the record's addresses are checked again when they are read.
+- **Later turns.** They get the answer with its links, as text, and not the
+  search or the pages.
+- **Cost.** A reply's `web_searches` are priced at $0.01 each on top of its
+  tokens.
+
+The tests use made-up replies: [both providers](../crates/axio-runtime/src/provider/tests/web_search.rs),
+[the engine](../tests/cli/runs/web_search.rs) and
+[Desktop](../desktop/src/agent/tests.rs). No search has run against a live
+provider.
+
 ## Chat Completions provider
 
 [`Chat`](../crates/axio-runtime/src/provider/chat.rs) runs the
@@ -1661,7 +1705,7 @@ this order:
 | `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix, file `reads` and `pictures`: for each one the `sha256` of its file under `blobs/`, its `type` (`image/png` or `image/jpeg`), `width` and `height` |
 | `instructions` | `files`: each instruction file the session found, in prompt order, then those left out, with `path` (its name as shown to the user), `source` (`personal` or `project`), `state` (`loaded`, `truncated`, or why it was left out: `link`, `total`, `text` or `unreadable`), `bytes` sent to the model and, for a file that was read, its `size` |
 | `compaction` | `boundary`, `before`, `after` and `summary`, as [below](#instructions-and-compaction) |
-| `item` | One finished Core item, by `type`: `message` or `reasoning` with `text`; `tool_call` with `call_id`, `name` and `arguments` (the model's JSON text); `tool_result` with `call_id`, `status`, `output` and, for a file call, `seen` |
+| `item` | One finished Core item, by `type`: `message` or `reasoning` with `text`; `web_search` with `query`, `status` (`done`, `failed`, or `later` when a later reply has its outcome) and `sources`, each with a `url` and any `title`; `tool_call` with `call_id`, `name` and `arguments` (the model's JSON text); `tool_result` with `call_id`, `status`, `output` and, for a file call, `seen` |
 | `interrupted` | `stop`: why the turn stopped early, one of `cancelled`, `input`, `provider`, `output`, `step_limit` and `tool` |
 | `reasoning` | `requested`: the level the flag, setting or command asked for, or null for the model's own, and `level`: the level the turn's requests carry, or null when they carry none; a summary request carries it up to high. Written before the prompt or `/compact` it first applies to, when it differs from the branch's latest `reasoning` record |
 | `usage` | What one reply spent: `purpose` (`turn` or `compaction`), `provider`, `model`, `usage` with the counts the [result](#event-stream) lists, or null when the reply reported none, and `cost`: `usd` and `source` (`estimate`), or null when unknown. Written after the step's items, or after its `compaction` record, before the next commit |
@@ -3995,9 +4039,11 @@ or input error or while setting up, writes only its stderr line.
 
 An `item` has a `type` and the fields of the session log's
 [items](#record-format): `message` and `reasoning` have `text`;
-`tool_call` has `call_id`, `name` and `arguments`, the model's JSON
-text; `tool_result` has `call_id`, `status` and `output`, plus `reason`
-and `stop` when it was not run. Ids increase within a run. Each item
+`web_search` has `query`, `status`, which is `running` until it ends, and
+`sources`, and without a query it is one page the model opened;
+`tool_call` has `call_id`, `name` and `arguments`, the model's JSON text;
+`tool_result` has `call_id`, `status` and `output`, plus `reason` and
+`stop` when it was not run. Ids increase within a run. Each item
 starts once, has any number of deltas and completes once. A tool
 result starts as `running` when its call is handed to the tool and
 completes with its final status, so these events also report each tool
@@ -4022,7 +4068,7 @@ completes.
 | `session` | The session id |
 | `provider` | `openai`, `anthropic`, the name of an endpoint in the user's settings, or `script` |
 | `model` | The model id, or null for the script |
-| `usage` | `input_tokens`, `output_tokens`, `total_tokens`, `cached_tokens` (read from the cache), `cache_write_tokens` and `reasoning_tokens`, summed over this turn's replies that reported usage, summary requests included. Input includes the cache reads and writes, and output the reasoning. A count no reply reported is null. The whole field is null when no reply reported usage, and for the script |
+| `usage` | `input_tokens`, `output_tokens`, `total_tokens`, `cached_tokens` (read from the cache), `cache_write_tokens`, `reasoning_tokens` and, once the provider billed any, `web_searches`, summed over this turn's replies that reported usage, summary requests included. Input includes the cache reads and writes, and output the reasoning. A count no reply reported is null. The whole field is null when no reply reported usage, and for the script |
 | `cost` | This turn's [estimated cost](#model-registry-and-usage): `usd`, a number of US dollars, and `source`, `estimate`. Null for the script and when any reply's cost is unknown: the reply reported no usage or left out a count its price needs, or the model has no prices in the registry, as for an endpoint's model |
 | `session_usage` | As `usage`, over every reply the session has recorded, this turn's included |
 | `session_cost` | As `cost`, over the same replies |
