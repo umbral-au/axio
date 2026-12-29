@@ -79,6 +79,52 @@ fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
     draw(handle, cx);
 }
 
+/// With five pictures some are out of sight. A new one and the button that
+/// the keyboard reaches come into view, and removing keeps the focus.
+async fn in_view(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let whole = |cx: &mut AsyncApp, at: usize| {
+        let (row, place) = handle
+            .read_with(cx, |app, _| {
+                let scroll = &app.shelf.scroll;
+                let mut place = scroll.bounds_for_item(at).unwrap();
+                place.origin += scroll.offset();
+                (scroll.bounds(), place)
+            })
+            .unwrap();
+        row.left() <= place.left() && place.right() <= row.right()
+    };
+    let focus = |cx: &mut AsyncApp, at: usize| {
+        handle
+            .update(cx, |app, w, cx| w.focus(&app.shelf.remove[at], cx))
+            .unwrap();
+        // The row moves while it is drawn.
+        draw(handle, cx);
+        draw(handle, cx);
+    };
+    for n in 0..3 {
+        paste(handle, cx, vec![picture(png(900 + n, 300))]);
+        waiting(handle, cx, 3 + n as usize).await;
+        draw(handle, cx);
+        assert!(whole(cx, 2 + n as usize), "picture {n} is out of sight");
+    }
+    assert!(!whole(cx, 0), "all five fit, so this checks nothing");
+    focus(cx, 0);
+    assert!(whole(cx, 0) && !whole(cx, 4));
+    focus(cx, 4);
+    assert!(whole(cx, 4));
+    for left in (2..5).rev() {
+        press(handle, cx, ("remove-picture", left));
+        waiting(handle, cx, left).await;
+        handle
+            .update(cx, |app, w, _| {
+                assert!(app.shelf.remove[left - 1].is_focused(w));
+            })
+            .unwrap();
+        draw(handle, cx);
+    }
+    told(handle, cx, "Picture removed");
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let root = handle
         .read_with(cx, |app, _| app.project().root.clone())
@@ -132,6 +178,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // Each picture has its own button, and it is inside the window.
     press(handle, cx, ("remove-picture", 1_usize));
     assert_eq!(waiting(handle, cx, 2).await, ["1568 × 500", "320 × 180"]);
+
+    in_view(handle, cx).await;
 
     // Words are needed, and the draft waits for them.
     act(handle, cx, Command::Ask);

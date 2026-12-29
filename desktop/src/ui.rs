@@ -3181,7 +3181,8 @@ impl Axio {
             .flex_shrink_0()
             .w_full()
             .when(!p.chat().pictures.is_empty() && pictures > px(0.), |s| {
-                s.child(pictures::row(&p.chat().pictures, pictures, cx))
+                let tray = &p.chat().pictures;
+                s.child(pictures::row(tray, &self.shelf, pictures, window, cx))
             })
             .child(prompt)
             .when(self.queue_row(), |s| {

@@ -5,7 +5,7 @@
 //! fixed limits and writes a new file, so nothing else in the old one, such
 //! as where a photo was taken, goes to a provider.
 mod attach;
-pub use attach::{Source, all_named, copied};
+pub use attach::{Shelf, Source, all_named, copied};
 
 use image::{
     DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbImage,

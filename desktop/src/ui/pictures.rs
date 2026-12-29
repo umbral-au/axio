@@ -1,16 +1,21 @@
 //! The pictures above the prompt, each with its size and a way to remove it.
 use super::*;
-use crate::pictures::Tray;
+use crate::pictures::{Shelf, Tray};
 
 /// `height` is the row's own. A short window has no room for the pictures
 /// themselves, only for what they are.
 pub(super) fn row(
     tray: &Tray,
+    shelf: &Shelf,
     height: gpui::Pixels,
+    window: &Window,
     cx: &mut Context<Axio>,
 ) -> impl IntoElement + use<> {
+    shelf.follow(window);
     let count = tray.len();
     let roomy = height >= Fit::ROOMY.pictures;
+    // Between the pictures and the first line of the prompt.
+    let below = if roomy { px(4.) } else { px(0.) };
     let places = tray.places().enumerate().map(|(at, picture)| {
         let place = super::row()
             .id(("picture", at))
@@ -40,7 +45,7 @@ pub(super) fn row(
                 s.child(
                     gpui::img(picture.preview.clone())
                         .max_w(px(96.))
-                        .h(height - px(8.))
+                        .h(height - below - px(8.))
                         .object_fit(gpui::ObjectFit::Contain),
                 )
             })
@@ -57,6 +62,7 @@ pub(super) fn row(
                     Command::RemovePicture(picture.digest.clone()),
                     cx,
                 )
+                .track_focus(&shelf.remove[at])
                 .aria_label(format!("Remove {name}")),
             )
     });
@@ -65,9 +71,11 @@ pub(super) fn row(
         .role(Role::List)
         .aria_label("Pictures with this message")
         .h(height)
+        .pb(below)
         .flex_shrink_0()
         .w_full()
         .gap(px(6.))
         .overflow_x_scroll()
+        .track_scroll(&shelf.scroll)
         .children(places.collect::<Vec<_>>())
 }

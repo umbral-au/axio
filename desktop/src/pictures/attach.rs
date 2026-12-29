@@ -2,7 +2,11 @@
 //! Each one is read in the background and keeps its place meanwhile.
 use super::*;
 use crate::{Axio, markdown, project::Chat};
-use gpui::{ClipboardEntry, ClipboardItem, Context, PathPromptOptions, Window};
+use gpui::{
+    App, ClipboardEntry, ClipboardItem, Context, FocusHandle, PathPromptOptions, ScrollHandle,
+    Window,
+};
+use std::cell::Cell;
 use std::path::PathBuf;
 
 pub enum Source {
@@ -41,6 +45,39 @@ pub fn copied(item: &ClipboardItem) -> Vec<Source> {
         }
     }
     if text { Vec::new() } else { found }
+}
+
+/// Where the row of pictures is scrolled to, and the button that removes
+/// each one. A narrow window shows only some of them.
+pub struct Shelf {
+    pub scroll: ScrollHandle,
+    pub remove: [FocusHandle; MOST],
+    followed: Cell<Option<usize>>,
+}
+
+impl Shelf {
+    pub fn new(cx: &mut App) -> Self {
+        Self {
+            scroll: ScrollHandle::default(),
+            remove: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            followed: Cell::default(),
+        }
+    }
+
+    fn focused(&self, window: &Window) -> Option<usize> {
+        self.remove.iter().position(|h| h.is_focused(window))
+    }
+
+    /// Shows the button that the keyboard reached, once, so that the row can
+    /// still be scrolled by hand.
+    pub fn follow(&self, window: &Window) {
+        let at = self.focused(window);
+        if self.followed.replace(at) != at
+            && let Some(at) = at
+        {
+            self.scroll.scroll_to_item(at);
+        }
+    }
 }
 
 pub fn all_named(paths: &[PathBuf]) -> bool {
@@ -91,6 +128,8 @@ impl Axio {
         let Some(places) = tray.reserve(sources.len()) else {
             return self.tell("One message can take up to 5 pictures. None was added.");
         };
+        let last = tray.len().saturating_sub(1);
+        self.shelf.scroll.scroll_to_item(last);
         cx.spawn(async move |this, cx| {
             for (place, source) in places.into_iter().zip(sources) {
                 let read = cx.background_executor().spawn(async move { source.read() });
@@ -104,8 +143,24 @@ impl Axio {
         .detach();
     }
 
+    /// Removes a picture. The focus stays in the row, or goes back to the
+    /// prompt after the last one.
+    pub fn remove_picture(&mut self, digest: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let tray = &mut self.project_mut().chat_mut().pictures;
+        tray.remove(digest);
+        let left = tray.len();
+        if let Some(at) = self.shelf.focused(window) {
+            match left.checked_sub(1) {
+                Some(last) => window.focus(&self.shelf.remove[at.min(last)], cx),
+                None => self.focus_editor(window, cx),
+            }
+        }
+        self.tell("Picture removed.");
+    }
+
     // The draft can have moved to another chat, or be gone.
     fn settle_picture(&mut self, place: &Arc<()>, picture: Result<Picture, String>) {
+        let here = self.project().chat().pictures.holds(place).is_some();
         let chats = self.projects.iter_mut().flat_map(|p| &mut p.work.chats);
         let mut trays = chats.map(|chat: &mut Chat| &mut chat.pictures);
         let Some((tray, at)) = trays.find_map(|t| t.holds(place).map(|at| (t, at))) else {
@@ -118,6 +173,10 @@ impl Axio {
             }
             Ok(picture) => {
                 let added = tray.settle(at, Some(picture));
+                // It is wider now than while it was read.
+                if added && here {
+                    self.shelf.scroll.scroll_to_item(at);
+                }
                 self.tell(if !added {
                     "That picture is already there."
                 } else if self.project().drafts.is_some() {

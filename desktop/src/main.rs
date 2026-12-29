@@ -486,6 +486,7 @@ struct Axio {
     archived: bool,
     manage: bool,
     tabs_scroll: gpui::ScrollHandle,
+    shelf: pictures::Shelf,
     /// Half of the space until somebody drags the edge.
     dock_width: Option<gpui::Pixels>,
     sidebar: bool,
@@ -833,6 +834,7 @@ impl Axio {
             archived: false,
             manage: false,
             tabs_scroll: gpui::ScrollHandle::default(),
+            shelf: pictures::Shelf::new(cx),
             dock_width: None,
             sidebar: true,
             unwrapped: false,
@@ -2180,10 +2182,7 @@ impl Axio {
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
             Command::DropPaths(_) => unreachable!(),
             Command::AddPicture => self.choose_pictures(window, cx),
-            Command::RemovePicture(digest) => {
-                self.project_mut().chat_mut().pictures.remove(&digest);
-                self.tell("Picture removed.");
-            }
+            Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
