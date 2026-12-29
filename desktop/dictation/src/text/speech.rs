@@ -10,6 +10,9 @@ const INSIDE: [&str; 20] = [
     "we", "you", "they", "he", "she", "it", "let's", "and",
 ];
 
+// "No, scratch that." These lead up to a correction and are not its target.
+const LEADS: [&str; 7] = ["no", "oh", "wait", "sorry", "actually", "ah", "er"];
+
 pub fn clean(tokens: Vec<Token<'_>>) -> Vec<Token<'_>> {
     let mut kept: Vec<Token<'_>> = Vec::with_capacity(tokens.len());
     let mut corrected = false;
@@ -77,10 +80,16 @@ fn correction(tokens: &[Token<'_>], before: Option<&Token<'_>>) -> Option<usize>
 // A pause right before the correction still belongs to the clause that goes.
 fn take_back(kept: &mut Vec<Token<'_>>) {
     let word = |t: &Token<'_>| matches!(t, Token::Word { .. });
-    let last = kept.iter().rposition(word).unwrap_or(0);
-    let start = kept[..last]
-        .iter()
-        .rposition(|t| !word(t))
-        .map_or(0, |mark| mark + 1);
-    kept.truncate(start);
+    while let Some(last) = kept.iter().rposition(word) {
+        let start = kept[..last]
+            .iter()
+            .rposition(|t| !word(t))
+            .map_or(0, |mark| mark + 1);
+        let lead = kept[start..=last].iter().all(|t| t.is(&LEADS));
+        kept.truncate(start);
+        if !lead {
+            return;
+        }
+    }
+    kept.clear();
 }

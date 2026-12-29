@@ -101,6 +101,15 @@ fn a_correction_takes_back_the_clause_before_it() {
                 "Fix the footer, the right one.",
             ),
             ("wrong clause no scratch that", ""),
+            // A pause can leave the "no" on its own.
+            (
+                "Stop at five? No scratch that. Stop at three.",
+                "Stop at three.",
+            ),
+            (
+                "Fix the header. Oh, wait, scratch that. Fix the footer.",
+                "Fix the footer.",
+            ),
         ],
         plain,
     );
@@ -436,6 +445,7 @@ fn symbols_write_only_what_was_said() {
             ("Um, cargo build. Scratch that. Cargo check.", "cargo check"),
             ("one new line two", "one\ntwo"),
             ("the color, please", "the color please"),
+            ("Restart the server full stop.", "restart the server."),
             ("version 2.5", "version 2.5"),
         ],
         symbols,

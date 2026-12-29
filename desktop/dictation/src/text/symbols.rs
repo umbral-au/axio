@@ -16,7 +16,7 @@ enum Fit {
 use Fit::*;
 
 // The first match wins, so longer names come before their beginnings.
-const NAMES: [(&[&str], &str, Fit); 42] = [
+const NAMES: [(&[&str], &str, Fit); 43] = [
     (&["dot", "dot", "slash"], "../", Open),
     (&["dot", "slash"], "./", Open),
     (&["dot", "dot"], "..", Tight),
@@ -53,6 +53,7 @@ const NAMES: [(&[&str], &str, Fit); 42] = [
     (&["comma"], ",", Close),
     (&["colon"], ":", Close),
     (&["semicolon"], ";", Close),
+    (&["full", "stop"], ".", Close),
     (&["question", "mark"], "?", Close),
     (&["exclamation", "mark"], "!", Close),
     (&["exclamation", "point"], "!", Close),
