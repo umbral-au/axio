@@ -32,6 +32,25 @@ pub(super) fn session(
         "format": 1, "id": id, "created": 1_765_000_000_000u64, "workspace": folder,
         "environment": "Private environment notes",
     });
+    write_log(workspace, id, header, records, age);
+}
+
+/// The same for a chat of another agent, created in the workspace.
+pub(super) fn chat(
+    workspace: &Workspace,
+    id: &str,
+    agent: Value,
+    records: &[(&str, Value)],
+    age: u64,
+) {
+    let header = json!({
+        "format": 2, "id": id, "created": 1_765_000_000_000u64, "workspace": here(workspace),
+        "agent": agent,
+    });
+    write_log(workspace, id, header, records, age);
+}
+
+fn write_log(workspace: &Workspace, id: &str, header: Value, records: &[(&str, Value)], age: u64) {
     let mut log = record(0, None, "session", header);
     for (index, (kind, body)) in records.iter().enumerate() {
         let seq = index as u64 + 1;
