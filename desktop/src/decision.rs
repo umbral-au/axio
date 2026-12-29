@@ -1,12 +1,13 @@
 // Linux uses an in-window prompt, and so does `ask` everywhere. Give it its
 // own focus order so Tab cannot leave a pending decision and reach a control
 // behind it.
-use super::{FocusNext, FocusPrevious, theme::*};
+use super::{FocusNext, FocusPrevious, question::Press, theme::*};
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global, PromptButton,
-    PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle,
-    Window, div, prelude::*, px, rgba,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global,
+    PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
+    ScrollHandle, Window, div, prelude::*, px, rgba,
 };
+use std::time::Instant;
 
 /// Whether every question shows in the window, not only those from `ask`.
 struct Everywhere;
@@ -76,6 +77,7 @@ pub fn prompt(
             .map(|b| (b.label().clone(), cx.focus_handle()))
             .collect(),
         cancel,
+        press: Press::default(),
         scroll: ScrollHandle::new(),
     });
     // The scroll extent is known after layout.
@@ -88,6 +90,7 @@ struct Decision {
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
     cancel: usize,
+    press: Press,
     scroll: ScrollHandle,
 }
 
@@ -167,8 +170,13 @@ impl Render for Decision {
                     .px(px(12.))
                     .py(px(7.))
                     .child(label.clone())
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(PromptResponse(index));
+                    .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+                        // A key held since before the button had the keyboard
+                        // was not meant for it.
+                        let held = event.is_keyboard() && !view.press.up(Instant::now());
+                        if index == view.cancel || !held {
+                            cx.emit(PromptResponse(index));
+                        }
                         cx.stop_propagation();
                     }))
             });
@@ -237,6 +245,9 @@ impl Render for Decision {
             .on_action(cx.listener(|view, _: &FocusPrevious, w, cx| view.cycle(true, w, cx)))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, cx| {
                 let key = &e.keystroke;
+                if matches!(key.key.as_str(), "space" | "enter") {
+                    view.press.down(e.is_held, Instant::now());
+                }
                 if key.modifiers != Default::default() {
                     return;
                 }

@@ -24,27 +24,39 @@ pub fn shipped<R>(
     done
 }
 
+fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
+}
+
+fn down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is_held: bool) {
+    let event = KeyDownEvent {
+        keystroke: Keystroke::parse(key).unwrap(),
+        is_held,
+        prefer_character_input: false,
+    };
+    send(handle, cx, PlatformInput::KeyDown(event));
+}
+
+fn up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    send(handle, cx, PlatformInput::KeyUp(KeyUpEvent { keystroke }));
+}
+
 // Goes down, repeats for as long as it is held and comes up.
 fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
-    let keystroke = Keystroke::parse(key).unwrap();
-    AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| {
-            for n in 0..=repeats {
-                let down = KeyDownEvent {
-                    keystroke: keystroke.clone(),
-                    is_held: n > 0,
-                    prefer_character_input: false,
-                };
-                w.dispatch_event(PlatformInput::KeyDown(down), cx);
-            }
-            w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-        })
-        .unwrap();
+    for n in 0..=repeats {
+        down(handle, cx, key, n > 0);
+    }
+    up(handle, cx, key);
 }
 
 fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
+            // In a narrow window the side pane covers the prompt.
+            app.project_mut().dock = None;
             app.focus_editor(w, cx);
             app.act(Command::Access, w, cx);
             assert!(app.confirming, "nothing was asked");
@@ -91,6 +103,33 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert!(chosen(handle, cx).await.is_none(), "{key} gave rights");
     }
     let modes = [Mode::ReadOnly, Mode::Review, Mode::Alone];
+    // Nor does a key that is held on an answer, or that was already down when
+    // the keyboard came to it.
+    for key in ["space", "enter"] {
+        for early in [false, true] {
+            ask(handle, cx);
+            if early {
+                down(handle, cx, key, false);
+            }
+            for _ in 0..modes.len() {
+                list_key(handle, cx, "tab");
+            }
+            if early {
+                down(handle, cx, key, true);
+                up(handle, cx, key);
+            } else {
+                hold(handle, cx, key, 5);
+            }
+            draw(handle, cx);
+            handle
+                .update(cx, |app, w, _| {
+                    assert!(app.confirming && w.has_active_prompt(), "{key} answered");
+                })
+                .unwrap();
+            list_key(handle, cx, "escape");
+            assert!(chosen(handle, cx).await.is_none());
+        }
+    }
     for (n, mode) in modes.into_iter().enumerate() {
         ask(handle, cx);
         for _ in 0..=n {
