@@ -25,7 +25,7 @@ the codecs through the runtime's providers. Core depends only on
 lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
-that a person has installed, which is Claude Code so far. It has
+that a person has installed, which are Claude Code and Codex so far. It has
 one module for each agent's protocol. A driver turns the agent's lines and
 the person's commands into messages for the agent and events in Axio's own
 words. It does no I/O and starts nothing: the caller owns the process and
@@ -33,7 +33,8 @@ its pipes, files and time limits. It depends only on `serde_json`, and
 nothing uses it yet. Its docs list what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It answers a request
 with exactly what was shown, for one action. A request that the agent did
-not describe in full cannot be allowed by hand. Its
+not describe in full cannot be allowed by hand. The driver for Codex
+cannot show steps or requests yet, so it declines every request. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 

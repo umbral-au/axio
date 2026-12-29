@@ -4,7 +4,8 @@
 use serde_json::Value;
 
 use crate::{
-    Access, Cause, Driver, Raw, Setup, claude_code::ClaudeCode, fields::text, text::clean,
+    Access, Cause, Driver, Raw, Setup, claude_code::ClaudeCode, codex::Codex, fields::text,
+    text::clean,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,11 +131,12 @@ impl Agent {
         Self::ALL.into_iter().find(|agent| agent.kind() == kind)
     }
 
-    /// None for an agent that Axio cannot drive yet.
-    pub fn driver(self, setup: Setup) -> Option<Box<dyn Driver>> {
+    /// That of Codex tells of no steps, hooks or helpers yet, and declines
+    /// every request.
+    pub fn driver(self, setup: Setup) -> Box<dyn Driver> {
         match self {
-            Self::ClaudeCode => Some(Box::new(ClaudeCode::new(setup))),
-            Self::Codex => None,
+            Self::ClaudeCode => Box::new(ClaudeCode::new(setup)),
+            Self::Codex => Box::new(Codex::new(setup)),
         }
     }
 
