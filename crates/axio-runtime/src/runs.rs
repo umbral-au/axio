@@ -314,14 +314,15 @@ fn folder(path: &Path) -> io::Result<()> {
 }
 
 /// At most `limit` bytes of a file only the user can change, or `None`
-/// when it does not exist.
+/// when it does not exist. An [`InvalidInput`](io::ErrorKind::InvalidInput)
+/// is about the file itself, and any other error may be about them all.
 fn read(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
     let file = match storage::open(path, Access::Read) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    storage::private(path, &file.metadata()?)?;
+    storage::private(path, &file.metadata()?).map_err(|error| refuse(error.to_string()))?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
@@ -557,7 +558,9 @@ impl Run {
     }
 
     /// Word `number` from the user to the agent at work, or `None` while
-    /// there is none. An error means that it can never be used.
+    /// there is none. An [`InvalidInput`](io::ErrorKind::InvalidInput) means
+    /// that this one can never be used. Any other error says nothing about it,
+    /// and the next one would have the same.
     pub fn steer(&self, number: u64) -> io::Result<Option<Steer>> {
         let Some(bytes) = read(&self.dir.join(format!("steer-{number}")), ABOUT_LIMIT)? else {
             return Ok(None);

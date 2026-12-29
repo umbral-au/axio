@@ -566,6 +566,53 @@ fn words_go_out_one_at_a_time_and_stop_when_the_turn_ends() {
     assert!(states.contains(&(LAST, "not_arrived")), "{states:?}");
 }
 
+/// Nobody could read the words or ask for a stop there any more, but the turn
+/// still hears a signal and ends as it always does.
+#[test]
+fn a_turn_whose_folder_cannot_be_read_still_ends() {
+    use std::os::unix::fs::PermissionsExt;
+    for signal in [true, false] {
+        let w = Workspace::new();
+        let mut script = claude::open("default");
+        script.extend([
+            json!({"mark": "open"}),
+            json!({"await": "on"}),
+            claude::text("m", "Done."),
+            claude::done(),
+        ]);
+        let mut turn = launch(&w, "claude", "review", &script);
+        marked(&w, "open");
+        let allow = |mode: u32| {
+            fs::set_permissions(&turn.dir, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0);
+        std::thread::sleep(super::super::super::runs::A_WHILE);
+        match signal {
+            // SAFETY: the child is not reaped yet, so the id is still its own.
+            true => unsafe {
+                libc::kill(turn.child.id() as i32, libc::SIGTERM);
+            },
+            false => go(&w, "on"),
+        }
+        let start = std::time::Instant::now();
+        let mut code = None;
+        while code.is_none() && start.elapsed().as_secs() < 10 {
+            code = turn.child.try_wait().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        allow(0o700);
+        let code = code.expect("the turn to end").code();
+        assert_eq!(code, Some(if signal { 130 } else { 0 }));
+        let events = turn.end();
+        assert_eq!(result(&events)["cleanup"], "complete");
+        // It says nothing of words that it could not even look for.
+        let unread = notices(&events).into_iter();
+        assert_eq!(unread.filter(|it| it.contains("could not read")).count(), 0);
+        assert_eq!(of(&events, "agent.delivery").len(), 1);
+        gone(&w);
+    }
+}
+
 #[test]
 fn a_word_that_cannot_be_recorded_is_not_sent() {
     let w = Workspace::new();

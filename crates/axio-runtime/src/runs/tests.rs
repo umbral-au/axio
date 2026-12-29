@@ -314,8 +314,36 @@ fn a_word_for_a_working_agent_is_read_once_it_is_whole() {
         "not json\n".to_owned(),
     ] {
         put(&dir.join("steer-2"), &text);
-        assert!(run.steer(2).is_err(), "{text}");
+        assert_eq!(kind(&run, 2), io::ErrorKind::InvalidInput, "{text}");
     }
+}
+
+/// A reader goes on to the next word only after one that is no good itself.
+#[test]
+#[cfg(unix)]
+fn a_word_that_cannot_be_used_is_told_from_a_folder_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path, mode: u32| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let data = Data::new();
+    let dir = data.turn("steered", &about(example()));
+    let (run, _) = Run::open_for_agent(&data.0, "steered").unwrap();
+    let word = json!({"steer":1, "message":MESSAGE, "text":"One"});
+    put(&dir.join("steer-1"), &format!("{word}\n"));
+    mode(&dir.join("steer-1"), 0o666);
+    std::os::unix::fs::symlink("steer-1", dir.join("steer-2")).unwrap();
+    for number in [1, 2] {
+        assert_eq!(kind(&run, number), io::ErrorKind::InvalidInput, "{number}");
+    }
+    mode(&dir, 0);
+    let unreadable = [1, 2, 3].map(|number| kind(&run, number));
+    mode(&dir, 0o700);
+    assert_eq!(unreadable, [io::ErrorKind::PermissionDenied; 3]);
+}
+
+fn kind(run: &Run, number: u64) -> io::ErrorKind {
+    run.steer(number).err().expect("an error").kind()
 }
 
 /// Between a look at who is there and the note of what was allowed, a window

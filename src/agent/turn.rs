@@ -543,6 +543,7 @@ impl Turn {
             let steer = match self.folder.steer(number) {
                 Ok(None) => return,
                 Ok(Some(steer)) => steer,
+                Err(error) if error.kind() != io::ErrorKind::InvalidInput => return,
                 Err(_) => {
                     self.steer += 1;
                     self.notice("Axio could not read a message to the agent.");
@@ -608,7 +609,11 @@ impl Turn {
             let parcel = Parcel::Message(self.folder.message().to_owned());
             self.tell(&record::delivery(&parcel, "not_arrived"));
         }
-        while !matches!(self.folder.steer(self.steer), Ok(None)) {
+        // What cannot be looked for at all is named by nobody.
+        while match self.folder.steer(self.steer) {
+            Ok(steer) => steer.is_some(),
+            Err(error) => error.kind() == io::ErrorKind::InvalidInput,
+        } {
             self.unsent(self.steer);
             self.steer += 1;
         }
