@@ -211,6 +211,9 @@ is authoritative for merging. Lint and test commands must include
 Run [local checks](#local-checks) for fast feedback before pushing.
 Keep benchmarks and release builds on hosted runners. The CI workflow
 reads repository contents and requires no provider credentials.
+The repository variable `MAC_RUNNER` can name another Mac for pull
+requests from this repository's own branches. If it is empty, and for
+forks and all other runs, the Mac job uses `macos-latest`.
 
 Behaviour changes are test-driven. Write the regression test first, run
 it against the unchanged code and see it fail, then make it pass. Show
