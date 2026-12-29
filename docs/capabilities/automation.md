@@ -722,8 +722,8 @@ permission modes keep working names until the first terminal release.
 ## AUT-034 · Hands-free voice mode
 
 - **Need.** Dictate a prompt or ask about work without sending a turn.
-- **Behaviour.** Hold a key in the prompt to dictate, or choose dictation
-  or a question with a button before speaking. Dictation
+- **Behaviour.** Hold a key in the prompt or the scratchpad to dictate, or
+  choose dictation or a question with a button before speaking. Dictation
   edits only the focused draft. Words that arrive after the draft changed
   are kept in memory to copy and are never inserted. Every desktop build
   has dictation. It uses a speech model on the device, which Axio

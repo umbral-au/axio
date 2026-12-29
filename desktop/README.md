@@ -167,9 +167,9 @@ without an account or a service. It works offline. Only the
 
 ### Hold a key to dictate
 
-Click in the prompt, hold the dictation key, speak and let go. Your words
-go in at the cursor as one edit, which you can undo. Axio never sends
-them for you.
+Click in the prompt or the scratchpad, hold the dictation key, speak and
+let go. Your words go in at the cursor as one edit, which you can undo.
+Axio never sends them for you.
 
 | System | Dictation key | Other choice |
 | --- | --- | --- |
@@ -179,8 +179,8 @@ them for you.
 
 Change it under **Settings → Dictation key** and save your preferences to
 keep it for new windows. macOS can use Ctrl+Space itself, often to switch
-the input source. Settings says so when it does. The key only works in
-the prompt, so the built-in terminal still receives Ctrl+Space.
+the input source. Settings says so when it does. The key only works where
+you write a draft, so the built-in terminal still receives Ctrl+Space.
 
 The first time, the row under the prompt offers what is still missing.
 Then hold the key again.

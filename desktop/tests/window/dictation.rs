@@ -115,6 +115,17 @@ async fn speak(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert!(expected.contains(" tide tables") && !expected.contains("um"));
+    say(handle, cx).await;
+    handle
+        .update(cx, |app, _, cx| {
+            assert!(!app.recording && app.kept_words.is_none());
+            assert_eq!(app.editor.text(), expected);
+            app.editor.set("a draft", 3, 7, "hold", cx);
+        })
+        .unwrap();
+}
+
+async fn say(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(handle, cx, "ctrl-space", true);
     handle
         .update(cx, |app, w, cx| {
@@ -123,15 +134,12 @@ async fn speak(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     until(handle, cx, "recording", |app| app.recording).await;
+    // A shorter hold is a tap, which writes nothing.
+    cx.background_executor()
+        .timer(Duration::from_millis(250))
+        .await;
     key(handle, cx, "ctrl-space", false);
     until(handle, cx, "words", |app| app.voice.active.is_none()).await;
-    handle
-        .update(cx, |app, _, cx| {
-            assert!(!app.recording && app.kept_words.is_none());
-            assert_eq!(app.editor.text(), expected);
-            app.editor.set("a draft", 3, 7, "hold", cx);
-        })
-        .unwrap();
 }
 
 // Removing the model brings the offer back.
@@ -204,7 +212,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // Another key makes it a shortcut, which ends the hold without a word.
     key(handle, cx, "ctrl-space", true);
     key(handle, cx, "ctrl-a", true);
-    handle.read_with(cx, |app, _| assert!(idle(app))).unwrap();
+    handle
+        .read_with(cx, |app, _| {
+            assert!(idle(app), "a shortcut left the hold on")
+        })
+        .unwrap();
     key(handle, cx, "ctrl-space", true);
     handle
         .read_with(cx, |app, _| assert!(idle(app), "a repeat began a new hold"))
@@ -261,11 +273,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| w.draw(cx).clear(cx))
         .unwrap();
-    key(handle, cx, "ctrl-space", true);
+    say(handle, cx).await;
     handle
-        .read_with(cx, |app, _| assert!(app.index == 0 && app.voice.by_key()))
+        .read_with(cx, |app, _| {
+            let written = &app.project().chat().note;
+            assert!(app.index == 0 && *written == app.editor.text());
+            // The made-up engine repeats the user's own words after its own.
+            assert_eq!(written, "TideTables TideTables.");
+        })
         .unwrap();
-    key(handle, cx, "ctrl-space", false);
     remove_model(handle, cx).await;
     eprintln!("Dictation key passed.");
 }
