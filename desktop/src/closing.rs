@@ -3,9 +3,12 @@
 use super::*;
 use project::Chat;
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 // A longer list would push the buttons off a small screen.
 const LISTED: usize = 8;
+// Reading a long turn takes far less. The window does not move meanwhile.
+const READING: Duration = Duration::from_secs(1);
 const TERMINALS: &str = "Open terminals will close and their running commands will stop.";
 
 /// An agent at work, as the question names it.
@@ -240,8 +243,12 @@ impl Axio {
             self.fail("Another turn started. Workspace kept open. Close it again to choose what your agents do.");
             return false;
         }
-        if keep && !self.keep_agents() {
-            self.fail("Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder.");
+        if keep && let Err(e) = self.keep_agents() {
+            self.fail(if e.kind() == std::io::ErrorKind::WouldBlock {
+                "Axio hasn’t read all that your agents did yet, so it stays open and they go on as before. Try again in a moment."
+            } else {
+                "Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder."
+            });
             return false;
         }
         for chat in self.chats_mut() {
@@ -256,24 +263,26 @@ impl Axio {
     }
 
     // Records the choice for every turn, or for none of them.
-    fn keep_agents(&mut self) -> bool {
+    fn keep_agents(&mut self) -> std::io::Result<()> {
+        let end = Instant::now() + READING;
         // Axio still sees here which files have unsaved edits. The engine won't.
         for p in &mut self.projects {
             for chat in &mut p.work.chats {
-                chat.agent.pump();
+                chat.agent.catch_up(end);
                 chat.agent.approve_alone(|path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
             }
         }
         for turn in &mut self.returned {
+            turn.chat.agent.catch_up(end);
             turn.pump();
         }
         let kept = self
             .chats()
             .filter(|c| c.agent.target().is_some())
-            .all(|c| c.agent.keep().is_ok());
-        if !kept {
+            .try_for_each(|c| c.agent.keep());
+        if kept.is_err() {
             for chat in self.chats_mut() {
                 chat.agent.forget_choice();
             }

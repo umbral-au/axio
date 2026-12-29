@@ -440,7 +440,7 @@ mod tests {
                 Returned::pick_up(&dir).unwrap()
             };
             let run = turn.chat.agent.held().or(turn.chat.agent.target()).unwrap();
-            assert_eq!(turn.chat.agent.go_on(run), !closed);
+            assert_eq!(turn.chat.agent.go_on(run).unwrap(), !closed);
             for _ in 0..40 {
                 std::thread::sleep(Duration::from_millis(5));
                 turn.pump();
@@ -452,6 +452,8 @@ mod tests {
             );
             let agent = &mut turn.chat.agent;
             assert_eq!(agent.held(), Some(run));
+            // Letting the turn go on brings the question to the front.
+            assert_eq!(agent.pending_review().unwrap().1.open, !closed);
             agent.show_review(run, 1, true);
             assert!(agent.decide(run, 1, true));
             assert!(dir.join("answer-1").exists());

@@ -704,6 +704,7 @@ mod whole_turns {
 
     /// As if the user had quit and let the turn work on.
     fn quit(mut agent: Agent) {
+        agent.catch_up(Instant::now() + Duration::from_secs(5));
         agent.keep().unwrap();
         agent.leave();
     }
@@ -782,7 +783,10 @@ mod whole_turns {
         still_waits(&mut next);
         assert_eq!(real.count(), 0);
         assert_eq!(next.held(), Some(run));
-        assert!(!next.go_on(run), "it goes on already, after this question");
+        assert!(
+            !next.go_on(run).unwrap(),
+            "it goes on already, after this question"
+        );
         still_waits(&mut next);
         assert!(approve(&mut next, 1));
         // What comes after it was the user's choice when they quit.
@@ -851,8 +855,8 @@ mod whole_turns {
             assert!(!next.approve_alone(|_| false), "nobody let it go on");
             let run = next.held().unwrap();
             if goes_on {
-                assert!(!next.go_on(run + 1));
-                assert!(next.go_on(run));
+                assert!(!next.go_on(run + 1).unwrap());
+                assert!(next.go_on(run).unwrap());
                 // It counts from the next question on. This one was waiting.
                 still_waits(&mut next);
                 assert_eq!(real.count(), 1);
@@ -888,7 +892,7 @@ mod whole_turns {
         // Quitting asks again, and this time the answer covers it.
         wait(&mut last, "a question", |a| a.pending_review().is_some());
         let run = last.held().unwrap();
-        assert!(last.go_on(run));
+        assert!(last.go_on(run).unwrap());
         still_waits(&mut last);
         assert!(approve(&mut last, 1));
         quit(last);

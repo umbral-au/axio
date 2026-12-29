@@ -2083,15 +2083,20 @@ impl Axio {
             Command::GoOn(turn) => {
                 let free = !self.decision_pending(window);
                 let agent = &mut self.project_mut().chat_mut().agent;
-                if free && agent.go_on(turn) {
-                    let waits = agent.pending_review().map(|(run, r)| (run, r.request));
-                    if let Some((run, request)) = waits {
-                        agent.show_review(run, request, true);
-                        self.tell("This question waits for you. After it, this turn works without asking.");
-                    } else {
-                        self.tell("This turn works without asking from its next question on.");
+                match free.then(|| agent.go_on(turn)) {
+                    Some(Ok(true)) => {
+                        let waits = agent.pending_review().is_some();
+                        self.tell(if waits {
+                            "This question waits for you. After it, this turn works without asking."
+                        } else {
+                            "This turn works without asking from its next question on."
+                        });
+                        self.watch_work(window, cx);
                     }
-                    self.watch_work(window, cx);
+                    Some(Err(_)) => self.fail(
+                        "Axio couldn’t read what this turn has asked, so it still waits. Try again.",
+                    ),
+                    _ => {}
                 }
             }
             Command::KeepPlace => self.keep_place(window, cx),

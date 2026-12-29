@@ -385,6 +385,11 @@ was working. They return when you update again.
   question on. A question that already waits stays with you and comes to
   the front. Before, that click approved it too, even if you had not read
   it. ([#245](https://github.com/umbral-au/axio/pull/245))
+- [Letting an agent keep working](desktop/README.md#keep-agents-working-after-you-quit)
+  as you quit no longer lets it answer a question that Axio had not read
+  yet. Axio reads what the agent has written so far first. If that takes
+  longer than about a second, it stays open and says so.
+  ([#245](https://github.com/umbral-au/axio/pull/245))
 - A long turn goes on after Axio compacts the conversation in the middle
   of it. The next requests no longer carry what the model thought before
   the compaction or while it wrote the summary. The newest Claude models

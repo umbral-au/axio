@@ -943,7 +943,7 @@ mod tests {
                 .activity()
                 .contains("waits before its next change")
         );
-        assert!(chat.agent.go_on(turn));
+        assert!(chat.agent.go_on(turn).unwrap());
         chat.earlier = Earlier::Shown;
         let (text, links) = shown(&chat);
         assert!(!text.contains("waits before") && !text.contains("Earlier"));

@@ -1689,7 +1689,9 @@ counts the rest. Your answer covers all of them:
 - **Cancel** keeps Axio open and changes nothing.
 
 Axio asks each time. If you would lose unsaved work, it asks about that
-first. Open terminals always stop.
+first. Open terminals always stop. With **Keep working**, Axio first reads
+what your agents have written so far. If that takes longer than about a
+second, it stays open and nothing changes. Try again in a moment.
 
 While Axio is closed:
 

@@ -671,6 +671,11 @@ impl Answer {
         }
         self.status = if allow { "Running action" } else { "Declined" };
     }
+    fn open_review(&mut self) {
+        if let Some(review) = &mut self.review {
+            review.open = true;
+        }
+    }
     // Another window can answer first, and a turn picked up again may have
     // been answered long ago.
     fn see_answer(&mut self, run: &run::Run) -> bool {
@@ -965,10 +970,13 @@ struct Flight {
     // asking. Up to it, only they answer. Without a number Axio closed and
     // nobody chose, so every question waits for them.
     kept: Option<u64>,
-    // How much of the record this window has read.
+    // How many bytes of its record this window has taken in, and how many it
+    // has to before the turn may work on without the app.
     read: u64,
+    written: u64,
     // Set when the user lets a held turn go on, to what the engine had
     // written by then. Questions in it were waiting and stay with the user.
+    // It lasts until this window has read that far.
     goes_on: Option<u64>,
     stopped: Option<Instant>,
     error: Option<&'static str>,
@@ -977,6 +985,10 @@ struct Flight {
     left: bool,
 }
 impl Flight {
+    // Whether the record has more that decides which questions the user knows.
+    fn behind(&self) -> bool {
+        self.error.is_none() && self.read < self.written.max(self.goes_on.unwrap_or_default())
+    }
     // Works without asking from the question after `last`, the last one read,
     // once every question that was waiting has been read.
     fn go_on(&mut self, last: u64) {
@@ -1252,6 +1264,7 @@ impl Agent {
             sent,
             kept,
             read: 0,
+            written: 0,
             goes_on: None,
             stopped: None,
             error: (!about.known).then_some(UNREADABLE),
@@ -1305,7 +1318,7 @@ impl Agent {
     pub fn alone(&self) -> bool {
         self.flight
             .as_ref()
-            .is_some_and(|f| f.mode == Mode::Alone && f.kept.is_some())
+            .is_some_and(|f| f.mode == Mode::Alone && (f.kept.is_some() || f.goes_on.is_some()))
     }
 
     // Whether only the user may answer `request`.
@@ -1318,25 +1331,44 @@ impl Agent {
     /// user. Either Axio closed without asking them about it, or its question
     /// was already waiting when they let it work on.
     pub fn held(&self) -> Option<u64> {
-        let flight = self.flight.as_ref().filter(|f| f.mode == Mode::Alone)?;
+        let mode = self.flight.as_ref()?.mode;
         let asked = self.pending_review().map(|(_, review)| review.request);
-        self.target()
-            .filter(|_| flight.kept.is_none() || asked.is_some_and(|n| self.waits(n)))
+        let waits = !self.alone() || asked.is_some_and(|n| self.waits(n));
+        self.target().filter(|_| mode == Mode::Alone && waits)
     }
 
     /// Lets a held turn work without asking from its next question on. One
-    /// that is waiting already stays with the user, who may not have read it.
-    pub fn go_on(&mut self, id: u64) -> bool {
+    /// that is waiting already stays with the user, who may not have read it,
+    /// and comes to the front. Fails if nobody can tell what is waiting.
+    pub fn go_on(&mut self, id: u64) -> io::Result<bool> {
         if self.held() != Some(id) || self.alone() {
-            return false;
+            return Ok(false);
         }
-        let last = self.history.last().map_or(0, |answer| answer.last_request);
         let flight = self.flight.as_mut().unwrap();
-        flight.goes_on = Some(flight.run.recorded());
-        // Until all of that is read, every question waits.
-        flight.kept = Some(u64::MAX);
+        flight.goes_on = Some(flight.run.recorded()?);
+        let mut last = 0;
+        if let Some(answer) = self.history.last_mut() {
+            last = answer.last_request;
+            answer.open_review();
+        }
         flight.go_on(last);
-        true
+        Ok(true)
+    }
+
+    /// Reads all that the turn has written by now, but not past `end`. If
+    /// that was too short, `keep` fails.
+    pub fn catch_up(&mut self, end: Instant) {
+        if let Some(f) = &mut self.flight {
+            // If nobody can tell, there is always more to read.
+            f.written = f.run.recorded().unwrap_or(u64::MAX);
+        }
+        loop {
+            self.pump();
+            if !self.flight.as_ref().is_some_and(Flight::behind) || Instant::now() >= end {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 
     /// Records that the user lets the running turn work on without the app.
@@ -1344,9 +1376,18 @@ impl Agent {
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last()) else {
             return Ok(());
         };
-        // This window may close before it has read what an earlier one showed.
-        let seen = flight.kept.unwrap_or_default().max(answer.last_request);
-        flight.run.keep(seen)
+        // An earlier window may have shown a question this one has not read.
+        if flight.behind() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        // Nobody knows what a turn that cannot be read has asked. Without a
+        // number every question waits.
+        if flight.error.is_some() {
+            return Ok(());
+        }
+        flight
+            .run
+            .keep(flight.kept.unwrap_or_default().max(answer.last_request))
     }
 
     /// Takes that back while the app stays open after all.
@@ -1519,7 +1560,10 @@ impl Agent {
                     {
                         f.give_up(INVALID, answer);
                     }
-                    f.go_on(answer.last_request);
+                    if f.goes_on.is_some() {
+                        answer.open_review();
+                        f.go_on(answer.last_request);
+                    }
                     if f.stopped.is_some() {
                         answer.notice.clear();
                         answer.status = "Stopping";
