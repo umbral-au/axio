@@ -19,6 +19,8 @@ numbers, and its fields include a few that the decoder ignores.
 | `calls.sse` | A message and two `read_file` calls |
 | `error.sse` | A message cut short by an `error` event |
 | `incomplete.sse` | A message cut short by `response.incomplete` at the output limit |
+| `search.sse` | A web search with two queries, a page the model opened, and a message that links one of the two pages it cites |
+| `search-call.sse` | A web search without results, then a `read_file` call |
 
 `read-call.sse`, `edit-call.sse` and `answer.sse` are the three replies
 of one task that reads `notes.txt`, changes `one` to `two` and answers.

@@ -31,6 +31,9 @@ pub struct Options<'a> {
     /// Standing instructions, sent before the tools and input so every
     /// request of a session shares them as a prefix. Not blank.
     pub instructions: Option<&'a str>,
+    /// The most web searches and pages the provider may open for this
+    /// request, or `None` to offer none. At least 1. Not for a ChatGPT plan.
+    pub searches: Option<u32>,
 }
 
 /// A tool the model may call. The parameters are a JSON Schema object.
@@ -75,6 +78,9 @@ pub enum Input<'a> {
     /// Reasoning from an earlier reply of the same model, replayed with
     /// its encrypted content.
     Reasoning(&'a Reasoning),
+    /// A web search of an earlier reply, sent back as it came. The Chat
+    /// Completions encoder refuses it.
+    Search(&'a Value),
     /// The text of an earlier reply's reasoning, which a Chat Completions
     /// request can send back on the assistant message that follows it.
     /// The Responses encoder refuses it.
@@ -118,6 +124,9 @@ fn encode_body(
     plan: bool,
 ) -> Result<Vec<u8>, Error> {
     check(options, tools, input)?;
+    if plan && options.searches.is_some() {
+        return Err(Error::Input);
+    }
 
     #[derive(Serialize)]
     struct Namespace<'a> {
@@ -132,6 +141,7 @@ fn encode_body(
     #[serde(untagged)]
     enum Tools<'a> {
         Flat(&'a [Function<'a>]),
+        Searching(Searching<'a>),
         Grouped([Namespace<'a>; 1]),
     }
 
@@ -153,6 +163,9 @@ fn encode_body(
         #[serde(skip_serializing_if = "Option::is_none")]
         tools: Option<Tools<'a>>,
         input: Transcript<'a>,
+        // What is left changes from step to step, so it comes last.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max_tool_calls: Option<u32>,
     }
 
     #[derive(Serialize)]
@@ -173,13 +186,16 @@ fn encode_body(
             effort: options.effort,
             summary: options.reasoning.then_some("auto"),
         }),
-        include: if options.reasoning {
-            &["reasoning.encrypted_content"]
-        } else {
-            &[]
+        include: match (options.reasoning, options.searches.is_some()) {
+            (true, true) => &["reasoning.encrypted_content", SEARCH_SOURCES],
+            (true, false) => &["reasoning.encrypted_content"],
+            (false, true) => &[SEARCH_SOURCES],
+            (false, false) => &[],
         },
         instructions: options.instructions,
-        tools: if tools.is_empty() {
+        tools: if options.searches.is_some() {
+            Some(Tools::Searching(Searching(tools)))
+        } else if tools.is_empty() {
             None
         } else if plan {
             Some(Tools::Grouped([Namespace {
@@ -192,6 +208,7 @@ fn encode_body(
             Some(Tools::Flat(tools))
         },
         input: Transcript(input, plan),
+        max_tool_calls: options.searches,
     };
     let mut writer = Bounded(Vec::new());
     match serde_json::to_writer(&mut writer, &body) {
@@ -211,6 +228,7 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
         && options.cache_key.is_none_or(valid_id)
         && options.max_output_tokens >= 16
         && options.effort.is_none_or(word)
+        && options.searches != Some(0)
         && options
             .instructions
             .is_none_or(|text| !text.trim().is_empty())
@@ -234,6 +252,9 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
             }
             Input::Assistant(_) => true,
             Input::Reasoning(reasoning) => valid_id(&reasoning.id) && reasoning.encrypted.is_some(),
+            Input::Search(item) => {
+                item["type"] == "web_search_call" && item["id"].as_str().is_some_and(valid_id)
+            }
             Input::Thought(_) => false,
             Input::Call { call_id, name, .. } => valid_id(call_id) && valid_id(name),
             Input::Output { call_id, .. } => valid_id(call_id),
@@ -275,6 +296,40 @@ impl Serialize for Function<'_> {
             strict: false,
         }
         .serialize(serializer)
+    }
+}
+
+/// Asks for the pages a search found beside its words.
+const SEARCH_SOURCES: &str = "web_search_call.action.sources";
+
+/// The provider's web search, then Axio's own tools.
+struct Searching<'a>(&'a [Function<'a>]);
+
+impl Serialize for Searching<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Wire {
+            #[serde(rename = "type")]
+            kind: &'static str,
+            user_location: Location,
+        }
+        #[derive(Serialize)]
+        struct Location {
+            #[serde(rename = "type")]
+            kind: &'static str,
+        }
+        let mut seq = serializer.serialize_seq(Some(self.0.len() + 1))?;
+        seq.serialize_element(&Wire {
+            kind: "web_search",
+            // Without a location the provider assumes the United States.
+            user_location: Location {
+                kind: "approximate",
+            },
+        })?;
+        for tool in self.0 {
+            seq.serialize_element(tool)?;
+        }
+        seq.end()
     }
 }
 
@@ -325,6 +380,7 @@ impl Serialize for WireInput<'_> {
             },
         }
         match self.0 {
+            Input::Search(item) => return item.serialize(serializer),
             Input::User(content) => Wire::Message {
                 role: "user",
                 content: Content::Text(content),

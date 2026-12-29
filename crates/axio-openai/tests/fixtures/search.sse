@@ -1,0 +1,78 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_search","object":"response","created_at":1767000000,"status":"in_progress","model":"fixture-model","output":[],"usage":null},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_search","object":"response","created_at":1767000000,"status":"in_progress","model":"fixture-model","output":[],"usage":null},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_search","type":"reasoning","summary":[]},"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_search","type":"reasoning","summary":[],"encrypted_content":"synthetic-encrypted-search-1"},"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"ws_one","type":"web_search_call","status":"in_progress","action":{"type":"search"}},"sequence_number":4}
+
+event: response.web_search_call.in_progress
+data: {"type":"response.web_search_call.in_progress","output_index":1,"item_id":"ws_one","sequence_number":5}
+
+event: response.web_search_call.searching
+data: {"type":"response.web_search_call.searching","output_index":1,"item_id":"ws_one","sequence_number":6}
+
+event: response.web_search_call.completed
+data: {"type":"response.web_search_call.completed","output_index":1,"item_id":"ws_one","sequence_number":7}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"ws_one","type":"web_search_call","status":"completed","action":{"type":"search","queries":["newest example release","example 1.98"],"query":"newest example release","sources":[{"type":"url","url":"https://blog.example.com/releases/1.98"},{"type":"url","url":"https://www.example.org/notes_(all)"},{"type":"url","url":"javascript:alert(1)"}]}},"sequence_number":8}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"id":"rs_open","type":"reasoning","summary":[]},"sequence_number":9}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":2,"item":{"id":"rs_open","type":"reasoning","summary":[],"encrypted_content":"synthetic-encrypted-search-2"},"sequence_number":10}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":3,"item":{"id":"ws_two","type":"web_search_call","status":"in_progress","action":{"type":"open_page"}},"sequence_number":11}
+
+event: response.web_search_call.in_progress
+data: {"type":"response.web_search_call.in_progress","output_index":3,"item_id":"ws_two","sequence_number":12}
+
+event: response.web_search_call.searching
+data: {"type":"response.web_search_call.searching","output_index":3,"item_id":"ws_two","sequence_number":13}
+
+event: response.web_search_call.completed
+data: {"type":"response.web_search_call.completed","output_index":3,"item_id":"ws_two","sequence_number":14}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":3,"item":{"id":"ws_two","type":"web_search_call","status":"completed","action":{"type":"open_page","url":"https://blog.example.com/releases/1.98"}},"sequence_number":15}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":4,"item":{"id":"msg_search","type":"message","status":"in_progress","role":"assistant","content":[]},"sequence_number":16}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","item_id":"msg_search","output_index":4,"content_index":0,"part":{"type":"output_text","annotations":[],"text":""},"sequence_number":17}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_search","output_index":4,"content_index":0,"delta":"The newest release is 1.98 ([blog.example.com](https://blog.exampl","sequence_number":18}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_search","output_index":4,"content_index":0,"delta":"e.com/releases/1.98?utm_source=fixture)). It came out in December.","sequence_number":19}
+
+event: response.output_text.annotation.added
+data: {"type":"response.output_text.annotation.added","item_id":"msg_search","output_index":4,"content_index":0,"annotation_index":0,"annotation":{"type":"url_citation","start_index":27,"end_index":106,"url":"https://blog.example.com/releases/1.98?utm_source=fixture","title":"Release 1.98"},"sequence_number":20}
+
+event: response.output_text.annotation.added
+data: {"type":"response.output_text.annotation.added","item_id":"msg_search","output_index":4,"content_index":0,"annotation_index":1,"annotation":{"type":"url_citation","start_index":108,"end_index":132,"url":"https://www.example.org/notes_(all)","title":"All notes"},"sequence_number":21}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","item_id":"msg_search","output_index":4,"content_index":0,"text":"The newest release is 1.98 ([blog.example.com](https://blog.example.com/releases/1.98?utm_source=fixture)). It came out in December.","sequence_number":22}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","item_id":"msg_search","output_index":4,"content_index":0,"part":{"type":"output_text","text":"The newest release is 1.98 ([blog.example.com](https://blog.example.com/releases/1.98?utm_source=fixture)). It came out in December.","annotations":[{"type":"url_citation","start_index":27,"end_index":106,"url":"https://blog.example.com/releases/1.98?utm_source=fixture","title":"Release 1.98"},{"type":"url_citation","start_index":108,"end_index":132,"url":"https://www.example.org/notes_(all)","title":"All notes"}]},"sequence_number":23}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":4,"item":{"id":"msg_search","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The newest release is 1.98 ([blog.example.com](https://blog.example.com/releases/1.98?utm_source=fixture)). It came out in December.","annotations":[{"type":"url_citation","start_index":27,"end_index":106,"url":"https://blog.example.com/releases/1.98?utm_source=fixture","title":"Release 1.98"},{"type":"url_citation","start_index":108,"end_index":132,"url":"https://www.example.org/notes_(all)","title":"All notes"}]}]},"sequence_number":24}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_search","object":"response","created_at":1767000000,"status":"completed","model":"fixture-model","output":[{"id":"rs_search","type":"reasoning","summary":[],"encrypted_content":"synthetic-encrypted-search-1"},{"id":"ws_one","type":"web_search_call","status":"completed","action":{"type":"search","queries":["newest example release","example 1.98"],"query":"newest example release","sources":[{"type":"url","url":"https://blog.example.com/releases/1.98"},{"type":"url","url":"https://www.example.org/notes_(all)"},{"type":"url","url":"javascript:alert(1)"}]}},{"id":"rs_open","type":"reasoning","summary":[],"encrypted_content":"synthetic-encrypted-search-2"},{"id":"ws_two","type":"web_search_call","status":"completed","action":{"type":"open_page","url":"https://blog.example.com/releases/1.98"}},{"id":"msg_search","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The newest release is 1.98 ([blog.example.com](https://blog.example.com/releases/1.98?utm_source=fixture)). It came out in December.","annotations":[{"type":"url_citation","start_index":27,"end_index":106,"url":"https://blog.example.com/releases/1.98?utm_source=fixture","title":"Release 1.98"},{"type":"url_citation","start_index":108,"end_index":132,"url":"https://www.example.org/notes_(all)","title":"All notes"}]}]}],"usage":{"input_tokens":2100,"input_tokens_details":{"cached_tokens":0},"output_tokens":60,"output_tokens_details":{"reasoning_tokens":10},"total_tokens":2160}},"sequence_number":25}
+

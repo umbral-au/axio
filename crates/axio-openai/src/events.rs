@@ -1,11 +1,14 @@
 use std::borrow::Cow;
 use std::ops::ControlFlow::{self, Break, Continue};
 
-use axio_core::{Item as Core, ItemId};
+use axio_core::{Found, Item as Core, ItemId};
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::fields::{ITEM_LIMIT, Object, Str, Text, content, optional, outputs};
-use super::{Busy, Error, Reasoning, Reply, SEPARATOR, Stream, TOOL_NAMESPACE, Usage, valid_id};
+use super::{
+    Busy, Error, Reasoning, Reply, SEPARATOR, Stream, TOOL_NAMESPACE, Usage, search, valid_id,
+};
 
 /// Streamed output of one reply, counting text, function arguments and
 /// reasoning summaries together.
@@ -197,6 +200,9 @@ enum Body {
         arguments: Text,
         finished: bool,
     },
+    /// A web search, or a page the model opened. The item as it came, once
+    /// it is done.
+    Search { record: Option<Box<Value>> },
 }
 
 /// One output item, by output index.
@@ -210,6 +216,8 @@ struct Slot {
 #[derive(Default)]
 pub(super) struct State {
     plan: bool,
+    /// Whether the model may search the web.
+    search: bool,
     phase: Phase,
     next: Option<u64>,
     response: String,
@@ -223,6 +231,17 @@ impl State {
             plan: true,
             ..Self::default()
         }
+    }
+
+    pub(super) fn searching() -> Self {
+        Self {
+            search: true,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn searched(&self) -> bool {
+        (self.slots.iter()).any(|slot| matches!(slot.body, Body::Search { .. }))
     }
 
     fn protocol(&self, check: &'static str) -> Error {
@@ -345,11 +364,35 @@ impl State {
                     Body::Message { at, .. } => *at == TextAt::PartDone,
                     Body::Reasoning { at, .. } => *at == SummaryAt::Between,
                     Body::Call { finished, .. } => *finished,
+                    Body::Search { .. } => true,
                 };
                 if !finished {
                     return Err(Error::Protocol);
                 }
                 check(slot, item, "completed")?;
+                match &mut slot.body {
+                    Body::Search { record } => {
+                        let found = search::item(data)?;
+                        let (query, pages) = search::shown(&found);
+                        if !query.is_empty() {
+                            stream.delta(slot.core, &query).map_err(Error::Stopped)?;
+                        }
+                        let outcome = match get(&item.status) {
+                            Some("completed") => Found::Done,
+                            _ => Found::Failed,
+                        };
+                        let ended = stream.found(slot.core, outcome, pages);
+                        ended.map_err(Error::Stopped)?;
+                        *record = Some(Box::new(found));
+                    }
+                    Body::Message { .. } if self.search => {
+                        let sources = search::sources(&search::item(data)?);
+                        if !sources.is_empty() {
+                            stream.delta(slot.core, &sources).map_err(Error::Stopped)?;
+                        }
+                    }
+                    _ => {}
+                }
                 if let Body::Reasoning { record, .. } = &mut slot.body {
                     *record = Some(Box::new(Reasoning {
                         id: slot.id.clone(),
@@ -535,14 +578,33 @@ impl State {
                 }
                 *finished = true;
             }
+            "response.web_search_call.in_progress"
+            | "response.web_search_call.searching"
+            | "response.web_search_call.completed"
+                if self.search =>
+            {
+                let slot = slot(&mut self.slots, event.output_index, &event.item_id)?;
+                if !matches!(slot.body, Body::Search { .. }) {
+                    return Err(Error::Protocol);
+                }
+            }
+            // The finished message repeats what it cites.
+            "response.output_text.annotation.added" if self.search => {
+                let slot = slot(&mut self.slots, event.output_index, &event.item_id)?;
+                if !matches!(slot.body, Body::Message { .. }) {
+                    return Err(Error::Protocol);
+                }
+            }
             "response.completed" if self.phase != Start => {
                 let response = self
                     .response(event.response, "completed")
                     .map_err(|_| self.protocol("response.completed identity or status"))?;
-                let answered = self
-                    .slots
-                    .iter()
-                    .any(|slot| !matches!(slot.body, Body::Reasoning { .. }));
+                let answered = (self.slots.iter())
+                    .any(|slot| matches!(slot.body, Body::Message { .. } | Body::Call { .. }));
+                if !answered && self.searched() {
+                    // The model searched and then said nothing.
+                    return Err(Error::Incomplete);
+                }
                 if !answered || self.slots.iter().any(|slot| !slot.done) {
                     return Err(self.protocol("response.completed unfinished items"));
                 }
@@ -557,19 +619,32 @@ impl State {
                     check(slot, item, "completed")
                         .map_err(|_| self.protocol("response.completed snapshot"))?;
                 }
-                let usage = response
+                let mut usage = response
                     .usage
                     .map(Tokens::checked)
                     .transpose()
                     .map_err(|_| self.protocol("response.completed usage"))?;
-                let reasoning = std::mem::take(&mut self.slots)
-                    .into_iter()
-                    .filter_map(|slot| match slot.body {
-                        Body::Reasoning { record, .. } => record.map(|record| *record),
-                        _ => None,
-                    })
-                    .collect();
-                return Ok(Break(Reply { usage, reasoning }));
+                let (mut reasoning, mut searches) = (Vec::new(), Vec::new());
+                for slot in std::mem::take(&mut self.slots) {
+                    match slot.body {
+                        Body::Reasoning { record, .. } => {
+                            reasoning.extend(record.map(|record| *record));
+                        }
+                        Body::Search { record } => searches.extend(record.map(|record| *record)),
+                        _ => {}
+                    }
+                }
+                if self.search
+                    && let Some(usage) = &mut usage
+                {
+                    let billed = searches.iter().filter(|item| search::billed(item));
+                    usage.searches = Some(billed.count() as u64);
+                }
+                return Ok(Break(Reply {
+                    usage,
+                    reasoning,
+                    searches,
+                }));
             }
             "response.failed" => {
                 self.response(event.response, "failed")?;
@@ -782,6 +857,11 @@ impl State {
                 };
                 (body, Core::tool_call(call_id, name))
             }
+            "web_search_call"
+                if self.search && matches!(status, Some("in_progress" | "searching")) =>
+            {
+                (Body::Search { record: None }, Core::search())
+            }
             _ => return Err(Error::Protocol),
         };
         let core = stream.start(core).map_err(Error::Stopped)?;
@@ -898,6 +978,12 @@ fn check(slot: &Slot, item: &Item<'_>, status: &str) -> Result<(), Error> {
                     && get(&item.namespace) == *namespace
                     && get(&item.name) == Some(name)
                     && item.arguments.as_ref() == Some(arguments)
+            }
+            Body::Search { record } => {
+                let status = get(&item.status);
+                item.kind == "web_search_call"
+                    && matches!(status, Some("completed" | "failed" | "incomplete"))
+                    && (record.as_ref()).is_none_or(|record| record["status"].as_str() == status)
             }
         };
     if fine { Ok(()) } else { Err(Error::Protocol) }

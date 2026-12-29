@@ -2,6 +2,7 @@ use super::*;
 use serde_json::{Value, json};
 
 mod items;
+mod search;
 mod transcript;
 
 #[test]
@@ -436,6 +437,7 @@ fn chatgpt_requests_group_functions_and_replay_their_namespace_without_api_limit
         reasoning: false,
         effort: None,
         instructions: Some("Help."),
+        searches: None,
     };
     let tools = [Function {
         name: "read_file",

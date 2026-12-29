@@ -172,6 +172,7 @@ impl State {
             return Ok(Break(Reply {
                 usage: self.usage,
                 reasoning: Vec::new(),
+                searches: Vec::new(),
             }));
         }
         let Object(chunk) =

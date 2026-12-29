@@ -11,6 +11,7 @@ fn options(cache_key: Option<&str>, reasoning: bool) -> Options<'_> {
         reasoning,
         effort: None,
         instructions: None,
+        searches: None,
     }
 }
 

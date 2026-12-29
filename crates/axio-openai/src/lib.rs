@@ -10,11 +10,13 @@
 use std::ops::ControlFlow;
 
 use axio_core::{Stop, Stream};
+use serde_json::Value;
 
 pub mod chat;
 mod events;
 mod fields;
 mod request;
+mod search;
 mod sse;
 
 pub use request::{Function, Image, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
@@ -134,10 +136,15 @@ pub struct Reply {
     pub usage: Option<Usage>,
     /// Each reasoning item, in the order its Core item started.
     pub reasoning: Vec<Reasoning>,
+    /// Each web search and page the model opened, as it came, in the order
+    /// its Core item started.
+    pub searches: Vec<Value>,
 }
 
 /// The most consumed body bytes of one response.
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
+/// The same for a reply that could search the web.
+const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Reads one response stream into a turn. Feed it the body's chunks as
 /// they arrive, and stop reading once it returns the reply.
@@ -169,6 +176,22 @@ impl Decoder {
             state: events::State::chatgpt(),
             ..Self::default()
         }
+    }
+
+    /// Reads a reply that may search the web. A message ends with links to
+    /// the pages it cites, unless its text holds them already.
+    pub fn searching() -> Self {
+        Self {
+            frame: sse::Frame::new(sse::SEARCH_FRAME_LIMIT),
+            state: events::State::searching(),
+            remaining: SEARCH_BODY_LIMIT,
+        }
+    }
+
+    /// Whether the model began a search in this reply, which the provider
+    /// may bill even if the reply breaks off.
+    pub fn searched(&self) -> bool {
+        self.state.searched()
     }
 
     /// Decodes one chunk, returning the reply at the terminal event. It
