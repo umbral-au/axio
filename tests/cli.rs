@@ -1,3 +1,8 @@
+// Only a build with debug assertions has the made-up key store. Without it
+// these tests would reach the user's own keychain.
+#[cfg(not(debug_assertions))]
+compile_error!("Run the axio command's tests without --release or another optimised profile.");
+
 use std::fs;
 use std::io::{Write, pipe};
 use std::path::{Path, PathBuf};
