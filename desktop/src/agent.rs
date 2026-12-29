@@ -1253,6 +1253,19 @@ impl Drop for Flight {
         }
     }
 }
+/// A turn whose folder is complete and whose engine has not started.
+pub struct Prepared {
+    cmd: Command,
+    run: run::Run,
+    about: run::About,
+    pictures: Vec<Picture>,
+}
+impl Prepared {
+    pub fn discard(mut self) {
+        self.run.remove();
+    }
+}
+
 #[derive(Default)]
 pub struct Agent {
     pub latest_id: u64,
@@ -1355,15 +1368,27 @@ impl Agent {
     fn last(&self) -> &Answer {
         self.history.last().unwrap()
     }
-    /// Starts a turn in a folder of its own. `used` names the model and level
-    /// it is sent with.
+    #[cfg(test)]
     pub fn start(
         &mut self,
-        mut cmd: Command,
+        cmd: Command,
         mode: Mode,
         used: String,
         message: impl Into<Message>,
     ) -> io::Result<()> {
+        let turn = self.prepare(cmd, mode, used, message)?;
+        self.launch(turn)
+    }
+
+    /// Makes the folder of a turn, message included, and starts nothing.
+    /// `used` names the model and level it is sent with.
+    pub fn prepare(
+        &self,
+        mut cmd: Command,
+        mode: Mode,
+        used: String,
+        message: impl Into<Message>,
+    ) -> io::Result<Prepared> {
         let Message { text, pictures } = message.into();
         if self.running() || text.trim().is_empty() || text.len() > 65536 || text.contains('\0') {
             return Err(io::Error::other(
@@ -1384,19 +1409,30 @@ impl Agent {
             web_search: self.web && mode != Mode::Alone,
             known: true,
         };
-        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
+        let (run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
         cmd.args(["--desktop-run", run.id()]);
         if let Some(id) = &self.session {
             cmd.args(["--session", id]);
         }
         crate::work::default_interrupt(&mut cmd);
         crate::work::own_session(&mut cmd);
-        let child = cmd
-            .stdin(Stdio::null())
-            .stdout(record)
-            .stderr(errors)
-            .spawn();
-        match child {
+        cmd.stdin(Stdio::null()).stdout(record).stderr(errors);
+        Ok(Prepared {
+            cmd,
+            run,
+            about,
+            pictures,
+        })
+    }
+
+    pub fn launch(&mut self, turn: Prepared) -> io::Result<()> {
+        let Prepared {
+            mut cmd,
+            mut run,
+            about,
+            pictures,
+        } = turn;
+        match cmd.spawn() {
             Ok(child) => {
                 self.follow(run, Some(child), about, Some(0))?;
                 if let Some(answer) = self.history.last_mut() {

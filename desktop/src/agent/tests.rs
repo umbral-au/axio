@@ -140,8 +140,10 @@ fn a_turn_works_on_alone_only_past_the_questions_it_has_already_asked() {
     let mut events = vec![json!({"type":"turn.started","session":"bay","version":1})];
     let word = json!({"type":"item.delta","kind":"message","id":1,"delta":"tide "});
     events.extend(std::iter::repeat_n(word, 400));
-    events.push(json!({"type":"desktop.review","request":1,"call_id":"c","tool":"write_file",
-        "path":"chart.txt","preview":"+low"}));
+    events.push(
+        json!({"type":"desktop.review","request":1,"call_id":"c","tool":"write_file",
+        "path":"chart.txt","preview":"+low"}),
+    );
     let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &events);
     let mut a = Agent::default();
     a.attach(&dir).unwrap();

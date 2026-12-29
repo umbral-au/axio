@@ -1075,8 +1075,20 @@ impl Axio {
         plan: Option<&choice::Plan>,
         message: Message,
     ) -> std::io::Result<()> {
+        let turn = self.prepare_turn(project, chat, mode, plan, message)?;
+        self.projects[project].work.chats[chat].launch(turn)
+    }
+
+    fn prepare_turn(
+        &self,
+        project: usize,
+        chat: usize,
+        mode: agent::Mode,
+        plan: Option<&choice::Plan>,
+        message: Message,
+    ) -> std::io::Result<agent::Prepared> {
         let path = executable()?;
-        let project = &mut self.projects[project];
+        let project = &self.projects[project];
         let model = plan.map(choice::Plan::model);
         let mut cmd = agent::command(&path, &project.root, model, mode);
         if let Some(plan) = plan {
@@ -1087,18 +1099,10 @@ impl Axio {
         if let Some(path) = crate::shell::path() {
             cmd.env("PATH", path);
         }
-        let chat = &mut project.work.chats[chat];
-        let agent = &mut chat.agent;
-        #[cfg(feature = "voice-local")]
-        let full = agent.history.len() == agent::HISTORY_LIMIT;
         let used = plan.map(choice::Plan::label).unwrap_or_default();
-        agent.start(cmd, mode, used, message)?;
-        #[cfg(feature = "voice-local")]
-        if full {
-            chat.dialogue.retire_agent_turn();
-        }
-        chat.turn_started();
-        Ok(())
+        project.work.chats[chat]
+            .agent
+            .prepare(cmd, mode, used, message)
     }
 
     /// Changes what this chat's next turns may do. It sends nothing.

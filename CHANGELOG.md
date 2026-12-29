@@ -131,6 +131,14 @@ adds its entry under Unreleased.
   Where a file still cannot be staged or committed, such as one with a
   line too long to show whole, Changes says why and names the file
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [Letting an agent keep working](desktop/README.md#keep-agents-working-after-you-quit)
+  as you quit no longer frees a question that Axio had just begun to read.
+  In a long turn that works without asking, a question an earlier window
+  had left open could then go on without you
+  ([#245](https://github.com/umbral-au/axio/pull/245)).
+- [A queued follow-up](desktop/README.md#queue-follow-ups) stays in the queue
+  until its turn has it, so a crash in between no longer loses it
+  ([#245](https://github.com/umbral-au/axio/pull/245)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 

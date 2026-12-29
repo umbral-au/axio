@@ -218,3 +218,45 @@ fn a_message_waits_for_the_folder_and_for_the_users_choice() {
     p.follow_other_chat();
     assert!(p.chat().queue_paused());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_sent_message_is_in_its_turn_before_it_leaves_the_queue() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, drafts::now()).unwrap();
+    queue(p.chat_mut(), "low tide at noon");
+    p.save_queues(drafts::now()).unwrap();
+    let kept = || {
+        std::fs::read_dir(data.join("desktop/queues"))
+            .unwrap()
+            .flatten()
+            .filter_map(|dir| std::fs::read_to_string(dir.path().join("queues.json")).ok())
+            .any(|copy| copy.contains("low tide"))
+    };
+    let ready = |p: &Project, program: &str| {
+        let mut cmd = agent::tests::stand_in(&root, &agent::tests::awaiting("stop"));
+        if !program.is_empty() {
+            cmd = std::process::Command::new(program);
+            cmd.current_dir(&*root).env("AXIO_DIR", root.join("data"));
+        }
+        let text = p.chat().follow_ups[0].text.clone();
+        let agent = &p.chat().agent;
+        agent
+            .prepare(cmd, agent::Mode::Review, String::new(), &*text)
+            .unwrap()
+    };
+    let runs = || std::fs::read_dir(root.join("data/runs")).unwrap().count();
+
+    // A crash here leaves both copies, and nothing was sent.
+    let turn = ready(&p, "/no/such/engine");
+    assert!(kept() && runs() == 1);
+    // An engine that does not start gives the message back.
+    assert!(p.start_queued(0, turn).is_err());
+    assert_eq!(texts(p.chat()), ["low tide at noon"]);
+    assert!(kept() && runs() == 0);
+    // It is gone from the queue once an engine can send it.
+    let turn = ready(&p, "");
+    p.start_queued(0, turn).unwrap();
+    assert!(texts(p.chat()).is_empty() && !kept() && runs() == 1);
+}
