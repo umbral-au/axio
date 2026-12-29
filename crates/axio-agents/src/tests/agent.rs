@@ -76,6 +76,12 @@ fn a_value_cannot_become_an_option() {
 }
 
 #[test]
+fn only_a_sandbox_counts_as_reading_only() {
+    let driver = Agent::ClaudeCode.driver(setup(Access::Read)).unwrap();
+    assert!(!driver.abilities().read_only);
+}
+
+#[test]
 fn codex_is_told_everything_by_message() {
     let mut setup = setup(Access::Read);
     setup.resume = Some("--c".into());

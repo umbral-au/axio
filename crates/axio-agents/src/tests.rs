@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use crate::*;
 
 mod agent;
+mod claude_code;
 mod shared;
 
 const FRESH: &str = "5b0c9a51-3f0e-4c55-9d0e-0a1b2c3d4e5f";
@@ -18,6 +19,173 @@ fn setup(access: Access) -> Setup {
         effort: None,
         access,
     }
+}
+
+fn prompt(text: &str, access: Access) -> Prompt {
+    Prompt {
+        id: format!("id of {text}"),
+        text: text.into(),
+        pictures: Vec::new(),
+        model: None,
+        effort: None,
+        access,
+        earlier: None,
+    }
+}
+
+/// A driver and everything that came out of it.
+struct Script {
+    driver: Box<dyn Driver>,
+    sent: Vec<Value>,
+    events: Vec<Event>,
+    closing: bool,
+}
+
+impl Script {
+    fn new(agent: Agent, setup: Setup) -> Self {
+        let mut script = Self {
+            driver: agent.driver(setup).unwrap(),
+            sent: Vec::new(),
+            events: Vec::new(),
+            closing: false,
+        };
+        script.step(|driver, out| driver.start(out));
+        script
+    }
+
+    fn step(&mut self, run: impl FnOnce(&mut dyn Driver, &mut Output)) {
+        let mut out = Output::default();
+        run(&mut *self.driver, &mut out);
+        self.sent.extend(out.messages);
+        self.events.extend(out.events);
+        self.closing |= out.close;
+        for sent in &self.sent {
+            never_more_than_agreed(sent);
+        }
+    }
+
+    /// One message, the way it comes from the agent.
+    fn hear(&mut self, message: Value) {
+        self.hear_line(&message.to_string());
+    }
+
+    fn hear_line(&mut self, line: &str) {
+        let line = Line::Whole(line.into());
+        self.step(|driver, out| driver.line(&line, out));
+    }
+
+    fn tell(&mut self, command: Command) {
+        self.step(|driver, out| driver.command(command, out));
+    }
+
+    fn send(&mut self, text: &str, access: Access) {
+        self.tell(Command::Send(prompt(text, access)));
+    }
+
+    fn approve(&mut self, id: &str, answer: Answer) {
+        let id = id.into();
+        self.tell(Command::Approve { id, answer });
+    }
+
+    fn steer(&mut self, id: &str, text: &str) {
+        self.tell(Command::Steer {
+            id: id.into(),
+            text: text.into(),
+            pictures: Vec::new(),
+        });
+    }
+
+    fn take(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// What was sent since the last time.
+    fn sent(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.sent)
+    }
+
+    /// The one approval among the events, which are taken.
+    fn approval(&mut self) -> Approval {
+        let events = self.take();
+        let mut found = events.iter().filter_map(|event| match event {
+            Event::Approval(approval) => Some(approval.clone()),
+            _ => None,
+        });
+        match (found.next(), found.next()) {
+            (Some(approval), None) => approval,
+            _ => panic!("not one approval: {events:?}"),
+        }
+    }
+
+    /// How the turn ended, with the events taken.
+    fn end(&mut self) -> End {
+        match self.take().pop() {
+            Some(Event::TurnEnded(end)) => end,
+            other => panic!("the turn goes on: {other:?}"),
+        }
+    }
+}
+
+/// No message ever lifts the limits of an agent or outlasts one request.
+fn never_more_than_agreed(message: &Value) {
+    // What the person wrote or was shown can hold any word.
+    fn words<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
+        match value {
+            Value::String(word) => found.push(word),
+            Value::Array(list) => list.iter().for_each(|it| words(it, found)),
+            Value::Object(fields) => {
+                for (name, value) in fields {
+                    found.push(name);
+                    if !["input", "updatedInput", "content", "message"].contains(&name.as_str()) {
+                        words(value, found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let result = &message["result"];
+    assert!(result["scope"].is_null() || result["scope"] == "turn");
+    assert!(result["permissions"].is_null() || result["permissions"] == json!({}));
+    let mut found = Vec::new();
+    words(message, &mut found);
+    for word in found {
+        for never in [
+            "bypassPermissions",
+            "acceptEdits",
+            "dontAsk",
+            "danger-full-access",
+            "dangerFullAccess",
+            "acceptForSession",
+            "acceptWithExecpolicyAmendment",
+            "updatedPermissions",
+            "persist",
+            "always",
+            "auto_review",
+        ] {
+            assert!(!word.contains(never), "{never} in {message}");
+        }
+    }
+}
+
+fn done(cause: Cause) -> Event {
+    Event::TurnEnded(End { cause, said: None })
+}
+
+fn came(id: &str, state: Delivery) -> Event {
+    let id = id.into();
+    Event::Delivery { id, state }
+}
+
+fn failed(cause: Cause, said: &str) -> End {
+    End {
+        cause,
+        said: Some(Raw::text(said)),
+    }
+}
+
+fn no() -> Answer {
+    Answer::Decline { words: None }
 }
 
 /// The smallest driver there is: it says what it is told, and asks first.

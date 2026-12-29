@@ -64,10 +64,14 @@
 use serde_json::Value;
 
 mod agent;
+mod asks;
+mod claude_code;
 mod command;
 mod event;
 mod fields;
 mod lines;
+mod sent;
+mod steps;
 mod text;
 
 #[cfg(test)]
@@ -131,6 +135,16 @@ pub struct Output {
     pub events: Vec<Event>,
     /// Close the agent's input once the messages are written.
     pub close: bool,
+}
+
+impl Output {
+    fn notice(&mut self, words: &str) {
+        self.events.push(Event::Notice(Raw::line(words)));
+    }
+
+    fn delivery(&mut self, id: String, state: Delivery) {
+        self.events.push(Event::Delivery { id, state });
+    }
 }
 
 /// How a conversation is opened.
