@@ -589,6 +589,7 @@ fn setup_history_search_only_fills_the_draft_and_cancel_preserves_it() {
     });
     session.type_until(b"\x1b[B", "› New draft");
     session.type_until(b"\x12FILE", "Search prompts: FILE");
+    session.cursor_after("Search prompts: FILE");
     let screen = session.screen.screen();
     assert!(!screen.hide_cursor());
     assert_eq!(screen.cursor_position().1, 20);
