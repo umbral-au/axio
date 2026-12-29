@@ -46,6 +46,25 @@ fn key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str, down: 
         .unwrap();
 }
 
+fn control(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            let modifiers = gpui::Modifiers {
+                control: down,
+                ..Default::default()
+            };
+            w.dispatch_event(
+                gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                    modifiers,
+                    capslock: Default::default(),
+                }),
+                cx,
+            );
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+}
+
 // The user's own words are added in one field and written into the draft.
 fn own_words(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
@@ -155,33 +174,15 @@ async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .await;
     let same = handle.read_with(cx, |app, _| hold(app)).unwrap();
     assert!(first.is_some() && first == same, "a repeat ended the hold");
-    let control = |cx: &mut AsyncApp, down| {
-        AnyWindowHandle::from(handle)
-            .update(cx, |_, w, cx| {
-                let modifiers = gpui::Modifiers {
-                    control: down,
-                    ..Default::default()
-                };
-                w.dispatch_event(
-                    gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
-                        modifiers,
-                        capslock: Default::default(),
-                    }),
-                    cx,
-                );
-                w.draw(cx).clear(cx);
-            })
-            .unwrap();
-    };
-    control(cx, true);
-    control(cx, false);
+    control(handle, cx, true);
+    control(handle, cx, false);
     until(handle, cx, "end", |app| !app.voice.holding(Mode::Dictate)).await;
-    control(cx, true);
+    control(handle, cx, true);
     key(handle, cx, "ctrl-space", true);
     let next = handle.read_with(cx, |app, _| hold(app)).unwrap();
     assert!(next.is_some() && next != first, "a hold was ignored");
     key(handle, cx, "ctrl-space", false);
-    control(cx, false);
+    control(handle, cx, false);
     until(handle, cx, "release", |app| !app.space.down()).await;
     handle
         .update(cx, |app, _, _| {
@@ -285,8 +286,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(250))
         .await;
+    // Control ends a hold at once, so the words can't be there yet.
+    control(handle, cx, true);
+    control(handle, cx, false);
     key(handle, cx, "ctrl-space", false);
-    until(handle, cx, "release", |app| !app.space.down()).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(app.voice.transcribing());
