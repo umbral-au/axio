@@ -721,6 +721,25 @@ fn a_yes_leaves_out_what_would_allow_more() {
 }
 
 #[test]
+fn a_skill_that_asks_is_declined_as_it_can_allow_more() {
+    for access in [Access::Review, Access::Alone] {
+        let mut script = working(access);
+        script.hear(uses("s", "Skill", json!({ "skill": "commit" })));
+        let mut ask = asks("r", "Skill", json!({ "skill": "commit" }));
+        ask["request"]["tool_use_id"] = "s".into();
+        script.hear(ask);
+        let events = script.take();
+        assert!(
+            matches!(&events[..], [Event::Step(_), Event::Notice(_)]),
+            "{events:?}"
+        );
+        assert_eq!(answer(&script.sent(), "r")["behavior"], "deny");
+        script.hear(result_of("s", json!("Denied"), true));
+        assert!(matches!(&script.take()[..], [Event::Step(it)] if it.status == Status::Declined));
+    }
+}
+
+#[test]
 fn an_answer_has_no_words_that_the_agent_wrote_for_the_person() {
     let mut script = working(Access::Review);
     let questions = json!([{ "question": "Which?" }]);

@@ -804,6 +804,9 @@ impl ClaudeCode {
         if name == "AskUserQuestion" {
             return self.questions(id, request, from, out);
         }
+        if name == "Skill" {
+            return self.skill(id, request, out);
+        }
         let input = &one_step(request);
         let step = text(&request["tool_use_id"]);
         let mut tool = Tool::read(&name, input);
@@ -839,6 +842,19 @@ impl ClaudeCode {
             reasons: true,
             leaves_planning: name == "ExitPlanMode",
         }));
+    }
+
+    /// Claude Code asks for a skill that allows tools for the rest of the
+    /// turn or brings hooks, and does not say which ones.
+    fn skill(&mut self, id: &Value, request: &Value, out: &mut Output) {
+        self.steps.decline(&text(&request["tool_use_id"]));
+        let words = "This skill can allow more than a single step, which Axio never does. \
+                     Go on without it.";
+        respond(id, json!({ "behavior": "deny", "message": words }), out);
+        out.notice(
+            "Claude Code asked for a skill that can allow more than a single action, \
+             which Axio never does. It was declined.",
+        );
     }
 
     fn questions(&mut self, id: &Value, request: &Value, from: Option<Helper>, out: &mut Output) {
