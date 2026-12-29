@@ -1798,11 +1798,13 @@ still have a copy of what you sent, and so can your own backups.
 Stop a chat that is at work first. If the chat changed after you were
 asked, or another program uses it, nothing is deleted. If your computer
 stops in the middle, the chat is either still there or gone. A chat that
-is still there can have lost its name, pin and draft. Axio removes what
-is left of one that is gone the next time it starts.
+is still there can have lost its name, pin, draft and queue copies. Axio
+removes what is left of one that is gone the next time it starts.
 
 A damaged chat can't be opened here. Delete it with
-[`axio sessions delete ID`](../README.md#sessions).
+[`axio sessions delete ID`](../README.md#sessions). A name, draft or
+queued follow-ups that Axio Desktop keeps for a chat stay when you delete
+it that way. If the chat is still open here, **Delete…** clears them.
 
 ## Queue follow-ups
 

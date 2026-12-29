@@ -450,7 +450,9 @@ goes ahead. That command deletes the session for good, with its pictures,
 saved output and the file versions kept for undo, unless the session
 changed since or is in use. What another session uses stays, and Axio
 never touches your project files. Your provider can still have a copy of
-what you sent.
+what you sent. Axio Desktop keeps a chat's name, draft and queued
+follow-ups, so delete a chat
+[there](desktop/README.md#delete-a-chat) if you use it.
 
 `axio runs` lists the turns that Axio Desktop started and that have not
 ended, in every project, also after you closed it. Each row shows how

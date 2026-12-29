@@ -315,6 +315,9 @@ The first call deletes nothing. It shows what would go and prints the
 command that goes ahead. That command deletes only what was shown. If the
 session changed since, or is in use, it stays.
 
+Axio Desktop keeps the name you gave a chat there, its draft and queued
+follow-ups. To remove those too, delete the chat in Desktop instead.
+
 Examples:
   axio sessions                  Find the id
   axio sessions delete ID        See what goes

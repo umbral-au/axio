@@ -1890,11 +1890,13 @@ written in a newer format stays.
 - **One step counts.** Renaming `<id>.jsonl` to `<id>.deleting` deletes
   the session. A process that stops before it leaves the session whole.
   After it, no command finds the session.
-- **Then what it used.** The renamed log still says which blobs it named.
-  Those that no other log in the folder names are removed, then
-  `<id>.outputs`, the lock file and `<id>.deleting` last. Other logs are
-  searched for the digests as plain text, so a damaged log or one in a
-  newer format protects its blobs as well.
+- **Then what it used.** The [folders](../crates/axio-runtime/src/runs.rs)
+  of its ended turns go first, which Desktop has yet to show. The renamed
+  log still says which blobs it named. Those that no other log in the
+  folder names are removed, then `<id>.outputs`, the lock file and
+  `<id>.deleting` last. Other logs are searched for the digests as plain
+  text, so a damaged log or one in a newer format protects its blobs as
+  well.
 - **Blobs that are being kept.** A writer holds `.blobs.lock` in the
   sessions folder, shared, from before it stores a blob until the record
   that names it is written. A deletion takes the same lock alone while
@@ -1902,7 +1904,9 @@ written in a newer format stays.
 - **After a stop.** `Store::finish_deletions` finishes what a
   `<id>.deleting` shows to be unfinished. Each turn and each `axio
   sessions` command does so first, and Desktop runs one when it starts and
-  finds such a file.
+  finds such a file. Until then no new session can take the ID.
+- **Opened at the same moment.** A writer looks for the log again once it
+  has the lock, so no turn is written into a session that just went.
 
 `axio sessions delete ID` prints what `Store::contents` found and a token,
 and deletes nothing. The same command with `--snapshot TOKEN` deletes. It
@@ -1914,8 +1918,11 @@ the chat: the row in `chats.json`, drafts, queued follow-ups and the
 entries in the lists of recent and open projects. A crash in between
 therefore loses the chat's name but never keeps a name or draft of a
 deleted chat. If the engine refuses, the chat returns to the window with
-all of them. If its answer is lost, Desktop asks for the session in the
-list to learn what happened.
+all of them, also those that the user had not yet chosen to recover. If
+its answer is lost, Desktop looks whether `<id>.jsonl` is still there.
+Without that file before the question, the session was deleted elsewhere,
+and Desktop only clears its own copies. `axio sessions delete` leaves
+those copies alone, since they hold text that was never sent.
 
 The [tests](../crates/axio-runtime/src/session/tests/delete.rs) stop a
 deletion before each change on disk, finish it and compare the folder with
