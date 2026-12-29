@@ -558,6 +558,10 @@ impl Store {
         let path = self.path(id, "jsonl")?;
         storage::directory(&self.dir, true)?;
         let lock = self.lock(id)?;
+        // The end of its deletion takes all that has this id.
+        if self.path(id, delete::GONE)?.symlink_metadata().is_ok() {
+            return Err(Error::Exists);
+        }
         let file = match storage::open(&path, Access::New) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 return Err(Error::Exists);
@@ -606,11 +610,37 @@ impl Store {
         self.open_checked(id, Some(expected))
     }
 
+    /// Runs `between` before the lock, for a test of what can happen there.
+    #[cfg(test)]
+    fn open_after(&self, id: &str, between: impl FnOnce()) -> Result<(Log, Writer), Error> {
+        self.open_with(id, None, between)
+    }
+
     fn open_checked(&self, id: &str, expected: Option<Digest>) -> Result<(Log, Writer), Error> {
+        self.open_with(id, expected, || ())
+    }
+
+    fn open_with(
+        &self,
+        id: &str,
+        expected: Option<Digest>,
+        between: impl FnOnce(),
+    ) -> Result<(Log, Writer), Error> {
         let path = self.path(id, "jsonl")?;
         storage::directory(&self.dir, false)?;
-        let mut file = storage::open(&path, Access::Existing)?;
+        // A session that is not there gets no lock file.
+        drop(storage::open(&path, Access::Existing)?);
+        between();
         let lock = self.lock(id)?;
+        // A deletion can have come first, and what it deleted must not be
+        // written to.
+        let mut file = match storage::open(&path, Access::Existing) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.remove_lock(id)?;
+                return Err(error.into());
+            }
+            file => file?,
+        };
         let mut bytes = Vec::new();
         if let Some(version) = expected {
             bytes = snapshot_bytes(&file)?;

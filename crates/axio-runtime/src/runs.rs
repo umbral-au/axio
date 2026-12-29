@@ -25,7 +25,7 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -333,6 +333,8 @@ pub struct Sent {
     pub known: bool,
     pub project: Option<String>,
     pub at: Option<SystemTime>,
+    /// The session the turn continues.
+    session: Option<String>,
 }
 
 /// A turn as a process that does not run it sees it.
@@ -376,11 +378,45 @@ fn sent(dir: &Path) -> Option<Sent> {
     Some(Sent {
         known: about["format"] == FORMAT,
         project: about["project"].as_str().map(str::to_owned),
+        session: about["session"].as_str().map(str::to_owned),
         at: at.and_then(|at| UNIX_EPOCH.checked_add(at)),
     })
 }
 
+/// Deletes the folders of a session's ended turns, which hold its prompts,
+/// pictures and replies until Desktop has shown them. `step` comes before
+/// each.
+pub(crate) fn forget(
+    data: &Path,
+    session: &str,
+    step: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    for turn in all(data)? {
+        if turn.session().as_deref() != Some(session) || turn.state() != State::Ended {
+            continue;
+        }
+        step()?;
+        match fs::remove_dir_all(&turn.dir) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            removed => removed?,
+        }
+    }
+    Ok(())
+}
+
 impl Seen {
+    fn session(&self) -> Option<String> {
+        if let Some(session) = self.sent.as_ref().and_then(|sent| sent.session.clone()) {
+            return Some(session);
+        }
+        // The engine says first which session it began.
+        let mut line = String::new();
+        let record = self.record().ok()?.take(ABOUT_LIMIT);
+        BufReader::new(record).read_line(&mut line).ok()?;
+        let started: Value = serde_json::from_str(&line).ok()?;
+        started["session"].as_str().map(str::to_owned)
+    }
+
     pub fn state(&self) -> State {
         // Desktop starts the engine at once, unless it died before that.
         let unused = || {

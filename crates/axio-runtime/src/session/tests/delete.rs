@@ -3,11 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axio_core::{Picture, PictureFormat};
 
+use super::super::storage::{self, Access};
 use super::super::{Error, FileChange, Store, UndoRecord};
 use super::{Scratch, header, line, log_path};
 use crate::files;
@@ -78,13 +80,31 @@ fn version(store: &Store, id: &str) -> files::Digest {
 const FIRST: &[u8] = b"the first bay";
 const SHARED: &[u8] = b"a bay both have";
 
+/// The folder of a turn that Desktop has yet to show. Only the engine's first
+/// line names the session of a turn that began one.
+fn turn(scratch: &Scratch, name: &str, session: &str, began: bool) -> PathBuf {
+    let dir = scratch.0.join("runs").join(name);
+    storage::directory(&dir, true).unwrap();
+    let continues = (!began).then_some(session);
+    let about = serde_json::json!({"format":1,"prompt":"Which bay?","session":continues});
+    let record = serde_json::json!({"type":"turn.started","session":session});
+    fs::write(dir.join("about"), about.to_string()).unwrap();
+    fs::write(dir.join("picture-1"), session).unwrap();
+    fs::write(dir.join("record"), format!("{record}\n{{}}\n")).unwrap();
+    fs::write(dir.join("lock"), "held\n").unwrap();
+    dir
+}
+
 /// Two sessions with one picture and one file version in common, and what is
 /// on disk once only `reef` is there.
 fn two(scratch: &Scratch) -> (Store, BTreeMap<PathBuf, String>) {
     let store = scratch.store();
     session(&store, "reef", &[SHARED], b"high", b"low");
+    turn(scratch, "turn-1", "reef", false);
     let alone = kept(scratch);
     session(&store, "bay", &[FIRST, SHARED], b"low", b"slack");
+    turn(scratch, "turn-2", "bay", true);
+    turn(scratch, "turn-3", "bay", false);
     (store, alone)
 }
 
@@ -104,6 +124,72 @@ fn deleting_a_session_takes_what_only_it_uses() {
     assert_eq!(kept(&scratch), alone);
     assert_eq!(store.contents("reef").unwrap().pictures, 1);
     // The id is free again.
+    store.create_named("bay", "/work/project").unwrap();
+}
+
+/// Its engine writes there until it ends, and has the session open.
+#[test]
+fn a_turn_that_lives_keeps_its_folder() {
+    let scratch = Scratch::new();
+    let (store, _) = two(&scratch);
+    let dir = turn(&scratch, "turn-4", "bay", false);
+    let lock = storage::open(&dir.join("lock"), Access::Lock).unwrap();
+    lock.lock().unwrap();
+    store.delete("bay", version(&store, "bay")).unwrap();
+    assert!(dir.join("record").is_file());
+    assert!(!scratch.0.join("runs/turn-3").exists());
+}
+
+/// Between the look at the log and its lock, all of a deletion can happen.
+#[test]
+fn a_session_that_goes_before_it_is_locked_is_not_opened() {
+    let scratch = Scratch::new();
+    let (store, alone) = two(&scratch);
+    let shown = version(&store, "bay");
+    let open = store.open_after("bay", || store.delete("bay", shown).unwrap());
+    assert!(matches!(open, Err(Error::Io(error)) if error.kind() == ErrorKind::NotFound));
+    assert_eq!(kept(&scratch), alone, "a lock file stays");
+}
+
+#[test]
+fn two_processes_can_finish_the_same_deletion() {
+    let scratch = Scratch::new();
+    let (store, alone) = two(&scratch);
+    let gone = store.dir().join("bay.deleting");
+    // The other one comes when only the log is left, and nothing locks it.
+    store
+        .delete_step_by_step("bay", version(&store, "bay"), &mut || {
+            if gone.exists() && !store.dir().join("bay.lock").exists() {
+                store.finish_deletions().unwrap();
+                assert!(!gone.exists());
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(kept(&scratch), alone);
+    // Or it saw the log, and has the lock only after all was done.
+    drop(storage::open(&store.dir().join("bay.lock"), Access::Lock).unwrap());
+    store.finish("bay", &mut || Ok(())).unwrap();
+    assert_eq!(kept(&scratch), alone);
+}
+
+/// A new session would lose its output to the end of that deletion.
+#[test]
+fn an_id_is_taken_until_its_deletion_is_finished() {
+    let scratch = Scratch::new();
+    let (store, _) = two(&scratch);
+    let mut steps = 0;
+    let died = store.delete_step_by_step("bay", version(&store, "bay"), &mut || {
+        steps += 1;
+        let killed = || Err(std::io::Error::other("killed"));
+        if steps > 1 { killed() } else { Ok(()) }
+    });
+    assert!(matches!(died, Err(Error::Unfinished(_))));
+    assert!(matches!(
+        store.create_named("bay", "/work/project"),
+        Err(Error::Exists)
+    ));
+    store.finish_deletions().unwrap();
     store.create_named("bay", "/work/project").unwrap();
 }
 

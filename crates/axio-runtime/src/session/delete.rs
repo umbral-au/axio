@@ -1,5 +1,5 @@
 //! Deletes a session with everything that only it uses: its log, its saved
-//! output and its files in `blobs/`.
+//! output, its files in `blobs/` and the folders of its ended turns.
 //!
 //! Renaming the log is the one step that counts. Before it, the session is
 //! whole. After it, no list has the session, and the renamed log says what
@@ -14,9 +14,10 @@ use std::path::PathBuf;
 use super::storage::{self, Access};
 use super::{Body, Error, FORMAT, Store, blobs};
 use crate::files::{self, Digest};
+use crate::runs;
 
 /// The extension of the log of a session that is being deleted.
-const GONE: &str = "deleting";
+pub(super) const GONE: &str = "deleting";
 /// No session can have this lock's name.
 const BLOBS_LOCK: &str = ".blobs.lock";
 
@@ -139,13 +140,8 @@ impl Store {
         if self.contents(id)?.version != version {
             return Err(Error::Changed);
         }
-        let gone = self.path(id, GONE)?;
-        // An earlier session with this id was not removed to the end.
-        if gone.symlink_metadata().is_ok() {
-            self.finish(id, step).map_err(Error::Io)?;
-        }
         step()?;
-        fs::rename(self.path(id, "jsonl")?, gone)?;
+        fs::rename(self.path(id, "jsonl")?, self.path(id, GONE)?)?;
         let done = storage::sync_directory(&self.dir).and_then(|()| self.finish(id, step));
         drop(lock);
         done.map_err(Error::Unfinished)
@@ -180,13 +176,26 @@ impl Store {
         result
     }
 
-    fn finish(&self, id: &str, step: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()> {
+    /// Removes what the renamed log says is left. The caller has the lock.
+    pub(super) fn finish(
+        &self,
+        id: &str,
+        step: &mut dyn FnMut() -> io::Result<()>,
+    ) -> io::Result<()> {
         storage::directory(&self.dir, false)?;
         let gone = self.path(id, GONE)?;
+        let log = match storage::open(&gone, Access::Read) {
+            // Another process has just finished it.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return self.remove_lock(id),
+            log => log?,
+        };
         let mut unused = HashSet::new();
-        names(storage::open(&gone, Access::Read)?, |name| {
+        names(log, |name| {
             unused.insert(*name);
         })?;
+        if let Some(data) = self.dir.parent() {
+            runs::forget(data, id, step)?;
+        }
         self.sweep(unused, step)?;
         let outputs = self.path(id, "outputs")?;
         match outputs.symlink_metadata() {
@@ -198,15 +207,22 @@ impl Store {
                 fs::remove_dir_all(&outputs)?;
             }
         }
-        // A new session can have taken the id, and with it the lock.
-        if self.path(id, "jsonl")?.symlink_metadata().is_err() {
-            step()?;
-            fs::remove_file(self.path(id, "lock")?)?;
-        }
+        step()?;
+        self.remove_lock(id)?;
         // The last to go, since it tells a later run what else is left.
         step()?;
-        fs::remove_file(gone)?;
+        absent(fs::remove_file(gone))?;
         storage::sync_directory(&self.dir)
+    }
+
+    /// Removes the lock file of a session that is gone. The caller has the
+    /// lock.
+    pub(super) fn remove_lock(&self, id: &str) -> io::Result<()> {
+        // A new session can have taken the id, and needs it.
+        if self.path(id, "jsonl")?.symlink_metadata().is_ok() {
+            return Ok(());
+        }
+        absent(fs::remove_file(self.path(id, "lock")?))
     }
 
     /// Removes each of the kept files that no session names. A damaged log
@@ -246,6 +262,14 @@ impl Store {
             fs::remove_file(path(name))?;
         }
         storage::sync_directory(&self.blobs)
+    }
+}
+
+/// Without the lock file, another process can finish the same deletion.
+fn absent(removed: io::Result<()>) -> io::Result<()> {
+    match removed {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
     }
 }
 
