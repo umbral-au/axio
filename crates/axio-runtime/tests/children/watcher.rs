@@ -259,9 +259,16 @@ fn a_folder_stays_locked_until_the_commands_of_a_killed_host_have_ended() {
     let sleeper = scratch.sleepers(1)[0];
     host.track(sleeper);
     assert!(!free(), "the host holds it");
+    // Stopped, the watcher cannot end the command, however long a busy
+    // machine takes to look.
+    let watcher = host.find_watcher() as libc::pid_t;
+    // SAFETY: kill only signals the watcher this test found.
+    let signal = |signal| assert_eq!(unsafe { libc::kill(watcher, signal) }, 0);
+    signal(libc::SIGSTOP);
     host.kill();
     assert!(!free(), "free while the command runs");
     assert!(alive(sleeper));
+    signal(libc::SIGCONT);
     host.group_ends_within(GRACE + Duration::from_secs(3));
     host.assert_alone();
     assert!(free());
