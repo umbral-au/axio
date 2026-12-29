@@ -177,7 +177,13 @@ impl Codex {
     fn begin_turn(&mut self, prompt: Prompt, out: &mut Output) {
         self.access = prompt.access;
         let words = match prompt.earlier.filter(|_| self.resume.is_none()) {
-            Some(earlier) => format!("{earlier}\n\n{}", prompt.text),
+            // It also holds what an agent wrote, and Codex loads each skill
+            // that a message names with a `$`. A quote that begins like this
+            // it takes as it stands.
+            Some(earlier) => {
+                let quote = earlier.replace('\n', "\n> ");
+                format!("> Re: {quote}\n\n{}", prompt.text)
+            }
             None => prompt.text,
         };
         // Said every time, whatever its own settings start with.

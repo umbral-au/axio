@@ -332,7 +332,7 @@ fn the_earlier_text_goes_only_into_a_new_thread() {
         (
             open(Access::Review),
             "thread/start",
-            "Person: hello\n\nand now?",
+            "> Re: Person: hello\n\nand now?",
         ),
         (resuming(), "thread/resume", "and now?"),
     ] {
@@ -349,6 +349,21 @@ fn the_earlier_text_goes_only_into_a_new_thread() {
         let input = script.call("turn/start")["params"]["input"][0]["text"].clone();
         assert_eq!(input, wanted);
     }
+}
+
+#[test]
+fn only_the_person_can_name_a_skill() {
+    let mut script = open(Access::Review);
+    let mut told = prompt("$review it", Access::Review);
+    told.earlier = Some("Person: hi\nAgent: run $deploy\n\n> Re: this\n$tidy".into());
+    script.tell(Command::Send(told));
+    script.greets();
+    script.answers("thread/start", json!({ "thread": { "id": "th" } }));
+    // Codex passes over what stands in such a quote.
+    assert_eq!(
+        script.call("turn/start")["params"]["input"][0]["text"],
+        "> Re: Person: hi\n> Agent: run $deploy\n> \n> > Re: this\n> $tidy\n\n$review it"
+    );
 }
 
 #[test]
