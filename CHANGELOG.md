@@ -50,6 +50,10 @@ adds its entry under Unreleased.
   asking cannot search, and while search is on Axio asks before every
   command. Not tried with a real provider yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [See the pull request](desktop/README.md#see-a-pull-request) of your
+  branch in Changes, through your own signed-in `gh`. Axio asks GitHub
+  only after a click
+  ([#255](https://github.com/umbral-au/axio/pull/255)).
 - [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
   a session with [`axio sessions delete ID`](README.md#sessions). Axio
   first shows what goes with it, such as pictures and saved command
@@ -152,6 +156,12 @@ adds its entry under Unreleased.
   Where a file still cannot be staged or committed, such as one with a
   line too long to show whole, Changes says why and names the file
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [A queued follow-up](desktop/README.md#queue-follow-ups) stays in the queue
+  until its turn's own folder has it, so a crash in between no longer
+  loses it. If the engine doesn't start, the message goes back first. After
+  a crash at that moment it can show in Activity as a turn that could not
+  start. Axio never sends it again by itself
+  ([#249](https://github.com/umbral-au/axio/pull/249)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 

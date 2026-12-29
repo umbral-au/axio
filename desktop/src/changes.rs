@@ -7,6 +7,7 @@ pub mod history;
 mod lines;
 mod navigation;
 mod pages;
+pub mod pull_request;
 pub mod review;
 pub mod stage;
 pub mod worktrees;
