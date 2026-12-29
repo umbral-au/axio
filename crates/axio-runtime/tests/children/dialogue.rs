@@ -204,13 +204,22 @@ fn input_that_the_child_no_longer_takes_is_noticed() {
         thread::sleep(Duration::from_millis(5));
     }
     assert!(closed.exit().is_none(), "it lives on");
+    // Nor is the last message lost in silence when the input ends with it.
+    let last = start(&runtime, helper(&scratch, "closed"));
+    hear(&last, |heard| has(heard, "closed\n"));
+    last.write(b"goodbye\n", true).unwrap();
+    let deadline = Instant::now() + WATCHDOG;
+    while !last.input_failed() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
     // Closing the input oneself is not a failure.
     let echo = start(&runtime, helper(&scratch, "echo"));
     echo.write(b"one\n", true).unwrap();
     hear(&echo, |_| false);
     ended(&echo);
     assert!(!echo.input_failed());
-    drop(closed);
+    drop((closed, last));
     crate::common::finish(runtime);
 }
 
