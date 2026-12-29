@@ -79,6 +79,11 @@ adds its entry under Unreleased.
   reply and says why. Not tried together with Axio's own tools on a real
   plan yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- Axio keeps a chat that another coding agent answers apart from its
+  own. It lists, searches, exports and deletes one like any other, but
+  never goes on with it under its own model. Nothing makes such a chat
+  yet
+  ([#256](https://github.com/umbral-au/axio/pull/256)).
 - [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because
