@@ -256,10 +256,12 @@ pub(super) fn rows(projects: &[Project], index: usize, now: u64) -> Vec<Row> {
     rows
 }
 
+type Found = (crate::project::Files, Option<crate::group::Linked>);
+
 // Runs on its own thread, because a dead network share can block a read for
 // minutes. Reading the kept files here first means the window later finds
 // them in the system's cache, or never opens a folder that is too slow.
-pub(super) fn probe(data: &Path, root: &Path) -> io::Result<crate::project::Files> {
+pub(super) fn probe(data: &Path, root: &Path) -> io::Result<Found> {
     if root.canonicalize()? != root {
         return Err(reject());
     }
@@ -285,7 +287,7 @@ pub(super) fn probe(data: &Path, root: &Path) -> io::Result<crate::project::File
     for name in names {
         let _ = project::regular(root, &name).and_then(|path| project::read_text(&path));
     }
-    Ok(files)
+    Ok((files, crate::group::Linked::read(root)))
 }
 
 // Copies of projects that aren't open have no path here, only a folder named
@@ -422,9 +424,9 @@ impl Axio {
             while !left.is_empty() && started.elapsed() < WAIT {
                 if let Ok((i, answer)) = answers.try_recv() {
                     left.retain(|(slot, _)| *slot != i);
-                    if let Ok(files) = answer
+                    if let Ok(found) = answer
                         && this
-                            .update_in(cx, |app, window, cx| app.fill(i, files, window, cx))
+                            .update_in(cx, |app, window, cx| app.fill(i, found, window, cx))
                             .is_err()
                     {
                         return;
@@ -473,14 +475,14 @@ impl Axio {
     fn fill(
         &mut self,
         slot: usize,
-        files: crate::project::Files,
+        (files, linked): Found,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(row) = self.projects[slot].absent.clone() else {
             return;
         };
-        let mut p = Project::with_files(row.path, files);
+        let mut p = Project::with_files(row.path, files, linked);
         p.check_recovery();
         self.add_project(p, window, cx);
         // Never take the window from someone who has started something else.

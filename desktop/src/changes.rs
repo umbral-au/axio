@@ -940,7 +940,7 @@ struct Run {
     out: Vec<u8>,
     capped: bool,
 }
-fn git_command() -> Command {
+pub(crate) fn git_command() -> Command {
     #[cfg(unix)]
     let mut cmd = Command::new("/usr/bin/git");
     #[cfg(windows)]

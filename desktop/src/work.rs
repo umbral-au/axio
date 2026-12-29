@@ -319,6 +319,7 @@ impl Axio {
                     let mut refresh = false;
                     let mut signal = false;
                     let mut replies = Vec::new();
+                    let mut moved = Vec::new();
                     for (i, p) in app.projects.iter_mut().enumerate() {
                         let mut ended = false;
                         let mut assigned = Vec::new();
@@ -386,6 +387,12 @@ impl Axio {
                         if ended {
                             refresh |= i == app.index;
                         }
+                        if ended || update.refresh {
+                            moved.push(i);
+                        }
+                    }
+                    for i in moved {
+                        app.refresh_branch(i, cx);
                     }
                     for turn in &mut app.returned {
                         let before = turn.chat.waiting();

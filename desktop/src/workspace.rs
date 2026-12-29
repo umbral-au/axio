@@ -511,6 +511,7 @@ impl Axio {
         let scope = p.change_scope;
         let reference = p.reference.clone();
         let replaces = p.comparing;
+        self.refresh_branch(index, cx);
         let task = cx.background_executor().spawn(async move {
             match reference.as_deref() {
                 Some(changes::Reference::Branch(b)) => changes::inspect_since(&root, b),
@@ -546,6 +547,30 @@ impl Axio {
                 }
                 if again && index == app.index {
                     app.refresh_changes(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Reads again which branch a worktree is on, after something that could
+    /// have changed it. Git isn't started for this.
+    pub fn refresh_branch(&self, index: usize, cx: &mut Context<Self>) {
+        let p = &self.projects[index];
+        if !p.git {
+            return;
+        }
+        let (root, folder) = (p.root.clone(), p.root.clone());
+        let read = cx
+            .background_executor()
+            .spawn(async move { group::Linked::read(&folder) });
+        cx.spawn(async move |this, cx| {
+            let linked = read.await;
+            let _ = this.update(cx, |app, cx| {
+                let p = &mut app.projects[index];
+                if p.root == root && p.linked != linked {
+                    p.linked = linked;
+                    cx.notify();
                 }
             });
         })

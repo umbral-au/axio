@@ -27,6 +27,7 @@ mod window_trial;
 #[cfg(not(axio_appkit))]
 use portable as editor;
 mod find;
+mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
@@ -1119,6 +1120,9 @@ impl Axio {
         self.asked = None;
         if window.is_window_active() {
             self.refresh_visible(window, cx);
+            for i in 1..self.projects.len() {
+                self.refresh_branch(i, cx);
+            }
         } else {
             self.grid_link = false;
             self.grid_press = None;
