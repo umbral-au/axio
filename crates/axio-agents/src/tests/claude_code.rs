@@ -959,14 +959,15 @@ fn only_a_message_with_earlier_text_goes_as_written() {
     let mut anew = open(Access::Review);
     anew.tell(Command::Send(told));
     assert_eq!(as_written(&mut anew), Some(json!(true)));
+    anew.hear(init(FRESH, Access::Review));
+    anew.hear(ends());
+    anew.tell(Command::Send(prompt("/compact", Access::Review)));
+    assert_eq!(as_written(&mut anew), None);
     anew.tell(Command::Steer {
         id: "m-2".into(),
         text: "see @notes.md".into(),
         pictures: Vec::new(),
     });
-    assert_eq!(as_written(&mut anew), None);
-    anew.hear(ends());
-    anew.tell(Command::Send(prompt("/compact", Access::Review)));
     assert_eq!(as_written(&mut anew), None);
 }
 
