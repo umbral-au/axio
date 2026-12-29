@@ -134,6 +134,95 @@ fn a_working_turn_is_listed_with_its_tool_until_it_dies() {
 }
 
 #[test]
+fn a_turn_of_another_agent_is_listed_by_what_its_record_says() {
+    let w = Workspace::new();
+    let mut about = sent(&w, "review", minutes(2));
+    about["format"] = 2.into();
+    about["message"] = "0b8f7a52-3c1d-4e6f-8a90-1b2c3d4e5f60".into();
+    about["agent"] = json!({"id":"example-1","kind":"acp","name":"Example agent",
+        "program":w.0.join("example"),"command":["example"]});
+    let dir = prepare(&w, "other", &about);
+    // Stands for the process that runs the turn.
+    put_private(&dir.join("lock"), "held\n");
+    let held = File::open(dir.join("lock")).unwrap();
+    held.try_lock().unwrap();
+    let mut record = OpenOptions::new()
+        .append(true)
+        .open(dir.join("record"))
+        .unwrap();
+    let step = |kind: &str| json!({"type":kind,"id":1,"item":{"type":"agent_step","kind":"search","title":"Look for the tide"}});
+    for (event, doing, tool, says) in [
+        (json!({"type":"agent.starting"}), "start", None, "starting"),
+        (json!({"type":"agent.ready"}), "model", None, "thinking"),
+        (
+            step("item.started"),
+            "tool",
+            Some("search"),
+            "searching files",
+        ),
+        (
+            json!({"type":"desktop.review","request":1,"tool":"agent","kind":"run","action":"make tide"}),
+            "question",
+            Some("run"),
+            "asks to run a command",
+        ),
+        (
+            json!({"type":"request.withdrawn","request":1}),
+            "tool",
+            Some("search"),
+            "searching files",
+        ),
+        (step("item.completed"), "model", None, "thinking"),
+        (
+            json!({"type":"desktop.question","request":2,"questions":[{"text":"Which tide?"}]}),
+            "question",
+            None,
+            "asks you a question",
+        ),
+        (
+            json!({"type":"request.withdrawn","request":2}),
+            "model",
+            None,
+            "thinking",
+        ),
+        (
+            json!({"type":"agent.waiting","for":[{"title":"Watch the tide"}]}),
+            "background",
+            None,
+            "waiting for its work in the background",
+        ),
+    ] {
+        writeln!(record, "{event}").unwrap();
+        let row = rows(&w).remove(0);
+        assert_eq!(row["agent"], "Example agent", "{event}");
+        assert_eq!(
+            (&row["doing"], &row["tool"]),
+            (&json!(doing), &json!(tool)),
+            "{event}"
+        );
+        let state = if doing == "question" {
+            "waiting"
+        } else {
+            "working"
+        };
+        assert_eq!(row["state"], state, "{event}");
+        assert_eq!(
+            row["waiting_since"].is_string(),
+            doing == "question",
+            "{event}"
+        );
+        let line = listed(&w);
+        assert!(
+            line.contains(&format!("  Example agent: {says}  ")),
+            "{line}"
+        );
+        assert!(!format!("{row}{line}").contains("tide"), "{row} {line}");
+    }
+    held.unlock().unwrap();
+    assert_eq!(listed(&w), "");
+}
+
+#[test]
 fn a_turn_that_died_with_an_open_question_no_longer_waits() {
     let w = Workspace::new();
     let about = sent(&w, "review", minutes(1));
