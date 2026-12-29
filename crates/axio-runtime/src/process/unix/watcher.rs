@@ -28,7 +28,8 @@
 //! The watcher leaves Axio's session, so neither Axio's terminal nor a
 //! signal sent to Axio's process group reaches it, and it ignores the
 //! signals that ask a process to stop. It closes every descriptor it
-//! inherited except its socket.
+//! inherited except its socket and the [lock on the folder](crate::folders)
+//! that the commands work in, which nobody else may have before they end.
 
 use std::cell::RefCell;
 use std::io;
@@ -148,6 +149,7 @@ impl Watcher {
         #[cfg(target_vendor = "apple")]
         set_option(&ours, libc::SO_NOSIGPIPE)?;
         let socket = theirs.as_raw_fd();
+        let folder = crate::folders::kept().map(AsRawFd::as_raw_fd);
         // SAFETY: the signal sets are initialised before use. Each child
         // makes only async-signal-safe calls and leaves through `_exit` or
         // `watch`, which never returns.
@@ -161,7 +163,7 @@ impl Watcher {
             let middle = libc::fork();
             if middle == 0 {
                 let code = match libc::fork() {
-                    0 => watch(socket),
+                    0 => watch(socket, folder),
                     -1 => errno(),
                     _ => 0,
                 };
@@ -307,8 +309,9 @@ impl Held {
 /// # Safety
 ///
 /// Call only in a child forked from the I/O thread with every signal
-/// blocked, and with `socket` the watcher's end of its socket.
-unsafe fn watch(socket: RawFd) -> ! {
+/// blocked, with `socket` the watcher's end of its socket and `folder` the
+/// lock to share, both above descriptor 1.
+unsafe fn watch(socket: RawFd, folder: Option<RawFd>) -> ! {
     // SAFETY: every call below is async-signal-safe or a plain system
     // call, and every pointer refers to a local that outlives the call.
     unsafe {
@@ -329,10 +332,17 @@ unsafe fn watch(socket: RawFd) -> ! {
         libc::setsid();
         #[cfg(target_os = "linux")]
         libc::prctl(libc::PR_SET_NAME, c"axio-watcher".as_ptr());
-        // Keep only the socket, as descriptor 0, so the watcher holds no
-        // file, pipe, lock or terminal of Axio's.
+        // Keep only the socket, as descriptor 0, and the lock on the
+        // folder, as 1, so the watcher holds no other file, pipe, lock or
+        // terminal of Axio's.
         libc::dup2(socket, 0);
-        close_from(1);
+        match folder {
+            Some(folder) => {
+                libc::dup2(folder, 1);
+                close_from(2);
+            }
+            None => close_from(1),
+        }
         let mut none = MaybeUninit::uninit();
         libc::sigemptyset(none.as_mut_ptr());
         libc::sigprocmask(libc::SIG_SETMASK, none.as_ptr(), null_mut());
