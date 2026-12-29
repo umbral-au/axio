@@ -965,6 +965,11 @@ struct Flight {
     // asking. Up to it, only they answer. Without a number Axio closed and
     // nobody chose, so every question waits for them.
     kept: Option<u64>,
+    // How much of the record this window has read.
+    read: u64,
+    // Set when the user lets a held turn go on, to what the engine had
+    // written by then. Questions in it were waiting and stay with the user.
+    goes_on: Option<u64>,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
@@ -972,6 +977,14 @@ struct Flight {
     left: bool,
 }
 impl Flight {
+    // Works without asking from the question after `last`, the last one read,
+    // once every question that was waiting has been read.
+    fn go_on(&mut self, last: u64) {
+        if self.goes_on.is_some_and(|written| self.read >= written) {
+            self.goes_on = None;
+            self.kept = Some(last);
+        }
+    }
     fn alive(&mut self) -> bool {
         match &mut self.child {
             Some(child) => matches!(child.try_wait(), Ok(None)),
@@ -1238,6 +1251,8 @@ impl Agent {
             mode: about.mode,
             sent,
             kept,
+            read: 0,
+            goes_on: None,
             stopped: None,
             error: (!about.known).then_some(UNREADABLE),
             hint: None,
@@ -1301,7 +1316,7 @@ impl Agent {
 
     /// The running turn, if it works without asking and yet waits for the
     /// user. Either Axio closed without asking them about it, or its question
-    /// was on screen when they let it work on.
+    /// was already waiting when they let it work on.
     pub fn held(&self) -> Option<u64> {
         let flight = self.flight.as_ref().filter(|f| f.mode == Mode::Alone)?;
         let asked = self.pending_review().map(|(_, review)| review.request);
@@ -1309,12 +1324,18 @@ impl Agent {
             .filter(|_| flight.kept.is_none() || asked.is_some_and(|n| self.waits(n)))
     }
 
-    /// Lets a held turn work without asking again.
+    /// Lets a held turn work without asking from its next question on. One
+    /// that is waiting already stays with the user, who may not have read it.
     pub fn go_on(&mut self, id: u64) -> bool {
-        if self.held() != Some(id) {
+        if self.held() != Some(id) || self.alone() {
             return false;
         }
-        self.flight.as_mut().unwrap().kept = Some(0);
+        let last = self.history.last().map_or(0, |answer| answer.last_request);
+        let flight = self.flight.as_mut().unwrap();
+        flight.goes_on = Some(flight.run.recorded());
+        // Until all of that is read, every question waits.
+        flight.kept = Some(u64::MAX);
+        flight.go_on(last);
         true
     }
 
@@ -1487,6 +1508,7 @@ impl Agent {
                 // What follows an event that cannot be read is not reliable.
                 Ok(run::Output::Line(_)) if f.error.is_some() => {}
                 Ok(run::Output::Line(line)) => {
+                    f.read += line.len() as u64;
                     self.last_update = seconds;
                     answer.see_answer(&f.run);
                     if answer.event(&line).is_err()
@@ -1497,6 +1519,7 @@ impl Agent {
                     {
                         f.give_up(INVALID, answer);
                     }
+                    f.go_on(answer.last_request);
                     if f.stopped.is_some() {
                         answer.notice.clear();
                         answer.status = "Stopping";

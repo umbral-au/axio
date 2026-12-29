@@ -967,7 +967,8 @@ in the target architecture. The user-facing behaviour is in
 - **Stage.** 06 · **Status.** Partially implemented: in Axio Desktop an
   approval waits when the app closes or crashes, and the next launch offers
   it again. Nothing runs without a new answer, unless the user chose to let
-  a turn that works without asking go on as they quit
+  a turn that works without asking go on as they quit. After a crash they
+  can let it go on from the next question, and the one that waits stays
   (`working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice`,
   `a_choice_that_cannot_be_read_counts_as_no` and
   `a_choice_covers_the_questions_the_app_had_not_shown` in

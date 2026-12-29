@@ -517,7 +517,30 @@ async fn crashed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     still_asks(handle, cx).await;
-    offers_to_go_on(handle, cx, turn);
+    // It goes on from its next question. The one that waited comes to the
+    // front and stays with the user.
+    let link = format!("axio:go-on/{turn}");
+    assert!(offers(handle, cx, &link));
+    handle
+        .update(cx, |app, w, cx| {
+            app.follow(&link, w, cx);
+            let agent = &app.project().chat().agent;
+            let (_, review) = agent.pending_review().unwrap();
+            assert!(review.open && agent.alone());
+        })
+        .unwrap();
+    still_asks(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let (run, review) = app.project().chat().agent.pending_review().unwrap();
+            app.act(Command::ReviewAction(run, review.request, false), w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    assert!(
+        !offers(handle, cx, &link),
+        "there is nothing left to choose"
+    );
     // Kept with the question on screen, which was said to wait.
     close(handle, cx);
     leaves(handle, cx, 2).await;
@@ -535,16 +558,14 @@ async fn still_asks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
-fn offers_to_go_on(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: u64) -> String {
-    let link = format!("axio:go-on/{turn}");
+fn offers(handle: WindowHandle<Axio>, cx: &mut AsyncApp, link: &str) -> bool {
     handle
         .read_with(cx, |app, _| {
             let shown = crate::transcript::blocks(app.project().chat(), false);
             let mut runs = shown.iter().flat_map(|b| &b.runs);
-            assert!(runs.any(|r| r.href.as_ref() == Some(&link)));
+            runs.any(|r| r.href.as_deref() == Some(link))
         })
-        .unwrap();
-    link
+        .unwrap()
 }
 
 // The question waits in a project that is not open, and once it is.
@@ -565,11 +586,13 @@ async fn asked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     still_asks(handle, cx).await;
-    let link = offers_to_go_on(handle, cx, turn);
-    handle
-        .update(cx, |app, w, cx| app.follow(&link, w, cx))
-        .unwrap();
-    until(handle, cx, "the work loop to go on", |app| {
+    assert!(!offers(handle, cx, &format!("axio:go-on/{turn}")));
+    assert!(offers(handle, cx, &format!("axio:stop/{turn}")));
+    ready(handle, cx).await;
+    for down in [true, false] {
+        super::interaction::press_approve(handle, cx, down, 1);
+    }
+    until(handle, cx, "the approved change", |app| {
         app.project().chat().agent.pending_review().is_none()
     })
     .await;

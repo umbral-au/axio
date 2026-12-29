@@ -2082,9 +2082,16 @@ impl Axio {
             Command::ForgetRecent(entry) => self.forget_recent(entry),
             Command::Returned(turn) => self.open_returned(turn, window, cx),
             Command::GoOn(turn) => {
-                if !self.decision_pending(window) && self.project_mut().chat_mut().agent.go_on(turn)
-                {
-                    self.tell("This turn works without asking again.");
+                let free = !self.decision_pending(window);
+                let agent = &mut self.project_mut().chat_mut().agent;
+                if free && agent.go_on(turn) {
+                    let waits = agent.pending_review().map(|(run, r)| (run, r.request));
+                    if let Some((run, request)) = waits {
+                        agent.show_review(run, request, true);
+                        self.tell("This question waits for you. After it, this turn works without asking.");
+                    } else {
+                        self.tell("This turn works without asking from its next question on.");
+                    }
                     self.watch_work(window, cx);
                 }
             }

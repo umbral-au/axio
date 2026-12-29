@@ -424,25 +424,36 @@ mod tests {
         let data = project::fixture();
         let ask = |request: u64| json!({"type":"desktop.review","request":request,"tool":"shell","path":"","preview":"make"});
         let start = whole_turn("bay", "").swap_remove(0);
-        for goes_on in [false, true] {
+        // Axio closed with the user's word that the turn may go on, or it
+        // crashed and they gave it in the next window. Either way the
+        // question that was waiting stays with them, even if this window has
+        // not read it yet.
+        for (closed, read) in [(true, true), (false, true), (false, false)] {
             let (dir, _engine) =
                 left_behind(&data, Some(Mode::Alone), None, &[start.clone(), ask(1)]);
-            std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
-            let mut turn = settled(&dir);
+            if closed {
+                std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
+            }
+            let mut turn = if read {
+                settled(&dir)
+            } else {
+                Returned::pick_up(&dir).unwrap()
+            };
+            let run = turn.chat.agent.held().or(turn.chat.agent.target()).unwrap();
+            assert_eq!(turn.chat.agent.go_on(run), !closed);
+            for _ in 0..40 {
+                std::thread::sleep(Duration::from_millis(5));
+                turn.pump();
+            }
             assert!(!dir.join("answer-1").exists(), "it answered for the user");
             assert_eq!(
                 summary([&turn.chat].into_iter()),
                 "While Axio was closed: 1 waiting for your answer."
             );
             let agent = &mut turn.chat.agent;
-            let run = agent.held().unwrap();
-            if goes_on {
-                assert!(agent.go_on(run));
-                assert!(turn.pump());
-            } else {
-                agent.show_review(run, 1, true);
-                assert!(agent.decide(run, 1, true));
-            }
+            assert_eq!(agent.held(), Some(run));
+            agent.show_review(run, 1, true);
+            assert!(agent.decide(run, 1, true));
             assert!(dir.join("answer-1").exists());
             // Later ones were covered when the user let it work on.
             let mut record = std::fs::OpenOptions::new()

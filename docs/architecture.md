@@ -172,9 +172,11 @@ answer. Without `keep`, or with one that is damaged, is a link or that
 others could have written, the turn finishes its reply and what only
 reads, then waits at its next change. The next app to follow a turn
 deletes `keep`, so quitting asks again. It leaves the same questions to
-the user, whether or not the turn's project is open, until they answer or
-let the turn go on. After a crash that is every question. Deny rules and
-the request limit apply in the engine either way.
+the user, whether or not the turn's project is open, until they answer.
+After a crash that is every question. Once the user lets such a turn go
+on, Desktop answers from the next question on. Whatever the record held at
+that moment still waits for them, read or not. Deny rules and the request
+limit apply in the engine either way.
 
 File tools, searches and mentions refuse or skip every turn's folder, so
 a model cannot answer its own questions with them. A command the user
