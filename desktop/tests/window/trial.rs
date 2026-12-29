@@ -5,6 +5,7 @@ pub mod editor;
 pub mod history;
 pub mod interaction;
 pub mod launch;
+pub mod pictures;
 pub mod place;
 use crate::runner::{checked, list_key, prepare_viewport};
 // Dispatch only to the fixture window. No desktop input injection, clipboard
@@ -156,6 +157,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             place::run(handle, cx).await;
         } else if option == "--test-launch" {
             launch::run(handle, cx).await;
+        } else if option == "--test-pictures" {
+            pictures::run(handle, cx).await;
         } else {
             workspace(handle, cx).await;
             if option == "--test-reopen" {

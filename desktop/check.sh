@@ -486,6 +486,19 @@ run = subprocess.run([bin_dir / app.name, "--window-trial", launch, "--test-laun
 verify(run)
 if b"Worktree send passed." not in run.stdout or b"Worktree send kept every prompt." not in run.stdout:
     sys.exit("The worktree send trial did not finish.")
+# Made-up pictures go with a question that changes nothing.
+gallery, state = root / "gallery", root / "gallery-data"
+for folder in [gallery, state]:
+    folder.mkdir(mode=0o700)
+turn = state / "turn.json"
+turn.write_text(json.dumps({"replies":[[{"text":"A bay."}]]}))
+run = subprocess.run([bin_dir / app.name, "--window-trial", gallery, "--test-pictures"], cwd=root,
+                     env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                              AXIO_DEV_SCRIPT=str(turn)),
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Pictures passed." not in run.stdout or len(list((state / "blobs").iterdir())) != 2:
+    sys.exit("The pictures trial did not finish or kept something else.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

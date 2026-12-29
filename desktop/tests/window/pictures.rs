@@ -1,0 +1,170 @@
+// Pastes, drops, removes and sends made-up pictures through the real prompt,
+// engine and work loop. The system clipboard is not used.
+use super::access::{answer, finish};
+use super::interaction::draw;
+use super::{AnyWindowHandle, AsyncApp, Axio, Command, EntityInputHandler, WindowHandle};
+use crate::runner::press;
+use gpui::{ClipboardEntry, ClipboardItem, ClipboardString, Image, ImageFormat};
+use image::{Rgb, RgbImage};
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut file = Cursor::new(Vec::new());
+    RgbImage::from_fn(width, height, |x, y| {
+        let sea = y > height / 2 + x % 9;
+        Rgb(if sea { [40, 90, 160] } else { [240, 220, 160] })
+    })
+    .write_to(&mut file, image::ImageFormat::Png)
+    .unwrap();
+    file.into_inner()
+}
+
+fn paste(handle: WindowHandle<Axio>, cx: &mut AsyncApp, entries: Vec<ClipboardEntry>) {
+    let view = handle
+        .read_with(cx, |app, _| app.editor.view.clone())
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            view.update(cx, |pane, cx| pane.paste(ClipboardItem { entries }, w, cx));
+        })
+        .unwrap();
+}
+
+fn picture(bytes: Vec<u8>) -> ClipboardEntry {
+    ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, bytes))
+}
+
+/// The pictures that wait, once `count` are ready and none is being read.
+async fn waiting(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) -> Vec<String> {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let (ready, reading, said) = handle
+            .read_with(cx, |app, _| {
+                let tray = &app.project().chat().pictures;
+                let sizes: Vec<_> = tray.ready().iter().map(|p| p.size()).collect();
+                let said = (app.notice.text.clone(), app.notice.problem.clone());
+                (sizes, tray.reading(), said)
+            })
+            .unwrap();
+        if ready.len() == count && !reading {
+            draw(handle, cx);
+            return ready;
+        }
+        assert!(Instant::now() < end, "{ready:?}, not {count}: {said:?}");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
+}
+
+fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
+    handle
+        .update(cx, |app, w, cx| {
+            let said = [
+                app.notice.text.clone(),
+                app.notice.problem.clone().unwrap_or_default(),
+            ];
+            assert!(said.iter().any(|s| s.contains(part)), "{part:?}: {said:?}");
+            app.act(Command::Dismiss, w, cx);
+        })
+        .unwrap();
+}
+
+fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
+    handle
+        .update(cx, |app, w, cx| app.act(command, w, cx))
+        .unwrap();
+    draw(handle, cx);
+}
+
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let root = handle
+        .read_with(cx, |app, _| app.project().root.clone())
+        .unwrap();
+    let write = |name: &str, bytes: &[u8]| -> PathBuf {
+        let path = root.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    draw(handle, cx);
+
+    // A large one gets smaller, and the prompt stays as it is.
+    paste(handle, cx, vec![picture(png(3_136, 1_000))]);
+    assert_eq!(waiting(handle, cx, 1).await, ["1568 × 500"]);
+    told(handle, cx, "Picture added");
+    // Text in the same paste goes first, as from a spreadsheet.
+    let words = ClipboardEntry::String(ClipboardString::new("tide".into()));
+    paste(handle, cx, vec![words, picture(png(64, 32))]);
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.editor.text(), "tide");
+            app.editor.raw.borrow_mut().history(false);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    // The same one again changes nothing.
+    paste(handle, cx, vec![picture(png(3_136, 1_000))]);
+    waiting(handle, cx, 1).await;
+    told(handle, cx, "already there");
+
+    // Files dropped together, one of them only named like a picture.
+    let dropped = vec![
+        write("reef.png", &png(640, 360)),
+        write("notes.png", b"Not a picture at all"),
+        write("bay.png", &png(320, 180)),
+    ];
+    act(handle, cx, Command::DropPaths(dropped));
+    let sizes = ["1568 × 500", "640 × 360", "320 × 180"];
+    assert_eq!(waiting(handle, cx, 3).await, sizes);
+    told(handle, cx, "notes.png was not added");
+    // No room for three more.
+    let more = (1..4).map(|n| write(&format!("more{n}.png"), &png(20 + n, 9)));
+    act(handle, cx, Command::DropPaths(more.collect()));
+    told(handle, cx, "up to 5 pictures");
+    assert_eq!(waiting(handle, cx, 3).await, sizes);
+
+    // Each picture has its own button, and it is inside the window.
+    press(handle, cx, ("remove-picture", 1_usize));
+    assert_eq!(waiting(handle, cx, 2).await, ["1568 × 500", "320 × 180"]);
+
+    // Words are needed, and the draft waits for them.
+    act(handle, cx, Command::Ask);
+    told(handle, cx, "few words");
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("Which bay is this?");
+        })
+        .unwrap();
+    act(handle, cx, Command::QueueFollowUp);
+    told(handle, cx, "queue");
+    waiting(handle, cx, 2).await;
+
+    // Cancel keeps everything. Then it goes, and the prompt is empty.
+    act(handle, cx, Command::Ask);
+    answer(handle, cx, 0).await;
+    waiting(handle, cx, 2).await;
+    act(handle, cx, Command::Ask);
+    answer(handle, cx, 1).await;
+    assert_eq!(finish(handle, cx).await, "Complete");
+    draw(handle, cx);
+    handle
+        .update(cx, |app, _, _| {
+            let chat = app.project().chat();
+            assert!(!chat.has_draft() && app.editor.text().is_empty());
+            let turn = chat.agent.history.last().unwrap();
+            assert_eq!(turn.shown, [(1568, 500), (320, 180)]);
+            app.sync_transcript();
+            let shown = app.transcript.raw.borrow().text.clone();
+            let line = "Which bay is this?\n\n(With 2 pictures: 1568 × 500, 320 × 180)";
+            assert!(shown.contains(line), "{shown}");
+        })
+        .unwrap();
+    eprintln!("Pictures passed.");
+}
