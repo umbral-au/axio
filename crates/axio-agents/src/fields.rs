@@ -10,3 +10,33 @@ pub(crate) fn text(value: &Value) -> String {
         _ => String::new(),
     }
 }
+
+/// The text of a value, unless there is none.
+pub(crate) fn some(value: &Value) -> Option<String> {
+    Some(text(value)).filter(|text| !text.trim().is_empty())
+}
+
+/// A whole number, also one written as text or with a fraction.
+pub(crate) fn number(value: &Value) -> Option<u64> {
+    let whole = |it: f64| (0. ..9e15).contains(&it).then_some(it as u64);
+    match value {
+        Value::Number(number) => number.as_u64().or_else(|| number.as_f64().and_then(whole)),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+pub(crate) fn list(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+/// The first value of a field in the start of a message that could not be
+/// read whole.
+pub(crate) fn heading(head: &[u8], name: &str) -> String {
+    let head = String::from_utf8_lossy(head);
+    let mut parts = head.split('"').skip_while(|part| *part != name).skip(1);
+    match parts.next().map(str::trim) {
+        Some(":") => parts.next().unwrap_or_default().to_string(),
+        _ => String::new(),
+    }
+}
