@@ -13,6 +13,25 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// What a file says. Windows refuses to read one while it is locked, so what
+/// only serves as a lock counts as empty there. Desktop seals what it keeps.
+#[cfg(windows)]
+fn content(path: &Path) -> String {
+    const LOCKED: i32 = 33;
+    let name = path.file_name().unwrap().to_string_lossy();
+    let lock = [".lease", "lock", "desktop"].contains(&&*name) || name.ends_with(".lock");
+    let raw = match std::fs::read(path) {
+        Err(e) if lock && e.raw_os_error() == Some(LOCKED) => vec![],
+        raw => crate::drafts::unsealed(raw.unwrap()),
+    };
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
+#[cfg(not(windows))]
+fn content(path: &Path) -> String {
+    String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned()
+}
+
 /// Every file below `dir`, by its path.
 fn files(dir: &Path) -> BTreeMap<PathBuf, String> {
     let mut all = BTreeMap::new();
@@ -23,8 +42,8 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, String> {
             if path.is_dir() {
                 folders.push(path);
             } else {
-                let raw = std::fs::read(&path).unwrap();
-                all.insert(path, String::from_utf8_lossy(&raw).into_owned());
+                let text = content(&path);
+                all.insert(path, text);
             }
         }
     }
