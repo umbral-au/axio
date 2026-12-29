@@ -316,6 +316,21 @@ fn search_events_must_name_an_open_search() {
     assert_eq!(searched(&unknown).0, Err(Error::Protocol));
 }
 
+/// The plan's stream may cite a page after the message has closed. The
+/// finished message has already said so.
+#[test]
+fn a_plan_may_cite_a_page_after_its_message() {
+    let mut late = events(SEARCH);
+    let note = "response.output_text.annotation.added";
+    let first = late.iter().position(|event| event["type"] == note).unwrap();
+    let note = late.remove(first);
+    late.insert(late.len() - 1, note);
+    let bytes = wire(&late);
+    let (result, items) = run(Decoder::chatgpt_searching(5), &bytes, 64);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(items, run(Decoder::chatgpt_searching(5), SEARCH, 64).1);
+}
+
 /// The model may use up its searches and stop without a word.
 #[test]
 fn a_reply_that_only_searched_is_incomplete() {

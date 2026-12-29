@@ -603,8 +603,9 @@ impl State {
                     return Err(Error::Protocol);
                 }
             }
-            // The finished message repeats what it cites.
-            "response.output_text.annotation.added" if self.search => {
+            // The finished message repeats what it cites. A plan's notice of
+            // it can come later, and `plan_notice` checks that.
+            "response.output_text.annotation.added" if self.search && !self.plan => {
                 let slot = slot(&mut self.slots, event.output_index, &event.item_id)?;
                 if !matches!(slot.body, Body::Message { .. }) {
                     return Err(Error::Protocol);

@@ -35,6 +35,19 @@ const TEXT: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/text.sse
 const ERROR: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/error.sse");
 const INCOMPLETE: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/incomplete.sse");
 
+/// A plain answer that cites a page without linking it in its text.
+fn cited() -> Reply {
+    let page = r#""annotations":[{"type":"url_citation","start_index":0,"end_index":5,"url":"https://example.org/tides","title":"Tides"}]"#;
+    let text = String::from_utf8(TEXT.to_vec()).unwrap();
+    Reply::stream(text.replace(r#""annotations":[]"#, page).as_bytes())
+}
+
+/// Whether the turn's answer ends with a link to the page of [`cited`].
+fn links_its_source(ended: &axio_core::Ended) -> bool {
+    matches!(ended.items.last(), Some(Item::Message { text })
+        if text.ends_with("\n\nSources: [example.org](https://example.org/tides)"))
+}
+
 /// A synthetic key. Tests assert it reaches nothing but the header.
 const KEY: &str = "sk-synthetic-provider-test-0123456789";
 /// From cancellation to the turn's return.

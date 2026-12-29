@@ -401,18 +401,19 @@ fn openai_gets_its_searches_back_and_only_what_is_left_of_the_count() {
             Reply::stream(text.replace("call_read", &format!("call_{n}")).as_bytes())
         })
         .collect();
-    replies.push(Reply::stream(OPENAI_TEXT));
+    replies.push(cited());
     let server = Server::start(replies);
     let runtime = Runtime::start(Config::default()).unwrap();
     let mut provider = responses(&server);
     let ended = run_responses(&runtime, &mut provider, |_, _| {});
     assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    assert!(links_its_source(&ended), "{:?}", ended.items.last());
     let searches: Vec<_> = (provider.usage().iter())
         .map(|usage| usage.unwrap().searches)
         .collect();
     assert_eq!(
         searches,
-        [Some(1), Some(1), Some(1), Some(1), Some(1), None]
+        [Some(1), Some(1), Some(1), Some(1), Some(1), Some(0)]
     );
     let bodies = bodies(&server, 6);
     let limits: Vec<_> = bodies.iter().map(|body| &body["max_tool_calls"]).collect();

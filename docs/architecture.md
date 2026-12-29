@@ -1123,8 +1123,9 @@ off by default and what risk stays. Axio opens no page.
   are billed. With a ChatGPT plan nothing but Axio holds the limit. A
   request offers the search only while some are left, and the reader ends
   the reply as soon as one over the limit begins. That one may still have
-  run. A compaction keeps what is left. A message added while the turn runs
-  starts a new count, but never one above what a compaction left.
+  run. One search can hold several queries and counts once. A compaction
+  keeps what is left. A message added while the turn runs starts a new
+  count, but never one above what a compaction left.
 - **In the turn.** The provider needs its own search blocks back in later
   requests of the turn, so the provider keeps them, opaque, for that long
   and forgets them after a compaction. A Claude reply that the API pauses

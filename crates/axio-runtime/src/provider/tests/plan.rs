@@ -204,7 +204,7 @@ fn search_call(n: usize) -> Reply {
 fn plan_search(
     replies: Vec<Reply>,
     check: impl Fn(&mut Responses),
-) -> (Result<(), Stop>, Vec<Value>) {
+) -> (axio_core::Ended, Vec<Value>) {
     let folder = Folder::new();
     let mut all = grants(credentials());
     all.extend(replies);
@@ -242,7 +242,7 @@ fn plan_search(
         .map(|request| serde_json::from_str(&split(&request).1).unwrap())
         .collect();
     released(runtime);
-    (ended.outcome, bodies)
+    (ended, bodies)
 }
 
 /// The plan's requests can't carry a limit, so Axio stops offering the
@@ -250,14 +250,19 @@ fn plan_search(
 #[test]
 fn chatgpt_searches_the_index_until_the_message_has_used_its_searches() {
     let mut replies: Vec<Reply> = (0..5).map(search_call).collect();
-    replies.push(Reply::stream(TEXT));
-    let (outcome, bodies) = plan_search(replies, |provider| {
+    replies.push(cited());
+    let (ended, bodies) = plan_search(replies, |provider| {
         assert_eq!(provider.failure(), None);
         let searches = provider.usage().iter().map(|u| u.unwrap().searches);
         let counted: Vec<_> = searches.collect();
-        assert_eq!(counted, [Some(1), Some(1), Some(1), Some(1), Some(1), None]);
+        assert_eq!(
+            counted,
+            [Some(1), Some(1), Some(1), Some(1), Some(1), Some(0)]
+        );
     });
-    assert_eq!(outcome, Ok(()));
+    assert_eq!(ended.outcome, Ok(()));
+    // The answer still links what the earlier searches found.
+    assert!(links_its_source(&ended), "{:?}", ended.items.last());
     assert_eq!(bodies.len(), 6);
     for body in &bodies[..5] {
         assert_eq!(
@@ -295,13 +300,20 @@ fn chatgpt_stops_a_reply_that_starts_a_sixth_search() {
     let created = json!({"type": "response.created", "sequence_number": 0,
                          "response": {"id": "resp_many", "status": "in_progress", "output": []}});
     let text = format!("event: response.created\ndata: {created}\n\n{searches}");
-    let (outcome, bodies) = plan_search(vec![Reply::stream(text.as_bytes())], |provider| {
+    let (ended, bodies) = plan_search(vec![Reply::stream(text.as_bytes())], |provider| {
         assert_eq!(provider.failure(), Some(Failure::Searches));
         assert!(provider.failed_after_search());
         assert_eq!(provider.take_usage(), [None]);
     });
-    assert_eq!(outcome, Err(Stop::Provider));
+    assert_eq!(ended.outcome, Err(Stop::Provider));
     assert_eq!(bodies.len(), 1);
+    // The same when a request that no longer offers the search gets one.
+    let replies = (0..6).map(search_call).collect();
+    let (ended, bodies) = plan_search(replies, |provider| {
+        assert_eq!(provider.failure(), Some(Failure::Searches));
+    });
+    assert_eq!(ended.outcome, Err(Stop::Provider));
+    assert_eq!(bodies.len(), 6);
 }
 
 #[test]

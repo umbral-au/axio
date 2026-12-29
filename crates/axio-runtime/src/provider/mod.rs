@@ -370,6 +370,12 @@ impl Searches {
         (self.offered()?.checked_sub(self.used)).filter(|left| *left > 0)
     }
 
+    /// Whether the reply can cite pages, also those of searches that an
+    /// earlier request of the turn used up.
+    fn cites(&self) -> bool {
+        self.on && !self.summary
+    }
+
     /// A new turn starts a new count. A summary request is part of the
     /// turn it interrupts.
     fn turn(&mut self) {
@@ -619,11 +625,11 @@ impl Responses {
             }
         };
         let mut first = None;
-        let mut decoder = match (self.uses_plan(), self.searches.left()) {
-            (false, None) => Decoder::new(),
-            (false, Some(_)) => Decoder::searching(),
-            (true, None) => Decoder::chatgpt(),
-            (true, Some(left)) => Decoder::chatgpt_searching(left),
+        let mut decoder = match (self.uses_plan(), self.searches.cites()) {
+            (false, false) => Decoder::new(),
+            (false, true) => Decoder::searching(),
+            (true, false) => Decoder::chatgpt(),
+            (true, true) => Decoder::chatgpt_searching(self.searches.left().unwrap_or(0)),
         };
         if self.uses_plan() {
             first = plan_prefix(&bridge, &mut response, stream)?;
