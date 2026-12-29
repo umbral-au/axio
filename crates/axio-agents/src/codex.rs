@@ -132,8 +132,10 @@ const ABILITIES: Abilities = Abilities {
     effort: true,
     reasons: false,
     usage: true,
-    // By the sandbox its commands run in.
-    read_only: true,
+    // Its sandbox cannot promise it. A command that a rule of the person
+    // allows, or a rule of a project they trust in Codex, runs outside of it
+    // and without a question, whatever the turn says.
+    read_only: false,
 };
 
 impl Codex {
@@ -175,7 +177,7 @@ impl Codex {
     }
 
     /// Whether it can ask for more than its sandbox allows. When it may only
-    /// read it has nobody to ask.
+    /// read it cannot. This lowers the risk and does not make it read only.
     fn policy(&self) -> &'static str {
         match self.access {
             Access::Read => "never",
@@ -254,8 +256,7 @@ impl Codex {
         };
         // Said every time, whatever its own settings start with.
         let sandbox = match self.access {
-            // Where every change is to be asked about, nothing can be
-            // written without.
+            // Where changes are to be asked about, the sandbox allows none.
             Access::Read | Access::Review => json!({ "type": "readOnly", "networkAccess": false }),
             Access::Alone => json!({
                 "type": "workspaceWrite", "writableRoots": [self.folder], "networkAccess": false,
