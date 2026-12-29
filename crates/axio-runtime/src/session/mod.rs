@@ -15,6 +15,9 @@
 //! before it without changing the file, and refuses to write to a log in a
 //! newer format, which [`Store::read`] can still read.
 //!
+//! A chat that another agent answers has its own format number,
+//! [`AGENT_FORMAT`], and only [`Store::open_for_agent`] goes on with it.
+//!
 //! Records form a tree: each names the record it follows. A record that
 //! follows an earlier one than the record before it starts a branch, and
 //! [`Log::branch`] rebuilds the branch that ends at the last record as
@@ -47,12 +50,27 @@ use crate::reasoning::Level;
 use crate::usage::Spent;
 pub use delete::{Contents, Keep};
 use format::Entry;
-pub use history::{Branch, Ending, FileEdit, Point, SETTLED, TurnChanges};
+pub use history::{Branch, Ending, FileEdit, Point, SETTLED, TurnChanges, deliveries};
 use storage::Access;
 
-/// The format version this build writes. A log whose header names a
-/// higher version opens read-only.
+/// The format of Axio's own sessions.
 pub const FORMAT: u32 = 1;
+/// The format of a chat that another agent answers. It has the records
+/// of [`FORMAT`], an [`Agent`] in its header and the kinds `agent`,
+/// `delivery` and `turn_ended`. The number keeps an Axio that does not
+/// know of other agents from going on with the chat under a model of
+/// its own: it opens the log read-only, as it does any with a higher
+/// number than its own.
+pub const AGENT_FORMAT: u32 = 2;
+/// What a header can ask its reader to know, in `needs`,
+/// on top of its format. A reader that does not know all of it shows what
+/// it can and changes nothing. No version asks for anything yet.
+const FEATURES: [&str; 0] = [];
+
+/// Whether this version knows the feature that `needs` calls `name`.
+fn feature(name: &str) -> bool {
+    FEATURES.contains(&name)
+}
 
 pub use crate::places::DIR_VARIABLE;
 
@@ -70,6 +88,90 @@ pub struct Header {
     /// `None` for a session recorded without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<String>,
+    /// The other agent that answers here, or `None` for Axio's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<Agent>,
+    /// Features a reader has to know before it does more than show the log.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+}
+
+impl Header {
+    /// Whether this version knows all that a log with this header means.
+    /// The formats it can read are not the one it writes, which depends on
+    /// who answers.
+    fn known(&self) -> bool {
+        let reads = match self.agent {
+            None => FORMAT,
+            Some(_) => AGENT_FORMAT,
+        };
+        self.format == reads && self.needs.iter().all(|need| feature(need))
+    }
+}
+
+/// Another agent, a separate program that Axio runs for a chat. It never
+/// changes within one chat, since only that agent knows what was said.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Agent {
+    /// The chat belongs to this id. Two agents of one kind have ids of
+    /// their own.
+    pub id: String,
+    /// `claude`, `codex`, or `acp` for a program that speaks the Agent
+    /// Client Protocol.
+    pub kind: String,
+    /// What the user calls it, which can change.
+    pub name: String,
+}
+
+/// The agent's own record of a chat, which only the agent can read.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Conversation {
+    /// The agent's id for it.
+    pub session: String,
+    /// The version of the agent that gave the id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// How far a message to another agent got. One that is still being sent
+/// when its turn is over may or may not have arrived.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// Durable before the first byte goes out.
+    Sending,
+    Arrived,
+    NotArrived,
+}
+
+/// The end of a turn of another agent, said outright, since what it said
+/// last does not tell whether it was done.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TurnEnd {
+    /// The id of the turn's folder.
+    pub run: String,
+    pub outcome: Ended,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    pub cleanup: Cleanup,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ended {
+    Completed,
+    Interrupted,
+    Failed,
+}
+
+/// Whether all that the agent started has ended with the turn.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cleanup {
+    Complete,
+    Incomplete,
+    Unknown,
 }
 
 /// One record after the header.
@@ -119,6 +221,12 @@ pub enum Body {
     CommandChanges(CommandChanges),
     /// A turn's file changes reverted by `/undo`.
     Undo(UndoRecord),
+    /// Where the other agent keeps the conversation from here on.
+    Agent(Conversation),
+    /// How far the message with this id got.
+    Delivery(String, Delivery),
+    /// How a turn of another agent ended.
+    TurnEnded(TurnEnd),
     /// Every earlier record was synced before anything after this one was
     /// written.
     Commit,
@@ -209,6 +317,8 @@ pub struct Summary {
     pub modified: std::time::SystemTime,
     /// The format the header names. A newer one opens read-only.
     pub format: u32,
+    /// The other agent the chat belongs to, or `None` for Axio's own.
+    pub agent: Option<Agent>,
     /// The first prompt, as written, when the part read holds one.
     pub first: Option<String>,
     /// The prompts on the active branch of the part read.
@@ -220,6 +330,14 @@ pub struct Summary {
     pub damaged: bool,
     /// Whether another writer holds the session's lock.
     pub locked: bool,
+    newer: bool,
+}
+
+impl Summary {
+    /// Whether a newer Axio wrote the log, so this one can only show it.
+    pub fn newer(&self) -> bool {
+        self.newer
+    }
 }
 
 /// The newest sessions of a workspace and how many older ones the limit
@@ -265,6 +383,8 @@ pub enum Error {
     ReadOnly {
         format: u32,
     },
+    /// The chat belongs to the agent of this name, or to Axio's own.
+    OtherAgent(Option<String>),
     /// A complete record failed its checks. The file was not changed.
     Damaged(Damage),
     /// An earlier write or sync failed. Reopen the session to repair it.
@@ -291,9 +411,11 @@ impl fmt::Display for Error {
             Error::Locked => f.write_str("the session is open for writing in another process"),
             Error::ReadOnly { format } => write!(
                 f,
-                "the session uses format {format}, newer than this version's {FORMAT}, \
+                "the session uses format {format}, which this version cannot write, \
                  so it opens read-only"
             ),
+            Error::OtherAgent(Some(name)) => write!(f, "the chat belongs to {name}"),
+            Error::OtherAgent(None) => f.write_str("the chat belongs to Axio's own agent"),
             Error::Damaged(damage) => write!(
                 f,
                 "the session log is damaged at line {} (byte {}): {}",
@@ -525,14 +647,26 @@ impl Store {
     /// Starts a new session and returns its writer once the header is
     /// durable.
     pub fn create(&self, workspace: &str) -> Result<Writer, Error> {
-        self.create_with(&storage::new_id(), workspace, None, |file| {
+        self.create_with(&storage::new_id(), workspace, None, None, |file| {
             self.output(file)
         })
     }
 
     /// Starts a new session with a chosen id, which must be unused.
     pub fn create_named(&self, id: &str, workspace: &str) -> Result<Writer, Error> {
-        self.create_with(id, workspace, None, |file| self.output(file))
+        self.create_with(id, workspace, None, None, |file| self.output(file))
+    }
+
+    /// Starts a chat that `agent` answers, with the chosen id when one is
+    /// given.
+    pub fn create_for_agent(
+        &self,
+        id: Option<&str>,
+        workspace: &str,
+        agent: &Agent,
+    ) -> Result<Writer, Error> {
+        let id = id.map_or_else(storage::new_id, str::to_owned);
+        self.create_with(&id, workspace, None, Some(agent), |file| self.output(file))
     }
 
     /// Starts a new session, with the chosen id when one is given, whose
@@ -545,7 +679,9 @@ impl Store {
         environment: &str,
     ) -> Result<Writer, Error> {
         let id = id.map_or_else(storage::new_id, str::to_owned);
-        self.create_with(&id, workspace, Some(environment), |file| self.output(file))
+        self.create_with(&id, workspace, Some(environment), None, |file| {
+            self.output(file)
+        })
     }
 
     fn create_with(
@@ -553,6 +689,7 @@ impl Store {
         id: &str,
         workspace: &str,
         environment: Option<&str>,
+        agent: Option<&Agent>,
         out: impl FnOnce(File) -> Out,
     ) -> Result<Writer, Error> {
         let path = self.path(id, "jsonl")?;
@@ -569,11 +706,17 @@ impl Store {
             file => file?,
         };
         let header = Header {
-            format: FORMAT,
+            format: if agent.is_some() {
+                AGENT_FORMAT
+            } else {
+                FORMAT
+            },
             id: id.into(),
             created: storage::now_millis(),
             workspace: workspace.into(),
             environment: environment.map(str::to_owned),
+            agent: agent.cloned(),
+            needs: Vec::new(),
         };
         let mut writer = Writer {
             id: id.into(),
@@ -599,9 +742,16 @@ impl Store {
 
     /// Opens a session for writing: takes the lock, verifies every record
     /// and removes a torn final record. Damage before the final record, or
-    /// a newer format, is reported without changing the file.
+    /// a newer format, is reported without changing the file, and so is a
+    /// chat that belongs to another agent.
     pub fn open(&self, id: &str) -> Result<(Log, Writer), Error> {
         self.open_checked(id, None)
+    }
+
+    /// Opens a chat that `agent` answers, as [`Store::open`] does Axio's
+    /// own. Nobody else goes on with it.
+    pub fn open_for_agent(&self, id: &str, agent: &Agent) -> Result<(Log, Writer), Error> {
+        self.open_with(id, None, Some(agent), || ())
     }
 
     /// Open only the exact committed log that was reviewed. Never repair it
@@ -613,17 +763,18 @@ impl Store {
     /// Runs `between` before the lock, for a test of what can happen there.
     #[cfg(test)]
     fn open_after(&self, id: &str, between: impl FnOnce()) -> Result<(Log, Writer), Error> {
-        self.open_with(id, None, between)
+        self.open_with(id, None, None, between)
     }
 
     fn open_checked(&self, id: &str, expected: Option<Digest>) -> Result<(Log, Writer), Error> {
-        self.open_with(id, expected, || ())
+        self.open_with(id, expected, None, || ())
     }
 
     fn open_with(
         &self,
         id: &str,
         expected: Option<Digest>,
+        agent: Option<&Agent>,
         between: impl FnOnce(),
     ) -> Result<(Log, Writer), Error> {
         let path = self.path(id, "jsonl")?;
@@ -654,10 +805,18 @@ impl Store {
         if expected.is_some() && (log.torn != 0 || log.committed != log.records.len()) {
             return Err(Error::NoRecord);
         }
-        if log.header.format > FORMAT {
+        if !log.header.known() {
             return Err(Error::ReadOnly {
                 format: log.header.format,
             });
+        }
+        let same = match (&log.header.agent, agent) {
+            (None, None) => true,
+            (Some(owner), Some(agent)) => (&owner.id, &owner.kind) == (&agent.id, &agent.kind),
+            _ => false,
+        };
+        if !same {
+            return Err(Error::OtherAgent(log.header.agent.map(|owner| owner.name)));
         }
         if let Some(damage) = log.damage {
             return Err(Error::Damaged(damage));
@@ -694,7 +853,9 @@ impl Store {
         let bytes = snapshot_bytes(&storage::open(&path, Access::Read)?)?;
         let (log, _) = Self::log(&bytes)?;
         if log.header.id != id
-            || log.header.format != FORMAT
+            // Axio changed no file for another agent, so it undoes none.
+            || log.header.agent.is_some()
+            || !log.header.known()
             || log.torn != 0
             || log.damage.is_some()
             || log.committed != log.records.len()
@@ -791,7 +952,9 @@ impl Store {
 
     fn summary(&self, id: String, header: Header, modified: std::time::SystemTime) -> Summary {
         let mut summary = Summary {
+            newer: !header.known(),
             format: header.format,
+            agent: header.agent.clone(),
             modified,
             first: None,
             turns: 0,
@@ -924,7 +1087,7 @@ impl Store {
         fault: fault::Fault,
         journal: fault::Journal,
     ) -> Result<Writer, Error> {
-        self.create_with(id, "/w", None, |file| {
+        self.create_with(id, "/w", None, None, |file| {
             Out::Fault(fault::Faulty::new(file, fault, journal))
         })
     }
@@ -1112,6 +1275,22 @@ impl Writer {
     /// Records a `/undo` action that reverted a turn's change set.
     pub fn undo(&mut self, undo: &UndoRecord) -> Result<u64, Error> {
         self.append(&Entry::Undo(undo))
+    }
+
+    /// Records where the other agent keeps the conversation from here on.
+    pub fn conversation(&mut self, conversation: &Conversation) -> Result<u64, Error> {
+        self.append(&Entry::Agent(conversation))
+    }
+
+    /// Records how far the message with this id got. [`Delivery::Sending`]
+    /// has to be committed before the message goes out.
+    pub fn delivery(&mut self, message: &str, state: Delivery) -> Result<u64, Error> {
+        self.append(&Entry::Delivery(message, state))
+    }
+
+    /// Records how a turn of another agent ended.
+    pub fn turn_ended(&mut self, end: &TurnEnd) -> Result<u64, Error> {
+        self.append(&Entry::TurnEnded(end))
     }
 
     /// Makes every record written so far durable. It appends a commit

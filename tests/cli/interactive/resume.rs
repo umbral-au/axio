@@ -10,11 +10,12 @@ use serde_json::{Value, json};
 use super::super::resume::{bound_log, edit_notes, line, newer_log, recorded_output, records};
 use super::super::scenario::assert_unlocked;
 use super::super::server::{Reply, Server};
+use super::super::sessions::chat;
 use super::super::{
-    ANSWER, DEV_KEY, ENDPOINT, KEY, MODEL, READ, TEXT, Workspace, ask_responses, fixture,
-    request_parts,
+    ANSWER, DEV_KEY, ENDPOINT, KEY, MODEL, READ, SCRIPT, TEXT, Workspace, ask_responses, axio_in,
+    fixture, request_parts, start, text,
 };
-use super::{AFTER_GUARD, COLS, ROWS, Session, session_log};
+use super::{AFTER_GUARD, COLS, ROWS, Session, open, session_log};
 
 /// The id in the exit line, which names the command that resumes.
 pub(super) fn exit_line(session: &mut Session) -> String {
@@ -684,6 +685,43 @@ fn the_picker_shows_no_sessions_one_in_use_and_a_newer_format_and_esc_keeps_the_
     assert_eq!(exit_line(&mut other), "busy");
     assert_eq!(workspace.get("data/sessions/later.jsonl"), newer);
     assert_eq!(prompts(&records(&workspace, &id)), ["Say hello"]);
+}
+
+#[test]
+fn a_chat_of_another_agent_opens_neither_by_name_nor_from_the_picker() {
+    let workspace = Workspace::new();
+    let script = fixture("answer.json");
+    let agent = json!({"id": "claude", "kind": "claude", "name": "Claude Code"});
+    let turn = [
+        ("prompt", json!({"text": "Tidy up"})),
+        ("commit", json!({})),
+    ];
+    chat(&workspace, "theirs", agent, &turn, 60);
+    let log = workspace.get("data/sessions/theirs.jsonl");
+    let belongs = "This chat belongs to Claude Code. Go on with it in Axio Desktop.";
+
+    let (_screen, terminal) = open();
+    let mut command = axio_in(&workspace, &["--session", "theirs"]);
+    command
+        .env(SCRIPT, &script)
+        .stdin(terminal.try_clone().unwrap())
+        .stdout(terminal);
+    let output = start(&mut command).wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stderr), format!("{belongs}\n"));
+
+    let mut session = Session::start(&workspace, Some(&script));
+    session.type_until(b"/resume\r", "Resume which session?");
+    session.shows("Claude Code · Tidy up");
+    session.type_until(b"\r", belongs);
+    session.send(b"\x1b");
+    session.until("the picker to close", |contents| {
+        !contents.contains("Resume which session?")
+    });
+    assert!(!session.contents().contains("Resumed session"));
+    session.send(b"\x04");
+    assert!(session.exit().success());
+    assert_eq!(workspace.get("data/sessions/theirs.jsonl"), log);
 }
 
 #[test]
