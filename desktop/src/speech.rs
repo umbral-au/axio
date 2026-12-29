@@ -22,7 +22,7 @@ fn guidance(mic: bool, allowed: bool, interrupt: bool) -> &'static str {
     if !mic {
         "Generated input. The microphone is off. Launch with AXIO_VOICE_SOURCE=microphone to enable foreground controls."
     } else if !allowed {
-        "Microphone input unavailable. Check the requirements below. Axio asks for the microphone only after you choose Allow microphone, and downloads no models."
+        "Microphone input unavailable. Check the requirements below. Axio asks for the microphone only after you choose Allow microphone. Conversations download no models."
     } else if interrupt {
         "Start conversation, then wait for Listening. When Speak to interrupt appears, talk over the reply. Esc ends the conversation."
     } else {
