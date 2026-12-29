@@ -3,6 +3,7 @@
 //! only says which of them a person sees as one, and it is never saved.
 use crate::changes::worktrees::{BRANCH, PATH, Place, network, same};
 use crate::project::Project;
+use crate::saved::Saved;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -93,10 +94,97 @@ pub fn members(projects: &[Project], home: usize) -> Vec<usize> {
     std::iter::once(home).chain(linked).collect()
 }
 
+/// The projects that have a heading of their own, as the list has them.
+pub fn homes(projects: &[Project]) -> impl Iterator<Item = usize> {
+    (1..projects.len()).filter(|&i| open(&projects[i]) && home(projects, i) == i)
+}
+
 /// The branch of a worktree that is listed under its main folder.
 pub fn branch(projects: &[Project], index: usize) -> Option<&str> {
     let linked = projects[index].linked.as_ref()?;
     (home(projects, index) != index).then_some(linked.name.as_str())
+}
+
+/// The chats under one heading, in the order of the screen and the keyboard:
+/// pinned ones first, then the newest. `shown` is the chat on screen. Another
+/// one that was never used has no row when a worktree is open as well.
+pub fn rows(
+    projects: &[Project],
+    home: usize,
+    query: &str,
+    archived: bool,
+    shown: (usize, usize),
+) -> Vec<(usize, usize)> {
+    let members = members(projects, home);
+    let query = query.trim().to_lowercase();
+    let says = |text: &str| text.to_lowercase().contains(&query);
+    let whole = says(&projects[home].root.to_string_lossy());
+    let mut rows = Vec::new();
+    for &i in &members {
+        let p = &projects[i];
+        let all = whole || branch(projects, i).is_some_and(says);
+        let found = p.matching(if all { "" } else { &query }, archived);
+        rows.extend(found.into_iter().map(|n| (i, n)));
+    }
+    let chat = |(i, n): (usize, usize)| &projects[i].work.chats[n];
+    if members.len() > 1 {
+        let unused = rows.iter().copied().find(|&at| chat(at).untouched());
+        // The chat of the last window is still being read into this one.
+        let loads =
+            |(i, n): (usize, usize)| projects[i].returning.as_ref().is_some_and(|r| r.0 == n);
+        rows.retain(|&at| at == shown || loads(at) || !chat(at).untouched());
+        // A heading without any row would look like a project without chats.
+        if rows.is_empty() && query.is_empty() {
+            rows.extend(unused);
+        }
+    }
+    rows.sort_by_key(|&at| (!chat(at).pinned, std::cmp::Reverse(chat(at).added)));
+    rows
+}
+
+/// Every chat in the order of the list, from the one below `here` around to
+/// `here` itself.
+pub fn after(projects: &[Project], here: (usize, usize)) -> Vec<(usize, usize)> {
+    let mut order: Vec<_> = homes(projects)
+        .flat_map(|home| rows(projects, home, "", false, here))
+        .collect();
+    let next = order
+        .iter()
+        .position(|&at| at == here)
+        .map_or(0, |at| at + 1);
+    order.rotate_left(next);
+    order
+}
+
+/// The saved chats under one heading that are not open. Only for the project
+/// on screen are they more than the pinned ones and those left open.
+pub fn saved<'a>(
+    projects: &'a [Project],
+    home: usize,
+    query: &str,
+    archived: bool,
+    index: usize,
+) -> Vec<(usize, &'a Saved)> {
+    let members = members(projects, home);
+    let mut rows = Vec::new();
+    for &i in &members {
+        let p = &projects[i];
+        let found = if members.contains(&index) {
+            p.visible_saved(query, archived)
+        } else if query.is_empty() && !archived {
+            p.kept_chats()
+        } else {
+            Vec::new()
+        };
+        rows.extend(found.into_iter().map(|row| (i, row)));
+    }
+    if members.len() > 1 {
+        rows.sort_by_key(|&(i, row)| {
+            let pinned = projects[i].is_pinned(row);
+            (!pinned, std::cmp::Reverse(&row.modified))
+        });
+    }
+    rows
 }
 
 #[cfg(test)]
@@ -246,6 +334,128 @@ pub(crate) mod tests {
             std::os::unix::fs::symlink(base.join("elsewhere"), tree.join(".git")).unwrap();
             assert_eq!(name(&tree), None);
         }
+    }
+
+    fn chat(title: &str) -> crate::project::Chat {
+        crate::project::Chat {
+            title: title.into(),
+            ..Default::default()
+        }
+    }
+
+    // A main folder in slot 2, its worktrees in 1 and 4, another project in 3.
+    fn projects() -> [Project; 5] {
+        let project = |root: &str, linked: Option<&str>| Project {
+            root: root.into(),
+            linked: linked.map(|name| self::linked("/work/reef", name)),
+            ..Default::default()
+        };
+        [
+            Project::default(),
+            project("/trees/one", Some("fix-tide")),
+            project("/work/reef", None),
+            project("/work/shore", None),
+            project("/trees/two", Some("add-lamp")),
+        ]
+    }
+
+    fn titles(projects: &[Project], rows: &[(usize, usize)]) -> Vec<String> {
+        rows.iter()
+            .map(|&(i, n)| projects[i].work.chats[n].label())
+            .collect()
+    }
+
+    #[test]
+    fn chats_of_a_group_are_one_list_with_pins_first_and_the_newest_next() {
+        let mut projects = projects();
+        for (i, title) in [
+            (2, "first"),
+            (1, "second"),
+            (4, "third"),
+            (3, "elsewhere"),
+            (2, "fourth"),
+            (1, "fifth"),
+        ] {
+            projects[i].work.chats.push(chat(title));
+        }
+        projects[1].work.chats[1].pinned = true;
+        projects[2].work.chats[1].pinned = true;
+        let rows = |query: &str, archived| rows(&projects, 2, query, archived, (3, 0));
+        let all = ["second", "first", "fifth", "fourth", "third"];
+        assert_eq!(titles(&projects, &rows("", false)), all);
+        assert_eq!(rows("", false)[0], (1, 1));
+        assert_eq!(titles(&projects, &rows("fif", false)), ["fifth"]);
+        // The name of the project finds all its chats, a branch only its own.
+        assert_eq!(titles(&projects, &rows("work/reef", false)), all);
+        assert_eq!(titles(&projects, &rows(" Add-Lamp", false)), ["third"]);
+        assert!(rows("", true).is_empty());
+        projects[4].work.chats[1].archived = true;
+        let archived = self::rows(&projects, 2, "", true, (3, 0));
+        assert_eq!(titles(&projects, &archived), ["third"]);
+        // Going through chats by keyboard follows the list and comes around.
+        let on = [(3, 0), (1, 1), (2, 1), (1, 2), (2, 2), (4, 1), (3, 1)];
+        projects[4].work.chats[1].archived = false;
+        assert_eq!(after(&projects, (3, 0)).last(), Some(&(3, 0)));
+        let mut from = after(&projects, (3, 1));
+        from.rotate_right(1);
+        assert_eq!(
+            from,
+            [(3, 1), (3, 0), (1, 1), (2, 1), (1, 2), (2, 2), (4, 1)]
+        );
+        assert_eq!(after(&projects, (0, 0))[0], on[1]);
+        // One folder alone keeps the order it has.
+        let alone = self::rows(&projects, 3, "", false, (0, 0));
+        assert_eq!(alone, [(3, 1), (3, 0)]);
+        assert_eq!(alone.len(), projects[3].matching("", false).len());
+    }
+
+    #[test]
+    fn saved_chats_of_a_group_are_one_list_from_the_latest_on() {
+        let mut projects = projects();
+        for (i, id, day) in [(2, "old", 1), (2, "new", 4), (1, "tide", 3), (4, "lamp", 2)] {
+            // The list of one folder is from the latest on already.
+            let row = format!(
+                r#"{{"first":"{id}","id":"{id}","modified":"2026-01-0{day}T00:00:00Z","state":"ready","turns":1}}"#
+            );
+            let mut page = crate::saved::page(&row, 0, None).unwrap();
+            if let Some(earlier) = projects[i].catalog.take() {
+                page.rows.extend(earlier.rows);
+            }
+            projects[i].catalog = Some(page);
+        }
+        let ids = |home, query: &str, index| {
+            let rows = saved(&projects, home, query, false, index);
+            rows.iter()
+                .map(|(_, row)| row.id.clone())
+                .collect::<Vec<_>>()
+        };
+        for index in [1, 2, 4] {
+            assert_eq!(ids(2, "", index), ["new", "tide", "lamp", "old"]);
+        }
+        assert_eq!(ids(2, "tid", 2), ["tide"]);
+        // A project that isn't on screen lists what was kept, here nothing.
+        assert!(ids(2, "", 3).is_empty() && ids(3, "", 3).is_empty());
+        assert_eq!(homes(&projects).collect::<Vec<_>>(), [2, 3]);
+        projects[2] = Project::default();
+        assert_eq!(homes(&projects).collect::<Vec<_>>(), [1, 3, 4]);
+    }
+
+    #[test]
+    fn a_chat_that_was_never_used_has_a_row_only_on_screen_or_alone() {
+        let mut projects = projects();
+        let rows = |projects: &[Project], shown| rows(projects, 2, "", false, shown);
+        assert_eq!(rows(&projects, (0, 0)), [(2, 0)]);
+        assert_eq!(rows(&projects, (4, 0)), [(4, 0)]);
+        projects[1].work.chats[0].note = "check the lamp".into();
+        assert_eq!(rows(&projects, (0, 0)), [(1, 0)]);
+        assert_eq!(rows(&projects, (2, 0)), [(2, 0), (1, 0)]);
+        assert_eq!(self::rows(&projects, 3, "", false, (0, 0)), [(3, 0)]);
+        // Without its worktrees the project lists every chat, as before.
+        for i in [1, 4] {
+            projects[i] = Project::default();
+        }
+        projects[2].work.chats.push(chat("tide"));
+        assert_eq!(rows(&projects, (0, 0)), [(2, 1), (2, 0)]);
     }
 
     #[test]

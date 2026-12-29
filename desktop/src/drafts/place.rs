@@ -520,7 +520,11 @@ impl Axio {
             self.projects.push(p);
             None
         } else {
-            std::mem::replace(&mut self.projects[slot], p).absent
+            let kept = std::mem::replace(&mut self.projects[slot], p);
+            // Folders answer in any order. Their first chats keep the order
+            // of the last window.
+            self.projects[slot].chat_mut().added = kept.chat().added;
+            kept.absent
         };
         if let Some(row) = &row {
             self.projects[slot].left.clone_from(&row.chats);

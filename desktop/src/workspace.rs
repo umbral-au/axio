@@ -17,6 +17,8 @@ impl Axio {
         self.archived = false;
         self.input = None;
         self.manage = false;
+        let home = group::home(&self.projects, self.index);
+        self.projects[home].collapsed = false;
         if self.compact(window) {
             self.project_mut().dock = None;
         }
@@ -29,6 +31,22 @@ impl Axio {
                 }
             });
         });
+    }
+    /// The projects under the heading of the one on screen.
+    pub fn folders_here(&self) -> Vec<usize> {
+        group::members(&self.projects, group::home(&self.projects, self.index))
+    }
+    /// After a chat left the list, shows the first one of its heading.
+    pub fn show_next_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let home = group::home(&self.projects, self.index);
+        let rows = group::rows(&self.projects, home, "", false, (0, 0));
+        if let Some(&(i, n)) = rows.first()
+            && (i, n) != (self.index, self.project().selected)
+        {
+            self.index = i;
+            self.project_mut().choose_chat(n);
+            self.display(window, cx);
+        }
     }
     pub fn follow_reply(&mut self) {
         self.project_mut().chat_mut().reading = None;
@@ -647,16 +665,18 @@ impl Axio {
     // Replies can hold file contents and command output, so each search of
     // them is its own request.
     pub fn search_messages(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.index == 0 || self.project().loading {
-            return;
+        for i in self.folders_here() {
+            if i != 0 && !self.projects[i].loading {
+                self.projects[i].reply_search = true;
+                let search = saved::Search::messages(query.to_lowercase());
+                self.request_saved(i, None, Some(search), None, window, cx);
+            }
         }
-        self.project_mut().reply_search = true;
-        let search = saved::Search::messages(query.to_lowercase());
-        self.request_saved(None, Some(search), None, window, cx);
     }
 
     pub fn load_saved(
         &mut self,
+        index: usize,
         id: Option<String>,
         query: Option<String>,
         page: Option<saved::Direction>,
@@ -666,7 +686,7 @@ impl Axio {
         let search = query.map(|text| {
             let query = text.to_lowercase();
             // A result or another page belongs to the search that listed it.
-            self.project()
+            self.projects[index]
                 .saved_matches
                 .as_ref()
                 .map(|(search, _)| search)
@@ -674,28 +694,28 @@ impl Axio {
                 .cloned()
                 .unwrap_or_else(|| saved::Search::questions(query))
         });
-        self.request_saved(id, search, page, window, cx);
+        self.request_saved(index, id, search, page, window, cx);
     }
 
     // Only an explicit request asks the CLI to read and redact local sessions.
     fn request_saved(
         &mut self,
+        index: usize,
         id: Option<String>,
         search: Option<saved::Search>,
         page: Option<saved::Direction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.index == 0 || self.project().loading {
+        let p = &self.projects[index];
+        if index == 0 || p.loading {
             return;
         }
-        let index = self.index;
-        let selected = self.project().selected;
-        let root = self.project().root.clone();
+        let selected = p.selected;
+        let root = p.root.clone();
         let query = search.as_ref().map(|s| s.query.clone());
         let requested = if let Some(id) = id {
-            let Some(row) = self
-                .project()
+            let Some(row) = p
                 .visible_saved(query.as_deref().unwrap_or_default(), self.archived)
                 .into_iter()
                 .find(|s| s.id == id)
@@ -706,9 +726,7 @@ impl Axio {
         } else {
             None
         };
-        let listed = self
-            .project()
-            .saved_page(query.as_deref().unwrap_or_default());
+        let listed = p.saved_page(query.as_deref().unwrap_or_default());
         // A local title match can come from an unfiltered catalog page.
         let filter = if requested.is_some() && listed.is_none() {
             None
@@ -721,9 +739,7 @@ impl Axio {
             };
             offset
         } else if requested.is_some() {
-            listed
-                .or(self.project().catalog.as_ref())
-                .map_or(0, |p| p.offset)
+            listed.or(p.catalog.as_ref()).map_or(0, |p| p.offset)
         } else {
             0
         };
@@ -731,22 +747,22 @@ impl Axio {
             self.fail("This chat is unavailable. Refresh the list after it becomes ready.");
             return;
         }
-        let keys = self.project().wanted_chats();
+        let keys = p.wanted_chats();
         let archived = self.archived;
         // A chat listed for its name alone may hold no match to show.
         let matched = requested.as_ref().is_some_and(|row| {
             let query = query.as_deref().unwrap_or_default();
-            self.project().saved_match(&row.id, query).is_some()
+            p.saved_match(&row.id, query).is_some()
         });
         if requested.is_some() {
             self.end_message_search();
         } else if page.is_none() && search.is_some() {
             // Results of another scope must not stand in for these.
-            self.project_mut()
+            self.projects[index]
                 .saved_matches
                 .take_if(|(old, _)| Some(&*old) != search.as_ref());
         }
-        self.project_mut().loading = true;
+        self.projects[index].loading = true;
         let page_focus = window.focused(cx).filter(|_| {
             requested.is_none() && self.chat_browser.focus.contains_focused(window, cx)
         });
@@ -756,7 +772,7 @@ impl Axio {
             .is_some_and(|s| s.scope == saved::Scope::Messages);
         let cancel = (replies && requested.is_none())
             .then(std::sync::Arc::<std::sync::atomic::AtomicBool>::default);
-        self.project_mut().message_scan = cancel.clone();
+        self.projects[index].message_scan = cancel.clone();
         let scan = cancel.clone();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
@@ -791,17 +807,19 @@ impl Axio {
                 }
                 app.capture();
                 let pending = app.decision_pending(window);
+                let listed = app.folders_here();
+                let on_screen = listed.contains(&index);
                 let p = &mut app.projects[index];
                 p.message_scan = None;
                 p.loading = false;
                 match result {
                     Err(e) => {
-                        if app.index == index {
+                        if on_screen {
                             app.fail(e);
                         }
                     }
                     Ok(History::List(rows, asked, organized)) => {
-                        let current = app.index == index
+                        let current = on_screen
                             && archived == app.archived
                             && (!replies || p.reply_search)
                             && query.as_ref().is_none_or(|q| {
@@ -838,11 +856,19 @@ impl Axio {
                                 app.chat_browser
                                     .focus_row(format!("saved-{index}-{}", row.id));
                             } else if !archived && newer {
-                                app.chat_browser.focus_row("Newer chats");
+                                app.chat_browser
+                                    .focus_row(ui::page_row("Newer chats", index));
                             } else if !archived && older {
-                                app.chat_browser.focus_row("Older chats");
+                                app.chat_browser
+                                    .focus_row(ui::page_row("Older chats", index));
                             }
                         }
+                        // Of several folders, the last answer speaks for all.
+                        let known = known
+                            && listed.iter().all(|&i| {
+                                let p = &app.projects[i];
+                                !p.loading && p.visible_saved(key, archived).is_empty()
+                            });
                         if current && known {
                             app.tell(if paged {
                                 "All chats on this page are already open or archived."

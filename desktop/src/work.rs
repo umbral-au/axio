@@ -551,18 +551,8 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let here = (self.index, self.project().selected);
-        let target =
-            self.projects
-                .iter()
-                .enumerate()
-                .skip(1)
-                .flat_map(|(i, p)| {
-                    p.work.chats.iter().enumerate().filter_map(move |(n, c)| {
-                        (!c.archived && filter.includes(c)).then_some((i, n))
-                    })
-                })
-                .min_by_key(|&pos| (pos <= here, pos));
-        let Some((i, n)) = target else {
+        let waits = |&(i, n): &(usize, usize)| filter.includes(&self.projects[i].work.chats[n]);
+        let Some((i, n)) = group::after(&self.projects, here).into_iter().find(waits) else {
             let away = self.returned.iter().find(|r| filter.includes(&r.chat));
             if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
                 return self.open_returned(turn, window, cx);

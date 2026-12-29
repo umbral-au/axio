@@ -874,6 +874,7 @@ pub(super) fn history_row(name: &str) -> crate::saved::Saved {
         title: "private prompt".into(),
         turns: 1,
         state: "ready",
+        modified: String::new(),
     }
 }
 
@@ -1061,19 +1062,19 @@ fn remembered_chats_stay_visible_across_pages_without_duplicates_or_archives() {
     drop(p);
     let mut p = Project::open(&root).unwrap();
     p.open_organization(&base, 12).unwrap();
-    assert!(p.saved_rows("").is_empty());
+    assert!(p.visible_saved("", false).is_empty());
     p.organized = ["first", "old", "archived"].map(history_row).to_vec();
-    let rows = p.saved_rows("");
+    let rows = p.visible_saved("", false);
     assert_eq!(
         rows.iter().map(|s| p.saved_label(s)).collect::<Vec<_>>(),
         ["Lagoon first", "Lagoon old"]
     );
-    assert_eq!(p.saved_rows("lagoon old").len(), 1);
+    assert_eq!(p.visible_saved("lagoon old", false).len(), 1);
     let i = p.restore(history_row("first"), vec![]);
     p.choose_chat(i);
-    assert_eq!(p.saved_rows("").len(), 1);
+    assert_eq!(p.visible_saved("", false).len(), 1);
     p.forget_organization(&base).unwrap();
-    assert!(p.saved_rows("").is_empty());
+    assert!(p.visible_saved("", false).is_empty());
     assert!(p.chat().pinned);
 }
 

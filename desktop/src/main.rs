@@ -300,6 +300,8 @@ enum Command {
     WebSearch,
     Choose(choice::Pick),
     NewChat,
+    // In the folder on screen, not in the project's main one.
+    NewChatHere,
     Chat(usize, usize),
     Returned(u64),
     GoOn(u64),
@@ -1631,6 +1633,7 @@ impl Axio {
                 cmd,
                 Command::Chat(..)
                     | Command::NewChat
+                    | Command::NewChatHere
                     | Command::Archive
                     | Command::DeleteChat
                     | Command::Sample
@@ -2463,6 +2466,7 @@ impl Axio {
                 self.project_mut().archive_chat();
                 if self.project().work.chats[archived].archived {
                     self.remember_current(archived);
+                    self.show_next_chat(window, cx);
                 }
                 self.switch_to_chat(window, cx);
             }
@@ -2489,19 +2493,40 @@ impl Axio {
                 }
             }
             Command::NewChat if self.index == 0 => self.pick(false, window, cx),
-            Command::NewChat => {
-                self.project_mut().new_chat();
+            Command::NewChat | Command::NewChatHere => {
+                let home = group::home(&self.projects, self.index);
+                let grouped = group::members(&self.projects, home).len() > 1;
+                let elsewhere = matches!(cmd, Command::NewChat) && self.index != home;
+                if elsewhere {
+                    self.index = home;
+                }
+                let p = self.project_mut();
+                // An unused one has no row in the list, so there would soon
+                // be many of them.
+                match p.work.chats.iter().position(project::Chat::untouched) {
+                    Some(n) if grouped => p.choose_chat(n),
+                    _ => p.new_chat(),
+                }
+                if elsewhere {
+                    self.display(window, cx);
+                }
                 self.switch_to_chat(window, cx);
             }
-            Command::LoadSaved => self.load_saved(None, None, None, window, cx),
+            Command::LoadSaved => {
+                for i in self.folders_here() {
+                    self.load_saved(i, None, None, None, window, cx);
+                }
+            }
             Command::SavedPage(owner, direction) => {
-                if owner == self.index {
-                    self.load_saved(None, search, Some(direction), window, cx);
+                if self.folders_here().contains(&owner) {
+                    self.load_saved(owner, None, search, Some(direction), window, cx);
                 }
             }
             Command::SearchSaved => {
                 if let Some(query) = search {
-                    self.load_saved(None, Some(query), None, window, cx);
+                    for i in self.folders_here() {
+                        self.load_saved(i, None, Some(query.clone()), None, window, cx);
+                    }
                 }
             }
             Command::SearchMessages => {
@@ -2514,7 +2539,7 @@ impl Axio {
                     self.act(Command::Project(index), window, cx);
                 }
                 if index == self.index {
-                    self.load_saved(Some(id), search, None, window, cx);
+                    self.load_saved(index, Some(id), search, None, window, cx);
                 }
                 self.end_message_search();
             }
@@ -2626,11 +2651,13 @@ impl Axio {
                 }
             }
             Command::Project(i) => {
+                let home = group::home(&self.projects, i);
+                let p = &mut self.projects[home];
                 if self.index == i && i != 0 {
-                    self.project_mut().collapsed = !self.project().collapsed;
+                    p.collapsed = !p.collapsed;
                 } else {
+                    p.collapsed = false;
                     self.index = i;
-                    self.project_mut().collapsed = false;
                     reload = true
                 }
             }

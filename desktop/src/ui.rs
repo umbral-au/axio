@@ -11,7 +11,7 @@ mod sidebar;
 mod terminal_click;
 mod terminal_panes;
 use super::*;
-pub(crate) use sidebar::chat_names;
+pub(crate) use sidebar::{chat_names, page_row};
 pub(super) use terminal_click::TerminalPress;
 use terminal_panes::split_width;
 pub(super) fn dock_width(
@@ -1806,18 +1806,19 @@ impl Render for Axio {
                     if query.trim().is_empty() {
                         return;
                     }
-                    let first = app.projects.iter().enumerate().skip(1).find_map(|(i, p)| {
-                        if p.root.as_os_str().is_empty() {
-                            return None;
-                        }
-                        p.matching(&query, app.archived).first().map(|&n| (i, n))
+                    let shown = (app.index, app.project().selected);
+                    let first = group::homes(&app.projects).find_map(|home| {
+                        let rows = group::rows(&app.projects, home, &query, false, shown);
+                        rows.first().copied()
                     });
                     if let Some((i, n)) = first {
                         app.act(Command::Chat(i, n), window, cx);
                     } else if app.index != 0 {
                         let query = query.trim().to_lowercase();
-                        if let Some(row) = app.project().saved_rows(&query).first() {
-                            app.act(Command::Restore(app.index, row.id.clone()), window, cx);
+                        let home = group::home(&app.projects, app.index);
+                        let saved = group::saved(&app.projects, home, &query, false, app.index);
+                        if let Some(&(i, row)) = saved.first() {
+                            app.act(Command::Restore(i, row.id.clone()), window, cx);
                         } else {
                             app.act(Command::SearchSaved, window, cx);
                         }
