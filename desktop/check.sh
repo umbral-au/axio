@@ -571,6 +571,47 @@ while True:
         if time.monotonic() > end:
             sys.exit("A sign-in outlived the app.")
         time.sleep(0.05)
+# A made-up gh answers for GitHub.
+if os.name == "posix":
+    bay, state, programs = root / "bay", root / "bay-data", root / "github"
+    for folder in [bay, state, programs]:
+        folder.mkdir(mode=0o700)
+    page = "https://github.example/example/project"
+    (programs / "home.json").write_text(json.dumps({
+        "full_name": "example/project", "default_branch": "main", "private": False, "fork": False}))
+    row = {"number": 12, "title": "feat: follow the tide", "state": "open", "draft": True,
+           "html_url": page + "/pull/12", "base": {"ref": "main"},
+           "head": {"ref": "tide-fix", "sha": "a" * 40, "user": {"login": "example"}}}
+    (programs / "list.json").write_text(json.dumps([row]))
+    (programs / "gh").write_text("""#!/bin/sh
+here="${0%/*}"
+printf '%s\\n' "$*" >> "$here/asked"
+# Outlasts Axio's own limit for gh, so only Axio can end it.
+if [ -e "$here/slow" ]; then echo $$ > "$here/waits"; exec sleep 60; fi
+case "$*" in
+  "auth status"*) if [ -e "$here/signed-out" ]; then exit 1; fi ;;
+  *"--method GET"*) cat "$here/list.json" ;;
+  api*) cat "$here/home.json" ;;
+  *) exit 9 ;;
+esac
+""")
+    (programs / "gh").chmod(0o700)
+    (bay / "wave.txt").write_bytes(original)
+    alone = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    for args in [["init", "-q", "--template=", "-b", "main"], ["config", "user.name", "Test"],
+                 ["config", "user.email", "test@example.invalid"], ["add", "."], ["commit", "-qm", "start"],
+                 ["remote", "add", "origin", "git@github.example:example/project.git"],
+                 ["checkout", "-qb", "tide-fix"],
+                 ["commit", "-q", "--allow-empty", "-m", "feat: follow the tide"]]:
+        subprocess.run(["git", *args], cwd=bay, env=alone, check=True, timeout=10)
+    run = subprocess.run([bin_dir / app.name, "--window-trial", bay, "--test-pull-requests"], cwd=root,
+                         env=dict(env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_GH=str(programs),
+                                  AXIO_TRIAL_PROGRAMS=os.pathsep.join([str(programs), "/usr/bin", "/bin"])),
+                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    if b"Pull requests passed." not in run.stdout:
+        sys.exit("The pull request trial did not finish.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
