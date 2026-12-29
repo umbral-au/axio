@@ -44,6 +44,13 @@ pub(super) fn now() -> u64 {
         .as_secs()
 }
 
+/// What a file in Axio's folder says once it is opened again, or the bytes
+/// themselves if nothing sealed them.
+#[cfg(all(windows, feature = "window-trial"))]
+pub fn unsealed(raw: Vec<u8>) -> Vec<u8> {
+    windows::protect(raw.clone(), false).unwrap_or(raw)
+}
+
 pub fn fingerprint(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     use std::fmt::Write;
