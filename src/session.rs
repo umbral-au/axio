@@ -9,6 +9,8 @@ use axio_runtime::files::{Applied, ResumeSummary};
 use axio_runtime::session::{Branch, Error, FileChange, Store, Writer};
 use axio_runtime::usage::Totals;
 
+use crate::interactive::sessions::one_line;
+
 /// The session flags given, at most one.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Choice {
@@ -232,7 +234,8 @@ pub(crate) struct Opened {
 /// the user chose to continue it in this folder. Opening repairs a torn
 /// final record and answers calls the log has no result for, which are
 /// never run again. A log in a newer format or with damage opens
-/// read-only, up to the damage. An error is one line for stderr.
+/// read-only, up to the damage. A chat of another agent never opens, since
+/// only that agent knows what was said. An error is one line for stderr.
 pub(crate) fn open(store: &Store, id: &str, here: Option<&str>) -> Result<Opened, String> {
     let failed = |error: Error| format!("Could not open the session: {error}.");
     if let Some(here) = here
@@ -261,6 +264,7 @@ pub(crate) fn open(store: &Store, id: &str, here: Option<&str>) -> Result<Opened
              that line.",
             damage.line, damage.offset, damage.problem
         ),
+        Err(Error::OtherAgent(Some(name))) => return Err(belongs(&name)),
         Err(error) => return Err(failed(error)),
     };
     let log = store.read(id).map_err(failed)?;
@@ -271,6 +275,14 @@ pub(crate) fn open(store: &Store, id: &str, here: Option<&str>) -> Result<Opened
         spent: log.spent(),
         environment: log.header.environment,
     })
+}
+
+/// Why a chat of the agent called `name` cannot be continued here.
+pub(crate) fn belongs(name: &str) -> String {
+    format!(
+        "This chat belongs to {}. Go on with it in Axio Desktop.",
+        one_line(name)
+    )
 }
 
 /// The calls of the latest turn that may have partly run, as

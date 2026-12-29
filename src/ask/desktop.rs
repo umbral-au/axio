@@ -3,6 +3,7 @@
 //! never input to the decision reader.
 use super::*;
 use crate::redact::Redactor;
+use axio_runtime::folders;
 use std::path::Component;
 use std::{process, thread};
 
@@ -25,6 +26,24 @@ pub(super) fn open(places: &Places, id: &str) -> io::Result<Arc<Folder>> {
     #[cfg(unix)]
     crate::end_as_interrupt()?;
     Ok(Arc::new(folder))
+}
+
+/// What a turn says when another one has the folder.
+const BUSY: &str = "Another turn is working in this folder. Wait until it is done or stop it, then \
+                    try again.";
+
+/// Takes the folder the turn works in, `alone` when the turn may change files
+/// there, until this process and its commands have ended.
+pub(super) fn claim(places: &Places, root: &Path, alone: bool) -> Result<(), String> {
+    let data = places.data.as_deref().unwrap_or(Path::new(""));
+    match folders::lock(data, root, alone) {
+        Ok(Some(lock)) => {
+            lock.keep();
+            Ok(())
+        }
+        Ok(None) => Err(BUSY.into()),
+        Err(error) => Err(format!("Could not lock the project folder: {error}.")),
+    }
 }
 
 /// Stops the turn once its folder asks for that.

@@ -2,14 +2,18 @@
 //! shares the file helpers.
 
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::DIR_VARIABLE;
+
+/// Longer than reading a lock or leaving a finished process takes.
+const LOCK_TRIES: u32 = 100;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Access {
@@ -83,6 +87,19 @@ pub(crate) fn open(path: &Path, access: Access) -> io::Result<File> {
         return Err(unsafe_path());
     }
     Ok(file)
+}
+
+/// Takes a lock with `lock`, waiting a moment for whoever has it to finish
+/// reading or to leave. Returns whether it is held now.
+pub(crate) fn hold(mut lock: impl FnMut() -> Result<(), TryLockError>) -> io::Result<bool> {
+    for _ in 0..LOCK_TRIES {
+        match lock() {
+            Ok(()) => return Ok(true),
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+    Ok(false)
 }
 
 /// Checks that `dir` is a real directory, creating it and any missing
