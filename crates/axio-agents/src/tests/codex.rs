@@ -267,14 +267,33 @@ fn a_thread_opens_read_only_and_every_turn_sets_its_sandbox() {
     }
 }
 
+/// Every message about a thread, from its opening on and past a turn that
+/// may write.
 #[test]
-fn a_thread_goes_on_read_only_too() {
-    let mut setup = setup(Access::Alone);
-    setup.resume = Some("old".into());
-    let mut script = Script::new(Agent::Codex, setup);
-    script.greets();
-    let call = script.call("thread/resume");
-    assert_eq!(call["params"]["sandbox"], "read-only");
+fn no_thread_is_ever_opened_or_resumed_to_write() {
+    for access in [Access::Read, Access::Review, Access::Alone] {
+        for (resume, method) in [(None, "thread/start"), (Some("th"), "thread/resume")] {
+            let mut setup = setup(access);
+            setup.resume = resume.map(Into::into);
+            let mut script = Script::new(Agent::Codex, setup);
+            script.greets();
+            script.answers(method, json!({ "thread": { "id": "th" } }));
+            for (text, access) in [("one", access), ("two", Access::Alone), ("three", access)] {
+                script.send(text, access);
+                script.answers("turn/start", json!({ "turn": { "id": "tu" } }));
+                script.ends("completed", Value::Null);
+            }
+            script.tell(Command::End);
+            let of_thread = |it: &&Value| it["method"].as_str().unwrap().starts_with("thread/");
+            let sent: Vec<_> = script.sent.iter().filter(of_thread).collect();
+            assert_eq!(script.calls("turn/start"), 3);
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert_eq!(
+                (&sent[0]["method"], &sent[0]["params"]["sandbox"]),
+                (&json!(method), &json!("read-only"))
+            );
+        }
+    }
 }
 
 #[test]
