@@ -31,14 +31,14 @@ pub fn as_shipped(cx: &mut App) {
 }
 
 /// The title of the latest question in a window.
-#[cfg(feature = "navigation-trial")]
+#[cfg(feature = "window-trial")]
 struct Title(String);
 
-#[cfg(feature = "navigation-trial")]
+#[cfg(feature = "window-trial")]
 impl Global for Title {}
 
 /// So that a trial can tell a question from the one before it.
-#[cfg(feature = "navigation-trial")]
+#[cfg(feature = "window-trial")]
 pub fn latest_title(cx: &App) -> &str {
     cx.try_global::<Title>().map_or("", |title| &title.0)
 }
@@ -93,7 +93,7 @@ pub fn prompt(
     let Some(cancel) = buttons.iter().position(PromptButton::is_cancel) else {
         return gpui::fallback_prompt_renderer(level, title, detail, buttons, handle, window, cx);
     };
-    #[cfg(feature = "navigation-trial")]
+    #[cfg(feature = "window-trial")]
     cx.set_global(Title(title.to_owned()));
     let view = cx.new(|cx| Decision {
         title: title.to_owned(),
