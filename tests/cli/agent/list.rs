@@ -112,7 +112,7 @@ fn an_old_or_silent_program_is_not_ready() {
     assert_eq!(found[0]["state"], "too_old");
     assert_eq!(
         found[0]["next"],
-        "Run `claude update` in a terminal. Axio needs 2.1.285 or later."
+        "Run `claude update` in a terminal. Axio needs 2.1.314 or later."
     );
     assert_eq!(found[1]["state"], "unknown");
     assert_eq!(found[1]["version"], "9.8.7");

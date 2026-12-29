@@ -34,7 +34,11 @@ CLI](#turns-of-other-agents). It depends only on `serde_json`. Its docs list
 what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It answers a request
 with exactly what was shown, for one action. A request that the agent did
-not describe in full cannot be allowed by hand. Its
+not describe in full cannot be allowed by hand. Claude Code goes only by
+the person's own settings: hooks, rules, tool servers and skills that a
+repository brings stay off until a person can agree to them. The project's
+`CLAUDE.md` is not loaded either, nor what the person set for that folder
+alone. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 
@@ -692,24 +696,26 @@ later, and the log and the result follow. Whatever the agent left running
 ends with the turn and is named in a notice. Agents give each command a
 process group of its own, so on Unix this process also
 [looks for those](../crates/axio-runtime/src/process/strays.rs), ten times a
-second and before each end, and ends them with the turn. A process whose
-parent ended between two looks is not found. If this process is killed, the
-[watcher](#process-door-and-shell-tool) ends the agent and its group. A
-command in a group of its own can go on then.
+second and before each end, and ends them with the turn. That can also be a
+helper that a command leaves running on purpose, such as a key agent or a
+build server. A process whose parent ended between two looks is not found. If
+this process is killed, the [watcher](#process-door-and-shell-tool) ends the
+agent and its group. A command in a group of its own can go on then.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not
 count its tokens in the usage of the chat, and cannot tell which actions the
-agent's own settings allowed. A command that Codex asks about may run outside
-its sandbox once it has a yes.
+agent's own settings allowed. A command of Codex that the user allows by hand
+may run outside its sandbox, and the question in the window has to say so.
 
 So a turn that works without asking cannot just wait when its windows are
 gone. If none follows it and the user had not let it work on, this process
 stops the agent and what it started within the same 5 seconds, and tells the
 turn as interrupted with the cause `unattended`. Nothing takes back what was
-changed until then. The record says that the turn was stopped only once all
-of it was seen to end, and otherwise that Axio cannot tell. In the same way
-a step is told as declined or not run only if none of it can have run.
+changed until then. The record says that the agent and everything it was
+seen to start were stopped only once all of that has ended, and otherwise
+that Axio cannot tell. In the same way a step is told as declined or not run
+only if none of it can have run.
 
 [`axio agents --json`](../src/agents.rs) writes one line for each agent that
 Axio knows: whether it can run, its version, how the user is signed in but

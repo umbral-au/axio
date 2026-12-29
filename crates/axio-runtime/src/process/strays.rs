@@ -180,29 +180,51 @@ mod system {
         found
     }
 
+    /// The parent of a process and when it began, or `None` once it has ended.
     #[cfg(target_os = "linux")]
-    pub(super) fn began(id: i32) -> Option<Option<u64>> {
+    fn about(id: i32) -> Option<(i32, u64)> {
         let about = std::fs::read_to_string(format!("/proc/{id}/stat")).ok()?;
         // The name before this can hold anything, also a bracket.
         let (_, about) = about.rsplit_once(')')?;
         let mut about = about.split_whitespace();
         let ended = matches!(about.next()?, "Z" | "X");
-        // The 22nd field of all, and the state was the third.
-        let began = about.nth(18)?.parse().ok()?;
-        (!ended).then_some(Some(began))
+        let parent = about.next()?.parse().ok()?;
+        // The 22nd field of all, and the parent was the fourth.
+        let began = about.nth(17)?.parse().ok()?;
+        (!ended).then_some((parent, began))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn began(id: i32) -> Option<Option<u64>> {
+        about(id).map(|(_, began)| Some(began))
     }
 
     #[cfg(target_os = "linux")]
     pub(super) fn children(of: i32) -> Vec<i32> {
+        let mut found = Vec::new();
         // Each thread has those that it started itself.
         let threads = std::fs::read_dir(format!("/proc/{of}/task"));
-        let threads = threads.into_iter().flatten().flatten();
-        let found = threads.filter_map(|thread| {
-            let children = std::fs::read_to_string(thread.path().join("children")).ok()?;
-            let ids = children.split_whitespace().map(str::parse);
-            Some(ids.filter_map(Result::ok).collect::<Vec<i32>>())
-        });
-        found.flatten().collect()
+        for thread in threads.into_iter().flatten().flatten() {
+            match std::fs::read_to_string(thread.path().join("children")) {
+                Ok(ids) => {
+                    let ids = ids.split_whitespace();
+                    found.extend(ids.filter_map(|id| id.parse::<i32>().ok()));
+                }
+                // Not every kernel has this list. A thread may also be gone.
+                Err(_) if thread.path().exists() => return by_parent(of),
+                Err(_) => {}
+            }
+        }
+        found
+    }
+
+    /// The same without the kernel's list, from the parent of each process.
+    #[cfg(target_os = "linux")]
+    pub(super) fn by_parent(of: i32) -> Vec<i32> {
+        let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+        let ids = all.filter_map(|entry| entry.file_name().to_str()?.parse().ok());
+        ids.filter(|id| about(*id).is_some_and(|(parent, _)| parent == of))
+            .collect()
     }
 }
 
@@ -227,9 +249,10 @@ mod tests {
     use super::*;
     use crate::{Config, Runtime};
 
-    /// Starts a shell with a job in a group of its own.
+    /// Starts a shell with a job in a group of its own. Not every `/bin/sh`
+    /// gives it one without a terminal.
     fn shell(runtime: &Runtime, line: &str) -> Dialogue {
-        let spec = Spec::new("/bin/sh", std::env::temp_dir()).arg("-c");
+        let spec = Spec::new("/bin/bash", std::env::temp_dir()).arg("-c");
         let spec = spec.arg(format!("set -m; {line}"));
         let shell = runtime.start_dialogue(spec).unwrap();
         let start = Instant::now();
@@ -265,6 +288,22 @@ mod tests {
             assert!(!left.iter().any(Process::lives));
             assert!(Strays::of(&shell).is_none());
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_kernel_without_the_list_of_children_tells_the_same() {
+        let runtime = Runtime::start(Config::default()).unwrap();
+        let shell = shell(&runtime, "/bin/sleep 60 >/dev/null 2>&1 & echo up; wait");
+        let id = shell.id().unwrap();
+        let listed = system::children(id);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(system::by_parent(id), listed);
+        assert!(system::by_parent(listed[0]).is_empty());
+        let mut strays = Strays::of(&shell).unwrap();
+        strays.look();
+        shell.stop();
+        assert!(strays.end(Duration::from_secs(10)));
     }
 
     #[test]

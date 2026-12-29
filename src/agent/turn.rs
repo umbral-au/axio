@@ -38,7 +38,7 @@ const DEAF: Duration = Duration::from_secs(5);
 /// How long one look at the agent's output may take.
 const TICK: Duration = Duration::from_millis(25);
 
-const UNATTENDED: &str = "Axio closed before you chose to let this go on, so the turn";
+const UNATTENDED: &str = "Axio closed before you chose to let this go on, so";
 
 /// How the agent's part of the turn ended.
 #[derive(Clone, Debug)]
@@ -406,13 +406,16 @@ impl Turn {
             if let Some(over) = self.over(ready_by) {
                 return over;
             }
-            if self.stopping.is_none() && self.looked.elapsed() >= POLL {
+            if self.looked.elapsed() >= POLL {
                 self.looked = Instant::now();
-                self.unattended = self.alone();
-                if !self.unattended {
-                    self.look();
-                    self.steer();
+                if self.stopping.is_none() {
+                    self.unattended = self.alone();
+                    if !self.unattended {
+                        self.look();
+                        self.steer();
+                    }
                 }
+                // It can still start something after it was asked to stop.
                 self.follow();
             }
             self.listen(TICK);
@@ -824,12 +827,15 @@ impl Turn {
                 format!("The program that runs as {name} is not the one you allowed.")
             }
             Cause::Unattended if cleanup == Cleanup::Complete => {
-                return Some(format!("{UNATTENDED} was stopped. What it changed stays."));
+                return Some(format!(
+                    "{UNATTENDED} it stopped the agent and everything it saw it start. What it \
+                     changed stays."
+                ));
             }
             Cause::Unattended => {
                 return Some(format!(
-                    "{UNATTENDED} was told to stop. Axio cannot tell whether all of it has \
-                     ended. What it changed stays."
+                    "{UNATTENDED} the turn was told to stop. Axio cannot tell whether all of it \
+                     has ended. What it changed stays."
                 ));
             }
             Cause::Failed => String::new(),

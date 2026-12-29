@@ -220,11 +220,15 @@ impl Program {
         let line = match how {
             "stubborn" => "trap '' TERM; while :; do /bin/sleep 1; done",
             "writing" => "while :; do echo moon >> by-command; /bin/sleep 0.01; done",
+            // Its own child goes on when it has ended.
+            "leaving" => {
+                "/bin/sleep 60 & echo $! >> \"$MADE_UP_AGENT/processes\"; exec /bin/sleep 1"
+            }
             _ => "exec /bin/sleep 300",
         };
         child.args(["-c", line]).stdin(Stdio::null());
         child.stdout(Stdio::null()).stderr(Stdio::null());
-        if how == "writing" {
+        if matches!(how, "writing" | "leaving") {
             // Real ones give each command a group of its own.
             child.process_group(0);
         }
