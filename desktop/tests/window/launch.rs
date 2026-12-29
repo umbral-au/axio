@@ -1,10 +1,12 @@
 // Sends a prompt in a new worktree through the real dialog, Git, engine and
 // work loop. The fixture's script asks for one file change and one command.
-use super::access::{answer, finish};
-use super::interaction::{draw, wait_for_answer};
-use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use super::access::{answer, choose, finish};
+use super::interaction::draw;
+use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::agent::Mode;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const PROMPT: &str = "Fix the tide table";
@@ -187,21 +189,27 @@ async fn failures(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
     );
     assert!(taken.join(".git").is_file());
 
-    // The user moves on while Git works. Nothing pulls them back.
+    // The user moves on while Git works. Nothing pulls them back. Git can be
+    // done before a look finds it at work, so this acts on its first notice.
     review(handle, cx).await;
-    list_key(handle, cx, "tab");
-    list_key(handle, cx, "enter");
-    wait_for_answer(handle, cx).await;
-    handle
-        .update(cx, |app, w, cx| {
-            assert!(app.creating_worktree);
-            app.act(Command::NewChat, w, cx);
+    let moved = Rc::new(Cell::new(false));
+    let seen = moved.clone();
+    let watch = handle
+        .update(cx, |_, w, cx| {
+            let app = cx.entity();
+            cx.observe_in(&app, w, move |app, _, w, cx| {
+                if app.creating_worktree && !seen.replace(true) {
+                    app.act(Command::NewChat, w, cx);
+                }
+            })
         })
         .unwrap();
+    choose(handle, cx, 1);
     until(handle, cx, "Git did not finish", |app| {
-        !app.creating_worktree
+        moved.get() && !app.creating_worktree
     })
     .await;
+    drop(watch);
     kept(handle, cx);
     handle
         .update(cx, |app, w, cx| {
