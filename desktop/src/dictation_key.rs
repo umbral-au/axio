@@ -1,0 +1,194 @@
+//! Hold one key in the prompt to dictate. Another key pressed with it means
+//! that it was part of a shortcut or of a character being typed.
+use super::*;
+use crate::voice::{Input, Mode};
+use gpui::{KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent};
+
+// A modifier pressed alone can't clash with a system shortcut. Linux doesn't
+// report which of the two was pressed, and the left one is used too often.
+const ALONE: bool = cfg!(any(axio_apple_voice, windows));
+
+#[cfg(axio_apple_voice)]
+unsafe extern "C" {
+    fn axio_right_option() -> bool;
+    fn axio_control_space_taken() -> bool;
+}
+
+fn right_key() -> bool {
+    #[cfg(axio_apple_voice)]
+    // SAFETY: reads the event that AppKit is delivering on the main thread.
+    unsafe {
+        axio_right_option()
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetKeyState(key: i32) -> i16;
+        }
+        const VK_RCONTROL: i32 = 0xa3;
+        // SAFETY: reads this thread's keyboard state and takes no pointer.
+        unsafe { GetKeyState(VK_RCONTROL) < 0 }
+    }
+    #[cfg(not(any(axio_apple_voice, windows)))]
+    false
+}
+
+// Whether the system acts on Ctrl+Space before Axio can see it.
+fn taken_by_system() -> bool {
+    #[cfg(axio_apple_voice)]
+    // SAFETY: copies the current system shortcuts and takes no pointer.
+    unsafe {
+        axio_control_space_taken()
+    }
+    #[cfg(not(axio_apple_voice))]
+    false
+}
+
+#[derive(Debug, PartialEq)]
+enum Change {
+    Ignore,
+    Press,
+    Release,
+    // Another modifier joined the key, so this is a shortcut.
+    Leave,
+}
+
+// What a change of modifiers means for the key. `control` says which modifier
+// belongs to it, and `right` whether the key that can be held alone is down.
+fn change(before: Modifiers, now: Modifiers, holding: bool, control: bool, right: bool) -> Change {
+    let own = if control { now.control } else { now.alt };
+    let alone = own && now.number_of_modifiers() == 1;
+    match (holding, alone) {
+        (true, true) => Change::Ignore,
+        (true, false) if own => Change::Leave,
+        (true, false) => Change::Release,
+        (false, true) if right && before.number_of_modifiers() == 0 => Change::Press,
+        (false, _) => Change::Ignore,
+    }
+}
+
+impl Axio {
+    pub fn uses_space(&self) -> bool {
+        self.space_key || !ALONE
+    }
+
+    pub fn dictation_key(&self) -> &'static str {
+        if self.uses_space() {
+            "Ctrl+Space"
+        } else {
+            keys::hint("right Option", "right Ctrl")
+        }
+    }
+
+    pub fn add_dictation_key(&self, add: &mut impl FnMut(&str, &str, Command)) {
+        if ALONE {
+            add(
+                "Dictation key",
+                match (self.uses_space(), taken_by_system()) {
+                    (true, true) => "Ctrl+Space, used by macOS",
+                    (true, false) => "Ctrl+Space",
+                    (false, _) => keys::hint("Right Option", "Right Ctrl"),
+                },
+                Command::ToggleDictationKey,
+            );
+        }
+    }
+
+    pub fn toggle_dictation_key(&mut self) {
+        self.space_key = !self.space_key;
+        self.key_down = false;
+        let key = self.dictation_key();
+        if self.space_key && taken_by_system() {
+            self.tell("macOS already uses Ctrl+Space, often to switch the input source, so Axio may not receive it. Change it in System Settings → Keyboard → Keyboard Shortcuts, or use right Option.");
+        } else {
+            self.tell(format!("Hold {key} in the prompt to dictate."));
+        }
+    }
+
+    fn holding_key(&self) -> bool {
+        self.voice.by_key() && self.voice.holding(Mode::Dictate)
+    }
+
+    fn modifiers_changed(&mut self, now: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.modifiers, now);
+        let space = self.uses_space();
+        let control = space || !cfg!(target_os = "macos");
+        let right = !space && right_key();
+        match change(before, now, self.holding_key(), control, right) {
+            Change::Ignore => {}
+            Change::Press => self.act(Command::Voice(Input::KeyDown), window, cx),
+            Change::Release => self.act(Command::Voice(Input::KeyUp), window, cx),
+            Change::Leave => self.leave_key(cx),
+        }
+    }
+
+    fn leave_key(&mut self, cx: &mut Context<Self>) {
+        self.drop_voice();
+        cx.notify();
+    }
+
+    pub fn hold_to_dictate(&self, prompt: Div, cx: &mut Context<Self>) -> Div {
+        prompt
+            .on_modifiers_changed(cx.listener(
+                |app, event: &ModifiersChangedEvent, window, cx| {
+                    app.modifiers_changed(event.modifiers, window, cx);
+                },
+            ))
+            // A held key repeats. Only its first press starts a recording.
+            .on_action(cx.listener(|app, _: &HoldDictate, window, cx| {
+                if !std::mem::replace(&mut app.key_down, true) {
+                    app.act(Command::Voice(Input::KeyDown), window, cx);
+                }
+            }))
+            .on_key_up(cx.listener(|app, event: &KeyUpEvent, window, cx| {
+                if event.keystroke.key == "space" && std::mem::take(&mut app.key_down) {
+                    if app.holding_key() {
+                        app.act(Command::Voice(Input::KeyUp), window, cx);
+                    } else {
+                        cx.notify();
+                    }
+                }
+            }))
+            .capture_key_down(cx.listener(|app, _: &KeyDownEvent, _, cx| {
+                if app.holding_key() {
+                    app.leave_key(cx);
+                }
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_must_be_pressed_alone_and_ends_with_its_own_release() {
+        let none = Modifiers::default();
+        let alt = Modifiers::alt();
+        let control = Modifiers::control();
+        let shifted = Modifiers {
+            shift: true,
+            ..alt
+        };
+        for (own, is_control) in [(alt, false), (control, true)] {
+            let change = |before, now, holding, right| change(before, now, holding, is_control, right);
+            assert_eq!(change(none, own, false, true), Change::Press);
+            // The other key of the pair, or no key of its own on this system.
+            assert_eq!(change(none, own, false, false), Change::Ignore);
+            assert_eq!(change(own, none, true, false), Change::Release);
+            assert_eq!(change(own, none, false, false), Change::Ignore);
+            assert_eq!(change(own, own, true, true), Change::Ignore);
+        }
+        assert_eq!(change(none, shifted, false, false, true), Change::Ignore);
+        assert_eq!(change(alt, shifted, true, false, true), Change::Leave);
+        // Letting go of Shift must not turn a shortcut into a recording.
+        assert_eq!(change(shifted, alt, false, false, true), Change::Ignore);
+        // Control and Alt together type characters on some layouts.
+        let typing = Modifiers {
+            control: true,
+            ..alt
+        };
+        assert_eq!(change(none, typing, false, true, true), Change::Ignore);
+    }
+}

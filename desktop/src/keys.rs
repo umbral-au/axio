@@ -6,6 +6,9 @@ use super::*;
 // the prompt included, it moves focus. In a picker it steps through results.
 const MOVES_FOCUS: &str = "!Terminal && !FileEditor && !Picker";
 
+#[cfg(feature = "voice-demo")]
+const HOLDING: &str = "(VoicePrompt || AgentComposer) && Holding";
+
 macro_rules! shortcut {
     ($key:literal) => {
         shortcut!($key, cfg!(target_os = "macos"), false)
@@ -71,7 +74,17 @@ pub fn bindings() -> Vec<KeyBinding> {
             Some("VoicePrompt"),
         ),
         #[cfg(feature = "voice-demo")]
-        bind("escape", DemoCancel, Some("VoicePrompt && Holding")),
+        bind("escape", DemoCancel, Some(HOLDING)),
+        // The dictation key is still down while Escape is pressed.
+        #[cfg(feature = "voice-local")]
+        bind("alt-escape", DemoCancel, Some(HOLDING)),
+        #[cfg(feature = "voice-local")]
+        bind("ctrl-escape", DemoCancel, Some(HOLDING)),
+        #[cfg(feature = "voice-local")]
+        bind("ctrl-space", HoldDictate, Some("SpaceKey")),
+        // Space can come up after Control. Its repeats must not be typed.
+        #[cfg(feature = "voice-local")]
+        bind("space", HoldDictate, Some("SpaceKey && SpaceDown")),
         bind(
             shortcut!("alt-f"),
             ShowReplace,

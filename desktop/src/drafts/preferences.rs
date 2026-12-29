@@ -14,6 +14,7 @@ struct Preferences {
     muted: bool,
     short: bool,
     wait: bool,
+    space: bool,
 }
 
 impl Preferences {
@@ -25,6 +26,7 @@ impl Preferences {
         doc["muted"] = json!(self.muted);
         doc["short"] = json!(self.short);
         doc["wait"] = json!(self.wait);
+        doc["space_key"] = json!(self.space);
         doc
     }
     fn parse(doc: &Value) -> Option<Self> {
@@ -41,6 +43,7 @@ impl Preferences {
             muted: doc["muted"].as_bool()?,
             short: doc["short"].as_bool()?,
             wait: doc["wait"].as_bool()?,
+            space: newer("space_key")?,
         })
     }
 }
@@ -89,6 +92,7 @@ impl crate::Axio {
             self.replies.muted = settings.muted;
             self.replies.short = settings.short;
             self.voice.wait_for_playback = settings.wait;
+            self.space_key = settings.space;
         }
     }
 
@@ -105,6 +109,7 @@ impl crate::Axio {
                 muted: self.replies.muted,
                 short: self.replies.short,
                 wait: self.voice.wait_for_playback,
+                space: self.space_key,
                 ..Default::default()
             };
             save(
@@ -133,7 +138,7 @@ mod tests {
 
     #[test]
     fn newer_settings_are_optional_but_never_mistake_text_for_a_boolean() {
-        for name in ["quiet", "bare_shell"] {
+        for name in ["quiet", "bare_shell", "space_key"] {
             let mut doc = Preferences::default().json();
             doc.as_object_mut().unwrap().remove(name);
             let old = Preferences::parse(&doc).unwrap();
@@ -158,6 +163,7 @@ mod tests {
             muted: true,
             short: true,
             wait: true,
+            space: true,
         };
         save(&base, Some(&wanted)).unwrap();
         let got = read(&base).unwrap().unwrap();

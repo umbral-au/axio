@@ -1013,6 +1013,10 @@ impl Axio {
             );
         }
         #[cfg(feature = "voice-local")]
+        if speech::microphone() {
+            self.add_dictation_key(&mut add);
+        }
+        #[cfg(feature = "voice-local")]
         add(
             "Voice setup…",
             if speech::microphone() {
@@ -1336,6 +1340,14 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            #[cfg(feature = "voice-demo")]
+            if self.kept_words.is_some() {
+                picker.entries.push(Entry::new(
+                    "Copy the last dictated words".into(),
+                    "Not inserted",
+                    Command::KeptWords(true),
+                ));
+            }
             let chat = self.project().chat();
             if self.index != 0
                 && !chat.archived

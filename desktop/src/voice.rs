@@ -1,6 +1,15 @@
 //! Dictation edits one selection. Questions may converse locally, read
 //! status, show a run or request a confirmation.
 //! No event in this protocol can send a prompt or confirm an action.
+#[cfg(feature = "voice-local")]
+use std::time::{Duration, Instant};
+
+// The dictation key is also part of ordinary shortcuts and typed characters.
+// Below these limits a press was one of those, not somebody speaking.
+#[cfg(feature = "voice-local")]
+const TAP: Duration = Duration::from_millis(180);
+#[cfg(feature = "voice-local")]
+const BRIEF: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -25,6 +34,9 @@ pub struct Hold {
     mode: Mode,
     target: Target,
     keyboard: bool,
+    // When a key held down for dictation was pressed.
+    #[cfg(feature = "voice-local")]
+    key: Option<Instant>,
     pub released: bool,
     sequence: u64,
 }
@@ -62,7 +74,8 @@ impl HandsFree {
     pub fn control(input: Input, busy: bool) -> Control {
         match input {
             Input::Cancel => Control::End,
-            Input::Release(_) => Control::Ignore,
+            // The key can also be part of a character being typed.
+            Input::Release(_) | Input::KeyDown | Input::KeyUp => Control::Ignore,
             Input::Toggle(Mode::Question) if busy => Control::SpeakNow,
             Input::Toggle(Mode::Question) => {
                 Control::Unsupported("No reply to interrupt. Speak when Listening appears.")
@@ -121,6 +134,8 @@ impl Refusal {
 pub enum Effect<'a> {
     None,
     Insert(u64, &'a str),
+    // Finished words whose place in the draft is gone. Never inserted.
+    Keep(&'a str),
     Status,
     #[cfg(feature = "voice-local")]
     Talk(&'a str),
@@ -275,6 +290,29 @@ pub enum Input {
     Toggle(Mode),
     Cancel,
     Typed,
+    #[cfg(feature = "voice-local")]
+    KeyDown,
+    #[cfg(feature = "voice-local")]
+    KeyUp,
+}
+
+#[cfg(feature = "voice-local")]
+impl Session {
+    pub fn by_key(&self) -> bool {
+        self.active.is_some_and(|h| h.key.is_some())
+    }
+
+    pub fn brief(&self) -> bool {
+        self.active
+            .is_some_and(|h| !h.released && h.key.is_some_and(|at| at.elapsed() < BRIEF))
+    }
+
+    // Recording has ended and only the words are missing. Nothing that
+    // happens in the window can change what was said.
+    pub fn transcribing(&self) -> bool {
+        self.active
+            .is_some_and(|h| h.released && h.mode == Mode::Dictate)
+    }
 }
 
 impl Session {
@@ -288,6 +326,8 @@ impl Session {
             mode,
             target,
             keyboard,
+            #[cfg(feature = "voice-local")]
+            key: None,
             released: false,
             sequence: 0,
         });
@@ -371,7 +411,8 @@ impl Session {
         }
         hold.sequence = sequence;
         let hold = *hold;
-        if !self.valid(now) {
+        let unchanged = self.valid(now);
+        if !unchanged && !(hold.released && hold.mode == Mode::Dictate) {
             return self.refuse(Refusal::Changed);
         }
         if !final_result || !hold.released {
@@ -388,7 +429,8 @@ impl Session {
             return self.refuse(Refusal::Unreadable);
         }
         match hold.mode {
-            Mode::Dictate => Effect::Insert(now.stamp, words),
+            Mode::Dictate if unchanged => Effect::Insert(now.stamp, words),
+            Mode::Dictate => Effect::Keep(words),
             Mode::Question => self.query(words, hold.target, now),
             #[cfg(feature = "voice-local")]
             Mode::Conversation => {
@@ -460,6 +502,28 @@ impl Session {
                 }
             }
             Press(_) => {}
+            #[cfg(feature = "voice-local")]
+            KeyDown => {
+                if self.active.is_none() && self.begin(Mode::Dictate, now, true).is_some() {
+                    if let Some(hold) = &mut self.active {
+                        hold.key = Some(Instant::now());
+                    }
+                }
+            }
+            #[cfg(feature = "voice-local")]
+            KeyUp => {
+                let Some(pressed) = self.active.and_then(|h| h.key) else {
+                    return Effect::None;
+                };
+                if pressed.elapsed() < TAP || self.brief() && !self.valid(now) {
+                    self.cancel();
+                    return Effect::None;
+                }
+                let lost = self.loss();
+                if self.release(Mode::Dictate, now, true).is_none() && self.active.is_none() {
+                    return lost.map_or(Effect::None, Effect::Cancelled);
+                }
+            }
         }
         Effect::None
     }
@@ -536,9 +600,15 @@ mod delayed {
             assert_eq!(s.event(old, 1, true, HERE, "cancelled"), Effect::None);
             assert_eq!(
                 s.event(id, 1, true, now, "wrong target"),
-                Effect::Refused(Refusal::Changed)
+                Effect::Keep("wrong target")
             );
             assert_eq!(s.event(id, 2, true, HERE, "returned"), Effect::None);
+            let question = s.begin(Mode::Question, HERE, false).unwrap();
+            s.release(Mode::Question, HERE, false);
+            assert_eq!(
+                s.event(question, 1, true, now, "stop this turn"),
+                Effect::Refused(Refusal::Changed)
+            );
             s.begin(Mode::Dictate, HERE, false).unwrap();
             assert!(s.release(Mode::Dictate, now, false).is_none());
             assert!(s.active.is_none());
@@ -1014,6 +1084,109 @@ mod hands_free {
                 s.hands_free.is_none(),
                 matches!(expected, Effect::EndConversation(_))
             );
+        }
+    }
+}
+
+#[cfg(all(test, feature = "voice-local"))]
+mod held_key {
+    use super::*;
+    const HERE: Target = Target {
+        project: 1,
+        chat: 0,
+        stamp: 5,
+        turn: None,
+        project_turn: None,
+    };
+
+    // A session whose key went down `ago` milliseconds before now.
+    fn held(ago: u64) -> (Session, u64) {
+        let mut s = Session::default();
+        assert_eq!(s.handle(Input::KeyDown, HERE, ""), Effect::None);
+        let hold = s.active.as_mut().unwrap();
+        hold.key = Some(Instant::now() - Duration::from_millis(ago));
+        let id = hold.id;
+        (s, id)
+    }
+
+    #[test]
+    fn a_held_key_dictates_like_a_held_button_and_only_its_release_ends_it() {
+        let (mut s, id) = held(1500);
+        assert!(s.by_key() && s.holding(Mode::Dictate) && !s.pointer_held(Mode::Dictate));
+        // A repeated press and a release of the button leave it running.
+        s.handle(Input::KeyDown, HERE, "");
+        s.handle(Input::Release(Mode::Dictate), HERE, "");
+        assert!(s.active.is_some_and(|h| h.id == id && !h.released));
+        assert!(!s.transcribing());
+        assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
+        assert!(s.transcribing() && s.by_key());
+        assert_eq!(s.event(id, 1, true, HERE, "hello"), Effect::Insert(5, "hello"));
+        assert!(!s.by_key() && !s.transcribing());
+        assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
+
+        // The key coming up does not end a hold that something else started.
+        s.begin(Mode::Dictate, HERE, false).unwrap();
+        s.handle(Input::KeyUp, HERE, "");
+        assert!(s.active.is_some_and(|h| !h.released) && !s.by_key());
+    }
+
+    #[test]
+    fn a_tap_or_an_ordinary_shortcut_leaves_no_trace() {
+        let (mut s, _) = held(40);
+        assert!(s.brief());
+        assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
+        assert!(s.active.is_none());
+        // The key typed a character, so the draft moved on before the release.
+        let typed = Target { stamp: 6, ..HERE };
+        let (mut s, _) = held(600);
+        assert!(s.brief());
+        assert_eq!(s.handle(Input::KeyUp, typed, ""), Effect::None);
+        assert!(s.active.is_none());
+        // Longer than that, somebody was speaking and hears what was lost.
+        let (mut s, _) = held(1500);
+        assert!(!s.brief());
+        assert!(matches!(
+            s.handle(Input::KeyUp, typed, ""),
+            Effect::Cancelled(_)
+        ));
+        // Nothing to dictate into, for example while an input method composes.
+        let mut s = Session::default();
+        let composing = Target { stamp: 0, ..HERE };
+        assert_eq!(s.handle(Input::KeyDown, composing, ""), Effect::None);
+        assert!(s.active.is_none());
+    }
+
+    #[test]
+    fn finished_words_are_kept_when_their_place_is_gone_and_never_inserted() {
+        for now in [
+            Target { project: 2, ..HERE },
+            Target { chat: 1, ..HERE },
+            Target { stamp: 0, ..HERE },
+            Target { stamp: 6, ..HERE },
+        ] {
+            let (mut s, id) = held(1500);
+            s.handle(Input::KeyUp, HERE, "");
+            assert_eq!(s.event(id, 1, false, now, "hel"), Effect::None);
+            assert_eq!(s.event(id, 2, true, now, "hello"), Effect::Keep("hello"));
+            assert!(s.active.is_none());
+            for (words, why) in [(" ", Refusal::NoSpeech), ("a\0", Refusal::Unreadable)] {
+                let (mut s, id) = held(1500);
+                s.handle(Input::KeyUp, HERE, "");
+                assert_eq!(s.event(id, 1, true, now, words), Effect::Refused(why));
+            }
+            // Before the release nothing is finished, so nothing is kept.
+            let (mut s, id) = held(1500);
+            assert_eq!(
+                s.event(id, 1, true, now, "hello"),
+                Effect::Refused(Refusal::Changed)
+            );
+        }
+    }
+
+    #[test]
+    fn a_conversation_ignores_the_dictation_key() {
+        for input in [Input::KeyDown, Input::KeyUp] {
+            assert_eq!(HandsFree::control(input, true), Control::Ignore);
         }
     }
 }

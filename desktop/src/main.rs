@@ -7,6 +7,8 @@ mod closing;
 mod conversation;
 #[cfg(any(target_os = "linux", feature = "window-trial"))]
 mod decision;
+#[cfg(feature = "voice-local")]
+mod dictation_key;
 mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
@@ -160,6 +162,8 @@ actions!(
 
 #[cfg(feature = "voice-demo")]
 actions!(axio, [DemoDictate, DemoQuestion, DemoCancel, DemoStatus]);
+#[cfg(feature = "voice-local")]
+actions!(axio, [HoldDictate]);
 
 #[derive(Clone)]
 enum Command {
@@ -210,6 +214,13 @@ enum Command {
     ResetLayout,
     #[cfg(feature = "voice-demo")]
     Voice(voice::Input),
+    // Copy the words that could not be inserted, or let them go.
+    #[cfg(feature = "voice-demo")]
+    KeptWords(bool),
+    #[cfg(feature = "voice-local")]
+    AllowMicrophone,
+    #[cfg(feature = "voice-local")]
+    ToggleDictationKey,
     #[cfg(feature = "voice-local")]
     VoiceSetup,
     #[cfg(feature = "voice-local")]
@@ -404,6 +415,9 @@ impl Notice {
 enum VoiceMessage {
     Status,
     Text(String),
+    Kept,
+    #[cfg(feature = "voice-local")]
+    Microphone(speech::Access),
 }
 
 struct Axio {
@@ -426,6 +440,16 @@ struct Axio {
     replies: conversation::Replies,
     #[cfg(feature = "voice-demo")]
     voice_message: Option<VoiceMessage>,
+    // Dictated words whose place in the draft changed. Held in memory only.
+    #[cfg(feature = "voice-demo")]
+    kept_words: Option<String>,
+    #[cfg(feature = "voice-local")]
+    space_key: bool,
+    // Space, once it has started a hold, until it comes up again.
+    #[cfg(feature = "voice-local")]
+    key_down: bool,
+    #[cfg(feature = "voice-local")]
+    modifiers: gpui::Modifiers,
     editor: Editor,
     document: Editor,
     output: Option<Editor>,
@@ -583,11 +607,18 @@ impl Axio {
             editor.view.reserve_action::<DemoCancel>();
             #[cfg(axio_appkit)]
             editor.view.reserve_action::<DemoStatus>();
+            #[cfg(axio_apple_voice)]
+            editor.view.reserve_action::<HoldDictate>();
             cx.observe_window_activation(window, |app, window, cx| {
                 if !window.is_window_active() {
                     app.drop_voice();
                     #[cfg(feature = "voice-local")]
-                    app.interrupt_reply();
+                    {
+                        // The other window receives these keys coming up.
+                        app.key_down = false;
+                        app.modifiers = Default::default();
+                        app.interrupt_reply();
+                    }
                     cx.notify();
                 }
             })
@@ -759,6 +790,14 @@ impl Axio {
             recording: false,
             #[cfg(feature = "voice-demo")]
             voice_message: None,
+            #[cfg(feature = "voice-demo")]
+            kept_words: None,
+            #[cfg(feature = "voice-local")]
+            space_key: false,
+            #[cfg(feature = "voice-local")]
+            key_down: false,
+            #[cfg(feature = "voice-local")]
+            modifiers: Default::default(),
             editor,
             document,
             output: None,
@@ -1252,9 +1291,14 @@ impl Axio {
     #[cfg(feature = "voice-demo")]
     fn voice_allowed(&self, window: &Window) -> bool {
         #[cfg(feature = "voice-local")]
-        if !self.voice_controls {
+        if !self.voice_controls && !self.voice.by_key() {
             return false;
         }
+        self.can_dictate(window)
+    }
+
+    #[cfg(feature = "voice-demo")]
+    fn can_dictate(&self, window: &Window) -> bool {
         window.is_window_active()
             && self.project().chat().agent.pending_review().is_none()
             && !self.decision_pending(window)
@@ -1288,7 +1332,10 @@ impl Axio {
             }
             return;
         }
-        if !self.voice_allowed(window) {
+        let allowed = self.voice_allowed(window);
+        #[cfg(feature = "voice-local")]
+        let allowed = allowed || matches!(input, Input::KeyDown) && self.can_dictate(window);
+        if !allowed {
             self.drop_voice();
             return;
         }
@@ -1314,7 +1361,7 @@ impl Axio {
         #[cfg(feature = "voice-local")]
         if matches!(
             input,
-            Input::Press(_) | Input::Toggle(_) | Input::Typed | Input::Cancel
+            Input::Press(_) | Input::Toggle(_) | Input::Typed | Input::Cancel | Input::KeyDown
         ) {
             self.interrupt_reply();
         }
@@ -1361,10 +1408,25 @@ impl Axio {
     // stopped there is nothing left to report again.
     #[cfg(feature = "voice-demo")]
     fn drop_voice(&mut self) {
+        #[cfg(feature = "voice-local")]
+        if self.voice.transcribing() {
+            return;
+        }
+        self.stop_voice();
+    }
+
+    #[cfg(feature = "voice-demo")]
+    fn stop_voice(&mut self) {
         let Some(lost) = self.voice.loss() else {
             return;
         };
+        #[cfg(feature = "voice-local")]
+        let shortcut = self.voice.brief();
         self.cancel_voice();
+        #[cfg(feature = "voice-local")]
+        if shortcut {
+            return;
+        }
         // This announcement can cut off the one for the review that caused it.
         let review = self.project().chat().agent.pending_review().is_some();
         self.voice_message(if review {
@@ -1391,6 +1453,14 @@ impl Axio {
     }
 
     #[cfg(feature = "voice-demo")]
+    fn keep_words(&mut self, words: &str) {
+        self.kept_words = Some(words.to_owned());
+        #[cfg(axio_appkit)]
+        transcript::announce(ui::KEPT_WORDS);
+        self.voice_message = Some(VoiceMessage::Kept);
+    }
+
+    #[cfg(feature = "voice-demo")]
     fn apply_voice(
         &mut self,
         effect: voice::Effect<'_>,
@@ -1407,8 +1477,13 @@ impl Axio {
                     self.capture_prompt();
                     voice::insert_feedback(limited)
                 } else {
-                    "The prompt changed. Try dictating again.".to_owned()
+                    self.keep_words(text);
+                    return;
                 }
+            }
+            Effect::Keep(text) => {
+                self.keep_words(text);
+                return;
             }
             #[cfg(feature = "voice-local")]
             Effect::EndConversation(why) => {
@@ -1516,7 +1591,10 @@ impl Axio {
             if matches!(cmd, Command::Voice(_)) {
                 return;
             }
-            self.voice_message = None;
+            // Kept words stay on offer until they are copied or dismissed.
+            if !matches!(self.voice_message, Some(VoiceMessage::Kept)) {
+                self.voice_message = None;
+            }
             self.drop_voice();
         }
         if matches!(
@@ -1838,6 +1916,7 @@ impl Axio {
                 #[cfg(feature = "voice-local")]
                 Command::ToggleReplies
                 | Command::ToggleInterruption
+                | Command::ToggleDictationKey
                 | Command::ToggleShortReplies => true,
                 _ => false,
             };
@@ -1928,6 +2007,21 @@ impl Axio {
         match cmd {
             #[cfg(feature = "voice-demo")]
             Command::Voice(input) => self.demo(input, window, cx),
+            #[cfg(feature = "voice-demo")]
+            Command::KeptWords(copy) => {
+                self.voice_message = None;
+                if let Some(words) = self.kept_words.take()
+                    && copy
+                {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(words));
+                    self.tell("Dictated words copied.");
+                }
+                self.focus_editor(window, cx);
+            }
+            #[cfg(feature = "voice-local")]
+            Command::AllowMicrophone => self.allow_microphone(window, cx),
+            #[cfg(feature = "voice-local")]
+            Command::ToggleDictationKey => self.toggle_dictation_key(),
             #[cfg(feature = "voice-local")]
             Command::StartConversation => self.start_conversation(window, cx),
             #[cfg(feature = "voice-local")]
@@ -1938,7 +2032,7 @@ impl Axio {
             Command::ToggleVoice => {
                 if cfg!(feature = "voice-integrated") && !self.decision_pending(window) {
                     self.interrupt_reply();
-                    self.cancel_voice();
+                    self.drop_voice();
                     self.voice_controls = !self.voice_controls;
                     self.tell(if self.voice_controls {
                         "Local voice selected. Mic off until you hold a button or start a conversation."
