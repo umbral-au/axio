@@ -12,6 +12,7 @@ import io
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -97,6 +98,11 @@ class Install(unittest.TestCase):
         curl.write_text(CURL, encoding="utf-8", newline="\n")
         curl.chmod(0o755)
 
+    def unix(self, block):
+        """What is pasted into a Unix shell. A computer's startup files can put
+        their own folders first, so the stand-ins go first once it is open."""
+        return f'PATH={shlex.quote(str(self.root / "bin"))}:$PATH\n{block}exit\n'
+
     def paste(self, shell, arguments, text):
         home = str(self.root / "home")
         env = dict(os.environ, HOME=home, LOCALAPPDATA=home, HISTFILE="",
@@ -105,11 +111,14 @@ class Install(unittest.TestCase):
         # A window somebody opens finds its own modules. The path of another
         # PowerShell, which CI runs in, hides Get-FileHash from the older one.
         env.pop("PSMODULEPATH", None)
-        return subprocess.run(
+        output = subprocess.run(
             [shell, *arguments], input=text.encode(), cwd=self.root / "work", env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60, check=False,
             start_new_session=True,
         ).stdout.decode("utf-8", "replace")
+        self.assertTrue((self.root / "release/asked").is_file(),
+                        f"A real download was tried instead of the stand-in:\n{output}")
+        return output
 
     def each(self, check):
         """Run `check` for every install block and each shell here that can
@@ -121,7 +130,7 @@ class Install(unittest.TestCase):
                     continue
                 place = (self.program if language == "powershell"
                          else self.app if "ditto " in block else self.command)
-                text = f"{WEB}{block}\n" if language == "powershell" else f"{block}exit\n"
+                text = f"{WEB}{block}\n" if language == "powershell" else self.unix(block)
                 for name, arguments in shells.items():
                     if shell := shutil.which(name):
                         ran = True
@@ -193,6 +202,22 @@ class Install(unittest.TestCase):
 
         for missing in ("SHA256SUMS", "axio-*"):
             self.each(check)
+
+    @unittest.skipIf(os.name == "nt", "a Unix shell")
+    def test_a_shell_with_a_path_of_its_own_still_gets_the_stand_ins(self):
+        """The startup files of some computers put their own folders first."""
+        other = self.root / "other"
+        other.mkdir()
+        (other / "curl").write_text("#!/bin/sh\nexit 22\n", encoding="utf-8")
+        shell = self.root / "shell"
+        shell.write_text(f'#!/bin/sh\nPATH="{other}:$PATH" exec {shutil.which("bash")} "$@"\n',
+                         encoding="utf-8")
+        for path in (other / "curl", shell):
+            path.chmod(0o755)
+        block, versions = next(it for it in installs("sh") if SYSTEM in it[0])
+        release(self.root / "release", versions[0])
+        output = self.paste(shell, SHELLS["sh"]["bash"], self.unix(block))
+        self.assertEqual(self.command.read_bytes(), NEW, output)
 
 
 class Paste(unittest.TestCase):
