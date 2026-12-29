@@ -96,7 +96,7 @@ adds its entry under Unreleased.
 
 - Axio no longer deletes a turn's folder or says that the turn ended
   when it can't check whether its agent still works. You can still stop
-  the turn or quit. [`axio runs`](README.md#turns-from-desktop) lists it
+  the turn or quit. [`axio runs`](README.md#sessions) lists it
   as `unknown`
   ([#252](https://github.com/umbral-au/axio/pull/252)).
 - The questions in Desktop that delete a chat, a file or your edits, and
