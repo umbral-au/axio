@@ -53,7 +53,7 @@ fn both_agents_are_listed_with_what_they_need_next() {
             "next": "Install Codex so that `codex` runs in a terminal.",
             "modes": ["read", "review", "alone"],
             "can": {"resume": true, "steer": true, "pictures": true, "plan": true,
-                "effort": true, "reasons": false, "usage": true, "read_only": true}})
+                "effort": true, "reasons": false, "usage": true, "read_only": false}})
     );
 
     program(&w, "claude", "echo '9.8.7 (Claude Code)'", IN);
