@@ -10,7 +10,7 @@ mod tests;
 
 pub use control::{Action, Note, Pulls, SHOW, branch};
 pub use gh::Pull;
-#[cfg(any(test, feature = "window-trial"))]
+#[cfg(any(all(test, unix), feature = "window-trial"))]
 pub use gh::State;
 #[cfg(test)]
 pub use gh::sample;

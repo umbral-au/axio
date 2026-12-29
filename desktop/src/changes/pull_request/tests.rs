@@ -130,8 +130,13 @@ fn says_whether_gh_is_absent_signed_out_or_ready() {
     );
     let said = Trouble::SignedOut("github.com".into()).say();
     assert!(said.contains("run gh auth login in a terminal"));
-    fs::remove_file(sea.file("gh")).unwrap();
-    assert_eq!(sea.look().unwrap_err(), Trouble::Missing);
+    // Only Git is there. The usual folders may hold a real gh.
+    let few = sea.file("few");
+    fs::create_dir(&few).unwrap();
+    script(&few.join("git"), "exec /usr/bin/git \"$@\"\n");
+    let tools = Tools::new(few, &sea.out.0);
+    let said = look(&tools, &sea.work.0, None, &Stop::default()).unwrap_err();
+    assert_eq!(said, Trouble::Missing);
     // A gh that the project brings along is never started.
     let own = sea.work.0.join("bin");
     fs::create_dir(&own).unwrap();
