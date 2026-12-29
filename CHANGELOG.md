@@ -17,6 +17,11 @@ adds its entry under Unreleased.
 
 ### Added
 
+- [One heading for a project and its worktrees](desktop/README.md#one-project-with-several-worktrees)
+  in Desktop. Each chat that works in a worktree shows its branch, and
+  several can work at once in their own folders. Closing the project
+  closes its worktrees after one question. Folders and branches stay on
+  disk ([#247](https://github.com/umbral-au/axio/pull/247)).
 - [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
   prompt or the scratchpad in Desktop. Hold right Option on a Mac, right
   Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
@@ -97,7 +102,9 @@ adds its entry under Unreleased.
 - The questions in Desktop that delete a chat, a file or your edits, and
   the one that lets a chat search the web, open with the keyboard on the
   button that does nothing. In the Mac's own dialog, Space pressed the
-  other one ([#244](https://github.com/umbral-au/axio/pull/244)).
+  other one ([#244](https://github.com/umbral-au/axio/pull/244)). So do
+  those that remove a project, its recovery copies or a queued message
+  ([#247](https://github.com/umbral-au/axio/pull/247)).
 - Smaller things that got in the way in [Desktop](desktop/README.md)
   ([#244](https://github.com/umbral-au/axio/pull/244)):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
