@@ -336,6 +336,8 @@ fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
             "stream-json",
             "--permission-prompt-tool",
             "stdio",
+            "--setting-sources",
+            "user",
             "--permission-mode",
             "default",
             "--model",
