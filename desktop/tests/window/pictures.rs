@@ -119,6 +119,17 @@ async fn in_view(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         waiting(handle, cx, 3 + n as usize).await;
         draw(handle, cx);
         assert!(whole(cx, 2 + n as usize), "picture {n} is out of sight");
+        // Its preview is read from memory a moment later.
+        let wide = |cx: &mut AsyncApp| {
+            let item = |app: &Axio, _: &_| app.shelf.scroll.bounds_for_item(2 + n as usize);
+            handle.read_with(cx, item).unwrap().unwrap().size.width
+        };
+        let first = wide(cx);
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+        draw(handle, cx);
+        assert_eq!(first, wide(cx), "picture {n} got wider in the row");
     }
     assert!(!whole(cx, 0), "all five fit, so this checks nothing");
     focus(cx, 0);

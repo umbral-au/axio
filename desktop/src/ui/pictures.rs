@@ -42,10 +42,14 @@ pub(super) fn row(
         place
             .aria_label(name.clone())
             .when(roomy, |s| {
+                // GPUI knows its shape only once it is read, and the row has
+                // scrolled to it by then.
+                let tall = height - below - px(8.);
+                let wide = tall * (picture.width as f32 / picture.height as f32);
                 s.child(
                     gpui::img(picture.preview.clone())
-                        .max_w(px(96.))
-                        .h(height - below - px(8.))
+                        .w(wide.min(px(96.)))
+                        .h(tall)
                         .object_fit(gpui::ObjectFit::Contain),
                 )
             })
