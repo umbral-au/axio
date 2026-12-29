@@ -164,7 +164,7 @@ actions!(
     ]
 );
 
-actions!(axio, [HoldDictate, CancelVoice]);
+actions!(axio, [HoldDictate, HeldSpace, CancelVoice]);
 #[cfg(feature = "voice-local")]
 actions!(axio, [DemoDictate, DemoQuestion, DemoStatus]);
 
@@ -457,8 +457,7 @@ struct Axio {
     kept_words: Option<String>,
     writing: writing::Writing,
     space_key: bool,
-    // Space, once it has started a hold, until it comes up again.
-    key_down: bool,
+    space: dictation_key::Space,
     modifiers: gpui::Modifiers,
     editor: Editor,
     document: Editor,
@@ -617,13 +616,14 @@ impl Axio {
             }
             editor.view.reserve_action::<CancelVoice>();
             editor.view.reserve_action::<HoldDictate>();
+            editor.view.reserve_action::<HeldSpace>();
         }
         {
             cx.observe_window_activation(window, |app, window, cx| {
                 if !window.is_window_active() {
                     app.drop_voice();
                     // The other window receives these keys coming up.
-                    app.key_down = false;
+                    app.space.reset();
                     app.modifiers = Default::default();
                     #[cfg(feature = "voice-local")]
                     app.interrupt_reply();
@@ -801,7 +801,7 @@ impl Axio {
             kept_words: None,
             writing: Default::default(),
             space_key: false,
-            key_down: false,
+            space: Default::default(),
             modifiers: Default::default(),
             editor,
             document,

@@ -317,6 +317,13 @@ impl Session {
             .is_some_and(|h| !h.released && h.key.is_some_and(|at| at.elapsed() < BRIEF))
     }
 
+    // The key came up a while ago, which was only known now.
+    pub fn held_until(&mut self, ago: Duration) {
+        if let Some(at) = self.active.as_mut().and_then(|h| h.key.as_mut()) {
+            *at += ago;
+        }
+    }
+
     // Recording has ended and only the words are missing. Nothing that
     // happens in the window can change what was said.
     pub fn transcribing(&self) -> bool {

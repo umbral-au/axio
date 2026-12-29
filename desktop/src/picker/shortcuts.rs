@@ -136,6 +136,10 @@ impl Picker {
             ..Default::default()
         };
         for binding in keys::bindings() {
+            // It only keeps the dictation key's repeats out of the draft.
+            if binding.action().as_any().is::<HeldSpace>() {
+                continue;
+            }
             let name = binding.action().name();
             let name = title(name.rsplit("::").next().unwrap_or(name));
             let context = binding
