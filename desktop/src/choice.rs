@@ -81,6 +81,12 @@ fn provider(spec: &str) -> &str {
     spec.split_once(':').map_or("", |(name, _)| name)
 }
 
+/// Whether Axio offers the web search of the model's provider, which only
+/// goes with an API key of the provider itself.
+pub fn searches(spec: &str) -> bool {
+    matches!(provider(spec), "openai" | "anthropic")
+}
+
 impl Catalogue {
     /// Reads the list and settings that apply in `root`, as a turn would.
     pub fn load(exe: &Path, root: &Path) -> Result<Self, &'static str> {
@@ -289,6 +295,19 @@ impl Plan {
             0 => {}
             1 => self.detail += &format!("\nPictures: 1 goes to {to} with your message"),
             n => self.detail += &format!("\nPictures: {n} go to {to} with your message"),
+        }
+        Ok(self)
+    }
+    /// Lets the turn search the web, if Axio offers that for the model.
+    pub fn searching(mut self, on: bool) -> Result<Self, String> {
+        if on && !searches(&self.spec) {
+            return Err(format!(
+                "{} can't search the web through Axio. Choose another model or switch web search off for this chat.",
+                self.spec
+            ));
+        }
+        if on {
+            self.detail += "\nWeb search: on, at most 5 searches for this message";
         }
         Ok(self)
     }

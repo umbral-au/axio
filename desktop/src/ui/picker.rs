@@ -273,6 +273,7 @@ impl Axio {
                 | Command::RememberProject(_) => Icon::Folder,
                 Command::ForgetRecent(_) | Command::DeleteFile => Icon::Close,
                 Command::Terminal => Icon::Terminal,
+                Command::WebSearch => Icon::Search,
                 Command::Choose(_) | Command::Access => Icon::Chat,
                 Command::NewChat => Icon::Note,
                 Command::Chat(..)

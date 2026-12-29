@@ -12,6 +12,7 @@ fn about(mode: Mode) -> About {
         session: None,
         used: "Sample model".into(),
         started: SystemTime::now(),
+        web_search: false,
         known: true,
     }
 }

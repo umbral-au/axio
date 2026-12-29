@@ -40,6 +40,7 @@ pub(crate) fn left_behind(
         session: session.map(str::to_owned),
         used: String::new(),
         started: SystemTime::now(),
+        web_search: false,
         known: true,
     };
     let (mut run, mut record, _errors) = run::Run::create(data, &about, &[]).unwrap();
@@ -1355,6 +1356,14 @@ fn usage_and_cost_are_the_ones_the_engine_reports_and_never_a_sum() {
         shown(usage.clone(), Value::Null),
         "12,830 tokens in (420 cached) · 49 out"
     );
+    for (searches, text) in [(0, ""), (1, " · 1 web search"), (3, " · 3 web searches")] {
+        let mut usage = usage.clone();
+        usage["web_searches"] = searches.into();
+        assert_eq!(
+            shown(usage, Value::Null),
+            format!("12,830 tokens in (420 cached) · 49 out{text}")
+        );
+    }
     for (usd, text) in [
         (0., "$0"),
         (0.00001, "<$0.0001"),
@@ -2380,7 +2389,7 @@ fn an_allowed_command_runs_again_word_for_word_and_nothing_else_does() {
     next.allowed.clone_from(&a.allowed);
     assert!(asks_until_done(&mut next).is_empty());
     assert_eq!(next.last().tools[0].result, "Done");
-    next.agree(Mode::Review);
+    let _ = next.agree(Mode::Review);
     assert_eq!(next.allowed(), None);
 }
 
@@ -2404,7 +2413,7 @@ fn an_allowed_command_never_passes_a_deny_rule() {
 fn an_allowed_command_stays_in_its_chat() {
     let mut p = crate::Project::default();
     let agent = &mut p.chat_mut().agent;
-    agent.agree(Mode::Review);
+    let _ = agent.agree(Mode::Review);
     agent.allowed.push("cargo test".into());
     p.new_chat();
     assert!(p.chat().agent.access == Some(Mode::Review));
@@ -2798,4 +2807,147 @@ fn the_engine_keeps_every_picture_that_desktop_prepares() {
         .unwrap();
     assert!(agent.history[0].pictures.is_empty() && agent.history[0].shown.len() == 3);
     finish(&mut agent);
+}
+
+fn searched(id: u64, query: &str, status: &str, pages: Value) -> [Value; 2] {
+    let item = |query: &str, status: &str, pages: Value| serde_json::json!({"type":"web_search","query":query,"status":status,"sources":pages});
+    [
+        serde_json::json!({"type":"item.started","id":id,"item":item("", "running", serde_json::json!([]))}),
+        serde_json::json!({"type":"item.completed","id":id,"item":item(query, status, pages),"stop":null}),
+    ]
+}
+
+#[test]
+fn a_web_search_shows_its_words_and_links_to_its_pages() {
+    let page = |url: &str, title: &str| serde_json::json!({"url":url,"title":title});
+    let many = serde_json::json!([
+        page("https://www.example.com/a?b=c", "Tide tables"),
+        // The engine sends no such address. One that arrives leads nowhere.
+        page("javascript:alert(1)", "Run"),
+        page("https://user@example.net/", "Sign in"),
+        page("https://docs.example.org:8443/b", ""),
+        page("http://example.net", "Moon\u{202e}\nphases"),
+        page("https://example.edu/d", "Waves"),
+    ]);
+    let mut events = Vec::from(searched(1, "tide `times`\n# Darwin", "done", many));
+    events.extend(searched(
+        2,
+        "",
+        "done",
+        serde_json::json!([page("https://example.com/long/page", "")]),
+    ));
+    events.extend(searched(3, "later", "later", serde_json::json!([])));
+    events.extend(searched(4, "too much", "failed", serde_json::json!([])));
+    let mut chat = shown_turn(&events);
+    let first = "Web search tide `times` # Darwin · Done";
+    let rest = [
+        "Web page example.com/long/page · Done",
+        "Web search too much · Failed",
+    ];
+    assert_eq!(
+        below(&chat),
+        [
+            &*format!(
+                "{first}   example.com   docs.example.org:8443   example.net   Show all 4 pages"
+            ),
+            rest[0],
+            rest[1]
+        ]
+    );
+    assert_eq!(
+        hrefs(&chat, "example.com"),
+        ["https://www.example.com/a?b=c"]
+    );
+    assert_eq!(
+        hrefs(&chat, "example.com/long/page"),
+        ["https://example.com/long/page"]
+    );
+    assert_eq!(hrefs(&chat, "Show all 4 pages"), ["axio:step/0/1"]);
+
+    assert!(chat.agent.history[0].toggle(1));
+    assert!(!chat.agent.history[0].toggle(2), "it has nothing to show");
+    assert_eq!(
+        below(&chat),
+        [
+            &*format!("{first}   Hide pages"),
+            "Tide tables   example.com",
+            "docs.example.org:8443",
+            "Moon phases   example.net",
+            "Waves   example.edu",
+            rest[0],
+            rest[1]
+        ]
+    );
+    assert_eq!(hrefs(&chat, "Moon phases"), ["http://example.net"]);
+}
+
+#[test]
+fn a_web_search_that_never_ended_did_not_act() {
+    let mut answer = begun();
+    feed(&mut answer, &searched(1, "tide", "done", Value::Null)[..1]);
+    assert_eq!(answer.status, "Searching the web");
+    answer.settle();
+    assert_eq!(answer.tools[0].result, "Outcome unknown");
+    assert!(answer.notice.is_empty());
+}
+
+#[test]
+fn web_search_belongs_to_one_chat_and_ends_with_work_without_asking() {
+    let mut p = crate::Project::default();
+    let agent = &mut p.chat_mut().agent;
+    assert!(!agent.web_search(), "it is off by default");
+    agent.set_web_search(true);
+    assert!(!agent.agree(Mode::Review) && agent.web_search());
+    assert!(!agent.agree(Mode::ReadOnly) && agent.web_search());
+    p.new_chat();
+    assert!(!p.chat().agent.web_search(), "a new chat starts without it");
+    p.choose_chat(0);
+    let agent = &mut p.chat_mut().agent;
+    assert!(agent.web_search());
+    assert!(agent.agree(Mode::Alone), "the user has to be told");
+    assert!(!agent.web_search());
+    agent.set_web_search(true);
+    assert!(!agent.web_search(), "it is not offered there");
+    assert!(!agent.agree(Mode::Review));
+    assert!(!agent.web_search(), "only the user switches it on again");
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn the_engine_takes_the_switch_from_the_turns_folder() {
+    let (dir, data) = (fixture(), fixture());
+    let script = serde_json::json!({"replies":[[
+        {"web_search":{"query":"tide","sources":[{"url":"https://example.com/a","title":"Tides"}]}},
+        {"text":"High at noon."},
+    ]]});
+    let turn = |mode, web| {
+        let file = data.join("script.json");
+        std::fs::write(&file, script.to_string()).unwrap();
+        let engine = std::env::var_os("AXIO_TEST_ENGINE").unwrap();
+        let mut cmd = command(Path::new(&engine), &dir, None, mode);
+        cmd.env_clear()
+            .env("HOME", &*data)
+            .env("AXIO_DIR", &*data)
+            .env("AXIO_DEV_SCRIPT", file)
+            .env("PATH", "/usr/bin:/bin");
+        let mut a = Agent {
+            web,
+            ..Default::default()
+        };
+        a.start(cmd, mode, String::new(), "When is high tide?")
+            .unwrap();
+        let about = a.flight.as_ref().unwrap().run.dir().join("about");
+        let about: Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
+        assert!(asks_until_done(&mut a).is_empty());
+        (about["web_search"].clone(), a)
+    };
+    let (sent, a) = turn(Mode::Review, true);
+    assert_eq!(sent, true);
+    assert_eq!(a.last().status, "Complete", "{}", a.last().diagnostic);
+    let step = &a.last().tools[0];
+    assert_eq!((step.name, &*step.target), ("Web search", "tide"));
+    // Even a chat that was given both by mistake never sends both.
+    let (sent, a) = turn(Mode::Alone, true);
+    assert_eq!(sent, false);
+    assert_eq!(a.last().status, "Complete", "{}", a.last().diagnostic);
 }

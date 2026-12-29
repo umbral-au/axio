@@ -186,8 +186,47 @@ pub struct Step {
     pub(crate) folded: bool,
     // The user asked for the opposite of what a step shows by itself.
     pub(crate) flipped: bool,
+    /// What a web search found, or the one page it opened.
+    pub pages: Vec<Page>,
 }
+
+/// A page on the web, whose title and address its owner chose.
+#[derive(Debug, Clone)]
+pub struct Page {
+    pub url: String,
+    pub title: String,
+    pub host: String,
+}
+impl Page {
+    // The engine sends only plain web addresses. The host is what the user
+    // goes by, so anything else is left out here too.
+    fn parse(v: &Value) -> Option<Self> {
+        let url = v["url"].as_str()?;
+        let rest = (url.strip_prefix("https://")).or_else(|| url.strip_prefix("http://"))?;
+        let host = rest.split(['/', '?', '#']).next()?;
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':');
+        if !host.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || !host.chars().all(plain)
+            || !url.chars().all(|c| c.is_ascii_graphic())
+        {
+            return None;
+        }
+        Some(Self {
+            url: url.into(),
+            title: one_line(v["title"].as_str().unwrap_or_default(), 100),
+            host: host.strip_prefix("www.").unwrap_or(host).into(),
+        })
+    }
+}
+
 impl Step {
+    /// How many pages a web search shows by itself.
+    pub const PAGES: usize = 3;
+
+    /// Whether a web search lists all of its pages.
+    pub fn listed(&self) -> bool {
+        self.flipped && self.pages.len() > Self::PAGES
+    }
     pub fn searched(&self) -> bool {
         matches!(self.name, "Find files" | "Search files")
     }
@@ -209,6 +248,7 @@ impl std::hash::Hash for Step {
         (self.name, &self.target, &self.file, self.id).hash(state);
         (self.result, self.output.len(), self.all).hash(state);
         (self.folded, self.flipped, self.unasked).hash(state);
+        self.pages.len().hash(state);
     }
 }
 
@@ -488,7 +528,7 @@ impl Answer {
             let count = steps.iter().take_while(|step| step.folded).count();
             let open = steps[..count].iter().any(|step| step.flipped);
             steps[..count].iter_mut().for_each(|s| s.flipped = !open);
-        } else if steps[0].output.is_empty() {
+        } else if steps[0].output.is_empty() && steps[0].pages.len() <= Step::PAGES {
             return false;
         } else {
             steps[0].flipped = !steps[0].flipped;
@@ -570,6 +610,45 @@ impl Answer {
                 } else {
                     self.unlisted.push(id);
                 }
+            }
+            "item.started" if v["item"]["type"] == "web_search" => {
+                self.status = "Searching the web";
+                let id = v["id"].as_u64().ok_or(())?;
+                if self.tools.len() < STEPS {
+                    self.tools.push(Step {
+                        name: "Web search",
+                        id,
+                        ..Default::default()
+                    });
+                } else {
+                    self.unlisted.push(id);
+                }
+            }
+            "item.completed" if v["item"]["type"] == "web_search" => {
+                let (id, item) = (v["id"].as_u64().ok_or(())?, &v["item"]);
+                // It runs in the next reply, which has a step for it.
+                if item["status"] == "later" {
+                    self.tools.retain(|s| s.id != id);
+                    self.unlisted.retain(|other| *other != id);
+                } else if let Some(step) = self.tools.iter_mut().find(|s| s.id == id) {
+                    let pages = item["sources"].as_array().map_or(&[][..], Vec::as_slice);
+                    step.pages = pages.iter().filter_map(Page::parse).collect();
+                    // These words left this machine, so more of them show
+                    // than of what a call acts on.
+                    step.target = one_line(item["query"].as_str().unwrap_or_default(), 300);
+                    if step.target.is_empty()
+                        && let [page] = &step.pages[..]
+                    {
+                        step.name = "Web page";
+                        let address = page.url.split_once("://").map_or("", |(_, rest)| rest);
+                        step.target = one_line(address, 80);
+                    }
+                    step.result = match item["status"].as_str() {
+                        Some("done") => "Done",
+                        _ => "Failed",
+                    };
+                }
+                self.status = "Thinking";
             }
             // The arguments are complete only once the call is.
             "item.completed" if v["item"]["type"] == "tool_call" => {
@@ -890,6 +969,11 @@ fn spent(usage: &Value, cost: &Value) -> String {
         let unit = if parts.is_empty() { " tokens" } else { "" };
         parts.push(format!("{}{unit} out", grouped(output)));
     }
+    match count("web_searches").unwrap_or_default() {
+        0 => {}
+        1 => parts.push("1 web search".into()),
+        n => parts.push(format!("{} web searches", grouped(n))),
+    }
     if cost["source"] == "estimate"
         && let Some(usd) = cost["usd"].as_f64().filter(|n| (0. ..1e9).contains(n))
     {
@@ -1073,6 +1157,7 @@ struct Flight {
     over: Arc<AtomicBool>,
     events: Receiver<run::Output>,
     mode: Mode,
+    web: bool,
     // When it was sent, if an earlier window sent it.
     sent: Option<SystemTime>,
     // The last question the user had seen when they let the turn work without
@@ -1164,6 +1249,9 @@ pub struct Agent {
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
+    // The user switched web search on for this chat. Never saved, and never
+    // on while its turns work without asking.
+    web: bool,
     // Commands the user allowed in this chat, word for word. Never saved.
     allowed: Vec<String>,
     /// The provider the user agreed to send this folder's work to.
@@ -1278,6 +1366,7 @@ impl Agent {
             session: self.session.clone(),
             used,
             started: SystemTime::now(),
+            web_search: self.web && mode != Mode::Alone,
             known: true,
         };
         let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
@@ -1360,6 +1449,7 @@ impl Agent {
             over: over.clone(),
             events,
             mode: about.mode,
+            web: about.web_search,
             sent,
             kept,
             stopped: None,
@@ -1512,10 +1602,31 @@ impl Agent {
     }
 
     /// Records what the user lets this chat's turns do. Commands they allowed
-    /// before belong to the earlier choice.
-    pub fn agree(&mut self, mode: Mode) {
+    /// before belong to the earlier choice. True if that switched web search
+    /// off: a page could try to make the model act, and nobody would be asked.
+    #[must_use]
+    pub fn agree(&mut self, mode: Mode) -> bool {
         self.access = Some(mode);
         self.allowed.clear();
+        mode == Mode::Alone && std::mem::take(&mut self.web)
+    }
+
+    /// Whether the running turn may search the web, or else the next one.
+    pub fn web_search(&self) -> bool {
+        self.flight.as_ref().map_or(self.web, |f| f.web)
+    }
+
+    /// Whether the user can switch it on or off. A chat whose model has no
+    /// such search only gets to switch it off.
+    pub fn offers_web_search(&self) -> bool {
+        let model = self.choice.model.as_deref();
+        self.access != Some(Mode::Alone)
+            && !self.running()
+            && (self.web || model.is_none_or(crate::choice::searches))
+    }
+
+    pub fn set_web_search(&mut self, on: bool) {
+        self.web = on && self.access != Some(Mode::Alone);
     }
 
     /// How many commands run in this chat without a question, in words.

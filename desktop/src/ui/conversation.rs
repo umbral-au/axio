@@ -89,15 +89,7 @@ fn hold(
 
 impl Axio {
     pub(super) fn compact_prompt(&self, window: &Window) -> bool {
-        let width = window.viewport_size().width;
-        let sidebar = if self.sidebar {
-            sidebar_width(self.sidebar_width, width)
-        } else {
-            px(0.)
-        };
-        self.project().dock.is_some()
-            || width - sidebar < px(720.) * self.text_size.factor()
-            || work::scripted()
+        self.narrow_prompt(window) || work::scripted()
     }
 
     pub(super) fn conversation_hint(&self) -> &'static str {

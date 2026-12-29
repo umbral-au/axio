@@ -266,3 +266,29 @@ fn bundled_engine_listing_is_understood() {
     assert_eq!(list.default_model(), Some("openai:gpt-6-luna"));
     assert!(list.levels(&Choice::default()).unwrap().contains(&"xhigh"));
 }
+
+#[test]
+fn only_a_provider_with_its_own_key_searches_the_web() {
+    let list = unset();
+    for (spec, offered) in [
+        ("openai:gpt-tide", true),
+        ("anthropic:claude-reef", true),
+        ("chatgpt:gpt-tide", false),
+        ("opencode-go:kelp", false),
+        ("cove:shell", false),
+    ] {
+        assert_eq!(searches(spec), offered, "{spec}");
+        let Ok(plan) = list.plan(&choose(spec, None)) else {
+            continue;
+        };
+        let without = plan.searching(false).unwrap().detail();
+        assert!(!without.contains("Web search"));
+        match list.plan(&choose(spec, None)).unwrap().searching(true) {
+            Ok(plan) => assert!(
+                offered && plan.detail().contains("Web search: on"),
+                "{spec}"
+            ),
+            Err(why) => assert!(!offered && why.starts_with(spec), "{why}"),
+        }
+    }
+}

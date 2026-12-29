@@ -6,7 +6,7 @@ pub use reading::Reading;
 
 use super::{
     agent::{
-        Answer, Piece, STEPS, Step,
+        Answer, Page, Piece, STEPS, Step,
         redact::{around, left_out},
     },
     markdown::{self, Block, Kind, Run},
@@ -293,7 +293,10 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
             if !step.target.is_empty() {
                 runs.push(Run::new(" ", 0));
                 // The leading `./` keeps a file name from reading as an action.
-                let href = step.file.as_ref().map(|file| format!("./{file}"));
+                let href = match &step.pages[..] {
+                    [page] if step.name == "Web page" => Some(page.url.clone()),
+                    _ => step.file.as_ref().map(|file| format!("./{file}")),
+                };
                 runs.push(Run {
                     text: step.target.clone(),
                     style: markdown::CODE,
@@ -310,6 +313,9 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
                     markdown::WARNING
                 };
                 runs.push(Run::new(format!(" · {}", step.result), style));
+            }
+            if step.name == "Web search" {
+                pages(&mut runs, step, &toggle);
             }
             if !step.output.is_empty() {
                 let words = if step.open() {
@@ -328,6 +334,34 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
     }
     if !lines.is_empty() {
         out.push(Block::new(Kind::Label, lines));
+    }
+}
+
+// The pages a web search found, as links that name their host.
+fn pages(runs: &mut Vec<Run>, step: &Step, toggle: &impl Fn(&str, &Step) -> [Run; 2]) {
+    let link = |words: &str, page: &Page| Run::link(words, page.url.clone());
+    if step.listed() {
+        runs.extend(toggle("Hide pages", step));
+        for page in &step.pages {
+            runs.push(Run::new("\n", 0));
+            if page.title.is_empty() {
+                runs.push(link(&page.host, page));
+            } else {
+                runs.push(link(&page.title, page));
+                runs.push(Run::new(format!("   {}", page.host), markdown::MUTED));
+            }
+        }
+        return;
+    }
+    for page in step.pages.iter().take(Step::PAGES) {
+        runs.push(Run::new("   ", 0));
+        runs.push(link(&page.host, page));
+    }
+    if step.pages.len() > Step::PAGES {
+        runs.extend(toggle(
+            &format!("Show all {} pages", step.pages.len()),
+            step,
+        ));
     }
 }
 

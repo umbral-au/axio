@@ -2781,6 +2781,44 @@ impl Axio {
         }
     }
 
+    /// Whether the prompt has little room beside it.
+    fn narrow_prompt(&self, window: &Window) -> bool {
+        let width = window.viewport_size().width;
+        let sidebar = if self.sidebar {
+            sidebar_width(self.sidebar_width, width)
+        } else {
+            px(0.)
+        };
+        self.project().dock.is_some() || width - sidebar < px(720.) * self.text_size.factor()
+    }
+
+    /// Whether the chat may search the web, next to what else it may do. It
+    /// always shows while that is on.
+    fn web_status(&self, compact: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let agent = &self.project().chat().agent;
+        let on = agent.web_search();
+        if self.index == 0 || self.local_composer() || compact && !on {
+            return None;
+        }
+        let label = if on {
+            "Web search on"
+        } else {
+            "Web search off"
+        };
+        let status = row().flex_shrink_0().mr(px(8.));
+        if !agent.offers_web_search() {
+            return on.then(|| status.child(muted(label)));
+        }
+        let search = button("web-search", label, Icon::Search, Command::WebSearch, cx);
+        Some(
+            status.child(
+                search
+                    .text_size(type_size(12.))
+                    .when(on, |s| s.text_color(STATUS_INFO_FG)),
+            ),
+        )
+    }
+
     pub(super) fn local_composer(&self) -> bool {
         #[cfg(feature = "voice-local")]
         {
@@ -3158,6 +3196,7 @@ impl Axio {
                     && window.viewport_size().width > px(840.) * self.text_size.factor(),
                 |s| s.child(muted("↑  Recall prompt").mr(px(8.))),
             )
+            .children(self.web_status(self.narrow_prompt(window), cx))
             .child(self.access_status(cx));
         #[cfg(not(feature = "voice-local"))]
         let context = self.dictation_row(context, cx);

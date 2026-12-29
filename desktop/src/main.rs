@@ -293,6 +293,7 @@ enum Command {
     Stop,
     Model,
     Access,
+    WebSearch,
     Choose(choice::Pick),
     NewChat,
     Chat(usize, usize),
@@ -2339,6 +2340,7 @@ impl Axio {
             }
             Command::Model => self.choose_model(window, cx),
             Command::Access => self.choose_access(window, cx),
+            Command::WebSearch => self.choose_web_search(window, cx),
             Command::Choose(pick) => self.choose_for_chat(pick, window, cx),
             Command::QueueFollowUp | Command::NextFollowUp | Command::SendQueued
                 if self.index == 0 =>

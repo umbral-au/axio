@@ -292,7 +292,8 @@ impl Axio {
             }
             let plan = list
                 .map_err(str::to_owned)
-                .and_then(|list| list.plan(choice)?.with(message.pictures.len()));
+                .and_then(|list| list.plan(choice)?.with(message.pictures.len()))
+                .and_then(|plan| plan.searching(app.project().chat().agent.web_search()));
             match plan {
                 Ok(plan) => app.confirm_turn(Some(plan), window, cx),
                 Err(e) => app.fail(e),

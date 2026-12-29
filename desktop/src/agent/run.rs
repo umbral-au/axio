@@ -39,6 +39,8 @@ pub struct About {
     /// The model and level it was sent with.
     pub used: String,
     pub started: SystemTime,
+    /// Whether the user switched web search on for the chat.
+    pub web_search: bool,
     /// Whether this version knows how to read and answer the turn. One that
     /// it does not know can only be named and stopped.
     pub known: bool,
@@ -60,6 +62,7 @@ impl About {
                 "width": p.width,
                 "height": p.height,
             })).collect::<Vec<_>>(),
+            "web_search": self.web_search,
             "project": self.project.to_string_lossy(),
             "session": self.session,
             "used": self.used,
@@ -93,6 +96,7 @@ impl About {
                     Some((side("width")?, side("height")?))
                 })
                 .collect(),
+            web_search: v["web_search"] == true,
             project: text("project").ok_or_else(damaged)?.into(),
             session: text("session"),
             used: text("used").unwrap_or_default(),

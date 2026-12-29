@@ -226,8 +226,10 @@ impl Axio {
         {
             return self.watch_work(window, cx);
         }
-        let choice = &self.projects[i].work.chats[n].agent.choice;
-        match list.map_err(str::to_owned).and_then(|l| l.plan(choice)) {
+        let agent = &self.projects[i].work.chats[n].agent;
+        let plan = (list.map_err(str::to_owned))
+            .and_then(|list| list.plan(&agent.choice)?.searching(agent.web_search()));
+        match plan {
             Ok(plan) => self.send_planned(i, n, Some(plan), window, cx),
             Err(e) => self.keep_queued(i, n, &e, window, cx),
         }

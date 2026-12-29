@@ -29,6 +29,8 @@ struct Facts {
     rules_stay: bool,
     /// Prompts here have recovery copies.
     recovery: bool,
+    /// This chat may search the web.
+    searches: bool,
 }
 
 /// A remembered choice was made with the project's own rules in force. If
@@ -72,6 +74,9 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
         None => {
             parts.push("The local scripted provider will run through the bundled engine.".into())
         }
+    }
+    if facts.searches {
+        parts.push("Web search is off in the new folder until you switch it on there.".into());
     }
     if facts.recovery {
         parts.push("Draft recovery is on here, so it turns on for the new folder too.".into());
@@ -179,6 +184,7 @@ impl Axio {
         let root = project.root.clone();
         let unsaved = project.buffers.values().any(project::Buffer::dirty);
         let recovery = project.drafts.is_some();
+        let searches = project.chat().agent.web_search();
         let prompt = launch.prompt.text.clone();
         let wanted = name.clone();
         let check = cx.background_executor().spawn(async move {
@@ -191,6 +197,7 @@ impl Axio {
                 rules_stay: task::settings_stay(&task),
                 task,
                 recovery,
+                searches,
             })
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -375,7 +382,8 @@ impl Axio {
         }
         let agent = &mut project.chat_mut().agent;
         agent.choice = choice;
-        agent.agree(mode);
+        agent.set_web_search(false);
+        let _ = agent.agree(mode);
         let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
         agent.consent = Some(provider.into());
         self.display(window, cx);
@@ -437,6 +445,7 @@ mod tests {
             changed,
             rules_stay,
             recovery,
+            searches: recovery,
         };
         let plain = facts(false, false, false);
         let text = detail(&plain, &[Mode::Alone], None);
@@ -450,11 +459,17 @@ mod tests {
         ] {
             assert!(text.contains(part), "missing {part:?} in {text}");
         }
-        for part in ["uncommitted", RULES_STAY, "recovery"] {
+        for part in ["uncommitted", RULES_STAY, "recovery", "Web search"] {
             assert!(!text.contains(part), "{part:?} in {text}");
         }
         let text = detail(&facts(true, true, true), &modes(None, true), None);
-        for part in ["Choose what", "uncommitted", RULES_STAY, "recovery"] {
+        for part in [
+            "Choose what",
+            "uncommitted",
+            RULES_STAY,
+            "recovery",
+            "Web search is off",
+        ] {
             assert!(text.contains(part), "missing {part:?} in {text}");
         }
     }

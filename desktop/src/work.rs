@@ -979,6 +979,9 @@ impl Axio {
             choices.push(PromptButton::new("Review actions"));
             choices.push(PromptButton::new("Work without asking"));
             detail.push_str(&format!("\n\n{REMEMBERED}"));
+            if self.project().chat().agent.web_search() {
+                detail.push_str(&format!("\n\n{UNSEARCHES}"));
+            }
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
@@ -1009,12 +1012,16 @@ impl Axio {
                 }
                 // Read only was the one choice while another chat runs, so it
                 // says nothing about the turns after this one.
+                let mut unsearched = false;
                 if can_review {
                     let agent = &mut app.project_mut().chat_mut().agent;
-                    agent.agree(mode);
+                    unsearched = agent.agree(mode);
                     agent.consent = Some(provider);
                 }
                 app.start_turn(mode, plan.as_ref(), message, window, cx);
+                if unsearched && app.project().chat().agent.running() {
+                    app.tell(UNSEARCHED);
+                }
             });
         })
         .detach();
@@ -1095,11 +1102,16 @@ impl Axio {
         let allowed = agent.allowed().map_or(String::new(), |allowed| {
             format!(", {allowed}. Any choice here takes that back.")
         });
+        let search = if agent.web_search() {
+            format!("\n\n{UNSEARCHES}")
+        } else {
+            String::new()
+        };
         let decision = window.prompt(
             PromptLevel::Info,
             "What may this chat do?",
             Some(&format!(
-                "Now: {now}{allowed}\n\n{ACCESS}\n\nThis sends nothing."
+                "Now: {now}{allowed}\n\n{ACCESS}{search}\n\nThis sends nothing."
             )),
             &[
                 PromptButton::cancel("Cancel"),
@@ -1128,8 +1140,59 @@ impl Axio {
                 if agent.running() {
                     return;
                 }
-                agent.agree(mode);
-                app.tell(format!("This chat: {}. Nothing sent.", mode.label()));
+                let unsearched = agent.agree(mode);
+                let mut said = format!("This chat: {}. Nothing sent.", mode.label());
+                if unsearched {
+                    said = format!("{said} {UNSEARCHED}");
+                }
+                app.tell(said);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Switches web search on for this chat, once the user knows what that
+    /// means, or off. It sends nothing.
+    pub fn choose_web_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.decision_pending(window) {
+            return;
+        }
+        let agent = &mut self.project_mut().chat_mut().agent;
+        if !agent.offers_web_search() {
+            return;
+        }
+        if agent.web_search() {
+            agent.set_web_search(false);
+            self.tell("Web search is off for this chat. Nothing sent.");
+            return cx.notify();
+        }
+        let (index, selected) = (self.index, self.project().selected);
+        let decision = window.prompt(
+            PromptLevel::Info,
+            "Let this chat search the web?",
+            Some(SEARCHING),
+            &[
+                PromptButton::cancel("Cancel"),
+                PromptButton::new("Switch on"),
+            ],
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let on = matches!(decision.await, Ok(1));
+            let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                if !on || app.index != index || app.project().selected != selected {
+                    return;
+                }
+                app.focus_editor(window, cx);
+                let agent = &mut app.project_mut().chat_mut().agent;
+                if !agent.offers_web_search() {
+                    return;
+                }
+                agent.set_web_search(true);
+                app.tell("Web search is on for this chat. Nothing sent.");
                 cx.notify();
             });
         })
@@ -1139,6 +1202,9 @@ impl Axio {
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+const SEARCHING: &str = "The model decides when to search and writes the words itself. They go to your model's provider and its search. They can contain something from this chat or your project, and Axio shows them after each search.\n\nAt most 5 searches for each message. Each one costs about $0.01 on top of the tokens.\n\nA web page can try to make the model do something. So a chat that works without asking cannot search the web.\n\nThis needs an OpenAI or Anthropic API key. It does not work with a ChatGPT plan. It stays on for this chat until you switch it off or close the project.\n\nThis sends nothing.";
+const UNSEARCHES: &str = "Web search is on for this chat. Work without asking switches it off.";
+const UNSEARCHED: &str = "Web search is off now, because this chat works without asking.";
 const ALLOWING: &str = "It runs now. From then on Axio runs exactly this command without asking when the agent wants it in this chat, until you close the project. The command can do something else once the files it uses have changed.\n\nIt runs with your account permissions, including access beyond this folder. Output can go to the provider. Your deny rules still apply.";
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
 

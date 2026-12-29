@@ -1003,6 +1003,14 @@ impl Axio {
                     access.map_or("Asks when you send", agent::Mode::label),
                     Access,
                 );
+                if p.chat().agent.offers_web_search() {
+                    let on = p.chat().agent.web_search();
+                    add(
+                        "Search the web in this chat…",
+                        if on { "On" } else { "Off" },
+                        WebSearch,
+                    );
+                }
             }
             if !work::scripted() && !p.chat().agent.running() {
                 let choice = &p.chat().agent.choice;
