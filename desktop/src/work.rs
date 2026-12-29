@@ -1134,19 +1134,16 @@ impl Axio {
         }
         let detail = searching(agent.choice.model.as_deref());
         let (index, selected) = (self.index, self.project().selected);
-        let decision = window.prompt(
-            PromptLevel::Info,
+        let decision = decision::ask(
             "Let this chat search the web?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Switch on"),
-            ],
+            &detail,
+            vec![("Switch on", ())],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let on = matches!(decision.await, Ok(1));
+            let on = decision.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if !on || app.index != index || app.project().selected != selected {

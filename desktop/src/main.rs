@@ -1291,19 +1291,17 @@ impl Axio {
         let index = self.index;
         let active = self.project().active.clone();
         let draft = buf.text.clone();
-        let answer = window.prompt(
-            PromptLevel::Warning,
+        let answer = decision::ask_or(
+            "Keep edits",
             "Discard edits and reload this file?",
-            Some("This replaces only the current file’s unsaved edits with the version on disk."),
-            &[
-                PromptButton::cancel("Keep edits"),
-                PromptButton::new("Discard and reload"),
-            ],
+            "This replaces only the current file’s unsaved edits with the version on disk.",
+            vec![("Discard and reload", ())],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let discard = matches!(answer.await, Ok(1));
+            let discard = answer.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if !discard {

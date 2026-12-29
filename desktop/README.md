@@ -1529,10 +1529,11 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Settings. That sends nothing.
 
-A question that gives an agent rights or sends something opens inside the
-window, with the keyboard on **Cancel**. Return, Space or a key you hold
-down gives and sends nothing. Tab moves to the other answers, and a short
-press of Space or Return chooses one.
+A question that gives an agent rights, sends something, or deletes a chat,
+a file or edits opens inside the window. The keyboard starts on the button
+that does nothing, so Return, Space or a key you hold down gives, sends
+and deletes nothing. Tab moves to the other answers, and a short press of
+Space or Return chooses one.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules

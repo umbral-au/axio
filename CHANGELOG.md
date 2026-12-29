@@ -94,6 +94,10 @@ adds its entry under Unreleased.
 
 ### Fixed
 
+- The questions in Desktop that delete a chat, a file or your edits, and
+  the one that lets a chat search the web, open with the keyboard on the
+  button that does nothing. In the Mac's own dialog, Space pressed the
+  other one ([#244](https://github.com/umbral-au/axio/pull/244)).
 - Smaller things that got in the way in [Desktop](desktop/README.md)
   ([#244](https://github.com/umbral-au/axio/pull/244)):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.

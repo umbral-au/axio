@@ -130,12 +130,10 @@ async fn web_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         command: Command,
         choice: usize,
     ) {
-        handle
-            .update(cx, |app, w, cx| {
-                app.act(command, w, cx);
-                assert!(app.confirming && w.has_active_prompt());
-            })
-            .unwrap();
+        shipped(handle, cx, |app, w, cx| {
+            app.act(command, w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+        });
         draw(handle, cx);
         answer(handle, cx, choice).await;
     }

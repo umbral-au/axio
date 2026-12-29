@@ -1,5 +1,5 @@
-//! A question whose answer gives an agent rights is Axio's own on every
-//! system, and a stray key gives nothing.
+//! A question whose answer gives an agent rights or deletes work is Axio's own
+//! on every system, and a stray key does neither.
 use super::clicks::draw;
 use super::list_key;
 use crate::{
@@ -98,7 +98,7 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-async fn chosen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<Mode> {
+async fn answered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let end = Instant::now() + Duration::from_secs(3);
     while handle.read_with(cx, |app, _| app.confirming).unwrap() {
         assert!(Instant::now() < end, "the question stayed open");
@@ -106,6 +106,10 @@ async fn chosen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<Mode> {
             .timer(Duration::from_millis(5))
             .await;
     }
+}
+
+async fn chosen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<Mode> {
+    answered(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(!w.has_active_prompt());
@@ -161,6 +165,46 @@ fn menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!((app.index, app.project().selected), before);
         })
         .unwrap();
+}
+
+// What an answer deletes for good is as safe from a stray key.
+async fn deletes(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let path = handle
+        .update(cx, |app, w, cx| {
+            let path = app.project().root.join("wreck.txt");
+            std::fs::write(&path, "old wreck\n").unwrap();
+            app.act(Command::File("wreck.txt".into()), w, cx);
+            let edited = "edit old wreck\n";
+            assert!(app.document.recover(app.document.revision(), edited));
+            path
+        })
+        .unwrap();
+    // Whether the edits, then the file, are still there.
+    let edits = |app: &Axio, _: &std::path::Path| app.document.text().contains("edit ");
+    let file = |_: &Axio, path: &std::path::Path| path.exists();
+    type Kept = fn(&Axio, &std::path::Path) -> bool;
+    let questions: [(fn() -> Command, Kept); 2] = [
+        (|| Command::Reload, edits),
+        (|| Command::DeleteRow("wreck.txt".into()), file),
+    ];
+    for (n, (command, kept)) in questions.into_iter().enumerate() {
+        for key in ["space", "enter", "escape", "tab"] {
+            handle
+                .update(cx, |app, w, cx| {
+                    app.act(command(), w, cx);
+                    assert!(app.confirming && w.has_active_prompt(), "question {n}");
+                })
+                .unwrap();
+            draw(handle, cx);
+            hold(handle, cx, key, 0);
+            if key == "tab" {
+                hold(handle, cx, "space", 0);
+            }
+            answered(handle, cx).await;
+            let left = handle.read_with(cx, |app, _| kept(app, &path)).unwrap();
+            assert_eq!(left, key != "tab", "{key} on question {n}");
+        }
+    }
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -237,6 +281,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         hold(handle, cx, "space", 0);
         assert!(chosen(handle, cx).await == Some(mode), "answer {n}");
     }
+    deletes(handle, cx).await;
     cx.update(decision::everywhere);
-    eprintln!("Rights passed. A stray key gave none, and each answer gave its own.");
+    eprintln!("Rights passed. A stray key gave and deleted nothing. Each answer gave its own.");
 }
