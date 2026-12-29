@@ -140,7 +140,7 @@ adds its entry under Unreleased.
   loses it. If the engine doesn't start, the message goes back first. After
   a crash at that moment it can show in Activity as a turn that could not
   start. Axio never sends it again by itself
-  ([#248](https://github.com/umbral-au/axio/pull/248)).
+  ([#249](https://github.com/umbral-au/axio/pull/249)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 
