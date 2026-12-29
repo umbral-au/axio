@@ -571,11 +571,12 @@ impl Axio {
         .detach();
     }
 
-    /// Reads again which branch a worktree is on, after something that could
-    /// have changed it. Git isn't started for this.
-    pub fn refresh_branch(&self, index: usize, cx: &mut Context<Self>) {
-        let p = &self.projects[index];
-        if !p.git {
+    /// Reads whose worktree a folder is and on which branch, after something
+    /// that could have changed it. Git isn't started for this. The disk may be
+    /// slow, so the window doesn't wait for it.
+    pub fn refresh_branch(&mut self, index: usize, cx: &mut Context<Self>) {
+        let p = &mut self.projects[index];
+        if !p.git || !p.linking.begin() {
             return;
         }
         let (root, folder) = (p.root.clone(), p.root.clone());
@@ -583,11 +584,16 @@ impl Axio {
             .background_executor()
             .spawn(async move { group::Linked::read(&folder) });
         cx.spawn(async move |this, cx| {
-            let linked = read.await;
+            let found = read.await;
             let _ = this.update(cx, |app, cx| {
                 let p = &mut app.projects[index];
-                if p.root == root && p.linked != linked {
-                    p.linked = linked;
+                if p.root != root {
+                    return;
+                }
+                if p.linking.end() {
+                    app.refresh_branch(index, cx);
+                }
+                if group::relate(&mut app.projects, index, found, app.index) {
                     cx.notify();
                 }
             });

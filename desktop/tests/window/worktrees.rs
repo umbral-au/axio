@@ -180,12 +180,27 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
     );
 }
 
+// Waits until Axio knows which open folders are worktrees of another one.
+async fn records(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while handle
+        .read_with(cx, |app, _| app.projects.iter().any(|p| p.linking.runs()))
+        .unwrap()
+    {
+        assert!(std::time::Instant::now() < end, "Records were not read");
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(10))
+            .await;
+    }
+}
+
 // The project and its worktree share one heading. The keyboard goes through
 // their chats in the order of the list.
 async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx: &mut AsyncApp) {
     use super::clicks::{drawn, press};
     use crate::group;
     let on_screen = |app: &Axio| (app.index, app.project().selected);
+    records(handle, cx).await;
     let (before, tree, rows) = handle
         .update(cx, |app, w, cx| {
             if app.index != original {
@@ -258,6 +273,7 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
 async fn close_all(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
     use crate::group;
     use crate::window_trial::interaction::{draw, wait_for_answer};
+    records(handle, cx).await;
     let roots: Vec<_> = handle
         .update(cx, |app, w, cx| {
             app.act(Command::Project(original), w, cx);

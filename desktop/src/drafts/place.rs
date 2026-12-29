@@ -497,7 +497,8 @@ impl Axio {
         let Some(row) = self.projects[slot].absent.clone() else {
             return;
         };
-        let mut p = Project::with_files(row.path, files, linked);
+        let mut p = Project::with_files(row.path, files);
+        p.linked = linked;
         p.check_recovery();
         self.add_project(p, window, cx);
         // Never take the window from someone who has started something else.

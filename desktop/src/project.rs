@@ -71,6 +71,7 @@ pub struct Project {
     pub git: bool,
     /// Whose linked worktree this folder is, from Git's own records.
     pub linked: Option<crate::group::Linked>,
+    pub linking: crate::group::Reads,
     pub files: tree::Tree,
     pub file_scan: Option<gpui::Task<()>>,
     pub editor_scan: Option<gpui::Task<()>>,
@@ -1046,18 +1047,16 @@ impl Project {
     pub fn open(root: &Path) -> io::Result<Self> {
         let root = root.canonicalize()?;
         let files = Self::list(&root)?;
-        let linked = crate::group::Linked::read(&root);
-        Ok(Self::with_files(root, files, linked))
+        Ok(Self::with_files(root, files))
     }
     // Separate from the project so a slow folder can be read on a worker.
     pub fn list(root: &Path) -> io::Result<Files> {
         Files::default().scan(root).read()
     }
-    pub fn with_files(root: PathBuf, files: Files, linked: Option<crate::group::Linked>) -> Self {
+    pub fn with_files(root: PathBuf, files: Files) -> Self {
         let mut project = Self {
             root,
             files,
-            linked,
             ..Self::default()
         };
         project.git = project.root.join(".git").symlink_metadata().is_ok();

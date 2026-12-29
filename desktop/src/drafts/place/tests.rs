@@ -377,7 +377,8 @@ fn the_last_window_opens_its_worktrees_under_their_project_again() {
         let (files, linked) = probe(&base, &row.path).unwrap();
         projects.push(Project {
             keep: Some(row.keep),
-            ..Project::with_files(row.path, files, linked)
+            linked,
+            ..Project::with_files(row.path, files)
         });
     }
     assert_eq!(crate::group::members(&projects, 2), [2, 1, 3]);

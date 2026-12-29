@@ -1152,6 +1152,7 @@ impl Axio {
                 };
                 let home = group::home(&self.projects, self.index);
                 self.projects[home].collapsed = false;
+                self.refresh_branch(self.index, cx);
                 self.project_mut().review = false;
                 self.sidebar = true;
                 true

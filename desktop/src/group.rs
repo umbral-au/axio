@@ -61,6 +61,46 @@ impl Linked {
     }
 }
 
+/// Lets one reading of a folder's records run at a time, so that an older one
+/// never replaces a newer one. All that is asked for meanwhile is one more.
+#[derive(Default)]
+pub struct Reads {
+    runs: bool,
+    again: bool,
+}
+
+impl Reads {
+    /// Whether to start a reading now.
+    pub fn begin(&mut self) -> bool {
+        self.again = self.runs;
+        !std::mem::replace(&mut self.runs, true)
+    }
+    /// Whether another one was asked for since.
+    pub fn end(&mut self) -> bool {
+        self.runs = false;
+        std::mem::take(&mut self.again)
+    }
+    #[cfg(any(test, feature = "navigation-trial"))]
+    pub fn runs(&self) -> bool {
+        self.runs
+    }
+}
+
+/// Takes what a reading found, and says whether that is new. The project on
+/// screen stays in sight if it moves under a folded heading.
+pub fn relate(projects: &mut [Project], i: usize, found: Option<Linked>, index: usize) -> bool {
+    if projects[i].linked == found {
+        return false;
+    }
+    let before = home(projects, i);
+    projects[i].linked = found;
+    let after = home(projects, i);
+    if i == index && after != before {
+        projects[after].collapsed = false;
+    }
+    true
+}
+
 const NAMED: usize = 8;
 
 fn line(path: &Path) -> Option<String> {
@@ -307,6 +347,14 @@ pub(crate) mod tests {
         fs::write(link, format!("gitdir: {}\n", admin.display())).unwrap();
     }
 
+    /// Opens a folder and reads its relation, as the window does after it.
+    pub(crate) fn opened(root: &Path) -> Project {
+        let mut project = Project::open(root).unwrap();
+        assert!(project.linked.is_none(), "read while the window waits");
+        project.linked = Linked::read(&project.root);
+        project
+    }
+
     fn name(root: &Path) -> Option<String> {
         Linked::read(&root.canonicalize().unwrap()).map(|linked| linked.name)
     }
@@ -485,12 +533,37 @@ pub(crate) mod tests {
         fs::write(admin.join("commondir"), "../..\n").unwrap();
         let read = Linked::read(&tree).unwrap();
         assert_eq!(read.name, "tide");
-        let projects = [
-            Project::default(),
-            Project::open(&main).unwrap(),
-            Project::open(&tree).unwrap(),
-        ];
+        let projects = [Project::default(), opened(&main), opened(&tree)];
         assert_eq!(members(&projects, 1), [1, 2]);
+    }
+
+    #[test]
+    fn one_reading_runs_at_a_time_and_is_repeated_once() {
+        let mut reads = Reads::default();
+        assert!(reads.begin() && reads.runs());
+        // Whatever is asked for meanwhile, however often, is one more reading.
+        assert!(!reads.begin() && !reads.begin());
+        assert!(reads.end() && !reads.runs());
+        assert!(reads.begin());
+        assert!(!reads.end() && !reads.runs());
+    }
+
+    #[test]
+    fn a_worktree_on_screen_stays_in_sight_when_it_joins_its_project() {
+        let mut projects = projects();
+        let linked = projects[1].linked.take();
+        projects[2].collapsed = true;
+        assert!(!relate(&mut projects, 1, None, 1), "nothing new");
+        assert!(relate(&mut projects, 1, linked.clone(), 1));
+        assert_eq!(home(&projects, 1), 2);
+        assert!(!projects[2].collapsed);
+        // Another branch leaves a folded heading folded.
+        projects[2].collapsed = true;
+        let renamed = Some(self::linked("/work/reef", "renamed"));
+        assert!(relate(&mut projects, 1, renamed, 1) && projects[2].collapsed);
+        // So does one that joins behind the project on screen.
+        assert!(relate(&mut projects, 1, None, 3));
+        assert!(relate(&mut projects, 1, linked, 3) && projects[2].collapsed);
     }
 
     fn chat(title: &str) -> crate::project::Chat {
@@ -783,7 +856,7 @@ pub(crate) mod tests {
         link(&base.join("reef"), &base.join("one"), "tide");
         let mut projects = vec![Project::default()];
         for folder in ["reef", "one"] {
-            projects.push(Project::open(&base.join(folder)).unwrap());
+            projects.push(opened(&base.join(folder)));
         }
         assert_eq!(members(&projects, 1), [1, 2]);
         let mut engines = Vec::new();
@@ -812,7 +885,7 @@ pub(crate) mod tests {
         link(&base.join("reef"), &base.join("two"), "shore");
         let mut projects = vec![Project::default()];
         for folder in ["one", "part", "two"] {
-            projects.push(Project::open(&base.join(folder)).unwrap());
+            projects.push(opened(&base.join(folder)));
         }
         let homes = |projects: &[Project]| {
             let homes = (0..projects.len()).map(|i| home(projects, i));
@@ -820,7 +893,7 @@ pub(crate) mod tests {
         };
         assert_eq!(homes(&projects), [0, 1, 2, 3]);
         assert_eq!(branch(&projects, 1), None);
-        projects.push(Project::open(&base.join("reef")).unwrap());
+        projects.push(opened(&base.join("reef")));
         assert_eq!(homes(&projects), [0, 4, 2, 4, 4]);
         assert_eq!(members(&projects, 4), [4, 1, 3]);
         assert_eq!(members(&projects, 2), [2]);
