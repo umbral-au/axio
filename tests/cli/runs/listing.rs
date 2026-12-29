@@ -43,12 +43,16 @@ fn sent(w: &Workspace, mode: &str, age: Duration) -> Value {
 }
 
 fn launch(w: &Workspace, id: &str, about: &Value, calls: Value) -> Turn {
+    launch_in(w, &w.work(), id, about, calls)
+}
+
+fn launch_in(w: &Workspace, folder: &Path, id: &str, about: &Value, calls: Value) -> Turn {
     let replies = json!([calls, [{"text":"finished"}]]);
     w.put("script.json", &json!({ "replies": replies }).to_string());
     let dir = prepare(w, id, about);
     keep(&dir, 0);
     Turn {
-        child: start(&mut engine(w, id, &dir)),
+        child: start(engine(w, id, &dir).current_dir(folder)),
         dir,
     }
 }
@@ -162,7 +166,10 @@ fn stopping_ends_one_turn_and_approves_nothing() {
     let about = sent(&w, "review", minutes(1));
     let mut one = launch(&w, "turn-one", &about, json!([write()]));
     one.asked(1);
-    let mut other = launch(&w, "turn-other", &about, json!([write()]));
+    // Two turns that may change files need a folder each.
+    let folder = w.0.join("other");
+    fs::create_dir(&folder).unwrap();
+    let mut other = launch_in(&w, &folder, "turn-other", &about, json!([write()]));
     other.asked(1);
 
     // Never guesses which one was meant.

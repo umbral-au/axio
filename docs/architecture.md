@@ -101,6 +101,16 @@ request changes runs alone in that project until its child exits.
 Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
+The engine holds the same rule across windows. Before it sends anything it
+[locks the folder](../crates/axio-runtime/src/folders.rs) it works in, by
+its real path, with a file in `folders` in the data folder. A turn that may
+change files holds the lock alone. Turns that only read share it. If
+another turn has the folder, the new one says so in `errors`, exits 2 and
+sends nothing. The lock outlasts a crash of the engine until the
+[watcher](#process-door-and-shell-tool) has ended its commands. It covers one folder,
+not the ones inside or around it, and only turns that Desktop starts: a
+command in a terminal is the user's own hand.
+
 A turn that can change something [asks first](../src/ask/desktop.rs).
 Each `desktop.review` event carries a numbered request and, in
 `preview`, the full file hunk or foreground command. A hunk may be up to
@@ -2388,7 +2398,8 @@ SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU and SIGPIPE
 and starts a session of its own, so neither Axio's terminal nor a
 signal sent to Axio's process group reaches it. It closes every
 descriptor it inherited except its socket, which is close-on-exec, so
-commands never hold it. On Linux it is named `axio-watcher`; on macOS it
+commands never hold it, and the lock on the folder of a turn from
+Desktop. On Linux it is named `axio-watcher`; on macOS it
 shows Axio's command line. Three other designs were considered. A
 watcher for each command would fork again for every command that runs
 beside another, and costs the same when commands run one at a time.
