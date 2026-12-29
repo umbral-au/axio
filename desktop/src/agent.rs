@@ -1095,10 +1095,6 @@ fn hint(text: &str) -> Option<&'static str> {
             "Another Axio process has this chat open. Finish or close it there, then try again.",
         ),
         (
-            "Another turn is working in this folder",
-            "Another turn is working in this folder. Wait until it is done or stop it, then send your message again.",
-        ),
-        (
             "No model is configured",
             "No model is configured. Choose a model for this chat or set a default for Axio.",
         ),
@@ -1148,6 +1144,11 @@ fn hint(text: &str) -> Option<&'static str> {
         ),
         ("API key", NO_KEY),
         ("auth set", NO_KEY),
+        // Whole and last, as a warning can quote any words of a settings file.
+        (
+            "Another turn is working in this folder. Wait until it is done or stop it, then try again.",
+            "Another turn is working in this folder. Wait until it is done or stop it, then send your message again.",
+        ),
     ];
     HINTS
         .iter()
