@@ -1163,6 +1163,17 @@ impl Feed {
                 }
                 continue;
             }
+            // On Windows another thread writes, and only this tells whether
+            // it could.
+            match stdin.as_mut().poll_flush(cx) {
+                Poll::Pending => return true,
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Poll::Ready(Err(_)) => {
+                    self.close();
+                    return false;
+                }
+            }
             if self.ending {
                 self.close();
                 return true;
