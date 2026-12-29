@@ -137,22 +137,24 @@ impl Project {
             return Ok(0);
         };
         let mut store = active.store.lock().map_err(|_| reject())?;
+        let skipped = self.write_recovery(&mut store, closing)?;
+        store.closed = closing;
+        Ok(skipped)
+    }
+    fn write_recovery(&self, store: &mut Store, closing: bool) -> io::Result<usize> {
         if store.closed {
             return Err(reject());
         }
-        let result = store.update(Batch::collect(self), now());
-        if closing && result.is_ok() {
-            if !store.layout_enabled && store.entries.is_empty() && store.layout.is_none() {
-                // Keep the user's choice through a clean close, without any
-                // project path, layout, prompt or edit in the record.
-                store.version = store.replace(
-                    &serde_json::json!({"project":store.id(),"version":1,"edits":{},"drafts_only":now()}),
-                    MAX_DISK,
-                )?;
-            }
-            store.closed = true;
+        let skipped = store.update(Batch::collect(self), now())?;
+        if closing && !store.layout_enabled && store.entries.is_empty() && store.layout.is_none() {
+            // Keep the user's choice through a clean close, without any
+            // project path, layout, prompt or edit in the record.
+            store.version = store.replace(
+                &serde_json::json!({"project":store.id(),"version":1,"edits":{},"drafts_only":now()}),
+                MAX_DISK,
+            )?;
         }
-        result
+        Ok(skipped)
     }
     pub(super) fn forget(&mut self, data: &Path) -> io::Result<()> {
         if let Some(active) = &self.drafts {
@@ -198,14 +200,6 @@ impl Project {
         } else {
             "Recovery stays on disk. Any unsaved work without a recovery copy will be lost."
         })
-    }
-    // After a close that another project of the same heading prevented.
-    pub(super) fn reopen_recovery(&self) {
-        if let Some(active) = &self.drafts
-            && let Ok(mut store) = active.store.lock()
-        {
-            store.closed = false;
-        }
     }
     #[cfg(test)]
     pub(super) fn close_preserving_data(&mut self) -> Result<(), usize> {
@@ -279,17 +273,24 @@ pub(super) fn close_together(projects: &mut [Project], which: &[usize]) -> Resul
     // Queue writes are synchronous. Keep their lease usable if flushing
     // drafts fails and these projects have to stay open.
     for &i in which {
-        let kept = projects[i].save_queues(now());
-        kept.and_then(|_| projects[i].flush_recovery(false))
-            .map_err(|_| i)?;
+        projects[i].save_queues(now()).map_err(|_| i)?;
     }
-    for (closed, &i) in which.iter().enumerate() {
-        if projects[i].flush_recovery(true).is_err() {
-            for &i in &which[..closed] {
-                projects[i].reopen_recovery();
-            }
-            return Err(i);
-        }
+    let drafts = which
+        .iter()
+        .filter_map(|&i| Some((i, projects[i].drafts.as_ref()?)));
+    let stores: Vec<_> = drafts.map(|(i, r)| (i, r.store.clone())).collect();
+    // A worker that finds its store closed stops saving for good. Hold each
+    // one until all are written, so that none looks closed if another fails.
+    let mut held = Vec::new();
+    for (i, store) in &stores {
+        let mut store = store.lock().map_err(|_| *i)?;
+        projects[*i]
+            .write_recovery(&mut store, true)
+            .map_err(|_| *i)?;
+        held.push(store);
+    }
+    for mut store in held {
+        store.closed = true;
     }
     for &i in which {
         projects[i] = Project::default();

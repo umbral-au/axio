@@ -341,6 +341,50 @@ fn closing_keeps_recovery_and_recent_projects_without_automatically_reopening_th
 }
 
 #[test]
+fn a_close_that_fails_never_looks_like_one_to_the_worker_that_saves() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (base, roots) = (fixture(), [fixture(), fixture()]);
+    let mut projects = Vec::new();
+    for root in &roots {
+        let mut p = Project::open(root).unwrap();
+        p.enable_recovery(&base, false, None).unwrap();
+        projects.push(p);
+    }
+    // The second one has nothing to save, but its last record can't be
+    // written. Both have to stay open.
+    let of = |p: &Project| p.drafts.as_ref().unwrap().store.clone();
+    let taken = of(&projects[1])
+        .lock()
+        .unwrap()
+        .path
+        .with_file_name("pending");
+    fs::write(&taken, "").unwrap();
+    let store = of(&projects[0]);
+    let (done, closed) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                // The worker stops for good when it sees this once.
+                closed.fetch_or(store.lock().unwrap().closed, Ordering::Relaxed);
+                std::thread::yield_now();
+            }
+        });
+        for n in 0..20 {
+            projects[0].chat_mut().note = format!("idea {n}");
+            assert_eq!(close_together(&mut projects, &[0, 1]), Err(1));
+        }
+        done.store(true, Ordering::Relaxed);
+    });
+    assert!(
+        !closed.load(Ordering::Relaxed),
+        "the worker saw a closed store"
+    );
+    fs::remove_file(taken).unwrap();
+    assert_eq!(close_together(&mut projects, &[0, 1]), Ok(()));
+    assert!(projects.iter().all(|p| p.root.as_os_str().is_empty()));
+}
+
+#[test]
 fn a_project_closes_with_its_worktrees_or_none_of_them_does() {
     let (base, roots) = (fixture(), [fixture(), fixture(), fixture()]);
     let mut projects = vec![Project::default()];
@@ -363,7 +407,9 @@ fn a_project_closes_with_its_worktrees_or_none_of_them_does() {
     projects[3].flush_recovery(true).unwrap();
     assert_eq!(close_together(&mut projects, &[1, 3]), Err(3));
     assert_eq!(left(&projects), [1, 2, 3]);
-    projects[3].reopen_recovery();
+    let store = projects[3].drafts.as_ref().unwrap().store.clone();
+    store.lock().unwrap().closed = false;
+    drop(store);
     projects[1].flush_recovery(false).unwrap();
     assert_eq!(close_together(&mut projects, &[1, 3]), Ok(()));
     assert_eq!(left(&projects), [2]);
