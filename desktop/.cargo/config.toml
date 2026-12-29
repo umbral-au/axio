@@ -1,0 +1,5 @@
+# Build the speech engine for every processor it supports, not only for the
+# one in this computer. On x86-64 that means AVX2, which `engine::supported`
+# checks before the engine is used.
+[env]
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"

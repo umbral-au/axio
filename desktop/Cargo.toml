@@ -41,6 +41,14 @@ windows-sys = { version = "0.61", features = [
 debug = 0
 incremental = false
 
+# Sound is converted while it arrives, and the speech model is hashed before
+# each use. Without optimization both are too slow for that.
+[profile.dev.package.dictation]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
 [workspace]
 
 [target.'cfg(unix)'.dependencies]
