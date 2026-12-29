@@ -206,7 +206,10 @@ mod system {
         let threads = std::fs::read_dir(format!("/proc/{of}/task"));
         for thread in threads.into_iter().flatten().flatten() {
             match std::fs::read_to_string(thread.path().join("children")) {
-                Ok(ids) => found.extend(ids.split_whitespace().filter_map(|id| id.parse().ok())),
+                Ok(ids) => {
+                    let ids = ids.split_whitespace();
+                    found.extend(ids.filter_map(|id| id.parse::<i32>().ok()));
+                }
                 // Not every kernel has this list. A thread may also be gone.
                 Err(_) if thread.path().exists() => return by_parent(of),
                 Err(_) => {}
@@ -296,7 +299,7 @@ mod tests {
         let listed = system::children(id);
         assert_eq!(listed.len(), 1);
         assert_eq!(system::by_parent(id), listed);
-        assert_eq!(system::by_parent(listed[0]), []);
+        assert!(system::by_parent(listed[0]).is_empty());
         let mut strays = Strays::of(&shell).unwrap();
         strays.look();
         shell.stop();
