@@ -106,8 +106,8 @@ pub(super) enum Event {
 pub(super) struct Server {
     pub(super) addr: SocketAddr,
     events: Mutex<Receiver<Event>>,
-    /// Set once nobody will connect any more.
-    over: Arc<AtomicBool>,
+    /// Set once nobody will connect any more, so it stops waiting.
+    pub(super) over: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
