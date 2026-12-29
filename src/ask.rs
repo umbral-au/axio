@@ -422,9 +422,12 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     {
         return abandon(turn, 1, &format!("Could not record the session: {error}."));
     }
-    if let Err(error) = pictures::keep(&store, shown) {
-        return abandon(turn, 1, &format!("Could not keep the pictures: {error}."));
-    }
+    let keep = match pictures::keep(&store, shown) {
+        Ok(keep) => keep,
+        Err(error) => {
+            return abandon(turn, 1, &format!("Could not keep the pictures: {error}."));
+        }
+    };
     let draft_bytes = prompt.len();
     if !shown.is_empty() {
         prompt.push_str(&pictures::note(shown));
@@ -447,6 +450,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             return abandon(turn, 1, &format!("Could not record the session: {error}."));
         }
     };
+    drop(keep);
     if !shown.is_empty() {
         let entry = axio_core::Entry::Pictures(shown.to_vec());
         branch.history.push(seq, entry);

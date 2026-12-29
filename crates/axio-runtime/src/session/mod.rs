@@ -32,6 +32,7 @@ use axio_core::{Event, Item, ItemId, Picture, Status, Stop};
 use serde::{Deserialize, Serialize};
 
 mod blobs;
+mod delete;
 #[cfg(test)]
 mod fault;
 mod format;
@@ -44,6 +45,7 @@ use crate::files::{Digest, Seen};
 use crate::outputs::{Budget, Outputs};
 use crate::reasoning::Level;
 use crate::usage::Spent;
+pub use delete::{Contents, Keep};
 use format::Entry;
 pub use history::{Branch, Ending, FileEdit, Point, SETTLED, TurnChanges};
 use storage::Access;
@@ -275,6 +277,11 @@ pub enum Error {
     Exists,
     /// A branch was to follow a record the session does not have.
     NoRecord,
+    /// The session is not as it was when its deletion was asked for.
+    Changed,
+    /// The session is deleted, but some of its files are still there. The
+    /// next [`Store::finish_deletions`] tries again.
+    Unfinished(io::Error),
 }
 
 impl fmt::Display for Error {
@@ -299,6 +306,13 @@ impl fmt::Display for Error {
             Error::InvalidId => f.write_str("the session id is not valid"),
             Error::Exists => f.write_str("a session with this id already exists"),
             Error::NoRecord => f.write_str("the session has no such record"),
+            Error::Changed => f.write_str("the session changed in the meantime"),
+            Error::Unfinished(error) => {
+                write!(
+                    f,
+                    "some files of the deleted session are still there: {error}"
+                )
+            }
         }
     }
 }
@@ -306,7 +320,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Error::Io(error) => Some(error),
+            Error::Io(error) | Error::Unfinished(error) => Some(error),
             _ => None,
         }
     }
@@ -474,11 +488,6 @@ impl Store {
     /// Directory holding content-addressed prior file blobs.
     pub fn blobs_dir(&self) -> &Path {
         &self.blobs
-    }
-
-    /// Stores `bytes` durably under their SHA-256 `digest`.
-    pub fn put_blob(&self, digest: Digest, bytes: &[u8]) -> Result<(), Error> {
-        blobs::put(&self.blobs, digest, bytes, self.durable()).map_err(Error::from)
     }
 
     /// Loads and verifies the bytes for `digest`, or returns `Ok(None)` if absent.

@@ -12,7 +12,7 @@ use std::fmt;
 use axio_core::{History, Picture, PictureFormat};
 
 use crate::files::{Digest, digest};
-use crate::session::{self, Store};
+use crate::session::{self, Keep, Store};
 
 /// The most pictures one prompt may have.
 pub const EACH_PROMPT: usize = 5;
@@ -150,14 +150,22 @@ pub fn note(pictures: &[Picture]) -> String {
     )
 }
 
-/// Keeps the files of `pictures` in the store.
-pub fn keep(store: &Store, pictures: &[Picture]) -> Result<(), session::Error> {
+/// Keeps the files of `pictures` in the store. Hold the result until the
+/// prompt that names them is recorded.
+pub fn keep<'a>(
+    store: &'a Store,
+    pictures: &[Picture],
+) -> Result<Option<Keep<'a>>, session::Error> {
+    if pictures.is_empty() {
+        return Ok(None);
+    }
+    let keep = store.keep()?;
     for picture in pictures {
         if let (Some(digest), Some(bytes)) = (Digest::parse(&picture.key), &picture.bytes) {
-            store.put_blob(digest, bytes)?;
+            keep.put(digest, bytes)?;
         }
     }
-    Ok(())
+    Ok(Some(keep))
 }
 
 /// Decides which pictures of a conversation the next request carries: the

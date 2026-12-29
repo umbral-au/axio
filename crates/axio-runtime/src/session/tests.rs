@@ -13,6 +13,7 @@ use super::format::crc32c;
 use super::{Body, Checkpoint, Error, FORMAT, Listed, Log, Record, Store, Writer, storage};
 use crate::usage::{self, Spent, Usage};
 
+mod delete;
 mod history;
 mod listing;
 mod pictures;
