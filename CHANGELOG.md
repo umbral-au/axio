@@ -98,10 +98,6 @@ adds its entry under Unreleased.
   the one that lets a chat search the web, open with the keyboard on the
   button that does nothing. In the Mac's own dialog, Space pressed the
   other one ([#244](https://github.com/umbral-au/axio/pull/244)).
-- Only one turn from Desktop at a time changes files in a folder, also
-  across windows and after a window closed. Turns that only read share
-  it. If the folder is taken, the new turn says so and sends nothing
-  ([#253](https://github.com/umbral-au/axio/pull/253)).
 - Smaller things that got in the way in [Desktop](desktop/README.md)
   ([#244](https://github.com/umbral-au/axio/pull/244)):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
@@ -127,6 +123,10 @@ adds its entry under Unreleased.
   beyond that. A change refused for its length or for characters that do
   not show now says which
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- Only one turn from Desktop at a time changes files in a folder, also
+  across windows and after a window closed. Turns that only read share
+  it. If the folder is taken, the new turn says so and sends nothing
+  ([#253](https://github.com/umbral-au/axio/pull/253)).
 - [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
   in Desktop. A file of more than about 1,400 lines with changes in
   several places appeared as one removed and one added block with almost
