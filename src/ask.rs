@@ -284,15 +284,10 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         );
     }
     let searches = folder.as_ref().is_some_and(|folder| folder.web_search());
+    let plan = provider.name() == "chatgpt";
     if searches && !provider.search_web() {
         let model = provider.spec().unwrap_or_default();
-        return report(
-            2,
-            &format!(
-                "{model} can't search the web through Axio, so nothing was sent. Choose another \
-                 model or switch web search off for this chat."
-            ),
-        );
+        return report(2, &provider::cannot_search(&model));
     }
     let store = match Store::locate() {
         Ok(store) => store,
@@ -497,7 +492,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         context::instructions(&found, environment.as_deref())
     };
     if searches {
-        instructions.push_str(&context::web_search());
+        instructions.push_str(&context::web_search(plan));
     }
     let output = Output {
         review,

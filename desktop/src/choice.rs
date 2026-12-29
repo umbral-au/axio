@@ -54,6 +54,8 @@ pub struct Row {
     levels: Option<Vec<&'static str>>,
     /// Whether it is known to read pictures.
     pictures: bool,
+    /// Whether Axio can let it search the web.
+    web_search: bool,
     /// The variable of a missing key.
     needs: Option<String>,
     default: bool,
@@ -114,9 +116,13 @@ pub fn on_plan(spec: &str) -> bool {
     provider(spec) == PLAN
 }
 
-/// Whether Axio offers the web search of the model's provider, which only
-/// goes with an API key of the provider itself.
+/// Whether Axio offers the web search of the model's provider. With a plan
+/// the list then says which models can.
 pub fn searches(spec: &str) -> bool {
+    on_plan(spec) || searches_with_a_key(spec)
+}
+
+fn searches_with_a_key(spec: &str) -> bool {
     matches!(provider(spec), "openai" | "anthropic")
 }
 
@@ -154,6 +160,7 @@ impl Catalogue {
             rows.push(Row {
                 spec: spec.to_owned(),
                 pictures: v["pictures"] == true,
+                web_search: v["web_search"] == true,
                 aliases,
                 levels,
                 needs,
@@ -305,6 +312,7 @@ impl Catalogue {
             label: label(spec, sent),
             detail: format!("Model: {spec} ({origin})\nReasoning: {reasoning}"),
             pictures: row.is_some_and(|r| r.pictures),
+            web_search: row.map_or(searches_with_a_key(spec), |r| r.web_search),
         })
     }
 }
@@ -329,6 +337,8 @@ pub struct Plan {
     detail: String,
     /// Whether the model is known to read pictures.
     pictures: bool,
+    /// Whether Axio can let the model search the web.
+    web_search: bool,
 }
 
 impl Plan {
@@ -350,14 +360,26 @@ impl Plan {
     }
     /// Lets the turn search the web, if Axio offers that for the model.
     pub fn searching(mut self, on: bool) -> Result<Self, String> {
-        if on && !searches(&self.spec) {
+        if !on {
+            return Ok(self);
+        }
+        let plan = on_plan(&self.spec);
+        if !self.web_search {
+            let why = if plan {
+                format!(
+                    "OpenAI's documentation does not list web search for {}.",
+                    self.spec
+                )
+            } else {
+                format!("{} can't search the web through Axio.", self.spec)
+            };
             return Err(format!(
-                "{} can't search the web through Axio. Choose another model or switch web search off for this chat.",
-                self.spec
+                "{why} Choose another model or switch web search off for this chat."
             ));
         }
-        if on {
-            self.detail += "\nWeb search: on, at most 5 searches for this message";
+        self.detail += "\nWeb search: on, at most 5 searches for this message";
+        if plan {
+            self.detail += ". They use up your ChatGPT plan";
         }
         Ok(self)
     }

@@ -386,6 +386,7 @@ fn object(row: &Row, chosen: bool) -> Value {
             levels.iter().map(|level| level.name()).collect::<Vec<_>>()
         }),
         "pictures": row.pictures,
+        "web_search": row.web_search,
         "key_variable": row.key,
         "credentials": credentials,
         "default": chosen,

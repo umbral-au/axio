@@ -1459,9 +1459,15 @@ it off or close the project. A new chat starts without it.
 
 - The model decides when to search and writes the words. They go to your
   provider and can contain something from the chat or your project.
-- One message leads to at most 5 searches. OpenAI and Anthropic charge
-  about $0.01 for each, on top of the tokens. The line under the reply
-  counts them.
+- One message leads to at most 5 searches. With an API key, OpenAI and
+  Anthropic charge about $0.01 for each, on top of the tokens. The line
+  under the reply counts them.
+- With your [ChatGPT plan](#sign-in-with-chatgpt), searches use up the plan.
+  OpenAI does not say how much. They read OpenAI's saved copies of pages,
+  which can be out of date. Only Axio counts them there, so within one reply
+  it can stop a sixth search only after it has started. The reply then ends
+  unfinished, and Axio says why. Opening a page counts as a search too.
+  The pages it used are linked in the reply and not under each search.
 - What a search finds counts as tokens too, and can count again at each
   further step of the same answer. Later messages do not send it again:
   they keep the answer and its links, not the pages.
@@ -1478,11 +1484,13 @@ it off or close the project. A new chat starts without it.
 - If a reply breaks off after a search, Axio does not send your message
   again by itself, since the search was billed. It says so, and the cost
   shows as unknown.
-- It needs an OpenAI or Anthropic API key. It does not work with a ChatGPT
-  plan, OpenCode Go or your own endpoint, and some models or accounts may
-  not offer it.
+- It works with an OpenAI or Anthropic API key and with your ChatGPT plan.
+  On the plan, Axio allows it only for models that OpenAI's documentation
+  lists for web search. It does not work with OpenCode Go or your own
+  endpoint, and some models or accounts may not offer it.
 
-This has not been tried with a real provider yet.
+With an API key this has not been tried with a real provider yet. On the
+plan, one search was tried on 30 December 2026, without Axio's own tools.
 
 ### Choose what the agent may do
 

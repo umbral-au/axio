@@ -147,6 +147,32 @@ fn a_reply_that_searches_is_refused_unless_it_may() {
     assert!(!items.iter().any(|item| matches!(item, Item::Search { .. })));
 }
 
+/// A plan request can't carry a limit, so the reader holds it. The search
+/// over the limit has already begun, and nothing after it is read.
+#[test]
+fn a_plan_reply_ends_at_the_first_search_over_its_limit() {
+    let allowed = run(Decoder::chatgpt_searching(2), SEARCH, 64);
+    let api = run(Decoder::searching(), SEARCH, 64);
+    assert_eq!(allowed.1, api.1);
+    assert_eq!(allowed.0.unwrap(), api.0.unwrap());
+
+    let events = events(SEARCH);
+    let second = (events.iter())
+        .rposition(|event| {
+            event["type"] == "response.output_item.added"
+                && event["item"]["type"] == "web_search_call"
+        })
+        .unwrap();
+    // The page that the model opens second counts like a search.
+    for size in [1, SEARCH.len()] {
+        let bytes = wire(&events[..=second]);
+        let (result, items) = run(Decoder::chatgpt_searching(1), &bytes, size);
+        assert_eq!(result, Err(Error::Searches));
+        let searches = items.iter().filter(|i| matches!(i, Item::Search { .. }));
+        assert_eq!(searches.count(), 1);
+    }
+}
+
 #[test]
 fn a_search_that_failed_says_so_and_is_not_billed() {
     for status in ["failed", "incomplete"] {
@@ -362,8 +388,22 @@ fn a_request_offers_the_search_first_and_sends_searches_back_as_they_came() {
     );
     assert_eq!(body["input"][1], item);
 
-    // A plan has no limit on searches, so it gets none.
-    assert_eq!(encode_chatgpt(&options, &tools, &input), Err(Error::Input));
+    // A plan takes no limit, and it searches OpenAI's index alone.
+    let plan = encode_chatgpt(&options, &tools, &input).unwrap();
+    let plan: Value = serde_json::from_slice(&plan).unwrap();
+    assert_eq!(
+        plan["tools"][0],
+        json!({"type": "web_search", "external_web_access": false})
+    );
+    assert_eq!(plan["tools"][1]["type"], "namespace");
+    assert_eq!(plan["tools"][1]["tools"][0]["name"], "read_file");
+    assert_eq!(plan["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(plan.get("max_tool_calls"), None);
+    assert_eq!(plan["include"], json!(["reasoning.encrypted_content"]));
+    assert_eq!(plan["input"][1], item);
+    let alone = encode_chatgpt(&options, &[], &input).unwrap();
+    let alone: Value = serde_json::from_slice(&alone).unwrap();
+    assert_eq!(alone["tools"].as_array().unwrap().len(), 1);
     let other = json!({"id": "x", "type": "message"});
     let wrong = [Input::User("Hi"), Input::Search(&other)];
     assert_eq!(encode(&options, &tools, &wrong), Err(Error::Input));

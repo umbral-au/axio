@@ -568,12 +568,18 @@ the earlier choice to send no tool that a provider runs.
 - **At most 5.** One message from the user leads to at most 5 searches. The
   provider bills them, at $0.01 each on 29 December 2026, and Axio adds
   them to its estimate.
-- **Only a provider's own key.** OpenAI and Anthropic with an API key. A
-  ChatGPT plan, OpenCode Go and a user's own endpoints get no search. `axio`
-  in a terminal has none yet: a headless run acts on rules and not on
-  answers, which is close to working without asking.
+- **OpenAI and Anthropic only.** With an API key of the provider itself, or
+  with a ChatGPT plan as below. OpenCode Go and a user's own endpoints get
+  no search. `axio` in a terminal has none yet: a headless run acts on
+  rules and not on answers, which is close to working without asking.
 - **Shown.** The chat shows all the words of every search and links the
   pages it found.
+- **ChatGPT plan.** Approved 30 December 2026, with the same limits. A plan's
+  model may search when OpenAI's documentation lists web search for the API
+  model with the same ID, and only OpenAI's index, not live pages. Axio
+  says that searches use up the plan. The plan's requests take no limit on
+  searches, so Axio counts them and can stop a sixth one within a reply only
+  after it has started. The dialog says so.
 
 **Risk that stays.** The model writes the words, so they can hold something
 from the chat or the project, and a page could try to make it search for

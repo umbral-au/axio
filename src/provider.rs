@@ -35,7 +35,8 @@ use axio_runtime::models::{self, Catalogue, Model};
 use axio_runtime::provider::anthropic::{self, Messages};
 use axio_runtime::provider::chat::Chat;
 use axio_runtime::provider::{
-    Class, Failure, KEY_VARIABLE, Key, MAX_OUTPUT_TOKENS, Responses, Retry, check_endpoint,
+    Class, Failure, KEY_VARIABLE, Key, MAX_OUTPUT_TOKENS, PLAN_UNSUPPORTED, Responses, Retry,
+    SEARCHES, check_endpoint,
 };
 use axio_runtime::reasoning::{self, Applied, Level};
 use axio_runtime::settings::{self, Endpoint, Entry, Layer, MODEL_LIMIT, Settings};
@@ -329,6 +330,7 @@ fn with_go(mut catalogue: Catalogue) -> Catalogue {
             limits: None,
             prices: None,
             reasoning: None,
+            web_search: None,
         });
     }
     catalogue
@@ -441,10 +443,35 @@ pub(crate) fn route_with<'a>(
 /// names its models as the API does, whose documentation says what each
 /// one reads.
 pub(crate) fn plan_reads_pictures(id: &str) -> bool {
-    models::bundled()
-        .ok()
-        .and_then(|catalogue| catalogue.find(PROVIDER_OPENAI, id))
-        .is_some_and(Model::reads_pictures)
+    plan_model(id).is_some_and(Model::reads_pictures)
+}
+
+/// Whether OpenAI documents its web search for a ChatGPT plan's model
+/// `id`. The plan's own list doesn't say.
+pub(crate) fn plan_searches(id: &str) -> bool {
+    plan_model(id).is_some_and(|model| model.web_search.is_some())
+}
+
+fn plan_model(id: &str) -> Option<&'static Model> {
+    models::bundled().ok()?.find(PROVIDER_OPENAI, id)
+}
+
+/// Why a chat with web search on can't use the model `spec`.
+pub(crate) fn cannot_search(spec: &str) -> String {
+    let why = if spec.starts_with(CHATGPT) {
+        format!("OpenAI's documentation does not list web search for {spec}")
+    } else {
+        format!("{spec} can't search the web through Axio")
+    };
+    format!(
+        "{why}, so nothing was sent. Choose another model or switch web search off for this chat."
+    )
+}
+
+/// Whether Axio offers the web search of `provider` with its API key. It
+/// asks nobody first, so the provider can still refuse a model.
+pub(crate) fn searches_with_a_key(provider: &str) -> bool {
+    matches!(provider, PROVIDER_OPENAI | PROVIDER_ANTHROPIC)
 }
 
 /// The refusal of `given`, from `source`, whose provider `name` is
@@ -712,7 +739,9 @@ impl Provider {
     pub(crate) fn search_web(&mut self) -> bool {
         match self {
             Provider::Script { .. } => true,
-            Provider::Responses { provider, .. } if !provider.uses_plan() => {
+            Provider::Responses {
+                provider, model, ..
+            } if !provider.uses_plan() || plan_searches(model) => {
                 provider.set_web_search(true);
                 true
             }
@@ -979,27 +1008,7 @@ impl Provider {
     /// Why the latest step ended the turn with `Stop::Provider`, as one
     /// line for the user. It never holds a key, header or response body.
     pub(crate) fn failure(&self) -> Option<String> {
-        // Nothing lists the models and accounts that offer a search, so a
-        // refused request names it as one possible reason.
-        let after_search = self.failed_after_search();
-        let refused = |failure: Failure, searched: bool| {
-            if after_search {
-                return " It had searched the web, so Axio did not send the request again.";
-            }
-            let invalid = matches!(
-                failure,
-                Failure::Status {
-                    class: Class::Invalid,
-                    ..
-                }
-            );
-            if searched && invalid {
-                " This account or model may not offer web search: switch it off for this chat, or \
-                 choose another model."
-            } else {
-                ""
-            }
-        };
+        let after = self.failed_after_search();
         match self {
             Provider::Script { missing, .. } => {
                 missing.map(|step| format!("The script has no reply for request {step}."))
@@ -1007,23 +1016,51 @@ impl Provider {
             Provider::Responses {
                 provider, variable, ..
             } => provider.failure().map(|failure| {
-                if provider.uses_plan() {
+                let plan = provider.uses_plan();
+                let text = if plan {
                     explain_plan(failure, provider.attempts())
                 } else {
-                    let text = explain(failure, *variable, provider.attempts());
-                    text + refused(failure, provider.offers_web_search())
-                }
+                    explain(failure, *variable, provider.attempts())
+                };
+                text + about_search(failure, provider.offers_web_search(), after, plan)
             }),
             Provider::Messages {
                 provider, variable, ..
             } => (provider.failure()).map(|failure| {
                 let text = explain(failure, Some(variable), provider.attempts());
-                text + refused(failure, provider.offers_web_search())
+                text + about_search(failure, provider.offers_web_search(), after, false)
             }),
             Provider::Chat {
                 provider, variable, ..
             } => (provider.failure()).map(|f| explain(f, variable.as_deref(), provider.attempts())),
         }
+    }
+}
+
+/// What a failure of a request that `offered` web search adds: that the
+/// reply had searched, or that the search may be why it was refused.
+/// Nothing lists the accounts that offer one.
+fn about_search(failure: Failure, offered: bool, after: bool, plan: bool) -> &'static str {
+    if failure == Failure::Searches {
+        return "";
+    }
+    if after {
+        return " It had searched the web, so Axio did not send the request again.";
+    }
+    let refused = match failure {
+        Failure::Status {
+            class: Class::Invalid,
+            ..
+        } => true,
+        // A plan's workspace can keep its members from searching.
+        Failure::Status { status: 403, .. } | Failure::ChatGpt(PLAN_UNSUPPORTED) => plan,
+        _ => false,
+    };
+    if offered && refused {
+        " This account or model may not offer web search: switch it off for this chat, or choose \
+         another model."
+    } else {
+        ""
     }
 }
 
@@ -1033,6 +1070,11 @@ fn explain_plan(failure: Failure, attempts: u32) -> String {
             format!("{failure}. Try another ChatGPT model with /model or try again later.")
         }
         Failure::ChatGpt(message) => crate::launcher::hint(message).into_owned(),
+        Failure::Searches => format!(
+            "The model began another web search after the {SEARCHES} that one message may use, so \
+             Axio stopped the reply. Ask again with a narrower question, or switch web search off \
+             for this chat."
+        ),
         Failure::Status { status: 401, .. } => {
             crate::launcher::hint("ChatGPT authentication failed. Run axio auth login chatgpt.")
                 .into_owned()
@@ -1121,6 +1163,43 @@ mod tests {
             message.contains("/model") && !message.contains("auth login"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn a_failed_search_says_what_the_user_can_do() {
+        use super::{Class, Failure, PLAN_UNSUPPORTED, about_search};
+        let over = super::explain_plan(Failure::Searches, 1);
+        assert!(over.contains("another web search after the 5"), "{over}");
+        assert_eq!(about_search(Failure::Searches, true, true, true), "");
+        let sent = about_search(Failure::Truncated, true, true, true);
+        assert!(sent.contains("did not send the request again"), "{sent}");
+
+        let status = |status, class| Failure::Status { status, class };
+        let invalid = status(400, Class::Invalid);
+        let forbidden = status(403, Class::Authentication);
+        let unsupported = Failure::ChatGpt(PLAN_UNSUPPORTED);
+        let off = |failure, offered, plan| {
+            about_search(failure, offered, false, plan).contains("may not offer web search")
+        };
+        for failure in [invalid, forbidden, unsupported] {
+            assert!(off(failure, true, true) && !off(failure, false, true));
+        }
+        // With an API key, 403 is about the key.
+        assert!(off(invalid, true, false) && !off(forbidden, true, false));
+        assert!(!off(status(500, Class::Server), true, true));
+    }
+
+    #[test]
+    fn a_plan_searches_only_with_models_that_openai_lists() {
+        for id in ["gpt-6.3-astra", "gpt-6-luna", "gpt-5.5-2026-04-23"] {
+            assert!(super::plan_searches(id), "{id}");
+        }
+        for id in ["example", "gpt-6-luna-next", "claude-fable-5-1", ""] {
+            assert!(!super::plan_searches(id), "{id}");
+        }
+        let refused = super::cannot_search("chatgpt:example");
+        assert!(refused.contains("documentation") && refused.contains("nothing was sent"));
+        assert!(super::cannot_search("local:example").contains("through Axio"));
     }
 
     #[test]

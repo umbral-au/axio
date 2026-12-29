@@ -796,8 +796,12 @@ the target architecture.
   the pages to the model, so Axio cannot mark their text itself.
   `a_turn_that_works_without_asking_never_searches` and
   `web_search_belongs_to_one_chat_and_ends_with_work_without_asking` hold
-  the limits. Statements 1 and 3 wait for the network policy, and the
-  terminal has no search. No search has run against a live provider. ·
+  the limits. With a ChatGPT plan,
+  `chatgpt_searches_the_index_until_the_message_has_used_its_searches`,
+  `chatgpt_stops_a_reply_that_starts_a_sixth_search` and
+  `a_plan_searches_only_with_models_that_openai_lists` do. Statements 1 and
+  3 wait for the network policy, and the terminal has no search. One plain
+  search has run on a live ChatGPT plan, and none with an API key. ·
   **Docs.** [09 · Containment](../roadmap.md#09--containment)
 
 ## TOOL-025 · Fetch a URL as Markdown

@@ -19,6 +19,10 @@
 //! and for an Anthropic model the way it `thinking`s: `adaptive`, steered
 //! by an effort, or to a token `budget`. A model without `reasoning` has
 //! levels that are unknown, so none is sent.
+//!
+//! `web_search` is the page, with its date, on which an OpenAI model's
+//! documentation lists the web search OpenAI runs. A ChatGPT plan names
+//! its models as the API does, and Axio lets only these search with one.
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -80,6 +84,8 @@ pub struct Model {
     pub limits: Option<Source>,
     pub prices: Option<Prices>,
     pub reasoning: Option<Reasoning>,
+    /// Where OpenAI lists its web search for the model.
+    pub web_search: Option<Source>,
 }
 
 /// The reasoning levels a model accepts.
@@ -293,6 +299,7 @@ struct Entry {
     limits: Option<SourceEntry>,
     prices: Option<PricesEntry>,
     reasoning: Option<ReasoningEntry>,
+    web_search: Option<SourceEntry>,
 }
 
 #[derive(Deserialize)]
@@ -377,6 +384,7 @@ impl Entry {
             limits,
             prices: self.prices.map(PricesEntry::check).transpose()?,
             reasoning: self.reasoning.map(ReasoningEntry::check).transpose()?,
+            web_search: self.web_search.map(SourceEntry::check).transpose()?,
         })
     }
 }

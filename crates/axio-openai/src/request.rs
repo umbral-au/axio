@@ -32,7 +32,8 @@ pub struct Options<'a> {
     /// request of a session shares them as a prefix. Not blank.
     pub instructions: Option<&'a str>,
     /// The most web searches and pages the provider may open for this
-    /// request, or `None` to offer none. At least 1. Not for a ChatGPT plan.
+    /// request, or `None` to offer none. At least 1. A ChatGPT plan takes no
+    /// such limit, so there the reader of the reply must hold it.
     pub searches: Option<u32>,
 }
 
@@ -124,9 +125,7 @@ fn encode_body(
     plan: bool,
 ) -> Result<Vec<u8>, Error> {
     check(options, tools, input)?;
-    if plan && options.searches.is_some() {
-        return Err(Error::Input);
-    }
+    let searching = options.searches.is_some();
 
     #[derive(Serialize)]
     struct Namespace<'a> {
@@ -143,6 +142,8 @@ fn encode_body(
         Flat(&'a [Function<'a>]),
         Searching(Searching<'a>),
         Grouped([Namespace<'a>; 1]),
+        Indexed([IndexSearch; 1]),
+        IndexedGrouped(IndexSearch, Namespace<'a>),
     }
 
     #[derive(Serialize)]
@@ -176,6 +177,12 @@ fn encode_body(
         summary: Option<&'static str>,
     }
 
+    let namespace = Namespace {
+        kind: "namespace",
+        name: TOOL_NAMESPACE,
+        description: "Axio workspace tools",
+        tools,
+    };
     let body = Body {
         model: options.model,
         prompt_cache_key: options.cache_key,
@@ -186,29 +193,23 @@ fn encode_body(
             effort: options.effort,
             summary: options.reasoning.then_some("auto"),
         }),
-        include: match (options.reasoning, options.searches.is_some()) {
+        include: match (options.reasoning, searching && !plan) {
             (true, true) => &["reasoning.encrypted_content", SEARCH_SOURCES],
             (true, false) => &["reasoning.encrypted_content"],
             (false, true) => &[SEARCH_SOURCES],
             (false, false) => &[],
         },
         instructions: options.instructions,
-        tools: if options.searches.is_some() {
-            Some(Tools::Searching(Searching(tools)))
-        } else if tools.is_empty() {
-            None
-        } else if plan {
-            Some(Tools::Grouped([Namespace {
-                kind: "namespace",
-                name: TOOL_NAMESPACE,
-                description: "Axio workspace tools",
-                tools,
-            }]))
-        } else {
-            Some(Tools::Flat(tools))
+        tools: match (searching, plan) {
+            (true, false) => Some(Tools::Searching(Searching(tools))),
+            (true, true) if tools.is_empty() => Some(Tools::Indexed([INDEX_SEARCH])),
+            (true, true) => Some(Tools::IndexedGrouped(INDEX_SEARCH, namespace)),
+            (false, _) if tools.is_empty() => None,
+            (false, true) => Some(Tools::Grouped([namespace])),
+            (false, false) => Some(Tools::Flat(tools)),
         },
         input: Transcript(input, plan),
-        max_tool_calls: options.searches,
+        max_tool_calls: options.searches.filter(|_| !plan),
     };
     let mut writer = Bounded(Vec::new());
     match serde_json::to_writer(&mut writer, &body) {
@@ -298,6 +299,19 @@ impl Serialize for Function<'_> {
         .serialize(serializer)
     }
 }
+
+/// A plan's web search, which reads OpenAI's index and no live page.
+#[derive(Serialize)]
+struct IndexSearch {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    external_web_access: bool,
+}
+
+const INDEX_SEARCH: IndexSearch = IndexSearch {
+    kind: "web_search",
+    external_web_access: false,
+};
 
 /// Asks for the pages a search found beside its words.
 const SEARCH_SOURCES: &str = "web_search_call.action.sources";

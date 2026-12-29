@@ -40,6 +40,8 @@ pub enum Error {
     Failed,
     /// The plan or this app has reached its usage limit.
     PlanLimit,
+    /// The model began a web search over the reply's limit.
+    Searches,
     /// The stream reported a rate limit or an overload before any item
     /// began, so nothing reached Core and the request can be sent again.
     Busy(Busy),
@@ -175,6 +177,17 @@ impl Decoder {
         Self {
             state: events::State::chatgpt(),
             ..Self::default()
+        }
+    }
+
+    /// Reads a plan's reply that may search the web, `most` times at the
+    /// most. No request can tell the plan so, and one more search is an
+    /// error as soon as it begins. Stop reading then: closing the
+    /// connection is all that ends the reply.
+    pub fn chatgpt_searching(most: u32) -> Self {
+        Self {
+            state: events::State::chatgpt_searching(most),
+            ..Self::searching()
         }
     }
 

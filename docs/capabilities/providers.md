@@ -1521,7 +1521,8 @@ router is set out in
   sends is [web search](../architecture.md#web-search), and only in a chat
   where the user switched it on (TOOL-024). A provider that refuses such a
   request ends the turn, and the message says that the search may be why
-  (`a_refused_request_says_that_the_search_may_be_why`). Sending it again
+  (`a_refused_request_says_that_the_search_may_be_why`,
+  `a_failed_search_says_what_the_user_can_do`). Sending it again
   without the search would answer a different question unasked. ·
   **Docs.** [Tools](../target-architecture.md#tools)
 

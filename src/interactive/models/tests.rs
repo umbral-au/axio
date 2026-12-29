@@ -605,6 +605,23 @@ fn chatgpt_shows_plan_access_in_the_authenticated_section() {
 }
 
 #[test]
+fn a_model_row_says_whether_axio_can_let_it_search() {
+    let plan = |id: &str| super::plan_row((id.into(), "Example".into())).web_search;
+    assert!(plan("gpt-6-luna") && !plan("example"));
+    let mut list = sample();
+    for (spec, searches) in [
+        ("openai:unlisted", true),
+        ("anthropic:unlisted", true),
+        ("chatgpt:unlisted", false),
+        ("local:unlisted", false),
+    ] {
+        with_active(&mut list, spec);
+        let row = list.iter().find(|row| row.spec == spec).unwrap();
+        assert_eq!(row.web_search, searches, "{spec}");
+    }
+}
+
+#[test]
 fn a_plan_model_reads_pictures_where_the_api_model_of_that_name_does() {
     let reads = |id: &str| super::plan_row((id.into(), "Example".into())).pictures;
     assert!(reads("gpt-6.2-sol") && reads("gpt-6.1-terra"));

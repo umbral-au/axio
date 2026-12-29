@@ -218,6 +218,8 @@ pub(super) struct State {
     plan: bool,
     /// Whether the model may search the web.
     search: bool,
+    /// The most searches and opened pages, where the request can't say so.
+    most: Option<u32>,
     phase: Phase,
     next: Option<u64>,
     response: String,
@@ -233,6 +235,14 @@ impl State {
         }
     }
 
+    pub(super) fn chatgpt_searching(most: u32) -> Self {
+        Self {
+            most: Some(most),
+            search: true,
+            ..Self::chatgpt()
+        }
+    }
+
     pub(super) fn searching() -> Self {
         Self {
             search: true,
@@ -241,7 +251,12 @@ impl State {
     }
 
     pub(super) fn searched(&self) -> bool {
-        (self.slots.iter()).any(|slot| matches!(slot.body, Body::Search { .. }))
+        self.searches() > 0
+    }
+
+    fn searches(&self) -> usize {
+        let search = |slot: &&Slot| matches!(slot.body, Body::Search { .. });
+        self.slots.iter().filter(search).count()
     }
 
     fn protocol(&self, check: &'static str) -> Error {
@@ -860,6 +875,9 @@ impl State {
             "web_search_call"
                 if self.search && matches!(status, Some("in_progress" | "searching")) =>
             {
+                if (self.most).is_some_and(|most| self.searches() >= most as usize) {
+                    return Err(Error::Searches);
+                }
                 (Body::Search { record: None }, Core::search())
             }
             _ => return Err(Error::Protocol),

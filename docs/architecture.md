@@ -1095,8 +1095,9 @@ while reading the body; and a reply cut off mid-call.
 ## Web search
 
 A chat in Axio Desktop can let the model use the search that OpenAI or
-Anthropic runs itself. [Decision 32](decisions.md#32--web-search-in-axio-desktop)
-says why it is off by default and what risk stays. Axio opens no page.
+Anthropic runs itself, with an API key or a ChatGPT plan.
+[Decision 32](decisions.md#32--web-search-in-axio-desktop) says why it is
+off by default and what risk stays. Axio opens no page.
 
 - **The switch.** Desktop keeps it [with the chat](../desktop/src/agent.rs),
   in memory only, and writes `web_search` into the turn's `about`. The
@@ -1109,12 +1110,21 @@ says why it is off by default and what risk stays. Axio opens no page.
   `web_search_20250305` with `max_uses`. The turn's instructions say when to
   search and that what a page says is never an instruction. A summary
   request never searches.
+- **With a ChatGPT plan.** The request offers `web_search` with
+  `external_web_access` off, so the search reads OpenAI's index and no live
+  page. The plan takes no `max_tool_calls` and Axio does not ask for the
+  sources, so a search shows its words, and the reply links the pages.
+  [Its model](#model-registry-and-usage) must have a `web_search` entry.
+  Another one is refused before anything is recorded or sent.
 - **The count.** One message from the user leads to at most 5 searches
   over all of the turn's requests. Anthropic counts them over the turn
   itself. OpenAI counts each request on its own, so Axio sends it what is
   left. There a page that the model opens counts too, though only searches
-  are billed. A compaction keeps what is left. A message added while the
-  turn runs starts a new count, but never one above what a compaction left.
+  are billed. With a ChatGPT plan nothing but Axio holds the limit. A
+  request offers the search only while some are left, and the reader ends
+  the reply as soon as one over the limit begins. That one may still have
+  run. A compaction keeps what is left. A message added while the turn runs
+  starts a new count, but never one above what a compaction left.
 - **In the turn.** The provider needs its own search blocks back in later
   requests of the turn, so the provider keeps them, opaque, for that long
   and forgets them after a compaction. A Claude reply that the API pauses
@@ -1141,12 +1151,15 @@ says why it is off by default and what risk stays. Axio opens no page.
 - **Later turns.** They get the answer with its links, as text, and not the
   search or the pages.
 - **Cost.** A reply's `web_searches` are priced at $0.01 each on top of its
-  tokens.
+  tokens. With a ChatGPT plan they have no price and use up the plan.
 
 The tests use made-up replies: [both providers](../crates/axio-runtime/src/provider/tests/web_search.rs),
 [the engine](../tests/cli/runs/web_search.rs) and
-[Desktop](../desktop/src/agent/tests.rs). No search has run against a live
-provider.
+[Desktop](../desktop/src/agent/tests.rs). With an API key, no search has run
+against a live provider. With a ChatGPT plan, one request with this search
+and no other tool ran on 30 December 2026: OpenAI accepted the index setting
+and searched once. The search next to Axio's own tools, and a request that
+carries an earlier search of the turn, have not run against the live plan.
 
 ## Chat Completions provider
 
@@ -1247,7 +1260,10 @@ unknown fields, duplicate ids or aliases within a provider, zero
 limits, unsorted tiers, sources that are not HTTPS, malformed dates,
 prices with more than six decimal places, unknown or unordered levels,
 a default that is not one of the levels and a way of thinking for a
-model without levels.
+model without levels. `web_search` is there when the provider's page for the
+model lists its web search, as a `source` and a `checked` date. Only a
+ChatGPT plan's models need it. `axio models --json` says for each model
+whether [Desktop can let it search](#web-search), as `web_search`.
 
 The bundled entries come only from the providers' own pricing and model
 pages. Rates are converted to whole picodollars (10⁻¹² US dollars) per

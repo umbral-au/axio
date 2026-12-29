@@ -127,6 +127,8 @@ pub enum Failure {
     PlanResponse { status: u16, kind: &'static str },
     /// A local label for a failed check in the ChatGPT event stream.
     PlanProtocol { check: &'static str },
+    /// The model of a ChatGPT plan began a web search over the limit.
+    Searches,
     /// The model refused to answer.
     Refusal,
     /// The reply stopped before it was complete, for example at the output
@@ -218,6 +220,7 @@ impl fmt::Display for Failure {
             Failure::PlanProtocol { check } => {
                 write!(f, "the ChatGPT reply failed validation ({check})")
             }
+            Failure::Searches => f.write_str("the model began too many web searches"),
             Failure::Refusal => f.write_str("the model refused"),
             Failure::Incomplete => f.write_str("the reply was incomplete"),
             Failure::Failed => f.write_str("the provider reported a failure"),
@@ -481,9 +484,11 @@ impl Responses {
 
     /// Whether the model may search the web with the provider's own
     /// search. One message from the user may lead to at most [`SEARCHES`]
-    /// searches and opened pages. Off unless set. A plan never searches.
+    /// searches and opened pages. Off unless set. The caller knows whether
+    /// the model of a ChatGPT plan can search. A plan's requests can't carry
+    /// the limit, so there one reply ends when a search over it begins.
     pub fn set_web_search(&mut self, on: bool) {
-        self.searches.on = on && !self.uses_plan();
+        self.searches.on = on;
     }
 
     /// Whether a request offers that search, with any left for the turn.
@@ -613,16 +618,16 @@ impl Responses {
                 other => break other?,
             }
         };
-        let (mut first, mut decoder) = if self.uses_plan() {
-            (
-                plan_prefix(&bridge, &mut response, stream)?,
-                Decoder::chatgpt(),
-            )
-        } else if self.searches.left().is_some() {
-            (None, Decoder::searching())
-        } else {
-            (None, Decoder::new())
+        let mut first = None;
+        let mut decoder = match (self.uses_plan(), self.searches.left()) {
+            (false, None) => Decoder::new(),
+            (false, Some(_)) => Decoder::searching(),
+            (true, None) => Decoder::chatgpt(),
+            (true, Some(left)) => Decoder::chatgpt_searching(left),
         };
+        if self.uses_plan() {
+            first = plan_prefix(&bridge, &mut response, stream)?;
+        }
         let outcome = loop {
             let chunk = match first
                 .take()
@@ -1058,14 +1063,16 @@ const PLAN_LIMIT: Failure = Failure::ChatGpt(
     "ChatGPT usage limit reached. Manage usage at https://chatgpt.com/settings/usage",
 );
 
+/// The plan's refusal of a model or feature that it does not cover.
+pub const PLAN_UNSUPPORTED: &str = "This request uses a model or feature unsupported by the ChatGPT \
+     plan. Try another ChatGPT model with /model.";
+
 /// Only explicit codes can override the normal HTTP handling. Never
 /// include arbitrary error messages or parameter names in diagnostics.
 fn plan_rejection(error: &Fields) -> Option<Failure> {
     match error.code.as_deref()? {
         "subscription_sharing_usage_limit_exceeded" => Some(PLAN_LIMIT),
-        "subscription_sharing_unsupported_capability" => Some(Failure::ChatGpt(
-            "This request uses a model or feature unsupported by the ChatGPT plan. Try another ChatGPT model with /model.",
-        )),
+        "subscription_sharing_unsupported_capability" => Some(Failure::ChatGpt(PLAN_UNSUPPORTED)),
         _ => None,
     }
 }
@@ -1077,6 +1084,7 @@ fn decoded(stream: &Stream<'_>, error: Wire) -> Outcome {
         Wire::Incomplete => Failure::Incomplete,
         Wire::Failed => Failure::Failed,
         Wire::PlanLimit => PLAN_LIMIT,
+        Wire::Searches => Failure::Searches,
         Wire::PlanProtocol(check) => Failure::PlanProtocol { check },
         Wire::Busy(busy) => Failure::Busy {
             class: busy_class(busy),

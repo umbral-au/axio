@@ -1180,11 +1180,12 @@ impl Axio {
             self.tell("Web search is off for this chat. Nothing sent.");
             return cx.notify();
         }
+        let detail = searching(agent.choice.model.as_deref());
         let (index, selected) = (self.index, self.project().selected);
         let decision = window.prompt(
             PromptLevel::Info,
             "Let this chat search the web?",
-            Some(SEARCHING),
+            Some(&detail),
             &[
                 PromptButton::cancel("Cancel"),
                 PromptButton::new("Switch on"),
@@ -1215,7 +1216,21 @@ impl Axio {
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat and web search is off. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
-const SEARCHING: &str = "The model decides when to search and writes the words itself. They go to your model's provider and its search. They can contain something from this chat or your project, and Axio shows them after each search.\n\nAt most 5 searches for each message, each about $0.01 plus tokens. What it finds can count as tokens at each step of that answer, but not in later messages.\n\nA web page can try to make the model do something. So a chat that works without asking cannot search the web, and while search is on Axio asks before every command, also one you allowed in this chat.\n\nThis needs an OpenAI or Anthropic API key. It does not work with a ChatGPT plan. It stays on for this chat until you switch it off or close the project. This sends nothing.";
+const WITH_A_KEY: &str = "With an OpenAI or Anthropic API key, a message gets at most 5 searches, each about $0.01 plus tokens. What it finds can count as tokens at each step of that answer, but not in later messages.";
+const WITH_A_PLAN: &str = "With a ChatGPT plan, searches use up the plan, and OpenAI doesn't say how much. They read OpenAI's saved copies of pages, which can be out of date. It only works with models that OpenAI's documentation lists for web search.\n\nA message on the plan gets at most 5 searches too, but only Axio counts them. Within one reply it can stop a sixth search only after it has started. The reply then ends unfinished.";
+
+/// What switching web search on means with `model`, or with either kind of
+/// model while the chat follows the CLI's settings.
+fn searching(model: Option<&str>) -> String {
+    let costs = match model.map(choice::on_plan) {
+        Some(true) => WITH_A_PLAN.into(),
+        Some(false) => WITH_A_KEY.into(),
+        None => format!("{WITH_A_KEY}\n\n{WITH_A_PLAN}"),
+    };
+    format!(
+        "The model decides when to search and writes the words itself. They go to your model's provider and its search. They can contain something from this chat or your project, and Axio shows them after each search.\n\n{costs}\n\nA web page can try to make the model do something. So a chat that works without asking cannot search the web, and while search is on Axio asks before every command, also one you allowed in this chat.\n\nIt stays on for this chat until you switch it off or close the project. This sends nothing."
+    )
+}
 const UNSEARCHES: &str = "Web search is on for this chat. Work without asking switches it off.";
 const UNSEARCHED: &str = "Web search is off now, because this chat works without asking.";
 const ALLOWING: &str = "It runs now. From then on Axio runs exactly this command without asking when the agent wants it in this chat, until you close the project. It asks again while web search is on. The command can do something else once the files it uses have changed.\n\nIt runs with your account permissions, including access beyond this folder. Output can go to the provider. Your deny rules still apply.";
@@ -1341,6 +1356,19 @@ fn consent_distinguishes_checkouts_and_explains_hidden_file_access() {
     assert!(one.contains("/work/one/example"));
     assert!(one.contains("hidden files"));
     assert!(one.contains("provider"));
+}
+
+#[test]
+fn the_question_about_web_search_says_what_this_kind_of_model_costs() {
+    let (key, plan) = (
+        searching(Some("openai:gpt-tide")),
+        searching(Some("chatgpt:gpt-tide")),
+    );
+    assert!(key.contains("$0.01") && !key.contains("ChatGPT"), "{key}");
+    assert!(plan.contains("use up the plan") && !plan.contains("$0.01"));
+    assert!(plan.contains("only after it has started"), "{plan}");
+    let either = searching(None);
+    assert!(either.contains(WITH_A_KEY) && either.contains(WITH_A_PLAN));
 }
 
 #[cfg(feature = "voice-local")]

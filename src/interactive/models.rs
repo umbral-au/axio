@@ -30,6 +30,8 @@ pub(crate) struct Row {
     pub(crate) levels: Option<Vec<Level>>,
     /// Whether it is known to read pictures.
     pub(crate) pictures: bool,
+    /// Whether Axio Desktop can let it search the web.
+    pub(crate) web_search: bool,
     /// The variable its key comes from, if it takes one.
     pub(crate) key: Option<String>,
     /// Whether a key is present locally or no key is needed.
@@ -98,6 +100,7 @@ pub(crate) fn rows(
                 prices: None,
                 levels: endpoint.reasoning.clone(),
                 pictures: false,
+                web_search: false,
                 key: endpoint.key_variable.clone(),
                 key_set,
                 saved_key: false,
@@ -150,6 +153,7 @@ pub(crate) fn rows(
             prices,
             levels: model.reasoning.as_ref().map(|known| known.levels.clone()),
             pictures: model.reads_pictures(),
+            web_search: crate::provider::searches_with_a_key(&model.provider),
             key: key.map(str::to_owned),
             key_set,
             saved_key,
@@ -178,6 +182,7 @@ pub(crate) fn add_plan(rows: &mut Vec<Row>) {
 
 fn plan_row((id, label): (String, String)) -> Row {
     let pictures = crate::provider::plan_reads_pictures(&id);
+    let web_search = crate::provider::plan_searches(&id);
     Row {
         spec: format!("chatgpt:{id}"),
         provider: "chatgpt".into(),
@@ -187,6 +192,7 @@ fn plan_row((id, label): (String, String)) -> Row {
         prices: None,
         levels: None,
         pictures,
+        web_search,
         key: None,
         key_set: true,
         saved_key: false,
@@ -228,6 +234,7 @@ pub(crate) fn with_active(rows: &mut Vec<Row>, spec: &str) {
         prices: None,
         levels: None,
         pictures: false,
+        web_search: crate::provider::searches_with_a_key(provider),
         key: sibling.and_then(|row| row.key.clone()),
         key_set: provider != "chatgpt" && sibling.is_none_or(|row| row.key_set),
         saved_key: sibling.is_some_and(|row| row.saved_key),

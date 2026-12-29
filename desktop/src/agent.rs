@@ -1068,10 +1068,14 @@ pub const NO_SIGN_IN: [&str; 3] = [SIGNED_OUT, REFUSED, UNLISTED];
 // begins, said plainly with what to do. The first match wins: a missing model
 // also mentions signing in, and a used-up quota is not a missing key.
 fn hint(text: &str) -> Option<&'static str> {
-    const HINTS: [(&str, &str); 20] = [
+    const HINTS: [(&str, &str); 21] = [
         (
             "It had searched the web",
-            "The reply broke off after it searched the web. Axio did not send your message again, because each search costs. Send it again if you want to.",
+            "The reply broke off after it searched the web. Axio did not send your message again, because searches cost money or use up your plan. Send it again if you want to.",
+        ),
+        (
+            "The model began another web search",
+            "The model began more than the 5 web searches that one message may use, so Axio stopped the reply. Ask again with a narrower question, or switch web search off for this chat.",
         ),
         (
             "may not offer web search",

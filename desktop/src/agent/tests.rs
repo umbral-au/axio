@@ -1800,7 +1800,11 @@ fn each_setup_problem_names_its_own_fix() {
     for (said, shown) in [
         (
             "It had searched the web, so Axio did not send the request again.",
-            "each search costs",
+            "searches cost money or use up your plan",
+        ),
+        (
+            "The model began another web search",
+            "Axio stopped the reply",
         ),
         (
             "This account or model may not offer web search",
@@ -2966,6 +2970,23 @@ fn a_web_search_that_never_ended_did_not_act() {
     answer.settle();
     assert_eq!(answer.tools[0].result, "Outcome unknown");
     assert!(answer.notice.is_empty());
+}
+
+#[test]
+fn a_chat_offers_web_search_for_a_plan_and_for_a_key() {
+    let mut agent = Agent::default();
+    for (model, offered) in [
+        (None, true),
+        (Some("openai:gpt-tide"), true),
+        (Some("chatgpt:gpt-tide"), true),
+        (Some("opencode-go:kelp"), false),
+        (Some("cove:shell"), false),
+    ] {
+        agent.choice.model = model.map(str::to_owned);
+        assert_eq!(agent.offers_web_search(), offered, "{model:?}");
+    }
+    agent.set_web_search(true);
+    assert!(agent.offers_web_search(), "it can always go off");
 }
 
 #[test]

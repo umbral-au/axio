@@ -368,14 +368,31 @@ fn bundled_engine_listing_is_understood() {
 }
 
 #[test]
-fn only_a_provider_with_its_own_key_searches_the_web() {
-    let list = unset();
-    for (spec, offered) in [
-        ("openai:gpt-tide", true),
-        ("anthropic:claude-reef", true),
-        ("chatgpt:gpt-tide", false),
-        ("opencode-go:kelp", false),
-        ("cove:shell", false),
+fn a_key_or_a_listed_plan_model_searches_the_web() {
+    let list = Catalogue::parse(
+        concat!(
+            r#"{"credentials":"set","default":true,"reasoning":null,"spec":"openai:gpt-tide","web_search":true}"#,
+            "\n",
+            r#"{"credentials":"set","default":false,"reasoning":null,"spec":"anthropic:claude-reef","web_search":true}"#,
+            "\n",
+            r#"{"credentials":"set","default":false,"reasoning":null,"spec":"chatgpt:gpt-tide","web_search":true}"#,
+            "\n",
+            r#"{"credentials":"set","default":false,"reasoning":null,"spec":"chatgpt:gpt-reef","web_search":false}"#,
+            "\n",
+            r#"{"credentials":"none","default":false,"reasoning":null,"spec":"cove:shell","web_search":false}"#,
+            "\n",
+        ),
+        r#"{"key":"reasoning","value":null}"#,
+    )
+    .unwrap();
+    for (spec, offered, works) in [
+        ("openai:gpt-tide", true, true),
+        ("openai:unlisted", true, true),
+        ("anthropic:claude-reef", true, true),
+        ("chatgpt:gpt-tide", true, true),
+        ("chatgpt:gpt-reef", true, false),
+        ("cove:shell", false, false),
+        ("opencode-go:kelp", false, false),
     ] {
         assert_eq!(searches(spec), offered, "{spec}");
         let Ok(plan) = list.plan(&choose(spec, None)) else {
@@ -384,11 +401,18 @@ fn only_a_provider_with_its_own_key_searches_the_web() {
         let without = plan.searching(false).unwrap().detail();
         assert!(!without.contains("Web search"));
         match list.plan(&choose(spec, None)).unwrap().searching(true) {
-            Ok(plan) => assert!(
-                offered && plan.detail().contains("Web search: on"),
-                "{spec}"
-            ),
-            Err(why) => assert!(!offered && why.starts_with(spec), "{why}"),
+            Ok(plan) => {
+                let detail = plan.detail();
+                assert!(
+                    works && detail.contains("Web search: on, at most 5"),
+                    "{spec}"
+                );
+                assert_eq!(detail.contains("ChatGPT plan"), on_plan(spec), "{detail}");
+            }
+            Err(why) => {
+                assert!(!works && why.contains(spec), "{why}");
+                assert_eq!(why.contains("OpenAI's documentation"), on_plan(spec));
+            }
         }
     }
 }

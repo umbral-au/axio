@@ -74,6 +74,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   need an API key, and what you can use at once comes first. Sending
   without a model opens the list and keeps your draft.
   ([#249](https://github.com/umbral-au/axio/pull/249))
+- [Let a chat search the web with your ChatGPT plan](desktop/README.md#let-a-chat-search-the-web).
+  It follows the same rules as with an API key and uses up your plan. Axio
+  allows it only for models that OpenAI's documentation lists for web
+  search. If the model starts a sixth search for one message, Axio ends the
+  reply and says why. Not tried together with Axio's own tools on a real
+  plan yet.
+  ([#250](https://github.com/umbral-au/axio/pull/250))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists
