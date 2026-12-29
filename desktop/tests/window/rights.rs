@@ -81,9 +81,10 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.project_mut().dock = None;
             app.focus_editor(w, cx);
-            app.act(Command::Commands, w, cx);
+            app.act(Command::Settings, w, cx);
             app.field.set("what this chat may do", 8, 21, "", cx);
             app.update_picker(0, w, cx);
+            assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
         .unwrap();
     draw(handle, cx);
@@ -91,7 +92,8 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     handle
         .update(cx, |app, w, _| {
-            assert!(app.picker.is_none() && app.confirming && w.has_active_prompt());
+            assert!(app.picker.is_none(), "Return chose nothing");
+            assert!(app.confirming && w.has_active_prompt(), "nothing was asked");
         })
         .unwrap();
 }

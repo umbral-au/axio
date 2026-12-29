@@ -1255,7 +1255,7 @@ Axio remembers the choice for this chat and for new chats in the same
 folder until you close the project. Later prompts then go straight to
 the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
-do…** in Commands. That sends nothing.
+do…** in Settings. That sends nothing.
 
 A question that gives an agent rights or sends something opens inside the
 window, with the keyboard on **Cancel**. Return, Space or a key you hold
