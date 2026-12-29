@@ -414,8 +414,14 @@ wait_until("the agent that works alone", lambda: "reef/late.txt" in made())
 if made() != ["reef/early.txt", "reef/late.txt"]:
     sys.exit("An agent acted while its question was open.")
 agents_trial("-", "--next")
-time.sleep(2)
-if "shore/second.txt" not in made() or "shore/third.txt" in made() or runs("keep"):
+# It has to come to its next change and ask, or nothing is shown here.
+wait_until("the question after the crash", lambda: any(
+    b'"desktop.review"' in line and b"third.txt" in line
+    for record in runs("record") for line in record.read_bytes().splitlines()))
+time.sleep(1)
+if runs("keep"):
+    sys.exit("A crash counted as a choice to let the agent work on.")
+if "shore/second.txt" not in made() or "shore/third.txt" in made():
     sys.exit("An agent changed a file after a crash.")
 agents_trial(agents / "shore", "--crashed")
 if len(runs("keep")) != 1:

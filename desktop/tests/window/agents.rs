@@ -43,8 +43,19 @@ fn write(path: &str) -> Value {
     json!({"tool_call":{"id":path,"name":"write_file","arguments":{"path":path,"content":"tide\n"}}})
 }
 
+// The steps of a reply run only once all of it is there. So a pause begins a
+// new one, or it would come before every step instead of between two.
 fn script(calls: Value) {
-    let replies = json!({"replies":[calls, [{"text":"Finished."}]]});
+    let calls = calls.as_array().unwrap();
+    let mut replies: Vec<Vec<Value>> = vec![Vec::new()];
+    for call in calls {
+        if call.get("pause_ms").is_some() && !replies.last().unwrap().is_empty() {
+            replies.push(Vec::new());
+        }
+        replies.last_mut().unwrap().push(call.clone());
+    }
+    replies.push(vec![json!({"text":"Finished."})]);
+    let replies = json!({ "replies": replies });
     let file = std::env::var_os("AXIO_DEV_SCRIPT").unwrap();
     std::fs::write(file, replies.to_string()).unwrap();
 }
@@ -280,13 +291,18 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     assert!(runs().is_empty(), "a turn that was read left its folder");
 
-    // Works without asking, and the app crashes in the middle.
-    let calls = json!([write("second.txt"), {"pause_ms": 700}, write("third.txt")]);
+    // Works without asking, and the app crashes in the middle. The pause is
+    // long enough for a slow computer to notice the first change in time.
+    let calls = json!([write("second.txt"), {"pause_ms": 4000}, write("third.txt")]);
     send(handle, cx, "second", 3, calls).await;
     until(handle, cx, "the first change", |_| {
         folder("shore").join("second.txt").exists()
     })
     .await;
+    assert!(
+        !folder("shore").join("third.txt").exists(),
+        "the crash came too late"
+    );
     eprintln!("Agents passed.");
     eprintln!("Window script completed.");
     std::process::exit(0);
