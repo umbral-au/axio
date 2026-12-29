@@ -115,7 +115,7 @@ adds its entry under Unreleased.
   Where a file still cannot be staged or committed, such as one with a
   line too long to show whole, Changes says why and names the file.
 
-## 0.1.0-alpha.2 (unreleased candidate)
+## 0.1.0-alpha.2 (30 December 2026)
 
 Axio is a coding agent. You ask for a change in plain words, and it reads
 your project, proposes edits and runs commands. By default it asks you
