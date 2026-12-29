@@ -32,7 +32,11 @@ words. It does no I/O and starts nothing: the caller owns the process and
 its pipes, files and time limits. It depends only on `serde_json`, and
 nothing uses it yet. Its docs list what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It cannot show steps
-or requests yet, so it declines every request. Its
+or requests yet, so it declines every request. Claude Code goes only by the
+person's own settings: hooks, rules, tool servers and skills that a
+repository brings stay off until a person can agree to them. The project's
+`CLAUDE.md` is not loaded either, nor what the person set for that folder
+alone. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 
