@@ -94,6 +94,11 @@ adds its entry under Unreleased.
 
 ### Fixed
 
+- Axio no longer deletes a turn's folder or says that the turn ended
+  when it can't check whether its agent still works. You can still stop
+  the turn or quit. [`axio runs`](README.md#turns-from-desktop) lists it
+  as `unknown`
+  ([#252](https://github.com/umbral-au/axio/pull/252)).
 - The questions in Desktop that delete a chat, a file or your edits, and
   the one that lets a chat search the web, open with the keyboard on the
   button that does nothing. In the Mac's own dialog, Space pressed the
