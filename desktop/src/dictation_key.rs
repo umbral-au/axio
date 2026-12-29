@@ -3,7 +3,7 @@
 use super::*;
 use crate::voice::{Input, Mode};
 use crate::writing::{SPELLINGS, Style};
-use gpui::{Div, KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent};
+use gpui::{Div, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent};
 
 // A modifier pressed alone can't clash with a system shortcut. Linux doesn't
 // report which of the two was pressed, and the left one is used too often.
@@ -99,6 +99,13 @@ fn change(before: Modifiers, now: Modifiers, holding: bool, control: bool, right
         (false, true) if right && before.number_of_modifiers() == 0 => Change::Press,
         (false, _) => Change::Ignore,
     }
+}
+
+// The dictation key repeats while it is held, and Escape has its own binding
+// that cancels. Every other key makes the hold a shortcut.
+fn another(pressed: &Keystroke, space: bool) -> bool {
+    let own = space && pressed.key == "space";
+    !own && pressed.key != "escape" && !pressed.is_modifier_key()
 }
 
 impl Axio {
@@ -198,6 +205,20 @@ impl Axio {
         cx.notify();
     }
 
+    // A listener would never hear of a key that is bound to a shortcut, and the
+    // microphone would stay on.
+    pub fn end_with_other_keys(cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        cx.intercept_keystrokes(move |event, _, cx| {
+            let _ = this.update(cx, |app, cx| {
+                if app.holding_key() && another(&event.keystroke, app.uses_space()) {
+                    app.leave_key(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub fn hold_to_dictate(&self, prompt: Div, cx: &mut Context<Self>) -> Div {
         prompt
             .on_modifiers_changed(
@@ -220,17 +241,26 @@ impl Axio {
                     }
                 }
             }))
-            .capture_key_down(cx.listener(|app, _: &KeyDownEvent, _, cx| {
-                if app.holding_key() {
-                    app.leave_key(cx);
-                }
-            }))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_ends_a_hold_but_the_key_itself_and_escape_do_not() {
+        let another = |key: &'static str, space| another(&Keystroke::parse(key).unwrap(), space);
+        for key in ["ctrl-a", "ctrl-s", "ctrl-enter", "alt-left", "x"] {
+            assert!(another(key, true) && another(key, false), "{key}");
+        }
+        for key in ["escape", "ctrl-escape", "alt-escape", "shift", "control"] {
+            assert!(!another(key, true) && !another(key, false), "{key}");
+        }
+        for key in ["ctrl-space", "space"] {
+            assert!(!another(key, true) && another(key, false), "{key}");
+        }
+    }
 
     #[test]
     fn the_key_must_be_pressed_alone_and_ends_with_its_own_release() {

@@ -832,6 +832,28 @@ impl Axio {
                 cx,
             )
         };
+        let text = div().w_full().h(px(88.)).child(self.editor.view.clone());
+        let text = self.agent_prompt(text, false, cx);
+        let actions = row()
+            .px(px(5.))
+            .pb(px(4.))
+            .gap(px(8.))
+            .child(action)
+            .child(div().flex_1())
+            .child(if p.chat().note.is_empty() {
+                muted("Local draft").mr(px(10.)).into_any_element()
+            } else {
+                button_in(
+                    PRIMARY,
+                    "write",
+                    "Save draft…",
+                    Icon::Save,
+                    Command::Save,
+                    cx,
+                )
+                .into_any_element()
+            });
+        let actions = self.dictation_row(actions, cx);
         column()
             .flex_1()
             .w_full()
@@ -857,28 +879,8 @@ impl Axio {
                     .max_w(px(728.))
                     .rounded(px(16.))
                     .gap(px(4.))
-                    .child(div().w_full().h(px(88.)).child(self.editor.view.clone()))
-                    .child(
-                        row()
-                            .px(px(5.))
-                            .pb(px(4.))
-                            .gap(px(8.))
-                            .child(action)
-                            .child(div().flex_1())
-                            .child(if p.chat().note.is_empty() {
-                                muted("Local draft").mr(px(10.)).into_any_element()
-                            } else {
-                                button_in(
-                                    PRIMARY,
-                                    "write",
-                                    "Save draft…",
-                                    Icon::Save,
-                                    Command::Save,
-                                    cx,
-                                )
-                                .into_any_element()
-                            }),
-                    ),
+                    .child(text)
+                    .child(actions),
             )
             .child(
                 row()

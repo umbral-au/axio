@@ -20,11 +20,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 ### Added
 
 - [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
-  prompt in Desktop. Hold right Option on a Mac, right Ctrl on Windows or
-  Ctrl+Space on Linux, speak and let go. Your device recognises the speech.
-  There is no account, no service and nothing to set up. If the draft
-  changed before the words arrive, Axio keeps them for you to copy. Not
-  tried with a microphone on Windows and Linux yet.
+  prompt or the scratchpad in Desktop. Hold right Option on a Mac, right
+  Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
+  recognises the speech. There is no account, no service and nothing to set
+  up. If the draft changed before the words arrive, Axio keeps them for you
+  to copy. Not tried with a microphone on Windows and Linux yet.
   ([#243](https://github.com/umbral-au/axio/pull/243))
 - [Get the speech model](desktop/README.md#get-the-speech-model) with one
   click. Axio downloads its 475 MB once, checks them and keeps them on your

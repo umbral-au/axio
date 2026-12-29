@@ -172,7 +172,8 @@ impl Editor {
     }
     pub fn prompt_range(&self) -> Option<Range<usize>> {
         let d = self.raw.borrow();
-        (d.mode == 3 && d.marked.is_none()).then(|| d.range())
+        // The scratchpad takes words as well as a prompt does.
+        (matches!(d.mode, 0 | 3) && d.marked.is_none()).then(|| d.range())
     }
     pub fn complete_path(&self, revision: u64, before: &str, value: &str) -> bool {
         let changed = self.raw.borrow_mut().complete_path(revision, before, value);
@@ -194,7 +195,7 @@ impl Editor {
     }
     pub fn draft_stamp(&self) -> u64 {
         let d = self.raw.borrow();
-        if d.mode == 3 && d.marked.is_none() && self.state.focused.get() {
+        if matches!(d.mode, 0 | 3) && d.marked.is_none() && self.state.focused.get() {
             d.stamp
         } else {
             0
