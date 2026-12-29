@@ -92,10 +92,10 @@ impl Provider {
             ));
         }
         detail.push_str(&format!(
-            "\n\nTo save one, copy it from the provider’s page and choose Save from clipboard. Axio keeps it in {STORE} and never shows it. This contacts nobody."
+            "\n\nTo save one, copy it from the provider’s page and choose “Save from clipboard”. Axio keeps it in {STORE} and never shows it. This contacts nobody."
         ));
         if self.has_plan() {
-            detail.push_str("\n\nIf you pay for ChatGPT, you can use that plan instead of a key. Choose Use ChatGPT plan.");
+            detail.push_str("\n\nIf you pay for ChatGPT, you can use that plan instead of a key. Choose “Use ChatGPT plan…”.");
         }
         detail
     }

@@ -11,7 +11,7 @@ use std::{
 };
 
 pub const WAITING: &str = "Finish signing in to ChatGPT in your browser.";
-const DIFFERENT: &str = "The ChatGPT account changed, so nothing was saved. For a second account, choose Use another account.";
+const DIFFERENT: &str = "The ChatGPT account changed, so nothing was saved. For a second account, choose “Use another account”.";
 const UNFINISHED: &str = "ChatGPT sign-in did not finish. Nothing was changed. Try again.";
 
 #[cfg(not(feature = "navigation-trial"))]
