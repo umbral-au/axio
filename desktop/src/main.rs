@@ -412,6 +412,9 @@ impl Notice {
 }
 
 #[cfg(feature = "voice-demo")]
+const KEPT_WORDS: &str = "The draft changed, so your words weren’t inserted.";
+
+#[cfg(feature = "voice-demo")]
 enum VoiceMessage {
     Status,
     Text(String),
@@ -1299,7 +1302,8 @@ impl Axio {
 
     #[cfg(feature = "voice-demo")]
     fn can_dictate(&self, window: &Window) -> bool {
-        window.is_window_active()
+        // The trial's window stays hidden, so it is never the active one.
+        (window.is_window_active() || cfg!(feature = "window-trial"))
             && self.project().chat().agent.pending_review().is_none()
             && !self.decision_pending(window)
             && self.input.is_none()
@@ -1456,7 +1460,7 @@ impl Axio {
     fn keep_words(&mut self, words: &str) {
         self.kept_words = Some(words.to_owned());
         #[cfg(axio_appkit)]
-        transcript::announce(ui::KEPT_WORDS);
+        transcript::announce(KEPT_WORDS);
         self.voice_message = Some(VoiceMessage::Kept);
     }
 

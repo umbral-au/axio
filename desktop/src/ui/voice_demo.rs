@@ -125,6 +125,34 @@ impl Axio {
         )
     }
 
+    pub(super) fn voice_actions(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        match self.voice_message {
+            Some(VoiceMessage::Kept) => vec![
+                button(
+                    "copy-words",
+                    "Copy words",
+                    Icon::Copy,
+                    Command::KeptWords(true),
+                    cx,
+                ),
+                button(
+                    "dismiss-words",
+                    "Dismiss",
+                    None,
+                    Command::KeptWords(false),
+                    cx,
+                ),
+            ],
+            #[cfg(feature = "voice-local")]
+            Some(VoiceMessage::Microphone(access)) => access
+                .action()
+                .map(|label| button("microphone", label, None, Command::AllowMicrophone, cx))
+                .into_iter()
+                .collect(),
+            _ => vec![],
+        }
+    }
+
     pub(super) fn prompt_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let compact = self.compact_prompt(window);
         let typed = !self.project().chat().note.trim().is_empty();
@@ -313,8 +341,21 @@ impl Axio {
 
     pub(super) fn voice_prompt(&self, view: Div, cx: &mut Context<Self>) -> Div {
         #[cfg(feature = "voice-local")]
+        let (view, key) = (self.hold_to_dictate(view, cx), self.key_context());
+        #[cfg(not(feature = "voice-local"))]
+        let key = "";
+        #[cfg(feature = "voice-local")]
         if !self.voice_controls {
-            return view.key_context("AgentComposer");
+            let holding = if self.voice.active.is_some() {
+                " Holding"
+            } else {
+                ""
+            };
+            return view
+                .key_context(format!("AgentComposer{key}{holding}").as_str())
+                .on_action(cx.listener(|app, _: &DemoCancel, window, cx| {
+                    app.act(Command::Voice(Input::Cancel), window, cx);
+                }));
         }
         let busy = self.voice.active.is_some();
         #[cfg(feature = "voice-local")]
@@ -330,7 +371,7 @@ impl Axio {
         } else {
             "VoicePrompt"
         };
-        view.key_context(context)
+        view.key_context(format!("{context}{key}").as_str())
             .on_action(cx.listener(|app, _: &DemoDictate, window, cx| {
                 app.act(Command::Voice(Input::Toggle(Mode::Dictate)), window, cx);
             }))

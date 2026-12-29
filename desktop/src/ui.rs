@@ -3052,7 +3052,13 @@ impl Axio {
                 )
                 .child(muted({
                     #[cfg(feature = "voice-local")]
-                    if !self.voice_controls {
+                    if !self.voice_controls && self.index != 0 && speech::microphone() {
+                        match self.dictation_key() {
+                            "Ctrl+Space" => "Ask about your code, or hold Ctrl+Space to dictate.",
+                            "right Ctrl" => "Ask about your code, or hold right Ctrl to dictate.",
+                            _ => "Ask about your code, or hold right Option to dictate.",
+                        }
+                    } else if !self.voice_controls {
                         "Ask about your code or open a file to edit it."
                     } else if self.voice.hands_free.is_some() {
                         "Pause when you finish. Say “stop listening” to end."
@@ -3129,6 +3135,9 @@ impl Axio {
                     Some(status.as_str())
                 }
                 Some(VoiceMessage::Text(text)) => Some(text.as_str()),
+                Some(VoiceMessage::Kept) => Some(KEPT_WORDS),
+                #[cfg(feature = "voice-local")]
+                Some(VoiceMessage::Microphone(access)) => Some(access.message()),
                 None => None,
             };
             #[cfg(feature = "voice-local")]
@@ -3158,10 +3167,12 @@ impl Axio {
                 })
             } else if self.voice.active.is_some_and(|h| h.released) {
                 Some("Transcribing on this device · Esc to cancel")
+            } else if self.recording && self.voice.by_key() && !cfg!(target_os = "macos") {
+                Some("● Recording · Release to finish · Any other key cancels")
             } else if self.recording {
                 Some("● Recording · Release to finish · Esc to cancel")
             } else if self.voice.active.is_some() && speech::microphone() {
-                Some("Starting microphone · Keep holding · Esc to cancel")
+                Some("Starting microphone · Keep holding")
             } else if self.voice.active.is_some() {
                 Some("Generated audio · Release or repeat shortcut · Esc to cancel")
             } else if self.replies.speaking {
@@ -3231,7 +3242,7 @@ impl Axio {
                     .child(muted("Esc to end"))
             });
             let fallback = || match message {
-                Some(text) => self.voice_feedback(text),
+                Some(text) => self.voice_feedback(text).children(self.voice_actions(cx)),
                 None => context,
             };
             #[cfg(feature = "voice-local")]

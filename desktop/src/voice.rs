@@ -504,10 +504,11 @@ impl Session {
             Press(_) => {}
             #[cfg(feature = "voice-local")]
             KeyDown => {
-                if self.active.is_none() && self.begin(Mode::Dictate, now, true).is_some() {
-                    if let Some(hold) = &mut self.active {
-                        hold.key = Some(Instant::now());
-                    }
+                if self.active.is_none()
+                    && self.begin(Mode::Dictate, now, true).is_some()
+                    && let Some(hold) = &mut self.active
+                {
+                    hold.key = Some(Instant::now());
                 }
             }
             #[cfg(feature = "voice-local")]
@@ -1120,7 +1121,10 @@ mod held_key {
         assert!(!s.transcribing());
         assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
         assert!(s.transcribing() && s.by_key());
-        assert_eq!(s.event(id, 1, true, HERE, "hello"), Effect::Insert(5, "hello"));
+        assert_eq!(
+            s.event(id, 1, true, HERE, "hello"),
+            Effect::Insert(5, "hello")
+        );
         assert!(!s.by_key() && !s.transcribing());
         assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
 

@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import Carbon.HIToolbox
 import Speech
 
 // Voice processing removes the speaker signal. A recognizer may still
@@ -215,7 +216,7 @@ struct SpeechPause {
   }
 }
 
-// Compiled only for the on-device trial. Never request permission or assets.
+// Compiled only with voice. Never request assets, or permission while recording.
 enum LocalSpeech {
   typealias Progress = @MainActor @Sendable (Bool) -> Void
   enum Failure: Error { case unavailable, unrecognized, format, overflow }
@@ -377,6 +378,7 @@ struct SpeechRelease {
   let id: UInt64
   let sample: String?
   let automatic: Bool
+  let byKey: Bool
   var pause = SpeechPause()
   let interruption: Interruption?
   weak var window: NSWindow?
@@ -388,10 +390,13 @@ struct SpeechRelease {
   var status: Int32 = 0
   var words = ""
 
-  init(id: UInt64, sample: String?, automatic: Bool, interruption: Interruption?) {
+  init(
+    id: UInt64, sample: String?, automatic: Bool, byKey: Bool, interruption: Interruption?
+  ) {
     self.id = id
     self.sample = sample
     self.automatic = automatic
+    self.byKey = byKey
     self.interruption = interruption
     if sample == nil { window = NSApp.keyWindow }
   }
@@ -416,9 +421,14 @@ struct SpeechRelease {
     NSApp.isActive && window?.isVisible == true && window === NSApp.keyWindow
   }
 
-  var authorizedGesture: Bool {
-    foreground && (automatic || NSEvent.pressedMouseButtons & 1 != 0)
+  // The state of the hardware, so that a lost event can't leave the input open.
+  var held: Bool {
+    automatic
+      || (byKey
+        ? DictationKey.held(NSEvent.modifierFlags) : NSEvent.pressedMouseButtons & 1 != 0)
   }
+
+  var authorizedGesture: Bool { foreground && held }
 
   private func installLegacyTap(
     _ input: AVAudioInputNode, _ format: AVAudioFormat,
@@ -536,6 +546,7 @@ struct SpeechRelease {
   case 8: phrase = nil
   case 9: phrase = "Wait, tell me about snow instead."
   case 10: phrase = "Describe a lighthouse in three sentences."
+  case 11: phrase = nil
   default: return
   }
   var interruption: Interruption?
@@ -543,7 +554,9 @@ struct SpeechRelease {
     guard let reply, reply.pointee != 0 else { return }
     interruption = Interruption(String(cString: reply))
   }
-  let next = Trial(id: id, sample: phrase, automatic: source >= 5, interruption: interruption)
+  let next = Trial(
+    id: id, sample: phrase, automatic: (5...10).contains(source), byKey: source == 11,
+    interruption: interruption)
   trial = next
   next.start()
 }
@@ -576,8 +589,7 @@ struct SpeechRelease {
     && (active.status == 1 || active.release.deadline != nil)
   {
     let foreground = active.foreground
-    let held = active.automatic || NSEvent.pressedMouseButtons & 1 != 0
-    switch active.release.poll(at: .now, foreground: foreground, held: held) {
+    switch active.release.poll(at: .now, foreground: foreground, held: active.held) {
     case .record: break
     case .stop:
       active.stopAudio()
@@ -612,7 +624,65 @@ struct SpeechRelease {
   return Int32(utf8.count) + 1
 }
 
-@_cdecl("axio_microphone_allowed")
-@MainActor func microphoneAllowed() -> Bool {
-  AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+enum DictationKey {
+  // The device bit tells the right Option key from the left one.
+  static let rightOption = NSEvent.ModifierFlags(rawValue: 0x40)
+  private static let modifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+
+  static func isRightOption(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+    keyCode == UInt16(kVK_RightOption) && flags.contains(rightOption)
+      && flags.intersection(modifiers) == .option
+  }
+
+  // Either choice of key keeps exactly one of these down.
+  static func held(_ flags: NSEvent.ModifierFlags) -> Bool {
+    let down = flags.intersection(modifiers)
+    return down == .option || down == .control
+  }
+
+  static func usesControlSpace(_ shortcuts: [[String: Any]]) -> Bool {
+    shortcuts.contains {
+      $0["enabled"] as? Bool == true && $0["code"] as? Int == kVK_Space
+        && $0["modifiers"] as? Int == controlKey
+    }
+  }
+}
+
+// Asked while AppKit delivers the change of modifiers to the window.
+@_cdecl("axio_right_option")
+@MainActor func rightOptionPressed() -> Bool {
+  guard let event = NSApp.currentEvent, event.type == .flagsChanged else { return false }
+  return DictationKey.isRightOption(keyCode: event.keyCode, flags: event.modifierFlags)
+}
+
+@_cdecl("axio_control_space_taken")
+@MainActor func controlSpaceTaken() -> Bool {
+  var keys: Unmanaged<CFArray>?
+  guard CopySymbolicHotKeys(&keys) == noErr, let keys = keys?.takeRetainedValue() else {
+    return false
+  }
+  return DictationKey.usesControlSpace(keys as? [[String: Any]] ?? [])
+}
+
+// macOS ends an app that asks without a reason in its bundle.
+@MainActor private var canAskForMicrophone: Bool {
+  Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil
+}
+
+@_cdecl("axio_microphone_access")
+@MainActor func microphoneAccess() -> Int32 {
+  guard canAskForMicrophone else { return 0 }
+  switch AVCaptureDevice.authorizationStatus(for: .audio) {
+  case .authorized: return 1
+  case .notDetermined: return 2
+  default: return 3
+  }
+}
+
+@_cdecl("axio_microphone_ask")
+@MainActor func askForMicrophone() -> Bool {
+  guard canAskForMicrophone else { return false }
+  // Axio reads the answer again by itself, so nothing depends on this reply.
+  AVCaptureDevice.requestAccess(for: .audio) { _ in }
+  return true
 }

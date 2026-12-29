@@ -2,7 +2,7 @@
 //! that it was part of a shortcut or of a character being typed.
 use super::*;
 use crate::voice::{Input, Mode};
-use gpui::{KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent};
+use gpui::{Div, KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent};
 
 // A modifier pressed alone can't clash with a system shortcut. Linux doesn't
 // report which of the two was pressed, and the left one is used too often.
@@ -81,6 +81,15 @@ impl Axio {
         }
     }
 
+    // Appended to the key context of the prompt that has the key.
+    pub fn key_context(&self) -> &'static str {
+        match (self.uses_space(), self.key_down) {
+            (true, true) => " SpaceKey SpaceDown",
+            (true, false) => " SpaceKey",
+            _ => "",
+        }
+    }
+
     pub fn add_dictation_key(&self, add: &mut impl FnMut(&str, &str, Command)) {
         if ALONE {
             add(
@@ -130,11 +139,11 @@ impl Axio {
 
     pub fn hold_to_dictate(&self, prompt: Div, cx: &mut Context<Self>) -> Div {
         prompt
-            .on_modifiers_changed(cx.listener(
-                |app, event: &ModifiersChangedEvent, window, cx| {
+            .on_modifiers_changed(
+                cx.listener(|app, event: &ModifiersChangedEvent, window, cx| {
                     app.modifiers_changed(event.modifiers, window, cx);
-                },
-            ))
+                }),
+            )
             // A held key repeats. Only its first press starts a recording.
             .on_action(cx.listener(|app, _: &HoldDictate, window, cx| {
                 if !std::mem::replace(&mut app.key_down, true) {
@@ -167,12 +176,10 @@ mod tests {
         let none = Modifiers::default();
         let alt = Modifiers::alt();
         let control = Modifiers::control();
-        let shifted = Modifiers {
-            shift: true,
-            ..alt
-        };
+        let shifted = Modifiers { shift: true, ..alt };
         for (own, is_control) in [(alt, false), (control, true)] {
-            let change = |before, now, holding, right| change(before, now, holding, is_control, right);
+            let change =
+                |before, now, holding, right| change(before, now, holding, is_control, right);
             assert_eq!(change(none, own, false, true), Change::Press);
             // The other key of the pair, or no key of its own on this system.
             assert_eq!(change(none, own, false, false), Change::Ignore);

@@ -346,6 +346,47 @@ mod tests {
         assert_eq!(bound("cmd-enter", &["Axio", "VoicePrompt"]), None);
     }
 
+    #[cfg(feature = "voice-local")]
+    #[test]
+    fn control_space_dictates_only_in_a_prompt_that_uses_it() {
+        for prompt in ["AgentComposer SpaceKey", "VoicePrompt AgentDraft SpaceKey"] {
+            assert_eq!(
+                bound("ctrl-space", &["Axio", prompt]),
+                action("HoldDictate")
+            );
+            assert_eq!(bound("space", &["Axio", prompt]), None, "typing");
+            // Repeats of a held Space, after Control came up first.
+            let down = format!("{prompt} SpaceDown");
+            for key in ["space", "ctrl-space"] {
+                assert_eq!(bound(key, &["Axio", &down]), action("HoldDictate"));
+            }
+        }
+        for area in [
+            "Terminal TerminalGrid",
+            "TerminalReader",
+            "FileEditor",
+            "Picker",
+            "ChatField",
+            "AgentComposer",
+            "VoicePrompt",
+        ] {
+            assert_eq!(bound("ctrl-space", &["Axio", area]), None, "{area}");
+        }
+    }
+
+    #[cfg(feature = "voice-local")]
+    #[test]
+    fn escape_cancels_while_the_dictation_key_is_still_down() {
+        for key in ["escape", "alt-escape", "ctrl-escape"] {
+            for prompt in ["AgentComposer Holding", "VoicePrompt Holding"] {
+                assert_eq!(bound(key, &["Axio", prompt]), action("DemoCancel"));
+            }
+            for prompt in ["AgentComposer", "VoicePrompt"] {
+                assert_ne!(bound(key, &["Axio", prompt]), action("DemoCancel"));
+            }
+        }
+    }
+
     fn action(name: &str) -> Option<String> {
         Some(format!("axio::{name}"))
     }

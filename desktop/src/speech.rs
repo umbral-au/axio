@@ -1,5 +1,5 @@
-//! The trial defaults to generated audio. Only an explicit microphone launch
-//! and a hold or an explicitly started, foreground conversation can record.
+//! Only a hold or an explicitly started, foreground conversation can record.
+//! The trial build defaults to generated audio instead of the microphone.
 use super::*;
 #[cfg(axio_apple_voice)]
 use std::ffi::c_char;
@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 #[cfg(axio_apple_voice)]
 unsafe extern "C" {
     fn axio_pause_reply(pause: bool) -> bool;
-    fn axio_microphone_allowed() -> bool;
+    fn axio_microphone_access() -> i32;
+    fn axio_microphone_ask() -> bool;
     fn axio_speech_start(id: u64, source: i32, reply: *const c_char);
     fn axio_speech_end(id: u64, release: bool);
     fn axio_speech_poll(id: u64, bytes: *mut u8, capacity: usize, playing: bool) -> i32;
@@ -22,7 +23,7 @@ fn guidance(mic: bool, allowed: bool, interrupt: bool) -> &'static str {
     if !mic {
         "Generated input. The microphone is off. Launch with AXIO_VOICE_SOURCE=microphone to enable foreground controls."
     } else if !allowed {
-        "Microphone input unavailable. Check the requirements below. This app does not change permissions or download models."
+        "Microphone input unavailable. Check the requirements below. Axio asks for the microphone only after you choose Allow microphone, and downloads no models."
     } else if interrupt {
         "Start conversation, then wait for Listening. When Speak to interrupt appears, talk over the reply. Esc ends the conversation."
     } else {
@@ -36,7 +37,7 @@ impl Axio {
             return;
         }
         #[cfg(axio_apple_voice)]
-        let requirements="On this Mac, use an existing microphone grant, installed English speech recognition and an installed system voice. Local conversations also need Apple Intelligence. Availability is checked when you start.".to_owned();
+        let requirements="On this Mac, allow the microphone when you first dictate. This needs installed English speech recognition and an installed system voice. Local conversations also need Apple Intelligence. Availability is checked when you start.".to_owned();
         #[cfg(not(axio_apple_voice))]
         let requirements = crate::local::setup();
         let status = guidance(
@@ -44,8 +45,9 @@ impl Axio {
             allowed(),
             has_echo_control() && !self.voice.wait_for_playback,
         );
+        let key = self.dictation_key();
         let message = format!(
-            "{status}\n\n{requirements}\n\nHold to dictate edits the draft. Hold to ask starts a single question. Spoken replies are {}. Length is {}. Save preferences in Settings to reuse these choices.",
+            "{status}\n\n{requirements}\n\nHold {key} or Hold to dictate edits the draft. Hold to ask starts a single question. Spoken replies are {}. Length is {}. Save preferences in Settings to reuse these choices.",
             if self.replies.muted { "muted" } else { "on" },
             if self.replies.short {
                 "short"
@@ -108,16 +110,60 @@ pub fn overlap_enabled(session: voice::HandsFree) -> bool {
     session.can_interrupt && interruption_available() && (microphone() || session.turn == 1)
 }
 
-pub fn allowed() -> bool {
-    #[cfg(not(axio_apple_voice))]
-    {
-        crate::local::available()
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Access {
+    Allowed,
+    // macOS has not asked yet. Only a click on the button lets it.
     #[cfg(axio_apple_voice)]
-    // Read the existing grant only. Never ask macOS to change it.
-    unsafe {
-        axio_microphone_allowed()
+    Ask,
+    #[cfg(axio_apple_voice)]
+    Denied,
+    Unavailable,
+}
+
+impl Access {
+    // Reads the current grant. It never makes the system ask.
+    pub fn now() -> Self {
+        #[cfg(not(axio_apple_voice))]
+        if crate::local::available() {
+            Self::Allowed
+        } else {
+            Self::Unavailable
+        }
+        #[cfg(axio_apple_voice)]
+        // SAFETY: a read on the AppKit main thread, without pointers.
+        match unsafe { axio_microphone_access() } {
+            1 => Self::Allowed,
+            2 => Self::Ask,
+            3 => Self::Denied,
+            _ => Self::Unavailable,
+        }
     }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Allowed => "Axio may use the microphone.",
+            #[cfg(axio_apple_voice)]
+            Self::Ask => "Axio needs the microphone to dictate.",
+            #[cfg(axio_apple_voice)]
+            Self::Denied => "The microphone is off for Axio. Turn it on, then reopen Axio.",
+            Self::Unavailable => "Microphone unavailable. Check Settings → Voice setup.",
+        }
+    }
+
+    pub fn action(self) -> Option<&'static str> {
+        match self {
+            #[cfg(axio_apple_voice)]
+            Self::Ask => Some("Allow microphone…"),
+            #[cfg(axio_apple_voice)]
+            Self::Denied => Some("Open System Settings"),
+            _ => None,
+        }
+    }
+}
+
+pub fn allowed() -> bool {
+    Access::now() == Access::Allowed
 }
 
 pub fn end(id: u64, release: bool) {
@@ -130,7 +176,9 @@ pub fn end(id: u64, release: bool) {
     }
 }
 
-const HOLD_LONGER: &str = "Hold the button until recording starts.";
+const HOLD_LONGER: &str = "Hold until recording starts.";
+// Typing a character with the dictation key must not bring up a question.
+const ASK_AFTER: Duration = Duration::from_millis(300);
 pub(crate) const BATCH_TIMEOUT: Duration = Duration::from_secs(45);
 
 fn expired(total: Duration, listening: Duration, finishing: Option<Duration>, batch: bool) -> bool {
@@ -153,9 +201,7 @@ impl Axio {
             return;
         }
         if microphone() && !allowed() {
-            self.voice_message(
-                "Microphone unavailable. Check local speech setup and permissions.".into(),
-            );
+            self.offer_microphone();
             return;
         }
         self.interrupt_reply();
@@ -164,6 +210,85 @@ impl Axio {
             self.listen(id, window, cx);
         } else {
             self.voice_message("Focus the prompt to start a conversation.".into());
+        }
+    }
+
+    fn offer_microphone(&mut self) {
+        let access = Access::now();
+        #[cfg(axio_appkit)]
+        transcript::announce(access.message());
+        self.voice_message = Some(VoiceMessage::Microphone(access));
+    }
+
+    // The hold ends here. Recording starts with the next one, after the answer.
+    fn without_microphone(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let wait = if self.voice.by_key() {
+            ASK_AFTER
+        } else {
+            Duration::ZERO
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                if app.voice.active.is_none_or(|h| h.id != id) {
+                    return;
+                }
+                let here = app.voice_allowed(window) && app.voice.valid(app.target());
+                app.cancel_voice();
+                if here {
+                    app.offer_microphone();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // Reached only from the button that the message shows.
+    pub fn allow_microphone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match Access::now() {
+            #[cfg(axio_apple_voice)]
+            Access::Ask => {
+                // SAFETY: called on the AppKit main thread, without pointers.
+                if !unsafe { axio_microphone_ask() } {
+                    self.voice_message = Some(VoiceMessage::Microphone(Access::Unavailable));
+                    return;
+                }
+                self.voice_message("Answer the question from macOS.".into());
+                cx.spawn_in(window, async move |this, cx| {
+                    for _ in 0..480 {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(250))
+                            .await;
+                        let more = this.update_in(cx, |app, _, cx| {
+                            match Access::now() {
+                                Access::Ask => return true,
+                                Access::Allowed if app.voice.active.is_none() => {
+                                    let key = app.dictation_key();
+                                    app.voice_message(format!("Ready. Hold {key} and speak."));
+                                }
+                                Access::Allowed => {}
+                                _ => app.offer_microphone(),
+                            }
+                            cx.notify();
+                            false
+                        });
+                        if !matches!(more, Ok(true)) {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+            #[cfg(axio_apple_voice)]
+            Access::Denied => {
+                self.offer_microphone();
+                cx.open_url(
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+                );
+            }
+            Access::Allowed => self.focus_editor(window, cx),
+            Access::Unavailable => self.offer_microphone(),
         }
     }
 
@@ -212,6 +337,10 @@ impl Axio {
     }
 
     pub fn listen(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if microphone() && !allowed() {
+            self.without_microphone(id, window, cx);
+            return;
+        }
         self.notice.settle();
         let source = if let Some(session) = self.voice.hands_free {
             if session.can_interrupt && self.replies.queued.is_some() && microphone() {
@@ -228,7 +357,7 @@ impl Axio {
                 7
             }
         } else if microphone() {
-            0
+            if self.voice.by_key() { 11 } else { 0 }
         } else if self.voice.holding(voice::Mode::Dictate) {
             1
         } else {
@@ -252,16 +381,17 @@ impl Axio {
                 let Some(hold) = app.voice.active.filter(|h| h.id == id) else {
                     return;
                 };
+                // Nothing was recorded yet, so a finished hold has no words to keep.
                 if !app.voice_allowed(window)
                     || !app.voice.valid(app.target())
                     || (matches!(source, 5 | 8) && hold.released)
                 {
-                    app.drop_voice();
+                    app.stop_voice();
                     app.interrupt_reply();
                     cx.notify();
                     return;
                 }
-                if source == 0 && hold.released {
+                if matches!(source, 0 | 11) && hold.released {
                     app.cancel_voice();
                     app.interrupt_reply();
                     app.voice_message(HOLD_LONGER.into());
@@ -314,7 +444,9 @@ impl Axio {
                         return false;
                     };
                     let now = app.target();
-                    if !app.voice_allowed(window) || !app.voice.valid(now) {
+                    if !app.voice.transcribing()
+                        && (!app.voice_allowed(window) || !app.voice.valid(now))
+                    {
                         app.drop_voice();
                         app.interrupt_reply();
                         cx.notify();
