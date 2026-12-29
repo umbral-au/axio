@@ -22,6 +22,7 @@ use axio_runtime::files::{
     self, Files, Preview, Seen, Snapshot, UndoChoice, UndoOutcome, UndoPlan,
 };
 use axio_runtime::outputs::Outputs;
+use axio_runtime::pictures;
 use axio_runtime::provider::Retry;
 use axio_runtime::reasoning::Level;
 use axio_runtime::session::{
@@ -553,6 +554,7 @@ impl Worker {
             &mut prompt,
             draft_bytes,
             &reads,
+            &[],
         ) {
             Ok(seq) => seq,
             Err(error) => {
@@ -565,6 +567,7 @@ impl Worker {
                 );
             }
         };
+        self.show_pictures();
         let Worker {
             provider,
             store,
@@ -852,6 +855,13 @@ impl Worker {
         }));
     }
 
+    /// Prepares the pictures that Desktop sent in this session for the
+    /// next request.
+    fn show_pictures(&mut self) {
+        let readable = self.provider.reads_pictures();
+        pictures::choose(&mut self.branch.history, readable, &self.store);
+    }
+
     /// Replaces older entries of the conversation with a summary the
     /// model writes, and records the checkpoint. The summary request has
     /// no tools and no part in the conversation.
@@ -875,6 +885,7 @@ impl Worker {
                 Some(format!("Could not record the session: {error}.")),
             );
         }
+        self.show_pictures();
         let name = self.provider.name().to_owned();
         let out = &self.tools.out;
         let recorder = RefCell::new(&mut self.session);

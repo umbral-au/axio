@@ -121,7 +121,7 @@ fn a_request_carries_the_newest_pictures_within_its_limits() {
     for (all, kept) in [(3, 3), (20, 20), (21, 11), (30, 20), (31, 11)] {
         let sizes = vec![4; all];
         let mut history = conversation(&sizes);
-        assert_eq!(choose(&mut history, true, stored(&sizes)), 0);
+        assert_eq!(choose_with(&mut history, true, stored(&sizes)), 0);
         let sent = sent(&mut history);
         assert!(sent[..all - kept].iter().all(|sent| !sent), "{all}");
         assert!(sent[all - kept..].iter().all(|sent| *sent), "{all}");
@@ -131,7 +131,7 @@ fn a_request_carries_the_newest_pictures_within_its_limits() {
     let mut sizes = vec![BYTES - 100; 8];
     sizes[0] = 4;
     let mut history = conversation(&sizes);
-    assert_eq!(choose(&mut history, true, stored(&sizes)), 0);
+    assert_eq!(choose_with(&mut history, true, stored(&sizes)), 0);
     assert_eq!(
         sent(&mut history),
         [false, false, true, true, true, true, true, true]
@@ -142,11 +142,11 @@ fn a_request_carries_the_newest_pictures_within_its_limits() {
 fn a_model_that_cannot_read_pictures_gets_none_and_the_next_one_gets_them_back() {
     let sizes = [4, 5];
     let mut history = conversation(&sizes);
-    choose(&mut history, true, stored(&sizes));
+    choose_with(&mut history, true, stored(&sizes));
     assert_eq!(sent(&mut history), [true, true]);
-    choose(&mut history, false, |_| panic!("nothing is read"));
+    choose_with(&mut history, false, |_| panic!("nothing is read"));
     assert_eq!(sent(&mut history), [false, false]);
-    choose(&mut history, true, stored(&sizes));
+    choose_with(&mut history, true, stored(&sizes));
     assert_eq!(sent(&mut history), [true, true]);
 }
 
@@ -154,11 +154,11 @@ fn a_model_that_cannot_read_pictures_gets_none_and_the_next_one_gets_them_back()
 fn a_missing_or_changed_file_is_left_out_and_counted() {
     let sizes = [4, 5];
     let mut history = conversation(&sizes);
-    assert_eq!(choose(&mut history, true, stored(&sizes[..1])), 1);
+    assert_eq!(choose_with(&mut history, true, stored(&sizes[..1])), 1);
     assert_eq!(sent(&mut history), [true, false]);
     let mut history = conversation(&sizes);
     let other = a_png(8, 8, b"other");
-    assert_eq!(choose(&mut history, true, |_| Some(other.clone())), 2);
+    assert_eq!(choose_with(&mut history, true, |_| Some(other.clone())), 2);
     assert_eq!(sent(&mut history), [false, false]);
 }
 

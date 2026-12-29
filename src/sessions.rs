@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axio_core::{Item, Status};
+use axio_core::{Item, Picture, Status};
 use axio_runtime::session::{Body, FORMAT, Log, Record, Store, Summary};
 use serde_json::json;
 
@@ -614,6 +614,23 @@ fn answer(parts: &mut Vec<Part>) -> &mut String {
     reply
 }
 
+/// Says after a question which pictures came with it.
+fn shown(pictures: &[Picture]) -> String {
+    if pictures.is_empty() {
+        return String::new();
+    }
+    let sizes: Vec<String> = pictures
+        .iter()
+        .map(|p| format!("{} × {}", p.width, p.height))
+        .collect();
+    let noun = if sizes.len() == 1 {
+        "picture"
+    } else {
+        "pictures"
+    };
+    format!("\n\n_With {} {noun}: {}._", sizes.len(), sizes.join(", "))
+}
+
 /// A message as an export shows it.
 fn clean(text: &str, redactor: &Redactor) -> String {
     let text = redactor.redact(&axio_term::sanitize(text));
@@ -647,7 +664,11 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(
     let mut messages = Vec::new();
     for record in &chain {
         match &record.body {
-            Body::Prompt { text, .. } | Body::Item(Item::Steer { text }, _) => {
+            Body::Prompt { text, pictures, .. } => {
+                messages.push((parts.len(), 0));
+                parts.push(Part::Question(clean(text, redactor) + &shown(pictures)));
+            }
+            Body::Item(Item::Steer { text }, _) => {
                 messages.push((parts.len(), 0));
                 parts.push(Part::Question(clean(text, redactor)));
             }

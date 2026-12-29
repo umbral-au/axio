@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use axio_core::Picture;
 use axio_runtime::Runtime;
 use axio_runtime::environment::{self, Git, Head, Snapshot, Status, Unread};
 use axio_runtime::files::Seen;
@@ -30,6 +31,7 @@ pub(crate) fn record_prompt(
     prompt: &mut String,
     draft_bytes: usize,
     reads: &[Seen],
+    pictures: &[Picture],
 ) -> Result<u64, session::Error> {
     let choice = provider
         .spec()
@@ -38,13 +40,19 @@ pub(crate) fn record_prompt(
         && Some(spec) != branch.model.as_ref()
     {
         let name = escaped(spec);
+        let unseen = if branch.history.pictures_mut().next().is_some() && !provider.reads_pictures()
+        {
+            ". It does not get the pictures in this conversation."
+        } else {
+            ""
+        };
         prompt.insert_str(
             draft_bytes,
-            &format!("\n\n[Axio context update] Current model: {name}"),
+            &format!("\n\n[Axio context update] Current model: {name}{unseen}"),
         );
     }
     let (draft, suffix) = prompt.split_at(draft_bytes);
-    let seq = session.prompt_with_model(draft, suffix, reads, choice.as_deref())?;
+    let seq = session.prompt_with_pictures(draft, suffix, reads, choice.as_deref(), pictures)?;
     if choice.is_some() {
         branch.model = choice;
     }

@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 #[path = "runs/listing.rs"]
 mod listing;
+#[path = "runs/pictures.rs"]
+mod pictures;
 
 /// Longer than the engine takes to look for an answer several times.
 const A_WHILE: Duration = Duration::from_millis(600);

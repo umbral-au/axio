@@ -5,6 +5,8 @@
 //! which refuses a folder that others can open. It holds:
 //!
 //! - `about`: what to do, as JSON. [`FORMAT`] says how to read the folder.
+//! - `picture-N`: the prompt's pictures, from 1. `about` lists their
+//!   digests in the same order.
 //! - `record` and `errors`: the engine's standard output and error, which
 //!   Desktop opens as files, so nothing is lost when nobody is reading.
 //! - `lock`: held by the engine while it lives. The system lets go of it
@@ -28,8 +30,10 @@ use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use axio_core::Picture;
 use serde_json::Value;
 
+use crate::pictures;
 use crate::places::Places;
 use crate::session::storage::{self, Access};
 
@@ -122,6 +126,7 @@ pub struct Run {
     dir: PathBuf,
     mode: Mode,
     prompt: String,
+    pictures: Vec<Picture>,
     _lock: File,
 }
 
@@ -159,6 +164,32 @@ fn read(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
         return Err(refuse("a file in the turn's folder is too long"));
     }
     Ok(Some(bytes))
+}
+
+/// The pictures that `listed` names by their digests. Each has to be the
+/// file Desktop listed and one that Axio sends, or the turn does not start.
+fn shown(dir: &Path, listed: &Value) -> io::Result<Vec<Picture>> {
+    if listed.is_null() {
+        return Ok(Vec::new());
+    }
+    let listed = listed
+        .as_array()
+        .filter(|listed| listed.len() <= pictures::EACH_PROMPT)
+        .ok_or_else(|| refuse("the turn's folder is not complete"))?;
+    let changed = || refuse("a picture of this turn is missing or damaged");
+    let mut found = Vec::with_capacity(listed.len());
+    for (index, digest) in listed.iter().enumerate() {
+        let path = dir.join(format!("picture-{}", index + 1));
+        let bytes = read(&path, pictures::BYTES as u64)
+            .map_err(|_| changed())?
+            .ok_or_else(changed)?;
+        let picture = pictures::read(&bytes).map_err(|_| changed())?;
+        if *digest != picture.key {
+            return Err(changed());
+        }
+        found.push(picture);
+    }
+    Ok(found)
 }
 
 /// Takes the lock of a folder no engine has used.
@@ -212,11 +243,13 @@ impl Run {
             .as_str()
             .ok_or_else(|| refuse("the turn's folder is not complete"))?
             .to_owned();
+        let pictures = shown(&dir, &about["pictures"])?;
         Ok(Run {
             _lock: lock(&dir.join("lock"))?,
             dir,
             mode,
             prompt,
+            pictures,
         })
     }
 
@@ -226,6 +259,11 @@ impl Run {
 
     pub fn prompt(&self) -> &str {
         &self.prompt
+    }
+
+    /// The prompt's pictures with their files.
+    pub fn pictures(&self) -> &[Picture] {
+        &self.pictures
     }
 
     /// Whether the turn has to stop, because someone asked for that or

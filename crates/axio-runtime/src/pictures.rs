@@ -11,7 +11,8 @@ use std::fmt;
 
 use axio_core::{History, Picture, PictureFormat};
 
-use crate::files::digest;
+use crate::files::{Digest, digest};
+use crate::session::{self, Store};
 
 /// The most pictures one prompt may have.
 pub const EACH_PROMPT: usize = 5;
@@ -149,11 +150,28 @@ pub fn note(pictures: &[Picture]) -> String {
     )
 }
 
+/// Keeps the files of `pictures` in the store.
+pub fn keep(store: &Store, pictures: &[Picture]) -> Result<(), session::Error> {
+    for picture in pictures {
+        if let (Some(digest), Some(bytes)) = (Digest::parse(&picture.key), &picture.bytes) {
+            store.put_blob(digest, bytes)?;
+        }
+    }
+    Ok(())
+}
+
 /// Decides which pictures of a conversation the next request carries: the
-/// newest ones within the limits, and none for a model that can't read
-/// them. `load` gives the file for a key. A picture whose file is missing
-/// or no longer the same is left out. Returns how many those are.
-pub fn choose(
+/// newest ones within the limits, and none for a model that is not known
+/// to read them. A picture whose file is missing or no longer the same is
+/// left out. Returns how many those are.
+pub fn choose(history: &mut History, readable: bool, store: &Store) -> usize {
+    choose_with(history, readable, |key| {
+        store.get_blob(Digest::parse(key)?).ok().flatten()
+    })
+}
+
+/// `load` gives the file for a key.
+fn choose_with(
     history: &mut History,
     readable: bool,
     mut load: impl FnMut(&str) -> Option<Vec<u8>>,

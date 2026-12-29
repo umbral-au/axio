@@ -15,6 +15,7 @@ use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, Stop
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
+use axio_runtime::pictures;
 use axio_runtime::places::Places;
 use axio_runtime::provider::Retry;
 use axio_runtime::runs::{self, Run as Folder};
@@ -271,6 +272,17 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     if let Some(notice) = View::of(&provider).notice() {
         stdio::diagnostic(&notice);
     }
+    let shown = folder.as_ref().map_or(&[][..], |folder| folder.pictures());
+    if !shown.is_empty() && !provider.reads_pictures() {
+        let model = provider.spec().unwrap_or_default();
+        return report(
+            2,
+            &format!(
+                "Axio does not know whether {model} reads pictures, so nothing was sent. Choose \
+                 another model or remove the pictures."
+            ),
+        );
+    }
     let store = match Store::locate() {
         Ok(store) => store,
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
@@ -410,7 +422,13 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     {
         return abandon(turn, 1, &format!("Could not record the session: {error}."));
     }
+    if let Err(error) = pictures::keep(&store, shown) {
+        return abandon(turn, 1, &format!("Could not keep the pictures: {error}."));
+    }
     let draft_bytes = prompt.len();
+    if !shown.is_empty() {
+        prompt.push_str(&pictures::note(shown));
+    }
     let mut latest = branch.reasoning;
     let recorded = reasoning::record(&provider, &mut session, &mut latest).and_then(|()| {
         context::record_prompt(
@@ -420,6 +438,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             &mut prompt,
             draft_bytes,
             &[],
+            shown,
         )
     });
     let seq = match recorded {
@@ -428,6 +447,17 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             return abandon(turn, 1, &format!("Could not record the session: {error}."));
         }
     };
+    if !shown.is_empty() {
+        let entry = axio_core::Entry::Pictures(shown.to_vec());
+        branch.history.push(seq, entry);
+    }
+    let missing = pictures::choose(&mut branch.history, provider.reads_pictures(), &store);
+    if missing > 0 {
+        stdio::diagnostic(&format!(
+            "The model does not get {missing} earlier {}, because the file is missing or damaged.",
+            if missing == 1 { "picture" } else { "pictures" }
+        ));
+    }
     let run = Run {
         threshold: provider.threshold(provider.threshold_setting(&applied)),
         max_steps: applied.max_steps(),
