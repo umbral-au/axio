@@ -21,7 +21,7 @@ adds its entry under Unreleased.
   in Desktop. Each chat that works in a worktree shows its branch, and
   several can work at once in their own folders. Closing the project
   closes its worktrees after one question. Folders and branches stay on
-  disk ([#249](https://github.com/umbral-au/axio/pull/249)).
+  disk ([#250](https://github.com/umbral-au/axio/pull/250)).
 - [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
   prompt or the scratchpad in Desktop. Hold right Option on a Mac, right
   Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
@@ -104,7 +104,7 @@ adds its entry under Unreleased.
   button that does nothing. In the Mac's own dialog, Space pressed the
   other one ([#244](https://github.com/umbral-au/axio/pull/244)). So do
   those that remove a project, its recovery copies or a queued message
-  ([#249](https://github.com/umbral-au/axio/pull/249)).
+  ([#250](https://github.com/umbral-au/axio/pull/250)).
 - Smaller things that got in the way in [Desktop](desktop/README.md)
   ([#244](https://github.com/umbral-au/axio/pull/244)):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
