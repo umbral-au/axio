@@ -406,13 +406,16 @@ impl Turn {
             if let Some(over) = self.over(ready_by) {
                 return over;
             }
-            if self.stopping.is_none() && self.looked.elapsed() >= POLL {
+            if self.looked.elapsed() >= POLL {
                 self.looked = Instant::now();
-                self.unattended = self.alone();
-                if !self.unattended {
-                    self.look();
-                    self.steer();
+                if self.stopping.is_none() {
+                    self.unattended = self.alone();
+                    if !self.unattended {
+                        self.look();
+                        self.steer();
+                    }
                 }
+                // It can still start something after it was asked to stop.
                 self.follow();
             }
             self.listen(TICK);

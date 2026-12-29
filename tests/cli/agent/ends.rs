@@ -324,6 +324,27 @@ fn what_nobody_announced_is_ended_and_told() {
     }
 }
 
+/// An agent has two seconds after a stop, in which it can still start
+/// something.
+#[test]
+fn what_an_agent_starts_after_a_stop_is_ended_too() {
+    let w = Workspace::new();
+    let mut script = codex::open();
+    script.extend([
+        json!({"mark": "up"}),
+        codex::call("turn/interrupt"),
+        json!({"child": "leaving"}),
+        json!({"await": "never"}),
+    ]);
+    let mut turn = launch(&w, "codex", "review", &script);
+    marked(&w, "up");
+    turn.stop();
+    let events = turn.end();
+    assert_eq!(result(&events)["outcome"], "interrupted");
+    assert_eq!(result(&events)["cleanup"], "complete");
+    gone(&w);
+}
+
 #[test]
 fn a_crash_of_the_agent_is_told_and_its_secrets_are_not() {
     let w = Workspace::new();
