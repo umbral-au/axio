@@ -149,6 +149,18 @@ impl Program {
             }
             "mark" => fs::write(self.place.join(text), "").unwrap(),
             "child" => self.child(text),
+            // Goes on for as long as the program does.
+            "write" => {
+                let file = PathBuf::from(text);
+                std::thread::spawn(move || {
+                    loop {
+                        let mut kept = fs::OpenOptions::new();
+                        let mut kept = kept.create(true).append(true).open(&file).unwrap();
+                        kept.write_all(b"tide\n").unwrap();
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                });
+            }
             "leave" => std::process::exit(number as i32),
             // SAFETY: these act on this process alone, which writes nothing
             // to its output afterwards.

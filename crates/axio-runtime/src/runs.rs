@@ -23,9 +23,11 @@
 //!   start from one that ended.
 //! - `desktop`: held, shared, by each Desktop that follows the turn. The turn
 //!   holds it alone while it allows something itself.
-//! - `keep`: the user chose to let the turn work on as they quit. Without
-//!   it, a turn whose Desktop is gone makes no change of its own, so a
-//!   crash is not a choice. The next Desktop to follow the turn removes it.
+//! - `keep`: the user chose to let the turn work on as they quit. A crash is
+//!   not a choice, so without it nothing goes on changing files once every
+//!   Desktop is gone: a turn of Axio's own waits at its next change, and one
+//!   of an agent that acts without asking [ends](Run::abandoned). The next
+//!   Desktop to follow the turn removes it.
 //! - `answer-N`: the answer to question N, the first one that is given.
 //! - `steer-N`: a word from the user to another agent at work, from 1:
 //!   `{"steer":N,"message":"UUID","text":"…"}` and a line break. It gets its
@@ -503,6 +505,24 @@ impl Run {
             Err(error) => return error.kind() != io::ErrorKind::NotFound,
         };
         file.try_lock().is_err()
+    }
+
+    /// Whether the turn is left to itself: no Desktop follows it, and none
+    /// said what is to become of it, with `keep` or with `stop`. When that
+    /// cannot be told, the answer is yes, so an agent that nobody could hold
+    /// back does not go on.
+    pub fn abandoned(&self) -> bool {
+        // A Desktop that leaves says so before it lets go of its place, and one
+        // that comes waits for the place before it removes `keep`. So this
+        // holds it until the end.
+        let place = storage::open(&self.dir.join("desktop"), Access::Lock);
+        if let Ok(place) = &place
+            && matches!(place.try_lock(), Err(TryLockError::WouldBlock))
+        {
+            return false;
+        }
+        let kept = self.mode == Mode::Alone && self.kept().is_some();
+        !kept && !self.stopping()
     }
 
     /// Whether the turn may allow the action in question `request` itself.

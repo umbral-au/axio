@@ -77,7 +77,9 @@ each turn's folder, or in none of them if one cannot be written, and the
 window then stays open. If the system ends the app without a chance to
 ask, the app tells its turns to stop. After a crash or a forced quit they
 carry on, but nobody chose that, so none of them changes anything by
-itself. On Windows the tests and the [window trial](../desktop/tests/window/agents.rs)
+itself. A turn of another agent that works without asking
+[ends](#turns-of-other-agents) then. On Windows the tests and the [window
+trial](../desktop/tests/window/agents.rs)
 cover this, but nobody has tried it by hand. A turn started inside a job
 that ends its children would end with the app, a log-out may end it
 without a result, and nothing checks who else can open its folder.
@@ -688,7 +690,16 @@ command in a group of its own can go on then.
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not
 count its tokens in the usage of the chat, and cannot tell which actions the
-agent's own settings allowed.
+agent's own settings allowed. A command that Codex asks about may run outside
+its sandbox once it has a yes.
+
+So a turn that works without asking cannot just wait when its windows are
+gone. If none follows it and the user had not let it work on, this process
+stops the agent and what it started within the same 5 seconds, and tells the
+turn as interrupted with the cause `unattended`. Nothing takes back what was
+changed until then. The record says that the turn was stopped only once all
+of it was seen to end, and otherwise that Axio cannot tell. In the same way
+a step is told as declined or not run only if none of it can have run.
 
 The [tests](../tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a

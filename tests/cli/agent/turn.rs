@@ -1,19 +1,21 @@
 //! Whole turns of a made-up agent, from the folder that Desktop makes to
 //! the result.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::json;
 
 use super::super::runs::pictures::{png, put, sum};
-use super::super::runs::{Turn, answer, prepare, wait_for};
+use super::super::runs::{Turn, answer, prepare, put_private, wait_for};
 use super::super::{Workspace, axio_in, result, start};
 use super::program::{gone, heard, install};
 use super::scripts::{claude, codex};
 use super::*;
 
+#[path = "alone.rs"]
+mod alone;
 #[path = "ends.rs"]
 mod ends;
 #[path = "kept.rs"]
@@ -45,6 +47,22 @@ fn begin(w: &Workspace, id: &str, about: &Value, more: &[(&str, &str)]) -> Turn 
 fn follow(w: &Workspace, id: &str, dir: PathBuf, more: &[(&str, &str)]) -> Turn {
     let child = start(desktop(w, id, &dir).envs(more.iter().copied()));
     Turn { dir, child }
+}
+
+/// Lets the made-up agent never get to say its version.
+fn keep_the_version(w: &Workspace) {
+    let version = w.0.join("agent/version");
+    let version = std::ffi::CString::new(version.to_str().unwrap()).unwrap();
+    // SAFETY: the path is a string that outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(version.as_ptr(), 0o600) }, 0);
+}
+
+/// A window that follows the turn until it is dropped.
+fn open_window(dir: &Path) -> File {
+    put_private(&dir.join("desktop"), "");
+    let window = File::open(dir.join("desktop")).unwrap();
+    window.lock_shared().unwrap();
+    window
 }
 
 /// How Desktop starts the process for the folder `dir`.

@@ -48,7 +48,9 @@
 //! `cannot_read_only`, `folder_busy`, `too_large`, `program_changed` or
 //! `agent_error`, and `next` says in one sentence what to do about it. After
 //! `conversation_lost`, `folder_busy`, `too_large` and `program_changed`
-//! nothing was sent.
+//! nothing was sent. A turn that was stopped because [nobody followed
+//! it](#the-end) has the outcome `interrupted`, the cause `unattended` and no
+//! `next`.
 //!
 //! Other events can follow while a question is open, since an agent can work
 //! on several things at once.
@@ -103,6 +105,14 @@
 //! left. An end that the agent reported before that
 //! stays what it was. What still ran then, or was never announced, is ended
 //! and named in an `agent.notice`, which says "by force" only if it was.
+//!
+//! An agent that can act without a question does not wait when nobody is
+//! there to answer. So in a turn that works without asking, this process
+//! looks for a window all the time. If none follows the turn and none left
+//! `keep` or `stop`, as after a crash, it stops the turn in the same way, and
+//! before the agent is started it starts none. What was changed until then
+//! stays. `error` says that, and that the turn was stopped only if `cleanup`
+//! is `complete`. The chat can go on with another turn.
 
 use std::ffi::OsString;
 use std::fs::File;

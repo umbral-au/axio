@@ -483,10 +483,7 @@ fn error_output_that_cannot_be_kept_changes_nothing() {
 fn a_stop_while_the_agent_tells_its_version_leaves_its_end_open() {
     let w = Workspace::new();
     install(&w, "claude", &claude::whole("Never."));
-    // It never gets to say its version.
-    let version = std::ffi::CString::new(w.0.join("agent/version").to_str().unwrap()).unwrap();
-    // SAFETY: the path is a string that outlives the call.
-    assert_eq!(unsafe { libc::mkfifo(version.as_ptr(), 0o600) }, 0);
+    keep_the_version(&w);
     let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
     marked(&w, "processes");
     // Nothing waits for that program once it is told to end.

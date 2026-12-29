@@ -374,3 +374,24 @@ fn a_turn_allows_only_while_it_has_the_place_of_the_window() {
     let window = File::open(dir.join("desktop")).unwrap();
     assert!(window.try_lock_shared().is_ok());
 }
+
+#[test]
+fn a_turn_is_abandoned_when_no_window_follows_it_and_none_left_word() {
+    let data = Data::new();
+    let mut sent = about(example());
+    sent["mode"] = "alone".into();
+    let dir = data.turn("alone", &sent);
+    let (run, _) = Run::open_for_agent(&data.0, "alone").unwrap();
+    assert!(run.abandoned(), "none ever came");
+    let window = File::open(dir.join("desktop")).unwrap();
+    window.lock_shared().unwrap();
+    assert!(!run.abandoned(), "one is there");
+    drop(window);
+    assert!(run.abandoned(), "it went without a word");
+    put(&dir.join("keep"), "{\"seen\":0}\n");
+    assert!(!run.abandoned(), "the user let it work on");
+    put(&dir.join("keep"), "{\"seen\":0}");
+    assert!(run.abandoned(), "nobody can tell what they chose");
+    put(&dir.join("stop"), "");
+    assert!(!run.abandoned(), "the user stopped it");
+}
