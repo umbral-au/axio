@@ -42,7 +42,10 @@ evidence behind them.
 | 27 | [Pull request and release checks](#27--pull-request-and-release-checks) | Decided | CI and release rehearsal |
 | 28 | [Stage 07 acceptance and the unsigned alpha](#28--stage-07-acceptance-and-the-unsigned-alpha) | Decided | Stage 07 acceptance, `v0.1.0-alpha.1` |
 | 29 | [Markdown in Axio Desktop](#29--markdown-in-axio-desktop) | Decided | Rendered replies in Axio Desktop |
-| 30 | [Speech recognition in Axio Desktop](#30--speech-recognition-in-axio-desktop) | Decided | Dictation on every desktop system |
+| 30 | [The second alpha](#30--the-second-alpha) | Decided | `v0.1.0-alpha.2` |
+| 31 | [Speech recognition in Axio Desktop](#31--speech-recognition-in-axio-desktop) | Decided | Dictation on every desktop system |
+| 32 | [Pictures in Axio Desktop](#32--pictures-in-axio-desktop) | Decided | Pictures in a message |
+| 33 | [Web search in Axio Desktop](#33--web-search-in-axio-desktop) | Decided | Web search for one chat |
 
 ## 1 · Foundation dependencies and size budget
 
@@ -467,6 +470,7 @@ platforms in release rehearsal on the exact candidate commit.
 
 **Changes.** This amends decisions 18 and 20 as above. The
 [alpha checklist](alpha.md) and the [roadmap](roadmap.md) follow it.
+[Decision 30](#30--the-second-alpha) sets what the next alpha signs.
 
 ## 29 · Markdown in Axio Desktop
 
@@ -491,7 +495,42 @@ lists, quotes, links, tables and fenced code.
 **Changes.** [AUT-037](capabilities/automation.md#aut-037--native-desktop-application)
 lists the tests that cover rendering and links.
 
-## 30 · Speech recognition in Axio Desktop
+## 30 · The second alpha
+
+Recorded 24 December 2026.
+
+**Decision.** `v0.1.0-alpha.2` adds Axio Desktop for Mac to the
+command-line archives of [decision 28](#28--stage-07-acceptance-and-the-unsigned-alpha).
+
+- **Signed Mac files.** The Mac command and app are signed with a
+  Developer ID and approved by Apple before they are published. The
+  owner signs by hand on their own Mac, from the files the release run
+  built and tested. GitHub holds no signing key, and no hosted job signs.
+- **Checksums elsewhere.** The Linux and Windows archives stay unsigned,
+  with SHA-256 checksums. Axio Desktop for Linux and Windows is still
+  built from source.
+- **No update key yet.** The separate verification key of
+  [DST-017](capabilities/distribution.md#dst-017--verified-updates)
+  waits for the first installer or updater.
+- **Beside earlier releases.** The app is named Axio Alpha and has its
+  own bundle identity, so it never replaces an earlier Axio app
+  ([decisions 8 and 15](#8--data-location-and-earlier-data)). It needs
+  Apple silicon and macOS 15 or later. It has no voice controls, so it
+  never asks for the microphone.
+- **Licences.** Every download carries the licences of the open-source
+  software inside it, written from the locked dependencies. A licence
+  outside the approved list in `scripts/notices.py` stops the release
+  until the owner approves it. The list has permissive licences and the
+  Mozilla Public License 2.0, which asks only for a notice and a link to
+  the source of the unchanged library.
+- **Approval.** Running the release, signing, sending files to Apple and
+  publishing each still need the owner's explicit approval at the time.
+
+**Changes.** The [alpha guide](alpha.md) describes the steps.
+[DST-018](capabilities/distribution.md#dst-018--signed-and-notarised-macos-builds)
+now covers signing by hand as well as in a release job.
+
+## 31 · Speech recognition in Axio Desktop
 
 Recorded 29 December 2026.
 
@@ -517,7 +556,7 @@ sound functions that came with it.
 [AUT-034](capabilities/automation.md#aut-034--hands-free-voice-mode) lists
 the tests.
 
-## 31 · Pictures in Axio Desktop
+## 32 · Pictures in Axio Desktop
 
 Recorded 29 December 2026.
 
@@ -549,7 +588,7 @@ itself.
 [RUN-021](capabilities/runtime.md#run-021--images-and-text-only-models)
 list what is built.
 
-## 32 · Web search in Axio Desktop
+## 33 · Web search in Axio Desktop
 
 Recorded 29 December 2026.
 

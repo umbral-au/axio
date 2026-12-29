@@ -217,17 +217,17 @@ class PackageTests(unittest.TestCase):
         os.environ["OPENAI_API_KEY"] = "synthetic"
         self.addCleanup(os.environ.pop, "OPENAI_API_KEY")
         with package.opened(archive) as (top, env):
-            self.assertEqual(package.helper_version(top, "linux", env), "axio 1")
+            self.assertEqual(package.helper_version(top / package.HELPERS["linux"], env), "axio 1")
         self.built("linux", helper="#!/bin/sh\necho broken >&2\nexit 1\n")
         with package.opened(self.make("linux")) as (top, env):
             with self.assertRaisesRegex(SystemExit, "helper"):
-                package.helper_version(top, "linux", env)
+                package.helper_version(top / package.HELPERS["linux"], env)
 
     @POSIX
     def test_a_mac_package_is_checked_with_only_finders_folders(self):
         self.built("macos", helper='#!/bin/sh\necho "axio $PATH"\n')
         with package.opened(self.make("macos"), "macos") as (top, env):
-            self.assertEqual(package.helper_version(top, "macos", env),
+            self.assertEqual(package.helper_version(top / package.HELPERS["macos"], env),
                              "axio /usr/bin:/bin:/usr/sbin:/sbin")
         self.built("linux")
         with package.opened(self.make("linux"), "linux") as (top, env):
@@ -238,13 +238,13 @@ class PackageTests(unittest.TestCase):
         self.built("macos", app="#!/bin/sh\nsleep 60\n")
         with package.opened(self.make("macos"), "macos") as (top, env):
             with self.assertRaisesRegex(SystemExit, "developer tools"):
-                package.check_launch(top, "macos", env, seconds=1)
+                package.check_launch(top / package.STARTS["macos"], "macos", env, seconds=1)
         # A stand-in for the shell the app starts, which reads this file.
         self.built("macos", app='#!/bin/sh\n. "$HOME/.zshrc"\nsleep 60\n')
         with package.opened(self.make("macos"), "macos") as (top, env):
             self.assertEqual(env["SHELL"], "/bin/zsh")
             with once_written(Path(env["HOME"]) / package.ASKED):
-                package.check_launch(top, "macos", env, seconds=0.5)
+                package.check_launch(top / package.STARTS["macos"], "macos", env, seconds=0.5)
 
     @POSIX
     def test_the_launch_check_requires_the_app_to_stay_open(self):
@@ -254,7 +254,7 @@ class PackageTests(unittest.TestCase):
                 self.built("linux", app=f"#!/bin/sh\n{app}\n")
                 with package.opened(self.make("linux")) as (top, env):
                     with self.assertRaisesRegex(SystemExit, reason):
-                        package.check_launch(top, "linux", env, seconds=5)
+                        package.check_launch(top / package.STARTS["linux"], "linux", env, seconds=5)
 
     @POSIX
     def test_the_launch_check_stops_the_app_and_its_children(self):
@@ -262,7 +262,7 @@ class PackageTests(unittest.TestCase):
         with package.opened(self.make("linux")) as (top, env):
             private = Path(env["AXIO_DIR"])
             with once_written(private / "child"):
-                package.check_launch(top, "linux", env, seconds=0.5)
+                package.check_launch(top / package.STARTS["linux"], "linux", env, seconds=0.5)
             child = int((private / "child").read_text())
         with self.assertRaises(ProcessLookupError):
             # A reaped or orphaned child disappears once its group is stopped.

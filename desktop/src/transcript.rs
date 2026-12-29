@@ -620,7 +620,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             }
         }
         if !answer.cause.is_empty() {
-            let mut runs = vec![Run::new(answer.cause, markdown::WARNING)];
+            let mut runs = vec![Run::new(
+                crate::work::runnable(answer.cause),
+                markdown::WARNING,
+            )];
             if !answer.diagnostic.is_empty() {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link(
@@ -932,6 +935,12 @@ mod tests {
         let shown = blocks(&chat, false);
         assert_eq!(shown[3].kind, Kind::Code);
         assert_eq!(shown[3].text(), chat.agent.history[0].diagnostic);
+        // A command to run names the engine the app uses, ready to paste.
+        chat.agent.history[0].cause = "Run axio auth login chatgpt in the terminal.";
+        let engine = crate::work::executable().unwrap();
+        let shown = blocks(&chat, false)[2].text();
+        assert!(shown.contains(engine.to_str().unwrap()), "{shown}");
+        assert!(!shown.contains(" axio auth"), "{shown}");
         // A stopped turn needs no explanation.
         chat.agent.history[0].status = "Stopped";
         chat.agent.history[0].cause = "";

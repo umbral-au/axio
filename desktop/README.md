@@ -2,7 +2,9 @@
 
 Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
-It leaves installed commands alone. The alpha archives contain only the CLI.
+It leaves installed commands alone. From `0.1.0-alpha.2` there is also a
+[Mac app to download](../README.md#axio-desktop-on-a-mac), without voice or
+the sample project.
 
 | To try | Start here |
 | --- | --- |
@@ -159,6 +161,11 @@ the app, delete the extracted folder. Settings and projects stay separate.
 These are development builds. The Mac signature is local, Windows binaries
 are unsigned and the script publishes nothing. `Speech licences.txt`
 holds the notices of the components that dictation uses.
+
+`./desktop/build.sh --release` builds **Axio Alpha.app** for the
+[release workflows](../docs/alpha.md) around the `axio` that `AXIO_ENGINE`
+names, with the [licences](../docs/alpha.md#licences) of the software
+inside. Its signature is local too, so it is not a release.
 
 ## Dictate into a prompt
 
@@ -2346,8 +2353,9 @@ jobs that ignore hangup may survive closing the window.
 Run `./desktop/check.sh` from the repository root after fetching dependencies.
 It uses a temporary target by default and runs formatting, Clippy, builds
 and tests, also with the voice controls. macOS also verifies the
-development signature and runs the portable text and voice tests. The
-tests use real local shells and a scripted provider with isolated settings.
+development signature and the licences of the app's dependencies, and
+runs the portable text and voice tests. The tests use real local shells
+and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
 Run `./desktop/check.sh --window` in a graphical session for editor

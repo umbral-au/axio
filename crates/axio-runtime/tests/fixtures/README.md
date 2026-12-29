@@ -74,3 +74,11 @@ python3 -B gitignore.py
 The script builds each case in a new repository in a temporary folder,
 asks `git -c core.ignorecase=false check-ignore` about every listed
 file, prints each disagreement and exits 1 if there is any.
+
+## First alpha session
+
+`alpha-1.jsonl` is a session log that the published `0.1.0-alpha.1`
+wrote with scripted replies in an invented project, `/work/shop`. One
+turn edits a file. The next was killed while its command ran. Never
+regenerate it with a later version: it shows that later versions still
+read what the first alpha left behind.

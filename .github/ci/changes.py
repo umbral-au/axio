@@ -50,10 +50,13 @@ INCLUDE = re.compile(r"\b(include(?:_str|_bytes)?)\s*!\s*[(\[{]")
 # The classifier and the tests that give it file names name Markdown files
 # without reading them.
 CLASSIFIER = {".github/ci/changes.py", ".github/ci/test_changes.py"}
-# Only the release workflow reads the changelog through this script. Its
-# tests use synthetic changelogs, so a documentation-only change cannot
-# break them.
-RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py"}
+# Only a release reads the changelog and README through these scripts. Their
+# tests use synthetic files, so a documentation-only change cannot break
+# them.
+RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py",
+                 "scripts/sign.py", "scripts/test_sign.py"}
+# These run in the privacy step, so on documentation-only changes too.
+GUIDE_TESTS = {".github/ci/test_public_docs.py", ".github/ci/test_install.py"}
 
 
 def parse(raw):
@@ -163,8 +166,8 @@ def markdown_reads(path, text):
             found.append(f"{path} reads `CARGO_PKG_README`, which names a Markdown file.")
         if PurePosixPath(path).name == "build.rs" and MARKDOWN.search(text):
             found.append(f"{path} is a build script that names Markdown.")
-    elif (path.endswith(".py") and path not in CLASSIFIER | RELEASE_NOTES
-          and path != ".github/ci/test_public_docs.py" and MARKDOWN.search(text)):
+    elif (path.endswith(".py") and path not in CLASSIFIER | RELEASE_NOTES | GUIDE_TESTS
+          and MARKDOWN.search(text)):
         found.append(f"{path} names a Markdown file.")
     return found
 

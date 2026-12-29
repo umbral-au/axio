@@ -195,7 +195,7 @@ fn pick(settings: &Settings) -> Result<Provider, SelectionError> {
         Route::ChatGpt(id) => {
             let session = crate::saved::chatgpt()?
                 .session(id)
-                .map_err(str::to_owned)?;
+                .map_err(|problem| crate::launcher::hint(problem).into_owned())?;
             Ok(Provider::Responses {
                 provider: Responses::chatgpt(session),
                 model: id.to_owned(),
@@ -430,7 +430,11 @@ pub(crate) fn route_with<'a>(
         None => Ok(Route::OpenAi(given)),
         Some(("chatgpt", id)) => {
             if has_endpoint("chatgpt") {
-                return Err("A custom endpoint named chatgpt conflicts with ChatGPT sign-in. Rename it before choosing a chatgpt: model.".into());
+                return Err(format!(
+                    "{source} is {given}, but Axio reserves the name chatgpt for ChatGPT \
+                     sign-in. Rename your chatgpt endpoint in user-settings.json, then write \
+                     its new name here, as in NAME:{id}."
+                ));
             }
             Ok(Route::ChatGpt(id))
         }

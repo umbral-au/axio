@@ -6,16 +6,11 @@ adds its entry under Unreleased.
 
 ## Unreleased
 
-Changes in [#115](https://github.com/umbral-au/axio/pull/115).
-
 ### Breaking
 
-- Rename any custom endpoint called `chatgpt` and update its model
-  references. Axio reserves this name for ChatGPT plan access.
 - Axio Desktop needs macOS 14.2 or later. [Building it](desktop/README.md#build-and-open)
   needs CMake, on a Mac the macOS 26 SDK and on Linux the ALSA development
   package.
-  ([#243](https://github.com/umbral-au/axio/pull/243))
 
 ### Added
 
@@ -25,25 +20,21 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   recognises the speech. There is no account, no service and nothing to set
   up. If the draft changed before the words arrive, Axio keeps them for you
   to copy. Not tried with a microphone on Windows and Linux yet.
-  ([#243](https://github.com/umbral-au/axio/pull/243))
 - [Get the speech model](desktop/README.md#get-the-speech-model) with one
   click. Axio downloads its 475 MB once, checks them and keeps them on your
   device until you remove them in Settings. A Mac with macOS 26 can dictate
   without it. The model is by NVIDIA and recognises English.
-  ([#243](https://github.com/umbral-au/axio/pull/243))
 - [Dictated words fit your draft](desktop/README.md#how-dictated-words-are-written).
   Axio leaves out "um", adds spaces and capitals to match the text around
   the cursor and writes marks you say by name. "Scratch that" takes back
   the last part. Choose Australian, British or American spelling, list
   names to write your way, or switch to commands and code.
-  ([#243](https://github.com/umbral-au/axio/pull/243))
 - [Send pictures](desktop/README.md#send-pictures) with a question in
   Desktop. Paste, drop or choose up to five. Each one waits above the
   prompt with its size and a button to remove it. Axio makes a large one
   smaller and leaves out where a photo was taken. A model that isn't
   known to read pictures gets nothing. They stay with the chat, and
   export names them with their size.
-  ([#246](https://github.com/umbral-au/axio/pull/246))
 - [Let a chat search the web](desktop/README.md#let-a-chat-search-the-web)
   in Desktop with an OpenAI or Anthropic API key. It is off until you
   switch it on for one chat. The provider runs the search, at most 5 times
@@ -51,48 +42,142 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   of every search and links the pages it found. A chat that works without
   asking cannot search, and while search is on Axio asks before every
   command. Not tried with a real provider yet.
-  ([#248](https://github.com/umbral-au/axio/pull/248))
 - [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
   a session with [`axio sessions delete ID`](README.md#sessions). Axio
   first shows what goes with it, such as pictures and saved command
   output, and names the files in which it can no longer undo a change.
   What another chat uses stays, and so do your project files.
-  ([#247](https://github.com/umbral-au/axio/pull/247))
 - [Allow a command in one chat](desktop/README.md#choose-what-the-agent-may-do)
   in Desktop. **Allow in chat…** shows the whole command and then stops
   asking when the agent wants exactly the same one in that chat. Your deny
   rules still apply, file changes still ask, and it ends with the chat.
-  ([#244](https://github.com/umbral-au/axio/pull/244))
 - [Save a provider's key](desktop/README.md#save-a-providers-key) in
   Desktop without a terminal. Copy it and choose **Save from clipboard**.
   Axio also asks when you send to a model whose key is missing. The key
   goes where `axio auth set` keeps it and is never shown.
-  ([#245](https://github.com/umbral-au/axio/pull/245))
 - [Sign in with ChatGPT](desktop/README.md#sign-in-with-chatgpt) in Desktop
   without a terminal. **Open browser** starts it, and Axio then opens the
   model list. The list says which models use your ChatGPT plan and which
   need an API key, and what you can use at once comes first. Sending
   without a model opens the list and keeps your draft.
-  ([#249](https://github.com/umbral-au/axio/pull/249))
 - [Let a chat search the web with your ChatGPT plan](desktop/README.md#let-a-chat-search-the-web).
   It follows the same rules as with an API key and uses up your plan. Axio
   allows it only for models that OpenAI's documentation lists for web
   search. If the model starts a sixth search for one message, Axio ends the
   reply and says why. Not tried together with Axio's own tools on a real
   plan yet.
-  ([#250](https://github.com/umbral-au/axio/pull/250))
 - [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because
   nothing there can bring back what a command changes.
-  ([#250](https://github.com/umbral-au/axio/pull/250))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists
   the other chats you had open, with how each ended and what you have not
   read. If closing would lose drafts or edits, **Keep and quit** turns it
   on and copies them first.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
+
+### Fixed
+
+- Smaller things that got in the way in [Desktop](desktop/README.md):
+  - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
+  - A click anywhere in the prompt box puts the cursor in it, and so does
+    choosing what a chat may do.
+  - A message no longer moves the prompt and its buttons, so a second click
+    does not land on **Stop**.
+  - Blue and red buttons keep their colour under the mouse.
+  - A blocked step tells you why instead of telling the model what to do.
+    In a **Read only** chat it offers to change that.
+  - What a chat may do has the same three names everywhere.
+  - Files and Changes open at half of the space instead of 400 pixels. The
+    end of the chat stays in view when they open and when your prompt grows.
+  - A file you open in Changes starts where you clicked it. After a long
+    file above it had closed, it could start far down or at its end.
+  - Commands finds open and recent projects, chats and every setting by name.
+  - The header names the project, and the model's button drops the provider
+    so that the model's own name fits.
+- The agent can [make large file changes](desktop/README.md#choose-what-the-agent-may-do)
+  in Desktop. Every change with more than 32 KiB of diff was refused, even
+  with **Work without asking**, where length no longer matters. **Review
+  actions** shows up to 1 MiB in full and asks the agent for smaller parts
+  beyond that. A change refused for its length or for characters that do
+  not show now says which.
+- [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
+  in Desktop. A file of more than about 1,400 lines with changes in
+  several places appeared as one removed and one added block with almost
+  every line in it. Changes, History, comparing with a branch and the
+  editor's own review now find the unchanged lines and count like Git.
+- [Stage and commit a change of any length](desktop/README.md#stage-and-commit)
+  in Desktop, as long as you can page through all of it. A change of more
+  than 400 lines had no **Stage file…** button and could not be committed.
+  Where a file still cannot be staged or committed, such as one with a
+  line too long to show whole, Changes says why and names the file.
+
+## 0.1.0-alpha.2 (unreleased candidate)
+
+Axio is a coding agent. You ask for a change in plain words, and it reads
+your project, proposes edits and runs commands. By default it asks you
+before each edit or command. It needs a model: your ChatGPT plan, an API
+key, or a server on your own machine. This is an early alpha for people
+who like to try things.
+
+### Breaking
+
+- Axio now reserves the name `chatgpt` for ChatGPT plan access. If you
+  defined your own endpoint with that name, Axio refuses its models until
+  you rename it in `user-settings.json` and use the new name in `model`.
+  Your chats stay ([#115](https://github.com/umbral-au/axio/pull/115)).
+
+### What is new
+
+- **[An app for Mac](README.md#axio-desktop-on-a-mac).** Ask, review
+  edits, read changes, edit files and use a terminal in one window. Agents
+  can [keep working after you quit it](desktop/README.md#keep-agents-working-after-you-quit).
+- **[Sign in with ChatGPT](README.md#sign-in-with-chatgpt)** to use your
+  plan instead of an API key.
+- **More in the terminal.** Add a message while Axio works, read the whole
+  diff before you approve it, find an earlier chat and choose a theme.
+- **Safer projects.** A project's own ask and deny rules apply before you
+  trust its folder.
+
+### Good to know
+
+- Mac files are published only once they are signed and Apple has approved
+  them. Linux and Windows files are not signed. Check every download
+  against `SHA256SUMS`.
+- The app needs Apple silicon and macOS 15 or later. There is no app
+  download for Linux or Windows, and no voice in this one.
+- The Windows command passes the automated tests, but nobody has tried it
+  by hand yet.
+- The app and an `axio-alpha` set up as the README shows keep separate
+  settings and chats.
+- Nothing updates Axio for you. Commands it runs have no sandbox, so read
+  each one before you approve it.
+- Requests go to the provider you choose and may cost money.
+
+### Install, update, go back or remove
+
+[Install the alpha](README.md#install-the-alpha) for your computer. It sits
+beside any earlier Axio and replaces none. To update from
+`0.1.0-alpha.1`, follow the same steps. Your settings, keys and chats stay.
+[Go back or remove it](README.md#update-go-back-or-remove) at any time.
+After going back, `0.1.0-alpha.1` leaves out messages you sent while Axio
+was working. They return when you update again.
+
+### Every change
+
+#### Added
+
+- [Axio Desktop for Mac](README.md#axio-desktop-on-a-mac) as a download
+  with the matching `axio` inside. It needs Apple silicon and macOS 15 or
+  later, and installs as Axio Alpha beside any earlier Axio app. Mac
+  files are published only once they are signed and Apple has approved
+  them.
+  ([#242](https://github.com/umbral-au/axio/pull/242))
+- [Third-party notices](docs/alpha.md#licences) in every download. The new
+  `THIRD-PARTY-NOTICES.txt` lists the open-source software inside, with
+  each licence and a link to the source.
+  ([#242](https://github.com/umbral-au/axio/pull/242))
 - [Keep agents working after you quit](desktop/README.md#keep-agents-working-after-you-quit)
   Desktop. Axio lists the agents at work and asks whether to keep them
   working, stop them or cancel. The next launch lists what finished, what
@@ -395,50 +480,17 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 - Check queued prompts with `/queue`, bring them back with `/queue edit`
   or stop the turn and recover them with `/stop`.
 
-### Fixed
+#### Fixed
 
 - A long turn goes on after Axio compacts the conversation in the middle
   of it. The next requests no longer carry what the model thought before
   the compaction or while it wrote the summary. The newest Claude models
   refuse a request that does.
   ([#242](https://github.com/umbral-au/axio/pull/242))
-- Smaller things that got in the way in [Desktop](desktop/README.md):
-  - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
-  - A click anywhere in the prompt box puts the cursor in it, and so does
-    choosing what a chat may do.
-  - A message no longer moves the prompt and its buttons, so a second click
-    does not land on **Stop**.
-  - Blue and red buttons keep their colour under the mouse.
-  - A blocked step tells you why instead of telling the model what to do.
-    In a **Read only** chat it offers to change that.
-  - What a chat may do has the same three names everywhere.
-  - Files and Changes open at half of the space instead of 400 pixels. The
-    end of the chat stays in view when they open and when your prompt grows.
-  - A file you open in Changes starts where you clicked it. After a long
-    file above it had closed, it could start far down or at its end.
-  - Commands finds open and recent projects, chats and every setting by name.
-  - The header names the project, and the model's button drops the provider
-    so that the model's own name fits.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
-- The agent can [make large file changes](desktop/README.md#choose-what-the-agent-may-do)
-  in Desktop. Every change with more than 32 KiB of diff was refused, even
-  with **Work without asking**, where length no longer matters. **Review
-  actions** shows up to 1 MiB in full and asks the agent for smaller parts
-  beyond that. A change refused for its length or for characters that do
-  not show now says which.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
-- [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
-  in Desktop. A file of more than about 1,400 lines with changes in
-  several places appeared as one removed and one added block with almost
-  every line in it. Changes, History, comparing with a branch and the
-  editor's own review now find the unchanged lines and count like Git.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
-- [Stage and commit a change of any length](desktop/README.md#stage-and-commit)
-  in Desktop, as long as you can page through all of it. A change of more
-  than 400 lines had no **Stage file…** button and could not be committed.
-  Where a file still cannot be staged or committed, such as one with a
-  line too long to show whole, Changes says why and names the file.
-  ([#238](https://github.com/umbral-au/axio/pull/238))
+- When Desktop asks you to sign in or save a key, it shows the full
+  command, with the `axio` inside the app. Before, that command did not
+  work without a separate install, or saved the key where the app does not
+  look. ([#242](https://github.com/umbral-au/axio/pull/242))
 - [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
   in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
   hiding the sidebar or closing a dialog such as **History…**, they did

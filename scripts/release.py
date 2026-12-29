@@ -1,4 +1,4 @@
-"""Check a release dispatch and write its notes. Never tags or publishes."""
+"""Check a release dispatch and write its notes. Never tags, signs or publishes."""
 import argparse
 import os
 from pathlib import Path
@@ -9,13 +9,22 @@ from rehearse import ROOT, VERSION, check_revision
 
 # A link target with neither a scheme nor a leading `#` is a repository path.
 RELATIVE_LINK = re.compile(r"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#)([^)\s]+)\)")
+# Everything below this heading stays in the changelog, behind a link.
+DETAILS = "\n### Every change\n"
+# Heads the draft until scripts/sign.py writes the final notes.
+PENDING = """> **Not ready to publish.** The Mac files are missing. They still need a
+> signature and Apple's approval.
+
+"""
 NOTICE = """
 ### Verify downloads
 
-These archives are unsigned. `SHA256SUMS` shows that a download matches
-what this release published, not who built it.
+{mac}The Linux and Windows archives are unsigned. `SHA256SUMS` shows that a
+download matches what this release published, not who built it.
 [Verify a download]({base}/docs/alpha.md#verify-a-download) gives the
 commands for each platform.
+"""
+MAC = """The Mac files are signed with a Developer ID and approved by Apple.
 """
 
 
@@ -24,9 +33,17 @@ def check_tag(tag):
         raise ValueError(f"The tag must be v{VERSION}, from Cargo.toml, not {tag!r}.")
 
 
-def notes(changelog, version, base):
+def check_readme(text, version):
+    """Every install step at the release commit must install this release."""
+    named = set(re.findall(r'(?m)^ *(\$?)version ?= ?"?([^"\s]+)"?$', text))
+    if named != {("", version), ("$", version)}:
+        raise ValueError(f"README.md does not install {version}. Update every install step.")
+
+
+def notes(changelog, version, base, ready=False):
     """The version's changelog section, with repository links pinned to
-    `base`, and how to verify downloads."""
+    `base`, and how to verify downloads. Only a `ready` release says that
+    its Mac files are signed. Any other says that it must not be published."""
     sections = [section for section in re.split(r"(?m)^## ", changelog)[1:]
                 if re.match(rf"{re.escape(version)}(?: |\n|$)", section)]
     if not sections:
@@ -41,8 +58,12 @@ def notes(changelog, version, base):
         raise ValueError(f"CHANGELOG.md's section for {version} is empty.")
     if "Breaking" in re.findall(r"(?m)^### (.+)$", body)[1:]:
         raise ValueError(f"CHANGELOG.md must list Breaking changes first in {version}.")
+    page, details, _ = body.partition(DETAILS)
+    if details:
+        body = f"{page}{DETAILS}\nThe [changelog](CHANGELOG.md) lists every change.\n"
     body = RELATIVE_LINK.sub(lambda link: f"]({base}/{link[1]})", body)
-    return body + "\n" + NOTICE.format(base=base)
+    return ("" if ready else PENDING) + body + "\n" + NOTICE.format(
+        base=base, mac=MAC if ready else "")
 
 
 def gh_api(*args):
@@ -61,7 +82,7 @@ def check_unused(tag, repository):
                          "Review it, and delete a failed draft before dispatching again.")
 
 
-def check(env, changelog, out=None):
+def check(env, changelog, readme, out=None):
     """Check the dispatch from GitHub's environment, then write the notes."""
     if env.get("GITHUB_REF") != "refs/heads/main":
         raise ValueError("Dispatch the release from main.")
@@ -77,6 +98,7 @@ def check(env, changelog, out=None):
     server = env.get("GITHUB_SERVER_URL", "https://github.com")
     text = notes(changelog.read_text(encoding="utf-8"), VERSION,
                  f"{server}/{repository}/blob/{sha}")
+    check_readme(readme.read_text(encoding="utf-8"), VERSION)
     check_unused(tag, repository)
     if out:
         out.write_text(text, encoding="utf-8")
@@ -88,7 +110,7 @@ if __name__ == "__main__":
     parser.add_argument("--notes", type=Path, help="write the release notes to this file")
     args = parser.parse_args()
     try:
-        check(os.environ, ROOT / "CHANGELOG.md", args.notes)
+        check(os.environ, ROOT / "CHANGELOG.md", ROOT / "README.md", args.notes)
     except ValueError as error:
         raise SystemExit(f"Release refused. {error}")
     print(f"Ready to release v{VERSION} from {os.environ['GITHUB_SHA']}.")

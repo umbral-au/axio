@@ -1,6 +1,6 @@
 [package]
 name = "axio-desktop"
-version = "0.1.0"
+version = "0.1.0-alpha.2"
 edition = "2024"
 rust-version = "1.100"
 publish = false
@@ -49,6 +49,11 @@ opt-level = 3
 
 [profile.dev.package.sha2]
 opt-level = 3
+
+[profile.ship]
+inherits = "release"
+lto = "thin"
+strip = "symbols"
 
 [workspace]
 

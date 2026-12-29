@@ -1,7 +1,8 @@
 # Your first task
 
-This series is available from source. No installer, shortcut or desktop
-app ships with the candidate. Keep your old executable, settings and
+This guide builds the CLI from source. You can also
+[install an alpha](../../README.md). No installer or
+shortcut ships with it. Keep your old executable, settings and
 sessions. The new CLI does not migrate earlier data from `~/.axio` or
 `AXIO_HOME`. A project's `.axio` folder is separate from that home folder.
 
@@ -68,8 +69,7 @@ to the provider. Both modes can send project data and incur charges.
 
 ## Choose a model
 
-With a build from source, you can use your ChatGPT plan or credits.
-The published first alpha predates sign-in. On macOS, your first
+From `0.1.0-alpha.2`, you can use your ChatGPT plan or credits. On macOS, your first
 sign-in uses private files by default. Programs running as you can read
 the key and account file. If you prefer Keychain, run
 `axio auth storage chatgpt keychain` first.

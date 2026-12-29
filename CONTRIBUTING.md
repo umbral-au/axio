@@ -132,6 +132,12 @@ trials and open a development package. Linux uses Xvfb. Packages stay
 on the runner and are never attached to the release.
 CLI builds on all platforms remain independent of GPUI.
 
+A new or updated dependency may stop the tests or `./desktop/check.sh`
+with a message about its licence. If the package leaves the text out, copy
+it from the project's repository as the message says. If the licence is
+not approved, ask before changing the list in
+[`scripts/notices.py`](docs/alpha.md#licences).
+
 `just check` runs the formatting, lint and test commands from CI in
 order, with the pinned toolchain, and stops at the first failure:
 
@@ -256,10 +262,13 @@ provider, OpenAI and Anthropic. These runs share one cap of US$10 a
 calendar month (UTC) across all providers.
 
 ```sh
-just live --dry-run   # the worst case and the month's budget; spends nothing
-just live             # every provider
+just live --dry-run
+just live
 just live --provider openai --openai-model gpt-5.4-mini
 ```
+
+The first prints the worst case and the month's budget and spends nothing.
+The second runs every provider.
 
 `just live` builds `axio` from the checkout with `cargo build --locked`,
 stamped with the commit as `just build` stamps its build, then runs
@@ -290,7 +299,7 @@ needs has changed, and nothing outside the project has. It needs
 `PATH`, or `python` on Windows.
 
 ```sh
-just live --task first-usable --dry-run   # the token bound; starts nothing
+just live --task first-usable --dry-run
 just live --task first-usable
 ```
 
@@ -330,13 +339,17 @@ keeps Axio's events and its last lines on stderr, keys redacted, in
 see what Axio did. The task runs on Linux and macOS, and needs `git`, `cargo` and a checkout with `main`'s history.
 
 ```sh
-just live --task past-fixes --dry-run             # each fix's token bound
-just live --task past-fixes                       # every fix in the table
-just live --task past-fixes --fix launcher-name   # one fix; repeat for more
-just live --task past-fixes --verify-tasks        # check the table; no model
+just live --task past-fixes --dry-run
+just live --task past-fixes
+just live --task past-fixes --fix launcher-name
+just live --task past-fixes --verify-tasks
 just live --task past-fixes --provider anthropic --anthropic-model claude-haiku-5-5
 just live --task past-fixes --provider openai --openai-model gpt-6-luna
 ```
+
+`--dry-run` prints each fix's token bound and starts nothing. Without
+`--fix`, which you can repeat, every fix in the table runs.
+`--verify-tasks` checks the table without a model.
 
 The builds use your own toolchain and crate cache, offline, through
 `CARGO_HOME` and `RUSTUP_HOME`, while `HOME`, Axio's folders and the

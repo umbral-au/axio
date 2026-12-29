@@ -1096,7 +1096,7 @@ while reading the body; and a reply cut off mid-call.
 
 A chat in Axio Desktop can let the model use the search that OpenAI or
 Anthropic runs itself, with an API key or a ChatGPT plan.
-[Decision 32](decisions.md#32--web-search-in-axio-desktop) says why it is
+[Decision 33](decisions.md#33--web-search-in-axio-desktop) says why it is
 off by default and what risk stays. Axio opens no page.
 
 - **The switch.** Desktop keeps it [with the chat](../desktop/src/agent.rs),

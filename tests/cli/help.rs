@@ -272,6 +272,10 @@ fn the_alpha_launcher_keeps_help_and_setup_on_that_channel() {
     assert!(text(&report.stdout).contains("axio-alpha auth set openai"));
     for (args, expected) in [
         (&["ask", "hello"][..], "axio-alpha auth set openai"),
+        (
+            &["ask", "--model", "chatgpt:sample", "hello"],
+            "axio-alpha auth login chatgpt",
+        ),
         (&["models", "--provider", "unknown"], "axio-alpha providers"),
         (&["config", "bad"], "axio-alpha config --help"),
         (&["sessions", "--bad"], "axio-alpha sessions --help"),

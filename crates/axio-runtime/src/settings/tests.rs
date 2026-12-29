@@ -901,6 +901,21 @@ fn a_decision_recorded_without_a_digest_is_read_as_one() {
     );
 }
 
+/// The digest `0.1.0-alpha.1` recorded for these settings. Another one
+/// would ask everybody again about folders they already trust.
+#[test]
+fn a_folder_trusted_by_the_first_alpha_stays_trusted() {
+    let scratch = Scratch::new();
+    scratch.put(
+        "home/work/.axio/project-settings.json",
+        r#"{"reasoning":"low","permissions":{"deny":["shell:rm *"],"ask":["edit_file:src/**"]}}"#,
+    );
+    assert_eq!(
+        scratch.find().digest(),
+        "sha256:38feb9a9b105b03737f599666e3d4520075e2842ecc66c447b52b4de37efe1f0"
+    );
+}
+
 #[test]
 fn the_digest_covers_what_the_shared_file_would_apply() {
     let scratch = Scratch::new();

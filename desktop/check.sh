@@ -668,6 +668,8 @@ xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TextViewReview.m -o
 "$scratch/TextViewReview"
 xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TranscriptView.m -o "$scratch/TranscriptView"
 "$scratch/TranscriptView"
+# Only the Mac app is released, so only its dependencies need licences.
+python3 -B ../scripts/notices.py axio-desktop axio >/dev/null
 cargo clippy --locked --offline --all-targets --no-deps -- -D warnings
 ./build.sh
 export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
