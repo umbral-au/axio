@@ -660,19 +660,11 @@ impl Axio {
             p.root.display(),
             review.preview
         );
-        let decision = window.prompt(
-            PromptLevel::Warning,
-            "Run this command once?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Run once"),
-            ],
-            cx,
-        );
+        let title = "Run this command once?";
+        let decision = decision::ask(title, &detail, vec![("Run once", ())], window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(decision.await, Ok(1));
+            let accepted = decision.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
                 if accepted {
@@ -906,26 +898,16 @@ impl Axio {
                 ),
             ),
         };
-        let mut choices = vec![
-            PromptButton::cancel("Cancel"),
-            PromptButton::new("Read only"),
-        ];
+        let choices = if can_review { &MODES[..] } else { &MODES[..1] };
         if can_review {
-            choices.push(PromptButton::new("Review actions"));
-            choices.push(PromptButton::new("Work without asking"));
             detail.push_str(&format!("\n\n{REMEMBERED}"));
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
-        let decision = window.prompt(PromptLevel::Info, &title, Some(&detail), &choices, cx);
+        let decision = decision::ask(&title, &detail, choices.to_vec(), window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let mode = match decision.await {
-                Ok(1) => Some(agent::Mode::ReadOnly),
-                Ok(2) if can_review => Some(agent::Mode::Review),
-                Ok(3) if can_review => Some(agent::Mode::Alone),
-                _ => None,
-            };
+            let mode = decision.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
@@ -1023,29 +1005,20 @@ impl Axio {
         }
         let (index, selected) = (self.index, self.project().selected);
         let now = self.project().chat().agent.access;
-        let decision = window.prompt(
-            PromptLevel::Info,
+        let detail = format!(
+            "Now: {}\n\n{ACCESS}\n\nThis sends nothing.",
+            now.map_or("Asks when you send", agent::Mode::label)
+        );
+        let decision = decision::ask(
             "What may this chat do?",
-            Some(&format!(
-                "Now: {}\n\n{ACCESS}\n\nThis sends nothing.",
-                now.map_or("Asks when you send", agent::Mode::label)
-            )),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Read only"),
-                PromptButton::new("Review actions"),
-                PromptButton::new("Work without asking"),
-            ],
+            &detail,
+            MODES.to_vec(),
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let mode = match decision.await {
-                Ok(1) => Some(agent::Mode::ReadOnly),
-                Ok(2) => Some(agent::Mode::Review),
-                Ok(3) => Some(agent::Mode::Alone),
-                _ => None,
-            };
+            let mode = decision.await;
             let _ = this.update(cx, move |app, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
@@ -1067,6 +1040,11 @@ impl Axio {
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+const MODES: [(&str, agent::Mode); 3] = [
+    ("Read only", agent::Mode::ReadOnly),
+    ("Review actions", agent::Mode::Review),
+    ("Work without asking", agent::Mode::Alone),
+];
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
 
 fn excerpt(

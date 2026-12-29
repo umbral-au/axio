@@ -5,7 +5,6 @@ mod choice;
 mod closing;
 #[cfg(feature = "voice-local")]
 mod conversation;
-#[cfg(any(target_os = "linux", feature = "window-trial"))]
 mod decision;
 mod disk;
 mod drafts;
@@ -2821,7 +2820,7 @@ fn main() -> std::process::ExitCode {
             cx.bind_keys(keys::bindings());
             #[cfg(any(target_os = "linux", feature = "window-trial"))]
             if cfg!(target_os = "linux") || trial {
-                cx.set_prompt_builder(decision::prompt);
+                decision::everywhere(cx);
             }
             cx.set_menus([
                 Menu::new("Axio").items([

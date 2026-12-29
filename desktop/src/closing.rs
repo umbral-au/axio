@@ -179,11 +179,7 @@ impl Axio {
                 }
             }
             if let Some((asked, reply)) = next {
-                answer = match reply.await {
-                    Some(1) => Some((asked, false)),
-                    Some(2) => Some((asked, true)),
-                    _ => None,
-                };
+                answer = reply.await.map(|keep| (asked, keep));
             }
             let _ = this.update_in(cx, |app, window, cx| {
                 app.closing = false;
@@ -199,12 +195,13 @@ impl Axio {
         false
     }
 
-    // Asks about the turns at work now, and names them for the answer.
+    // Asks about the turns at work now, and names them for the answer, which
+    // is whether they keep working.
     fn ask_about_agents(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(BTreeSet<u64>, impl Future<Output = Option<usize>> + use<>)> {
+    ) -> Option<(BTreeSet<u64>, impl Future<Output = Option<bool>> + use<>)> {
         let agents = self.at_work();
         if agents.is_empty() {
             return None;
@@ -215,14 +212,10 @@ impl Axio {
         } else {
             "Stop them"
         };
-        let choices = [
-            PromptButton::cancel("Cancel"),
-            PromptButton::new(stop),
-            PromptButton::new("Keep working"),
-        ];
-        let reply = window.prompt(PromptLevel::Warning, &title, Some(&detail), &choices, cx);
+        let answers = vec![(stop, false), ("Keep working", true)];
+        let reply = decision::ask(&title, &detail, answers, window, cx);
         let turns = agents.iter().map(|a| a.turn).collect();
-        Some((turns, async move { reply.await.ok() }))
+        Some((turns, reply))
     }
 
     // Does what the user chose for the turns in `asked`.

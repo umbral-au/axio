@@ -1,11 +1,60 @@
-// Linux uses an in-window prompt. Give it its own focus order so Tab cannot
-// leave a pending decision and reach a control behind it.
+// Linux uses an in-window prompt, and so does `ask` everywhere. Give it its
+// own focus order so Tab cannot leave a pending decision and reach a control
+// behind it.
 use super::{FocusNext, FocusPrevious, theme::*};
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, PromptButton, PromptHandle,
-    PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle, Window, div,
-    prelude::*, px, rgba,
+    App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global, PromptButton,
+    PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle,
+    Window, div, prelude::*, px, rgba,
 };
+
+/// Whether every question shows in the window, not only those from `ask`.
+struct Everywhere;
+
+impl Global for Everywhere {}
+
+/// Shows every question in the window, for a system without a dialog of its
+/// own and for the window trials.
+#[cfg(any(target_os = "linux", feature = "window-trial"))]
+pub fn everywhere(cx: &mut App) {
+    cx.set_global(Everywhere);
+    cx.set_prompt_builder(prompt);
+}
+
+/// Leaves questions to the system again, as in the app on macOS and Windows.
+#[cfg(feature = "navigation-trial")]
+pub fn as_shipped(cx: &mut App) {
+    if cx.has_global::<Everywhere>() {
+        cx.remove_global::<Everywhere>();
+    }
+    cx.reset_prompt_builder();
+}
+
+/// Asks something whose answer can give an agent rights or send to a provider.
+/// It always shows in the window with the keyboard on Cancel, because a
+/// system's dialog can start elsewhere. On macOS, Space presses the last
+/// button. Each answer carries what it stands for, so a list that varies
+/// cannot mix them up.
+pub fn ask<T: 'static>(
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, T)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    let mut buttons = vec![PromptButton::cancel("Cancel")];
+    let mut meanings = vec![None];
+    for (label, meaning) in answers {
+        buttons.push(PromptButton::new(label));
+        meanings.push(Some(meaning));
+    }
+    cx.set_prompt_builder(prompt);
+    let reply = window.prompt(PromptLevel::Info, title, Some(detail), &buttons, cx);
+    if !cx.has_global::<Everywhere>() {
+        cx.reset_prompt_builder();
+    }
+    async move { meanings.into_iter().nth(reply.await.ok()?)? }
+}
 
 pub fn prompt(
     level: PromptLevel,

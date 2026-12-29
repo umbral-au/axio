@@ -1257,6 +1257,10 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Commands. That sends nothing.
 
+A question that gives an agent rights or sends something opens inside the
+window, with the keyboard on **Cancel**. Return, Space or a key you hold
+down gives and sends nothing. Tab moves to the other answers.
+
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
 in your settings still apply. The turn pauses for you if it wants to

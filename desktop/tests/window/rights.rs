@@ -1,0 +1,105 @@
+//! A question whose answer gives an agent rights is Axio's own on every
+//! system, and a stray key gives nothing.
+use super::clicks::draw;
+use super::list_key;
+use crate::{Axio, Command, agent::Mode, decision};
+use gpui::{
+    AnyWindowHandle, AsyncApp, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, WindowHandle,
+};
+#[cfg(feature = "window-trial")]
+use gpui::{Context, Window};
+use std::time::{Duration, Instant};
+
+/// Does `act` as the app people use on macOS and Windows does, where the
+/// system shows most questions. The one that follows has to be Axio's own.
+#[cfg(feature = "window-trial")]
+pub fn shipped<R>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    act: impl FnOnce(&mut Axio, &mut Window, &mut Context<Axio>) -> R,
+) -> R {
+    cx.update(decision::as_shipped);
+    let done = handle.update(cx, act).unwrap();
+    cx.update(decision::everywhere);
+    done
+}
+
+// Goes down, repeats for as long as it is held and comes up.
+fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            for n in 0..=repeats {
+                let down = KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: n > 0,
+                    prefer_character_input: false,
+                };
+                w.dispatch_event(PlatformInput::KeyDown(down), cx);
+            }
+            w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        })
+        .unwrap();
+}
+
+fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.act(Command::Access, w, cx);
+            assert!(app.confirming, "nothing was asked");
+            assert!(w.has_active_prompt(), "the system asked");
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.editor.focused(w, cx), "the prompt kept the keyboard");
+        })
+        .unwrap();
+}
+
+async fn chosen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<Mode> {
+    let end = Instant::now() + Duration::from_secs(3);
+    while handle.read_with(cx, |app, _| app.confirming).unwrap() {
+        assert!(Instant::now() < end, "the question stayed open");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!w.has_active_prompt());
+            assert!(app.editor.focused(w, cx), "the prompt lost the keyboard");
+            assert_eq!(app.editor.text(), app.project().chat().note);
+            app.project_mut().chat_mut().agent.access.take()
+        })
+        .unwrap()
+}
+
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    cx.update(decision::as_shipped);
+    for (key, repeats) in [
+        ("space", 0),
+        ("enter", 0),
+        ("space", 5),
+        ("enter", 5),
+        ("escape", 0),
+    ] {
+        ask(handle, cx);
+        hold(handle, cx, key, repeats);
+        assert!(chosen(handle, cx).await.is_none(), "{key} gave rights");
+    }
+    let modes = [Mode::ReadOnly, Mode::Review, Mode::Alone];
+    for (n, mode) in modes.into_iter().enumerate() {
+        ask(handle, cx);
+        for _ in 0..=n {
+            list_key(handle, cx, "tab");
+        }
+        hold(handle, cx, "space", 0);
+        assert!(chosen(handle, cx).await == Some(mode), "answer {n}");
+    }
+    #[cfg(feature = "window-trial")]
+    cx.update(decision::everywhere);
+    eprintln!("Rights passed. A stray key gave none, and each answer gave its own.");
+}

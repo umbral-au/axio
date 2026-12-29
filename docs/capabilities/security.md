@@ -85,7 +85,9 @@ in the target architecture. The user-facing behaviour is in
   asks a second time. A click counts once the text has been on screen in
   the front window for 700 ms, and a held key never does (tests in
   `desktop/src/question.rs`, and `decide` and `commands` in
-  `desktop/tests/window/agents.rs`).
+  `desktop/tests/window/agents.rs`). A question that gives a chat rights
+  starts on Cancel on every system, so a stray key gives none
+  (`desktop/tests/window/rights.rs`).
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash
   of the policy. A command's prompt offers `Yes, once`, `Yes for this

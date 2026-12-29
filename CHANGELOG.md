@@ -375,6 +375,16 @@ was working. They return when you update again.
 
 #### Fixed
 
+- [A stray key gives an agent nothing](desktop/README.md#choose-what-the-agent-may-do)
+  in Desktop. The questions before a first send, about what a chat may do,
+  before a longer command runs and about agents at work when you quit now
+  open with the keyboard on **Cancel**. In the Mac's own dialog, Space
+  chose the last button, which could be **Work without asking**.
+  ([#245](https://github.com/umbral-au/axio/pull/245))
+- **Go on without asking** in Desktop counts from the agent's next
+  question on. A question that already waits stays with you and comes to
+  the front. Before, that click approved it too, even if you had not read
+  it. ([#245](https://github.com/umbral-au/axio/pull/245))
 - A long turn goes on after Axio compacts the conversation in the middle
   of it. The next requests no longer carry what the model thought before
   the compaction or while it wrote the summary. The newest Claude models

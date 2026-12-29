@@ -141,6 +141,13 @@ keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
 opens or closes a line.
 
+A question whose answer gives an agent rights or sends to a provider goes
+through `ask` in [decision.rs](../desktop/src/decision.rs). It is drawn in
+the window on every system and starts on Cancel, because a system's dialog
+can start on another button. Its answers carry what they mean, so a list
+that varies cannot shift them. Other questions use the system's dialog,
+except on Linux.
+
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
 known tokens and private keys in [token.rs](../src/redact/token.rs).
