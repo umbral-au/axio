@@ -381,10 +381,11 @@ Examples:
   working      With the time since it was sent
   waiting      With the time since it asked. Answer in Axio Desktop
   stopping     Asked to stop, and still ending its commands
+  unknown      Axio cannot tell whether it still works
 
   stop ID      Stop one turn by its id, or a unique start of it. Ends
                its commands and approves nothing. Changes already made
-               stay. Exits 1 if it is still working after 10 seconds
+               stay. Exits 1 unless it has ended after 10 seconds
   --json       One JSON object per line: id, state, doing, tool,
                project, started and waiting_since, and agent for a turn
                of another coding agent

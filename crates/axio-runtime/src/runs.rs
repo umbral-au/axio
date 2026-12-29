@@ -20,7 +20,8 @@
 //! - `lock`: held by the engine while it lives. The system lets go of it
 //!   however the process ends, so a dead turn never looks alive. It is
 //!   empty until it is first held, which tells a turn that has yet to
-//!   start from one that ended.
+//!   start from one that ended. When it cannot be opened or tried, nobody
+//!   can tell, so the turn has not ended and its folder stays.
 //! - `desktop`: held, shared, by each Desktop that follows the turn. The turn
 //!   holds it alone while it allows something itself.
 //! - `keep`: the user chose to let the turn work on as they quit. A crash is
@@ -606,6 +607,8 @@ pub enum State {
     Starting,
     Working,
     Ended,
+    /// The lock could not be checked, so the turn may live or not.
+    Unknown,
 }
 
 /// What Desktop wrote about a turn, as far as another process needs it.
@@ -673,15 +676,21 @@ fn sent(dir: &Path) -> Option<Sent> {
 
 /// Deletes the folders of a session's ended turns, which hold its prompts,
 /// pictures and replies until Desktop has shown them. `step` comes before
-/// each.
+/// each. Fails at one that cannot be checked, so that a later run can try
+/// again.
 pub(crate) fn forget(
     data: &Path,
     session: &str,
     step: &mut dyn FnMut() -> io::Result<()>,
 ) -> io::Result<()> {
     for turn in all(data)? {
-        if turn.session().as_deref() != Some(session) || turn.state() != State::Ended {
+        if turn.session().as_deref() != Some(session) {
             continue;
+        }
+        match turn.state() {
+            State::Starting | State::Working => continue,
+            State::Unknown => return Err(refuse("a turn of this chat may still be working")),
+            State::Ended => {}
         }
         step()?;
         match fs::remove_dir_all(&turn.dir) {
@@ -706,31 +715,44 @@ impl Seen {
     }
 
     pub fn state(&self) -> State {
-        // Desktop starts the engine at once, unless it died before that.
-        let unused = || {
-            let sent = self.sent.as_ref().and_then(|sent| sent.at);
-            match sent.map(|at| at.elapsed()) {
-                Some(Ok(age)) if age > START => State::Ended,
-                Some(_) => State::Starting,
-                None => State::Ended,
+        match storage::open(&self.dir.join("lock"), Access::Read) {
+            Ok(file) => self.held(&file),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // Desktop deletes the folder once it has read how a turn ended.
+                match self.dir.try_exists() {
+                    Ok(true) => self.unused(),
+                    Ok(false) => State::Ended,
+                    Err(_) => State::Unknown,
+                }
             }
-        };
-        let Ok(file) = storage::open(&self.dir.join("lock"), Access::Read) else {
-            // Desktop deletes the folder once it has read how a turn ended.
-            return if self.dir.exists() {
-                unused()
-            } else {
-                State::Ended
-            };
-        };
-        match file.try_lock_shared() {
+            Err(_) => State::Unknown,
+        }
+    }
+
+    /// What a lock that no engine has held yet means. Desktop starts the
+    /// engine at once, unless it died before that.
+    fn unused(&self) -> State {
+        let sent = self.sent.as_ref().and_then(|sent| sent.at);
+        match sent.map(|at| at.elapsed()) {
+            Some(Ok(age)) if age > START => State::Ended,
+            Some(_) => State::Starting,
+            None => State::Ended,
+        }
+    }
+
+    fn held(&self, lock: &File) -> State {
+        match lock.try_lock_shared() {
             Err(TryLockError::WouldBlock) => State::Working,
-            Err(TryLockError::Error(_)) => State::Ended,
+            Err(TryLockError::Error(_)) => State::Unknown,
             Ok(()) => {
                 // An engine writes to it as soon as it holds it.
-                let used = file.metadata().is_ok_and(|file| file.len() > 0);
-                let _ = file.unlock();
-                if used { State::Ended } else { unused() }
+                let written = lock.metadata().map(|file| file.len());
+                let _ = lock.unlock();
+                match written {
+                    Ok(0) => self.unused(),
+                    Ok(_) => State::Ended,
+                    Err(_) => State::Unknown,
+                }
             }
         }
     }

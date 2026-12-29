@@ -471,7 +471,8 @@ pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
 // sent, and a week later also one that this version cannot read.
 fn discard(dir: &Path) -> bool {
     let about = about(dir).ok();
-    let sent = dir.join("record").exists() || about.as_ref().is_some_and(|a| !a.known);
+    let record = dir.join("record").try_exists().unwrap_or(true);
+    let sent = record || about.as_ref().is_some_and(|a| !a.known);
     if sent && about.is_some_and(|a| a.known) {
         return false;
     }
@@ -484,12 +485,12 @@ pub fn expire(dir: &Path) -> bool {
     delete(dir, WEEK)
 }
 
-// Deletes a folder older than `age` whose engine is gone.
+// Deletes a folder older than `age` that no engine holds. If nobody can tell,
+// it stays.
 fn delete(dir: &Path, age: Duration) -> bool {
-    let held = disk::read(&dir.join("lock"))
-        .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)));
+    let state = Lock::of(dir, None).state();
     let made = dir.symlink_metadata().and_then(|meta| meta.modified());
-    !held
+    matches!(state, State::Starting | State::Ended)
         && made.is_ok_and(|made| made.elapsed().is_ok_and(|old| old > age))
         && fs::remove_dir_all(dir).is_ok()
 }
@@ -499,6 +500,8 @@ pub enum State {
     Starting,
     Working,
     Ended,
+    /// The lock could not be checked, so the engine may live or not.
+    Unknown,
 }
 
 /// The engine's lock. The system lets go of it however the engine ends, so
@@ -532,15 +535,14 @@ impl Lock {
     }
 
     pub fn state(&mut self) -> State {
-        if self.file.is_none() {
-            self.file = disk::read(&self.path).ok();
-        }
-        let Some(file) = &self.file else {
-            return self.unused();
+        let file = match self.file.take().map_or_else(|| disk::read(&self.path), Ok) {
+            Ok(file) => self.file.insert(file),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return self.unused(),
+            Err(_) => return State::Unknown,
         };
         match file.try_lock_shared() {
             Err(TryLockError::WouldBlock) => State::Working,
-            Err(TryLockError::Error(_)) => State::Ended,
+            Err(TryLockError::Error(_)) => State::Unknown,
             Ok(()) => {
                 // The engine writes to it as soon as it holds it. So look before
                 // letting go, or one that starts now would seem to have ended.
@@ -548,7 +550,8 @@ impl Lock {
                 let _ = file.unlock();
                 match written {
                     Ok(0) => self.unused(),
-                    _ => State::Ended,
+                    Ok(_) => State::Ended,
+                    Err(_) => State::Unknown,
                 }
             }
         }

@@ -395,3 +395,24 @@ fn a_turn_is_abandoned_when_no_window_follows_it_and_none_left_word() {
     put(&dir.join("stop"), "");
     assert!(!run.abandoned(), "the user stopped it");
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_lock_that_cannot_be_tried_says_nothing_about_its_turn() {
+    // Neither system locks these.
+    #[cfg(target_os = "linux")]
+    let odd = {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).custom_flags(libc::O_PATH);
+        options.open("/").unwrap()
+    };
+    #[cfg(target_os = "macos")]
+    let odd = File::from(std::os::fd::OwnedFd::from(io::pipe().unwrap().0));
+    let turn = Seen {
+        id: "one".into(),
+        sent: None,
+        dir: PathBuf::new(),
+    };
+    assert_eq!(turn.held(&odd), State::Unknown);
+}
