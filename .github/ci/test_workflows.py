@@ -265,6 +265,13 @@ class WorkflowTests(unittest.TestCase):
     def test_desktop_builds_with_four_jobs_on_hosted_machines_only(self):
         self.assertIn("\nenv:\n  # ", workflow("desktop.yml"))
         self.assertIn("\n  CARGO_BUILD_JOBS: 4\n", workflow("desktop.yml"))
+        # The hosted Mac has fewer cores and less memory, so its number stands apart,
+        # in one place for both of its jobs.
+        parts = jobs(workflow("desktop.yml"))
+        self.assertRegex(parts["mac-tests"],
+                         r"(?m)^    env: &mac\n(      #.*\n)*      CARGO_BUILD_JOBS: [1-4]$")
+        self.assertIn("\n    env: *mac\n", parts["mac-window"])
+        self.assertEqual(workflow("desktop.yml").count("CARGO_BUILD_JOBS"), 2)
         for script in ("check.sh", "build.sh"):
             text = (WORKFLOWS.parents[1] / "desktop" / script).read_text(encoding="utf-8")
             self.assertIn('export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"\n', text)

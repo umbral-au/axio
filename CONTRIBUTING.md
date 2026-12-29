@@ -238,6 +238,10 @@ goes on after a failed check, so one run shows every fault.
 | Approvals and questions, deleting and overwriting, sign-in and keys, processes, workflows and release scripts, or code for the Mac | The engine on a Mac, and Desktop there if Desktop changed |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
+A [test](.github/ci/test_sources.py) fails when code that deletes,
+renames, starts or ends something is missing from the risky list. Add the
+file there, or to the test's exceptions with a reason.
+
 A label only adds checks. `full` starts the missing ones at once and
 counts for later pushes too.
 
@@ -447,7 +451,9 @@ to authentication, data access, workflow permissions or publishing.
 2. Verify Linux and Windows on the latest PR revision. For documentation
    alone, verify the Linux summary and the intentional Windows skip.
    Investigate failures on any platform. When classification asks for
-   a Mac, wait for it. Rerun interrupted required jobs manually.
+   a Mac, wait for it, or run the same checks on a Mac at the same commit
+   and say so in the pull request. The window trials on the Mac may come
+   after the merge. Rerun interrupted required jobs manually.
 3. Squash with the reviewed title. Confirm the resulting tree on
    `main` before removing the temporary branch.
 4. Read the run after the merge. If it is red, repair `main` or take the

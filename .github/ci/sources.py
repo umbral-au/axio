@@ -1,0 +1,85 @@
+"""Find Rust code that deletes, renames, starts or ends something.
+
+`test_sources.py` uses this to keep the risky list in `changes.py`
+complete. It reads text, not types, so it sees direct calls only. A call
+through a function of another file counts there.
+"""
+
+import re
+from pathlib import PurePosixPath
+
+# Comments, and strings that may hold braces or the name of a call.
+IGNORED = re.compile(
+    r'''//[^\n]*|/\*.*?\*/|\bb?r(?P<hashes>#*)".*?"(?P=hashes)|b?"(?:\\.|[^"\\])*"'''
+    r"""|b?'(?:\\.[^']*|[^'\\])'""", re.DOTALL)
+TEST_ONLY = re.compile(r"#\[cfg\((?:test|all\(test\b[^\]]*)\)\]")
+ATTRIBUTE = re.compile(r"\s*#\[[^\]]*\]")
+MODULE = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
+CALLS = re.compile(
+    # A method such as `editor.kill(range)` is not one of these functions, and
+    # neither is the line that defines one.
+    r"(?<![.\w])(?<!fn )(?:"
+    # Rust's own names, then those of Unix and Windows.
+    r"remove_file|remove_dir|remove_dir_all|rename|Command::new|process::run"
+    r"|fork|forkpty|execv\w*|posix_spawnp?|kill|killpg|unlink|unlinkat|rmdir"
+    r"|renameat|renameat2|renamex_np|renameatx_np"
+    r"|(?:DeleteFile|RemoveDirectory|MoveFile|ReplaceFile|CreateProcess|ShellExecute)\w*"
+    r"|TerminateProcess|TerminateJobObject"
+    r")\s*\("
+    # A child process that another function prepared.
+    r"|\.(?:spawn|exec|kill)\s*\(\s*\)"
+    # The runtime's own ways to start one.
+    r"|\.(?:run_process|run_process_keeping|watch_process|start_process|run_child)\s*\(")
+
+
+def test_only_end(code, start):
+    """Where the item behind a test-only attribute ends. In doubt too early, never too late."""
+    while attribute := ATTRIBUTE.match(code, start):
+        start = attribute.end()
+    depth = 0
+    for index in range(start, len(code)):
+        mark = code[index]
+        if mark in "([{":
+            depth += 1
+        elif mark in ")]}":
+            depth -= 1
+            if depth < 0:
+                return index
+            if depth == 0 and mark == "}":
+                return index + 1
+        elif depth == 0 and mark in ";,":
+            return index + 1
+    return len(code)
+
+
+def without_tests(path, text):
+    """The code without comments, strings and test-only items, and the test-only modules."""
+    code = IGNORED.sub(lambda match: "\n" * match[0].count("\n") or " ", text)
+    source = PurePosixPath(path)
+    home = source.parent if source.name in ("mod.rs", "lib.rs", "main.rs") else source.with_suffix("")
+    modules = []
+    while found := TEST_ONLY.search(code):
+        start = found.end()
+        while attribute := ATTRIBUTE.match(code, start):
+            start = attribute.end()
+        if module := MODULE.match(code, start):
+            modules.append(str(home / module[1]))
+        end = test_only_end(code, found.end())
+        code = code[:found.start()] + "\n" * code.count("\n", found.start(), end) + code[end:]
+    return code, modules
+
+
+def calls(sources):
+    """The lines with such calls in each file, for a mapping of paths to Rust text."""
+    read = {path: without_tests(path, text) for path, text in sources.items()}
+    tests = {module + end for _, modules in read.values() for module in modules
+             for end in (".rs", "/mod.rs")}
+    found = {}
+    for path, (code, _) in read.items():
+        if path in tests or path.endswith("/tests.rs") or "tests" in PurePosixPath(path).parts:
+            continue
+        lines = [f"{path}:{code.count(chr(10), 0, match.start()) + 1} {match[0]}"
+                 for match in CALLS.finditer(code)]
+        if lines:
+            found[path] = lines
+    return found

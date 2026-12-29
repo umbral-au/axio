@@ -49,6 +49,7 @@ DESKTOP = ("desktop/", ".github/workflows/ci.yml", ".github/workflows/desktop.ym
            ".github/workflows/full.yml", ".github/ci/linux_packages.sh", ".github/ci/verdict.py")
 # A fault here can cost someone their files, keys or say, so it also needs a
 # Mac before the merge. A path covers everything that starts with it.
+# test_sources.py finds files that belong here and are missing.
 RISKY = {
     "approvals and questions": (
         "crates/axio-core/src/permission.rs", "crates/axio-core/src/step.rs",
@@ -60,8 +61,10 @@ RISKY = {
     "deleting and overwriting": (
         "crates/axio-runtime/src/files/edit.rs", "crates/axio-runtime/src/files/ledger.rs",
         "crates/axio-runtime/src/files/mod.rs", "crates/axio-runtime/src/files/snapshot.rs",
-        "crates/axio-runtime/src/files/undo.rs", "crates/axio-runtime/src/outputs/",
+        "crates/axio-runtime/src/files/undo.rs", "crates/axio-runtime/src/folders.rs",
+        "crates/axio-runtime/src/outputs/",
         "crates/axio-runtime/src/session/", "crates/axio-runtime/src/settings/save.rs",
+        "desktop/dictation/src/model.rs",
         "desktop/src/changes", "desktop/src/disk.rs", "desktop/src/drafts",
         "desktop/src/files.rs", "desktop/src/picker/search/replace", "desktop/src/project",
         "desktop/src/recovery.rs", "desktop/src/saved", "desktop/src/speech_model.rs",
@@ -74,9 +77,12 @@ RISKY = {
         "src/saved.rs",
     ),
     "starting and stopping processes": (
+        "crates/axio-agents/",
         "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
+        "crates/axio-runtime/src/lib.rs",
         "crates/axio-runtime/src/process/", "crates/axio-runtime/src/runs.rs",
-        "crates/axio-runtime/src/shell/", "desktop/src/shell", "desktop/src/terminal",
+        "crates/axio-runtime/src/shell/", "desktop/src/local/output.rs",
+        "desktop/src/shell", "desktop/src/terminal",
         "desktop/src/work", "src/interactive/external.rs", "src/interrupt", "src/runs.rs",
     ),
     "workflows and release scripts": (

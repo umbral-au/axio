@@ -132,6 +132,10 @@ jobs:
     if: ${{ !cancelled() && inputs.mac }}
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 45
+    env: &mac
+      # GitHub's Mac has 3 cores and 7 GB. This number is for both Mac jobs:
+      # lower it if they run out of memory.
+      CARGO_BUILD_JOBS: 4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,6 +160,7 @@ jobs:
     if: ${{ !cancelled() && inputs.mac }}
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 45
+    env: *mac
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

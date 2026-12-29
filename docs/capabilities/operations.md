@@ -82,7 +82,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   locked Clippy and workspace tests, offline script tests and the
   temporary directory check. Linux runs formatting once. In
   `.github/ci/`, `test_changes.py` covers Git classification, fallback
-  and the summary. `test_verdict.py` covers the Desktop verdict and
+  and the summary. `test_sources.py` finds risky code that no list
+  names. `test_verdict.py` covers the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
   switches, the label and rehearsal and release order. Statements 8 to 10

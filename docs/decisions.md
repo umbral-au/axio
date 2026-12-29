@@ -662,7 +662,9 @@ run and about macOS. Linux and Windows stay the required checks.
 - **The Mac before a merge.** Only for approvals and questions, deleting
   and overwriting, sign-in and keys, processes, workflows and release
   scripts, for code that a Mac builds differently, and for any path on no
-  list. The label `full` adds everything. No label removes a check.
+  list. The label `full` adds everything. No label removes a check. Someone
+  can also run the same checks on a Mac at the same commit and say so in
+  the pull request. The window trials on the Mac may come after the merge.
 - **Risk that stays.** A fault that only a Mac shows can reach `main` with
   an ordinary change. The run after the merge finds it, and repairing
   `main` comes before other work. A release cannot be drafted with it.

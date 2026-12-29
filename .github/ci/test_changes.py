@@ -139,7 +139,9 @@ class AreaTests(unittest.TestCase):
             "src/auth/chatgpt.rs", "desktop/src/api_key.rs",
             "crates/axio-runtime/src/process/unix.rs", "desktop/src/terminal.rs",
             ".github/workflows/release.yml", ".github/ci/changes.py", "scripts/release.py",
-            "scripts/sign.py", "desktop/build.sh",
+            "scripts/sign.py", "desktop/build.sh", "desktop/dictation/src/model.rs",
+            "desktop/src/local/output.rs", "crates/axio-agents/src/agent.rs",
+            "crates/axio-runtime/src/folders.rs", "crates/axio-runtime/src/lib.rs",
         ):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas("src/usage.rs", path))
