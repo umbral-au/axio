@@ -62,6 +62,14 @@ start, whether or not this app started the turn, and ignores a last line
 that was never finished. It deletes the folder once it has read the
 result and no other window is reading it.
 
+Only a lock that was free, in a file an engine had written to, says that a
+turn has ended. An error while opening or trying the lock says nothing. The
+turn then counts neither as ended nor as never sent, its folder stays, and
+Desktop looks again. An error that goes away changes nothing. If it stays
+for 3.5 seconds after the user stops the turn, Desktop lets go of the turn,
+says that it may still be working and leaves the folder for the next
+launch. Quitting waits no longer than that either.
+
 A turn does not need the app that started it. [Closing the
 window](../desktop/src/closing.rs) asks whether to keep the turns at work
 going, stop them or cancel. It names up to eight and counts the rest. The
@@ -86,22 +94,25 @@ not answered. A window that follows a turn makes a damaged `desktop` file
 again. If two apps do that at once, only the later file keeps the name, so
 the engine sees only that app. A folder in the file's place is moved aside
 and goes with the turn. A turn's folder that still cannot be followed stays
-for a week, and for as long as its engine works.
+for a week, and for as long as its engine works or its lock cannot be
+checked.
 
 [`axio runs`](../src/runs.rs) lists the turns that have not ended, oldest
 first. A turn is `starting` for up to a minute after Desktop sent it,
 `working` while its engine holds `lock`, `waiting` when the last question
-in its record has no answer file, and `stopping` once `stop` is there. The
-time of a waiting turn is when its record last grew. `--json` writes one
-object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
+in its record has no answer file, and `stopping` once `stop` is there. It
+is `unknown` while its lock cannot be checked, whatever else is true of it.
+The time of a waiting turn is when its record last grew. `--json` writes
+one object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
 `retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
 `null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
 `null`). It prints no prompt, reply, command or file name, and escapes
 control and direction characters in `project`. A turn from another version
-or with a damaged `about` has no `doing`. `axio runs stop ID` writes `stop`
-and waits up to 10 seconds for the lock. It exits 1 if the turn still works
-then, or had already ended, and 2 for an empty ID. The command cannot
-answer a question or write `keep`.
+or with a damaged `about` has no `doing`, and neither has an `unknown`
+one. `axio runs stop ID` writes `stop` and waits up to 10 seconds for the
+lock. It exits 1 if the turn still works then or cannot be checked, or had
+already ended, and 2 for an empty ID. The command cannot answer a question
+or write `keep`.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -2028,9 +2039,10 @@ written in a newer format stays.
   the session. A process that stops before it leaves the session whole.
   After it, no command finds the session.
 - **Then what it used.** The [folders](../crates/axio-runtime/src/runs.rs)
-  of its ended turns go first, which Desktop has yet to show. The renamed
-  log still says which blobs it named. Those that no other log in the
-  folder names are removed, then `<id>.outputs`, the lock file and
+  of its ended turns go first, which Desktop has yet to show. One whose
+  lock cannot be checked stays, and the deletion counts as unfinished. The
+  renamed log still says which blobs it named. Those that no other log in
+  the folder names are removed, then `<id>.outputs`, the lock file and
   `<id>.deleting` last. Other logs are searched for the digests as plain
   text, so a damaged log or one in a newer format protects its blobs as
   well.
