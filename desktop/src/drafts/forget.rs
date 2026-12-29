@@ -352,14 +352,20 @@ mod tests {
         }
     }
 
-    /// Every file under `dir` in one text. A lease is always empty, and Windows
-    /// refuses to read it while its store is open.
-    fn everything(dir: &Path) -> String {
+    /// All that Desktop keeps in one text. The data folder of a test also holds
+    /// the plain files of a made-up project, which Windows could not unseal.
+    fn everything(data: &Path) -> String {
+        under(&data.join("desktop"))
+    }
+
+    /// A lease is always empty, and Windows refuses to read it while its store
+    /// is open.
+    fn under(dir: &Path) -> String {
         let mut text = String::new();
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                text += &everything(&path);
+                text += &under(&path);
             } else if !path.ends_with(".lease") {
                 text += &kit::stored(&path);
             }
