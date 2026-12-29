@@ -59,17 +59,24 @@ async fn waiting(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) ->
     }
 }
 
-fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
-    handle
-        .update(cx, |app, w, cx| {
-            let said = [
-                app.notice.text.clone(),
-                app.notice.problem.clone().unwrap_or_default(),
-            ];
-            assert!(said.iter().any(|s| s.contains(part)), "{part:?}: {said:?}");
-            app.act(Command::Dismiss, w, cx);
-        })
-        .unwrap();
+/// Waits for a message. A paste reaches the app a moment later.
+async fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let said = handle
+            .read_with(cx, |app, _| {
+                let problem = app.notice.problem.clone().unwrap_or_default();
+                [app.notice.text.clone(), problem]
+            })
+            .unwrap();
+        if said.iter().any(|s| s.contains(part)) {
+            return act(handle, cx, Command::Dismiss);
+        }
+        assert!(Instant::now() < end, "{part:?}: {said:?}");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
 }
 
 fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
@@ -122,7 +129,7 @@ async fn in_view(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         draw(handle, cx);
     }
-    told(handle, cx, "Picture removed");
+    told(handle, cx, "Picture removed").await;
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -142,7 +149,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A large one gets smaller, and the prompt stays as it is.
     paste(handle, cx, vec![picture(png(3_136, 1_000))]);
     assert_eq!(waiting(handle, cx, 1).await, ["1568 × 500"]);
-    told(handle, cx, "Picture added");
+    told(handle, cx, "Picture added").await;
     // Text in the same paste goes first, as from a spreadsheet.
     let words = ClipboardEntry::String(ClipboardString::new("tide".into()));
     paste(handle, cx, vec![words, picture(png(64, 32))]);
@@ -157,7 +164,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The same one again changes nothing.
     paste(handle, cx, vec![picture(png(3_136, 1_000))]);
     waiting(handle, cx, 1).await;
-    told(handle, cx, "already there");
+    told(handle, cx, "already there").await;
 
     // Files dropped together, one of them only named like a picture.
     let dropped = vec![
@@ -168,11 +175,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::DropPaths(dropped));
     let sizes = ["1568 × 500", "640 × 360", "320 × 180"];
     assert_eq!(waiting(handle, cx, 3).await, sizes);
-    told(handle, cx, "notes.png was not added");
+    told(handle, cx, "notes.png was not added").await;
     // No room for three more.
     let more = (1..4).map(|n| write(&format!("more{n}.png"), &png(20 + n, 9)));
     act(handle, cx, Command::DropPaths(more.collect()));
-    told(handle, cx, "up to 5 pictures");
+    told(handle, cx, "up to 5 pictures").await;
     assert_eq!(waiting(handle, cx, 3).await, sizes);
 
     // Each picture has its own button, and it is inside the window.
@@ -183,7 +190,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     // Words are needed, and the draft waits for them.
     act(handle, cx, Command::Ask);
-    told(handle, cx, "few words");
+    told(handle, cx, "few words").await;
     handle
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
@@ -191,7 +198,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     act(handle, cx, Command::QueueFollowUp);
-    told(handle, cx, "queue");
+    told(handle, cx, "queue").await;
     waiting(handle, cx, 2).await;
 
     // Cancel keeps everything. Then it goes, and the prompt is empty.
