@@ -115,6 +115,16 @@ request changes runs alone in that project until its child exits.
 Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
+The engine holds the same rule across windows. Before it sends anything it
+[locks the folder](../crates/axio-runtime/src/folders.rs) it works in, by
+its real path, with a file in `folders` in the data folder. A turn that may
+change files holds the lock alone. Turns that only read share it. If
+another turn has the folder, the new one says so in `errors`, exits 2 and
+sends nothing. The lock outlasts a crash of the engine until the
+[watcher](#process-door-and-shell-tool) has ended its commands. It covers one folder,
+not the ones inside or around it, and only turns that Desktop starts: a
+command in a terminal is the user's own hand.
+
 A turn that can change something [asks first](../src/ask/desktop.rs).
 Each `desktop.review` event carries a numbered request and, in
 `preview`, the full file hunk or foreground command. A hunk may be up to
@@ -595,6 +605,19 @@ shows the controls. A foreground hold or a conversation gesture is still
 required to capture. The regular composer keeps manual send confirmation.
 Voice events have no send or approval operation. The ordinary build has
 dictation alone, without questions, conversations or spoken replies.
+
+### Turns of other agents
+
+Axio is being prepared to run turns of other coding agents. Each is a
+separate program that the user installed and signed in to, never a part of
+the engine. Nothing starts such a turn yet.
+
+The [log](#record-format) of a chat that another agent answers has `format`
+2. An Axio that knows only format 1 lists and shows such a chat but never
+goes on with it and never changes it. The chat belongs to the agent's `id`
+for good. `axio ask --session`, `--continue` and `/resume` refuse it and say
+whose it is, while listing, search, export, renaming and deleting work as
+for any chat.
 
 ## Data flow
 
@@ -1757,7 +1780,7 @@ this order:
 
 | Kind | Body |
 | --- | --- |
-| `session` | Only at `seq` 0: `format` (an integer), `id`, `created` (milliseconds since the Unix epoch), `workspace` and, for a session that recorded one, `environment`: the [environment section](#instructions-and-compaction) its requests send |
+| `session` | Only at `seq` 0: `format` (an integer), `id`, `created` (milliseconds since the Unix epoch), `workspace` and, for a session that recorded one, `environment`: the [environment section](#instructions-and-compaction) its requests send. In a chat that another agent answers, `agent`: its `id`, `kind` (`claude`, `codex` or `acp`) and `name`. `needs`, if it is there, lists features a reader has to know |
 | `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix, file `reads` and `pictures`: for each one the `sha256` of its file under `blobs/`, its `type` (`image/png` or `image/jpeg`), `width` and `height` |
 | `instructions` | `files`: each instruction file the session found, in prompt order, then those left out, with `path` (its name as shown to the user), `source` (`personal` or `project`), `state` (`loaded`, `truncated`, or why it was left out: `link`, `total`, `text` or `unreadable`), `bytes` sent to the model and, for a file that was read, its `size` |
 | `compaction` | `boundary`, `before`, `after` and `summary`, as [below](#instructions-and-compaction) |
@@ -1768,6 +1791,9 @@ this order:
 | `file_change` | One applied `edit_file` or `write_file` write: `call_id`, resolved `path`, `before` (SHA-256 hex of the prior bytes, or `null` when created) and `after` (SHA-256 hex of the written bytes). Exact bytes live in content-addressed files under `blobs/` beside `sessions/` |
 | `command_changes` | Workspace paths changed by one `shell` call: `call_id`, sorted canonical `paths`, and `incomplete` (whether the workspace snapshot walk hit its entry or time bound). Written only when paths changed or the walk was incomplete |
 | `undo` | One `/undo` that reverted a turn's change set: `turn` (the prompt's `seq`), `restored` (paths reverted or removed) and `kept` (paths left untouched because they changed outside Axio) |
+| `agent` | Only in a chat that another agent answers: `session`, the agent's own id for the conversation, and the agent's `version` if known. Written before the prompt goes to the agent, and again when either changes. The last one on the branch counts |
+| `delivery` | Only in such a chat: the `message` with this id is `sending`, `arrived` or `not_arrived`, by `state`. The first one about a message comes right after its text, a `prompt` or an `item` of type `steer`, and later ones name the same id. `sending` is durable before the first byte goes to the agent. Without a later state nobody knows whether it arrived, and it is not sent again by itself |
+| `turn_ended` | Only in such a chat: the `run`, the turn's `outcome` (`completed`, `interrupted` or `failed`), the `cause` of a failure and `cleanup` (`complete`, `incomplete` or `unknown`): whether all that the agent started has ended. A `prompt` without it is of a turn that was cut off. A turn that failed before its prompt was written leaves neither |
 | `commit` | `{}`. Every earlier record was synced before anything after it was written |
 
 A tool result's `status` is `running`, `done`, `failed`, `interrupted`
@@ -1801,24 +1827,33 @@ This synthetic turn read a file and answered:
 Standard tools can read a log. For example,
 `jq -c 'select(.kind == "item") | .body' <id>.jsonl` prints the items.
 
-**Versions.** The header's `format` is 1. A later format number means
-a reader of this version could misread the log, so such a log opens
-read-only. Within a format, new kinds, item types, statuses and fields
-may be added. Readers ignore fields they do not know and return a
-placeholder for each record they cannot interpret, so nothing is
-dropped silently. `seen` was added within format 1. An earlier reader
-ignores it and resumes with an empty ledger, as before, and a ledger
-that knows less only refuses more. An earlier writer that continues a
-log records file results without it, which a later reader
+**Versions.** The header's `format` is 1, or 2 for a chat that another
+agent answers. A later format number means a reader of this version
+could misread the log, so such a log opens read-only, and so does one
+whose `needs` names a feature this version does not know. No feature has
+a name yet. Format 2 adds the records `agent`, `delivery` and
+`turn_ended`, and its tool calls have ids of the form `RUN/ITEM`, since
+each turn of another agent counts from 1. The number 2 keeps an Axio
+that knows only format 1 from going on with such a chat under a model of
+its own: it lists and shows the chat and changes nothing. This version
+lets only the agent with the header's `id` and `kind` go on with it,
+whatever its name is now, and opens a log read-only when its number and
+its `agent` do not fit together. Within a format, new kinds, item types,
+statuses and fields may be added. Readers ignore fields they do not know
+and return a placeholder for each record they cannot interpret, so
+nothing is dropped silently. `seen` was added within format 1. An
+earlier reader ignores it and resumes with an empty ledger, as before,
+and a ledger that knows less only refuses more. An earlier writer that
+continues a log records file results without it, which a later reader
 [treats](#resuming-and-branching) as forgetting what came before.
-`usage` was added within format 1 too. An earlier reader keeps each
-such record as a placeholder, which changes nothing in the conversation
-it rebuilds, and an earlier writer that continues the log records no
-usage for its own replies, so the session total leaves them out. A
-malformed `usage` body is damage, like any other record a reader of
-this version cannot decode. `reasoning` was added within format 1 as
-well. An earlier reader keeps it as a placeholder, and a level this
-version does not know, from a later Axio, gives a placeholder too.
+`usage` was added within format 1 too. An earlier reader keeps each such
+record as a placeholder, which changes nothing in the conversation it
+rebuilds, and an earlier writer that continues the log records no usage
+for its own replies, so the session total leaves them out. A malformed
+`usage` body is damage, like any other record a reader of this version
+cannot decode. `reasoning` was added within format 1 as well. An earlier
+reader keeps it as a placeholder, and a level this version does not
+know, from a later Axio, gives a placeholder too.
 
 A prompt's `pictures` were added within format 1. An earlier reader
 ignores them and keeps the line that names them. A picture of a `type`
@@ -2377,7 +2412,8 @@ SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU and SIGPIPE
 and starts a session of its own, so neither Axio's terminal nor a
 signal sent to Axio's process group reaches it. It closes every
 descriptor it inherited except its socket, which is close-on-exec, so
-commands never hold it. On Linux it is named `axio-watcher`; on macOS it
+commands never hold it, and the lock on the folder of a turn from
+Desktop. On Linux it is named `axio-watcher`; on macOS it
 shows Axio's command line. Three other designs were considered. A
 watcher for each command would fork again for every command that runs
 beside another, and costs the same when commands run one at a time.
