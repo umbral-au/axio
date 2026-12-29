@@ -40,6 +40,43 @@ fn claude_code_is_started_to_ask_through_its_messages() {
     assert_eq!(arguments(&setup), full);
 }
 
+/// Word for word, as one of them more or less changes what may happen.
+#[test]
+fn claude_code_gets_these_arguments_and_no_others() {
+    let every = [
+        "-p",
+        "--verbose",
+        "--include-partial-messages",
+        "--include-hook-events",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--permission-prompt-tool",
+        "stdio",
+        // Nothing that a folder brings, whatever the turn may do.
+        "--setting-sources",
+        "user",
+        "--permission-mode",
+    ];
+    let reads = [
+        "plan",
+        "--tools",
+        "Read,Glob,Grep,WebFetch,WebSearch,TodoWrite,AskUserQuestion,ExitPlanMode",
+        "--strict-mcp-config",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ];
+    for (access, more) in [
+        (Access::Read, &reads[..]),
+        (Access::Review, &["default"]),
+        (Access::Alone, &["default"]),
+    ] {
+        let wanted = [&every[..], more, &["--session-id", FRESH]].concat();
+        assert_eq!(arguments(&setup(access)), wanted, "{access:?}");
+    }
+}
+
 #[test]
 fn claude_code_gets_nothing_to_write_with_when_it_may_only_read() {
     let reads = arguments(&setup(Access::Read));
@@ -72,6 +109,21 @@ fn a_value_cannot_become_an_option() {
             let refused = Err(Unfit("conversation"));
             assert_eq!(Agent::ClaudeCode.launch(&conversation), refused);
         }
+    }
+}
+
+#[test]
+fn only_a_sandbox_counts_as_reading_only() {
+    let driver = Agent::ClaudeCode.driver(setup(Access::Read)).unwrap();
+    assert!(!driver.abilities().read_only);
+}
+
+#[test]
+fn every_agent_acts_without_a_request_when_it_works_alone() {
+    for agent in Agent::ALL {
+        assert!(agent.acts_unasked(Access::Alone));
+        assert!(!agent.acts_unasked(Access::Read));
+        assert!(!agent.acts_unasked(Access::Review));
     }
 }
 
@@ -138,13 +190,13 @@ fn an_older_version_than_the_lowest_is_too_old() {
         assert!(!agent.is_too_old(lowest));
     }
     for (version, wanted) in [
-        ("2.1.284", true),
+        ("2.1.313", true),
         ("2.1.99", true),
         ("2.0.300", true),
         ("1.9.999", true),
         ("2.1", true),
-        ("2.1.285", false),
-        ("2.1.285-beta.1", false),
+        ("2.1.314", false),
+        ("2.1.314-beta.1", false),
         ("2.1.1000", false),
         ("2.2.0", false),
         ("3.0", false),
@@ -222,6 +274,7 @@ fn every_failure_has_one_next_step() {
     for agent in Agent::ALL {
         assert_eq!(agent.next_step(Completed), None);
         assert_eq!(agent.next_step(Interrupted), None);
+        assert_eq!(agent.next_step(Unattended), None);
         for cause in [
             Limit,
             NotSignedIn,

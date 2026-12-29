@@ -37,6 +37,7 @@ pub const STEPS: usize = 128;
 const FEW: usize = 5;
 const INVALID: &str = "Invalid engine stream";
 const UNREADABLE: &str = "From another version of Axio";
+const UNCHECKED: &str = "May still be working";
 const OVERLONG: &str = "Event too long";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -393,7 +394,7 @@ impl Answer {
     }
     /// Whether the saved chat has this turn, and this window all of it.
     pub fn recorded(&self) -> bool {
-        self.session.is_some() && self.status != UNREADABLE
+        self.session.is_some() && !matches!(self.status, UNREADABLE | UNCHECKED)
     }
     /// Whether the agent got to the end with nothing left for the user to
     /// settle. A tool that failed on the way is the agent's own business.
@@ -422,7 +423,7 @@ impl Answer {
             "Stopped" => "Stopped",
             "Tool refused" if self.why == Some(USER_DECLINED) => "Declined",
             "Tool refused" => "Blocked",
-            UNREADABLE => "Unknown",
+            UNREADABLE | UNCHECKED => "Unknown",
             _ => "Failed",
         }
     }
@@ -1048,6 +1049,9 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
         (UNREADABLE, _) => {
             "A different version of Axio ran this turn, so this one cannot show its steps."
         }
+        (UNCHECKED, _) => {
+            "Axio could not check whether this turn has ended, so it may still be at work. Check the project before you send another message."
+        }
         (_, Some("provider")) => "The model provider returned an error or could not be reached.",
         (_, Some("step_limit")) => {
             "The turn reached its step limit while the model was still using tools."
@@ -1189,6 +1193,8 @@ struct Flight {
     // It lasts until this window has read that far.
     goes_on: Option<u64>,
     stopped: Option<Instant>,
+    // Since when nobody could tell whether the engine of a stopped turn lives.
+    unsure: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
     diagnostic: String,
@@ -1207,6 +1213,7 @@ impl Flight {
             self.kept = Some(last);
         }
     }
+    // Also true while nobody can tell, so nothing is deleted then.
     fn alive(&mut self) -> bool {
         match &mut self.child {
             Some(child) => matches!(child.try_wait(), Ok(None)),
@@ -1565,6 +1572,7 @@ impl Agent {
             written,
             goes_on: None,
             stopped: None,
+            unsure: None,
             error: (!about.known).then_some(UNREADABLE),
             hint: None,
             diagnostic: String::new(),
@@ -1947,6 +1955,32 @@ impl Agent {
             answer.stopped = true;
         }
     }
+    // Lets go of a turn that the user stopped, once nobody could tell for as
+    // long as an engine has to stop whether it did. Its folder stays for the
+    // next launch.
+    fn give_way(&mut self) -> bool {
+        let Some(f) = self.flight.as_mut().filter(|f| f.stopped.is_some()) else {
+            return false;
+        };
+        if f.child.is_some() || f.lock.state() != run::State::Unknown {
+            f.unsure = None;
+            return false;
+        }
+        if f.unsure.get_or_insert_with(Instant::now).elapsed() < STOP_GRACE {
+            return false;
+        }
+        let answer = self.history.last_mut().unwrap();
+        answer.receipt = None;
+        answer.status = UNCHECKED;
+        answer.cause = cause(UNCHECKED, None, None);
+        // An answer this window has not seen may yet let a step run.
+        for step in &mut answer.tools {
+            step.held = false;
+        }
+        answer.settle();
+        self.flight.take().into_iter().for_each(Flight::leave);
+        true
+    }
     pub fn pump(&mut self) -> bool {
         let Some(f) = self.flight.as_mut() else {
             return false;
@@ -2066,7 +2100,7 @@ impl Agent {
                 }
             }
         }
-        changed
+        self.give_way() || changed
     }
 }
 #[cfg(test)]

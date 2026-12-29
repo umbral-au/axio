@@ -7,6 +7,7 @@ mod dictation;
 mod dock;
 mod picker;
 mod pictures;
+mod pull_request;
 mod sidebar;
 mod terminal_click;
 mod terminal_panes;
@@ -689,6 +690,7 @@ fn button_in(
                         | Command::CloseTerminal(_)
                         | Command::Restart(_)
                         | Command::Interrupt(_)
+                        | Command::PullRequest(_)
                 )
             {
                 return;

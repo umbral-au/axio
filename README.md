@@ -558,9 +558,10 @@ follow-ups, so delete a chat
 `axio runs` lists the turns that Axio Desktop started and that have not
 ended, in every project, also after you closed it. Each row shows how
 long the turn has worked, or waited for your answer, and what it does,
-such as `running a command`. It shows no prompt, command or file. Add
-`--json` for one object per turn. `axio runs stop ID` ends one turn and
-saves its chat. Answer its questions in Desktop.
+such as `running a command`. A turn that Axio cannot check is `unknown`:
+it may have ended or still be working. The list shows no prompt, command
+or file. Add `--json` for one object per turn. `axio runs stop ID` ends one
+turn and saves its chat. Answer its questions in Desktop.
 
 ## Settings and project trust
 

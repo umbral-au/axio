@@ -1188,6 +1188,20 @@ permission modes keep working names until the first terminal release.
   the names. The [window trial](../../desktop/tests/window/worktrees.rs)
   walks and folds the list, starts chats in both folders, checks that no
   permission comes back with an unused one and closes them.
+  74. Show the pull request of a project's branch and its state through the
+      person's own signed-in `gh`. Refuse a remote whose addresses for
+      reading and pushing name different repositories. Open only the page
+      of that pull request. Ask GitHub only after a click, and end open
+      questions with their project. Never read the token.
+- **Verification for 74.** [Pull request tests](../../desktop/src/changes/pull_request/tests.rs)
+  use a made-up `gh`. They cover signing out, strange and endless answers,
+  a fork and different addresses for reading and pushing. They run on
+  macOS and Linux. The tests of
+  [addresses](../../desktop/src/changes/pull_request/remote.rs) and
+  [late answers](../../desktop/src/changes/pull_request/control.rs) run on
+  Windows as well. The [window trial](../../desktop/tests/window/pull_requests.rs)
+  signs in, shows one, looks again and closes the project during a look.
+  Nothing has been tried against GitHub itself yet.
 - **Verification for 71.** [Key tests](../../desktop/src/api_key.rs) cover
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and

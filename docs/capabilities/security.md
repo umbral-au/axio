@@ -480,6 +480,7 @@ in the target architecture. The user-facing behaviour is in
   session has no command to delete one. Evidence:
   `crates/axio-runtime/src/session/tests/delete.rs`
   `deleting_a_session_takes_what_only_it_uses`,
+  `a_turn_that_cannot_be_checked_keeps_its_folder_until_a_later_run`,
   `only_the_version_that_was_shown_is_deleted` and
   `a_deletion_that_dies_on_the_way_is_whole_or_finished_later`;
   `tests/cli/delete.rs`

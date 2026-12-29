@@ -569,6 +569,7 @@ impl Axio {
             }
             return;
         }
+        self.keep_pulls();
         if let Some(data) = remove_from {
             self.recent = recent::load(data, now()).unwrap_or_default();
         }

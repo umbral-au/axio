@@ -1,4 +1,5 @@
 use super::super::Agent;
+use super::super::tests::{left_behind, whole_turn};
 use super::*;
 use crate::project::fixture;
 use std::time::Instant;
@@ -459,7 +460,7 @@ fn an_engine_that_is_just_starting_never_looks_dead() {
                 match lock.state() {
                     State::Starting => looks.store(true, Ordering::Release),
                     State::Working => break,
-                    State::Ended => panic!("a live engine looked dead"),
+                    state => panic!("a live engine looked {state:?}"),
                 }
             }
         });
@@ -488,6 +489,188 @@ fn only_a_lock_that_is_held_looks_alive() {
     // Another window read the result and deleted the folder.
     fs::remove_dir_all(run.dir()).unwrap();
     assert_eq!(lock.state(), State::Ended);
+}
+
+// A file that the system opens but does not lock.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn lockless() -> File {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).custom_flags(libc::O_PATH);
+        options.open("/").unwrap()
+    }
+    #[cfg(target_os = "macos")]
+    File::from(std::os::fd::OwnedFd::from(io::pipe().unwrap().0))
+}
+
+// Axio refuses to open the lock while it has a second name. Returns that name.
+fn unreadable(dir: &Path) -> PathBuf {
+    let other = dir.with_extension("other");
+    fs::hard_link(dir.join("lock"), &other).unwrap();
+    other
+}
+
+#[test]
+fn a_lock_that_cannot_be_checked_says_nothing() {
+    let data = fixture();
+    let run = made(&data);
+    fs::write(run.file("lock"), "held\n").unwrap();
+    let other = unreadable(run.dir());
+    let old = SystemTime::now() - 2 * START;
+    let mut lock = Lock::of(run.dir(), Some(old));
+    assert_eq!(lock.state(), State::Unknown);
+    fs::remove_file(other).unwrap();
+    assert_eq!(lock.state(), State::Ended);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        lock.file = Some(lockless());
+        assert_eq!(lock.state(), State::Unknown);
+    }
+}
+
+// Directory times can only be set this way on Unix.
+#[cfg(unix)]
+#[test]
+fn no_folder_goes_while_its_lock_cannot_be_checked() {
+    let data = fixture();
+    let aged = |dir: &Path| {
+        let dir = File::open(dir).unwrap();
+        dir.set_modified(SystemTime::now() - 8 * WEEK).unwrap();
+    };
+    // One that cannot be followed, and one that looks as if it was never sent.
+    for sent in [true, false] {
+        let mut run = made(&data);
+        run.leave();
+        fs::write(run.file("about"), "[]").unwrap();
+        fs::write(run.file("lock"), "held\n").unwrap();
+        if !sent {
+            fs::remove_file(run.file("record")).unwrap();
+        }
+        let other = unreadable(run.dir());
+        aged(run.dir());
+        assert_eq!(left(&data).unwrap().len(), usize::from(sent));
+        assert!(!expire(run.dir()));
+        assert!(run.dir().exists());
+        fs::remove_file(other).unwrap();
+        aged(run.dir());
+        assert!(left(&data).unwrap().is_empty());
+        assert!(!run.dir().exists());
+    }
+}
+
+// Whether a turn was sent decides if its folder may go after a minute.
+#[cfg(unix)]
+#[test]
+fn a_record_that_cannot_be_looked_for_counts_as_sent() {
+    let data = fixture();
+    let mut run = made(&data);
+    run.leave();
+    fs::write(run.file("about"), "[]").unwrap();
+    fs::remove_file(run.file("record")).unwrap();
+    // A link to itself.
+    std::os::unix::fs::symlink("record", run.file("record")).unwrap();
+    let dir = File::open(run.dir()).unwrap();
+    dir.set_modified(SystemTime::now() - 2 * START).unwrap();
+    assert_eq!(left(&data).unwrap(), [run.dir().to_owned()]);
+}
+
+#[test]
+fn a_lock_that_cannot_be_checked_for_a_moment_changes_nothing() {
+    let data = fixture();
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &whole_turn("bay", "High."));
+    let other = unreadable(&dir);
+    // An engine that has not begun by now never will.
+    let mut about: Value = serde_json::from_slice(&fs::read(dir.join("about")).unwrap()).unwrap();
+    about["started"] = 1.into();
+    fs::write(dir.join("about"), about.to_string()).unwrap();
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "the reply", |a| a.last().text == "High.");
+    engine.unlock().unwrap();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(10));
+        agent.pump();
+    }
+    assert!(agent.running(), "{}", agent.last().status);
+    assert!(agent.last().cause.is_empty());
+    fs::remove_file(other).unwrap();
+    finish(&mut agent);
+    assert_eq!(agent.last().status, "Complete");
+    assert!(!dir.exists());
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_window_that_goes_keeps_the_folder_of_a_turn_it_cannot_check() {
+    let data = fixture();
+    let start = &whole_turn("bay", "")[..1];
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, start);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    let flight = agent.flight.as_mut().unwrap();
+    flight.lock.file = Some(lockless());
+    // The time an engine has to stop is over.
+    flight.stopped = Instant::now().checked_sub(super::super::STOP_GRACE);
+    drop(agent);
+    assert!(
+        dir.join("record").exists(),
+        "an engine at work lost its folder"
+    );
+    assert!(dir.join("stop").exists());
+    engine.unlock().unwrap();
+}
+
+#[test]
+fn a_turn_that_can_never_be_checked_can_be_left() {
+    let data = fixture();
+    let call = json!({"type":"tool_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make\"}"});
+    let events = [
+        whole_turn("bay", "").swap_remove(0),
+        json!({"type":"item.started","id":1,"item":call}),
+        json!({"type":"item.completed","id":1,"item":call}),
+        json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}),
+    ];
+    let (dir, _engine) = left_behind(&data, Some(Mode::Review), None, &events);
+    let other = unreadable(&dir);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "the question", |a| a.pending_review().is_some());
+    let id = agent.target().unwrap();
+    assert!(agent.stop_target(id));
+    agent.pump();
+    assert_eq!(agent.last().status, "Stopping");
+
+    // An error that goes away starts the wait again.
+    let flight = |a: &mut Agent| a.flight.as_mut().unwrap().unsure.take();
+    assert!(flight(&mut agent).is_some());
+    fs::remove_file(&other).unwrap();
+    agent.flight.as_mut().unwrap().unsure = Some(Instant::now());
+    agent.pump();
+    assert!(flight(&mut agent).is_none() && agent.running());
+
+    agent.flight.as_mut().unwrap().lock.file = None;
+    unreadable(&dir);
+    agent.flight.as_mut().unwrap().unsure = Instant::now().checked_sub(super::super::STOP_GRACE);
+    assert!(agent.pump());
+    assert!(!agent.running());
+    let last = agent.last();
+    assert_eq!(last.status, super::super::UNCHECKED);
+    assert_eq!(last.label(), "Unknown");
+    assert!(
+        last.cause.contains("may still be at work"),
+        "{}",
+        last.cause
+    );
+    // Another window can still have allowed it.
+    assert_eq!(last.tools[0].result, "Outcome unknown");
+    assert!(last.notice.contains("may have partly run"));
+    // The queue does not go on, and nothing says that it was not sent.
+    assert!(!last.finished() && agent.pending_prompt().is_none());
+    assert!(dir.join("record").exists());
+    // The next launch can look again.
+    assert_eq!(left(&data).unwrap(), [dir]);
 }
 
 #[test]
