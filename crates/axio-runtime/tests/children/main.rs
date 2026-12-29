@@ -5,6 +5,7 @@
 
 mod background;
 mod common;
+mod dialogue;
 mod door;
 mod shell;
 #[cfg(unix)]
