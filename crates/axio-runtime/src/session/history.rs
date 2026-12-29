@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 
 use axio_core::{Entry, History, Item, Kind, Status, Stop};
 
-use super::{Body, CommandChanges, FileChange, Log, Reasoning, Record, UndoRecord};
+use super::{
+    Body, CommandChanges, Conversation, Delivery, Ended, FileChange, Log, Reasoning, Record,
+    UndoRecord,
+};
 use crate::background;
 use crate::files::{self, Digest, Seen};
 use crate::usage::Totals;
@@ -37,6 +40,9 @@ pub struct Branch {
     pub prompts: Vec<Point>,
     /// The last recorded provider and model on this branch.
     pub model: Option<String>,
+    /// Where the other agent that the chat belongs to keeps it, as the
+    /// branch recorded it last.
+    pub conversation: Option<Conversation>,
     /// How the latest turn ended.
     pub ending: Ending,
     /// Records on the branch this version cannot interpret, written by a
@@ -191,7 +197,7 @@ impl Log {
             next = record.parent;
         }
         chain.reverse();
-        let mut branch = project(&chain);
+        let mut branch = project(&chain, self.header.agent.is_some());
         // Branching before the first prompt keeps the original environment.
         // Only the first prompt can identify that starting model.
         if branch.prompts.is_empty()
@@ -226,9 +232,35 @@ impl Log {
     }
 }
 
-fn project(chain: &[&Record]) -> Branch {
+/// How far each message of the user got in a chat of another agent, by the
+/// `seq` of its text. The first record about a message comes right after its
+/// text, and later ones name the same id.
+pub fn deliveries(records: &[Record]) -> HashMap<u64, Delivery> {
+    let mut states = HashMap::new();
+    let mut texts = HashMap::new();
+    let mut new = None;
+    for record in records {
+        match &record.body {
+            Body::Prompt { .. } | Body::Item(Item::Steer { .. }, _) => new = Some(record.seq),
+            Body::Delivery(id, state) => {
+                if let Some(text) = new.take() {
+                    texts.insert(id, text);
+                }
+                if let Some(text) = texts.get(id) {
+                    states.insert(*text, *state);
+                }
+            }
+            _ => {}
+        }
+    }
+    states
+}
+
+/// `theirs` is a chat of another agent, whose turns say how they ended.
+fn project(chain: &[&Record], theirs: bool) -> Branch {
     let mut branch = Branch::default();
     let mut stop = None;
+    let mut ended = None;
     // Where the latest turn's records start in the chain.
     let mut latest = chain.len();
     let mut reads = Reads::default();
@@ -270,6 +302,7 @@ fn project(chain: &[&Record]) -> Branch {
                 tracker.start_turn(record.seq);
                 latest = index + 1;
                 stop = None;
+                ended = None;
             }
             Body::Item(item, _) if !branch.prompts.is_empty() => {
                 match item {
@@ -303,6 +336,7 @@ fn project(chain: &[&Record]) -> Branch {
                     .compact(cut, record.seq, checkpoint.summary.clone());
             }
             Body::Reasoning(reasoning) => branch.reasoning = *reasoning,
+            Body::Agent(conversation) => branch.conversation = Some(conversation.clone()),
             Body::FileChange(change) => tracker.file(change),
             Body::CommandChanges(changes) => tracker.command(changes),
             Body::Undo(undo) => {
@@ -311,7 +345,8 @@ fn project(chain: &[&Record]) -> Branch {
                     reads.forget(path);
                 }
             }
-            Body::Instructions(_) | Body::Usage(_) | Body::Commit => {}
+            Body::TurnEnded(end) => ended = Some(end.outcome),
+            Body::Instructions(_) | Body::Usage(_) | Body::Delivery(..) | Body::Commit => {}
         }
     }
     branch.missing = close(&mut branch.history);
@@ -325,6 +360,12 @@ fn project(chain: &[&Record]) -> Branch {
     });
     branch.ending = match (branch.prompts.is_empty(), stop) {
         (true, _) => Ending::Empty,
+        (false, _) if theirs => match ended {
+            Some(Ended::Completed) => Ending::Finished,
+            Some(Ended::Interrupted) => Ending::Stopped(Stop::Cancelled),
+            Some(Ended::Failed) => Ending::Stopped(Stop::Provider),
+            None => Ending::Unfinished,
+        },
         (false, Some(stop)) => Ending::Stopped(stop),
         (false, None) if !branch.missing.is_empty() => Ending::Unfinished,
         (false, None) => match last {

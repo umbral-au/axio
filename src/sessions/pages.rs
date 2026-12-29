@@ -155,7 +155,7 @@ pub(super) fn export(
     let Some(row) = listing.sessions.first() else {
         return report(2, "Use the exact session ID for this folder.");
     };
-    if row.locked || row.damaged || row.format != axio_runtime::session::FORMAT {
+    if row.locked || row.damaged || row.newer() {
         return report(1, "That saved chat is unavailable.");
     }
     let Ok(mut log) = store.read(id) else {

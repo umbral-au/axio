@@ -12,7 +12,7 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
 
 use super::storage::{self, Access};
-use super::{Body, Error, FORMAT, Store, blobs};
+use super::{Body, Error, Store, blobs};
 use crate::files::{self, Digest};
 use crate::runs;
 
@@ -75,7 +75,7 @@ impl Store {
     pub fn contents(&self, id: &str) -> Result<Contents, Error> {
         let bytes = self.whole(id)?;
         let (log, _) = Self::log(&bytes)?;
-        if log.header.format > FORMAT {
+        if !log.header.known() {
             // It may keep files this version does not know about.
             return Err(Error::ReadOnly {
                 format: log.header.format,
