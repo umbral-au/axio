@@ -194,7 +194,7 @@ fn pick(settings: &Settings) -> Result<Provider, SelectionError> {
         Route::ChatGpt(id) => {
             let session = crate::saved::chatgpt()?
                 .session(id)
-                .map_err(str::to_owned)?;
+                .map_err(|problem| crate::launcher::hint(problem).into_owned())?;
             Ok(Provider::Responses {
                 provider: Responses::chatgpt(session),
                 model: id.to_owned(),
@@ -428,7 +428,11 @@ pub(crate) fn route_with<'a>(
         None => Ok(Route::OpenAi(given)),
         Some(("chatgpt", id)) => {
             if has_endpoint("chatgpt") {
-                return Err("A custom endpoint named chatgpt conflicts with ChatGPT sign-in. Rename it before choosing a chatgpt: model.".into());
+                return Err(format!(
+                    "{source} is {given}, but Axio reserves the name chatgpt for ChatGPT \
+                     sign-in. Rename your chatgpt endpoint in user-settings.json, then write \
+                     its new name here, as in NAME:{id}."
+                ));
             }
             Ok(Route::ChatGpt(id))
         }
@@ -784,8 +788,14 @@ impl Provider {
     /// reasons at the turn's level up to high: the highest level the model
     /// has at or below both. A summary is bounded writing, so the two
     /// highest levels, and the larger output limit they bring, would make
-    /// every compaction dearer for little gain.
+    /// every compaction dearer for little gain. What the model thought for
+    /// the summary or before it no longer fits the turn, so it is forgotten.
     pub(crate) fn summarising(&mut self, on: bool) {
+        match self {
+            Provider::Responses { provider, .. } => provider.forget(),
+            Provider::Messages { provider, .. } => provider.forget(),
+            Provider::Chat { .. } | Provider::Script { .. } => {}
+        }
         let sent = self.applied().sent;
         let level = match (on, self.levels()) {
             (true, Some(levels)) => sent.and_then(|sent| {

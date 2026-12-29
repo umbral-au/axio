@@ -1,0 +1,18 @@
+{"seq":0,"parent":null,"kind":"session","body":{"format":1,"id":"alpha-1","created":1798178817605,"workspace":"/work/shop","environment":"# Environment\nAxio recorded this when the session started. It is not updated during the session.\n- Working directory: /work/shop\n- Operating system: Linux on x86_64\n- Shell: bash\n- Date: 2026-12-25\n- Model: scripted replies\n- Permissions: by default, reads inside the working directory and reads of saved session output run. Every other call needs approval, which this run cannot ask for, so it is refused. The user's rules can change that.\n- Git: repository at the working directory, on branch master.\n- Working tree: not read, because the project is not trusted.\n"},"crc":"dd2a7ef9"}
+{"seq":1,"parent":0,"kind":"prompt","body":{"text":"Finish the notes"},"crc":"b398b56b"}
+{"seq":2,"parent":1,"kind":"commit","body":{},"crc":"eaa5312a"}
+{"seq":3,"parent":2,"kind":"item","body":{"type":"tool_call","call_id":"r","name":"read_file","arguments":"{\"path\":\"notes.txt\"}"},"crc":"7b9f3299"}
+{"seq":4,"parent":3,"kind":"commit","body":{},"crc":"da15a25b"}
+{"seq":5,"parent":4,"kind":"item","body":{"type":"tool_result","call_id":"r","status":"done","seen":{"path":"/work/shop/notes.txt","sha256":"7eb2ca55b87a4d45d66a63f76db11f9b4aa9106472a62b5865060f9fd8eadaaa"},"output":"     1\tdraft\n[Lines 1-1 of 1, the end of the file.]"},"crc":"194ce0c7"}
+{"seq":6,"parent":5,"kind":"commit","body":{},"crc":"9c61fb2a"}
+{"seq":7,"parent":6,"kind":"item","body":{"type":"tool_call","call_id":"e","name":"edit_file","arguments":"{\"new_text\":\"final\",\"old_text\":\"draft\",\"path\":\"notes.txt\"}"},"crc":"e962d23f"}
+{"seq":8,"parent":7,"kind":"commit","body":{},"crc":"bb7484b9"}
+{"seq":9,"parent":8,"kind":"file_change","body":{"call_id":"e","path":"/work/shop/notes.txt","before":"7eb2ca55b87a4d45d66a63f76db11f9b4aa9106472a62b5865060f9fd8eadaaa","after":"9149a1639fd729ca74b4353844d37528182883bc3b68bda8c864cd7064dd1043"},"crc":"50391beb"}
+{"seq":10,"parent":9,"kind":"item","body":{"type":"tool_result","call_id":"e","status":"done","seen":{"path":"/work/shop/notes.txt","sha256":"9149a1639fd729ca74b4353844d37528182883bc3b68bda8c864cd7064dd1043"},"output":"Edited notes.txt: +1 -1, first changed line 1."},"crc":"4e02ce1b"}
+{"seq":11,"parent":10,"kind":"commit","body":{},"crc":"043c3fb5"}
+{"seq":12,"parent":11,"kind":"item","body":{"type":"message","text":"Edited.\n"},"crc":"76f08bf2"}
+{"seq":13,"parent":12,"kind":"commit","body":{},"crc":"f9bd1809"}
+{"seq":14,"parent":13,"kind":"prompt","body":{"text":"Wait"},"crc":"5b015d5c"}
+{"seq":15,"parent":14,"kind":"commit","body":{},"crc":"fad2063c"}
+{"seq":16,"parent":15,"kind":"item","body":{"type":"tool_call","call_id":"s","name":"shell","arguments":"{\"command\":\"sleep 20\"}"},"crc":"a0c4e833"}
+{"seq":17,"parent":16,"kind":"commit","body":{},"crc":"07532180"}

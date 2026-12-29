@@ -236,8 +236,11 @@ fi
         command = " ".join(create.split("run: |", 1)[1].replace("\\\n", " ").split())
         for part in ('gh release create "$TAG"', "--draft", "--prerelease",
                      '--target "$GITHUB_SHA"', '--notes-file "$RUNNER_TEMP/notes"',
-                     "candidate/axio-*.tar.gz", "candidate/axio-*.zip", "candidate/SHA256SUMS"):
+                     '--title "Axio ${TAG#v} (not ready)"'):
             self.assertIn(part, command)
+        # The Mac files and checksums join the draft only after signing.
+        self.assertEqual(re.findall(r"candidate/\S+", command),
+                         ["candidate/axio-*-linux-gnu.tar.gz", "candidate/axio-*-windows-msvc.zip"])
         self.assertEqual(text.count("gh release"), 1)
         self.assertNotRegex(text, r"git (tag|push)|--latest|draft=false|make_latest")
 
@@ -249,7 +252,12 @@ fi
         parts = jobs(text)
         self.assertIn(shared, parts["build"])
         self.assertNotIn("terminal_latency", text)
-        keep = step(parts["build"], "Keep the archive and its build record")
+        self.assertLess(shared.index("rehearse.py build candidate"),
+                        shared.index("rehearse.py desktop candidate --check-launch"))
+        app = step(shared, "Package the Mac app, test it offline and open it")
+        self.assertIn("if: runner.os == 'macOS'\n", app)
+        self.assertIn("./desktop/fetch.sh\n", app)
+        keep = step(parts["build"], "Keep the archives and their build records")
         self.assertIn("name: axio-${{ matrix.target }}-attempt-${{ github.run_attempt }}\n", keep)
         self.assertIn("path: candidate/\n", keep)
         self.assertIn("if-no-files-found: error\n", keep)
@@ -257,13 +265,24 @@ fi
         self.assertIn("pattern: axio-*-attempt-${{ github.run_attempt }}\n", fetch)
         self.assertIn("merge-multiple: true\n", fetch)
         self.assertIn("runs-on: ubuntu-latest\n", parts["release"])
+        owner = step(parts["release"], "Keep the checked files together for the owner")
+        self.assertIn("name: candidate-attempt-${{ github.run_attempt }}\n", owner)
+        self.assertLess(parts["release"].index("rehearse.py index candidate"),
+                        parts["release"].index("name: candidate-attempt"))
 
-    def test_release_never_signs_or_claims_a_signature(self):
-        scripts = WORKFLOWS.parents[1] / "scripts"
-        for text in (workflow("release.yml"), workflow("rehearse.yml"),
-                     (scripts / "release.py").read_text(encoding="utf-8")):
-            self.assertNotRegex(text.lower().replace("unsigned", ""),
-                                r"sign|notari[sz]|gpg|attest|certificate")
+    def test_hosted_jobs_never_sign_or_claim_a_signature(self):
+        for name in ("release.yml", "rehearse.yml"):
+            text = workflow(name).lower()
+            self.assertNotRegex(text.replace("unsigned", ""),
+                                r"sign|notari[sz]|gpg|attest|certificate|staple")
+            self.assertNotIn("secrets.", text)
+        # The build signs locally only, and the packager never signs.
+        root = WORKFLOWS.parents[1]
+        build = (root / "desktop/build.sh").read_text(encoding="utf-8")
+        for line in re.findall(r"codesign .*--sign.*", build):
+            self.assertIn("--sign - --timestamp=none", line)
+        self.assertNotRegex((root / "scripts/rehearse.py").read_text(encoding="utf-8"),
+                            r"codesign|notarytool|import sign")
 
     def test_local_and_hosted_rust_checks_match(self):
         script = WORKFLOWS.parent / "ci" / "verify.py"

@@ -120,8 +120,11 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 - **Stage.** 03 · **Status.** Partially implemented. Statement 1 holds:
   `.github/ci/verify.py` runs Clippy and the workspace tests with
   `--locked`. The rehearsal build in `scripts/rehearse.py` also uses
-  the lockfile. Dependabot proposes weekly updates as configured in
-  `.github/dependabot.yml`. No advisory or licence check runs. ·
+  the lockfile. Statement 3 holds for the dependencies that ship:
+  `scripts/test_notices.py` checks those of `axio` on all three systems,
+  and `desktop/check.sh` those of the Mac app. Dependabot proposes weekly
+  updates as configured in `.github/dependabot.yml`. No advisory check
+  runs. ·
   **Docs.** [Stage 03.2 dependencies](../stage-03-2-dependencies.md)
 
 ## OPS-004 · Isolated test environment

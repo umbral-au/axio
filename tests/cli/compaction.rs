@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 use super::server::{Reply, Server};
 use super::{
-    ANSWER, EDIT, MODELS, READ, TEXT, Workspace, ask_command, events, request_parts,
-    responses_command, result, start, text,
+    ANSWER, EDIT, MODELS, READ, TEXT, Workspace, ask_command, events, messages_command,
+    request_parts, responses_command, result, start, text,
 };
 
 const CHAT_READ: &[u8] =
@@ -777,5 +777,234 @@ fn a_long_turn_keeps_its_latest_reads_and_its_plan_across_compaction() {
     assert_eq!(tools.len(), 3, "{}", sent[3]);
     for (output, name) in tools.iter().zip(&new) {
         assert!(output.contains(&format!("end of {name}")), "{output}");
+    }
+}
+
+/// One Messages reply called `name` that thinks out of sight, as the newest
+/// models do, then reads `path`, or writes `Done.` without one.
+fn messages_reply(name: &str, path: Option<&str>, input: u64) -> Vec<u8> {
+    let block = match path {
+        Some(_) => json!({
+            "type": "tool_use", "id": format!("toolu_{name}"), "name": "read_file", "input": {},
+        }),
+        None => json!({"type": "text", "text": ""}),
+    };
+    let delta = match path {
+        Some(path) => json!({
+            "type": "input_json_delta", "partial_json": json!({"path": path}).to_string(),
+        }),
+        None => json!({"type": "text_delta", "text": "Done."}),
+    };
+    let events = [
+        json!({"type": "message_start", "message": {
+            "id": format!("msg_{name}"), "type": "message", "role": "assistant",
+            "content": [], "stop_reason": null,
+            "usage": {"input_tokens": input, "output_tokens": 1},
+        }}),
+        json!({"type": "content_block_start", "index": 0,
+            "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "signature_delta", "signature": name}}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "content_block_start", "index": 1, "content_block": block}),
+        json!({"type": "content_block_delta", "index": 1, "delta": delta}),
+        json!({"type": "content_block_stop", "index": 1}),
+        json!({"type": "message_delta",
+            "delta": {"stop_reason": if path.is_some() { "tool_use" } else { "end_turn" }},
+            "usage": {"output_tokens": 20}}),
+        json!({"type": "message_stop"}),
+    ];
+    events
+        .iter()
+        .map(|event| {
+            format!(
+                "event: {}\ndata: {event}\n\n",
+                event["type"].as_str().unwrap()
+            )
+        })
+        .collect::<String>()
+        .into_bytes()
+}
+
+/// The same reply from the Responses API, whose reasoning comes without a
+/// summary to tell one item from another.
+fn responses_reply(name: &str, path: Option<&str>, input: u64) -> Vec<u8> {
+    let (reasoning, item) = (format!("rs_{name}"), format!("item_{name}"));
+    let thought = json!({
+        "id": reasoning, "type": "reasoning", "summary": [], "encrypted_content": name,
+    });
+    let arguments = json!({"path": path}).to_string();
+    let part = json!({"type": "output_text", "text": "Done.", "annotations": []});
+    let (empty, whole, middle) = match path {
+        Some(_) => {
+            let call = |arguments: &str, status: &str| {
+                json!({
+                    "id": item, "type": "function_call", "status": status,
+                    "call_id": format!("call_{name}"), "name": "read_file", "arguments": arguments,
+                })
+            };
+            let middle = vec![
+                json!({"type": "response.function_call_arguments.delta", "output_index": 1,
+                    "item_id": item, "delta": arguments}),
+                json!({"type": "response.function_call_arguments.done", "output_index": 1,
+                    "item_id": item, "arguments": arguments}),
+            ];
+            (
+                call("", "in_progress"),
+                call(&arguments, "completed"),
+                middle,
+            )
+        }
+        None => {
+            let message = |content: Value, status: &str| {
+                json!({
+                    "id": item, "type": "message", "role": "assistant", "status": status,
+                    "content": content,
+                })
+            };
+            let at = |kind: &str, field: &str, value: Value| {
+                json!({"type": kind, "output_index": 1, "item_id": item, "content_index": 0,
+                    field: value})
+            };
+            let middle = vec![
+                at(
+                    "response.content_part.added",
+                    "part",
+                    json!({"type": "output_text", "text": ""}),
+                ),
+                at("response.output_text.delta", "delta", json!("Done.")),
+                at("response.output_text.done", "text", json!("Done.")),
+                at("response.content_part.done", "part", part.clone()),
+            ];
+            (
+                message(json!([]), "in_progress"),
+                message(json!([part]), "completed"),
+                middle,
+            )
+        }
+    };
+    let response =
+        |status: &str| json!({"id": format!("resp_{name}"), "status": status, "output": []});
+    let mut events = vec![
+        json!({"type": "response.created", "response": response("in_progress")}),
+        json!({"type": "response.in_progress", "response": response("in_progress")}),
+        json!({"type": "response.output_item.added", "output_index": 0,
+            "item": {"id": reasoning, "type": "reasoning", "summary": []}}),
+        json!({"type": "response.output_item.done", "output_index": 0, "item": thought}),
+        json!({"type": "response.output_item.added", "output_index": 1, "item": empty}),
+    ];
+    events.extend(middle);
+    events.push(json!({"type": "response.output_item.done", "output_index": 1, "item": whole}));
+    let mut done = response("completed");
+    done["output"] = json!([thought, whole]);
+    done["usage"] = json!({"input_tokens": input, "output_tokens": 20, "total_tokens": input + 20});
+    events.push(json!({"type": "response.completed", "response": done}));
+    let mut bytes = Vec::new();
+    for (number, mut event) in events.into_iter().enumerate() {
+        event["sequence_number"] = number.into();
+        let kind = event["type"].as_str().unwrap().to_owned();
+        bytes.extend_from_slice(format!("event: {kind}\ndata: {event}\n\n").as_bytes());
+    }
+    bytes
+}
+
+/// What each request of a turn carried of the model's own reasoning, each
+/// with the call right after it. The turn compacts before its fourth
+/// request, which keeps the second and third step. `reply` writes a reply
+/// and `summary` is the one with the compaction's summary.
+fn reasoning_sent_back(
+    model: &str,
+    command: fn(&Workspace, &Server, &[&str]) -> Command,
+    reply: fn(&str, Option<&str>, u64) -> Vec<u8>,
+    summary: &[u8],
+) -> Vec<Vec<(String, String)>> {
+    let workspace = Workspace::new();
+    notes(&workspace, 600);
+    workspace.put("work/small.txt", "two\n");
+    let server = Server::start(vec![
+        Reply::stream(&reply("before-1", Some("notes.txt"), 100)),
+        Reply::stream(&reply("before-2", Some("small.txt"), 3_000)),
+        Reply::stream(&reply("before-3", Some("small.txt"), 9_000)),
+        Reply::stream(summary),
+        Reply::stream(&reply("after-1", Some("small.txt"), 3_000)),
+        Reply::stream(&reply("after-2", Some("small.txt"), 3_100)),
+        Reply::stream(&reply("after-3", None, 3_200)),
+    ]);
+    user_settings(
+        &workspace,
+        json!({"compaction": {"thresholds": {model: 8_000}}}),
+    );
+    let output = run(&mut command(
+        &workspace,
+        &server,
+        &["--json", "--model", model, "Go"],
+    ));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let events = events(&output);
+    let completed = of_type(&events, "compaction.completed");
+    assert_eq!(completed.len(), 1, "{events:?}");
+    assert_eq!(completed[0]["step"], 4);
+    // The first step went: its reasoning, call and result.
+    assert_eq!(completed[0]["items"], 3, "{}", completed[0]);
+    let id = |value: &Value| {
+        let text = value.as_str().unwrap_or("none");
+        text.trim_start_matches("toolu_")
+            .trim_start_matches("call_")
+            .to_owned()
+    };
+    requests(server, 7)
+        .iter()
+        .map(|request| {
+            let sent: Vec<&Value> = match request["messages"].as_array() {
+                Some(messages) => messages
+                    .iter()
+                    .flat_map(|message| message["content"].as_array().unwrap())
+                    .collect(),
+                None => request["input"].as_array().unwrap().iter().collect(),
+            };
+            sent.windows(2)
+                .filter(|pair| pair[0]["type"] == "thinking" || pair[0]["type"] == "reasoning")
+                .map(|pair| {
+                    let thought = pair[0]
+                        .get("signature")
+                        .unwrap_or(&pair[0]["encrypted_content"]);
+                    (
+                        id(thought),
+                        id(pair[1].get("id").unwrap_or(&pair[1]["call_id"])),
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A Claude model's signature covers the conversation before its thinking,
+/// and OpenAI's reasoning belongs to the item after it. So after a
+/// compaction in the middle of a turn nothing older goes back, nor does
+/// what the model thought while it wrote the summary, however many steps
+/// the compaction kept.
+#[test]
+fn after_a_compaction_only_the_reasoning_that_followed_it_is_sent_back() {
+    let pair = |name: &str| (name.to_owned(), name.to_owned());
+    let expected = [
+        vec![],
+        vec![pair("before-1")],
+        vec![pair("before-1"), pair("before-2")],
+        vec![],
+        vec![],
+        vec![pair("after-1")],
+        vec![pair("after-1"), pair("after-2")],
+    ];
+    // A summary written with and without thinking.
+    let plain: &[u8] = include_bytes!("../../crates/axio-anthropic/tests/fixtures/text.sse");
+    for summary in [&messages_reply("summary", None, 50), plain] {
+        let model = "anthropic:fixture-model";
+        let sent = reasoning_sent_back(model, messages_command, messages_reply, summary);
+        assert_eq!(sent, expected);
+    }
+    for summary in [&responses_reply("summary", None, 50), TEXT] {
+        let model = "openai:gpt-6-luna";
+        let sent = reasoning_sent_back(model, responses_command, responses_reply, summary);
+        assert_eq!(sent, expected);
     }
 }

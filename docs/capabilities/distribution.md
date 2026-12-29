@@ -349,16 +349,31 @@ see [target architecture](../target-architecture.md#distribution).
 
 - **Need.** macOS warns about or blocks unsigned programs.
 - **Behaviour.** macOS release executables are code-signed and notarised
-  in a release job that needs maintainer approval.
+  with maintainer approval, either by hand on the maintainer's Mac or in
+  a release job.
 - **Scope.** macOS releases.
 - **Depends on.** DST-019
 - **Acceptance.**
   1. The system's signature check accepts each macOS release.
-  2. The signing job cannot run without approval.
-- **Verification.** Manual check.
-- **Stage.** 12 · **Status.** Planned. `v0.1.0-alpha.1` ships unsigned
+  2. Signing cannot run without approval.
+- **Verification.** Unit test of the signing script; manual check.
+- **Stage.** 12 · **Status.** In progress. `v0.1.0-alpha.1` is unsigned
   ([decision 28](../decisions.md#28--stage-07-acceptance-and-the-unsigned-alpha)).
-  · **Docs.** [Roadmap stage 12](../roadmap.md#12--distribution)
+  For `0.1.0-alpha.2`, `scripts/sign.py` signs the release run's Mac
+  files [by hand](../alpha.md#sign-the-mac-files)
+  ([decision 30](../decisions.md#30--the-second-alpha)). It takes only
+  files that a successful release run printed in its logs, as
+  `test_only_the_release_run_s_own_files_are_signed_or_ready` checks, and
+  goes on with the same submission after a failure. Its `ready` step
+  refuses a file that is unsigned, signed locally or by another team, not
+  approved by Apple or not the one the run built. See
+  `test_the_run_s_own_unsigned_files_are_never_ready`,
+  `test_a_local_signature_or_another_team_is_never_ready`,
+  `test_files_apple_has_not_approved_are_never_ready` and
+  `test_signed_files_from_another_build_are_never_ready` in
+  `scripts/test_sign.py`. These use stand-in tools, apart from a check
+  that this system's `codesign` refuses a local signature. No release
+  has been signed with it yet. · **Docs.** [Roadmap stage 12](../roadmap.md#12--distribution)
 
 ## DST-019 · Releases from a changelog
 
@@ -412,7 +427,7 @@ see [target architecture](../target-architecture.md#distribution).
 - **Verification.** Manual check.
 - **Stage.** 12 · **Status.** Partially implemented. The manual
   [rehearsal](../alpha.md) packages and checks unsigned builds on three
-  hosted runners. The renamed candidate must name its launcher in help.
+  hosted runners, with Axio Desktop on the Mac one. The renamed candidate must name its launcher in help.
   `the_alpha_launcher_keeps_help_and_setup_on_that_channel` and
   `setup_uses_the_alpha_launcher_in_the_terminal` cover command hints.
   `changing_providers_keeps_the_conversation_and_sends_only_the_next_prompt`
@@ -469,7 +484,11 @@ see [target architecture](../target-architecture.md#distribution).
   `actions/download-artifact` in the release workflow. See
   `test_workflows_are_pinned_uncached_and_only_the_release_job_writes`
   in `.github/ci/test_workflows.py`. Dependabot proposes weekly updates as configured in
-  `.github/dependabot.yml`. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
+  `.github/dependabot.yml`. A disallowed licence fails CI as
+  [OPS-003](operations.md#ops-003--dependency-checks) describes, and
+  each release archive carries the licences of its dependencies. No
+  advisory check runs. · **Docs.** [Verification](../../CONTRIBUTING.md#verification),
+  [licences](../alpha.md#licences)
 
 ## DST-024 · Try Axio in a browser
 

@@ -6,15 +6,71 @@ adds its entry under Unreleased.
 
 ## Unreleased
 
-Changes in [#115](https://github.com/umbral-au/axio/pull/115).
+## 0.1.0-alpha.2 (unreleased candidate)
+
+Axio is a coding agent. You ask for a change in plain words, and it reads
+your project, proposes edits and runs commands. By default it asks you
+before each edit or command. It needs a model: your ChatGPT plan, an API
+key, or a server on your own machine. This is an early alpha for people
+who like to try things.
 
 ### Breaking
 
-- Rename any custom endpoint called `chatgpt` and update its model
-  references. Axio reserves this name for ChatGPT plan access.
+- Axio now reserves the name `chatgpt` for ChatGPT plan access. If you
+  defined your own endpoint with that name, Axio refuses its models until
+  you rename it in `user-settings.json` and use the new name in `model`.
+  Your chats stay ([#115](https://github.com/umbral-au/axio/pull/115)).
 
-### Added
+### What is new
 
+- **[An app for Mac](README.md#axio-desktop-on-a-mac).** Ask, review
+  edits, read changes, edit files and use a terminal in one window. Agents
+  can [keep working after you quit it](desktop/README.md#keep-agents-working-after-you-quit).
+- **[Sign in with ChatGPT](README.md#sign-in-with-chatgpt)** to use your
+  plan instead of an API key.
+- **More in the terminal.** Add a message while Axio works, read the whole
+  diff before you approve it, find an earlier chat and choose a theme.
+- **Safer projects.** A project's own ask and deny rules apply before you
+  trust its folder.
+
+### Good to know
+
+- Mac files are published only once they are signed and Apple has approved
+  them. Linux and Windows files are not signed. Check every download
+  against `SHA256SUMS`.
+- The app needs Apple silicon and macOS 15 or later. There is no app
+  download for Linux or Windows, and no voice in this one.
+- The Windows command passes the automated tests, but nobody has tried it
+  by hand yet.
+- The app and an `axio-alpha` set up as the README shows keep separate
+  settings and chats.
+- Nothing updates Axio for you. Commands it runs have no sandbox, so read
+  each one before you approve it.
+- Requests go to the provider you choose and may cost money.
+
+### Install, update, go back or remove
+
+[Install the alpha](README.md#install-the-alpha) for your computer. It sits
+beside any earlier Axio and replaces none. To update from
+`0.1.0-alpha.1`, follow the same steps. Your settings, keys and chats stay.
+[Go back or remove it](README.md#update-go-back-or-remove) at any time.
+After going back, `0.1.0-alpha.1` leaves out messages you sent while Axio
+was working. They return when you update again.
+
+### Every change
+
+#### Added
+
+- [Axio Desktop for Mac](README.md#axio-desktop-on-a-mac) as a download
+  with the matching `axio` inside. It needs Apple silicon and macOS 15 or
+  later, and installs as Axio Alpha beside any earlier Axio app. Mac
+  files are published only once they are signed and Apple has approved
+  them.
+  ([#242](https://github.com/umbral-au/axio/pull/242))
+- [Third-party notices](docs/alpha.md#licences) in every download. The new
+  `THIRD-PARTY-NOTICES.txt` lists the open-source software inside, with
+  each licence and a link to the source.
+  ([#242](https://github.com/umbral-au/axio/pull/242))
 - [Keep agents working after you quit](desktop/README.md#keep-agents-working-after-you-quit)
   Desktop. Axio lists the agents at work and asks whether to keep them
   working, stop them or cancel. The next launch lists what finished, what
@@ -317,8 +373,17 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 - Check queued prompts with `/queue`, bring them back with `/queue edit`
   or stop the turn and recover them with `/stop`.
 
-### Fixed
+#### Fixed
 
+- A long turn goes on after Axio compacts the conversation in the middle
+  of it. The next requests no longer carry what the model thought before
+  the compaction or while it wrote the summary. The newest Claude models
+  refuse a request that does.
+  ([#242](https://github.com/umbral-au/axio/pull/242))
+- When Desktop asks you to sign in or save a key, it shows the full
+  command, with the `axio` inside the app. Before, that command did not
+  work without a separate install, or saved the key where the app does not
+  look. ([#242](https://github.com/umbral-au/axio/pull/242))
 - [Shortcuts keep working after a click](desktop/README.md#terminal-and-shortcuts)
   in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
   hiding the sidebar or closing a dialog such as **History…**, they did

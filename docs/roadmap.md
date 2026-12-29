@@ -4,12 +4,14 @@
 
 [`v0.1.0-alpha.1`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.1)
 is published as an unsigned prerelease from `581fc33`
-([first alpha](alpha.md)). Stage 07 is
+([alpha releases](alpha.md)). Stage 07 is
 [accepted](#07--first-usable) on the evidence
 [decision 28](decisions.md#28--stage-07-acceptance-and-the-unsigned-alpha)
 sets out: 11 of 11 passing first-usable live runs, every past fix
 passing live on three models and the release rehearsal on the release
-commit.
+commit. The second alpha, `0.1.0-alpha.2`, adds a signed Mac app
+([decision 30](decisions.md#30--the-second-alpha)) and is out once the
+[releases page](https://github.com/umbral-au/axio/releases) lists it.
 
 | Work | Implemented | Still open |
 | --- | --- | --- |

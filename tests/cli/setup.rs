@@ -682,3 +682,26 @@ fn a_custom_endpoint_called_chatgpt_never_reports_plan_access_or_readiness() {
     let models = run(&workspace, &["models", "--provider", "chatgpt"], &set);
     assert!(text(&models.stdout).contains("rename"));
 }
+
+#[test]
+fn an_endpoint_named_chatgpt_is_refused_with_both_steps_to_rename_it() {
+    let workspace = Workspace::new();
+    workspace.put(
+        "data/user-settings.json",
+        r#"{"model":"chatgpt:coder","endpoints":{"chatgpt":{"base_url":"http://127.0.0.1:9/v1","models":["coder"],"local":true}}}"#,
+    );
+    let ask = run(&workspace, &["ask", "hello"], &[]);
+    assert_eq!(ask.status.code(), Some(2));
+    assert!(ask.stdout.is_empty());
+    let error = text(&ask.stderr);
+    for part in [
+        "Rename your chatgpt endpoint in user-settings.json",
+        "NAME:coder",
+    ] {
+        assert!(error.contains(part), "{error}");
+    }
+    let report = text(&run(&workspace, &["doctor"], &[]).stdout);
+    assert!(report.contains("Rename the endpoint"), "{report}");
+    // Adding the endpoint again is what the person must not do.
+    assert!(!report.contains("add the endpoint"), "{report}");
+}

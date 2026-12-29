@@ -104,8 +104,19 @@ fn an_unsupported_level_stops_the_send_instead_of_being_adjusted() {
 fn a_turn_that_cannot_start_is_refused_before_confirmation() {
     let list = unset();
     let error = |spec| list.plan(&choose(spec, None)).unwrap_err();
-    assert!(error("anthropic:claude-reef").contains("axio auth set anthropic"));
-    assert!(error("chatgpt:gpt-gone").contains("axio auth login chatgpt"));
+    // Both name the engine the app uses, since another one saves keys elsewhere.
+    let engine = crate::work::executable().unwrap();
+    for (spec, command) in [
+        ("anthropic:claude-reef", " auth set anthropic"),
+        ("chatgpt:gpt-gone", " auth login chatgpt"),
+    ] {
+        let said = error(spec);
+        assert!(said.contains(engine.to_str().unwrap()), "{said}");
+        assert!(
+            said.contains(command) && !said.contains(" axio auth"),
+            "{said}"
+        );
+    }
     assert!(error("cove:gone").contains("cove:gone"));
     let none = MODELS.replace("\"default\":true", "\"default\":false");
     let none = Catalogue::parse(&none, r#"{"key":"reasoning","value":null}"#).unwrap();

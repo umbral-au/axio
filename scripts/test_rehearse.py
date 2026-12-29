@@ -1,12 +1,18 @@
 """Synthetic archives only. Hosted jobs exercise the actual binaries."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
+import mac_app
+import notices
 import rehearse
 
 
@@ -19,33 +25,132 @@ class Rehearsal(unittest.TestCase):
         self.file = self.root / "binary"
         self.file.write_bytes(b"fixture")
         self.file.chmod(0o644)
+        self.file.with_name(notices.NAME).write_bytes(b"licences")
         self.sha = "a" * 40
 
     def package(self, target, sha=None):
         return rehearse.package(self.file, self.out, target, sha or self.sha)
 
-    def test_all_three_archives_round_trip_and_match_the_index(self):
+    def package_all(self, sha=None):
+        """Every file of a release. The Mac app here is only a stand-in."""
         for target in rehearse.TARGETS:
-            archive = self.package(target)
+            self.package(target, sha)
+        archive = self.out / rehearse.filename(rehearse.DESKTOP)
+        archive.write_bytes(b"app")
+        rehearse.keep_record(archive, rehearse.DESKTOP, sha or self.sha)
+
+    def test_every_archive_round_trips_and_matches_the_index(self):
+        self.package_all()
+        for target in rehearse.TARGETS:
+            archive = self.out / rehearse.filename(target)
             binary = rehearse.unpack(archive, self.root / target, target)
             self.assertEqual(binary.read_bytes(), b"fixture")
             self.assertEqual(binary.name, "axio.exe" if target.startswith("x86_64-pc") else "axio")
+            self.assertEqual(binary.with_name(notices.NAME).read_bytes(), b"licences")
         rehearse.index(self.out, self.sha)
         result = json.loads((self.out / "release.json").read_text())
         self.assertEqual(result["repository"], "umbral-au/axio")
-        self.assertEqual(result["tag"], "v0.1.0-alpha.1")
+        self.assertEqual(result["tag"], "v0.1.0-alpha.2")
         self.assertEqual(result["commit"], self.sha)
         self.assertEqual(result["status"], "unsigned-rehearsal")
-        self.assertEqual(len(result["assets"]), 3)
+        self.assertEqual([asset["name"] for asset in result["assets"]], [
+            "axio-0.1.0-alpha.2-aarch64-apple-darwin.tar.gz",
+            "axio-0.1.0-alpha.2-x86_64-unknown-linux-gnu.tar.gz",
+            "axio-0.1.0-alpha.2-x86_64-pc-windows-msvc.zip",
+            "axio-desktop-0.1.0-alpha.2-aarch64-apple-darwin.zip"])
         for line in (self.out / "SHA256SUMS").read_text().splitlines():
             digest, name = line.split()
             self.assertEqual(digest, rehearse.digest(self.out / name))
 
-    def test_checksums_are_in_the_sha256sum_format(self):
+    def test_nothing_is_packaged_without_its_licences(self):
+        self.file.with_name(notices.NAME).unlink()
         for target in rehearse.TARGETS:
-            self.package(target)
+            with self.subTest(target=target), self.assertRaises(FileNotFoundError):
+                self.package(target)
+            self.assertFalse((self.out / f"{target}.json").exists())
+
+    def test_an_archive_with_other_files_is_refused(self):
+        for target in rehearse.TARGETS:
+            archive = self.package(target)
+            if archive.suffix == ".zip":
+                with zipfile.ZipFile(archive, "a") as bundle:
+                    bundle.write(self.file, "extra")
+            else:
+                with tarfile.open(archive, "w:gz") as bundle:
+                    for name in ("axio", "LICENSE", notices.NAME, "extra"):
+                        source = rehearse.ROOT / name if name == "LICENSE" else self.file
+                        entry = bundle.gettarinfo(source, name)
+                        entry.mode = 0o755
+                        with source.open("rb") as stream:
+                            bundle.addfile(entry, stream)
+            with self.subTest(target=target), \
+                    self.assertRaisesRegex(ValueError, "unexpected archive contents"):
+                rehearse.unpack(archive, self.root / target, target)
+        archive = self.root / "app.zip"
+        mac_app.pack(self.app(), archive, rehearse.VERSION, self.sha)
+        with zipfile.ZipFile(archive, "a") as bundle:
+            bundle.write(self.file, f"{mac_app.NAME}/extra")
+        with self.assertRaisesRegex(ValueError, "unexpected archive contents"):
+            mac_app.unpack(archive, self.root / "app")
+
+    def test_the_packed_command_must_list_every_dependency(self):
+        target = next(iter(rehearse.TARGETS))
+        with patch.object(notices, "collect", return_value="written for this build") as collect, \
+                patch.object(notices, "check") as check, patch.object(rehearse, "smoke") as smoke:
+            rehearse.command(self.file, self.out, target, self.sha)
+            collect.assert_called_once_with(["axio"], target)
+            check.assert_called_once_with("written for this build", ["axio"], target)
+            check.side_effect = ValueError("The notices leave out serde 1.0.0.")
+            smoke.reset_mock()
+            with self.assertRaisesRegex(ValueError, "leave out serde"):
+                rehearse.command(self.file, self.out, target, self.sha)
+            smoke.assert_not_called()
+
+    def app(self):
+        """A stand-in app, where the build script leaves the real one."""
+        app = self.root / "ship" / mac_app.APP
+        for name in (mac_app.PROGRAM, mac_app.ENGINE, *mac_app.PARTS):
+            (app / name).parent.mkdir(parents=True, exist_ok=True)
+            (app / name).write_bytes(b"fixture" if name == mac_app.ENGINE else name.encode())
+        return app
+
+    def test_the_packed_app_must_list_every_dependency(self):
+        self.app()
+        self.out.mkdir()
+        run = subprocess.run
+
+        def built(argv, **options):
+            return None if argv[0] == "./desktop/build.sh" else run(argv, **options)
+
+        with patch.dict(rehearse.os.environ, CARGO_TARGET_DIR=str(self.root)), \
+                patch.object(rehearse.subprocess, "run", built), patch.object(mac_app, "check"), \
+                patch.object(notices, "check") as check:
+            rehearse.desktop(self.file, self.out, self.sha)
+            check.assert_called_once_with(mac_app.NOTICES, ["axio-desktop", "axio"], rehearse.MAC)
+            check.side_effect = ValueError("The notices leave out gpui 0.3.0.")
+            with self.assertRaisesRegex(ValueError, "leave out gpui"):
+                rehearse.desktop(self.file, self.out, self.sha)
+
+    def test_the_app_and_its_folder_carry_the_same_licences(self):
+        app = self.app()
+        archive = self.root / "app.zip"
+        mac_app.pack(app, archive, rehearse.VERSION, self.sha)
+        top = mac_app.unpack(archive, self.root / "unpacked").parent
+        self.assertEqual({path.name for path in top.iterdir()},
+                         {mac_app.APP, "LICENSE", "README.txt", notices.NAME})
+        self.assertEqual((top / notices.NAME).read_text(encoding="utf-8"), mac_app.NOTICES)
+        for name in mac_app.PARTS:
+            with self.subTest(name=name):
+                data = (app / name).read_bytes()
+                (app / name).unlink()
+                with self.assertRaisesRegex(ValueError, f"has no {name}"):
+                    mac_app.pack(app, archive, rehearse.VERSION, self.sha)
+                (app / name).write_bytes(data)
+
+    def test_checksums_are_in_the_sha256sum_format(self):
+        self.package_all()
         rehearse.index(self.out, self.sha)
-        names = [rehearse.filename(target) for target in rehearse.TARGETS]
+        names = [rehearse.filename(target) for target in rehearse.ASSETS]
         expected = "".join(f"{rehearse.digest(self.out / name)}  {name}\n" for name in names)
         self.assertEqual((self.out / "SHA256SUMS").read_bytes(), expected.encode("ascii"))
         tool = shutil.which("sha256sum") or shutil.which("shasum")
@@ -180,19 +285,54 @@ class Rehearsal(unittest.TestCase):
                 self.assertEqual(retry.read_bytes(), self.file.read_bytes())
 
     def test_missing_mixed_or_modified_archives_cannot_be_indexed(self):
-        a, b, c = rehearse.TARGETS
-        archive = self.package(a)
-        self.package(b)
-        with self.assertRaises(ValueError):
-            rehearse.index(self.out, self.sha)
-        self.package(c, "b" * 40)
-        with self.assertRaises(ValueError):
-            rehearse.index(self.out, self.sha)
-        self.package(c)
-        archive.write_bytes(b"changed")
-        with self.assertRaises(ValueError):
-            rehearse.index(self.out, self.sha)
+        for target in rehearse.ASSETS:
+            archive = self.out / rehearse.filename(target)
+            with self.subTest(target=target):
+                self.package_all()
+                archive.unlink()
+                with self.assertRaisesRegex(ValueError, f"missing candidate for {target}"):
+                    rehearse.index(self.out, self.sha)
+                self.package_all()
+                rehearse.keep_record(archive, target, "b" * 40)
+                with self.assertRaisesRegex(ValueError, f"candidate mismatch for {target}"):
+                    rehearse.index(self.out, self.sha)
+                self.package_all()
+                archive.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, f"candidate mismatch for {target}"):
+                    rehearse.index(self.out, self.sha)
         self.assertFalse((self.out / "release.json").exists())
+
+    def test_only_the_approved_version_can_be_packaged(self):
+        rehearse.check_version()
+        rehearse.check_version("0.1.0-alpha.2")
+        for version in ("0.1.0-alpha.1", "0.1.0-alpha.3", "0.1.0-alpha.20", "0.1.0", ""):
+            with self.subTest(version=version), \
+                    self.assertRaisesRegex(SystemExit, "may package only 0.1.0-alpha.2"):
+                rehearse.check_version(version)
+
+    def test_the_command_refuses_another_version_or_checkout_before_it_builds(self):
+        """Run the script itself, from a copy whose Cargo version is wrong."""
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=rehearse.ROOT, check=True,
+                              capture_output=True, text=True).stdout.strip()
+        copy = self.root / "copy"
+        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "desktop/package.py"):
+            (copy / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rehearse.ROOT / name, copy / name)
+        cargo = (rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        for version, sha, reason in (
+                ("0.1.0-alpha.1", head, "may package only 0.1.0-alpha.2, but Cargo says 0.1.0-alpha.1"),
+                (rehearse.CANDIDATE, "b" * 40, "not the dispatched commit")):
+            (copy / "Cargo.toml").write_text(
+                cargo.replace(rehearse.CANDIDATE, version), encoding="utf-8")
+            for action in ("build", "desktop", "index"):
+                with self.subTest(version=version, action=action):
+                    done = subprocess.run(
+                        [sys.executable, "-B", str(copy / "scripts/rehearse.py"), action, str(self.out)],
+                        cwd=rehearse.ROOT, env=dict(os.environ, GITHUB_SHA=sha),
+                        capture_output=True, text=True, encoding="utf-8")
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertIn(reason, done.stderr)
+                    self.assertFalse(self.out.exists())
 
     def test_unapproved_target_and_revision_are_rejected(self):
         for target, sha in [("unknown", self.sha), (next(iter(rehearse.TARGETS)), "main")]:
@@ -205,6 +345,8 @@ class Rehearsal(unittest.TestCase):
             with self.subTest(member=member):
                 source = (rehearse.ROOT / member / "Cargo.toml").read_text(encoding="utf-8")
                 self.assertEqual(rehearse.tomllib.loads(source)["package"]["version"], rehearse.VERSION)
+        desktop = (rehearse.ROOT / "desktop/Cargo.toml").read_text(encoding="utf-8")
+        self.assertEqual(rehearse.tomllib.loads(desktop)["package"]["version"], rehearse.VERSION)
 
     def test_hosted_rehearsal_keeps_executables_on_the_build_host(self):
         workflow = (rehearse.ROOT / ".github/workflows/rehearse.yml").read_text(encoding="utf-8")

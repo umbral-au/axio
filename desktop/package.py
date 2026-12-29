@@ -203,26 +203,30 @@ def opened(archive, system=None):
     with tempfile.TemporaryDirectory(prefix="axio-package.", **retry) as temp:
         root = Path(temp).resolve()
         unpack(archive, root / "unpacked")
-        data = root / "data"
-        data.mkdir(mode=0o700)
-        # Pass on the display, never credentials or the developer's settings.
-        env = {k: v for k, v in os.environ.items() if k in (
-            "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "DISPLAY", "WAYLAND_DISPLAY",
-            "XDG_RUNTIME_DIR", "XAUTHORITY", "XDG_SESSION_TYPE", "VK_ICD_FILENAMES",
-            "VK_DRIVER_FILES", "LIBGL_ALWAYS_SOFTWARE", "LANG", "LC_ALL")}
-        env.update(HOME=str(data), USERPROFILE=str(data), LOCALAPPDATA=str(data),
-                   APPDATA=str(data), TMPDIR=str(data), TEMP=str(data), TMP=str(data),
-                   AXIO_DIR=str(data))
-        if system == "macos":
-            # Finder gives an app only these folders. The app must ask the
-            # user's shell for the rest, and this file shows that it did.
-            env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", SHELL="/bin/zsh")
-            (data / ".zshrc").write_text(f': > "$HOME/{ASKED}"\n')
-        yield root / "unpacked" / FOLDER, env
+        yield root / "unpacked" / FOLDER, private_state(root / "data", system)
 
 
-def helper_version(top, system, env):
-    run = subprocess.run([str(top / HELPERS[system]), "--version"], env=env, cwd=env["HOME"],
+def private_state(data, system=None):
+    """An environment whose home and settings are the new folder `data`."""
+    data.mkdir(mode=0o700)
+    # Pass on the display, never credentials or the developer's settings.
+    env = {k: v for k, v in os.environ.items() if k in (
+        "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "DISPLAY", "WAYLAND_DISPLAY",
+        "XDG_RUNTIME_DIR", "XAUTHORITY", "XDG_SESSION_TYPE", "VK_ICD_FILENAMES",
+        "VK_DRIVER_FILES", "LIBGL_ALWAYS_SOFTWARE", "LANG", "LC_ALL")}
+    env.update(HOME=str(data), USERPROFILE=str(data), LOCALAPPDATA=str(data),
+               APPDATA=str(data), TMPDIR=str(data), TEMP=str(data), TMP=str(data),
+               AXIO_DIR=str(data))
+    if system == "macos":
+        # Finder gives an app only these folders. The app must ask the
+        # user's shell for the rest, and this file shows that it did.
+        env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", SHELL="/bin/zsh")
+        (data / ".zshrc").write_text(f': > "$HOME/{ASKED}"\n')
+    return env
+
+
+def helper_version(helper, env):
+    run = subprocess.run([str(helper), "--version"], env=env, cwd=env["HOME"],
                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=30)
     if run.returncode or not run.stdout.startswith("axio "):
@@ -240,11 +244,11 @@ def stop(process):
     process.wait(timeout=30)
 
 
-def check_launch(top, system, env, seconds=15):
+def check_launch(program, system, env, seconds=15):
     """Start the package as a person would. The app exits if no window opens."""
     log = Path(env["HOME"]) / "launch.log"
     with log.open("wb") as output:
-        process = subprocess.Popen([str(top / STARTS[system])], env=env, cwd=env["HOME"],
+        process = subprocess.Popen([str(program)], env=env, cwd=env["HOME"],
                                    stdin=subprocess.DEVNULL, stdout=output,
                                    stderr=subprocess.STDOUT,
                                    start_new_session=os.name == "posix")
@@ -284,9 +288,9 @@ def main():
         if args.system == "macos":
             subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                             str(top / "Axio.app")], check=True)
-        version = helper_version(top, args.system, env)
+        version = helper_version(top / HELPERS[args.system], env)
         if args.check_launch:
-            check_launch(top, args.system, env)
+            check_launch(top / STARTS[args.system], args.system, env)
             print("The packaged app opened and kept running.")
     print(f"Packaged {archive}\nIncludes {version}")
 
