@@ -79,6 +79,7 @@ fn the_helps_together_keep_every_detail() {
         &["doctor", "--help"],
         &["sessions", "--help"],
         &["sessions", "export", "--help"],
+        &["sessions", "delete", "--help"],
     ]
     .iter()
     .map(|args| shown(args))
@@ -139,6 +140,7 @@ fn help_command_shows_the_help_of_a_command_or_subcommand() {
         (&["doctor"], &["doctor", "--help"]),
         (&["sessions"], &["sessions", "--help"]),
         (&["sessions", "export"], &["sessions", "export", "--help"]),
+        (&["sessions", "delete"], &["sessions", "delete", "--help"]),
         (&["auth", "set"], &["auth", "set", "--help"]),
         (&["auth", "list"], &["auth", "list", "-h"]),
         (&["auth", "remove"], &["auth", "remove", "--help"]),

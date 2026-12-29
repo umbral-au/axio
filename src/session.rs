@@ -153,6 +153,8 @@ fn bound(store: Store, id: String, workspace: &str) -> Found {
 /// is one line for stderr and means exit code 2.
 pub(crate) fn find(store: &Store, choice: Choice, workspace: &str) -> Result<Found, String> {
     let failed = |error: Error| format!("Could not look for sessions: {error}.");
+    // What is left of a deletion that was cut off. It is no reason to stop.
+    let _ = store.finish_deletions();
     match choice {
         Choice::New => Ok(Found::New(None)),
         Choice::Named(id) => match store.find(&id) {

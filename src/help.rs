@@ -276,6 +276,7 @@ pub(crate) const SESSIONS: &str =
            [--snapshot TOKEN] [--search-stdin [--search-in messages]]
            [--with-recall]
        axio sessions export ID --json --page all --snapshot TOKEN
+       axio sessions delete ID [--snapshot TOKEN] [--json]
 
 List this folder's sessions, newest first: id, when each was last
 written in UTC, turns and first prompt. Reads the logs only and opens
@@ -301,7 +302,29 @@ Examples:
                  match, with the role and an excerpt
   -h, --help     Show this help
   export         Write Markdown or redacted JSON. See
-                 axio sessions export --help";
+                 axio sessions export --help
+  delete         Delete one for good. See axio sessions delete --help";
+
+pub(crate) const DELETE: &str = "Usage: axio sessions delete ID [--snapshot TOKEN] [--json]
+
+Delete one of this folder's sessions for good, with its pictures, saved
+output and the file versions it kept for undo. What another session uses
+stays, and so do the files in your project.
+
+The first call deletes nothing. It shows what would go and prints the
+command that goes ahead. That command deletes only what was shown. If the
+session changed since, or is in use, it stays.
+
+Examples:
+  axio sessions                  Find the id
+  axio sessions delete ID        See what goes
+  axio sessions delete ID --snapshot TOKEN
+
+  ID                The whole id of the session
+  --snapshot TOKEN  Delete exactly what was shown with this token
+  --json            Print one JSON object: what would go, with its
+                    snapshot token, or that it is deleted
+  -h, --help        Show this help";
 
 pub(crate) const EXPORT: &str =
     "Usage: axio sessions export (ID | --latest) [--full] [--output FILE]
@@ -380,6 +403,7 @@ pub(crate) fn topic(words: &[&str]) -> Option<&'static str> {
         ["config"] => CONFIG,
         ["sessions"] => SESSIONS,
         ["sessions", "export"] => EXPORT,
+        ["sessions", "delete"] => DELETE,
         ["runs"] => RUNS,
         _ => return None,
     })

@@ -21,7 +21,13 @@ fn record(seq: u64, parent: Option<u64>, kind: &str, body: Value) -> String {
 
 /// Writes a log of `records`, each `(kind, body)` following the one
 /// before, for a session created in `folder` and last written `age` ago.
-fn session(workspace: &Workspace, id: &str, folder: &str, records: &[(&str, Value)], age: u64) {
+pub(super) fn session(
+    workspace: &Workspace,
+    id: &str,
+    folder: &str,
+    records: &[(&str, Value)],
+    age: u64,
+) {
     let header = json!({
         "format": 1, "id": id, "created": 1_765_000_000_000u64, "workspace": folder,
         "environment": "Private environment notes",
@@ -45,34 +51,34 @@ fn write(workspace: &Workspace, id: &str, log: &str, age: u64) {
         .unwrap();
 }
 
-fn here(workspace: &Workspace) -> String {
+pub(super) fn here(workspace: &Workspace) -> String {
     fs::canonicalize(workspace.work())
         .unwrap()
         .to_string_lossy()
         .into_owned()
 }
 
-fn prompt(text: &str) -> (&'static str, Value) {
+pub(super) fn prompt(text: &str) -> (&'static str, Value) {
     ("prompt", json!({ "text": text }))
 }
 
-fn message(text: &str) -> (&'static str, Value) {
+pub(super) fn message(text: &str) -> (&'static str, Value) {
     ("item", json!({ "type": "message", "text": text }))
 }
 
-fn run(workspace: &Workspace, args: &[&str]) -> Output {
+pub(super) fn run(workspace: &Workspace, args: &[&str]) -> Output {
     start(&mut axio_in(workspace, args))
         .wait_with_output()
         .unwrap()
 }
 
-fn ok(output: &Output) -> String {
+pub(super) fn ok(output: &Output) -> String {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     text(&output.stdout)
 }
 
 /// A one-line failure with this exit code that mentions `needle`.
-fn refused(output: &Output, code: i32, needle: &str) {
+pub(super) fn refused(output: &Output, code: i32, needle: &str) {
     assert_eq!(output.status.code(), Some(code), "{}", text(&output.stderr));
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     let error = text(&output.stderr);

@@ -1,7 +1,9 @@
-//! `axio sessions`: lists and searches this folder's sessions, and
-//! `axio sessions export` writes one as Markdown or JSON. Both only read session
-//! logs; neither opens a connection or changes a session.
+//! `axio sessions`: lists and searches this folder's sessions,
+//! `axio sessions export` writes one as Markdown or JSON, and
+//! `axio sessions delete` removes one. The first two only read session
+//! logs. None opens a connection.
 
+mod delete;
 mod messages;
 mod pages;
 
@@ -49,8 +51,12 @@ const EXPORT_UNSUPPORTED: &str = "Unsupported arguments for axio sessions export
 pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
     let mut args = std::iter::from_fn(|| args.next().map(OsString::into_string));
     let mut first = args.next();
-    let exporting = matches!(&first, Some(Ok(arg)) if arg == "export");
-    if exporting {
+    let command = match &first {
+        Some(Ok(arg)) if arg == "export" => Kind::Export,
+        Some(Ok(arg)) if arg == "delete" => Kind::Delete,
+        _ => Kind::List,
+    };
+    if command != Kind::List {
         first = args.next();
     }
     let parsed = Flags::parse(first.into_iter().chain(args));
@@ -59,10 +65,10 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
         Err(message) if message == UNSUPPORTED => {
             return report(
                 2,
-                &crate::launcher::hint(if exporting {
-                    EXPORT_UNSUPPORTED
-                } else {
-                    UNSUPPORTED
+                &crate::launcher::hint(match command {
+                    Kind::List => UNSUPPORTED,
+                    Kind::Export => EXPORT_UNSUPPORTED,
+                    Kind::Delete => delete::UNSUPPORTED,
                 }),
             );
         }
@@ -86,11 +92,21 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
             );
         }
     };
-    if exporting {
-        export(&store, &workspace, flags)
-    } else {
-        list(&store, &workspace, flags)
+    // What is left of a deletion that was cut off. The next command tries
+    // again if this fails.
+    let _ = store.finish_deletions();
+    match command {
+        Kind::List => list(&store, &workspace, flags),
+        Kind::Export => export(&store, &workspace, flags),
+        Kind::Delete => delete::main(&store, &workspace, flags),
     }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Kind {
+    List,
+    Export,
+    Delete,
 }
 
 /// What a search looks in.
