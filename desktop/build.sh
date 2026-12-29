@@ -45,6 +45,8 @@ if [[ ${1:-} == --release ]]; then
     install -m 644 "$scratch/Axio.icns" ../LICENSE "$app/Contents/Resources/"
     python3 -B ../scripts/notices.py axio-desktop axio \
         >"$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+    install -m 644 dictation/licences.txt "$app/Contents/Resources/Speech licences.txt"
+    install -m 644 dictation/src/text/spelling.txt "$app/Contents/Resources/Spelling list.txt"
     install -m 644 Info.plist "$app/Contents/"
     # Its own name and identity, so it never replaces an earlier Axio.app.
     for entry in "CFBundleName=Axio Alpha" "CFBundleDisplayName=Axio Alpha" \
