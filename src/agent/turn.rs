@@ -100,7 +100,8 @@ pub(super) struct Turn {
     gone: bool,
     /// Since when it takes nothing more.
     deaf: Option<Instant>,
-    /// Its program was asked for, and may come yet.
+    /// Its program was asked for, also only for its version, and may come
+    /// yet.
     starting: bool,
     /// Its program may still be telling its version.
     checking: bool,
@@ -825,6 +826,13 @@ impl Turn {
             Cause::TooLarge => format!("The message is too large for {name}."),
             Cause::ProgramChanged => {
                 format!("The program that runs as {name} is not the one you allowed.")
+            }
+            Cause::Unattended if !self.starting => {
+                return Some(
+                    "Axio closed before this began, so the agent didn't start. Nothing was \
+                     changed."
+                        .into(),
+                );
             }
             Cause::Unattended if cleanup == Cleanup::Complete => {
                 return Some(format!(

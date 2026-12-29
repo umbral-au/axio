@@ -112,8 +112,9 @@
 //! `keep` or `stop`, as after a crash, it stops the turn in the same way, and
 //! before the agent is started it starts none. What was changed until then
 //! stays. `error` says that, and only if `cleanup` is `complete` that the
-//! agent and all that it was seen to start were stopped. The chat can go on
-//! with another turn.
+//! agent and all that it was seen to start were stopped. If no program of the
+//! agent was started, not even for its version, it says that. The chat can go
+//! on with another turn.
 
 use std::ffi::OsString;
 use std::fs::File;
