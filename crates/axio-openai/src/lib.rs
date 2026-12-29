@@ -201,6 +201,15 @@ impl Decoder {
         }
     }
 
+    /// Reads the reply to a request that no longer offers the search. It may
+    /// cite the pages of earlier ones, and a new search is an error.
+    pub fn citing() -> Self {
+        Self {
+            state: events::State::citing(),
+            ..Self::searching()
+        }
+    }
+
     /// Whether the model began a search in this reply, which the provider
     /// may bill even if the reply breaks off.
     pub fn searched(&self) -> bool {

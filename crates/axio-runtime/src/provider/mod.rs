@@ -627,6 +627,7 @@ impl Responses {
         let mut first = None;
         let mut decoder = match (self.uses_plan(), self.searches.cites()) {
             (false, false) => Decoder::new(),
+            (false, true) if self.searches.left().is_none() => Decoder::citing(),
             (false, true) => Decoder::searching(),
             (true, false) => Decoder::chatgpt(),
             (true, true) => Decoder::chatgpt_searching(self.searches.left().unwrap_or(0)),

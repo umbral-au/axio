@@ -391,16 +391,16 @@ fn run_responses(
     )
 }
 
+fn openai_call(n: u32) -> Reply {
+    let text = String::from_utf8(OPENAI_CALL.to_vec()).unwrap();
+    let text = text.replace("ws_mixed", &format!("ws_{n}"));
+    Reply::stream(text.replace("call_read", &format!("call_{n}")).as_bytes())
+}
+
 /// OpenAI counts each request on its own, so Axio counts for the turn.
 #[test]
 fn openai_gets_its_searches_back_and_only_what_is_left_of_the_count() {
-    let mut replies: Vec<Reply> = (0..5)
-        .map(|n| {
-            let text = String::from_utf8(OPENAI_CALL.to_vec()).unwrap();
-            let text = text.replace("ws_mixed", &format!("ws_{n}"));
-            Reply::stream(text.replace("call_read", &format!("call_{n}")).as_bytes())
-        })
-        .collect();
+    let mut replies: Vec<Reply> = (0..5).map(openai_call).collect();
     replies.push(cited());
     let server = Server::start(replies);
     let runtime = Runtime::start(Config::default()).unwrap();
@@ -449,6 +449,18 @@ fn openai_gets_its_searches_back_and_only_what_is_left_of_the_count() {
         .map(|item| item["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["ws_0", "ws_1", "ws_2", "ws_3", "ws_4"]);
+    released(runtime);
+}
+
+#[test]
+fn a_search_that_openai_was_no_longer_offered_ends_the_reply() {
+    let server = Server::start((0..7).map(openai_call).collect());
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = responses(&server);
+    let ended = run_responses(&runtime, &mut provider, |_, _| {});
+    assert_eq!(ended.outcome, Err(Stop::Provider));
+    assert_eq!(provider.failure(), Some(Failure::Searches));
+    bodies(&server, 6);
     released(runtime);
 }
 

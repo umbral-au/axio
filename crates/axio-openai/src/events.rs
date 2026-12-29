@@ -250,6 +250,13 @@ impl State {
         }
     }
 
+    pub(super) fn citing() -> Self {
+        Self {
+            most: Some(0),
+            ..Self::searching()
+        }
+    }
+
     pub(super) fn searched(&self) -> bool {
         self.searches() > 0
     }
