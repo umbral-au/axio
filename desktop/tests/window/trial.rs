@@ -1,6 +1,7 @@
 pub mod access;
 pub mod agents;
 pub mod changes;
+pub mod deletion;
 pub mod editor;
 pub mod history;
 pub mod interaction;
@@ -159,6 +160,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             launch::run(handle, cx).await;
         } else if option == "--test-pictures" {
             pictures::run(handle, cx).await;
+        } else if option == "--test-deletion" {
+            deletion::run(handle, cx).await;
         } else {
             workspace(handle, cx).await;
             if option == "--test-reopen" {

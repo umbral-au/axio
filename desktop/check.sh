@@ -499,6 +499,20 @@ run = subprocess.run([bin_dir / app.name, "--window-trial", gallery, "--test-pic
 verify(run)
 if b"Pictures passed." not in run.stdout or len(list((state / "blobs").iterdir())) != 2:
     sys.exit("The pictures trial did not finish or kept something else.")
+# Deleting works on chats of its own, and has to leave nothing of them.
+shelf, state = root / "shelf", root / "shelf-data"
+for folder in [shelf, state]:
+    folder.mkdir(mode=0o700)
+turn = state / "turn.json"
+turn.write_text(json.dumps({"replies":[[{"text":"A bay."}]]}))
+run = subprocess.run([bin_dir / app.name, "--window-trial", shelf, "--test-deletion"], cwd=root,
+                     env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                              AXIO_DEV_SCRIPT=str(turn)),
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if (b"Deletion passed." not in run.stdout or list((state / "sessions").glob("[!.]*"))
+        or list((state / "blobs").iterdir())):
+    sys.exit("The deletion trial did not finish or left something of a chat.")
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

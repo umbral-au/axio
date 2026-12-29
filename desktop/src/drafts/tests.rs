@@ -627,7 +627,7 @@ fn a_save_reports_which_drafts_it_left_out_without_their_text() {
     assert!(s.excluded == Excluded::default());
 }
 
-fn stored(path: &Path) -> String {
+pub(super) fn stored(path: &Path) -> String {
     let raw = fs::read(path).unwrap();
     #[cfg(windows)]
     let raw = windows::protect(raw, false).unwrap();
@@ -867,7 +867,7 @@ fn layout_retains_the_active_tab_in_a_bounded_set_and_expires_while_idle() {
     assert!(store.path.exists());
 }
 
-fn history_row(name: &str) -> crate::saved::Saved {
+pub(super) fn history_row(name: &str) -> crate::saved::Saved {
     crate::saved::Saved {
         id: name.into(),
         key: fingerprint(name.as_bytes()),

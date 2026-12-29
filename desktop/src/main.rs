@@ -301,6 +301,7 @@ enum Command {
     Pin,
     ChatOrganization,
     Archive,
+    DeleteChat,
     Archived,
     Rename,
     ApplyTitle,
@@ -1604,6 +1605,7 @@ impl Axio {
                 Command::Chat(..)
                     | Command::NewChat
                     | Command::Archive
+                    | Command::DeleteChat
                     | Command::Sample
                     | Command::Project(_)
                     | Command::CloseProject
@@ -2434,7 +2436,11 @@ impl Axio {
                 }
                 self.switch_to_chat(window, cx);
             }
+            Command::DeleteChat => self.confirm_delete_chat(window, cx),
             Command::Archived => self.archived = !self.archived,
+            Command::Chat(i, n) if self.projects[i].work.chats[n].deleted => {
+                self.tell("That chat was deleted.");
+            }
             Command::Chat(i, n) => {
                 let switched = self.index != i;
                 self.index = i;

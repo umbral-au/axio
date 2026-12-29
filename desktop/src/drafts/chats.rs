@@ -163,6 +163,21 @@ impl Project {
         Ok(())
     }
 
+    /// Forgets the name, pin and archive choice of a chat that is deleted.
+    pub(super) fn drop_choice(&mut self, key: &str, time: u64) -> io::Result<()> {
+        if self.organization_unavailable {
+            return Err(reject());
+        }
+        let Some(active) = &mut self.organization else {
+            return Ok(());
+        };
+        let mut rows = active.rows.clone();
+        if rows.remove(key).is_some() {
+            active.save(rows, time)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn inactive_organization(&self, data: &Path) -> io::Result<Option<Store>> {
         if self.organization.is_none() && CHAT_FILE.available(data, &self.root) {
             return Store::lock_at(data, &self.root, CHAT_FILE).map(Some);

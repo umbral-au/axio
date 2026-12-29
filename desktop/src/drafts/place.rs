@@ -594,7 +594,7 @@ impl Axio {
         }
     }
 
-    fn save_place(&mut self) {
+    pub(super) fn save_place(&mut self) {
         let rows = rows(&self.projects, self.index, now());
         let Some(place) = &mut self.place else { return };
         let failed = place.save(rows, false).is_err();

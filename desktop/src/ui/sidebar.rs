@@ -708,18 +708,17 @@ fn spoken(states: &[(String, gpui::Rgba)]) -> String {
 pub(crate) fn chat_names(chats: &[project::Chat]) -> Vec<String> {
     let names: Vec<_> = chats.iter().map(project::Chat::label).collect();
     let mut counts = std::collections::HashMap::new();
-    for title in &names {
+    let there = names.iter().zip(chats);
+    for (title, _) in there.clone().filter(|(_, chat)| !chat.deleted) {
         counts.entry(title).or_insert((0, 0)).0 += 1;
     }
-    names
-        .iter()
-        .map(|title| {
-            let (total, index) = counts.get_mut(title).unwrap();
-            if *total == 1 {
-                return title.clone();
+    there
+        .map(|(title, chat)| match counts.get_mut(title) {
+            Some((total, index)) if *total > 1 && !chat.deleted => {
+                *index += 1;
+                format!("{title} {index}")
             }
-            *index += 1;
-            format!("{title} {index}")
+            _ => title.clone(),
         })
         .collect()
 }

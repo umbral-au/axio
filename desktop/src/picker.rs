@@ -504,6 +504,7 @@ impl Picker {
                         Latest,
                     ),
                     ("Rename chat", "", Rename),
+                    ("Delete chat…", "", DeleteChat),
                     ("Toggle archived chats", "", Archived),
                 ],
             );

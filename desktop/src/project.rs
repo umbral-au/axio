@@ -135,6 +135,9 @@ pub struct Chat {
     pub remember_pending: bool,
     pub pinned: bool,
     pub archived: bool,
+    // The empty place of a chat that was deleted. Other chats keep theirs, as
+    // commands and work under way name a chat by its place.
+    pub deleted: bool,
     pub transcript: Option<Vec<crate::saved::Part>>,
     pub earlier_parts: usize,
     pub earlier: Earlier,
@@ -190,6 +193,7 @@ const RECENT_PARTS: usize = 200;
 impl Chat {
     pub fn draft_idle(&self) -> bool {
         !self.archived
+            && !self.deleted
             && !self.agent.running()
             && self.agent.pending_prompt().is_none()
             && self.agent.pending_review().is_none()
@@ -891,6 +895,7 @@ impl Project {
             .rev()
             .filter(|(_, chat)| {
                 chat.archived == archived
+                    && !chat.deleted
                     && (project_match
                         || chat.label().to_lowercase().contains(&query)
                         || chat.prompt_preview(&query).is_some()

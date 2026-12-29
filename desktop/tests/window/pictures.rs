@@ -10,7 +10,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-fn png(width: u32, height: u32) -> Vec<u8> {
+pub fn png(width: u32, height: u32) -> Vec<u8> {
     let mut file = Cursor::new(Vec::new());
     RgbImage::from_fn(width, height, |x, y| {
         let sea = y > height / 2 + x % 9;
@@ -21,7 +21,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     file.into_inner()
 }
 
-fn paste(handle: WindowHandle<Axio>, cx: &mut AsyncApp, entries: Vec<ClipboardEntry>) {
+pub fn paste(handle: WindowHandle<Axio>, cx: &mut AsyncApp, entries: Vec<ClipboardEntry>) {
     let view = handle
         .read_with(cx, |app, _| app.editor.view.clone())
         .unwrap();
@@ -32,12 +32,12 @@ fn paste(handle: WindowHandle<Axio>, cx: &mut AsyncApp, entries: Vec<ClipboardEn
         .unwrap();
 }
 
-fn picture(bytes: Vec<u8>) -> ClipboardEntry {
+pub fn picture(bytes: Vec<u8>) -> ClipboardEntry {
     ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, bytes))
 }
 
 /// The pictures that wait, once `count` are ready and none is being read.
-async fn waiting(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) -> Vec<String> {
+pub async fn waiting(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) -> Vec<String> {
     let end = Instant::now() + Duration::from_secs(20);
     loop {
         let (ready, reading, said) = handle
@@ -60,7 +60,7 @@ async fn waiting(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) ->
 }
 
 /// Waits for a message. A paste reaches the app a moment later.
-async fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
+pub async fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
     let end = Instant::now() + Duration::from_secs(5);
     loop {
         let said = handle
@@ -79,7 +79,7 @@ async fn told(handle: WindowHandle<Axio>, cx: &mut AsyncApp, part: &str) {
     }
 }
 
-fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
+pub fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
     handle
         .update(cx, |app, w, cx| app.act(command, w, cx))
         .unwrap();

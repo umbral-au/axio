@@ -1,6 +1,7 @@
 //! Saved chats of one project, read only through the bundled CLI's
 //! `sessions` commands, which scope them to the folder and redact output.
 
+pub mod delete;
 mod matches;
 pub use matches::{Hit, Match, Scope, Search};
 
@@ -58,6 +59,10 @@ impl Page {
                 .as_ref()
                 .and_then(|_| self.offset.checked_add(PAGE)),
         }
+    }
+
+    pub fn paged(&self) -> bool {
+        self.offset > 0 || self.next.is_some()
     }
 
     // The CLI sorts by last write. A new or resumed session between

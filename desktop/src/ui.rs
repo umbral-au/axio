@@ -362,6 +362,7 @@ enum Icon {
     Chat,
     Pin,
     Archive,
+    Trash,
     More,
     Settings,
     Folder,
@@ -470,6 +471,12 @@ fn icon(which: Icon) -> impl IntoElement {
                     &[(2, 3), (16, 3), (16, 6), (2, 6), (2, 3)],
                     &[(3, 6), (3, 15), (15, 15), (15, 6)],
                     &[(7, 9), (11, 9)],
+                ],
+                Icon::Trash => &[
+                    &[(3, 5), (15, 5)],
+                    &[(7, 5), (7, 3), (11, 3), (11, 5)],
+                    &[(4, 5), (5, 15), (13, 15), (14, 5)],
+                    &[(9, 8), (9, 12)],
                 ],
                 Icon::Pin => &[
                     &[
@@ -1530,6 +1537,23 @@ impl Render for Axio {
                     cx,
                 ))
             })
+            .when(
+                area >= px(500.) * scale
+                    && !p.chat().agent.running()
+                    && p.chat().agent.session.is_some(),
+                |s| {
+                    s.child(
+                        button(
+                            "delete-chat",
+                            "Delete…",
+                            Icon::Trash,
+                            Command::DeleteChat,
+                            cx,
+                        )
+                        .aria_label("Delete chat for good"),
+                    )
+                },
+            )
             .child(div().flex_1())
             .when(p.chat().agent.session.is_some(), |s| {
                 s.child(

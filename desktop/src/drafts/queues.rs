@@ -344,6 +344,25 @@ impl Project {
         }
     }
 
+    /// Forgets the follow-ups of a chat that is no longer in the window, also
+    /// if the user has not chosen to recover them.
+    pub(super) fn drop_queue(&mut self, data: &Path, key: &str, now: u64) -> io::Result<()> {
+        if self.queues.is_some() {
+            return self.save_queues(now).map(drop);
+        }
+        if !FILE.available(data, &self.root) {
+            return Ok(());
+        }
+        let (mut store, mut rows) = open(data, &self.root, now)?;
+        let all = rows.len();
+        rows.retain(|row| row.chat.as_deref() != Some(key));
+        if rows.len() != all {
+            write(&mut store, &rows)?;
+        }
+        self.queues_found = !rows.is_empty();
+        Ok(())
+    }
+
     pub fn remove_follow_up(&mut self, item: &project::Queued) -> Result<(), &'static str> {
         if !self.chat().contains_queued(item) {
             return Err("The queue changed. Review it again.");

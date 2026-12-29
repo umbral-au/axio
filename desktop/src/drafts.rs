@@ -17,6 +17,7 @@ mod chats;
 pub use chats::Organization;
 mod controls;
 pub mod dictionary;
+mod forget;
 mod layout;
 mod place;
 mod preferences;

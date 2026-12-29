@@ -34,6 +34,7 @@ pub(super) fn chat(row: &Value) -> io::Result<Option<String>> {
 fn update(
     data: &Path,
     change: Option<(&Path, bool, Option<String>)>,
+    gone: Option<&str>,
     now: u64,
 ) -> io::Result<Vec<Entry>> {
     let dir = data.join(FILE.0).join("index");
@@ -59,7 +60,7 @@ fn update(
         for row in rows {
             let path = PathBuf::from(row["path"].as_str().ok_or_else(reject)?);
             let time = row["time"].as_u64().ok_or_else(reject)?;
-            let chat = chat(row)?;
+            let mut chat = chat(row)?;
             if !eligible(&path) || entries.iter().any(|e: &Entry| e.path == path) {
                 return Err(reject());
             }
@@ -67,6 +68,7 @@ fn update(
                 changed = true;
                 continue;
             }
+            changed |= chat.take_if(|key| gone == Some(key)).is_some();
             entries.push(Entry { path, chat, time });
         }
     }
@@ -104,7 +106,7 @@ fn update(
 }
 
 pub fn load(data: &Path, now: u64) -> io::Result<Vec<Entry>> {
-    update(data, None, now)
+    update(data, None, None, now)
 }
 
 pub fn remember(
@@ -116,12 +118,18 @@ pub fn remember(
     update(
         data,
         Some((path, true, session.map(|id| fingerprint(id.as_bytes())))),
+        None,
         now,
     )
 }
 
+/// Lets go of a chat that is being deleted, and keeps its project's shortcut.
+pub fn leave_chat(data: &Path, key: &str, now: u64) -> io::Result<Vec<Entry>> {
+    update(data, None, Some(key), now)
+}
+
 pub fn forget(data: &Path, path: &Path, now: u64) -> io::Result<Vec<Entry>> {
-    update(data, Some((path, false, None)), now)
+    update(data, Some((path, false, None)), None, now)
 }
 
 use crate::{Axio, Context, PromptButton, PromptLevel, Window, saved, work};
