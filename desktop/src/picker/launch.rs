@@ -274,7 +274,7 @@ impl Axio {
         }));
         // On macOS Space uses the last button, so it must not send.
         buttons.push(PromptButton::new("Change name…"));
-        let text = detail(&facts, &modes, launch.plan.as_ref());
+        let text = self.note_limit(detail(&facts, &modes, launch.plan.as_ref()));
         let answer = window.prompt(PromptLevel::Warning, &title, Some(&text), &buttons, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {

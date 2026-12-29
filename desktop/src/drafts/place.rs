@@ -232,6 +232,12 @@ fn chats(p: &Project, now: u64) -> Vec<Left> {
     all
 }
 
+/// Whether the next window opens no more projects than these.
+pub(super) fn full(projects: &[Project]) -> bool {
+    let kept = |p: &&Project| p.absent.is_some() || p.keep.is_some();
+    projects.iter().filter(kept).count() >= LIMIT
+}
+
 pub(super) fn rows(projects: &[Project], index: usize, now: u64) -> Vec<Row> {
     let mut rows: Vec<_> = projects
         .iter()
@@ -387,6 +393,15 @@ impl Axio {
             self.fail("Axio stopped while opening your projects. Choose Open again to retry.");
         }
         !stopped
+    }
+
+    /// Adds to the question about a new worktree that it would be left out of
+    /// the next window.
+    pub fn note_limit(&self, mut question: String) -> String {
+        if self.place.is_some() && full(&self.projects) {
+            question.push_str(&format!("\n\nAxio opens at most {LIMIT} projects and worktrees again after it closes, and that many are open. This one will not open again by itself. Close another one first to change that."));
+        }
+        question
     }
 
     pub fn absent_projects(&self) -> usize {

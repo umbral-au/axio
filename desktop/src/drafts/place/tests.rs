@@ -163,6 +163,27 @@ fn rows_keep_order_scope_and_folders_that_did_not_open() {
 }
 
 #[test]
+fn a_worktree_past_the_limit_is_known_before_it_is_made() {
+    let project = |n: usize| Project {
+        root: format!("/work/{n}").into(),
+        keep: Some(Keep::Layout),
+        ..Default::default()
+    };
+    let mut projects = vec![Project::default()];
+    projects.extend((1..LIMIT).map(project));
+    assert!(!full(&projects));
+    projects.push(project(LIMIT));
+    assert!(full(&projects));
+    // The one that comes last is the one the next window leaves out.
+    projects.push(project(LIMIT + 1));
+    let kept = rows(&projects, LIMIT + 1, 10);
+    assert_eq!(kept.len(), LIMIT);
+    assert!(!kept.iter().any(|row| row.shown));
+    projects[1] = Project::default();
+    assert!(rows(&projects, LIMIT + 1, 10).last().unwrap().shown);
+}
+
+#[test]
 fn the_shown_draft_names_its_chat_only_after_the_choice() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();

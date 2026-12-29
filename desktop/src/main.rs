@@ -1150,6 +1150,8 @@ impl Axio {
                     p.check_recovery();
                     self.add_project(p, window, cx)
                 };
+                let home = group::home(&self.projects, self.index);
+                self.projects[home].collapsed = false;
                 self.project_mut().review = false;
                 self.sidebar = true;
                 true
