@@ -686,8 +686,8 @@ fn monochrome_review_keeps_removal_count_and_returns_the_cursor_to_the_editor() 
         session.resize(cols, 8);
         session.type_until(b"/undo list\r", "› 1  d.txt");
         session.type_until(b"\x1b[B", "› 2  a.txt +2");
+        session.cursor_hidden();
         let screen = session.screen.screen();
-        assert!(screen.hide_cursor());
         let row = screen
             .rows(0, cols)
             .position(|line| line.contains("› 2  a.txt"))
@@ -697,7 +697,7 @@ fn monochrome_review_keeps_removal_count_and_returns_the_cursor_to_the_editor() 
         assert_eq!(cell.fgcolor(), vt100::Color::Default);
         assert_eq!(cell.bgcolor(), vt100::Color::Default);
         session.type_until(b"\r", "r confirms 2");
-        assert!(session.screen.screen().hide_cursor());
+        session.cursor_hidden();
         assert!(
             session.visible().contains("remove 2"),
             "{}",
@@ -707,8 +707,8 @@ fn monochrome_review_keeps_removal_count_and_returns_the_cursor_to_the_editor() 
         assert!(session.visible().contains("remove 2"));
         session.type_until(b"\x1b", "Undo cancelled.");
         session.type_until(b"draft", "› draft");
+        session.cursor_after("› draft");
         let screen = session.screen.screen();
-        assert!(!screen.hide_cursor());
         let (row, col) = screen.cursor_position();
         assert!(
             screen
