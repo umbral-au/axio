@@ -634,6 +634,15 @@ pub(super) fn stored(path: &Path) -> String {
     String::from_utf8(raw).unwrap()
 }
 
+/// Writes a file the way a store does, and returns what is on disk.
+pub(super) fn store(path: &Path, text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes().to_vec();
+    #[cfg(windows)]
+    let bytes = windows::protect(bytes, true).unwrap();
+    fs::write(path, &bytes).unwrap();
+    bytes
+}
+
 #[cfg(unix)]
 #[test]
 fn dropping_the_store_releases_the_lease_even_during_a_child_launch() {
@@ -761,10 +770,7 @@ fn malformed_layout_never_opens_paths_or_suppresses_valid_prompts() {
     drop(p);
     let mut doc: Value = serde_json::from_str(&stored(&path)).unwrap();
     doc["layout"]["state"]["tabs"] = json!([["../other", 0]]);
-    let bytes = serde_json::to_vec(&doc).unwrap();
-    #[cfg(windows)]
-    let bytes = windows::protect(bytes, true).unwrap();
-    fs::write(&path, bytes).unwrap();
+    store(&path, &doc.to_string());
     let mut q = Project::open(&root).unwrap();
     assert_eq!(
         q.enable_recovery(&data, true, Some(Panes::default()))
@@ -935,13 +941,13 @@ pub(super) fn earlier_choices(root: &Path, base: &Path, updated: u64, rows: Vec<
     p.remember_chat(base, i, 1).unwrap();
     let path = CHAT_FILE.path(base, &p.root);
     drop(p);
-    let mut doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut doc: Value = serde_json::from_str(&stored(&path)).unwrap();
     doc["updated"] = updated.into();
     let rows = rows
         .into_iter()
         .map(|(id, row)| (fingerprint(id.as_bytes()), row));
     doc["chats"] = Value::Object(rows.collect());
-    fs::write(&path, doc.to_string()).unwrap();
+    store(&path, &doc.to_string());
 }
 
 pub(super) fn choice(
