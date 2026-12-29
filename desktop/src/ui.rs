@@ -3174,21 +3174,28 @@ impl Axio {
                 .child(self.transcript.view.clone())
         };
         let label = project_label(&self.projects, self.index);
-        let location = match &p.snapshot {
-            Some(Ok(s)) if !p.stale && !s.branch.is_empty() => format!("{label} · {}", s.branch),
-            Some(Ok(s)) if !p.stale && !s.base.is_empty() => format!("{label} · {}", s.base),
-            _ => label,
+        let compared = match &p.snapshot {
+            Some(Ok(s)) if !p.stale && !s.branch.is_empty() => Some(&s.branch),
+            Some(Ok(s)) if !p.stale && !s.base.is_empty() => Some(&s.base),
+            _ => None,
+        };
+        let root = p.root.display();
+        // A chat that doesn't work in the project's own folder says where. The
+        // branch comes alone, as the end of a longer label may not fit.
+        let (location, glyph, place) = match (group::branch(&self.projects, self.index), compared) {
+            (Some(branch), _) => (branch.into(), Icon::Branch, format!("{label} · {root}")),
+            (None, Some(at)) => (format!("{label} · {at}"), Icon::Folder, root.to_string()),
+            (None, None) => (label, Icon::Folder, root.to_string()),
         };
         let context = row()
             .gap(px(7.))
             .h(px(33.))
             .flex_shrink_0()
             .child(
-                button("finder", location, Icon::Folder, Command::Reveal, cx)
+                button("finder", location, glyph, Command::Reveal, cx)
                     .aria_label(format!(
-                        "{} · {}",
-                        keys::hint("Show in Finder", "Show project folder"),
-                        p.root.display()
+                        "{} · {place}",
+                        keys::hint("Show in Finder", "Show project folder")
                     ))
                     .text_size(type_size(12.))
                     .min_w_0()

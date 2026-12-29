@@ -10,6 +10,8 @@ const PATIENCE: Duration = Duration::from_secs(3);
 /// A turn whose project is not open in this window.
 pub struct Returned {
     pub root: PathBuf,
+    /// Whose worktree the folder is, once that was read.
+    pub linked: Option<group::Linked>,
     pub chat: Chat,
 }
 
@@ -20,10 +22,17 @@ impl Returned {
         if continues {
             chat.earlier = Earlier::Waits;
         }
-        Ok(Self { root, chat })
+        Ok(Self {
+            root,
+            linked: None,
+            chat,
+        })
     }
 
     pub fn project(&self) -> String {
+        if let Some(linked) = &self.linked {
+            return linked.label();
+        }
         let name = self.root.file_name().unwrap_or(self.root.as_os_str());
         name.to_string_lossy().into_owned()
     }
@@ -92,15 +101,36 @@ fn find(data: &Path) -> std::io::Result<(Vec<Returned>, usize)> {
     Ok((turns, unreadable))
 }
 
+// A folder on a share that is gone can take minutes to answer.
+fn name_worktree(root: PathBuf, cx: &mut Context<Axio>) {
+    let folder = root.clone();
+    let read = cx
+        .background_executor()
+        .spawn(async move { group::Linked::read(&folder) });
+    cx.spawn(async move |this, cx| {
+        let Some(linked) = read.await else { return };
+        let _ = this.update(cx, |app, cx| {
+            for turn in app.returned.iter_mut().filter(|turn| turn.root == root) {
+                turn.linked = Some(linked.clone());
+            }
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
 impl Axio {
     /// Follows every turn that no window follows. Call before projects open,
     /// so each turn is in its chat before another can start there.
-    pub fn pick_up_turns(&mut self) {
+    pub fn pick_up_turns(&mut self, cx: &mut Context<Self>) {
         let (found, unreadable) = match drafts::data_dir().and_then(|data| find(&data)) {
             Ok(found) => found,
             Err(e) => return self.fail(format!("Could not look for earlier turns. {e}")),
         };
         let turns: Vec<_> = found.iter().map(|t| t.chat.agent.latest_id).collect();
+        for turn in &found {
+            name_worktree(turn.root.clone(), cx);
+        }
         self.returned.extend(found);
         if unreadable > 0 {
             self.fail(format!("{unreadable} of the turns that ran while Axio was closed can’t be read. Their files stay in Axio’s data folder for a week."));

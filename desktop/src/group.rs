@@ -52,6 +52,12 @@ impl Linked {
             name,
         })
     }
+
+    /// Names the worktree while no folder of its repository is open.
+    pub fn label(&self) -> String {
+        let main = self.main.file_name().unwrap_or(self.main.as_os_str());
+        format!("{} · {}", main.to_string_lossy(), short(&self.name, 60))
+    }
 }
 
 const NAMED: usize = 8;

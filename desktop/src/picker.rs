@@ -2122,12 +2122,17 @@ mod tests {
         let turn = chat.agent.latest_id;
         let mut away = vec![meanwhile::Returned {
             root: "/work/shore".into(),
+            linked: None,
             chat,
         }];
         let projects = [Project::default()];
         let mut list = Picker::activity(&projects, &away);
         assert_eq!(list.entries[0].label, "shore · check the tide");
         assert!(matches!(list.choice(), Some(Command::Returned(id)) if id == turn));
+        // In a worktree it goes by the project's folder and the branch.
+        away[0].linked = Some(group::tests::linked("/work/reef", "fix-tide"));
+        let named = Picker::activity(&projects, &away);
+        assert_eq!(named.entries[0].label, "reef · fix-tide · check the tide");
         for (filter, count) in [
             (Filter::Running, 1),
             (Filter::Review, 0),

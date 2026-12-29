@@ -1377,6 +1377,7 @@ fn an_agents_change_while_the_project_was_closed_loses_neither_version() {
         }
         let mut away = Returned {
             root: root.to_path_buf(),
+            linked: None,
             chat: next,
         };
         let on_disk = || fs::read_to_string(root.join("README.md")).unwrap();

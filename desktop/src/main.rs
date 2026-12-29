@@ -885,7 +885,7 @@ impl Axio {
         app.load_words();
         app.load_last_choice();
         let reopen = app.find_place(cx);
-        app.pick_up_turns();
+        app.pick_up_turns(cx);
         cx.background_executor()
             .spawn(async {
                 if let (Ok(exe), Ok(data)) = (work::executable(), drafts::data_dir()) {
