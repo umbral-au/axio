@@ -851,18 +851,17 @@ impl ClaudeCode {
         let words = "This skill can allow more than a single step, which Axio never does. \
                      Go on without it.";
         respond(id, json!({ "behavior": "deny", "message": words }), out);
-        let skill = match some(&request["input"]["skill"]).map(|it| Raw::line(&it)) {
-            // The rest of the notice must fit behind it.
-            Some(name) => {
-                let name: String = name.unfiltered().chars().take(64).collect();
-                format!("the skill “{name}”")
-            }
+        let skill = match some(&request["input"]["skill"]) {
+            Some(name) => format!("the skill “{}”", Raw::line(&name).unfiltered()),
             None => "a skill".into(),
         };
-        out.notice(&format!(
+        let words = format!(
             "Claude Code wanted {skill}, which could then use tools without asking. \
-             Axio declined it. It still works in Claude Code itself."
-        ));
+             Axio declined it. Claude Code can do the same steps without it, one by one. \
+             The skill still works in Claude Code itself."
+        );
+        // Not as a line, which would be cut before its end.
+        out.events.push(Event::Notice(Raw::text(&words)));
     }
 
     fn questions(&mut self, id: &Value, request: &Value, from: Option<Helper>, out: &mut Output) {

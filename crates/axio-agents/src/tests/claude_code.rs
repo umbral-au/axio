@@ -722,7 +722,7 @@ fn a_yes_leaves_out_what_would_allow_more() {
 
 #[test]
 fn a_skill_that_asks_is_declined_as_it_can_allow_more() {
-    for access in [Access::Review, Access::Alone] {
+    for access in [Access::Read, Access::Review, Access::Alone] {
         let mut script = working(access);
         script.hear(uses("s", "Skill", json!({ "skill": "commit" })));
         let mut ask = asks("r", "Skill", json!({ "skill": "commit" }));
@@ -750,7 +750,7 @@ fn a_declined_skill_is_named_and_the_notice_stays_whole() {
         ),
         (
             json!({ "skill": long }),
-            &format!("the skill “{}”", &long[..64]),
+            &format!("the skill “{}…”", &long[1..TITLE_LIMIT]),
         ),
         (json!({}), "a skill"),
     ] {
@@ -758,7 +758,8 @@ fn a_declined_skill_is_named_and_the_notice_stays_whole() {
         script.hear(asks("r", "Skill", input));
         let words = format!(
             "Claude Code wanted {skill}, which could then use tools without asking. \
-             Axio declined it. It still works in Claude Code itself."
+             Axio declined it. Claude Code can do the same steps without it, one by one. \
+             The skill still works in Claude Code itself."
         );
         assert_eq!(script.take(), [Event::Notice(Raw::text(&words))]);
     }
