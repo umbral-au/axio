@@ -163,7 +163,14 @@ fn made_up() {
     let script = fs::read_to_string(place.join("script.json")).unwrap();
     let script: Vec<Value> = serde_json::from_str(&script).unwrap();
     let mut program = Program {
-        names: HashMap::from([("arguments".into(), flags(arguments))]),
+        names: HashMap::from([
+            ("arguments".into(), flags(arguments)),
+            // How a program names its folder and a file in it.
+            (
+                "own".into(),
+                json!({"folder": folder, "file": folder.join("notes.md")}),
+            ),
+        ]),
         place,
         input: std::io::stdin().lock().lines(),
         kept: VecDeque::new(),

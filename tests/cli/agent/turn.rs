@@ -242,10 +242,9 @@ fn a_whole_turn_leaves_exactly_this_record() {
 fn a_whole_turn_of_codex_is_told_in_the_same_words() {
     let w = Workspace::new();
     let mut script = codex::open();
-    let place = w.work().canonicalize().unwrap();
     script.extend([
         codex::command("c", "make tidy", "inProgress"),
-        codex::ask(7, "c", "make tidy", place.to_str().unwrap()),
+        codex::ask(7, "c", "make tidy", "$own/folder"),
         codex::answer(7),
         codex::command("c", "make tidy", "completed"),
         codex::text("m1", "All tidy."),
@@ -254,7 +253,14 @@ fn a_whole_turn_of_codex_is_told_in_the_same_words() {
     let mut turn = launch(&w, "codex", "review", &script);
     let asked = turn.asked(1);
     assert_eq!(asked["action"], "make tidy");
-    assert_eq!(asked["folder"], place.to_str().unwrap());
+    let place = w.work().canonicalize().unwrap();
+    let place = place.to_str().unwrap();
+    // Windows gives it a prefix that no program expects.
+    let place = place.strip_prefix(r"\\?\").unwrap_or(place);
+    assert_eq!(
+        (&asked["folder"], &asked["outside"]),
+        (&json!(place), &json!(false))
+    );
     // Codex says which folder it is and stays in it, so the same command
     // can be allowed again there.
     assert_eq!(
@@ -280,7 +286,10 @@ fn a_whole_turn_of_codex_is_told_in_the_same_words() {
         ]
     );
     assert_eq!(result(&events)["text"], "All tidy.");
-    let answers = heard(&w).into_iter().filter(|it| it["id"] == 7);
+    let heard = heard(&w).into_iter();
+    let mut start = heard.clone().filter(|it| it["method"] == "thread/start");
+    assert_eq!(start.next().unwrap()["params"]["cwd"], place);
+    let answers = heard.filter(|it| it["id"] == 7);
     assert_eq!(
         answers.collect::<Vec<_>>(),
         [json!({"id": 7, "result": {"decision": "accept"}})]

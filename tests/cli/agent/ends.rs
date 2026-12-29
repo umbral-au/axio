@@ -106,8 +106,7 @@ fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
     let ended = codex::command("c", line, "declined");
     for (then, declined) in [(&stopped, false), (&stopped, true), (&ended, true)] {
         let w = Workspace::new();
-        let folder = w.work().canonicalize().unwrap();
-        let ask = |request| codex::ask(request, "c", line, folder.to_str().unwrap());
+        let ask = |request| codex::ask(request, "c", line, "$own/folder");
         let mut script = codex::open();
         script.extend([
             codex::command("c", line, "inProgress"),
@@ -148,8 +147,7 @@ fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
 fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
     for (tried, told) in [(true, "interrupted"), (false, "not_run")] {
         let w = Workspace::new();
-        let folder = w.work().canonicalize().unwrap();
-        let mut ask = codex::ask(7, "c", "make tidy", folder.to_str().unwrap());
+        let mut ask = codex::ask(7, "c", "make tidy", "$own/folder");
         if tried {
             ask["say"]["params"]["approvalId"] = "sandbox-retry:1".into();
         }
