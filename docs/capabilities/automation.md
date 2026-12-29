@@ -722,8 +722,15 @@ permission modes keep working names until the first terminal release.
 ## AUT-034 · Hands-free voice mode
 
 - **Need.** Dictate a prompt or ask about work without sending a turn.
-- **Behaviour.** Choose dictation or a question before speaking. Dictation
-  edits only the focused draft. A question can read status, show the
+- **Behaviour.** Hold a key in the prompt to dictate, or choose dictation
+  or a question with a button before speaking. Dictation
+  edits only the focused draft. Words that arrive after the draft changed
+  are kept in memory to copy and are never inserted.
+  [Key tests](../../desktop/src/dictation_key.rs) tell the key from a
+  shortcut, [session tests](../../desktop/src/voice.rs) cover taps, late
+  words and a changed draft, and the
+  [key trial](../../desktop/tests/window/dictation.rs) holds it in a
+  hidden window without a microphone. A question can read status, show the
   selected or sole running turn in a project, or ask to stop the selected
   turn. Free-form
   questions can start a local conversation with optional spoken replies.
@@ -749,8 +756,8 @@ permission modes keep working names until the first terminal release.
   starts in agent mode. Showing the voice controls never starts capture.
   Separate trials use fixed text or generated speech by default. Using a
   microphone requires an explicit opt-in and a visible hold or an explicitly
-  started foreground conversation. macOS also checks for an existing
-  microphone grant. On Linux and Windows the OS controls device access.
+  started foreground conversation. macOS asks for the microphone only
+  after a click on the offer to do so. On Linux and Windows the OS controls device access.
   No background listening, screen capture or cloud fallback.
 - **Depends on.** AUT-037
 - **Acceptance.**

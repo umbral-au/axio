@@ -491,12 +491,24 @@ and final transcript acceptance remain separate decisions.
 
 The optional [voice controls](../desktop/src/voice.rs) separate dictation
 from questions. A final transcript can edit the original draft only
-while its selection and destination still match. At the time limit, only
+while its selection and destination still match. Otherwise the window
+keeps the words in memory for the user to copy and inserts nothing. Once
+a dictation is released, other commands leave its transcription alone.
+At the time limit, only
 dictation can finish as an edit. The Apple adapter stops capture as soon
-as the button comes up and waits up to 250 ms for the matching release
-event if the hardware state changed first. Explicit status requests
+as the button or key comes up and waits up to 250 ms for the matching release
+event if the hardware state changed first.
+
+The [dictation key](../desktop/src/dictation_key.rs) belongs to the prompt
+and works without entering local voice. A modifier counts only when it
+goes down alone, and any other key ends the hold without a message when
+it was brief. macOS and Windows report which of two modifiers was
+pressed. Linux does not, so it uses Control and Space. Axio asks macOS
+for the microphone only from the button that a refused hold shows. Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
-confirmation as the Stop button. [Local conversation](../desktop/src/conversation.rs)
+confirmation as the Stop button.
+
+[Local conversation](../desktop/src/conversation.rs)
 has no tool access. Generated replies cannot authorize an action.
 The [Apple speech adapter](../desktop/src/LocalSpeech.swift) and
 [portable adapter](../desktop/src/local/mod.rs) use generated input in

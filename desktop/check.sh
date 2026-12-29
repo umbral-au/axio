@@ -61,11 +61,13 @@ if sys.argv[2:] == ["--voice-window"]:
     for key in ["AXIO_SDL2", "AXIO_ESPEAK_NG", "AXIO_SPEEXDSP", "AXIO_VOSK"]:
         env[key] = str(empty)
     env.update(AXIO_DIR=str(root), AXIO_VOSK_MODEL=str(root), AXIO_VOICE_SOURCE="sample-conversation")
-    run = subprocess.run([app.resolve(), "--window-trial", "-", "--test-voice-settings"],
-                         cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    verify(run)
-    if b"Voice settings passed." not in run.stdout:
-        sys.exit("The voice settings trial did not finish.")
+    for option, done in [("--test-voice-settings", b"Voice settings passed."),
+                         ("--test-dictation", b"Dictation key passed.")]:
+        run = subprocess.run([app.resolve(), "--window-trial", "-", option],
+                             cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        verify(run)
+        if done not in run.stdout:
+            sys.exit(f"{option} did not finish.")
     sys.exit(0)
 
 project = root / "project"

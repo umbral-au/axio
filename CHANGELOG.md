@@ -15,6 +15,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 ### Added
 
+- [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
+  prompt in Desktop builds with voice. Hold right Option on a Mac, speak
+  and let go. If the draft changed before the words arrive, Axio keeps
+  them for you to copy. It offers to ask macOS for the microphone when you
+  first need it. Windows uses right Ctrl and Linux Ctrl+Space. Both still
+  need speech components that you install yourself.
+  ([#243](https://github.com/umbral-au/axio/pull/243))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists

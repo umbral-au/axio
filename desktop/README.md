@@ -157,9 +157,52 @@ are unsigned and the script publishes nothing.
 
 ## Local voice in the regular app
 
-Use `./desktop/build.sh --with-voice`. The app opens in agent mode. Choose
-**Voice** to see the local controls. This leaves the microphone off.
-**Hold to dictate** edits your draft. **Hold to ask** asks one local
+Use `./desktop/build.sh --with-voice`. The app opens in agent mode, where
+you can hold a key to dictate.
+
+### Hold a key to dictate
+
+Click in the prompt, hold the dictation key, speak and let go. Your words
+go in at the cursor as one edit, which you can undo. Axio never sends
+them for you.
+
+| System | Dictation key | Other choice |
+| --- | --- | --- |
+| macOS | Right Option | Ctrl+Space |
+| Windows | Right Ctrl | Ctrl+Space |
+| Linux | Ctrl+Space | None |
+
+Change it under **Settings → Dictation key** and save your preferences to
+keep it for new windows. macOS can use Ctrl+Space itself, often to switch
+the input source. Settings says so when it does. The key only works in
+the prompt, so the built-in terminal still receives Ctrl+Space.
+
+The first time on macOS, the row under the prompt offers **Allow
+microphone…**. macOS asks its own question only after you click that.
+Then hold the key again. If you said no, the same row opens System
+Settings.
+
+- **You press another key while holding.** Axio treats the key as part of
+  a shortcut or a typed character and drops the recording. A short tap
+  does nothing. Press Escape to cancel on purpose.
+- **You move on before the words arrive.** Axio still finishes them after
+  you let go. If you switched chats or changed the draft meanwhile, it
+  does not guess where they belong. It offers **Copy words** instead,
+  also in the command palette. They stay in memory until you copy or
+  dismiss them or close Axio.
+- **You leave the window while still holding.** The recording stops and
+  nothing goes in.
+
+Axio writes no audio to disk and no words to a log. Words in your draft
+are kept like text you type. On macOS the recognizer that comes with the
+system does the work on the Mac. On
+Windows and Linux dictation still needs the
+[local component settings](#windows-and-linux-local-voice-trial).
+
+### Talk and listen
+
+Choose **Voice** to see the other local controls. This leaves the
+microphone off. **Hold to dictate** edits your draft. **Hold to ask** asks one local
 question. **Start conversation** listens for successive questions while
 the window is active. Check the recording indicator and press Escape to
 cancel. Choose **Agent** to return to the regular composer and review a
@@ -167,7 +210,7 @@ draft before sending. Switching modes never sends a message.
 
 This build uses the microphone for a deliberate hold or conversation by
 default. Use **Settings → Voice setup** to check prerequisites. On macOS
-you need macOS 26 or later, installed speech assets and an existing grant.
+you need macOS 26 or later and installed speech assets.
 On Windows and Linux use the [local component settings](#windows-and-linux-local-voice-trial).
 For a dry run set `AXIO_VOICE_SOURCE=sample-conversation` before launch.
 The separate `--voice-local` trial below defaults to generated input.
@@ -376,14 +419,14 @@ conversation and finish recording or playback before sending.
 ### Use a microphone for a local trial
 
 Set `AXIO_VOICE_SOURCE=microphone` on the trial launch only if you want
-to use a microphone. This needs an existing microphone grant for the
-launch context. The app never requests permission or downloads a model.
-If either is missing, it refuses capture. A different launch context
-or a rebuilt app may have a different grant.
+to use a microphone. Axio offers to ask macOS for it when you first hold
+a control, and asks only if you accept. It never downloads a model. A
+rebuilt app may have to ask again.
 
 Choose **Start conversation** or hold a voice button with the pointer.
 For a hold, wait for
-**Recording**, speak, then release to finish. The shortcuts cannot turn on
+**Recording**, speak, then release to finish. The dictation key works the
+same way. The other shortcuts cannot turn on
 the microphone. Escape or leaving the window cancels. At about 29 seconds,
 dictation stops recording and tries to insert what it heard as one
 undoable edit. A question still times out after 30 seconds without
