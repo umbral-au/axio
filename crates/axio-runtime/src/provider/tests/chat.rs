@@ -182,6 +182,40 @@ fn a_configured_key_travels_only_in_the_authorization_header() {
     released(runtime);
 }
 
+/// Axio does not know whether an endpoint's model reads pictures.
+#[test]
+fn pictures_are_left_out() {
+    let server = Server::start(vec![Reply::stream(TEXT)]);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = local(&server, None);
+    let (turn, _) = turn();
+    let ended = turn.run_steps(
+        Prompt {
+            history: &shown(),
+            text: "And this?",
+            ..Prompt::default()
+        },
+        &[],
+        1,
+        |request, stream| provider.step(&runtime, request, stream),
+        |_| unreachable!("no tools"),
+        |_| Ok(()),
+    );
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let (_, body) = split(&server.request());
+    server.closed();
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        body["messages"],
+        json!([
+            {"role":"user", "content":"What is this?"},
+            {"role":"assistant", "content":"A shore."},
+            {"role":"user", "content":"And this?"},
+        ])
+    );
+    released(runtime);
+}
+
 #[test]
 fn sends_the_instructions_and_the_conversation_before_the_prompt() {
     let server = Server::start(vec![Reply::stream(TEXT)]);

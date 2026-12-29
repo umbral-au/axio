@@ -7,13 +7,14 @@
 //! header of this provider's own requests.
 
 use axio_anthropic::{
-    Busy, Decoder, Error as Wire, Input, MIN_BUDGET, Options, Reasoning, Thinking, Tool, encode,
+    Busy, Decoder, Error as Wire, Image, Input, MIN_BUDGET, Options, Reasoning, Thinking, Tool,
+    encode,
 };
 use axio_core::{Entry, Item, Status, Stop, Stream};
 
 use super::{
-    Class, Failure, Key, Outcome, Policy, Retry, checked_endpoint, open, post, retry, settle,
-    settled,
+    Class, Failure, Key, Outcome, Policy, Retry, checked_endpoint, images, open, post, retry,
+    settle, settled,
 };
 use crate::models;
 use crate::reasoning::Level;
@@ -195,7 +196,7 @@ impl Messages {
 
     /// Encodes the request: the instructions as the system prompt, then
     /// the conversation before the turn, the prompt and the turn's items.
-    /// Prompts and summaries go as user text; one that follows tool results
+    /// Prompts and summaries go as user text, a prompt after its pictures; one that follows tool results
     /// joins their user message, after them. The n-th reasoning item of the turn is the
     /// n-th thinking block this provider decoded in it; it is sent back only
     /// while its text is unchanged. Earlier turns' thinking is left out, as
@@ -212,14 +213,21 @@ impl Messages {
             })
             .collect();
         let mut input = Vec::with_capacity(request.history.len() + request.items.len() + 1);
+        let images = images(request.history, |media_type, data| Image {
+            media_type,
+            data,
+        });
+        let mut images = images.iter();
+        let mut shown: &[Image] = &[];
         for entry in request.history {
             match entry {
-                Entry::Prompt(text) | Entry::Summary(text) => input.push(Input::User(text)),
+                Entry::Pictures(_) => shown = images.next().map_or(&[], Vec::as_slice),
+                Entry::Prompt(text) | Entry::Summary(text) => input.push(user(&mut shown, text)),
                 Entry::Item(item) => push(&mut input, item, None),
                 _ => {}
             }
         }
-        input.push(Input::User(request.prompt));
+        input.push(user(&mut shown, request.prompt));
         let mut replay = self.replay.iter();
         for item in request.items {
             push(&mut input, item, Some(&mut replay));
@@ -251,6 +259,14 @@ pub fn budget(level: Level) -> u32 {
         Level::High => 16_384,
         Level::Xhigh => 24_576,
         Level::Max => 32_000,
+    }
+}
+
+/// A prompt with the pictures that came with it, if any still go along.
+fn user<'a>(images: &mut &'a [Image], text: &'a str) -> Input<'a> {
+    match std::mem::take(images) {
+        [] => Input::User(text),
+        images => Input::Shown { images, text },
     }
 }
 

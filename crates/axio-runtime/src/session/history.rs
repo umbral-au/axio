@@ -244,6 +244,7 @@ fn project(chain: &[&Record]) -> Branch {
                 attachments,
                 reads: attached,
                 model,
+                pictures,
             } => {
                 if let Some(spec) = model {
                     branch.model = Some(spec.clone());
@@ -252,6 +253,11 @@ fn project(chain: &[&Record]) -> Branch {
                     reads.seen.insert(&read.path, read.digest);
                 }
                 close(&mut branch.history);
+                if !pictures.is_empty() {
+                    branch
+                        .history
+                        .push(record.seq, Entry::Pictures(pictures.clone()));
+                }
                 branch
                     .history
                     .push(record.seq, Entry::Prompt(text.clone() + attachments));

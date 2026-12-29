@@ -15,6 +15,7 @@ use crate::usage::{self, Spent, Usage};
 
 mod history;
 mod listing;
+mod pictures;
 mod reads;
 mod undo;
 
@@ -148,6 +149,7 @@ fn records_of_every_kind_survive_a_reopen() {
             model: None,
             attachments: String::new(),
             reads: Vec::new(),
+            pictures: Vec::new(),
             text: "Fix the \"bug\"\n".into()
         }
     );
@@ -396,7 +398,8 @@ fn a_newer_format_opens_read_only_and_unchanged() {
                     model: None,
                     attachments: String::new(),
                     text: "hi".into(),
-                    reads: Vec::new()
+                    reads: Vec::new(),
+                    pictures: Vec::new()
                 },
             },
             Record {
@@ -709,6 +712,7 @@ fn each_step_is_committed_before_the_next_starts_and_before_tools_run() {
             model: None,
             attachments: String::new(),
             reads: Vec::new(),
+            pictures: Vec::new(),
             text: "read a.txt".into()
         }
     );

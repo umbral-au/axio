@@ -28,7 +28,7 @@ use std::fs::{File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use axio_core::{Event, Item, ItemId, Status, Stop};
+use axio_core::{Event, Item, ItemId, Picture, Status, Stop};
 use serde::{Deserialize, Serialize};
 
 mod blobs;
@@ -89,6 +89,8 @@ pub enum Body {
         model: Option<String>,
         attachments: String,
         reads: Vec<Seen>,
+        /// Their files are in the store's blob directory.
+        pictures: Vec<Picture>,
     },
     /// A finished item, in transcript order. A `done` result of a file
     /// call also names the file and the content the call left the model
@@ -977,7 +979,21 @@ impl Writer {
         reads: &[Seen],
         model: Option<&str>,
     ) -> Result<u64, Error> {
-        let seq = self.append(&Entry::Prompt(text, attachments, reads, model))?;
+        self.prompt_with_pictures(text, attachments, reads, model, &[])
+    }
+
+    /// Records a prompt and what is known about its pictures. Their files
+    /// have to be in the store before, so the log never names one that was
+    /// not kept.
+    pub fn prompt_with_pictures(
+        &mut self,
+        text: &str,
+        attachments: &str,
+        reads: &[Seen],
+        model: Option<&str>,
+        pictures: &[Picture],
+    ) -> Result<u64, Error> {
+        let seq = self.append(&Entry::Prompt(text, attachments, reads, model, pictures))?;
         self.items.clear();
         Ok(seq)
     }

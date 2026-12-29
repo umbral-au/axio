@@ -292,7 +292,7 @@ impl Chat {
         let outcome = encode(
             &options,
             &functions(request),
-            &transcript(request, Replay::Text),
+            &transcript(request, Replay::Text, &[]),
         )
         .map(Bytes::from)
         .map_err(|_| Outcome::Failed(Failure::Request));

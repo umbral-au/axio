@@ -18,10 +18,12 @@ use std::fmt;
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime};
 
-use axio_core::{Entry, Item, Registration, Stop, StopToken, Stream};
+use axio_core::{Entry, Item, Picture, Registration, Stop, StopToken, Stream};
 use axio_openai::{
-    Busy, Decoder, Error as Wire, Function, Input, Options, Reasoning, Usage, encode,
+    Busy, Decoder, Error as Wire, Function, Image, Input, Options, Reasoning, Usage, encode,
 };
+
+use base64::{Engine, engine::general_purpose::STANDARD};
 
 use crate::reasoning::Level;
 use crate::{Bytes, Cancel, Error, Kind, Phase, Request, Response, Runtime};
@@ -509,7 +511,11 @@ impl Responses {
     /// its text is unchanged and it carries encrypted content.
     fn body(&self, request: &axio_core::Request<'_>) -> Result<Vec<u8>, Failure> {
         let tools = functions(request);
-        let input = transcript(request, Replay::Encrypted(self.replay.iter()));
+        let images = images(request.history, |media_type, data| Image {
+            media_type,
+            data,
+        });
+        let input = transcript(request, Replay::Encrypted(self.replay.iter()), &images);
         let options = Options {
             model: &self.model,
             cache_key: self.cache_key.as_deref(),
@@ -558,26 +564,59 @@ enum Replay<'a> {
     Text,
 }
 
+/// The pictures a conversation carries, encoded for a request: one list
+/// for each [`Entry::Pictures`], in order. A picture without its file is
+/// left out.
+fn images<T>(history: &[Entry], image: impl Fn(&'static str, String) -> T) -> Vec<Vec<T>> {
+    let encoded = |picture: &Picture| {
+        let bytes = picture.bytes.as_deref()?;
+        Some(image(picture.format.media_type(), STANDARD.encode(bytes)))
+    };
+    history
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Pictures(pictures) => Some(pictures.iter().filter_map(encoded).collect()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The conversation before the turn, the prompt and the turn's items, as
-/// the OpenAI codecs take them. Prompts and summaries go as user messages.
-fn transcript<'a>(request: &'a axio_core::Request<'_>, mut replay: Replay<'a>) -> Vec<Input<'a>> {
+/// the OpenAI codecs take them. Prompts and summaries go as user messages,
+/// a prompt with its pictures from `images`.
+fn transcript<'a>(
+    request: &'a axio_core::Request<'_>,
+    mut replay: Replay<'a>,
+    images: &'a [Vec<Image>],
+) -> Vec<Input<'a>> {
     let mut input = Vec::with_capacity(request.history.len() + request.items.len() + 1);
     let mut earlier = match replay {
         Replay::Encrypted(_) => Replay::Encrypted([].iter()),
         Replay::Text => Replay::Text,
     };
+    let mut images = images.iter();
+    let mut shown: &[Image] = &[];
     for entry in request.history {
         match entry {
-            Entry::Prompt(text) | Entry::Summary(text) => input.push(Input::User(text)),
+            Entry::Pictures(_) => shown = images.next().map_or(&[], Vec::as_slice),
+            Entry::Prompt(text) | Entry::Summary(text) => input.push(user(&mut shown, text)),
             Entry::Item(item) => push(&mut input, item, &mut earlier),
             _ => {}
         }
     }
-    input.push(Input::User(request.prompt));
+    input.push(user(&mut shown, request.prompt));
     for item in request.items {
         push(&mut input, item, &mut replay);
     }
     input
+}
+
+/// A prompt with the pictures that came with it, if any still go along.
+fn user<'a>(images: &mut &'a [Image], text: &'a str) -> Input<'a> {
+    match std::mem::take(images) {
+        [] => Input::User(text),
+        images => Input::Shown { images, text },
+    }
 }
 
 /// Adds one finished item to the input, with its reasoning as `replay`
