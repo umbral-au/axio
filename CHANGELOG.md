@@ -50,6 +50,10 @@ adds its entry under Unreleased.
   asking cannot search, and while search is on Axio asks before every
   command. Not tried with a real provider yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [See the pull request](desktop/README.md#see-a-pull-request) of your
+  branch in Changes, through your own signed-in `gh`. Axio asks GitHub
+  only after a click
+  ([#255](https://github.com/umbral-au/axio/pull/255)).
 - [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
   a session with [`axio sessions delete ID`](README.md#sessions). Axio
   first shows what goes with it, such as pictures and saved command
