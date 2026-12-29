@@ -1547,6 +1547,8 @@ impl Agent {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let age = about.started.elapsed().unwrap_or_default();
         let sent = child.is_none().then_some(about.started);
+        // If nobody can tell, there is always more to read.
+        let written = run.recorded().unwrap_or(u64::MAX);
         let flight = Flight {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             started: Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
@@ -1560,7 +1562,7 @@ impl Agent {
             sent,
             kept,
             read: 0,
-            written: 0,
+            written,
             goes_on: None,
             stopped: None,
             error: (!about.known).then_some(UNREADABLE),
