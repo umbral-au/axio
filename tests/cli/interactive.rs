@@ -42,6 +42,9 @@ struct Model {
     light: Option<bool>,
     /// Private modes explicitly set (true) or reset (false).
     modes: Vec<(u16, bool)>,
+    /// Finished lines are being written: the editor and status line below
+    /// them are erased and not yet drawn again.
+    committing: bool,
     state: State,
     params: Vec<u8>,
     replies: Vec<u8>,
@@ -95,8 +98,14 @@ impl Model {
                 if let Ok(mode) = text.split(';').next().unwrap_or("").parse::<u16>() {
                     self.modes.retain(|&(set, _)| set != mode);
                     self.modes.push((mode, last == b'h'));
+                    if (mode, last) == (7, b'h') {
+                        self.committing = false;
+                    }
                 }
             }
+            // A frame that adds finished lines erases what is below them
+            // first and ends by drawing that with autowrap off.
+            (None, b'J') => self.committing = true,
             (None, b'c') => {
                 if self.mode(2031) == Some(true)
                     && let Some(light) = self.light
@@ -114,6 +123,11 @@ impl Model {
             }
             _ => {}
         }
+    }
+
+    /// Whether the output so far ends inside a frame.
+    fn painting(&self) -> bool {
+        self.committing || self.mode(7) == Some(false)
     }
 
     fn mode(&self, mode: u16) -> Option<bool> {
@@ -368,21 +382,25 @@ impl Session {
     }
 
     /// Waits until `done` holds for the contents, reading output meanwhile.
-    /// Autowrap is off while Axio paints, so a read that ends there shows
-    /// only part of a frame.
+    /// A read can end anywhere, so a screen that shows only part of a
+    /// frame is not judged.
     fn until(&mut self, what: &str, done: impl Fn(&str) -> bool) {
+        self.until_screen(what, |contents, _| done(contents));
+    }
+
+    fn until_screen(&mut self, what: &str, done: impl Fn(&str, &vt100::Screen) -> bool) {
         let deadline = Instant::now() + WATCHDOG;
         loop {
             self.pump();
             let contents = self.contents();
-            if self.model.mode(7) != Some(false) && done(&contents) {
+            if !self.model.painting() && done(&contents, self.screen.screen()) {
                 return;
             }
             if let Some(status) = self.child.try_wait().unwrap() {
                 self.status = Some(status);
                 self.pump();
                 let contents = self.contents();
-                if done(&contents) {
+                if done(&contents, self.screen.screen()) {
                     return;
                 }
                 panic!("the session exited ({status}) before {what}:\n{contents}");
@@ -420,6 +438,20 @@ impl Session {
 
     fn shows(&mut self, text: &str) {
         self.until(text, |contents| contents.contains(text));
+    }
+
+    /// Waits for the cursor to show right after this text. A frame places
+    /// the cursor last, once its text is drawn.
+    fn cursor_after(&mut self, text: &str) {
+        self.until_screen(&format!("the cursor after {text}"), |_, screen| {
+            let (row, column) = screen.cursor_position();
+            let before = screen.rows(0, column).nth(usize::from(row));
+            !screen.hide_cursor() && before.is_some_and(|before| before.ends_with(text))
+        });
+    }
+
+    fn cursor_hidden(&mut self) {
+        self.until_screen("the cursor to hide", |_, screen| screen.hide_cursor());
     }
 
     /// Waits for the turn to end: the footer's stop hint goes away.
@@ -1218,15 +1250,13 @@ fn without_a_model_the_session_says_so_and_keeps_the_draft() {
     // Help names how to choose a model, the providers' keys and user
     // endpoints. Rows wrap
     // anywhere, so whitespace is left out of the comparison.
-    let squeeze = |text: &str| text.split_whitespace().collect::<String>();
-    let notice = squeeze(&session.contents());
     for part in [
         "Set AXIO_MODEL or the model setting",
         "anthropic:ID runs on Anthropic with the key in ANTHROPIC_API_KEY",
         "NAME:ID on the endpoint NAME in your user settings",
         "on OpenAI with the key in OPENAI_API_KEY",
     ] {
-        assert!(notice.contains(&squeeze(part)), "{part}: {notice}");
+        shows_wrapped(&mut session, part);
     }
     session.send(b"Say hello\r");
     session.until("the notice again", |contents| {
@@ -1402,17 +1432,10 @@ fn an_overflow_compacts_and_the_request_is_sent_once_more_and_context_use_shows(
     // neither the unknown cost nor the unknown window: `/usage` says so.
     shows_wrapped(&mut session, "out · context 529 tokens");
     assert!(!session.contents().contains("window unknown"));
-    session.type_until(b"/usage\r", "Usage");
-    session.idle();
-    let screen = session.contents();
-    assert!(
-        screen.contains("Turn:") && screen.contains("Session:"),
-        "{screen}"
-    );
-    assert!(
-        screen.contains("Context: 529 tokens (window unknown)"),
-        "{screen}"
-    );
+    session.send(b"/usage\r");
+    for line in ["Turn:", "Session:", "Context: 529 tokens (window unknown)"] {
+        session.shows(line);
+    }
     session.send(b"\x04");
     assert!(session.exit().success());
     let mut requests = Vec::new();
@@ -1447,10 +1470,7 @@ fn the_turn_line_shows_context_use_against_the_window() {
     session.send(b"\x04");
     assert!(session.exit().success());
     let mut resumed = Session::launch(&workspace, None, &["--continue"], &vars);
-    resumed.type_until(b"/usage\r", "Usage");
-    resumed.idle();
-    let totals = resumed.contents();
-    assert!(totals.contains("Session: 830 tokens in"), "{totals}");
+    resumed.type_until(b"/usage\r", "Session: 830 tokens in");
     resumed.send(b"\x04");
     assert!(resumed.exit().success());
     workspace.put("slow.json", r#"{"replies":[[{"pause_ms":20000}]]}"#);
@@ -1461,9 +1481,7 @@ fn the_turn_line_shows_context_use_against_the_window() {
         &[],
     );
     busy.type_until(b"Wait\r", "Waiting for reply");
-    busy.type_until(b"/usage\r", "Usage");
-    let screen = busy.contents();
-    assert!(screen.contains("Session: 830 tokens in"), "{screen}");
+    busy.type_until(b"/usage\r", "Session: 830 tokens in");
     busy.type_until(b"\x03", "Stopped.");
     busy.send(b"\x04");
     assert!(busy.exit().success());
@@ -1988,6 +2006,7 @@ fn colour_reports_refresh_a_live_draft_and_respect_no_color() {
                 if light { "draft2" } else { "draft21" },
             );
             session.type_until(b"\x15redraw", "› redraw");
+            session.cursor_after("› redraw");
             let raw = session.model.capture.take().unwrap();
             let raw = String::from_utf8_lossy(&raw);
             assert_eq!(raw.contains("\x1b]11;?"), !disabled);
@@ -2119,6 +2138,7 @@ fn focused_reviews_and_pickers_replace_the_empty_composer() {
     let screen = session.contents();
     assert!(screen.find("deepseek-v4.1-flash").unwrap() < screen.find("kimi-k3").unwrap());
     session.type_until(b"flash", "Filter › flash");
+    session.cursor_after("Filter › flash");
     let screen = session.screen.screen();
     let (row, column) = screen.cursor_position();
     let filter = screen.rows(0, COLS).nth(usize::from(row)).unwrap();
@@ -2242,9 +2262,10 @@ fn unconfigured_status_gives_a_next_step_instead_of_naming_a_model() {
         screen.contains("No model · /provider") && screen.contains("axio-dev auth set"),
         "{screen}"
     );
-    session.type_until(b"/status\r", "Workspace:");
+    session.type_until(b"/status\r", "Model: No model · /provider");
+    // The last line, so the whole status is there to read.
+    session.shows("/status fields changes the footer");
     let status = session.contents();
-    assert!(status.contains("Model: No model · /provider"), "{status}");
     assert!(
         !status.contains("send a prompt to start recording"),
         "{status}"
