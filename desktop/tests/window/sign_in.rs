@@ -51,6 +51,13 @@ async fn ended(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, row: usize) {
+    for _ in 0..row {
+        list_key(handle, cx, "down");
+    }
+    list_key(handle, cx, "enter");
+}
+
 /// The model chosen last goes to the next project and the next start of Axio,
 /// until the user clears their settings.
 fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
@@ -128,11 +135,24 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
     says(handle, cx, "Signed in to ChatGPT. Choose a model").await;
 
+    // Web search ends with the model that the user agreed to pay for it.
+    pick(handle, cx, openai);
+    handle
+        .update(cx, |app, _, _| {
+            let agent = &mut app.project_mut().chat_mut().agent;
+            assert!(agent.offers_web_search());
+            agent.set_web_search(true);
+        })
+        .unwrap();
+    act(handle, cx, Command::Model);
+    until(handle, cx, "the models", |app| app.picker.is_some()).await;
+    pick(handle, cx, 0);
+    told(handle, cx, "Web search is off now").await;
+
     // A model that needs a key offers the plan next to the key.
-    for _ in 0..openai {
-        list_key(handle, cx, "down");
-    }
-    list_key(handle, cx, "enter");
+    act(handle, cx, Command::Model);
+    until(handle, cx, "the models", |app| app.picker.is_some()).await;
+    pick(handle, cx, openai);
     handle
         .read_with(cx, |app, _| {
             let model = app.project().chat().agent.choice.model.as_deref();

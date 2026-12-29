@@ -21,7 +21,7 @@ impl List {
     pub fn note(self) -> &'static str {
         match self {
             Self::Models => {
-                "Choosing sends nothing. New chats use it too. To use an unlisted model, type PROVIDER:ID."
+                "Choosing sends nothing. New chats here use it too. To use an unlisted model, type PROVIDER:ID."
             }
             Self::Levels => "Choosing sends nothing. It applies from this chat's next turn.",
         }
@@ -344,7 +344,9 @@ impl Axio {
         if self.index == 0 || self.project().chat().agent.running() || work::scripted() {
             return;
         }
-        let choice = &mut self.project_mut().chat_mut().agent.choice;
+        let agent = &mut self.project_mut().chat_mut().agent;
+        let before = agent.choice.clone();
+        let choice = &mut agent.choice;
         let dropped = match pick {
             Pick::Levels => return self.open_choice(List::Levels, None, window, cx),
             Pick::Model(list, model) => list.select(choice, model),
@@ -354,12 +356,13 @@ impl Axio {
             }
         };
         let choice = choice.clone();
-        let said = dropped.unwrap_or_else(|| {
-            format!(
-                "This chat and new ones use {}. Nothing sent.",
-                choice.label()
-            )
+        let mut said = dropped.unwrap_or_else(|| {
+            let label = choice.label();
+            format!("This chat and new ones here use {label}. Nothing sent.")
         });
+        if agent.search_ends(&before) {
+            said += " Web search is off now, because this model pays for it in another way.";
+        }
         if self.remember_choice(&choice) {
             self.tell(said);
         } else {

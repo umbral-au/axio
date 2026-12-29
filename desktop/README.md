@@ -1480,7 +1480,7 @@ it off or close the project. A new chat starts without it.
   which can be out of date. Only Axio counts them there, so within one reply
   it can stop a sixth search only after it has started. The reply then ends
   unfinished, and Axio says why. Opening a page counts as a search too.
-  The pages it used are linked in the reply and not under each search.
+  The reply links the pages it cites. They are not listed under each search.
 - What a search finds counts as tokens too, and can count again at each
   further step of the same answer. Later messages do not send it again:
   they keep the answer and its links, not the pages.
@@ -1494,6 +1494,8 @@ it off or close the project. A new chat starts without it.
   without asking cannot search. If you change a chat to **Work without
   asking**, its web search goes off and Axio says so. While search is on,
   Axio also asks before each command that you allowed in the chat.
+- If you change from a model on your plan to one with a key, or back, web
+  search goes off, because what you agreed to no longer fits.
 - If a reply breaks off after a search, Axio does not send your message
   again by itself, since the search was billed. It says so, and the cost
   shows as unknown.

@@ -2990,6 +2990,30 @@ fn a_chat_offers_web_search_for_a_plan_and_for_a_key() {
 }
 
 #[test]
+fn web_search_ends_when_another_model_pays_for_it_in_another_way() {
+    let (key, plan) = (Some("openai:gpt-tide"), Some("chatgpt:gpt-tide"));
+    for (before, after, ends) in [
+        (key, plan, true),
+        (plan, key, true),
+        (plan, None, true),
+        (key, Some("anthropic:claude-reef"), false),
+        (plan, Some("chatgpt:gpt-reef"), false),
+        // The question without a model described both.
+        (None, plan, false),
+        (None, key, false),
+    ] {
+        let mut agent = Agent::default();
+        agent.choice.model = before.map(str::to_owned);
+        agent.set_web_search(true);
+        let old = agent.choice.clone();
+        agent.choice.model = after.map(str::to_owned);
+        assert_eq!(agent.search_ends(&old), ends, "{before:?} to {after:?}");
+        assert_eq!(agent.web_search(), !ends);
+        assert!(!agent.search_ends(&old), "it says so once");
+    }
+}
+
+#[test]
 fn web_search_belongs_to_one_chat_and_ends_with_work_without_asking() {
     let mut p = crate::Project::default();
     let agent = &mut p.chat_mut().agent;

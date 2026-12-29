@@ -1640,6 +1640,14 @@ impl Agent {
         self.web = on && self.access != Some(Mode::Alone);
     }
 
+    /// Switches web search off when the model the user chose after `before`
+    /// pays for it in another way than the one they agreed to. True if so.
+    #[must_use]
+    pub fn search_ends(&mut self, before: &crate::choice::Choice) -> bool {
+        let plan = before.on_plan();
+        plan.is_some() && plan != self.choice.on_plan() && std::mem::take(&mut self.web)
+    }
+
     /// How many commands run in this chat without a question, in words.
     pub fn allowed(&self) -> Option<String> {
         match self.allowed.len() {

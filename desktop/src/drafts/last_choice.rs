@@ -33,7 +33,9 @@ pub(super) fn save(data: &Path, choice: &Choice) -> io::Result<()> {
         };
     }
     let mut store = Store::acquire(data, None, FILE, dir)?;
-    store.document(CAP)?;
+    // A damaged file holds nothing to keep. Reading it only says which file
+    // this one replaces.
+    let _ = store.document(CAP);
     let mut doc = choice.json();
     doc["project"] = json!(store.id());
     doc["version"] = json!(1);
@@ -81,6 +83,20 @@ mod tests {
         save(&base, &Choice::default()).unwrap();
         assert_eq!(read(&base).unwrap(), Choice::default());
         assert!(!base.join("desktop/model/local/last.json").exists());
+    }
+
+    #[test]
+    fn the_next_choice_replaces_a_damaged_file() {
+        let base = fixture();
+        let choice = Choice {
+            model: Some("chatgpt:gpt-tide".into()),
+            reasoning: None,
+        };
+        save(&base, &choice).unwrap();
+        fs::write(base.join("desktop/model/local/last.json"), "{").unwrap();
+        assert!(read(&base).is_err());
+        save(&base, &choice).unwrap();
+        assert_eq!(read(&base).unwrap(), choice);
     }
 
     #[test]

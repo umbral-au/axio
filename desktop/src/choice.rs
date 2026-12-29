@@ -31,6 +31,12 @@ impl Choice {
         )
     }
 
+    /// Whether the chosen model goes with the user's ChatGPT plan, or `None`
+    /// while the CLI's settings decide.
+    pub fn on_plan(&self) -> Option<bool> {
+        self.model.as_deref().map(on_plan)
+    }
+
     pub fn json(&self) -> Value {
         serde_json::json!({"model":self.model,"reasoning":self.reasoning})
     }
@@ -384,15 +390,12 @@ impl Plan {
         let plan = on_plan(&self.spec);
         if !self.web_search {
             let why = if plan {
-                format!(
-                    "OpenAI's documentation does not list web search for {}.",
-                    self.spec
-                )
+                format!("OpenAI doesn't list web search for {}.", self.spec)
             } else {
                 format!("{} can't search the web through Axio.", self.spec)
             };
             return Err(format!(
-                "{why} Choose another model or switch web search off for this chat."
+                "{why} Choose another model or switch web search off."
             ));
         }
         self.detail += "\nWeb search: on, at most 5 searches for this message";
