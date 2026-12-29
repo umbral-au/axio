@@ -113,10 +113,10 @@ fn a_value_cannot_become_an_option() {
 }
 
 #[test]
-fn only_a_sandbox_counts_as_reading_only() {
-    let abilities = |agent: Agent| agent.driver(setup(Access::Read)).abilities();
-    assert!(!abilities(Agent::ClaudeCode).read_only);
-    assert!(abilities(Agent::Codex).read_only);
+fn no_agent_promises_to_only_read() {
+    for agent in Agent::ALL {
+        assert!(!agent.driver(setup(Access::Read)).abilities().read_only);
+    }
 }
 
 #[test]
@@ -276,6 +276,10 @@ fn every_failure_has_one_next_step() {
         assert_eq!(agent.next_step(Completed), None);
         assert_eq!(agent.next_step(Interrupted), None);
         assert_eq!(agent.next_step(Unattended), None);
+        assert_eq!(
+            agent.next_step(CannotReadOnly).unwrap(),
+            "Choose Review actions, or Axio's own agent for Read only."
+        );
         for cause in [
             Limit,
             NotSignedIn,

@@ -38,7 +38,9 @@ not describe in full cannot be allowed by hand. Claude Code goes only by
 the person's own settings: hooks, rules, tool servers and skills that a
 repository brings stay off until a person can agree to them. The project's
 `CLAUDE.md` is not loaded either, nor what the person set for that folder
-alone. Its
+alone. A command that the person's own Codex rules allow, or the rules of a
+project they trust in Codex, runs without a question and outside the
+sandbox, in every mode, so Codex cannot promise to only read. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 
@@ -683,9 +685,11 @@ answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
 step asks for the same under a new number or for another reason. In a
-read-only turn the process declines every request itself. That mode is
-enforced by a sandbox in Codex. In Claude Code it only limits what the agent
-is told and given, which is why such a turn holds the folder alone too.
+read-only turn the process declines every request itself. No agent can
+promise that nothing changes then, which is why such a turn holds the folder
+alone too. In Claude Code the mode only limits what the agent is told and
+given. Codex runs its commands in a closed sandbox, but not those that a rule
+allows.
 
 Everything the agent says is cut to a limit, stripped of control characters
 and [filtered](../src/agent/filter.rs) for credentials before it is written.

@@ -1573,6 +1573,9 @@ impl Axio {
                     Command::CommitStaged,
                 ));
             }
+            for (label, hint, command) in self.pull_commands() {
+                picker.entries.push(Entry::new(label, hint, command));
+            }
             if let Some(target) = self.project().index_target(self.index) {
                 picker.entries.push(Entry::new(
                     target.label().into(),

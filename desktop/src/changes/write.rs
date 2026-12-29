@@ -21,8 +21,7 @@ fn search(cmd: &mut Command, root: &Path, path: &std::ffi::OsStr) {
     }
 }
 
-#[cfg(any(test, not(feature = "navigation-trial")))]
-fn external(root: &Path, p: &Path) -> bool {
+pub(super) fn external(root: &Path, p: &Path) -> bool {
     p.is_absolute()
         && !p.starts_with(root)
         && p.canonicalize().is_ok_and(|path| {
@@ -235,7 +234,7 @@ fn execute(
 }
 
 #[cfg(windows)]
-mod job {
+pub(super) mod job {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
