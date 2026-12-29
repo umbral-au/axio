@@ -1,4 +1,5 @@
 use super::*;
+use crate::drafts::tests::{store, stored};
 use crate::project::{FollowUp, MAX_FOLLOW_UPS, fixture};
 use crate::saved::Saved;
 
@@ -20,21 +21,6 @@ fn queue(p: &mut Project, text: &str) {
 
 fn texts(chat: &Chat) -> Vec<&str> {
     chat.follow_ups.iter().map(|f| &*f.text).collect()
-}
-
-fn stored(path: &Path) -> String {
-    let raw = fs::read(path).unwrap();
-    #[cfg(windows)]
-    let raw = windows::protect(raw, false).unwrap();
-    String::from_utf8(raw).unwrap()
-}
-
-fn store(path: &Path, text: &str) -> Vec<u8> {
-    let bytes = text.as_bytes().to_vec();
-    #[cfg(windows)]
-    let bytes = windows::protect(bytes, true).unwrap();
-    fs::write(path, &bytes).unwrap();
-    bytes
 }
 
 fn copies(path: &Path) -> Vec<Vec<String>> {

@@ -87,7 +87,10 @@ in the target architecture. The user-facing behaviour is in
   time. A click counts once the text has been on screen in
   the front window for 700 ms, and a held key never does (tests in
   `desktop/src/question.rs`, and `decide` and `commands` in
-  `desktop/tests/window/agents.rs`).
+  `desktop/tests/window/agents.rs`). A question that gives a chat rights,
+  or deletes a chat, a file or edits, starts on the button that does
+  nothing on every system, so a stray key does neither
+  (`desktop/tests/window/rights.rs`).
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash
   of the policy. A command's prompt offers `Yes, once`, `Yes for this
@@ -986,7 +989,8 @@ in the target architecture. The user-facing behaviour is in
 - **Stage.** 06 · **Status.** Partially implemented: in Axio Desktop an
   approval waits when the app closes or crashes, and the next launch offers
   it again. Nothing runs without a new answer, unless the user chose to let
-  a turn that works without asking go on as they quit
+  a turn that works without asking go on as they quit. After a crash they
+  can let it go on from the next question, and the one that waits stays
   (`working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice`,
   `a_choice_that_cannot_be_read_counts_as_no` and
   `a_choice_covers_the_questions_the_app_had_not_shown` in

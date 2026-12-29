@@ -4,7 +4,7 @@
 use super::*;
 use crate::project::Chat;
 use crate::saved::delete::{self, Outcome, Unsent};
-use crate::{Axio, Context, PromptLevel, Window, ask, work};
+use crate::{Axio, Context, Window, decision, work};
 
 /// A chat on its way out. The rest is what only the disk had about it, for the
 /// case that the chat stays after all.
@@ -226,11 +226,11 @@ impl Axio {
                     return None;
                 };
                 let chat = p.chat();
-                let answer = ask::choose(
-                    PromptLevel::Warning,
+                let answer = decision::ask_or(
+                    "Keep chat",
                     &format!("Delete “{}” for good?", chat.label()),
                     &delete::question(contents.as_ref(), unsent),
-                    vec![(None, "Keep chat"), (Some(()), "Delete chat")],
+                    vec![("Delete chat", ())],
                     window,
                     cx,
                 );
@@ -352,14 +352,21 @@ mod tests {
         }
     }
 
-    /// Every file under `dir` in one text.
-    fn everything(dir: &Path) -> String {
+    /// All that Desktop keeps in one text. The data folder of a test also holds
+    /// the plain files of a made-up project, which Windows could not unseal.
+    fn everything(data: &Path) -> String {
+        under(&data.join("desktop"))
+    }
+
+    /// A lease is always empty, and Windows refuses to read it while its store
+    /// is open.
+    fn under(dir: &Path) -> String {
         let mut text = String::new();
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                text += &everything(&path);
-            } else {
+                text += &under(&path);
+            } else if !path.ends_with(".lease") {
                 text += &kit::stored(&path);
             }
         }

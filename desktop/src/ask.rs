@@ -15,7 +15,7 @@ pub fn allowed() -> bool {
 pub fn draw_questions(cx: &mut App) {
     #[cfg(any(target_os = "linux", feature = "navigation-trial"))]
     if cfg!(target_os = "linux") || !allowed() {
-        cx.set_prompt_builder(crate::decision::prompt);
+        crate::decision::everywhere(cx);
     }
     #[cfg(not(any(target_os = "linux", feature = "navigation-trial")))]
     let _ = cx;

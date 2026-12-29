@@ -3,9 +3,12 @@
 use super::*;
 use project::Chat;
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 // A longer list would push the buttons off a small screen.
 const LISTED: usize = 8;
+// Reading a long turn takes far less. The window does not move meanwhile.
+const READING: Duration = Duration::from_secs(1);
 const TERMINALS: &str = "Open terminals will close and their running commands will stop.";
 
 /// An agent at work, as the question names it.
@@ -210,7 +213,7 @@ impl Axio {
             }
             let _ = this.update_in(cx, |app, window, cx| {
                 if let Some((asked, keep)) = answer
-                    && app.finish_closing(&unavailable, &asked, keep)
+                    && app.finish_closing(&unavailable, &asked, keep, window)
                 {
                     window.remove_window();
                 }
@@ -230,7 +233,7 @@ impl Axio {
     }
 
     // Asks about the turns at work now, and names them for the answer, which
-    // is whether they go on.
+    // is whether they keep working.
     fn ask_about_agents(
         &self,
         window: &mut Window,
@@ -246,12 +249,8 @@ impl Axio {
         } else {
             "Stop them"
         };
-        let offers = vec![
-            (None, "Cancel"),
-            (Some(false), stop),
-            (Some(true), "Keep working"),
-        ];
-        let reply = ask::choose(PromptLevel::Warning, &title, &detail, offers, window, cx);
+        let answers = vec![(stop, false), ("Keep working", true)];
+        let reply = decision::ask(&title, &detail, answers, window, cx);
         let turns = agents.iter().map(|a| a.turn).collect();
         Some((turns, reply))
     }
@@ -262,6 +261,7 @@ impl Axio {
         unavailable: &BTreeSet<PathBuf>,
         asked: &BTreeSet<u64>,
         keep: bool,
+        window: &Window,
     ) -> bool {
         if self
             .projects
@@ -278,8 +278,12 @@ impl Axio {
             self.fail("Another turn started. Workspace kept open. Close it again to choose what your agents do.");
             return false;
         }
-        if keep && !self.keep_agents() {
-            self.fail("Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder.");
+        if keep && let Err(e) = self.keep_agents(window) {
+            self.fail(if e.kind() == std::io::ErrorKind::WouldBlock {
+                "Axio hasn’t read all that your agents did yet, so it stays open and they go on as before. Try again in a moment."
+            } else {
+                "Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder."
+            });
             return false;
         }
         for chat in self.chats_mut() {
@@ -294,24 +298,26 @@ impl Axio {
     }
 
     // Records the choice for every turn, or for none of them.
-    fn keep_agents(&mut self) -> bool {
-        // Axio still sees here which files have unsaved edits. The engine won't.
-        for p in &mut self.projects {
-            for chat in &mut p.work.chats {
-                chat.agent.pump();
-                chat.agent.approve_unasked(|path| {
+    fn keep_agents(&mut self, window: &Window) -> std::io::Result<()> {
+        let end = Instant::now() + READING;
+        let front = self.shows_chat(window).then_some(self.index);
+        for (i, p) in self.projects.iter_mut().enumerate() {
+            for (n, chat) in p.work.chats.iter_mut().enumerate() {
+                let writes = chat.agent.writes();
+                let ended = chat.catch_up(end, (Some(i), n) == (front, p.selected), |path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
+                p.stale |= ended || chat.agent.writes() != writes;
             }
         }
         for turn in &mut self.returned {
-            turn.pump();
+            turn.catch_up(end);
         }
         let kept = self
             .chats()
             .filter(|c| c.agent.target().is_some())
-            .all(|c| c.agent.keep().is_ok());
-        if !kept {
+            .try_for_each(|c| c.agent.keep());
+        if kept.is_err() {
             for chat in self.chats_mut() {
                 chat.agent.forget_choice();
             }
@@ -346,9 +352,50 @@ impl Axio {
     }
 }
 
+impl Chat {
+    // Reads all that the running turn did by now, for a window that is about
+    // to close and may stay open after all. The work loop then never sees the
+    // turn end, so what follows from that happens here. True if it ended.
+    fn catch_up(&mut self, end: Instant, shown: bool, unsaved: impl Fn(&str) -> bool) -> bool {
+        let running = self.agent.running();
+        self.agent.catch_up(end);
+        // Axio still sees here which files have unsaved edits. The engine won't.
+        self.agent.approve_unasked(unsaved);
+        let ended = running && !self.agent.running();
+        if ended {
+            self.turn_ended();
+            self.unread = !shown && !self.moves_on();
+        }
+        ended
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turn_that_ends_while_quitting_still_counts_if_axio_stays_open() {
+        use crate::agent::tests::{left_behind, whole_turn};
+        for shown in [true, false] {
+            let data = project::fixture();
+            let turn = whole_turn("reef", "High.");
+            let (dir, engine) = left_behind(&data, Some(agent::Mode::Review), None, &turn);
+            let mut chat = Chat::default();
+            chat.agent.attach(&dir).unwrap();
+            chat.turn_started();
+            let next = project::FollowUp::new("And the low tide?", drafts::now());
+            chat.follow_ups.push_back(next);
+            drop(engine);
+            let end = Instant::now() + Duration::from_secs(5);
+            while !chat.catch_up(end, shown, |_| false) {
+                assert!(chat.agent.running() && Instant::now() < end);
+            }
+            assert!(!chat.queue_paused(), "the queue does not go on");
+            assert!(matches!(chat.flow, work::queue::Flow::Due));
+            assert_eq!(chat.unread, !shown);
+        }
+    }
 
     fn agent(project: &str, stance: &'static str, alone: bool, asks: bool) -> AtWork {
         AtWork {

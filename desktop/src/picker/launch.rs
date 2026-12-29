@@ -263,34 +263,29 @@ impl Axio {
             Some(plan) => format!("Send via {} in a new worktree?", plan.model()),
             None => "Run the offline fixture in a new worktree?".into(),
         };
-        let mut buttons = vec![PromptButton::cancel("Cancel")];
-        buttons.extend(modes.iter().map(|mode| {
-            PromptButton::new(match mode {
-                _ if modes.len() == 1 => "Create and send",
-                agent::Mode::ReadOnly => "Read only",
-                agent::Mode::Review => "Review actions",
-                agent::Mode::Alone => "Work without asking",
-            })
-        }));
-        // On macOS Space uses the last button, so it must not send.
-        buttons.push(PromptButton::new("Change name…"));
+        let label = |mode| match mode {
+            _ if modes.len() == 1 => "Create and send",
+            agent::Mode::ReadOnly => "Read only",
+            agent::Mode::Review => "Review actions",
+            agent::Mode::Alone => "Work without asking",
+        };
+        let sends = modes.iter().map(|&mode| (label(mode), Some(mode)));
+        let answers = sends.chain([("Change name…", None)]).collect();
         let text = self.note_limit(detail(&facts, &modes, launch.plan.as_ref()));
-        let answer = window.prompt(PromptLevel::Warning, &title, Some(&text), &buttons, cx);
+        let answer = decision::ask(&title, &text, answers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let choice = answer.await.unwrap_or(0);
+            let choice = answer.await;
             let _ = this.update_in(cx, move |app, w, cx| {
                 app.confirming = false;
                 cx.notify();
-                if choice == 0 {
-                    return;
-                }
+                let Some(mode) = choice else { return };
                 if !app.holds(&launch, w) {
                     app.tell(app.whereabouts(&launch));
                     return;
                 }
-                match modes.get(choice - 1) {
-                    Some(&mode) => app.create_launch(launch, facts, mode, w, cx),
+                match mode {
+                    Some(mode) => app.create_launch(launch, facts, mode, w, cx),
                     None => app.name_launch(launch, facts.task.branch, None, w, cx),
                 }
             });

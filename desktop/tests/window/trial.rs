@@ -1201,19 +1201,17 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(cx, Command::DeclineNote(other_run, other_request));
     let note = "Please show alternatives instead 🐚";
     for attempt in 0..3 {
-        handle
-            .update(cx, |app, w, cx| {
-                if attempt != 1 {
-                    app.field.set(note, 25, 0, "", cx);
-                }
-                assert_eq!(app.field.text(), note);
-                app.choose(w, cx);
-                assert!(app.confirming && w.has_active_prompt());
-                if attempt == 1 {
-                    app.field.set("changed during confirmation", 25, 0, "", cx);
-                }
-            })
-            .unwrap();
+        crate::runner::shipped(handle, cx, |app, w, cx| {
+            if attempt != 1 {
+                app.field.set(note, 25, 0, "", cx);
+            }
+            assert_eq!(app.field.text(), note);
+            app.choose(w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+            if attempt == 1 {
+                app.field.set("changed during confirmation", 25, 0, "", cx);
+            }
+        });
         interaction::draw(handle, cx);
         if attempt != 0 {
             list_key(handle, cx, "tab");

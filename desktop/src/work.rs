@@ -295,6 +295,14 @@ impl Axio {
             cx.defer_in(window, move |_, window, _| window.set_window_title(&title));
         }
     }
+    /// Whether the user can see the selected chat, so that a reply there needs
+    /// no mark.
+    pub fn shows_chat(&self, window: &Window) -> bool {
+        window.is_window_active()
+            && self.picker.is_none()
+            && !self.work().expanded
+            && (self.project().dock.is_none() || !self.compact(window))
+    }
     pub fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return;
@@ -308,10 +316,7 @@ impl Axio {
                     .await;
                 let Ok(next) = this.update_in(cx, |app, window, cx| {
                     let active = window.is_window_active();
-                    let visible = active
-                        && app.picker.is_none()
-                        && !app.work().expanded
-                        && (app.project().dock.is_none() || !app.compact(window));
+                    let visible = app.shows_chat(window);
                     let mut redraw = false;
                     let mut partner_changed = false;
                     let mut draining = false;
@@ -659,7 +664,7 @@ impl Axio {
             self.approve(id, request, false);
             return;
         };
-        self.ask_again(title, &detail, yes, window, cx, move |app, _, _| {
+        self.ask_again(title, &detail, yes, window, cx, move |app| {
             app.approve(id, request, false);
         });
     }
@@ -690,36 +695,9 @@ impl Axio {
         };
         let detail = format!("{ALLOWING}\n\n{}\n\n{}", p.root.display(), review.preview);
         let title = "Allow this command in this chat?";
-        self.ask_again(title, &detail, "Allow", window, cx, move |app, _, _| {
+        self.ask_again(title, &detail, "Allow", window, cx, move |app| {
             app.approve(id, request, true);
         });
-    }
-
-    /// Lets a held turn work without asking again, which also approves the
-    /// question that waits.
-    pub fn go_on(&mut self, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if self.decision_pending(window) {
-            return;
-        }
-        let go = move |app: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            if app.project_mut().chat_mut().agent.go_on(turn) {
-                app.tell("This turn works without asking again.");
-                app.watch_work(window, cx);
-            }
-        };
-        let agent = &self.project().chat().agent;
-        let waiting = agent
-            .pending_review()
-            .filter(|_| agent.held() == Some(turn));
-        let part = waiting.and_then(|(_, r)| Some((r.missing()?, r.path.clone())));
-        let Some((missing, path)) = part else {
-            return go(self, window, cx);
-        };
-        let detail = format!(
-            "A change waits that you can’t see in full. {missing} Axio applies all of it and does not ask again in this turn.\n\n{}\n\n{path}",
-            self.project().root.display()
-        );
-        self.ask_again("Go on without asking?", &detail, "Go on", window, cx, go);
     }
 
     // Asks a second time and does `then` once the user says `yes`.
@@ -730,17 +708,16 @@ impl Axio {
         yes: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self) + 'static,
     ) {
-        let offers = vec![(None, "Cancel"), (Some(()), yes)];
-        let decision = ask::choose(PromptLevel::Warning, title, detail, offers, window, cx);
+        let decision = decision::ask(title, detail, vec![(yes, ())], window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let accepted = decision.await.is_some();
-            let _ = this.update_in(cx, move |app, window, cx| {
+            let _ = this.update(cx, move |app, cx| {
                 app.confirming = false;
                 if accepted {
-                    then(app, window, cx);
+                    then(app);
                 }
                 cx.notify();
             });
@@ -974,9 +951,8 @@ impl Axio {
                 ),
             ),
         };
-        let mut modes = vec![agent::Mode::ReadOnly];
+        let choices = if can_review { &MODES[..] } else { &MODES[..1] };
         if can_review {
-            modes.extend([agent::Mode::Review, agent::Mode::Alone]);
             detail.push_str(&format!("\n\n{REMEMBERED}"));
             if self.project().chat().agent.web_search() {
                 detail.push_str(&format!("\n\n{UNSEARCHES}"));
@@ -984,8 +960,7 @@ impl Axio {
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
-        let offers = offer_modes(&modes);
-        let decision = ask::choose(PromptLevel::Info, &title, &detail, offers, window, cx);
+        let decision = decision::ask(&title, &detail, choices.to_vec(), window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let mode = decision.await;
@@ -1103,12 +1078,11 @@ impl Axio {
             String::new()
         };
         let access = access(&self.project().root);
-        use agent::Mode::*;
-        let decision = ask::choose(
-            PromptLevel::Info,
+        let detail = format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
+        let decision = decision::ask(
             "What may this chat do?",
-            &format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing."),
-            offer_modes(&[ReadOnly, Review, Alone]),
+            &detail,
+            MODES.to_vec(),
             window,
             cx,
         );
@@ -1155,11 +1129,10 @@ impl Axio {
         }
         let detail = searching(agent.choice.model.as_deref());
         let (index, selected) = (self.index, self.project().selected);
-        let decision = ask::choose(
-            PromptLevel::Info,
+        let decision = decision::ask(
             "Let this chat search the web?",
             &detail,
-            vec![(None, "Cancel"), (Some(()), "Switch on")],
+            vec![("Switch on", ())],
             window,
             cx,
         );
@@ -1185,12 +1158,6 @@ impl Axio {
     }
 }
 
-// Each button has the name of the mode that it gives.
-fn offer_modes(modes: &[agent::Mode]) -> Vec<ask::Offer<agent::Mode>> {
-    let offers = modes.iter().map(|&mode| (Some(mode), mode.label()));
-    std::iter::once((None, "Cancel")).chain(offers).collect()
-}
-
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat and web search is off. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
 const NO_GIT: &str =
@@ -1213,6 +1180,11 @@ fn searching(model: Option<&str>) -> String {
 const UNSEARCHES: &str = "Web search is on for this chat. Work without asking switches it off.";
 const UNSEARCHED: &str = "Web search is off now, because this chat works without asking.";
 const ALLOWING: &str = "It runs now. From then on Axio runs exactly this command without asking when the agent wants it in this chat, until you close the project. It asks again while web search is on. The command can do something else once the files it uses have changed.\n\nIt runs with your account permissions, including access beyond this folder. Output can go to the provider. Your deny rules still apply.";
+const MODES: [(&str, agent::Mode); 3] = [
+    ("Read only", agent::Mode::ReadOnly),
+    ("Review actions", agent::Mode::Review),
+    ("Work without asking", agent::Mode::Alone),
+];
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
 
 pub(super) fn sendable(prompt: &str) -> Result<(), &'static str> {

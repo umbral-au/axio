@@ -136,6 +136,7 @@ for backend, binary in [("portable", app), ("appkit", root / "appkit-trial")]:
             or (backend == "portable"
                 and b"Closing a project with its worktrees passed." not in run.stdout)
             or b"Branch review passed." not in run.stdout
+            or b"Rights passed." not in run.stdout
             or b"Commit history passed." not in run.stdout
             or b"Long patch review passed." not in run.stdout
             or (backend == "portable" and b"New task worktree passed." not in run.stdout)
