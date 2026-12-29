@@ -960,7 +960,7 @@ fn a_project_and_its_worktree_are_written_at_the_same_time() {
         if name == "one" {
             crate::group::tests::link(&base.join("reef"), &folder, "tide");
         }
-        projects.push(crate::Project::open(&folder).unwrap());
+        projects.push(crate::group::tests::opened(&folder));
     }
     assert_eq!(crate::group::branch(&projects, 1), Some("tide"));
     let data = [fixture(), fixture()];
