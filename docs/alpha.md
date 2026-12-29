@@ -267,7 +267,8 @@ release commit. It needs:
    its log. Without an answer it refuses.
 
    Then it signs `axio` once and puts that same copy inside the app. Both get
-   the hardened runtime and a timestamp, and no entitlements. It prints
+   the hardened runtime and a timestamp. Only the app gets a permission, to
+   use the microphone for dictation. It prints
    Apple's submission number, waits for the answer and writes `signed` only
    if Apple accepts, with the approval attached to the app.
 
@@ -290,6 +291,7 @@ release commit. It needs:
    - The command, the app and the `axio` inside it each have a valid
      Developer ID signature from that team and Apple's approval. The app
      carries the approval with it and passes Gatekeeper.
+   - The app may use the microphone. Neither program has another permission.
    - Apart from signatures, the Mac files are the ones the release run
      built. Neither program names this Mac's home folder.
    - The signed command passes the rehearsal's offline checks again, and
@@ -320,7 +322,8 @@ has Mac files:
    Open the app from Applications. macOS may ask only whether to open an app
    from the internet, and must say that Apple checked it.
 3. In the app, open a project, send a message, let the agent edit a file and
-   run a command, and open the terminal. Run `axio-alpha --version`.
+   run a command, and open the terminal. Hold the dictation key, allow the
+   microphone and speak a sentence. Run `axio-alpha --version`.
 4. Remove both as [the guide](../README.md#update-go-back-or-remove) says.
 
 Publish nothing if macOS refuses a file, or if the app closes or stops

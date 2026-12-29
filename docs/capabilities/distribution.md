@@ -366,13 +366,16 @@ see [target architecture](../target-architecture.md#distribution).
   `test_only_the_release_run_s_own_files_are_signed_or_ready` checks, and
   goes on with the same submission after a failure. Its `ready` step
   refuses a file that is unsigned, signed locally or by another team, not
-  approved by Apple or not the one the run built. See
+  approved by Apple or not the one the run built, and an app that may not
+  use the microphone or may do more. See
   `test_the_run_s_own_unsigned_files_are_never_ready`,
   `test_a_local_signature_or_another_team_is_never_ready`,
-  `test_files_apple_has_not_approved_are_never_ready` and
-  `test_signed_files_from_another_build_are_never_ready` in
-  `scripts/test_sign.py`. These use stand-in tools, apart from a check
-  that this system's `codesign` refuses a local signature. No release
+  `test_files_apple_has_not_approved_are_never_ready`,
+  `test_signed_files_from_another_build_are_never_ready` and
+  `test_an_app_that_cannot_record_or_may_do_more_is_never_ready` in
+  `scripts/test_sign.py`. These use stand-in tools, apart from checks
+  that this system's `codesign` refuses a local signature and says what a
+  program may do. No release
   has been signed with it yet. · **Docs.** [Roadmap stage 12](../roadmap.md#12--distribution)
 
 ## DST-019 · Releases from a changelog
