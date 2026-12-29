@@ -972,21 +972,23 @@ fn poll_grace(grace: Pin<&mut tokio::time::Sleep>, cx: &mut Context<'_>) -> Poll
 
 /// Ready once the child has exited, its output has closed and no process
 /// of its group or job is left. A closed output alone does not show that:
-/// a process closes its handles before it has ended.
+/// a process closes its handles before it has ended. The group is asked at
+/// every check, even while a process outside it keeps the output open: once
+/// it is empty its id can go to others, and it must not be signalled again.
 fn poll_ended<W: Future<Output = io::Result<ExitStatus>>>(
     watch: &Watch<'_, W>,
     group: &mut Group,
     mut check: Pin<&mut tokio::time::Sleep>,
     cx: &mut Context<'_>,
 ) -> Poll<()> {
-    if !watch.settled() {
-        return Poll::Pending;
-    }
     while !group.is_empty() {
         std::task::ready!(check.as_mut().poll(cx));
         check.as_mut().reset(tokio::time::Instant::now() + POLL);
     }
-    Poll::Ready(())
+    match watch.settled() {
+        true => Poll::Ready(()),
+        false => Poll::Pending,
+    }
 }
 
 fn exit(status: ExitStatus) -> End {
