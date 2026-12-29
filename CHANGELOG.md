@@ -10,9 +10,9 @@ adds its entry under Unreleased.
 
 ### Breaking
 
-- Axio Desktop needs macOS 14.2 or later. [Building it](desktop/README.md#build-and-open)
-  needs CMake, on a Mac the macOS 26 SDK and on Linux the ALSA development
-  package.
+- [Building Axio Desktop](desktop/README.md#build-and-open) needs CMake, on
+  a Mac the macOS 26 SDK and on Linux the ALSA development package. An app
+  you build runs on macOS 14.2 or later. The download still needs macOS 15.
 
 ### Added
 

@@ -551,8 +551,13 @@ separately installed library.
 - **Scope.** The approval covers Axio Desktop. The CLI links neither
   package. Another engine, version line or model is a new decision.
 
-**Changes.** Axio Desktop needs macOS 14.2 or later, because `cpal` uses
-sound functions that came with it.
+- **Microphone in the signed app.** `desktop/Release.entitlements` lets the
+  app record, which the hardened runtime otherwise refuses. The `axio`
+  inside gets no permission. macOS still asks the user first.
+
+**Changes.** Axio Desktop needs macOS 14.2 or later when built from source,
+because `cpal` uses sound functions that came with it. The download keeps
+the macOS 15 of [decision 30](#30--the-second-alpha).
 [AUT-034](capabilities/automation.md#aut-034--hands-free-voice-mode) lists
 the tests.
 

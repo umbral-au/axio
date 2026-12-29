@@ -2,14 +2,15 @@
 
 Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
-It leaves installed commands alone. From `0.1.0-alpha.2` there is also a
-[Mac app to download](../README.md#axio-desktop-on-a-mac), without voice or
-the sample project.
+It leaves installed commands alone. There is also a
+[Mac app to download](../README.md#axio-desktop-on-a-mac). Its version,
+`0.1.0-alpha.2`, is older than this guide and has no dictation, pictures,
+web search, voice controls or sample project.
 
 | To try | Start here |
 | --- | --- |
 | Edit files, review changes or ask an agent | [Build the regular app](#build-and-open). Choose whether an agent only reads, asks before each action or works without asking. |
-| Speak instead of typing | [Hold a key to dictate](#hold-a-key-to-dictate). Every build can do it, on your device and without an account. |
+| Speak instead of typing | [Hold a key to dictate](#hold-a-key-to-dictate). Every build from this source can do it, on your device and without an account. |
 | Talk to a local model | [Build with voice](#local-voice-in-the-regular-app) or use a separate trial with generated speech on [macOS](#macos-local-voice-trial) or [Windows and Linux](#windows-and-linux-local-voice-trial). |
 
 ## Build and open

@@ -191,8 +191,9 @@ The app's settings and chats are in Axio's usual folders,
 `~/.config/axio` and `~/.local/share/axio`, apart from the folder that the
 alias above gives the command. So the app does not list chats you made
 with that alias, and you connect a model in each. [Axio Desktop](desktop/README.md)
-describes what it can do. It has no voice controls or sample project. For
-those, [build it from source](desktop/README.md#build-and-open).
+describes the newest source. The app in `0.1.0-alpha.2` has no dictation,
+pictures, web search, voice controls or sample project. For those,
+[build it from source](desktop/README.md#build-and-open).
 
 ### Update, go back or remove
 
@@ -289,8 +290,9 @@ axio models --provider chatgpt
 
 Continue with ChatGPT in your browser and approve plan access for Axio.
 Return to your terminal to confirm which account is active. Keep the
-callback URL private. Ctrl+C cancels the sign-in. In Axio Desktop, a
-[button does all of this](desktop/README.md#sign-in-with-chatgpt).
+callback URL private. Ctrl+C cancels the sign-in. From `0.1.0-alpha.3`, a
+[button in Axio Desktop](desktop/README.md#sign-in-with-chatgpt) does all of
+this.
 
 Choose a listed `chatgpt:ID` with `/model` or pass the full name to
 `axio --model`. Login leaves your default alone.
@@ -543,8 +545,8 @@ use the returned snapshot with `--page N --snapshot TOKEN` to read
 an earlier page. Use `--page all --snapshot TOKEN` for
 [one JSON line per page](docs/architecture.md#listing-and-export).
 
-`axio sessions delete ID` shows what deleting a session of this folder
-would take with it and deletes nothing yet. It prints the command that
+From `0.1.0-alpha.3`, `axio sessions delete ID` shows what deleting a session
+of this folder would take with it and deletes nothing yet. It prints the command that
 goes ahead. That command deletes the session for good, with its pictures,
 saved output and the file versions kept for undo, unless the session
 changed since or is in use. What another session uses stays, and Axio
