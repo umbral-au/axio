@@ -6,6 +6,7 @@ reports they return. Subagents are sessions on the same runtime, as set
 out under [Orchestration](../target-architecture.md#orchestration) in the
 target architecture. How several agents appear in one terminal is in
 [Several agents in one terminal](../interaction.md#several-agents-in-one-terminal).
+ORC-029 is about coding agents that are not Axio's own.
 
 | ID | Capability | Core | Stage | Status |
 | --- | --- | :---: | --- | --- |
@@ -37,6 +38,7 @@ target architecture. How several agents appear in one terminal is in
 | ORC-026 | Budget forecast and admission before fan-out |  | 14 | Research required |
 | ORC-027 | Change-aware parallel work |  | 14 | Research required |
 | ORC-028 | Assisted merge of parallel results |  | 14 | Research required |
+| ORC-029 | Other agents |  | 14 | Partially implemented |
 
 ## ORC-001 · Delegate to named subagents
 
@@ -507,3 +509,46 @@ target architecture. How several agents appear in one terminal is in
   2. Conflicting hunks are shown side by side and never merged silently.
 - **Verification.** Unit test
 - **Stage.** 14 · **Status.** Research required · **Docs.** [Directions beyond the baseline](../vision.md#directions-beyond-the-baseline)
+
+## ORC-029 · Other agents
+
+- **Need.** People have other coding agents that they use and pay for.
+  They want to work with them beside Axio's own, in the same window and
+  with the same say over what happens to their files.
+- **Behaviour.** Axio Desktop runs a turn of Claude Code or Codex, a
+  separate program that the user installed and signed in to. The user sees
+  its replies, steps, plan and limits, answers its questions, adds a word
+  while it works where the agent can take one, and stops it. The chat is
+  kept with Axio's own and belongs to that agent for good. If a turn fails,
+  it names the cause and the one thing to do next.
+- **Scope.** Turns that Desktop starts. Sign-in and settings stay with the
+  agent's program. Not included: undoing what another agent changed, its
+  tokens in Axio's totals, and running it from a terminal.
+- **Depends on.** AUT-037
+- **Acceptance.**
+  1. Desktop can ask which agents can run here, and what is missing for one
+     that cannot.
+  2. A turn's record holds the agent's replies, steps, plan, questions and
+     limits, and ends with a result. One that failed names its cause and the
+     next step.
+  3. Nothing is allowed because nobody answered, and an approval counts
+     once, for exactly the text that was shown. A read-only turn declines
+     every request.
+  4. No `AXIO_*` variable reaches the agent, and no known credential in
+     what it says reaches the record or the session log.
+  5. However a turn ends, also when Axio is killed at any step, nothing
+     that the agent started in its process group keeps running.
+  6. After a crash the session log tells whether a message or an action got
+     through or that nobody knows, and Axio repeats neither by itself. The
+     next turn goes on with the agent's own conversation.
+  7. No other command goes on with such a chat, and an Axio that does not
+     know of such chats changes nothing in them.
+  8. Any program that speaks the Agent Client Protocol can be added by its
+     command.
+  9. Desktop starts these turns, shows them and answers their questions.
+- **Verification.** Command test with a made-up agent; unit test; fault
+  injection
+- **Stage.** 14 · **Status.** Partially implemented: statement 7. Evidence:
+  `tests/cli/agent.rs`. Nothing in Axio runs another agent or writes such a
+  chat yet. The other statements are open.
+  **Docs.** [Turns of other agents](../architecture.md#turns-of-other-agents)

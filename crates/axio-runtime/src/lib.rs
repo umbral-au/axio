@@ -48,6 +48,7 @@ pub mod environment;
 mod error;
 mod exchange;
 pub mod files;
+pub mod folders;
 pub mod instructions;
 mod lookup;
 mod mailbox;
