@@ -197,7 +197,7 @@ fn a_whole_turn() {
             Event::Ready(Ready {
                 version: Some("0.180.0".into()),
                 models: vec![model],
-                abilities: Agent::Codex.driver(setup(Access::Review)).abilities(),
+                abilities: script.driver.abilities(),
             }),
             came("id of fix it", Accepted),
             thinks("Hm"),
