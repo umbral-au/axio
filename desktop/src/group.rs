@@ -740,7 +740,8 @@ pub(crate) mod tests {
         projects[4].choose_chat(0);
         let listed = |projects: &[Project]| rows(projects, 2, "", false, (2, 1));
         assert_eq!(listed(&projects), [(2, 1)]);
-        let settle: [(&str, fn(&mut Project, bool)); 3] = [
+        type Set = fn(&mut Project, bool);
+        let settle: [(&str, Set); 3] = [
             ("copies to recover", |p, on| p.recoverable = on),
             ("follow-ups to recover", |p, on| p.queues_found = on),
             ("unsaved edits", |p, on| {
