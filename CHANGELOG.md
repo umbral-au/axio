@@ -135,17 +135,12 @@ adds its entry under Unreleased.
   Where a file still cannot be staged or committed, such as one with a
   line too long to show whole, Changes says why and names the file
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Letting an agent keep working](desktop/README.md#keep-agents-working-after-you-quit)
-  as you quit no longer lets it answer a question that Axio had not read
-  yet. Axio reads what the agent has written so far first. If that takes
-  longer than about a second, it stays open and says so
-  ([#245](https://github.com/umbral-au/axio/pull/245)).
 - [A queued follow-up](desktop/README.md#queue-follow-ups) stays in the queue
   until its turn's own folder has it, so a crash in between no longer
   loses it. If the engine doesn't start, the message goes back first. After
   a crash at that moment it can show in Activity as a turn that could not
   start. Axio never sends it again by itself
-  ([#245](https://github.com/umbral-au/axio/pull/245)).
+  ([#246](https://github.com/umbral-au/axio/pull/246)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 
