@@ -1,6 +1,6 @@
 // Leaves agents at work, in each way the app can end, and starts it again.
 // Each launch is its own process. The fixture checks the files in between.
-use super::access::{answer, finish, until};
+use super::access::{answer, choose, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::project::Earlier;
@@ -183,10 +183,7 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 // Accepts that unsaved work is lost, and waits for the question about agents.
 async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
-    for _ in 0..choice {
-        list_key(handle, cx, "tab");
-    }
-    list_key(handle, cx, "enter");
+    choose(handle, cx, choice);
     let end = Instant::now() + Duration::from_secs(3);
     loop {
         cx.background_executor()
@@ -194,7 +191,11 @@ async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize)
             .await;
         draw(handle, cx);
         let asked = handle
-            .update(cx, |app, w, _| app.closing && w.has_active_prompt())
+            .update(cx, |app, w, cx| {
+                app.closing
+                    && w.has_active_prompt()
+                    && crate::decision::latest_title(cx).ends_with("keep working?")
+            })
             .unwrap();
         if asked {
             break;

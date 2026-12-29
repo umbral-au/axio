@@ -362,4 +362,7 @@ pub enum Cause {
     TooLarge,
     /// It is not the program the person agreed to.
     ProgramChanged,
+    /// Nobody followed the turn any more, and nobody had chosen to let it
+    /// work on.
+    Unattended,
 }
