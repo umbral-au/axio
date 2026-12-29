@@ -52,7 +52,10 @@ fn the_exit_line_resumes_the_session_without_reprinting_it() {
     session.shows("No earlier session in this folder");
     session.type_until(b"Say hello\r", "Hello from the script.");
     session.idle();
-    session.type_until(b"Once more\r", "› Once more");
+    session.send(b"Once more\r");
+    session.until("the second answer", |contents| {
+        contents.matches("Hello from the script.").count() == 2
+    });
     session.idle();
     session.send(b"\x04");
     assert!(session.exit().success());
@@ -65,7 +68,10 @@ fn the_exit_line_resumes_the_session_without_reprinting_it() {
     resumed.shows("Hello from the script.");
     let contents = resumed.contents();
     assert!(!contents.contains("Say hello"), "{contents}");
-    resumed.type_until(b"Third\r", "› Third");
+    resumed.send(b"Third\r");
+    resumed.until("the third answer", |contents| {
+        contents.matches("Hello from the script.").count() == 2
+    });
     resumed.idle();
     resumed.send(b"\x04");
     assert!(resumed.exit().success());
@@ -92,10 +98,13 @@ fn branching_sends_the_earlier_turns_and_the_revised_prompt() {
         (ENDPOINT, url.as_str()),
     ];
     let mut session = Session::launch(&workspace, None, &[], &vars);
-    for prompt in ["one", "two", "three"] {
+    for (earlier, prompt) in ["one", "two", "three"].into_iter().enumerate() {
         session.send(prompt.as_bytes());
         session.send(b"\r");
         session.shows(&format!("› {prompt}"));
+        session.until("the answer to this prompt", |contents| {
+            contents.matches("Hello, world.").count() == earlier + 1
+        });
         session.idle();
     }
     let before = session_log(&workspace);
@@ -158,6 +167,25 @@ fn branching_sends_the_earlier_turns_and_the_revised_prompt() {
     resumed.shows("› two again");
     resumed.send(b"\x04");
     assert!(resumed.exit().success());
+}
+
+#[test]
+fn branching_is_refused_while_a_turn_runs() {
+    let workspace = Workspace::new();
+    workspace.put(
+        "slow.json",
+        r#"{"replies": [[{"text": "Working."}, {"pause_ms": 20000}]]}"#,
+    );
+    let mut session = Session::start(&workspace, Some(&workspace.0.join("slow.json")));
+    session.type_until(b"Wait\r", "Working.");
+    session.type_until(b"/branch\r", "Branching waits for the turn to end");
+    assert!(!session.contents().contains("Branch before which prompt?"));
+    // The command stays in the draft to send again.
+    session.shows("› /branch");
+    session.type_until(b"\x03", "Stopped.");
+    session.type_until(b"\x03", "Ask Axio");
+    session.send(b"\x04");
+    assert!(session.exit().success());
 }
 
 /// A branch keeps what the model had seen at the prompt it starts
