@@ -9,6 +9,8 @@ const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "
 /// The providers that accept an id their list lacks. ChatGPT and custom
 /// endpoints refuse one.
 const OPEN: [&str; 3] = ["openai", "anthropic", "opencode-go"];
+/// The provider that goes with a ChatGPT plan instead of a key.
+const PLAN: &str = "chatgpt";
 const MODELS_ARGS: [&str; 2] = ["models", "--json"];
 const REASONING_ARGS: [&str; 4] = ["config", "get", "reasoning", "--json"];
 const LIST_BYTES: usize = 1024 * 1024;
@@ -53,8 +55,34 @@ pub struct Row {
     /// Whether it is known to read pictures.
     pictures: bool,
     /// The variable of a missing key.
-    pub needs: Option<String>,
+    needs: Option<String>,
     default: bool,
+}
+
+impl Row {
+    pub fn ready(&self) -> bool {
+        self.needs.is_none()
+    }
+
+    /// What pays for the model, as its row in the list says it.
+    pub fn access(&self) -> String {
+        let name = provider(&self.spec);
+        match (&self.needs, crate::api_key::provider(name)) {
+            (None, _) if name == PLAN => "ChatGPT plan".into(),
+            (Some(_), _) if name == PLAN => "Needs a ChatGPT sign-in".into(),
+            (None, Some(p)) => format!("{} API key", p.name),
+            (Some(_), Some(p)) => format!("Needs an {} API key", p.name),
+            (None, None) => String::new(),
+            (Some(variable), None) => format!("Needs {variable}"),
+        }
+    }
+}
+
+/// What a turn lacks and the user can add with a click.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lacks {
+    Key(crate::api_key::Provider),
+    SignIn,
 }
 
 pub struct Catalogue {
@@ -79,6 +107,11 @@ fn valid(spec: &str) -> bool {
 
 fn provider(spec: &str) -> &str {
     spec.split_once(':').map_or("", |(name, _)| name)
+}
+
+/// Whether the model goes with the user's ChatGPT plan.
+pub fn on_plan(spec: &str) -> bool {
+    provider(spec) == PLAN
 }
 
 /// Whether Axio offers the web search of the model's provider, which only
@@ -148,14 +181,28 @@ impl Catalogue {
         Some(&self.rows.iter().find(|r| r.default)?.spec)
     }
 
-    /// The provider whose key a turn with `choice` lacks, if Axio can save it.
-    pub fn missing_key(&self, choice: &Choice) -> Option<crate::api_key::Provider> {
+    /// Whether an account lists models of a ChatGPT plan.
+    pub fn signed_in(&self) -> bool {
+        self.rows.iter().any(|r| on_plan(&r.spec) && r.ready())
+    }
+
+    /// The key or sign-in that a turn with `choice` lacks, if Axio can ask
+    /// for it.
+    pub fn lacks(&self, choice: &Choice) -> Option<Lacks> {
         let spec = choice.model.as_deref().or(self.default_model())?;
         let name = provider(spec);
+        if name == PLAN {
+            return (!self.signed_in()).then_some(Lacks::SignIn);
+        }
         let row = self.find(spec);
         let row = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name))?;
         row.needs.as_ref()?;
-        crate::api_key::provider(name)
+        crate::api_key::provider(name).map(Lacks::Key)
+    }
+
+    /// Whether neither the chat nor the settings name a model.
+    pub fn undecided(&self, choice: &Choice) -> bool {
+        choice.model.is_none() && self.default_model().is_none()
     }
 
     /// The levels of the chosen model, or `None` when they are unknown.
@@ -195,14 +242,17 @@ impl Catalogue {
             .ok_or("No default model is set. Choose a model for this chat.")?;
         let row = self.find(spec);
         let name = provider(spec);
-        if row.is_none() && !OPEN.contains(&name) {
-            return Err(if name == "chatgpt" {
+        if name == PLAN && !row.is_some_and(Row::ready) {
+            return Err(if self.signed_in() {
                 format!(
-                    "{spec} is not available. Run axio auth login chatgpt in the terminal or choose another model."
+                    "Your ChatGPT account does not list {spec}. Choose another model, or sign in again under Settings → ChatGPT sign-in… to refresh the list."
                 )
             } else {
-                format!("{spec} is no longer listed. Choose another model.")
+                format!("{spec} needs a ChatGPT sign-in. Sign in under Settings → ChatGPT sign-in…")
             });
+        }
+        if row.is_none() && !OPEN.contains(&name) {
+            return Err(format!("{spec} is no longer listed. Choose another model."));
         }
         // Every model of one provider needs the same key.
         let key = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name));

@@ -644,6 +644,11 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Save a key…", "axio:key"));
             }
+            let plan = provider == Some("chatgpt");
+            if i == last && plan && crate::agent::NO_SIGN_IN.contains(&answer.cause) {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Sign in with ChatGPT…", "axio:chatgpt"));
+            }
             if !matches!(answer.status, "Tool refused" | "Finished with errors") {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Check setup in the terminal", "axio:doctor"));

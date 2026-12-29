@@ -46,8 +46,27 @@ impl Axio {
         let status = self.dictation_status().map(str::to_owned);
         match status.or_else(|| self.voice_text()) {
             Some(text) => self.voice_feedback(&text).children(self.voice_actions(cx)),
+            None if self.signing_in.is_some() => self.sign_in_row(cx),
             None => otherwise,
         }
+    }
+
+    fn sign_in_row(&self, cx: &mut Context<Self>) -> Div {
+        let waiting = self.signing_in.as_ref().is_some_and(|a| a.waiting());
+        let text = if waiting {
+            sign_in::WAITING
+        } else {
+            "Cancelling the sign-in…"
+        };
+        self.voice_feedback(text).when(waiting, |s| {
+            s.child(button(
+                "stop-sign-in",
+                "Cancel sign-in",
+                None,
+                Command::StopSignIn,
+                cx,
+            ))
+        })
     }
 
     // The row keeps its height, since a hold ends if its button moves from

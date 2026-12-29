@@ -2141,13 +2141,18 @@ or log.
 
 ### ChatGPT plan access
 
-`auth login chatgpt` starts only from a terminal. It persists an opaque
+`auth login chatgpt` starts only from a terminal or from a click in
+Desktop, which runs it with `--app`. That form reads one line from a pipe,
+`open`, before anything else, so a script that does not mean it opens
+nothing. It then watches the pipe. When Desktop cancels, closes or crashes,
+the pipe ends and the attempt with it. Desktop shows the command's last
+line and never sees a code or token. The command persists an opaque
 host UUID, binds a temporary listener on 127.0.0.1 and opens the system
 browser for Axio's OAuth registration. The attempt has fresh state,
 nonce and an S256 PKCE challenge. The callback must match the listener,
 path, state and any previously issued client ID. The return page uses
 a local script to remove the query from the current history entry and
-directs the user to the terminal for the result. The authorization code
+says that Axio shows the result. The authorization code
 is exchanged with OpenAI using that issued ID and the same redirect URI.
 Axio verifies the RS256 ID token against the issuer's public keys and
 checks issuer, audience, time, nonce and subject. Plan permission comes

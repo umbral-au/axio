@@ -167,18 +167,31 @@ pub fn outdates(activity: Activity) -> bool {
 
 /// Typed at the shell prompt for the user to read and run. It ends without
 /// Return, so nothing runs until they press it. Startup files can put another
-/// `axio` first on PATH or behind an alias, so this names the bundled one.
+/// `axio` first on PATH or behind an alias, so this names the bundled one. The
+/// terminal does not inherit a data folder that was chosen for the app.
 #[cfg(unix)]
-pub fn doctor(engine: &Path) -> Option<Vec<u8>> {
-    let path = engine
-        .to_str()
-        .filter(|p| !p.chars().any(char::is_control))?;
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
-    Some(if path.chars().all(plain) {
-        format!("{path} doctor").into_bytes()
-    } else {
-        format!("'{}' doctor", path.replace('\'', r"'\''")).into_bytes()
+pub fn doctor(engine: &Path, data: Option<&Path>) -> Option<Vec<u8>> {
+    let word = |path: &Path| {
+        let path = path.to_str().filter(|p| !p.chars().any(char::is_control))?;
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+        Some(if path.chars().all(plain) {
+            path.to_owned()
+        } else {
+            format!("'{}'", path.replace('\'', r"'\''"))
+        })
+    };
+    let engine = word(engine)?;
+    Some(match data {
+        Some(data) => format!("AXIO_DIR={} {engine} doctor", word(data)?).into_bytes(),
+        None => format!("{engine} doctor").into_bytes(),
     })
+}
+
+/// The data folder chosen for this app instead of the usual one.
+#[cfg(unix)]
+pub fn own_data() -> Option<PathBuf> {
+    let data = std::env::var_os("AXIO_DIR").filter(|data| !data.is_empty());
+    data.map(PathBuf::from)
 }
 
 /// Gives a child the default SIGINT. An ignored signal stays ignored across
@@ -501,7 +514,7 @@ impl Axio {
             #[cfg(unix)]
             Some(shell) if shell.idle() => {
                 let engine = executable().ok().filter(|p| p.is_file());
-                match engine.and_then(|p| doctor(&p)) {
+                match engine.and_then(|p| doctor(&p, own_data().as_deref())) {
                     Some(typed) => self.send_keys(&typed, window, cx),
                     None => self.fail("Could not find the bundled engine."),
                 }
@@ -1294,13 +1307,16 @@ fn consent_detail(root: &std::path::Path) -> String {
 #[cfg(unix)]
 #[test]
 fn the_setup_check_is_typed_but_never_submitted() {
-    let typed = doctor(Path::new("/opt/Axio.app/axio")).unwrap();
+    let typed = doctor(Path::new("/opt/Axio.app/axio"), None).unwrap();
     assert_eq!(typed, b"/opt/Axio.app/axio doctor");
     assert!(!outdates(Activity::Typed(&typed)));
-    let quoted = doctor(Path::new("/a friend's/$x/axio")).unwrap();
+    let quoted = doctor(Path::new("/a friend's/$x/axio"), None).unwrap();
     assert_eq!(quoted, br"'/a friend'\''s/$x/axio' doctor");
+    let own = doctor(Path::new("/opt/axio"), Some(Path::new("/data/Axio Two"))).unwrap();
+    assert_eq!(own, b"AXIO_DIR='/data/Axio Two' /opt/axio doctor");
     for hidden in ["/a\nb/axio", "/a\x1bb/axio"] {
-        assert!(doctor(Path::new(hidden)).is_none(), "{hidden:?}");
+        assert!(doctor(Path::new(hidden), None).is_none(), "{hidden:?}");
+        assert!(doctor(Path::new("/opt/axio"), Some(Path::new(hidden))).is_none());
     }
 }
 

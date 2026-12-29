@@ -38,6 +38,7 @@ mod recovery;
 mod saved;
 #[cfg(unix)]
 mod shell;
+mod sign_in;
 #[cfg(feature = "voice-local")]
 mod speech;
 mod speech_model;
@@ -288,6 +289,8 @@ enum Command {
     ForgetAllowed,
     ApiKey(api_key::Provider),
     MissingKey,
+    SignIn,
+    StopSignIn,
     DeclineNote(u64, u64),
     SendDecline(u64, u64),
     Stop,
@@ -452,6 +455,7 @@ struct Axio {
     index: usize,
     voice: voice::Session,
     speech: dictate::Speech,
+    signing_in: Option<sign_in::Attempt>,
     #[cfg(feature = "voice-local")]
     voice_controls: bool,
     recording: bool,
@@ -757,6 +761,7 @@ impl Axio {
         cx.on_app_quit(|app, _| {
             app.cancel_voice();
             app.speech.model.stop();
+            app.signing_in = None;
             #[cfg(feature = "voice-local")]
             app.interrupt_reply();
             app.stop_agents();
@@ -799,6 +804,7 @@ impl Axio {
             arrivals: None,
             index: 0,
             speech: dictate::Speech::new(),
+            signing_in: None,
             #[cfg(not(feature = "voice-local"))]
             voice: voice::Session::default(),
             #[cfg(feature = "voice-local")]
@@ -2323,6 +2329,8 @@ impl Axio {
             Command::AllowInChat(id, request) => self.allow_command(id, request, window, cx),
             Command::ApiKey(provider) => self.api_key(provider, None, window, cx),
             Command::MissingKey => self.missing_key(window, cx),
+            Command::SignIn => self.sign_in(None, window, cx),
+            Command::StopSignIn => self.stop_sign_in(),
             Command::ForgetAllowed => {
                 self.project_mut().chat_mut().agent.forget_allowed();
                 self.tell("This chat asks before every command again.");
@@ -2338,7 +2346,7 @@ impl Axio {
                     self.tell("No turn is running.");
                 }
             }
-            Command::Model => self.choose_model(window, cx),
+            Command::Model => self.choose_model(None, window, cx),
             Command::Access => self.choose_access(window, cx),
             Command::WebSearch => self.choose_web_search(window, cx),
             Command::Choose(pick) => self.choose_for_chat(pick, window, cx),

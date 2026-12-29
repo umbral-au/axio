@@ -1048,6 +1048,15 @@ impl Axio {
         );
         add("Dictation words…", &self.words_hint(), DictationWords);
         add("Speech model…", &self.model_hint(), SpeechModel);
+        add(
+            "ChatGPT sign-in…",
+            if self.signing_in.is_some() {
+                "Waiting for your browser"
+            } else {
+                ""
+            },
+            SignIn,
+        );
         for provider in crate::api_key::PROVIDERS {
             add(&format!("{} key…", provider.name), "", ApiKey(provider));
         }

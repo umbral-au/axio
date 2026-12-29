@@ -203,7 +203,7 @@ fn type_and(handle: WindowHandle<Axio>, cx: &mut AsyncApp, steps: Vec<(&str, Com
         .unwrap();
 }
 
-fn clear_draft(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub fn clear_draft(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             app.editor.select_all();
@@ -554,7 +554,7 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     shows(handle, cx, "reef> ").await;
     let engine = crate::work::executable().unwrap();
-    let typed = crate::work::doctor(&engine).unwrap();
+    let typed = crate::work::doctor(&engine, crate::work::own_data().as_deref()).unwrap();
     shows(handle, cx, std::str::from_utf8(&typed).unwrap()).await;
     handle
         .update(cx, |app, w, cx| {

@@ -1,0 +1,130 @@
+// Signs in to ChatGPT through the real buttons and questions, starting from a
+// message that has no model. A made-up tool stands in for the one that opens
+// the browser, so nothing leaves the device.
+use super::access::{answer, clear_draft, until};
+use super::interaction::draw;
+use super::pictures::{act, told};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::press;
+use std::path::{Path, PathBuf};
+
+const DRAFT: &str = "Which reef is this?";
+
+fn picker(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<(String, String)> {
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().note, DRAFT);
+            let list = &app.picker.as_ref().unwrap().entries;
+            list.iter()
+                .map(|e| (e.label.clone(), e.hint.clone()))
+                .collect()
+        })
+        .unwrap()
+}
+
+async fn asked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    until(handle, cx, "a question", |app| app.confirming).await;
+    draw(handle, cx);
+}
+
+/// Agrees to open the browser and waits for the stand-in to notice.
+async fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
+    let log = tool.with_file_name("asked");
+    let before = std::fs::read_to_string(&log).unwrap_or_default();
+    asked(handle, cx).await;
+    answer(handle, cx, 1).await;
+    until(handle, cx, "the browser", |app| {
+        app.signing_in.as_ref().is_some_and(|a| a.waiting())
+            && std::fs::read_to_string(&log).is_ok_and(|now| now.len() > before.len())
+    })
+    .await;
+    let now = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(&now[before.len()..], "auth login chatgpt --app\n");
+    draw(handle, cx);
+}
+
+async fn ended(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    until(handle, cx, "the sign-in to end", |app| {
+        app.signing_in.is_none()
+    })
+    .await;
+    draw(handle, cx);
+}
+
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let tool = PathBuf::from(std::env::var_os("AXIO_TRIAL_SIGN_IN").unwrap());
+    let browser = |says: &str| std::fs::write(tool.with_file_name(says), "").unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert(DRAFT);
+            app.act(Command::Ask, w, cx);
+        })
+        .unwrap();
+    // A message without a model leads to the list, and the plan is on top.
+    until(handle, cx, "the models", |app| app.picker.is_some()).await;
+    told(handle, cx, "Nothing was sent").await;
+    let rows = picker(handle, cx);
+    assert_eq!(rows[0].0, "Default model");
+    assert_eq!(rows[1].0, "Sign in with ChatGPT…");
+    let openai = rows.iter().position(|(m, _)| m.starts_with("openai:"));
+    let openai = openai.unwrap();
+    assert_eq!(rows[openai].1, "Needs an OpenAI API key");
+    draw(handle, cx);
+    list_key(handle, cx, "down");
+    list_key(handle, cx, "enter");
+
+    // The first try is called off with the button under the prompt.
+    open(handle, cx, &tool).await;
+    press(handle, cx, "stop-sign-in");
+    ended(handle, cx).await;
+    told(handle, cx, "cancelled. Nothing was changed").await;
+
+    // The second is declined in the browser.
+    act(handle, cx, Command::SignIn);
+    open(handle, cx, &tool).await;
+    browser("refuse");
+    ended(handle, cx).await;
+    told(handle, cx, "was declined").await;
+    act(handle, cx, Command::Dismiss);
+
+    // Asking again while one waits offers to stop it, and Enter keeps it.
+    act(handle, cx, Command::SignIn);
+    open(handle, cx, &tool).await;
+    act(handle, cx, Command::SignIn);
+    asked(handle, cx).await;
+    answer(handle, cx, 0).await;
+    browser("approve");
+    ended(handle, cx).await;
+    until(handle, cx, "the models", |app| app.picker.is_some()).await;
+    told(handle, cx, "Signed in to ChatGPT. Choose a model").await;
+
+    // A model that needs a key offers the plan next to the key.
+    for _ in 0..openai {
+        list_key(handle, cx, "down");
+    }
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            let model = app.project().chat().agent.choice.model.as_deref();
+            assert!(model.unwrap().starts_with("openai:"), "{model:?}");
+        })
+        .unwrap();
+    act(handle, cx, Command::Ask);
+    asked(handle, cx).await;
+    answer(handle, cx, 2).await;
+    asked(handle, cx).await;
+    answer(handle, cx, 0).await;
+
+    // One that still waits ends with the app. The check script looks at that.
+    act(handle, cx, Command::SignIn);
+    open(handle, cx, &tool).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.editor.text(), DRAFT);
+            assert!(!app.work().running() && app.project().chat().agent.history.is_empty());
+        })
+        .unwrap();
+    clear_draft(handle, cx);
+    eprintln!("Sign-in passed.");
+}

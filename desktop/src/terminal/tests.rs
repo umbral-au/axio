@@ -78,7 +78,7 @@ fn setup_check_is_typed_at_an_idle_prompt_and_left_for_the_user_to_run() {
     t.send(b"sleep 1\r").unwrap();
     until_idle(&mut t, false);
     until_idle(&mut t, true);
-    let typed = crate::work::doctor(Path::new("/opt/axio")).unwrap();
+    let typed = crate::work::doctor(Path::new("/opt/axio"), None).unwrap();
     t.send(&typed).unwrap();
     until(&mut t, "❯ /opt/axio doctor");
     // Long enough for anything that ran to print or end the prompt.
@@ -213,7 +213,7 @@ fn the_setup_check_runs_the_bundled_engine_whatever_startup_files_put_first() {
     for file in [".zshrc", ".bash_profile"] {
         std::fs::write(home.join(file), startup).unwrap();
     }
-    let typed = crate::work::doctor(&bundled).unwrap();
+    let typed = crate::work::doctor(&bundled, None).unwrap();
     assert!(!typed.iter().any(|b| b.is_ascii_control()), "it would run");
     for shell in ["/bin/zsh", "/bin/bash"] {
         if !Path::new(shell).exists() {

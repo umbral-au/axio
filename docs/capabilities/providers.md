@@ -1320,7 +1320,11 @@ router is set out in
   once. `chatgpt_reports_non_stream_success_without_exposing_headers_or_bodies`
   checks safe diagnostics and
   `chatgpt_callback_clears_the_query_without_claiming_success` checks
-  the return page sent to the browser.
+  the return page sent to the browser. Axio Desktop starts the same
+  sign-in from a click. `tests/cli/auth.rs` checks that nothing opens
+  without the word that the click sends, `desktop/src/sign_in.rs` that a
+  closed window ends the attempt, and `desktop/tests/window/sign_in.rs`
+  goes through the dialogs with a made-up tool.
   `crates/axio-runtime/src/provider/tests/plan/completion.rs` covers a
   final event without repeated output, empty text deltas, annotations,
   repeated progress and extra metadata after text is visible. It checks

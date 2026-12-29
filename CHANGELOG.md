@@ -68,6 +68,12 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   Axio also asks when you send to a model whose key is missing. The key
   goes where `axio auth set` keeps it and is never shown.
   ([#245](https://github.com/umbral-au/axio/pull/245))
+- [Sign in with ChatGPT](desktop/README.md#sign-in-with-chatgpt) in Desktop
+  without a terminal. **Open browser** starts it, and Axio then opens the
+  model list. The list says which models use your ChatGPT plan and which
+  need an API key, and what you can use at once comes first. Sending
+  without a model opens the list and keeps your draft.
+  ([#249](https://github.com/umbral-au/axio/pull/249))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists

@@ -1058,12 +1058,16 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
 
 /// The cause of a failed turn that a saved key can fix.
 pub const NO_KEY: &str = "The provider has no usable API key.";
+const SIGNED_OUT: &str = "You are not signed in to ChatGPT. Sign in, then send your message again.";
+const REFUSED: &str = "ChatGPT did not accept the saved sign-in. Sign in again.";
+const UNLISTED: &str = "This ChatGPT account does not list the chosen model. Choose another, or sign in again to refresh the list.";
+/// The causes that signing in to ChatGPT can fix.
+pub const NO_SIGN_IN: [&str; 3] = [SIGNED_OUT, REFUSED, UNLISTED];
 
 // Problems the engine names in its result, or on stderr before the turn
 // begins, said plainly with what to do. The first match wins: a missing model
 // also mentions signing in, and a used-up quota is not a missing key.
 fn hint(text: &str) -> Option<&'static str> {
-    const SIGNED_OUT: &str = "You are not signed in. Run axio auth login chatgpt in the terminal.";
     const HINTS: [(&str, &str); 20] = [
         (
             "It had searched the web",
@@ -1081,10 +1085,7 @@ fn hint(text: &str) -> Option<&'static str> {
             "No model is configured",
             "No model is configured. Choose a model for this chat or set a default for Axio.",
         ),
-        (
-            "Choose a model from",
-            "This ChatGPT account does not list the chosen model. Choose another, or run axio auth login chatgpt in the terminal to refresh the list.",
-        ),
+        ("Choose a model from", UNLISTED),
         (
             "unsupported by the ChatGPT plan",
             "The ChatGPT plan does not support the chosen model or a feature it needs. Choose another model.",
@@ -1101,10 +1102,7 @@ fn hint(text: &str) -> Option<&'static str> {
             "app limits",
             "The ChatGPT usage limit may have been reached. Review it at chatgpt.com/settings/usage.",
         ),
-        (
-            "ChatGPT authentication failed",
-            "ChatGPT did not accept the saved sign-in. Run axio auth login chatgpt in the terminal.",
-        ),
+        ("ChatGPT authentication failed", REFUSED),
         ("auth login", SIGNED_OUT),
         ("sign in", SIGNED_OUT),
         (

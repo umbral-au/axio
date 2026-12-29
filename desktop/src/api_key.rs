@@ -94,8 +94,24 @@ impl Provider {
         detail.push_str(&format!(
             "\n\nTo save one, copy it from the provider’s page and choose Save from clipboard. Axio keeps it in {STORE} and never shows it. This contacts nobody."
         ));
+        if self.has_plan() {
+            detail.push_str("\n\nIf you pay for ChatGPT, you can use that plan instead of a key. Choose Use ChatGPT plan.");
+        }
         detail
     }
+
+    // OpenAI's models also come with a ChatGPT plan.
+    fn has_plan(self) -> bool {
+        self.id == "openai"
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Answer {
+    Cancel,
+    Save,
+    Remove,
+    Plan,
 }
 
 /// The key in what was copied, if that can be one.
@@ -105,7 +121,7 @@ fn key(copied: &str) -> Option<&str> {
         .then_some(key)
 }
 
-fn tool(args: &[&str]) -> io::Result<Process> {
+pub fn tool(args: &[&str]) -> io::Result<Process> {
     let mut tool = Process::new(work::executable()?);
     #[cfg(windows)]
     work::default_interrupt(&mut tool);
@@ -113,7 +129,7 @@ fn tool(args: &[&str]) -> io::Result<Process> {
     Ok(tool)
 }
 
-fn list() -> String {
+pub fn list() -> String {
     // It ends with a failure when one of the keys cannot be read, and still
     // says what it knows about the others.
     tool(&["auth", "list"])
@@ -151,19 +167,29 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let list = cx.background_executor().spawn(async { list() }).await;
             let found = provider.found(&list);
+            let mut answers = vec![
+                ("Cancel", Answer::Cancel),
+                ("Save from clipboard", Answer::Save),
+            ];
+            if found.saved == Some(true) {
+                answers.push(("Remove saved key", Answer::Remove));
+            }
+            if provider.has_plan() {
+                answers.push(("Use ChatGPT plan…", Answer::Plan));
+            }
             let asked = this.update_in(cx, |app, window, cx| {
                 // Another question can have come first.
                 if app.decision_pending(window) {
                     return None;
                 }
                 app.confirming = true;
-                let mut choices = vec![
-                    PromptButton::cancel("Cancel"),
-                    PromptButton::new("Save from clipboard"),
-                ];
-                if found.saved == Some(true) {
-                    choices.push(PromptButton::new("Remove saved key"));
-                }
+                let choices: Vec<_> = answers
+                    .iter()
+                    .map(|(label, answer)| match answer {
+                        Answer::Cancel => PromptButton::cancel(*label),
+                        _ => PromptButton::new(*label),
+                    })
+                    .collect();
                 Some(window.prompt(
                     PromptLevel::Info,
                     &format!("{} API key", provider.name),
@@ -176,10 +202,15 @@ impl Axio {
             let answer = asked.await.unwrap_or(0);
             let _ = this.update_in(cx, |app, window, cx| {
                 app.confirming = false;
-                match answer {
-                    1 => app.save_key(provider, window, cx),
-                    2 => app.change_key(provider, None, window, cx),
-                    _ => {}
+                match answers.get(answer).map(|(_, answer)| *answer) {
+                    Some(Answer::Save) => app.save_key(provider, window, cx),
+                    Some(Answer::Remove) => app.change_key(provider, None, window, cx),
+                    Some(Answer::Plan) if sign_in::Account::read(&list).signed_in => {
+                        let said = "Choose a model that uses your ChatGPT plan.";
+                        app.choose_model(Some(said), window, cx);
+                    }
+                    Some(Answer::Plan) => app.sign_in(None, window, cx),
+                    Some(Answer::Cancel) | None => {}
                 }
                 cx.notify();
             });
@@ -229,7 +260,7 @@ impl Axio {
                 match result {
                     Ok(()) => app.tell(done),
                     Err(_) => app.fail(format!(
-                        "The {name} key was not changed. Run axio auth list in the terminal to see why."
+                        "The {name} key was not changed. Axio could not write to {STORE}."
                     )),
                 }
                 cx.notify();

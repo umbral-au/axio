@@ -192,7 +192,8 @@ axio models --provider chatgpt
 
 Continue with ChatGPT in your browser and approve plan access for Axio.
 Return to your terminal to confirm which account is active. Keep the
-callback URL private. Ctrl+C cancels the sign-in.
+callback URL private. Ctrl+C cancels the sign-in. In Axio Desktop, a
+[button does all of this](desktop/README.md#sign-in-with-chatgpt).
 
 Choose a listed `chatgpt:ID` with `/model` or pass the full name to
 `axio --model`. Login leaves your default alone.

@@ -1632,6 +1632,36 @@ fn a_turn_without_a_key_offers_to_save_one_that_axio_can_keep() {
 
 #[test]
 #[cfg(unix)]
+fn a_turn_without_a_sign_in_offers_one_and_names_no_command() {
+    let offers = |provider: &str, printed: &str| {
+        let mut agent = turn(Vec::new(), printed, 1);
+        assert!(!agent.last().cause.contains("axio "), "{printed}");
+        agent.consent = Some(provider.into());
+        let chat = crate::project::Chat {
+            agent,
+            ..Default::default()
+        };
+        let blocks = crate::transcript::blocks(&chat, false);
+        let mut runs = blocks.into_iter().flat_map(|b| b.runs);
+        runs.any(|r| r.href.as_deref() == Some("axio:chatgpt"))
+    };
+    let engine = include_str!("../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
+    for said in [
+        "Sign in with axio auth login chatgpt before using a chatgpt: model.",
+        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
+    ] {
+        assert!(engine.contains(said), "{said}");
+        assert!(offers("chatgpt", said));
+        assert!(!offers("openai", said));
+    }
+    let refused = "ChatGPT authentication failed. Run axio auth login chatgpt.";
+    assert!(offers("chatgpt", refused));
+    assert!(!offers("chatgpt", "The provider is overloaded."));
+    assert!(!offers("chatgpt", "ChatGPT usage limit reached."));
+}
+
+#[test]
+#[cfg(unix)]
 fn a_blocked_step_speaks_to_the_user_and_names_a_read_only_turn() {
     let run = |mode, refusals: &[(&str, &str, &str)]| {
         let mut events = Vec::new();
@@ -1710,7 +1740,7 @@ fn each_setup_problem_names_its_own_fix() {
     let ineligible =
         "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.";
     let says = |text: &str| hint(text).unwrap_or_else(|| panic!("no hint for {text}"));
-    assert!(says(signed_out).starts_with("You are not signed in."));
+    assert!(says(signed_out).starts_with("You are not signed in to ChatGPT."));
     assert!(says(ineligible).starts_with("This ChatGPT account does not list the chosen model."));
     for (text, start) in [
         (

@@ -137,8 +137,9 @@ The composer shows **Offline fixture** in place of the model, and each
 first send in a folder asks **Run the offline fixture?**. **Read only** blocks shell
 commands and file changes. **Review actions** can apply real edits and
 run real commands after confirmation. Use a disposable folder for that
-test. The terminal does not inherit either variable, so `axio doctor`
-there checks your usual setup.
+test. The terminal does not inherit either variable, so an `axio doctor`
+that you type there checks your usual setup. **Check setup in the
+terminal** names the review's folder in the command.
 
 ## Local development packages
 
@@ -1340,8 +1341,11 @@ Open a folder and type in the composer, or write on the scratchpad and
 choose **Move draft to project**. If the project already has a draft, the
 scratchpad keeps yours. Opening a folder never sends a prompt.
 
-**Default model** follows the CLI configuration. Open the model menu to
-search the CLI's offline catalogue for this chat. For an unlisted model
+**Default model** follows the CLI configuration. If that names none, Axio
+opens the model menu when you send and keeps your draft. Open the menu
+yourself to search the CLI's offline catalogue for this chat. Each row says
+whether the model uses your ChatGPT plan or an API key. Those you can use
+at once come first. For an unlisted model
 enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 **Reasoning** to choose a supported level. Unknown models use their
 default. Choosing a model sends nothing. The buttons under the
@@ -1359,13 +1363,37 @@ and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
 output are not attached automatically.
 
+### Sign in with ChatGPT
+
+Models that start with `chatgpt:` use your ChatGPT plan or credits. No
+other model does. Choose **Sign in with ChatGPT…** in the model menu, or
+**ChatGPT sign-in…** in Settings, then **Open browser**. Approve access on
+OpenAI's page and return to Axio. It says whether the sign-in worked and
+opens the model list. You type no command, and Axio never sees your
+password. Signing in sends nothing to a model.
+
+Axio waits up to five minutes. **Cancel sign-in** under the prompt ends the
+wait, and so does closing the app. Axio also asks when you send to a plan
+model without a sign-in, and keeps your draft. A turn that failed because
+of the sign-in shows **Sign in with ChatGPT…**.
+
+The dialog says whether you are signed in and offers **Sign in again**,
+**Use another account** and **Sign out**. It also says how Axio keeps the
+sign-in. On macOS, a new data folder uses private files, which programs
+running as you could read. To use Keychain, [choose it in a
+terminal](../README.md#sign-in-with-chatgpt) before you sign in. Desktop and
+the `axio` command share the sign-in if they use the same data folder.
+
 ### Save a provider's key
 
+Models that start with `openai:`, `anthropic:` or `opencode-go:` need that
+provider's API key, which it bills separately from a ChatGPT plan.
 Copy the key from the provider's page. Then choose **OpenAI key…**,
 **Anthropic key…** or **OpenCode Go key…** in Settings and choose **Save
 from clipboard**. You do not need a terminal. Axio also asks when you send
 to a model whose key is missing, and keeps your draft. A turn that failed
-for want of a key shows **Save a key…**.
+for want of a key shows **Save a key…**. For an OpenAI model, the dialog
+also offers **Use ChatGPT plan…**.
 
 The dialog says whether a key is saved and offers **Remove saved key**.
 If the provider's variable, such as `OPENAI_API_KEY`, was set when Axio
@@ -1375,8 +1403,7 @@ Windows and in a private, unencrypted file on Linux. Axio never shows a
 key and checks nothing with the provider when you save one. The key stays
 on your clipboard until you copy something else.
 
-A ChatGPT plan still needs `axio auth login chatgpt` in a terminal, and
-an endpoint from your own settings reads the variable you named there.
+An endpoint from your own settings reads the variable you named there.
 
 ### Add unsaved text to your question
 
@@ -1577,7 +1604,8 @@ patterns, so read the text before you share it. **Check setup in the
 terminal** opens the terminal. On macOS and Linux, Axio types the full
 path of its bundled `axio` and `doctor` at an idle prompt, then waits for
 you to press Return. The full path matters because your startup files can
-put another installed copy first. If the shell is busy, check again once
+put another installed copy first. If this app has a data folder of its own,
+the command names that too. If the shell is busy, check again once
 it is free. On Windows, type `axio doctor` yourself.
 
 ### Find your developer tools
@@ -2313,6 +2341,8 @@ It clicks buttons that go away, such as **Refresh**, **Combine separate
 edits** and **Hide sidebar**, and saves by shortcut after each. It checks
 that a refresh never takes the keyboard from the prompt, the terminal, a
 picker or a button that is still there.
+It signs in to ChatGPT with a made-up tool in place of the browser: called
+off, declined, approved and still open when the app ends.
 The trial switches between two disposable worktrees, checks separate
 drafts and edits, compares with a local branch and rejects stale choices.
 It also reviews a past commit, checks that Git writes are unavailable

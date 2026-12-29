@@ -112,7 +112,8 @@ Run axio help auth SUBCOMMAND for one subcommand.";
 
 const LOGIN: &str = "Usage: axio auth login chatgpt [--new | NUMBER]
 
-Continue with ChatGPT in your system browser. Requires a terminal.
+Continue with ChatGPT in your system browser. Requires a terminal, or
+Axio Desktop, which has a button for it and uses --app.
 Approve plan access there. Ctrl+C cancels. Sign-in expires after five
 minutes. Run axio auth list for account numbers. Use --new to add an
 account or NUMBER to sign in again and make that account active.

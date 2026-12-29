@@ -192,6 +192,7 @@ impl Axio {
                 (Some("doctor"), None, None) => return self.act(Command::Doctor, window, cx),
                 (Some("access"), None, None) => return self.act(Command::Access, window, cx),
                 (Some("key"), None, None) => return self.act(Command::MissingKey, window, cx),
+                (Some("chatgpt"), None, None) => return self.act(Command::SignIn, window, cx),
                 (Some("details"), Some(i), None) => {
                     if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i) {
                         answer.details = !answer.details;

@@ -1,7 +1,7 @@
 //! The chat's model and reasoning lists. The CLI lists both offline, and
 //! choosing only changes the flags of this chat's next turn.
 use super::*;
-use crate::choice::{Catalogue, Choice, Pick};
+use crate::choice::{Catalogue, Choice, Lacks, Pick};
 use crate::pictures::Message;
 
 /// Which of a chat's choices a list offers.
@@ -26,6 +26,8 @@ impl List {
     }
 }
 
+const SIGN_IN: &str = "Sign in with ChatGPT…";
+
 fn entry(label: String, hint: String, pick: Pick) -> Entry {
     let mut entry = Entry::new(label, "", Command::Choose(pick));
     entry.hint = hint;
@@ -45,17 +47,25 @@ impl Picker {
             mark(choice.model.is_none(), effective.to_owned()),
             Pick::Model(list.clone(), None),
         )];
-        for row in &list.rows {
-            let needs = row.needs.as_ref().map(|key| format!("Needs {key}"));
-            entries.push(entry(
-                row.spec.clone(),
-                mark(
-                    choice.model.as_ref() == Some(&row.spec),
-                    needs.unwrap_or_default(),
-                ),
-                Pick::Model(list.clone(), Some(row.spec.clone())),
-            ));
+        // What can be used at once comes first.
+        let offer = |entries: &mut Vec<Entry>, ready: bool| {
+            for row in list.rows.iter().filter(|row| row.ready() == ready) {
+                let chosen = choice.model.as_ref() == Some(&row.spec);
+                let mut entry = entry(
+                    row.spec.clone(),
+                    mark(chosen, row.access()),
+                    Pick::Model(list.clone(), Some(row.spec.clone())),
+                );
+                entry.searchable = format!("{} {}", entry.searchable, row.access().to_lowercase());
+                entries.push(entry);
+            }
+        };
+        offer(&mut entries, true);
+        if !list.signed_in() {
+            let hint = "Uses your ChatGPT plan";
+            entries.push(Entry::new(SIGN_IN.into(), hint, Command::SignIn));
         }
+        offer(&mut entries, false);
         let mut picker = Self {
             choosing: Some(List::Models),
             listed: entries.len(),
@@ -283,16 +293,31 @@ impl Axio {
                 return;
             }
             let choice = &app.project().chat().agent.choice;
-            if let Some(missing) = list.as_ref().ok().and_then(|l| l.missing_key(choice)) {
-                let why = format!(
-                    "This chat’s model needs a key for {}. Nothing was sent, and your draft is still here.",
-                    missing.name
-                );
-                return app.api_key(missing, Some(why), window, cx);
+            let list = match list {
+                Ok(list) => list,
+                Err(e) => return app.fail(e),
+            };
+            match list.lacks(choice) {
+                Some(Lacks::Key(missing)) => {
+                    let why = format!(
+                        "This chat’s model needs a key for {}. Nothing was sent, and your draft is still here.",
+                        missing.name
+                    );
+                    return app.api_key(missing, Some(why), window, cx);
+                }
+                Some(Lacks::SignIn) => {
+                    let why = "This chat’s model uses a ChatGPT plan. Nothing was sent, and your draft is still here.";
+                    return app.sign_in(Some(why), window, cx);
+                }
+                None => {}
             }
-            let plan = list
-                .map_err(str::to_owned)
-                .and_then(|list| list.plan(choice)?.with(message.pictures.len()))
+            if list.undecided(choice) {
+                let picker = Picker::models(Arc::new(list), choice);
+                app.tell("Choose a model for this chat. Nothing was sent, and your draft is still here.");
+                return app.show_choice(picker, "", 22, window, cx);
+            }
+            let plan = (list.plan(choice))
+                .and_then(|plan| plan.with(message.pictures.len()))
                 .and_then(|plan| plan.searching(app.project().chat().agent.web_search()));
             match plan {
                 Ok(plan) => app.confirm_turn(Some(plan), window, cx),
@@ -303,8 +328,14 @@ impl Axio {
 }
 
 impl Axio {
-    pub fn choose_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_choice(List::Models, window, cx);
+    /// Opens the list, with `said` at the foot of the window.
+    pub fn choose_model(
+        &mut self,
+        said: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_choice(List::Models, said, window, cx);
     }
 
     pub fn choose_for_chat(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
@@ -313,7 +344,7 @@ impl Axio {
         }
         let choice = &mut self.project_mut().chat_mut().agent.choice;
         let dropped = match pick {
-            Pick::Levels => return self.open_choice(List::Levels, window, cx),
+            Pick::Levels => return self.open_choice(List::Levels, None, window, cx),
             Pick::Model(list, model) => list.select(choice, model),
             Pick::Level(level) => {
                 choice.reasoning = level;
@@ -328,7 +359,13 @@ impl Axio {
         cx.notify();
     }
 
-    fn open_choice(&mut self, kind: List, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_choice(
+        &mut self,
+        kind: List,
+        said: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.index == 0 {
             self.tell("Open a project to choose its model.");
             return;
@@ -345,6 +382,9 @@ impl Axio {
             };
             if kind == List::Models {
                 let picker = Picker::models(Arc::new(list), &choice);
+                if let Some(said) = said {
+                    app.tell(said);
+                }
                 return app.show_choice(picker, "", 22, window, cx);
             }
             let picker = match list.levels(&choice) {
@@ -395,9 +435,12 @@ fn a_typed_model_id_is_offered_last_and_follows_the_query() {
         let label = |i: &usize| p.entries[*i].label.clone();
         p.matches.iter().map(label).collect::<Vec<_>>()
     };
-    assert_eq!(labels(&picker), ["Default model", "openai:gpt-tide"]);
+    assert_eq!(
+        labels(&picker),
+        ["Default model", SIGN_IN, "openai:gpt-tide"]
+    );
     assert_eq!(picker.entries[0].hint, "Chosen · openai:gpt-tide");
-    assert_eq!(picker.entries[1].hint, "Needs OPENAI_API_KEY");
+    assert_eq!(picker.entries[2].hint, "Needs an OpenAI API key");
     picker.search("openai:gpt-TIDE");
     assert_eq!(labels(&picker), ["openai:gpt-tide", "openai:gpt-TIDE"]);
     picker.search("openai:gpt-tide");
@@ -436,4 +479,40 @@ fn a_model_check_belongs_to_one_chat_choice_and_draft() {
     chat.note = "reef".into();
     chat.queue().unwrap();
     assert!(check.left(&chat).is_some());
+}
+
+#[test]
+fn the_list_offers_what_can_be_used_at_once_before_what_needs_a_key() {
+    let row = |spec: &str, credentials: &str| {
+        serde_json::json!({
+            "aliases": [], "credentials": credentials, "default": false,
+            "key_variable": (!spec.starts_with("chatgpt")).then_some("SOME_KEY"),
+            "reasoning": null, "spec": spec,
+        })
+        .to_string()
+    };
+    let shown = |rows: &[(&str, &str)], query: &str| {
+        let rows: Vec<_> = rows.iter().map(|(spec, state)| row(spec, state)).collect();
+        let none = r#"{"key":"reasoning","value":null}"#;
+        let list = Catalogue::parse(&rows.join("\n"), none).unwrap();
+        let mut picker = Picker::models(Arc::new(list), &Choice::default());
+        picker.search(query);
+        let label = |i: &usize| picker.entries[*i].label.clone();
+        picker.matches.iter().map(label).collect::<Vec<_>>()
+    };
+    let (openai, anthropic) = ("openai:gpt-tide", "anthropic:claude-reef");
+    let plan = "chatgpt:gpt-tide";
+    // With nothing yet, the plan comes first, since it takes no key.
+    let nothing = [(openai, "missing"), (anthropic, "missing")];
+    let all = ["Default model", SIGN_IN, openai, anthropic];
+    assert_eq!(shown(&nothing, ""), all);
+    let key = [(openai, "missing"), (anthropic, "set")];
+    let all = ["Default model", anthropic, SIGN_IN, openai];
+    assert_eq!(shown(&key, ""), all);
+    let account = [(openai, "missing"), (anthropic, "missing"), (plan, "set")];
+    let all = ["Default model", plan, openai, anthropic];
+    assert_eq!(shown(&account, ""), all);
+    // The words of a row find it as well.
+    assert_eq!(shown(&account, "chatgpt plan"), [plan]);
+    assert_eq!(shown(&account, "api key"), [openai, anthropic]);
 }
