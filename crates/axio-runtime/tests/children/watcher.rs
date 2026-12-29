@@ -244,6 +244,29 @@ fn a_tree_that_ignores_the_request_to_stop_is_killed_after_the_grace() {
     host.assert_alone();
 }
 
+/// What a crashed turn started may still change files, so no other turn may
+/// work in its folder until all of it has ended.
+#[test]
+fn a_folder_stays_locked_until_the_commands_of_a_killed_host_have_ended() {
+    let scratch = Scratch::new();
+    let free = || {
+        let lock = axio_runtime::folders::lock(scratch.path(), scratch.path(), true);
+        lock.unwrap().is_some()
+    };
+    assert!(free());
+    fs::write(scratch.path().join("hold"), "").unwrap();
+    let mut host = Host::start(&scratch, &format!("trap '' TERM; {}", tree()));
+    let sleeper = scratch.sleepers(1)[0];
+    host.track(sleeper);
+    assert!(!free(), "the host holds it");
+    host.kill();
+    assert!(!free(), "free while the command runs");
+    assert!(alive(sleeper));
+    host.group_ends_within(GRACE + Duration::from_secs(3));
+    host.assert_alone();
+    assert!(free());
+}
+
 #[test]
 fn the_watcher_outlasts_the_signals_that_end_its_host() {
     let scratch = Scratch::new();
@@ -301,8 +324,9 @@ fn the_watcher_leaves_once_the_commands_end() {
 }
 
 /// Not a test: a host that runs one command through the door and says in
-/// `returned` when it has ended. Once `exit` appears it exits at once,
-/// without shutting the runtime down or waiting for the command.
+/// `returned` when it has ended. With `hold` there it locks its folder
+/// first. Once `exit` appears it exits at once, without shutting the
+/// runtime down or waiting for the command.
 #[test]
 #[ignore = "a helper that other tests start as a child process"]
 fn host() {
@@ -311,6 +335,10 @@ fn host() {
     };
     let command = std::env::var(COMMAND).unwrap();
     let pids = std::env::var_os(PIDS).unwrap();
+    if dir.join("hold").exists() {
+        let lock = axio_runtime::folders::lock(&dir, &dir, true).unwrap();
+        lock.unwrap().keep();
+    }
     let runtime = runtime();
     let background = std::env::var_os(BACKGROUND).is_some_and(|value| value == "1");
     thread::scope(|scope| {
