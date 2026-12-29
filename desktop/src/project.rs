@@ -801,6 +801,7 @@ impl Project {
             return;
         }
         self.chat_mut().archived = true;
+        self.chat_mut().agent.forget_allowed();
         if let Some(&i) = self.matching("", false).first() {
             self.choose_chat(i);
         } else {

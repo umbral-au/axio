@@ -2185,7 +2185,7 @@ pub(crate) fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
     let end = Instant::now() + Duration::from_secs(8);
     while a.running() {
         a.pump();
-        a.approve_alone(&unsaved);
+        a.approve_unasked(&unsaved);
         assert!(Instant::now() < end, "{}", a.last().status);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -2237,12 +2237,15 @@ fn working_alone_keeps_deny_rules_and_waits_for_unsaved_edits() {
     let end = Instant::now() + Duration::from_secs(6);
     while a.pending_review().is_none() {
         a.pump();
-        assert!(!a.approve_alone(|path| path == "open.txt"));
+        assert!(!a.approve_unasked(|path| path == "open.txt"));
         assert!(a.running() && Instant::now() < end, "{}", a.last().status);
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!dir.join("open.txt").exists());
-    assert!(a.approve_alone(|_| false), "saving the edits lets it go on");
+    assert!(
+        a.approve_unasked(|_| false),
+        "saving the edits lets it go on"
+    );
     finish_alone(&mut a, |_| false);
     assert_eq!(
         std::fs::read_to_string(dir.join("open.txt")).unwrap(),
@@ -2268,8 +2271,8 @@ fn working_alone_changes_a_file_of_any_length() {
     );
     wait_review(&mut a);
     let blocked = |path: &str| path == "long.txt";
-    assert!(!a.approve_alone(blocked), "it has unsaved edits");
-    assert!(a.approve_alone(|_| false));
+    assert!(!a.approve_unasked(blocked), "it has unsaved edits");
+    assert!(a.approve_unasked(|_| false));
     finish_alone(&mut a, |_| false);
     assert_eq!(a.last().status, "Complete", "{}", a.last().cause);
     assert_eq!(
@@ -2288,11 +2291,107 @@ fn a_reviewed_turn_is_never_approved_for_the_user() {
         serde_json::json!([{"tool_call":{"id":"s","name":"shell","arguments":{"command":"touch no"}}}]),
     );
     let (run, _) = wait_review(&mut a);
-    assert!(!a.approve_alone(|_| false));
+    assert!(!a.approve_unasked(|_| false));
     assert!(a.pending_review().is_some());
     assert!(a.stop_target(run));
     finish(&mut a);
     assert!(!dir.join("no").exists());
+}
+
+// Pumps the turn as the app does and counts the questions it shows.
+fn asks_until_done(a: &mut Agent) -> Vec<String> {
+    let mut asked = Vec::new();
+    let end = Instant::now() + Duration::from_secs(8);
+    while a.running() {
+        a.pump();
+        a.approve_unasked(|_| false);
+        if let Some((run, review)) = a.pending_review() {
+            let request = review.request;
+            asked.push(review.preview.clone());
+            assert!(a.decide(run, request, false));
+        }
+        assert!(Instant::now() < end, "{}", a.last().status);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    asked
+}
+
+fn shell(id: &str, line: &str) -> Value {
+    serde_json::json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":line}}})
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn an_allowed_command_runs_again_word_for_word_and_nothing_else_does() {
+    let (dir, data) = (fixture(), fixture());
+    let calls = serde_json::json!([
+        shell("a", "echo tide"),
+        shell("b", "echo tide"),
+        shell("c", "echo tide "),
+        shell("d", "echo tide; echo reef"),
+        {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"new.txt","content":"echo tide"}}},
+        shell("e", "echo tide"),
+    ]);
+    let mut a = review_turn(&dir, &data, calls);
+    let (run, first) = wait_review(&mut a);
+    assert!(!a.allow_command(run, first), "it was not open to read");
+    a.show_review(run, first, true);
+    assert!(!a.allow_command(run + 1, first) && !a.allow_command(run, first + 1));
+    assert_eq!(a.allowed(), None);
+    assert!(a.allow_command(run, first));
+    assert_eq!(a.allowed().unwrap(), "1 command allowed");
+    let asked = asks_until_done(&mut a);
+    assert_eq!(asked[..2], ["echo tide ", "echo tide; echo reef"]);
+    assert_eq!(asked.len(), 3, "the change to a file asks as before");
+    let steps = &a.last().tools;
+    let ran = |n: usize| (steps[n].result, steps[n].unasked);
+    assert_eq!(
+        [ran(0), ran(1), ran(5)],
+        [("Done", false), ("Done", true), ("Done", true)]
+    );
+    assert!([2, 3, 4].iter().all(|&n| ran(n) == ("Declined", false)));
+    assert!(!dir.join("new.txt").exists());
+
+    // The next turn of the chat keeps it, until the user chooses again.
+    let data = fixture();
+    let mut next = review_turn(&dir, &data, serde_json::json!([shell("a", "echo tide")]));
+    next.allowed.clone_from(&a.allowed);
+    assert!(asks_until_done(&mut next).is_empty());
+    assert_eq!(next.last().tools[0].result, "Done");
+    next.agree(Mode::Review);
+    assert_eq!(next.allowed(), None);
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn an_allowed_command_never_passes_a_deny_rule() {
+    let (dir, data) = (fixture(), fixture());
+    std::fs::write(
+        data.join("user-settings.json"),
+        r#"{"permissions":{"deny":["shell:touch *"]}}"#,
+    )
+    .unwrap();
+    let mut a = review_turn(&dir, &data, serde_json::json!([shell("a", "touch denied")]));
+    a.allowed.push("touch denied".into());
+    assert!(asks_until_done(&mut a).is_empty());
+    assert_eq!(a.last().tools[0].result, "Blocked");
+    assert!(!dir.join("denied").exists());
+}
+
+#[test]
+fn an_allowed_command_stays_in_its_chat() {
+    let mut p = crate::Project::default();
+    let agent = &mut p.chat_mut().agent;
+    agent.agree(Mode::Review);
+    agent.allowed.push("cargo test".into());
+    p.new_chat();
+    assert!(p.chat().agent.access == Some(Mode::Review));
+    assert_eq!(p.chat().agent.allowed(), None);
+    p.choose_chat(0);
+    assert_eq!(p.chat().agent.allowed.len(), 1);
+    p.archive_chat();
+    p.choose_chat(0);
+    assert_eq!(p.chat().agent.allowed(), None, "archiving closes the chat");
 }
 
 #[test]

@@ -513,6 +513,80 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert!(folder("shore").join(file).exists(), "{file}");
         std::fs::remove_file(folder("shore").join(file)).unwrap();
     }
+    allows(handle, cx).await;
+}
+
+// A command that the user allows runs again by itself, until they take that
+// back.
+async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::wait_for_answer;
+    let shell = |id: &str, command: &str| json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":command}}});
+    let same = "echo tide >> again.txt";
+    let calls = json!([
+        shell("a", same),
+        shell("b", same),
+        shell("c", "echo reef"),
+        shell("d", same)
+    ]);
+    script(calls);
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("again");
+            app.act(Command::Ask, w, cx);
+        })
+        .unwrap();
+    asks(handle, cx).await;
+    draw(handle, cx);
+    press(handle, cx, "allow-command");
+    assert!(
+        handle.read_with(cx, |app, _| !app.confirming).unwrap(),
+        "allowed before it was read"
+    );
+    ready(handle, cx).await;
+    for accept in [false, true] {
+        press(handle, cx, "allow-command");
+        handle
+            .update(cx, |app, w, _| {
+                assert!(app.confirming && w.has_active_prompt())
+            })
+            .unwrap();
+        assert!(!folder("shore").join("again.txt").exists());
+        draw(handle, cx);
+        answer(handle, cx, usize::from(accept)).await;
+        wait_for_answer(handle, cx).await;
+        if !accept {
+            ready(handle, cx).await;
+        }
+    }
+    until(handle, cx, "the other command", |app| {
+        let review = app.project().chat().agent.pending_review();
+        review.is_some_and(|(_, review)| review.preview == "echo reef")
+    })
+    .await;
+    let written = || std::fs::read_to_string(folder("shore").join("again.txt")).unwrap();
+    assert_eq!(written().lines().count(), 2);
+    let (turn, request) = question(handle, cx).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::ForgetAllowed, w, cx);
+            app.act(Command::DecideAction(turn, request, false), w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "the question again", |app| {
+        let review = app.project().chat().agent.pending_review();
+        review.is_some_and(|(_, review)| review.preview == same)
+    })
+    .await;
+    let (turn, request) = question(handle, cx).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::DecideAction(turn, request, false), w, cx)
+        })
+        .unwrap();
+    finish(handle, cx).await;
+    assert_eq!(written().lines().count(), 2);
+    std::fs::remove_file(folder("shore").join("again.txt")).unwrap();
 }
 
 // A turn worked alone, Axio crashed, and its next change is too long to show

@@ -925,6 +925,9 @@ permission modes keep working names until the first terminal release.
       model and the user each a reason they can act on. In a turn that
       works without asking, never refuse a hunk for its length. If it has
       to wait, say how many lines are not shown and confirm it twice.
+     Let the user allow one command in one chat after showing all of it.
+     Run it again only when its text is the same, mark each such run, keep
+     deny rules in force and forget it with the chat.
   14. Add selected file text to a draft as one undoable edit. Search
       this folder's saved prompts explicitly, including follow-ups.
   15. Let the user opt into tab and pane recovery separately from draft
@@ -1481,7 +1484,10 @@ permission modes keep working names until the first terminal release.
   longest hunk with every byte escaped, refuse part of one in a reviewed
   turn and end a turn whose event is too long. The
   [window trial](../../desktop/tests/window/agents.rs) reads a shortened
-  review, cancels it and approves it with the second question.
+  review, cancels it and approves it with the second question. It also
+  allows a command, which runs again without a question until that is taken
+  back. The adapter tests repeat it with one more space, inside a longer
+  command, as text of a file and against a deny rule.
   For 14, the [window trial](../../desktop/tests/window/trial.rs) checks
   selection and undo. [Saved history tests](../../desktop/src/saved.rs)
   check prompt search, export and folder scope.

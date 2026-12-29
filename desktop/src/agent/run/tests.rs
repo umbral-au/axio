@@ -596,7 +596,7 @@ fn only_a_turn_that_works_alone_can_ask_about_part_of_a_change() {
             continue;
         }
         wait(&mut agent, "the question", |a| a.pending_review().is_some());
-        assert_eq!(agent.approve_alone(|_| false), kept);
+        assert_eq!(agent.approve_unasked(|_| false), kept);
         assert_eq!(dir.join("answer-1").exists(), kept);
         assert_eq!(agent.held().is_some(), !kept);
     }
@@ -902,21 +902,21 @@ mod whole_turns {
             // The next window looks again and again, as its work loop does.
             for _ in 0..40 {
                 next.pump();
-                assert!(!next.approve_alone(|_| false), "it approved the question");
+                assert!(!next.approve_unasked(|_| false), "it approved the question");
                 std::thread::sleep(Duration::from_millis(5));
             }
             assert_eq!(real.count(), 0);
             assert_eq!(next.held(), Some(run));
             if goes_on {
                 assert!(next.go_on(run));
-                assert!(next.approve_alone(|_| false));
+                assert!(next.approve_unasked(|_| false));
             } else {
                 assert!(approve(&mut next, 1));
             }
             // What comes after it was the user's choice when they quit.
             pending(&mut next, 2);
             assert!(next.held().is_none() && next.alone());
-            assert!(next.approve_alone(|_| false));
+            assert!(next.approve_unasked(|_| false));
             quit(next);
             ended(&real);
             assert_eq!(real.count(), 2, "it did not work on after that");
@@ -932,7 +932,7 @@ mod whole_turns {
         let calls = json!([counted("a"), counted("b")]);
         let mut agent = alone_turn(&dir, &link, calls, &[]);
         pending(&mut agent, 1);
-        assert!(agent.approve_alone(|_| false));
+        assert!(agent.approve_unasked(|_| false));
         quit(agent);
         let found = left(&link).unwrap();
         let mut next = Agent::default();
@@ -968,7 +968,7 @@ mod whole_turns {
                 json!([counted("a"), counted("b"), counted("c")]),
             );
             pending(&mut agent, 1);
-            assert!(agent.approve_alone(|_| false));
+            assert!(agent.approve_unasked(|_| false));
             pending(&mut agent, 2);
             crash(agent);
             std::thread::sleep(Duration::from_millis(600));
@@ -977,13 +977,13 @@ mod whole_turns {
             let mut next = real.follow();
             pending(&mut next, 2);
             assert!(!next.alone());
-            assert!(!next.approve_alone(|_| false), "nobody let it go on");
+            assert!(!next.approve_unasked(|_| false), "nobody let it go on");
             let run = next.held().unwrap();
             if goes_on {
                 assert!(!next.go_on(run + 1));
                 assert!(next.go_on(run));
                 wait(&mut next, "the end", |a| {
-                    a.approve_alone(|_| false);
+                    a.approve_unasked(|_| false);
                     !a.running()
                 });
                 assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
@@ -1014,7 +1014,7 @@ mod whole_turns {
         wait(&mut last, "a question", |a| a.pending_review().is_some());
         let run = last.held().unwrap();
         last.go_on(run);
-        last.approve_alone(|_| false);
+        last.approve_unasked(|_| false);
         quit(last);
         ended(&real);
         assert_eq!(real.count(), 1);

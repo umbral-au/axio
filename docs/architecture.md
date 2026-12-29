@@ -146,6 +146,14 @@ invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
 
+A user can allow a command in one chat. The [chat](../desktop/src/agent.rs)
+then keeps its text in memory. When a later question of that chat has the
+same text, Desktop writes the approval itself, before it counts or
+announces the question. The engine still checks deny rules before it asks,
+so a denied command never gets that far. The list isn't saved or copied to
+a new chat, and a new choice of what the chat may do empties it. A turn
+that works on after Axio closes asks again.
+
 Desktop reads the record line by line, up to 4 MiB each. That holds the
 longest hunk with every byte escaped, which the build checks. The record
 leaves texts over 4 KiB out of a call's arguments, such as a whole new

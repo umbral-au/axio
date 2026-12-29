@@ -374,7 +374,7 @@ impl Axio {
         }
         let agent = &mut project.chat_mut().agent;
         agent.choice = choice;
-        agent.access = Some(mode);
+        agent.agree(mode);
         let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
         agent.consent = Some(provider.into());
         self.display(window, cx);

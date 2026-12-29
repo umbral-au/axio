@@ -662,6 +662,7 @@ fn button_in(
                 && matches!(
                     cmd,
                     Command::DecideAction(..)
+                        | Command::AllowInChat(..)
                         | Command::ReviewAction(..)
                         | Command::Stop
                         | Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
@@ -2852,6 +2853,18 @@ impl Axio {
         } else {
             "Review change"
         };
+        let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
+        let allow = (r.shell() && (r.open || shown)).then(|| {
+            button(
+                "allow-command",
+                if compact { "" } else { "Allow in chat…" },
+                Icon::Reload,
+                Command::AllowInChat(run, request),
+                cx,
+            )
+            .aria_label("Allow this command in this chat")
+            .when(!ready, |s| s.opacity(0.6))
+        });
         let primary_action = if r.open || shown {
             let (once, short) = match (r.shell(), r.open) {
                 (true, true) => ("Run…", "Run…"),
@@ -2865,7 +2878,7 @@ impl Axio {
             let label = if compact { short } else { once };
             let id = gpui::ElementId::Name(id.into());
             let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
-            if self.asked.as_ref().is_some_and(|asked| asked.ready) {
+            if ready {
                 face.on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, _| {
                     app.press.down(event.is_held, std::time::Instant::now());
                 }))
@@ -2933,6 +2946,7 @@ impl Axio {
                 Command::DecideAction(run, request, false),
                 cx,
             ))
+            .children(allow)
             .child(primary_action)
     }
 

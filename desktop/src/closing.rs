@@ -298,7 +298,7 @@ impl Axio {
         for p in &mut self.projects {
             for chat in &mut p.work.chats {
                 chat.agent.pump();
-                chat.agent.approve_alone(|path| {
+                chat.agent.approve_unasked(|path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
             }

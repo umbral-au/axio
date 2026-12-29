@@ -173,6 +173,8 @@ pub struct Step {
     pub(crate) blocked: Option<String>,
     // Waiting for the user's approval, without which it cannot run.
     pub(crate) held: bool,
+    // It ran because the user had allowed the same command in this chat.
+    pub(crate) unasked: bool,
     pub result: &'static str,
     // As `redact::output` keeps it.
     pub output: String,
@@ -205,7 +207,7 @@ impl std::hash::Hash for Step {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         (self.name, &self.target, &self.file, self.id).hash(state);
         (self.result, self.output.len(), self.all).hash(state);
-        (self.folded, self.flipped).hash(state);
+        (self.folded, self.flipped, self.unasked).hash(state);
     }
 }
 
@@ -1154,6 +1156,8 @@ pub struct Agent {
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
+    // Commands the user allowed in this chat, word for word. Never saved.
+    allowed: Vec<String>,
     /// The provider the user agreed to send this folder's work to.
     pub consent: Option<String>,
     flight: Option<Flight>,
@@ -1491,22 +1495,73 @@ impl Agent {
         }
     }
 
-    /// Approves the waiting action of a turn that works alone. A question the
-    /// user was told would wait stays with them, and so does a change to a
-    /// file with unsaved edits, which they can lose.
-    pub fn approve_alone(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
-        if !self.alone() {
-            return false;
+    /// Records what the user lets this chat's turns do. Commands they allowed
+    /// before belong to the earlier choice.
+    pub fn agree(&mut self, mode: Mode) {
+        self.access = Some(mode);
+        self.allowed.clear();
+    }
+
+    /// How many commands run in this chat without a question, in words.
+    pub fn allowed(&self) -> Option<String> {
+        match self.allowed.len() {
+            0 => None,
+            1 => Some("1 command allowed".into()),
+            n => Some(format!("{n} commands allowed")),
         }
+    }
+
+    /// Asks about every command again.
+    pub fn forget_allowed(&mut self) {
+        self.allowed.clear();
+    }
+
+    /// Approves the waiting command like `decide`, and the same command in
+    /// this chat from now on.
+    pub fn allow_command(&mut self, id: u64, request: u64) -> bool {
+        let command = match self.pending_review() {
+            Some((_, review)) if review.shell() => review.preview.clone(),
+            _ => return false,
+        };
+        let approved = self.decide(id, request, true);
+        if approved {
+            self.allowed.push(command);
+        }
+        approved
+    }
+
+    /// Approves the waiting action if the user needs no question about it. The
+    /// turn works alone, or they allowed this command in this chat. A question
+    /// they were told would wait stays with them, and so does a change to a
+    /// file with unsaved edits, which they can lose.
+    pub fn approve_unasked(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
         let Some((run, review)) = self.pending_review() else {
             return false;
         };
         let request = review.request;
-        if self.waits(request) || !review.shell() && unsaved(&review.path) {
+        let alone = self.alone();
+        let agreed = if alone {
+            !self.waits(request) && (review.shell() || !unsaved(&review.path))
+        } else {
+            self.held().is_none() && review.shell() && self.allowed.contains(&review.preview)
+        };
+        if !agreed {
             return false;
         }
+        let call = review.call.clone();
         self.show_review(run, request, true);
-        self.decide(run, request, true)
+        let approved = self.decide(run, request, true);
+        if approved && !alone {
+            let steps = self
+                .history
+                .last_mut()
+                .into_iter()
+                .flat_map(|a| &mut a.tools);
+            for step in steps.filter(|s| call.as_ref() == Some(&s.call_id)) {
+                step.unasked = true;
+            }
+        }
+        approved
     }
 
     pub fn pending_review(&self) -> Option<(u64, &Review)> {

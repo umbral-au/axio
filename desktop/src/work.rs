@@ -321,7 +321,7 @@ impl Axio {
                                 refresh |= i == app.index && p.dock == Some(Dock::Changes);
                             }
                             // Before anything counts or announces a review.
-                            let approved = chat.agent.approve_alone(|path| {
+                            let approved = chat.agent.approve_unasked(|path| {
                                 pending_edit(&p.root, &p.buffers, &p.root.join(path))
                             });
                             if changed || approved {
@@ -618,13 +618,7 @@ impl Axio {
                 .decide(id, request, false);
             return;
         }
-        // The button belongs to one request. A click counts once that request
-        // has been on screen in full.
-        if !self
-            .asked
-            .as_ref()
-            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
-        {
+        if !self.has_read(id, request) {
             return;
         }
         let p = self.project();
@@ -653,11 +647,42 @@ impl Axio {
                 "Run once",
             )
         } else {
-            self.approve(id, request);
+            self.approve(id, request, false);
             return;
         };
         self.ask_again(title, &detail, yes, window, cx, move |app, _, _| {
-            app.approve(id, request);
+            app.approve(id, request, false);
+        });
+    }
+
+    // A button belongs to one request. A click counts once that request has
+    // been on screen in full.
+    fn has_read(&self, id: u64, request: u64) -> bool {
+        self.asked
+            .as_ref()
+            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
+    }
+
+    /// Asks whether the command that waits may run, now and whenever the agent
+    /// wants the same one in this chat.
+    pub fn allow_command(
+        &mut self,
+        id: u64,
+        request: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.decision_pending(window) || !self.has_read(id, request) {
+            return;
+        }
+        let p = self.project();
+        let Some((_, review)) = p.chat().agent.pending_review().filter(|(_, r)| r.shell()) else {
+            return;
+        };
+        let detail = format!("{ALLOWING}\n\n{}\n\n{}", p.root.display(), review.preview);
+        let title = "Allow this command in this chat?";
+        self.ask_again(title, &detail, "Allow", window, cx, move |app, _, _| {
+            app.approve(id, request, true);
         });
     }
 
@@ -719,7 +744,7 @@ impl Axio {
         .detach();
     }
 
-    fn approve(&mut self, id: u64, request: u64) {
+    fn approve(&mut self, id: u64, request: u64, always: bool) {
         self.capture();
         let agent = &mut self.project_mut().chat_mut().agent;
         let open = agent.pending_review().is_some_and(|(_, r)| r.open);
@@ -728,12 +753,15 @@ impl Axio {
             let agent = &mut self.project_mut().chat_mut().agent;
             agent.show_review(id, request, open);
             self.fail("The request changed, or its file has unsaved edits. Nothing was approved.");
-        } else if self
-            .project_mut()
-            .chat_mut()
-            .agent
-            .decide(id, request, true)
-        {
+            return;
+        }
+        let agent = &mut self.project_mut().chat_mut().agent;
+        let approved = if always {
+            agent.allow_command(id, request)
+        } else {
+            agent.decide(id, request, true)
+        };
+        if approved {
             self.follow_reply();
             self.project_mut().stale = true;
         } else {
@@ -980,7 +1008,7 @@ impl Axio {
                 // says nothing about the turns after this one.
                 if can_review {
                     let agent = &mut app.project_mut().chat_mut().agent;
-                    agent.access = Some(mode);
+                    agent.agree(mode);
                     agent.consent = Some(provider);
                 }
                 app.start_turn(mode, plan.as_ref(), &prompt, window, cx);
@@ -1056,13 +1084,18 @@ impl Axio {
             return;
         }
         let (index, selected) = (self.index, self.project().selected);
-        let now = self.project().chat().agent.access;
+        let agent = &self.project().chat().agent;
+        let now = agent
+            .access
+            .map_or("Asks when you send", agent::Mode::label);
+        let allowed = agent.allowed().map_or(String::new(), |allowed| {
+            format!(", {allowed}. Any choice here takes that back.")
+        });
         let decision = window.prompt(
             PromptLevel::Info,
             "What may this chat do?",
             Some(&format!(
-                "Now: {}\n\n{ACCESS}\n\nThis sends nothing.",
-                now.map_or("Asks when you send", agent::Mode::label)
+                "Now: {now}{allowed}\n\n{ACCESS}\n\nThis sends nothing."
             )),
             &[
                 PromptButton::cancel("Cancel"),
@@ -1091,7 +1124,7 @@ impl Axio {
                 if agent.running() {
                     return;
                 }
-                agent.access = Some(mode);
+                agent.agree(mode);
                 app.tell(format!("This chat: {}. Nothing sent.", mode.label()));
                 cx.notify();
             });
@@ -1101,7 +1134,8 @@ impl Axio {
 }
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
-pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+const ALLOWING: &str = "It runs now. From then on Axio runs exactly this command without asking when the agent wants it in this chat, until you close the project. The command can do something else once the files it uses have changed.\n\nIt runs with your account permissions, including access beyond this folder. Output can go to the provider. Your deny rules still apply.";
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
 
 pub(super) fn sendable(prompt: &str) -> Result<(), &'static str> {

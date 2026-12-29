@@ -1403,6 +1403,13 @@ impl Axio {
                     Command::DeclineNote(run, r.request),
                 ));
             }
+            if let Some(allowed) = self.project().chat().agent.allowed() {
+                picker.entries.push(Entry::new(
+                    "Ask before every command again".into(),
+                    &allowed,
+                    Command::ForgetAllowed,
+                ));
+            }
             let tabs = &self.work().terminals;
             if self.index != 0 && !tabs.full() {
                 picker.entries.push(Entry::new(

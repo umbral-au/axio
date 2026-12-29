@@ -1422,9 +1422,21 @@ With **Review actions**:
   network. The command runs outside the manual terminal. Only
   single-line foreground requests up to 4 KiB are offered. Output can go
   to the provider.
+- **Allow in chat…** is for a command that comes back often, such as your
+  tests. It shows the whole command and asks once more. After **Allow** the
+  command runs, and Axio doesn't ask again when the agent wants it in this
+  chat. Only the same text counts, down to the last space. The chat marks
+  each such run with **Allowed in this chat**. The command can do something
+  else once the files it uses have changed, so read the changes you apply.
+  To take it back, choose **Ask before every command again** in Commands or
+  make a new choice under **What this chat may do…**. It also ends when you
+  archive the chat, change provider or close the project, and Axio never
+  saves it. File changes always ask.
 - **Chat** returns to the conversation without deciding. **Decline**
   skips only that action. **Declined** records your choice. **Blocked**
-  identifies a refusal by Axio. An allow rule cannot skip review. **Stop**
+  identifies a refusal by Axio. A deny rule in your settings also stops a
+  command that you allowed in this chat, and an allow rule in your settings
+  cannot skip review. **Stop**
   asks to interrupt the turn.
 - To suggest an alternative, choose **Note…** (the pen in a narrow
   pane) or **Decline with note…**

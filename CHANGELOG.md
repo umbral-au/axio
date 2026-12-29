@@ -37,6 +37,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   the last part. Choose Australian, British or American spelling, list
   names to write your way, or switch to commands and code.
   ([#243](https://github.com/umbral-au/axio/pull/243))
+- [Allow a command in one chat](desktop/README.md#choose-what-the-agent-may-do)
+  in Desktop. **Allow in chat…** shows the whole command and then stops
+  asking when the agent wants exactly the same one in that chat. Your deny
+  rules still apply, file changes still ask, and it ends with the chat.
+  ([#244](https://github.com/umbral-au/axio/pull/244))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists

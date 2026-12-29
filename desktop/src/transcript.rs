@@ -300,6 +300,9 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
                     href,
                 });
             }
+            if step.unasked {
+                runs.push(Run::new(" · Allowed in this chat", 0));
+            }
             if !step.result.is_empty() {
                 let style = if step.result == "Done" {
                     markdown::SUCCESS

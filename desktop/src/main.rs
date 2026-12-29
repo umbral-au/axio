@@ -280,6 +280,8 @@ enum Command {
     CommentLine(changes::CommentTarget),
     ReviewAction(u64, u64, bool),
     DecideAction(u64, u64, bool),
+    AllowInChat(u64, u64),
+    ForgetAllowed,
     DeclineNote(u64, u64),
     SendDecline(u64, u64),
     Stop,
@@ -2291,6 +2293,11 @@ impl Axio {
             }
             Command::DecideAction(id, request, allow) => {
                 self.review_action(id, request, allow, window, cx);
+            }
+            Command::AllowInChat(id, request) => self.allow_command(id, request, window, cx),
+            Command::ForgetAllowed => {
+                self.project_mut().chat_mut().agent.forget_allowed();
+                self.tell("This chat asks before every command again.");
             }
             Command::Stop => {
                 if let Some(id) = self.project().chat().agent.target() {
