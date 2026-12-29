@@ -28,7 +28,7 @@ class SourceTests(unittest.TestCase):
     def found(self, text, path="src/tide.rs"):
         return sources.calls({path: text}).get(path, [])
 
-    def test_code_that_deletes_renames_starts_or_ends_something_is_found(self):
+    def test_code_that_deletes_overwrites_starts_or_ends_something_is_found(self):
         for text in (
             "fs::remove_file(path)?;", "std::fs::remove_dir_all(dir)", "remove_dir(dir)",
             "fs::rename(a, b)", "unsafe { libc::renamex_np(a, b, 0) }", "libc::unlinkat(d, p, 0)",
@@ -37,6 +37,9 @@ class SourceTests(unittest.TestCase):
             "MoveFileExW(a, b, 0)", "DeleteFileW(a)", "TerminateJobObject(job, 1)",
             "CreateProcessW(a)", "runtime.run_process(spec, &cancel)", "runtime\n    .start_process(spec)",
             "children.spawn(process::run(job))",
+            "fs::write(path, text)?;", "std::fs::write(path, text)", "File::create(path)?",
+            "fs::File::create(path)", "File::options().write(true).truncate(true).open(path)",
+            "OpenOptions::new()\n    .truncate( true )", "file.set_len(0)?", "libc::ftruncate(fd, 0)",
         ):
             with self.subTest(text=text):
                 self.assertEqual(len(self.found(f"fn f() {{ {text} }}")), 1)
@@ -46,6 +49,8 @@ class SourceTests(unittest.TestCase):
             "// fs::remove_file(path)", "/* Command::new(a)\n */", 'say("fs::rename(a, b)")',
             'say(r#"child.kill() "now""#)', "editor.kill(range)", "tabs.rename(id, name)",
             "thread::spawn(work)", "scope.spawn(|| work())", "fn rename(from: &str) {}",
+            "text.truncate(80)", "truncate(&mut line, width)", "options.truncate(false)",
+            "File::create_new(path)?", "file.write(bytes)", "fs::write",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.found(f"fn f() {{ {text} }}"), [])
@@ -77,6 +82,57 @@ class SourceTests(unittest.TestCase):
             "src/wave/fault.rs", "src/wave/used.rs")}
         files["src/wave.rs"] = "#[cfg(test)]\nmod fault;\nmod used;"
         self.assertEqual(set(sources.calls(files)), {"src/wave/used.rs"})
+
+    def test_paths_that_leave_a_folder_are_found(self):
+        listed = {"src/wave.rs", "src/reef.rs", "crates/tide/Cargo.toml", "crates/tide/src/lib.rs",
+                  "scripts/sand.py", "app/src/wave.rs", "app/src/main.rs", "app/Cargo.toml"}
+        for path, text, found in (
+            ("app/src/main.rs", '#[path = "../../src/wave.rs"]', {"src/wave.rs"}),
+            ("app/src/deep/a.rs", 'include_str!("../../../src/wave.rs")', {"src/wave.rs"}),
+            # From the package, as `CARGO_MANIFEST_DIR` and the scripts have it.
+            ("app/src/deep/a.rs", 'concat!(env!("CARGO_MANIFEST_DIR"), "/../src/reef.rs")',
+             {"src/reef.rs"}),
+            ("app/check.sh", "python3 -B ../scripts/sand.py x", {"scripts/sand.py"}),
+            ("app/Cargo.toml", 'tide = { path = "../crates/tide" }', {"crates/tide/"}),
+            # The nearest file is meant, a folder counts only as a crate, and
+            # some paths are only text.
+            ("app/src/a.rs", 'include_str!("../src/wave.rs")', set()),
+            ("app/src/a.rs", '"cd ../../crates/tide"', set()),
+            ("app/src/a.rs", 'include_str!("../../src/none.rs")', set()),
+            ("app/src/a.rs", '"../../../../src/wave.rs"', set()),
+            ("src/wave.rs", 'include_str!("../src/reef.rs")', set()),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(set(sources.outside("app", {path: text}, listed)), found)
+
+    def test_paths_into_a_folder_are_found(self):
+        listed = {"app/Cargo.toml", "app/src/main.rs", "src/app/tide.rs"}
+        for path, text, found in (
+            ("scripts/a.py", 'ROOT / "app/Cargo.toml"', {"app/Cargo.toml"}),
+            ("scripts/a.py", '["./app/src/main.rs"]', {"app/src/main.rs"}),
+            ("src/a.rs", 'include_str!("../app/Cargo.toml")', {"app/Cargo.toml"}),
+            ("src/a.rs", 'open("src/app/tide.rs")', set()),
+            ("src/a.rs", 'open("app/none.rs")', set()),
+            ("app/src/a.rs", 'open("app/Cargo.toml")', set()),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(set(sources.inside("app", {path: text}, listed)), found)
+
+    def test_voice_code_and_what_it_uses_are_found(self):
+        gate = '#[cfg(feature = "voice-local")]\n'
+        files = {
+            "desktop/src/main.rs": gate + "mod reef;\nmod tide;",
+            "desktop/src/reef.rs": "use crate::{shell::Pearl, wave as w};\nfn f() { crate::sand::g() }",
+            "desktop/src/shell.rs": "", "desktop/src/wave/mod.rs": "", "desktop/src/sand.rs": "",
+            "desktop/src/tide.rs": "use crate::drift;", "desktop/src/drift.rs": "",
+            "desktop/src/coast.rs": 'if cfg!(feature = "voice-integrated") {}',
+            "desktop/src/fixture.rs": '#[cfg(all(test, feature = "audio-fixtures"))]\nmod t {}',
+            "desktop/src/trial.rs": '#[cfg(feature = "window-trial")]\nmod t {}',
+            "desktop/src/Talk.swift": "", "src/main.rs": gate,
+        }
+        self.assertEqual(set(sources.voice(files)), {f"desktop/src/{name}" for name in (
+            "main.rs", "reef.rs", "shell.rs", "wave/mod.rs", "sand.rs", "coast.rs", "fixture.rs",
+            "Talk.swift")})
 
     def test_every_file_of_this_repository_is_read_to_its_end(self):
         # A quote or bracket read wrongly could hide the rest of a file.

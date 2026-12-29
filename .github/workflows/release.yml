@@ -81,6 +81,7 @@ jobs:
     with:
       portable: true
       mac: true
+      variants: true
 
   release:
     needs: [build, desktop]

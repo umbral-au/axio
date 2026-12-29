@@ -24,14 +24,22 @@ the codecs through the runtime's providers. Core depends only on
 `serde_json` to check tool arguments. All seven packages share one
 lockfile and set `publish = false`.
 
-[axio-agents](../crates/axio-agents/src/lib.rs) is for driving other coding
-agents that a person has installed, which are Claude Code and Codex so far.
-It has the command line of each, reads what they print about their version
-and sign-in, and describes a turn in Axio's own words. No driver speaks an
-agent's protocol yet. It does no I/O and starts nothing: the caller owns
-the process and its pipes, files and time limits. It depends only on
-`serde_json`, and nothing uses it yet. Its docs list what the caller must
-do.
+[axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
+that a person has installed, which is Claude Code so far. It has
+one module for each agent's protocol. A driver turns the agent's lines and
+the person's commands into messages for the agent and events in Axio's own
+words. It does no I/O and starts nothing: the caller owns the process and
+its pipes, files and time limits. It depends only on `serde_json`, and
+nothing uses it yet. Its docs list what the caller must do. A driver allows
+nothing by itself and never lifts an agent's limits. It answers a request
+with exactly what was shown, for one action. A request that the agent did
+not describe in full cannot be allowed by hand. Claude Code goes only by
+the person's own settings: hooks, rules, tool servers and skills that a
+repository brings stay off until a person can agree to them. The project's
+`CLAUDE.md` is not loaded either, nor what the person set for that folder
+alone. Its
+[tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
+lines and start no agent.
 
 ## Desktop
 
@@ -2392,7 +2400,9 @@ grace to 250 ms and waits for every cleanup. A missed deadline is
 reported in the outcome, and a child that does not exit after SIGKILL
 stays owned, so shutdown hands back the I/O thread in `Lingering`
 rather than detaching it. On Unix a descendant that starts a session or
-group of its own leaves the group and is not ended; containment will
+group of its own leaves the group and is not ended. A caller can
+[look for those](../crates/axio-runtime/src/process/strays.rs) while the
+command works, and end them, but none does so yet. Containment will
 close that gap.
 
 If Axio itself dies first, because it is killed, crashes or exits
