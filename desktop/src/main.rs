@@ -870,6 +870,13 @@ impl Axio {
         app.load_words();
         let reopen = app.find_place(cx);
         app.pick_up_turns();
+        cx.background_executor()
+            .spawn(async {
+                if let (Ok(exe), Ok(data)) = (work::executable(), drafts::data_dir()) {
+                    saved::delete::finish(&exe, &data);
+                }
+            })
+            .detach();
         if let Some(path) = std::env::args_os()
             .skip(1)
             .find(|s| !s.to_string_lossy().starts_with('-'))

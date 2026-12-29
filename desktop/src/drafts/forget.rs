@@ -186,7 +186,7 @@ impl Axio {
                         app.tell(if all {
                             "Chat deleted."
                         } else {
-                            "Chat deleted. Axio removes what is left of its files the next time it lists chats."
+                            "Chat deleted. Axio removes what is left of its files the next time it starts."
                         });
                     }
                     Outcome::Kept(why) => {

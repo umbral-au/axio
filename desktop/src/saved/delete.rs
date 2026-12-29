@@ -138,6 +138,16 @@ pub fn delete(exe: &Path, root: &Path, id: &str, contents: &Contents) -> Outcome
     }
 }
 
+/// Has the CLI remove what is left of deletions that were cut off, if there
+/// are any. It does that before every command on sessions.
+pub fn finish(exe: &Path, data: &Path) {
+    let left = std::fs::read_dir(data.join("sessions"));
+    let mut names = left.into_iter().flatten().flatten().map(|e| e.file_name());
+    if names.any(|name| Path::new(&name).extension() == Some("deleting".as_ref())) {
+        let _ = selected(exe, data, &[fingerprint(b"")]);
+    }
+}
+
 fn count(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -352,6 +362,22 @@ mod tests {
             assert!(contents(&exe, &dir, "--latest").is_err());
             let said = std::fs::read_to_string(dir.join("args.log")).unwrap();
             assert!(!said.contains("--latest") && !said.contains("--snapshot"));
+        }
+
+        #[test]
+        fn a_deletion_that_was_cut_off_is_finished_without_opening_a_project() {
+            let dir = fixture();
+            let exe = fake(&dir);
+            std::fs::write(dir.join("list"), "").unwrap();
+            finish(&exe, &dir);
+            std::fs::create_dir(dir.join("sessions")).unwrap();
+            std::fs::write(dir.join("sessions/reef.jsonl"), "").unwrap();
+            finish(&exe, &dir);
+            assert!(!dir.join("args.log").exists(), "asked for nothing");
+            std::fs::write(dir.join("sessions/bay.deleting"), "").unwrap();
+            finish(&exe, &dir);
+            let said = std::fs::read_to_string(dir.join("args.log")).unwrap();
+            assert!(said.starts_with("sessions ") && !said.contains("delete"));
         }
 
         /// The CLI says why only to a person, so the list of chats does.

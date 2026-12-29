@@ -97,6 +97,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.focus_editor(w, cx);
         })
         .unwrap();
+    // The app has finished what was cut off, without a list of chats.
+    let left = data.join("sessions/cut.deleting");
+    until(handle, cx, "an earlier deletion", |_| !left.exists()).await;
+    assert!(stored("sessions").is_empty());
     // Nothing is saved yet, so there is nothing to delete.
     act(handle, cx, Command::DeleteChat);
     told(handle, cx, "nothing saved").await;
