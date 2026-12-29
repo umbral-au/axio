@@ -706,10 +706,9 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     answer(handle, cx, 0).await;
     assert!(!answered(), "Cancel applied it");
 
-    // Going on would approve it too.
+    // Going on approves only what comes after it.
     choose(cx, Command::GoOn(turn));
-    assert!(asked_again(cx) && !answered(), "went on without a warning");
-    answer(handle, cx, 0).await;
+    assert!(!asked_again(cx) && !answered(), "going on applied it");
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.project().chat().agent.held(), Some(turn));
