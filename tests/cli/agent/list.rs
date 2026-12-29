@@ -51,7 +51,7 @@ fn both_agents_are_listed_with_what_they_need_next() {
             "version": null, "lowest": "0.180.0", "state": "not_installed",
             "account": null, "plan": null, "sign_in": "codex login",
             "next": "Install Codex so that `codex` runs in a terminal.",
-            "modes": ["read", "review", "alone"],
+            "modes": ["review", "alone"],
             "can": {"resume": true, "steer": true, "pictures": true, "plan": true,
                 "effort": true, "reasons": false, "usage": true, "read_only": false}})
     );
@@ -73,6 +73,7 @@ fn both_agents_are_listed_with_what_they_need_next() {
     assert_eq!(claude["plan"], "max");
     assert_eq!(claude["next"], Value::Null);
     assert_eq!(claude["can"]["read_only"], false);
+    assert_eq!(claude["modes"], json!(["read", "review", "alone"]));
     assert!(!claude.to_string().contains("example.invalid"));
     assert_eq!(found[1]["state"], "not_signed_in");
     assert_eq!(found[1]["next"], "Run `codex login` in a terminal.");
