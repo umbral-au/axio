@@ -236,24 +236,19 @@ fn a_whole_turn() {
 }
 
 #[test]
-fn sandbox_and_questions_are_set_for_the_thread_and_for_every_turn() {
-    for (access, policy, sandbox, kind) in [
-        (Access::Read, "never", "read-only", "readOnly"),
+fn a_thread_opens_read_only_and_every_turn_sets_its_sandbox() {
+    for (access, policy, kind) in [
+        (Access::Read, "never", "readOnly"),
         // Every change is asked about, as nothing can be written without.
-        (Access::Review, "on-request", "read-only", "readOnly"),
-        (
-            Access::Alone,
-            "on-request",
-            "workspace-write",
-            "workspaceWrite",
-        ),
+        (Access::Review, "on-request", "readOnly"),
+        (Access::Alone, "on-request", "workspaceWrite"),
     ] {
         let mut script = open(access);
         script.greets();
         let start = script.call("thread/start")["params"].clone();
         assert_eq!(
             (&start["approvalPolicy"], &start["sandbox"]),
-            (&json!(policy), &json!(sandbox))
+            (&json!(policy), &json!("read-only"))
         );
         // The person reviews, whatever the settings say.
         assert_eq!(start["approvalsReviewer"], "user");
@@ -270,6 +265,16 @@ fn sandbox_and_questions_are_set_for_the_thread_and_for_every_turn() {
             script.ends("completed", Value::Null);
         }
     }
+}
+
+#[test]
+fn a_thread_goes_on_read_only_too() {
+    let mut setup = setup(Access::Alone);
+    setup.resume = Some("old".into());
+    let mut script = Script::new(Agent::Codex, setup);
+    script.greets();
+    let call = script.call("thread/resume");
+    assert_eq!(call["params"]["sandbox"], "read-only");
 }
 
 #[test]
