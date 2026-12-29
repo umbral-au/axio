@@ -98,6 +98,8 @@ pub(super) struct Turn {
     deaf: Option<Instant>,
     /// Its program was asked for, and may come yet.
     starting: bool,
+    /// Its program may still be telling its version.
+    checking: bool,
     /// It has answered the greeting, and `agent.ready` was told.
     pub(super) ready: bool,
     /// Whether the agent works on a turn.
@@ -149,6 +151,7 @@ impl Turn {
             gone: false,
             deaf: None,
             starting: false,
+            checking: false,
             ready: false,
             running: false,
             ended: None,
@@ -268,15 +271,19 @@ impl Turn {
         let (command, project, stop) =
             (known.version_command(), self.project.clone(), quit.clone());
         thread::spawn(move || {
-            let printed = program::ask(&runtime, &program, &command, &project, &stop);
-            let _ = tell.send(printed.and_then(|(_, text)| axio_agents::version(&text)));
+            let (printed, left) = program::ask(&runtime, &program, &command, &project, &stop);
+            let version = printed.and_then(|(_, text)| axio_agents::version(&text));
+            let _ = tell.send((version, left));
         });
+        self.checking = true;
         let started = self.wait_for(&started, ready_by).and_then(|started| {
             self.dialogue = Some(started.map_err(|error| Over {
                 cause: Cause::Crashed,
                 said: Some(format!("{name} could not be started: {error}.")),
             })?);
-            self.wait_for(&version, ready_by)
+            let (version, left) = self.wait_for(&version, ready_by)?;
+            self.checking = left != process::Cleanup::Done;
+            Ok(version)
         });
         quit.cancel();
         let version = started?.and_then(|it| self.filter.name(&it));
@@ -709,6 +716,7 @@ impl Turn {
         }
         let cleanup = match dialogue.exit() {
             Some(Ok(exit)) => match exit.cleanup {
+                process::Cleanup::Done if self.checking => Cleanup::Unknown,
                 process::Cleanup::Done => Cleanup::Complete,
                 process::Cleanup::Missed(_) => Cleanup::Incomplete,
                 process::Cleanup::Pending => Cleanup::Unknown,

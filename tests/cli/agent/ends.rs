@@ -11,6 +11,10 @@ const STOP: Duration = Duration::from_millis(5200);
 
 /// Stops the turn and checks that all of it is over in time.
 fn stop(w: &Workspace, turn: &mut Turn) -> Vec<Value> {
+    stop_and_say(w, turn, "complete")
+}
+
+fn stop_and_say(w: &Workspace, turn: &mut Turn, cleanup: &str) -> Vec<Value> {
     let asked = Instant::now();
     turn.stop();
     let events = turn.end();
@@ -22,7 +26,7 @@ fn stop(w: &Workspace, turn: &mut Turn) -> Vec<Value> {
         (&result["stop"], &result["cause"]),
         (&json!("cancelled"), &Value::Null)
     );
-    assert_eq!(result["cleanup"], "complete");
+    assert_eq!(result["cleanup"], cleanup);
     gone(w);
     events
 }
@@ -471,7 +475,7 @@ fn error_output_that_cannot_be_kept_changes_nothing() {
 }
 
 #[test]
-fn a_stop_while_the_agent_tells_its_version_waits_for_its_end() {
+fn a_stop_while_the_agent_tells_its_version_leaves_its_end_open() {
     let w = Workspace::new();
     install(&w, "claude", &claude::whole("Never."));
     // It never gets to say its version.
@@ -480,7 +484,8 @@ fn a_stop_while_the_agent_tells_its_version_waits_for_its_end() {
     assert_eq!(unsafe { libc::mkfifo(version.as_ptr(), 0o600) }, 0);
     let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
     marked(&w, "processes");
-    let events = stop(&w, &mut turn);
+    // Nothing waits for that program once it is told to end.
+    let events = stop_and_say(&w, &mut turn, "unknown");
     assert_eq!(delivered(&events), ["not_arrived"]);
 }
 

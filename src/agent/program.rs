@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axio_agents::{Launch, Variable};
-use axio_runtime::process::{End, Spec};
+use axio_runtime::process::{Cleanup, End, Spec};
 use axio_runtime::{Cancel, Runtime};
 
 /// How long an agent may take to answer once it is started, which a test can shorten.
@@ -66,20 +66,24 @@ pub(crate) fn spec(program: &Path, launch: &Launch, folder: &Path) -> Spec {
 }
 
 /// Runs `program` for one line of text about itself, such as its version,
-/// and gives whether it ended well and what it printed. It has as long as
-/// an agent has to start, but at most 10 seconds.
+/// and gives whether it ended well and what it printed, and what is left of
+/// it. It has as long as an agent has to start, but at most 10 seconds.
 pub(crate) fn ask(
     runtime: &Runtime,
     program: &Path,
     launch: &Launch,
     folder: &Path,
     stop: &Cancel,
-) -> Option<(bool, String)> {
+) -> (Option<(bool, String)>, Cleanup) {
     let spec = spec(program, launch, folder).timeout(start_limit().min(Duration::from_secs(10)));
-    let outcome = runtime.run_process(spec, stop).ok()?;
+    let Ok(outcome) = runtime.run_process(spec, stop) else {
+        return (None, Cleanup::Done);
+    };
     let printed = [outcome.output.head(), outcome.output.tail()].concat();
     let printed = String::from_utf8_lossy(&printed).into_owned();
-    matches!(outcome.end, End::Exited(_)).then_some((outcome.end == End::Exited(0), printed))
+    let said = (outcome.end == End::Exited(0), printed);
+    let said = matches!(outcome.end, End::Exited(_)).then_some(said);
+    (said, outcome.cleanup)
 }
 
 fn environment(
