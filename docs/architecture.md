@@ -685,6 +685,12 @@ It sees only what the agent reports, so it cannot undo its changes, does not
 count its tokens in the usage of the chat, and cannot tell which actions the
 agent's own settings allowed.
 
+[`axio agents --json`](../src/agents.rs) writes one line for each agent that
+Axio knows: whether it can run, its version, how the user is signed in but
+never as whom, and what to do next. It asks only the programs themselves, in
+the home folder and for at most 10 seconds each, and reads none of their
+files.
+
 The [tests](../tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
 search path that holds nothing else. They run on macOS and Linux.
