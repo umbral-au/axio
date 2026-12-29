@@ -972,6 +972,7 @@ impl Codex {
             folder: some(&params["cwd"]).map(|it| Raw::written_out(exact_line(&it))),
             why: some(&params["reason"]).map(|it| Raw::text(&it)),
             from,
+            tried: tried(method, params),
             reasons: ABILITIES.reasons,
             leaves_planning: false,
         }));
@@ -1209,6 +1210,19 @@ fn more(params: &Value, named: &[&str]) -> String {
     let mut shown = [&PLACE[..], named].concat();
     shown.extend(usual.map(|(field, _)| *field));
     others(params, &shown)
+}
+
+/// Whether Codex asks after its sandbox stopped a first try, of which some
+/// may have happened. First questions can have an id too. A change of files
+/// never has one, but only its second question has a reason.
+fn tried(method: &str, params: &Value) -> bool {
+    match method {
+        "item/commandExecution/requestApproval" => {
+            text(&params["approvalId"]).starts_with("sandbox-retry:")
+        }
+        "item/fileChange/requestApproval" => some(&params["reason"]).is_some(),
+        _ => false,
+    }
 }
 
 /// Whether a request can be answered with a word. One that offers none

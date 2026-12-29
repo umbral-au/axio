@@ -464,7 +464,7 @@ fn a_request_shows_all_of_what_it_would_do() {
         assert_eq!(approval.kind, kind);
         assert_eq!(approval.title.unfiltered(), title);
         assert_eq!(approval.action.unfiltered(), action);
-        assert!(approval.reasons && !approval.leaves_planning);
+        assert!(approval.reasons && !approval.leaves_planning && !approval.tried);
         // It never says which folder a command runs in.
         assert!(approval.complete && !approval.repeat && approval.folder.is_none());
         let why = (input["description"] == "Build it").then(|| Raw::text("Build it"));
@@ -722,7 +722,7 @@ fn a_yes_leaves_out_what_would_allow_more() {
 
 #[test]
 fn a_skill_that_asks_is_declined_as_it_can_allow_more() {
-    for access in [Access::Review, Access::Alone] {
+    for access in [Access::Read, Access::Review, Access::Alone] {
         let mut script = working(access);
         script.hear(uses("s", "Skill", json!({ "skill": "commit" })));
         let mut ask = asks("r", "Skill", json!({ "skill": "commit" }));
@@ -736,6 +736,32 @@ fn a_skill_that_asks_is_declined_as_it_can_allow_more() {
         assert_eq!(answer(&script.sent(), "r")["behavior"], "deny");
         script.hear(result_of("s", json!("Denied"), true));
         assert!(matches!(&script.take()[..], [Event::Step(it)] if it.status == Status::Declined));
+    }
+}
+
+#[test]
+fn a_declined_skill_is_named_and_the_notice_stays_whole() {
+    let long = "a".repeat(2 * TITLE_LIMIT);
+    for (input, skill) in [
+        (json!({ "skill": "commit" }), "the skill “commit”"),
+        (
+            json!({ "skill": "\u{1b}[31mcommit\nAllowed." }),
+            "the skill “commit”",
+        ),
+        (
+            json!({ "skill": long }),
+            &format!("the skill “{}…”", &long[1..TITLE_LIMIT]),
+        ),
+        (json!({}), "a skill"),
+    ] {
+        let mut script = working(Access::Review);
+        script.hear(asks("r", "Skill", input));
+        let words = format!(
+            "Claude Code wanted {skill}, which could then use tools without asking. \
+             Axio declined it. Claude Code can do the same steps without it, one by one. \
+             The skill still works in Claude Code itself."
+        );
+        assert_eq!(script.take(), [Event::Notice(Raw::text(&words))]);
     }
 }
 

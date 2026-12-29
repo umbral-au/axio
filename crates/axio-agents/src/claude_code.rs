@@ -839,6 +839,8 @@ impl ClaudeCode {
                 .or_else(|| some(&request["decision_reason"]))
                 .map(|it| Raw::text(&it)),
             from,
+            // It asks before it begins, and a new try is a new step.
+            tried: false,
             reasons: true,
             leaves_planning: name == "ExitPlanMode",
         }));
@@ -851,10 +853,17 @@ impl ClaudeCode {
         let words = "This skill can allow more than a single step, which Axio never does. \
                      Go on without it.";
         respond(id, json!({ "behavior": "deny", "message": words }), out);
-        out.notice(
-            "Claude Code asked for a skill that can allow more than a single action, \
-             which Axio never does. It was declined.",
+        let skill = match some(&request["input"]["skill"]) {
+            Some(name) => format!("the skill “{}”", Raw::line(&name).unfiltered()),
+            None => "a skill".into(),
+        };
+        let words = format!(
+            "Claude Code wanted {skill}, which could then use tools without asking. \
+             Axio declined it. Claude Code can do the same steps without it, one by one. \
+             The skill still works in Claude Code itself."
         );
+        // Not as a line, which would be cut before its end.
+        out.events.push(Event::Notice(Raw::text(&words)));
     }
 
     fn questions(&mut self, id: &Value, request: &Value, from: Option<Helper>, out: &mut Output) {
