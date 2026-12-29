@@ -339,27 +339,40 @@ fn a_turn_that_may_only_read_declines_every_request_unseen() {
     );
 }
 
+/// A command that a rule allows runs outside its sandbox, without a request.
 #[test]
-fn codex_that_may_only_read_is_told_no_as_well() {
+fn codex_gets_no_turn_that_may_only_read() {
     let w = Workspace::new();
-    let mut script = codex::open();
+    // It does not even look whether the folder is free.
+    let mut script = claude::open("default");
     script.extend([
-        codex::command("c", "make tidy", "inProgress"),
-        codex::ask(7, "c", "make tidy", "/"),
-        codex::answer(7),
-        codex::done("completed"),
+        json!({"mark": "up"}),
+        json!({"await": "on"}),
+        claude::done(),
     ]);
-    let events = run(&w, "codex", "read", &script);
-    assert_eq!(of(&events, "desktop.review"), [] as [&Value; 0]);
-    let heard = heard(&w);
-    let answer = heard.iter().find(|it| it["id"] == 7).unwrap();
-    assert_eq!(answer["result"]["decision"], "decline");
-    let start = heard
-        .iter()
-        .find(|it| it["method"] == "thread/start")
-        .unwrap();
-    assert_eq!(start["params"]["sandbox"], "read-only");
-    assert_eq!(start["params"]["approvalPolicy"], "never");
+    let mut other = launch(&w, "claude", "review", &script);
+    marked(&w, "up");
+    install(&w, "codex", &codex::open());
+    let mut turn = begin(&w, "turn-2", &about(&w, "codex", "read"), &[]);
+    let events = turn.end();
+    let refused = result(&events);
+    assert_eq!(refused["cause"], "cannot_read_only", "{refused}");
+    assert_eq!(
+        (&refused["error"], &refused["next"]),
+        (
+            &json!("Codex cannot be kept from changing files."),
+            &json!("Choose Review actions, or Axio's own agent for Read only.")
+        )
+    );
+    assert_eq!(
+        types(&events),
+        ["turn.started", "agent.delivery", "turn.ended", "result"]
+    );
+    assert_eq!(events[1]["state"], "not_arrived");
+    go(&w, "on");
+    assert_eq!(result(&other.end())["outcome"], "completed");
+    // Only the other agent ever ran.
+    assert_eq!(w.get("agent/processes").lines().count(), 1);
 }
 
 #[test]

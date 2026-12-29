@@ -14,7 +14,7 @@
 //! | `plan` | The name of the plan, if the agent tells it |
 //! | `sign_in` | What a person types in a terminal to sign in |
 //! | `next` | One sentence on what to do when it is not ready |
-//! | `modes` | The modes a turn can have: `read`, `review`, `alone` |
+//! | `modes` | Those of `read`, `review` and `alone` that a turn of it can have |
 //! | `can` | As in `agent.ready` |
 
 use std::ffi::OsString;
@@ -103,6 +103,11 @@ fn about(runtime: &Runtime, agent: Agent) -> Value {
         effort: None,
         access: Access::Review,
     });
+    let modes = agent.accesses().iter().map(|access| match access {
+        Access::Read => "read",
+        Access::Review => "review",
+        Access::Alone => "alone",
+    });
     json!({
         "id": agent.kind(),
         "kind": agent.kind(),
@@ -115,7 +120,7 @@ fn about(runtime: &Runtime, agent: Agent) -> Value {
         "plan": plan.map(|plan| filter.raw(&plan)),
         "sign_in": agent.sign_in_command(),
         "next": next,
-        "modes": ["read", "review", "alone"],
+        "modes": modes.collect::<Vec<_>>(),
         "can": can(driver.abilities()),
     })
 }
