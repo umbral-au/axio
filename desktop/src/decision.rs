@@ -30,6 +30,19 @@ pub fn as_shipped(cx: &mut App) {
     cx.reset_prompt_builder();
 }
 
+/// The title of the latest question in a window.
+#[cfg(feature = "window-trial")]
+struct Title(String);
+
+#[cfg(feature = "window-trial")]
+impl Global for Title {}
+
+/// So that a trial can tell a question from the one before it.
+#[cfg(feature = "window-trial")]
+pub fn latest_title(cx: &App) -> &str {
+    cx.try_global::<Title>().map_or("", |title| &title.0)
+}
+
 /// Asks something whose answer can give an agent rights, send to a provider or
 /// delete work. It always shows in the window with the keyboard on the button
 /// that does nothing, because a system's dialog can start elsewhere. On macOS,
@@ -80,6 +93,8 @@ pub fn prompt(
     let Some(cancel) = buttons.iter().position(PromptButton::is_cancel) else {
         return gpui::fallback_prompt_renderer(level, title, detail, buttons, handle, window, cx);
     };
+    #[cfg(feature = "window-trial")]
+    cx.set_global(Title(title.to_owned()));
     let view = cx.new(|cx| Decision {
         title: title.to_owned(),
         detail: detail.unwrap_or_default().to_owned(),
