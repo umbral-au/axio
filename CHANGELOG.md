@@ -375,6 +375,11 @@ was working. They return when you update again.
 
 #### Fixed
 
+- A long turn goes on after Axio compacts the conversation in the middle
+  of it. The next requests no longer carry what the model thought before
+  the compaction or while it wrote the summary. The newest Claude models
+  refuse a request that does.
+  ([#242](https://github.com/umbral-au/axio/pull/242))
 - When Desktop asks you to sign in or save a key, it shows the full
   command, with the `axio` inside the app. Before, that command did not
   work without a separate install, or saved the key where the app does not

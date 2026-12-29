@@ -400,6 +400,12 @@ impl Responses {
         self.failure
     }
 
+    /// Forgets the turn's reasoning, once a compaction has replaced part of
+    /// the conversation before it.
+    pub fn forget(&mut self) {
+        self.replay.clear();
+    }
+
     /// Runs one step of [`axio_core::Turn::run_steps`]: sends the request
     /// and streams the reply into Core. Step 1 starts a new turn. A failure
     /// ends the turn with [`Stop::Provider`] and is kept for
@@ -504,12 +510,13 @@ impl Responses {
     /// Encodes the request: the instructions, then the conversation before
     /// the turn, the prompt and the turn's items. Prompts and summaries go
     /// as user messages. Reasoning from earlier turns is left out, as its
-    /// encrypted content is not kept. The n-th reasoning item of the turn
-    /// is the n-th this provider decoded in it; it is sent back only while
-    /// its text is unchanged and it carries encrypted content.
+    /// encrypted content is not kept. The turn's latest reasoning items are
+    /// those this provider decoded in it, in order; each is sent back only
+    /// while its text is unchanged and it carries encrypted content.
     fn body(&self, request: &axio_core::Request<'_>) -> Result<Vec<u8>, Failure> {
         let tools = functions(request);
-        let input = transcript(request, Replay::Encrypted(self.replay.iter()));
+        let replay = Replay::Encrypted(latest(&self.replay, request.items));
+        let input = transcript(request, replay);
         let options = Options {
             model: &self.model,
             cache_key: self.cache_key.as_deref(),
@@ -548,11 +555,24 @@ fn functions<'a>(request: &'a axio_core::Request<'_>) -> Vec<Function<'a>> {
         .collect()
 }
 
+/// The entry of `replay` for each reasoning item of `items`, in order.
+/// `replay` holds the latest of the turn's reasoning, so earlier items may
+/// have none, and after a compaction only the turn's latest items are sent.
+fn latest<'a, T>(replay: &'a [T], items: &[Item]) -> std::vec::IntoIter<Option<&'a T>> {
+    let reasons = |item: &&Item| matches!(item, Item::Reasoning { .. });
+    let count = items.iter().filter(reasons).count();
+    let missing = count.saturating_sub(replay.len());
+    let from = replay.len().saturating_sub(count);
+    let mut found = vec![None; missing];
+    found.extend(replay[from..].iter().map(Some));
+    found.into_iter()
+}
+
 /// Which reasoning a transcript carries.
 enum Replay<'a> {
     /// The reasoning decoded in this turn, in order, sent back with its
     /// encrypted content, and none from earlier turns.
-    Encrypted(std::slice::Iter<'a, Reasoning>),
+    Encrypted(std::vec::IntoIter<Option<&'a Reasoning>>),
     /// The text of every reasoning item, earlier turns' included, for the
     /// Chat Completions encoder to send back or leave out.
     Text,
@@ -563,7 +583,7 @@ enum Replay<'a> {
 fn transcript<'a>(request: &'a axio_core::Request<'_>, mut replay: Replay<'a>) -> Vec<Input<'a>> {
     let mut input = Vec::with_capacity(request.history.len() + request.items.len() + 1);
     let mut earlier = match replay {
-        Replay::Encrypted(_) => Replay::Encrypted([].iter()),
+        Replay::Encrypted(_) => Replay::Encrypted(Vec::new().into_iter()),
         Replay::Text => Replay::Text,
     };
     for entry in request.history {
@@ -588,7 +608,7 @@ fn push<'a>(input: &mut Vec<Input<'a>>, item: &'a Item, replay: &mut Replay<'a>)
         Item::Message { text } if !text.is_empty() => input.push(Input::Assistant(text)),
         Item::Reasoning { text } => match replay {
             Replay::Encrypted(replay) => {
-                if let Some(reasoning) = replay.next()
+                if let Some(Some(reasoning)) = replay.next()
                     && reasoning.encrypted.is_some()
                     && reasoning.matches(text)
                 {

@@ -788,8 +788,14 @@ impl Provider {
     /// reasons at the turn's level up to high: the highest level the model
     /// has at or below both. A summary is bounded writing, so the two
     /// highest levels, and the larger output limit they bring, would make
-    /// every compaction dearer for little gain.
+    /// every compaction dearer for little gain. What the model thought for
+    /// the summary or before it no longer fits the turn, so it is forgotten.
     pub(crate) fn summarising(&mut self, on: bool) {
+        match self {
+            Provider::Responses { provider, .. } => provider.forget(),
+            Provider::Messages { provider, .. } => provider.forget(),
+            Provider::Chat { .. } | Provider::Script { .. } => {}
+        }
         let sent = self.applied().sent;
         let level = match (on, self.levels()) {
             (true, Some(levels)) => sent.and_then(|sent| {
