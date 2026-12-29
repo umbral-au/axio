@@ -352,14 +352,15 @@ mod tests {
         }
     }
 
-    /// Every file under `dir` in one text.
+    /// Every file under `dir` in one text. A lease is always empty, and Windows
+    /// refuses to read it while its store is open.
     fn everything(dir: &Path) -> String {
         let mut text = String::new();
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 text += &everything(&path);
-            } else {
+            } else if !path.ends_with(".lease") {
                 text += &kit::stored(&path);
             }
         }
