@@ -6,6 +6,8 @@ adds its entry under Unreleased.
 
 ## Unreleased
 
+## 0.1.0-alpha.3 (unreleased candidate)
+
 ### Breaking
 
 - Axio Desktop needs macOS 14.2 or later. [Building it](desktop/README.md#build-and-open)
