@@ -1,11 +1,12 @@
 mod agent;
+mod ask;
 mod attention;
 mod changes;
 mod choice;
 mod closing;
 #[cfg(feature = "voice-local")]
 mod conversation;
-#[cfg(any(target_os = "linux", feature = "window-trial"))]
+#[cfg(any(target_os = "linux", feature = "navigation-trial"))]
 mod decision;
 #[cfg(feature = "voice-local")]
 mod dictation_key;
@@ -1122,6 +1123,9 @@ impl Axio {
     }
     fn pick(&mut self, terminal: bool, window: &mut Window, cx: &mut Context<Self>) {
         let move_draft = !terminal && self.index == 0 && !self.project().chat().note.is_empty();
+        if !ask::allowed() {
+            return;
+        }
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -1184,6 +1188,9 @@ impl Axio {
         } else {
             std::env::home_dir().unwrap_or_default()
         };
+        if !ask::allowed() {
+            return;
+        }
         let path = cx.prompt_for_new_path(&root, Some(if !note { "copy.txt" } else { "Notes.md" }));
         let target = self.index;
 
@@ -1303,7 +1310,7 @@ impl Axio {
     #[cfg(feature = "voice-demo")]
     fn can_dictate(&self, window: &Window) -> bool {
         // The trial's window stays hidden, so it is never the active one.
-        (window.is_window_active() || cfg!(feature = "window-trial"))
+        (window.is_window_active() || cfg!(feature = "navigation-trial"))
             && self.project().chat().agent.pending_review().is_none()
             && !self.decision_pending(window)
             && self.input.is_none()
@@ -2906,16 +2913,12 @@ fn main() -> std::process::ExitCode {
     shell::start();
     let result = Rc::new(Cell::new(ExitCode::FAILURE));
     let startup = result.clone();
-    let trial = cfg!(feature = "navigation-trial")
-        && std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--window-trial"));
+    let trial = ask::trial(std::env::args_os());
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             cx.bind_keys(keys::bindings());
-            #[cfg(any(target_os = "linux", feature = "window-trial"))]
-            if cfg!(target_os = "linux") || trial {
-                cx.set_prompt_builder(decision::prompt);
-            }
+            ask::draw_questions(cx);
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),
@@ -3032,12 +3035,8 @@ fn main() -> std::process::ExitCode {
             cx.spawn(async move |cx| match window.await {
                 Ok(_window) => {
                     #[cfg(feature = "navigation-trial")]
-                    if trial {
-                        let passed = runner::run(_window, bounds.size, cx).await;
-                        cx.update(|cx| cx.quit());
-                        if !passed {
-                            return;
-                        }
+                    if trial && !runner::run(_window, bounds.size, cx).await {
+                        return;
                     }
                     startup.set(ExitCode::SUCCESS);
                 }

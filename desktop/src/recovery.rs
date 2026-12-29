@@ -244,6 +244,9 @@ impl Axio {
                 return;
             }
         };
+        if !crate::ask::allowed() {
+            return;
+        }
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,

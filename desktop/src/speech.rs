@@ -249,6 +249,9 @@ impl Axio {
         match Access::now() {
             #[cfg(axio_apple_voice)]
             Access::Ask => {
+                if !ask::allowed() {
+                    return;
+                }
                 // SAFETY: called on the AppKit main thread, without pointers.
                 if !unsafe { axio_microphone_ask() } {
                     self.voice_message = Some(VoiceMessage::Microphone(Access::Unavailable));
