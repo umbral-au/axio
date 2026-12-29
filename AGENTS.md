@@ -52,12 +52,13 @@ limits. CLI tests are in `tests/cli.rs`.
   A branch that conflicts with `main` gets no CI run.
 - Agents push their finished branch, which starts no CI, and do not
   open the PR. The lead or owner reviews the branch and opens it.
-- Linux and Windows are required for code changes. A PR runs only what
-  it can break, and a Mac only when [the list](.github/ci/changes.py) or
-  the label `full` asks for it. Everything runs after the merge: if it is
-  red on `main`, fix that before other work. Rehearsal and release need
-  the engine and Desktop on all three platforms. Performance reports run
-  nightly and on demand.
+- A PR runs only what it can break: the engine, Desktop or both, on
+  Linux and Windows. A Mac, local voice and the voice trial run there only
+  when [the list](.github/ci/changes.py) or the label `full` asks for
+  them. The job `gate` must be green. Everything runs after the merge:
+  if it is red on `main`, fix that before other work. Rehearsal and
+  release need the engine and Desktop on all three platforms. Performance
+  reports run nightly and on demand.
 - The orchestrator reviews and integrates related changes on one branch,
   runs `just check` on the combined result and owns the PR and final
   handoff. Share the PR link when open. Use one PR per outcome, even

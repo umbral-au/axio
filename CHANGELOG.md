@@ -6,6 +6,12 @@ adds its entry under Unreleased.
 
 ## Unreleased
 
+### Changed
+
+- Pull requests check only what they can break: the command, Axio Desktop
+  or both. The check `gate` sums up the result. Everything runs after the
+  merge ([#265](https://github.com/umbral-au/axio/pull/265)).
+
 ## 0.1.0-alpha.3 (unreleased candidate)
 
 ### Breaking
