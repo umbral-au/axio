@@ -233,13 +233,13 @@ impl Agent {
         }
     }
 
-    /// The one thing to do next, for the person to read. None when a turn
-    /// ended as it should.
+    /// The one thing to do next, for the person to read. None when nothing
+    /// is wrong with the agent.
     pub fn next_step(self, cause: Cause) -> Option<String> {
         let (name, program, sign_in) = (self.name(), self.program(), self.sign_in_command());
         let again = "then send the message again";
         Some(match cause {
-            Cause::Completed | Cause::Interrupted => return None,
+            Cause::Completed | Cause::Interrupted | Cause::Unattended => return None,
             Cause::NotInstalled => {
                 format!("Install {name} so that `{program}` runs in a terminal, {again}.")
             }

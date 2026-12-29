@@ -237,6 +237,7 @@ fn every_failure_has_one_next_step() {
     for agent in Agent::ALL {
         assert_eq!(agent.next_step(Completed), None);
         assert_eq!(agent.next_step(Interrupted), None);
+        assert_eq!(agent.next_step(Unattended), None);
         for cause in [
             Limit,
             NotSignedIn,
