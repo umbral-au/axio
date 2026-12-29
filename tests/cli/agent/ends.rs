@@ -144,6 +144,29 @@ fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
     }
 }
 
+/// The first question can come after a try that the sandbox stopped.
+#[test]
+fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
+    for (tried, told) in [(true, "interrupted"), (false, "not_run")] {
+        let w = Workspace::new();
+        let folder = w.work().canonicalize().unwrap();
+        let mut ask = codex::ask(7, "c", "make tidy", folder.to_str().unwrap());
+        if tried {
+            ask["say"]["params"]["approvalId"] = "sandbox-retry:1".into();
+        }
+        let mut script = codex::open();
+        script.extend([
+            codex::command("c", "make tidy", "inProgress"),
+            ask,
+            json!({"await": "never"}),
+        ]);
+        let mut turn = launch(&w, "codex", "review", &script);
+        turn.asked(1);
+        let events = stop(&w, &mut turn);
+        assert_eq!(last_step(&events)["status"], told);
+    }
+}
+
 #[test]
 fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
     let w = Workspace::new();

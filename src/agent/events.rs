@@ -57,8 +57,8 @@ struct Step {
     actor: Option<Actor>,
     /// What it comes to if the turn ends before it does.
     otherwise: &'static str,
-    /// It had a yes, so some of it may have run, whatever is said about it
-    /// later.
+    /// It had a yes, or the agent began with it before it asked, so some of
+    /// it may have run, whatever is said about it later.
     tried: bool,
 }
 
@@ -438,8 +438,10 @@ impl Turn {
             repeat: approval.repeat && whole && approval.outside.is_empty() && found,
             note: approval.reasons,
         });
-        if let Some(step) = &approval.step {
-            self.items.expect(step, "not_run");
+        let step = approval.step.as_ref();
+        if let Some(step) = step.and_then(|step| self.items.steps.get_mut(step)) {
+            step.otherwise = "not_run";
+            step.tried |= approval.tried;
         }
         self.queue(Question {
             id: approval.id.clone(),
