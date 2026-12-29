@@ -1,8 +1,8 @@
 //! Review the latest saved file-tool edits independently of Git's working tree.
 use crate::agent::review_text::visible;
 use crate::markdown::{self, Block, Kind, Run};
-use crate::{Axio, project, saved, work};
-use gpui::{Context, PromptButton, PromptLevel, Window};
+use crate::{Axio, decision, project, saved, work};
+use gpui::{Context, Window};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -347,19 +347,16 @@ impl Axio {
             self.fail(stale);
             return;
         }
-        let answer = w.prompt(
-            PromptLevel::Warning,
+        let answer = decision::ask(
             "Undo this turn’s file edits?",
-            Some(&review.detail()),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Undo file edits"),
-            ],
+            &review.detail(),
+            vec![("Undo file edits", ())],
+            w,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(w, async move |this, cx| {
-            let yes = matches!(answer.await, Ok(1));
+            let yes = answer.await.is_some();
             let ready = this.update_in(cx, |app, w, cx| {
                 app.confirming = false;
                 cx.notify();

@@ -49,19 +49,11 @@ impl Axio {
         let detail = format!(
             "Send this note to the provider\n{note}\n\nThe note stays in the session's tool history. It grants no permission.\n\nDecline this action\n{action}"
         );
-        let decision = window.prompt(
-            PromptLevel::Warning,
-            "Decline and send your note?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Decline and send"),
-            ],
-            cx,
-        );
+        let title = "Decline and send your note?";
+        let decision = decision::ask(title, &detail, vec![("Decline and send", ())], window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let send = matches!(decision.await, Ok(1));
+            let send = decision.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if send {

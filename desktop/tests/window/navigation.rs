@@ -136,6 +136,7 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
     project_replace::run(handle, cx).await;
     clicks::run(handle, original, available, cx).await;
     worktrees::run(handle, original, cx).await;
+    rights::run(handle, cx).await;
 }
 
 fn combine(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -570,3 +571,6 @@ pub mod project_replace;
 
 #[path = "worktrees.rs"]
 mod worktrees;
+
+#[path = "rights.rs"]
+pub mod rights;

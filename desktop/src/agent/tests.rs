@@ -134,51 +134,104 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
 }
 
 #[test]
-fn a_turn_works_on_alone_only_past_the_questions_it_has_already_asked() {
+fn a_question_an_earlier_window_showed_waits_even_before_this_one_has_read_it() {
     use serde_json::json;
-    let begun = json!({"type":"turn.started","session":"bay","version":1});
+    let mut events = vec![json!({"type":"turn.started","session":"bay","version":1})];
     let word = json!({"type":"item.delta","kind":"message","id":1,"delta":"tide "});
-    let mut asks = vec![word; 400];
-    asks.push(
+    events.extend(std::iter::repeat_n(word, 400));
+    events.push(
         json!({"type":"desktop.review","request":1,"call_id":"c","tool":"write_file",
         "path":"chart.txt","preview":"+low"}),
     );
-    let soon = || Instant::now() + Duration::from_secs(5);
     let seen = |dir: &Path| std::fs::read_to_string(dir.join("keep")).ok();
+    // Axio crashed, and the user quits again before the new window has read
+    // that far. They may have let the turn go on there or not.
+    for goes_on in [false, true] {
+        let data = fixture();
+        let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &events);
+        let mut a = Agent::default();
+        a.attach(&dir).unwrap();
+        a.pump();
+        if goes_on {
+            let turn = a.held().unwrap();
+            assert!(a.go_on(turn).unwrap() && a.alone());
+        }
+        a.catch_up(Instant::now());
+        let refused = a.keep().map_err(|e| e.kind());
+        assert_eq!(refused, Err(io::ErrorKind::WouldBlock), "it was not read");
+        assert_eq!(seen(&dir), None);
+        a.catch_up(Instant::now() + Duration::from_secs(5));
+        assert!(!a.approve_unasked(|_| false));
+        a.keep().unwrap();
+        assert_eq!(seen(&dir).unwrap(), "{\"seen\":1}\n");
+        a.quit();
+    }
+}
 
-    // An earlier window may have shown the question and left it open.
+#[test]
+fn a_turn_goes_on_only_once_it_is_clear_what_it_has_asked() {
+    use serde_json::json;
     let data = fixture();
-    let whole = [std::slice::from_ref(&begun), &asks].concat();
-    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &whole);
-    let mut a = Agent::default();
-    a.attach(&dir).unwrap();
-    a.pump();
-    assert!(a.keep().is_err(), "this window has not read that far");
-    assert_eq!(seen(&dir), None);
-    a.catch_up(soon());
-    a.keep().unwrap();
-    assert_eq!(seen(&dir).unwrap(), "{\"seen\":1}\n");
-    a.quit();
-
-    // Or the engine asks just before the user quits.
-    let data = fixture();
+    let begun = json!({"type":"turn.started","session":"bay","version":1});
     let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[begun]);
     let mut a = Agent::default();
     a.attach(&dir).unwrap();
-    a.catch_up(soon());
-    let text: String = asks.iter().map(|event| format!("{event}\n")).collect();
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    let turn = a.held().unwrap();
+    let (record, away) = (dir.join("record"), dir.join("away"));
+    std::fs::rename(&record, &away).unwrap();
+    assert!(a.go_on(turn).is_err());
+    assert!(!a.alone() && a.held() == Some(turn), "nothing to try again");
+    a.catch_up(Instant::now());
+    assert!(a.keep().is_err());
+    std::fs::rename(&away, &record).unwrap();
+    assert!(a.go_on(turn).unwrap() && a.alone());
+    a.quit();
+
+    // Nor one whose record makes no sense.
+    let data = fixture();
+    let odd = json!({"type":"desktop.review","request":7});
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[odd]);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    let turn = a.held().unwrap();
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    assert!(a.running() && a.held().is_none(), "it offers to go on");
+    assert!(!a.go_on(turn).unwrap() && !a.alone());
+    a.keep().unwrap();
+    assert!(!dir.join("keep").exists(), "nobody knows what it asked");
+    a.quit();
+}
+
+#[test]
+fn a_question_asked_just_before_the_user_quits_is_read_before_the_choice() {
+    use serde_json::json;
+    let data = fixture();
+    let begun = json!({"type":"turn.started","session":"bay","version":1});
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[begun]);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    let word = json!({"type":"item.delta","kind":"message","id":1,"delta":"tide "});
+    let mut events = vec![word; 400];
+    events.push(
+        json!({"type":"desktop.review","request":1,"call_id":"c","tool":"write_file",
+        "path":"chart.txt","preview":"+low"}),
+    );
+    let text: String = events.iter().map(|event| format!("{event}\n")).collect();
     let mut record = std::fs::OpenOptions::new()
         .append(true)
         .open(dir.join("record"))
         .unwrap();
     std::io::Write::write_all(&mut record, text.as_bytes()).unwrap();
+    let seen = || std::fs::read_to_string(dir.join("keep")).ok();
     a.catch_up(Instant::now());
-    let refused = a.keep().unwrap_err();
-    assert_eq!(refused.kind(), std::io::ErrorKind::WouldBlock);
-    assert_eq!(seen(&dir), None);
-    a.catch_up(soon());
+    let refused = a.keep().map_err(|e| e.kind());
+    assert_eq!(refused, Err(io::ErrorKind::WouldBlock));
+    assert_eq!(seen(), None);
+    a.catch_up(Instant::now() + Duration::from_secs(5));
     a.keep().unwrap();
-    assert_eq!(seen(&dir).unwrap(), "{\"seen\":1}\n");
+    assert_eq!(seen().unwrap(), "{\"seen\":1}\n");
     a.quit();
 }
 
