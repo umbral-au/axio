@@ -47,6 +47,8 @@ async fn until(
 // One command leads straight to the review.
 async fn review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let command = "Send in a new worktree";
+    // As in the app people use, where the system shows other questions.
+    cx.update(crate::decision::as_shipped);
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Commands, w, cx);
@@ -63,6 +65,7 @@ async fn review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     until(handle, cx, "no review", |app| app.confirming).await;
+    cx.update(crate::decision::everywhere);
     draw(handle, cx);
 }
 

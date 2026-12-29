@@ -5,7 +5,6 @@ mod choice;
 mod closing;
 #[cfg(feature = "voice-local")]
 mod conversation;
-#[cfg(any(target_os = "linux", feature = "window-trial"))]
 mod decision;
 mod disk;
 mod drafts;
@@ -442,7 +441,6 @@ struct Axio {
     transcript: transcript::Transcript,
     // The question an agent asks, once its whole text is on screen.
     asked: Option<question::Shown>,
-    press: question::Press,
     // What the conversation view last showed, to skip unchanged redraws.
     shown: u64,
     reader: Option<(usize, usize, Option<saved::Cursor>)>,
@@ -773,7 +771,6 @@ impl Axio {
             picker: None,
             transcript,
             asked: None,
-            press: question::Press::default(),
             shown: 0,
             reader: None,
             input: None,
@@ -2082,10 +2079,22 @@ impl Axio {
             Command::ForgetRecent(entry) => self.forget_recent(entry),
             Command::Returned(turn) => self.open_returned(turn, window, cx),
             Command::GoOn(turn) => {
-                if !self.decision_pending(window) && self.project_mut().chat_mut().agent.go_on(turn)
-                {
-                    self.tell("This turn works without asking again.");
-                    self.watch_work(window, cx);
+                let free = !self.decision_pending(window);
+                let agent = &mut self.project_mut().chat_mut().agent;
+                match free.then(|| agent.go_on(turn)) {
+                    Some(Ok(true)) => {
+                        let waits = agent.pending_review().is_some();
+                        self.tell(if waits {
+                            "This question waits for you. After it, this turn works without asking."
+                        } else {
+                            "This turn works without asking from its next question on."
+                        });
+                        self.watch_work(window, cx);
+                    }
+                    Some(Err(_)) => self.fail(
+                        "Axio couldn’t read what this turn has asked, so it still waits. Try again.",
+                    ),
+                    _ => {}
                 }
             }
             Command::KeepPlace => self.keep_place(window, cx),
@@ -2812,9 +2821,10 @@ fn main() -> std::process::ExitCode {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             cx.bind_keys(keys::bindings());
+            question::follow_keys(cx);
             #[cfg(any(target_os = "linux", feature = "window-trial"))]
             if cfg!(target_os = "linux") || trial {
-                cx.set_prompt_builder(decision::prompt);
+                decision::everywhere(cx);
             }
             cx.set_menus([
                 Menu::new("Axio").items([

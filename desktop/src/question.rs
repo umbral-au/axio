@@ -1,5 +1,6 @@
 //! A question from an agent, short enough to show whole above its buttons.
 use crate::agent::Review;
+use gpui::{App, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
 use std::time::{Duration, Instant};
 
 const COMMAND_ROWS: usize = 6;
@@ -13,6 +14,11 @@ pub const READ: Duration = Duration::from_millis(700);
 
 /// The longest press of a key that is not a hold.
 const TAP: Duration = Duration::from_millis(400);
+
+/// macOS and Windows never wait this long before a key repeats, so a press that
+/// comes later is a new one, and the release went to a dialog of the system.
+/// Linux can wait longer, and shows Axio's own dialogs.
+const LOST: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
 pub struct Card {
@@ -167,26 +173,84 @@ impl Shown {
     }
 }
 
-/// The key press that approves a request. A key that is held down arrives as
-/// repeated presses, and on X11 as quick presses and releases.
+/// Follows Space and Return through the app, so that only a tap answers a
+/// request. A key that is held down arrives as repeated presses. X11 does not
+/// mark them, and quick releases can come in between.
 #[derive(Default)]
-pub struct Press {
-    began: Option<Instant>,
+struct Press {
+    // When Space and Return last went down, until they come up.
+    held: [Option<Instant>; 2],
+    began: Option<(usize, Instant)>,
     last: Option<Instant>,
+    tap: bool,
 }
 
+impl Global for Press {}
+
 impl Press {
-    pub fn down(&mut self, repeated: bool, at: Instant) {
+    fn key(name: &str) -> Option<usize> {
+        ["space", "enter"].iter().position(|key| *key == name)
+    }
+
+    fn down(&mut self, key: &str, at: Instant) {
+        let Some(key) = Self::key(key) else {
+            // A key that is held repeats no more once another goes down.
+            self.last = None;
+            return;
+        };
         let follows = self.last.is_some_and(|last| at - last < TAP / 4);
-        self.began = (!repeated && !follows).then_some(at);
+        let again = self.held[key]
+            .replace(at)
+            .is_some_and(|before| cfg!(target_os = "linux") || at - before < LOST);
+        self.began = (!again && !follows).then_some((key, at));
         self.last = Some(at);
     }
 
-    /// Whether the key was tapped, not held.
-    pub fn up(&mut self, at: Instant) -> bool {
-        self.last = Some(at);
-        self.began.take().is_some_and(|began| at - began < TAP)
+    // The press that came down last is marked as a repeat.
+    fn repeated(&mut self) {
+        self.began = None;
     }
+
+    fn up(&mut self, key: &str, at: Instant) {
+        let Some(key) = Self::key(key) else { return };
+        self.last = Some(at);
+        self.held[key] = None;
+        let began = self.began.take().filter(|(began, _)| *began == key);
+        self.tap = began.is_some_and(|(_, began)| at - began < TAP);
+    }
+}
+
+/// Sees each press before a shortcut can take it. One that opens a question
+/// may still be down when the question has the keyboard.
+pub fn follow_keys(cx: &mut App) {
+    cx.intercept_keystrokes(|event, _, cx| {
+        // AppKit keeps the release to itself while Command is down.
+        if cfg!(target_os = "macos") && event.keystroke.modifiers.platform {
+            return;
+        }
+        cx.default_global::<Press>()
+            .down(&event.keystroke.key, Instant::now());
+    })
+    .detach();
+}
+
+/// Goes on everything that fills the window, for what `follow_keys` cannot
+/// see: releases, and which presses are marked as repeats.
+pub fn followed<E: InteractiveElement>(view: E) -> E {
+    view.capture_key_down(|event: &KeyDownEvent, _, cx| {
+        if event.is_held {
+            cx.default_global::<Press>().repeated();
+        }
+    })
+    .capture_key_up(|event: &KeyUpEvent, _, cx| {
+        cx.default_global::<Press>()
+            .up(&event.keystroke.key, Instant::now());
+    })
+}
+
+/// Whether the Space or Return that came up last was tapped, not held.
+pub fn tapped(cx: &App) -> bool {
+    cx.try_global::<Press>().is_some_and(|press| press.tap)
 }
 
 #[cfg(test)]
@@ -360,29 +424,68 @@ mod tests {
     fn a_key_that_is_held_down_is_no_answer() {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
-        let mut key = Press::default();
-        key.down(false, at(0));
-        assert!(key.up(at(90)), "a tap was lost");
-        assert!(!key.up(at(95)), "a release alone counted");
+        let mut keys = Press::default();
+        let down = |keys: &mut Press, key: &str, repeated: bool, ms: u64| {
+            keys.down(key, at(ms));
+            if repeated {
+                keys.repeated();
+            }
+        };
+        let up = |keys: &mut Press, key: &str, ms: u64| {
+            keys.up(key, at(ms));
+            keys.tap
+        };
+        down(&mut keys, "space", false, 0);
+        assert!(up(&mut keys, "space", 90), "a tap was lost");
+        assert!(!up(&mut keys, "space", 95), "a release alone counted");
 
         // Most systems mark the presses that repeat.
-        key.down(false, at(1000));
+        down(&mut keys, "space", false, 1000);
         for ms in (1250..1400).step_by(30) {
-            key.down(true, at(ms));
+            down(&mut keys, "space", true, ms);
         }
-        assert!(!key.up(at(1390)));
+        assert!(!up(&mut keys, "space", 1390));
         // A press that began before the button had the keyboard.
-        key.down(true, at(2000));
-        assert!(!key.up(at(2010)));
+        down(&mut keys, "enter", true, 2000);
+        assert!(!up(&mut keys, "enter", 2010));
 
-        // X11 sends a release and a press for each repeat.
-        key.down(false, at(3000));
-        for ms in (3500..3800).step_by(30) {
-            assert!(!key.up(at(ms)), "a repeat counted at {ms}");
-            key.down(false, at(ms));
+        // X11 does not, and the first repeat takes half a second to come.
+        for (start, repeats) in [(3000, 1), (4000, 10)] {
+            down(&mut keys, "space", false, start);
+            for n in 0..repeats {
+                down(&mut keys, "space", false, start + 500 + n * 30);
+            }
+            let end = start + 500 + repeats * 30;
+            assert!(!up(&mut keys, "space", end), "{repeats} repeats counted");
         }
-        assert!(!key.up(at(3810)));
-        key.down(false, at(4000));
-        assert!(key.up(at(4100)), "the next tap was lost");
+        // Another key is a press of its own.
+        down(&mut keys, "space", false, 4900);
+        down(&mut keys, "enter", false, 4950 + 100);
+        assert!(up(&mut keys, "enter", 5100));
+        assert!(!up(&mut keys, "space", 5110));
+        down(&mut keys, "space", false, 5300);
+        assert!(up(&mut keys, "space", 5380), "the next tap was lost");
+        // Some send a release and a press for each repeat.
+        down(&mut keys, "space", false, 6000);
+        for ms in (6500..6800).step_by(30) {
+            assert!(!up(&mut keys, "space", ms), "a repeat counted at {ms}");
+            down(&mut keys, "space", false, ms);
+        }
+        assert!(!up(&mut keys, "space", 6810));
+        down(&mut keys, "space", false, 7000);
+        assert!(up(&mut keys, "space", 7100), "the next tap was lost");
+        // Another key ends the repeats of one that is held, so what follows it is
+        // a new press, however soon.
+        down(&mut keys, "enter", false, 7300);
+        assert!(up(&mut keys, "enter", 7320));
+        down(&mut keys, "tab", false, 7340);
+        down(&mut keys, "enter", false, 7360);
+        assert!(up(&mut keys, "enter", 7380), "a quick tap was lost");
+        // A dialog of the system can take the release. X11 has none, can wait
+        // longer before a key repeats and does not mark that.
+        down(&mut keys, "enter", false, 8000);
+        down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
+        let taken = up(&mut keys, "enter", 8080 + LOST.as_millis() as u64);
+        assert_eq!(taken, !cfg!(target_os = "linux"));
     }
 }

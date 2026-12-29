@@ -141,6 +141,13 @@ keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
 opens or closes a line.
 
+A question whose answer gives an agent rights or sends to a provider goes
+through `ask` in [decision.rs](../desktop/src/decision.rs). It is drawn in
+the window on every system and starts on Cancel, because a system's dialog
+can start on another button. Its answers carry what they mean, so a list
+that varies cannot shift them. Other questions use the system's dialog,
+except on Linux.
+
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
 known tokens and private keys in [token.rs](../src/redact/token.rs).
@@ -171,10 +178,15 @@ question the app had seen, so one that was on screen still waits for its
 answer. Without `keep`, or with one that is damaged, is a link or that
 others could have written, the turn finishes its reply and what only
 reads, then waits at its next change. The next app to follow a turn
-deletes `keep`, so quitting asks again. It leaves the same questions to
-the user, whether or not the turn's project is open, until they answer or
-let the turn go on. After a crash that is every question. Deny rules and
-the request limit apply in the engine either way.
+deletes `keep`, so quitting asks again. As the user quits, an app reads
+each turn's record up to the end it finds, or it stays open. What the agent
+asks after that counts as a later question. A turn whose record cannot be
+read gets no `keep`. The app leaves the same questions to the user, whether
+or not the turn's project is open, until they answer. After a crash that is
+every question. Once the user lets such a turn go on, Desktop answers from
+the next question on. Whatever the record held at that moment still waits
+for them, read or not. Deny rules and the request limit apply in the engine
+either way.
 
 File tools, searches and mentions refuse or skip every turn's folder, so
 a model cannot answer its own questions with them. A command the user

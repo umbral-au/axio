@@ -635,6 +635,16 @@ mod whole_turns {
         agent.decide(run, request, true)
     }
 
+    // A window looks again and again, as its work loop does.
+    fn still_waits(agent: &mut Agent) {
+        for _ in 0..40 {
+            agent.pump();
+            assert!(!agent.approve_alone(|_| false), "it approved the question");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(agent.pending_review().is_some());
+    }
+
     struct Real {
         dir: Fixture,
         data: Fixture,
@@ -694,6 +704,7 @@ mod whole_turns {
 
     /// As if the user had quit and let the turn work on.
     fn quit(mut agent: Agent) {
+        agent.catch_up(Instant::now() + Duration::from_secs(5));
         agent.keep().unwrap();
         agent.leave();
     }
@@ -760,38 +771,31 @@ mod whole_turns {
     #[test]
     #[ignore = "requires locally built engine"]
     fn a_question_that_was_on_screen_still_waits_after_keep_working() {
-        for goes_on in [false, true] {
-            let real = Real::new();
-            // Axio kept this one for the user, as for a file with unsaved edits.
-            let mut agent = real.start(Mode::Alone, json!([counted("a"), counted("b")]));
-            pending(&mut agent, 1);
-            quit(agent);
-            std::thread::sleep(Duration::from_millis(500));
-            assert_eq!(real.count(), 0, "it answered a question for the user");
-            let mut next = real.follow();
-            let run = pending(&mut next, 1);
-            // The next window looks again and again, as its work loop does.
-            for _ in 0..40 {
-                next.pump();
-                assert!(!next.approve_alone(|_| false), "it approved the question");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert_eq!(real.count(), 0);
-            assert_eq!(next.held(), Some(run));
-            if goes_on {
-                assert!(next.go_on(run));
-                assert!(next.approve_alone(|_| false));
-            } else {
-                assert!(approve(&mut next, 1));
-            }
-            // What comes after it was the user's choice when they quit.
-            pending(&mut next, 2);
-            assert!(next.held().is_none() && next.alone());
-            assert!(next.approve_alone(|_| false));
-            quit(next);
-            ended(&real);
-            assert_eq!(real.count(), 2, "it did not work on after that");
-        }
+        let real = Real::new();
+        // Axio kept this one for the user, as for a file with unsaved edits.
+        let mut agent = real.start(Mode::Alone, json!([counted("a"), counted("b")]));
+        pending(&mut agent, 1);
+        quit(agent);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(real.count(), 0, "it answered a question for the user");
+        let mut next = real.follow();
+        let run = pending(&mut next, 1);
+        still_waits(&mut next);
+        assert_eq!(real.count(), 0);
+        assert_eq!(next.held(), Some(run));
+        assert!(
+            !next.go_on(run).unwrap(),
+            "it goes on already, after this question"
+        );
+        still_waits(&mut next);
+        assert!(approve(&mut next, 1));
+        // What comes after it was the user's choice when they quit.
+        pending(&mut next, 2);
+        assert!(next.held().is_none() && next.alone());
+        assert!(next.approve_alone(|_| false));
+        quit(next);
+        ended(&real);
+        assert_eq!(real.count(), 2, "it did not work on after that");
     }
 
     #[test]
@@ -851,8 +855,12 @@ mod whole_turns {
             assert!(!next.approve_alone(|_| false), "nobody let it go on");
             let run = next.held().unwrap();
             if goes_on {
-                assert!(!next.go_on(run + 1));
-                assert!(next.go_on(run));
+                assert!(!next.go_on(run + 1).unwrap());
+                assert!(next.go_on(run).unwrap());
+                // It counts from the next question on. This one was waiting.
+                still_waits(&mut next);
+                assert_eq!(real.count(), 1);
+                assert!(approve(&mut next, 2));
                 wait(&mut next, "the end", |a| {
                     a.approve_alone(|_| false);
                     !a.running()
@@ -884,8 +892,9 @@ mod whole_turns {
         // Quitting asks again, and this time the answer covers it.
         wait(&mut last, "a question", |a| a.pending_review().is_some());
         let run = last.held().unwrap();
-        last.go_on(run);
-        last.approve_alone(|_| false);
+        assert!(last.go_on(run).unwrap());
+        still_waits(&mut last);
+        assert!(approve(&mut last, 1));
         quit(last);
         ended(&real);
         assert_eq!(real.count(), 1);

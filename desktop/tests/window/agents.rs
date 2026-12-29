@@ -4,7 +4,7 @@ use super::access::{answer, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::project::Earlier;
-use crate::runner::{answers, press};
+use crate::runner::{answers, press, shipped};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -52,14 +52,13 @@ async fn send(
     calls: Value,
 ) {
     script(calls);
-    handle
-        .update(cx, |app, w, cx| {
-            app.focus_editor(w, cx);
-            app.editor.raw.borrow_mut().insert(prompt);
-            app.act(Command::Ask, w, cx);
-            assert!(app.confirming, "sent without asking");
-        })
-        .unwrap();
+    shipped(handle, cx, |app, w, cx| {
+        app.focus_editor(w, cx);
+        app.editor.raw.borrow_mut().insert(prompt);
+        app.act(Command::Ask, w, cx);
+        assert!(app.confirming, "sent without asking");
+        assert!(w.has_active_prompt(), "the system asked");
+    });
     draw(handle, cx);
     answer(handle, cx, choice).await;
 }
@@ -120,9 +119,12 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     })
     .await;
     let running = |app: &Axio| app.chats().filter(|c| c.agent.running()).count();
-    // Neither Escape nor Cancel closes, stops or leaves anything.
-    for key in ["escape", "enter"] {
+    // Neither Escape nor Cancel closes, stops or leaves anything, and a
+    // stray key is Cancel.
+    for key in ["escape", "enter", "space"] {
+        cx.update(crate::decision::as_shipped);
         close(handle, cx);
+        cx.update(crate::decision::everywhere);
         list_key(handle, cx, key);
         super::interaction::wait_for_answer(handle, cx).await;
         handle
@@ -138,9 +140,9 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     // An answer covers only the turns that the question named.
     handle
-        .update(cx, |app, _, _| {
+        .update(cx, |app, w, _| {
             for keep in [false, true] {
-                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep));
+                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w));
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
         })
@@ -472,8 +474,10 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
         for accept in [false, true] {
+            cx.update(crate::decision::as_shipped);
             press_approve(handle, cx, true, 1);
             press_approve(handle, cx, false, 1);
+            cx.update(crate::decision::everywhere);
             handle
                 .update(cx, |app, w, _| {
                     assert!(app.confirming && w.has_active_prompt(), "asked only once");
@@ -517,7 +521,30 @@ async fn crashed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     still_asks(handle, cx).await;
-    offers_to_go_on(handle, cx, turn);
+    // It goes on from its next question. The one that waited comes to the
+    // front and stays with the user.
+    let link = format!("axio:go-on/{turn}");
+    assert!(offers(handle, cx, &link));
+    handle
+        .update(cx, |app, w, cx| {
+            app.follow(&link, w, cx);
+            let agent = &app.project().chat().agent;
+            let (_, review) = agent.pending_review().unwrap();
+            assert!(review.open && agent.alone());
+        })
+        .unwrap();
+    still_asks(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let (run, review) = app.project().chat().agent.pending_review().unwrap();
+            app.act(Command::ReviewAction(run, review.request, false), w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    assert!(
+        !offers(handle, cx, &link),
+        "there is nothing left to choose"
+    );
     // Kept with the question on screen, which was said to wait.
     close(handle, cx);
     leaves(handle, cx, 2).await;
@@ -535,16 +562,14 @@ async fn still_asks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
-fn offers_to_go_on(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: u64) -> String {
-    let link = format!("axio:go-on/{turn}");
+fn offers(handle: WindowHandle<Axio>, cx: &mut AsyncApp, link: &str) -> bool {
     handle
         .read_with(cx, |app, _| {
             let shown = crate::transcript::blocks(app.project().chat(), false);
             let mut runs = shown.iter().flat_map(|b| &b.runs);
-            assert!(runs.any(|r| r.href.as_ref() == Some(&link)));
+            runs.any(|r| r.href.as_deref() == Some(link))
         })
-        .unwrap();
-    link
+        .unwrap()
 }
 
 // The question waits in a project that is not open, and once it is.
@@ -565,11 +590,13 @@ async fn asked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     still_asks(handle, cx).await;
-    let link = offers_to_go_on(handle, cx, turn);
-    handle
-        .update(cx, |app, w, cx| app.follow(&link, w, cx))
-        .unwrap();
-    until(handle, cx, "the work loop to go on", |app| {
+    assert!(!offers(handle, cx, &format!("axio:go-on/{turn}")));
+    assert!(offers(handle, cx, &format!("axio:stop/{turn}")));
+    ready(handle, cx).await;
+    for down in [true, false] {
+        super::interaction::press_approve(handle, cx, down, 1);
+    }
+    until(handle, cx, "the approved change", |app| {
         app.project().chat().agent.pending_review().is_none()
     })
     .await;

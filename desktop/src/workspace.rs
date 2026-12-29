@@ -76,7 +76,7 @@ impl Axio {
             chat.transcript.as_ref().map(Vec::len).hash(&mut state);
             chat.saved_start().hash(&mut state);
             chat.saved_cursor.hash(&mut state);
-            (chat.earlier, chat.agent.held()).hash(&mut state);
+            (chat.earlier, chat.agent.held(), chat.agent.alone()).hash(&mut state);
             for answer in &chat.agent.history {
                 (answer.prompt.len(), answer.text.len(), answer.status).hash(&mut state);
                 (answer.cause, answer.details).hash(&mut state);

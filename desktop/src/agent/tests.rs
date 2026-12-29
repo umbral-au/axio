@@ -132,6 +132,76 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
 }
 
 #[test]
+fn a_question_an_earlier_window_showed_waits_even_before_this_one_has_read_it() {
+    use serde_json::json;
+    let mut events = vec![json!({"type":"turn.started","session":"bay","version":1})];
+    let word = json!({"type":"item.delta","kind":"message","id":1,"delta":"tide "});
+    events.extend(std::iter::repeat_n(word, 400));
+    events.push(
+        json!({"type":"desktop.review","request":1,"call_id":"c","tool":"write_file",
+        "path":"chart.txt","preview":"+low"}),
+    );
+    let seen = |dir: &Path| std::fs::read_to_string(dir.join("keep")).ok();
+    // Axio crashed, and the user quits again before the new window has read
+    // that far. They may have let the turn go on there or not.
+    for goes_on in [false, true] {
+        let data = fixture();
+        let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &events);
+        let mut a = Agent::default();
+        a.attach(&dir).unwrap();
+        a.pump();
+        if goes_on {
+            let turn = a.held().unwrap();
+            assert!(a.go_on(turn).unwrap() && a.alone());
+        }
+        a.catch_up(Instant::now());
+        let refused = a.keep().map_err(|e| e.kind());
+        assert_eq!(refused, Err(io::ErrorKind::WouldBlock), "it was not read");
+        assert_eq!(seen(&dir), None);
+        a.catch_up(Instant::now() + Duration::from_secs(5));
+        assert!(!a.approve_alone(|_| false));
+        a.keep().unwrap();
+        assert_eq!(seen(&dir).unwrap(), "{\"seen\":1}\n");
+        a.quit();
+    }
+}
+
+#[test]
+fn a_turn_goes_on_only_once_it_is_clear_what_it_has_asked() {
+    use serde_json::json;
+    let data = fixture();
+    let begun = json!({"type":"turn.started","session":"bay","version":1});
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[begun]);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    let turn = a.held().unwrap();
+    let (record, away) = (dir.join("record"), dir.join("away"));
+    std::fs::rename(&record, &away).unwrap();
+    assert!(a.go_on(turn).is_err());
+    assert!(!a.alone() && a.held() == Some(turn), "nothing to try again");
+    a.catch_up(Instant::now());
+    assert!(a.keep().is_err());
+    std::fs::rename(&away, &record).unwrap();
+    assert!(a.go_on(turn).unwrap() && a.alone());
+    a.quit();
+
+    // Nor one whose record makes no sense.
+    let data = fixture();
+    let odd = json!({"type":"desktop.review","request":7});
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[odd]);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    let turn = a.held().unwrap();
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    assert!(a.running() && a.held().is_none(), "it offers to go on");
+    assert!(!a.go_on(turn).unwrap() && !a.alone());
+    a.keep().unwrap();
+    assert!(!dir.join("keep").exists(), "nobody knows what it asked");
+    a.quit();
+}
+
+#[test]
 fn an_unsent_first_turn_keeps_the_workspace_dirty_until_it_has_a_session() {
     let mut p = crate::project::Project::default();
     p.chat_mut().agent.history.push(Answer {

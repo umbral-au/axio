@@ -1255,7 +1255,12 @@ Axio remembers the choice for this chat and for new chats in the same
 folder until you close the project. Later prompts then go straight to
 the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
-do…** in Commands. That sends nothing.
+do…** in Settings. That sends nothing.
+
+A question that gives an agent rights or sends something opens inside the
+window, with the keyboard on **Cancel**. Return, Space or a key you hold
+down gives and sends nothing. Tab moves to the other answers, and a short
+press of Space or Return chooses one.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -1685,7 +1690,10 @@ counts the rest. Your answer covers all of them:
 - **Cancel** keeps Axio open and changes nothing.
 
 Axio asks each time. If you would lose unsaved work, it asks about that
-first. Open terminals always stop.
+first. Open terminals always stop. With **Keep working**, Axio first reads
+what your agents have written so far. If that takes longer than about a
+second, it stays open and your agents go on as before. Try again in a
+moment.
 
 While Axio is closed:
 
@@ -1711,7 +1719,8 @@ Earlier messages in that chat appear once the turn ends.
 If Axio crashes or is forced to quit, nobody has chosen what happens next.
 A turn that works without asking then finishes its reply and waits before
 its next change. The next launch says so. Choose **Go on without asking**
-or **Stop** in its chat.
+or **Stop** in its chat. Going on counts from the next question. One that
+already waits comes to the front and still needs your answer.
 
 Logging out or restarting the computer ends every turn, including one
 you left working. If the system ends Axio without giving it time to ask,
