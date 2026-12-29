@@ -42,7 +42,6 @@ impl Axio {
         }
     }
 
-    #[cfg(not(feature = "voice-local"))]
     pub(super) fn dictation_row(&self, otherwise: Div, cx: &mut Context<Self>) -> Div {
         let status = self.dictation_status().map(str::to_owned);
         match status.or_else(|| self.voice_text()) {

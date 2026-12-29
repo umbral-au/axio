@@ -634,6 +634,7 @@ impl Axio {
         }
         cx.observe_window_activation(window, Self::switched_window)
             .detach();
+        Self::end_with_other_keys(cx);
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {

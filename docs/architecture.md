@@ -508,9 +508,9 @@ as the button or key comes up and waits up to 250 ms for the matching release
 event if the hardware state changed first.
 
 The [dictation key](../desktop/src/dictation_key.rs) belongs to the prompt
-and works in every build. A modifier counts only when it
-goes down alone, and any other key ends the hold without a message when
-it was brief. macOS and Windows report which of two modifiers was
+and the scratchpad and works in every build. A modifier counts only when
+it goes down alone. Any other key ends the hold, also one bound to a
+command, without a message when it was brief. macOS and Windows report which of two modifiers was
 pressed. Linux does not, so it uses Control and Space. Axio asks macOS
 for the microphone only from the button that a refused hold shows.
 

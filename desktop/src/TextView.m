@@ -680,9 +680,13 @@ const char *axio_take_base(void *view) {
 
 // A result belongs to one uninterrupted selection in a focused prompt.
 // Moving away and back, including undo, cannot revive a stale result.
+// The scratchpad takes words as well as a prompt does.
+static bool takesWords(AxioTextView *text) {
+    return text.draft && !text.field && text.editable;
+}
 uint64_t axio_draft_stamp(void *view) {
     AxioTextView *text=textView(view);
-    return text.agent && text.editable && text.window.firstResponder==text &&
+    return takesWords(text) && text.window.firstResponder==text &&
         !text.hasMarkedText && text.selectedRanges.count==1 ? text.stamp : 0;
 }
 bool axio_draft_insert(void *view, uint64_t stamp, const char *s, size_t length) {
@@ -698,7 +702,7 @@ bool axio_draft_insert(void *view, uint64_t stamp, const char *s, size_t length)
 // in a particular revision, independent of the dictation focus stamp.
 bool axio_prompt_range(void *view, size_t *start, size_t *end) {
     AxioTextView *text=textView(view);
-    if (!text.agent || !text.editable || text.hasMarkedText || text.selectedRanges.count!=1) return false;
+    if (!takesWords(text) || text.hasMarkedText || text.selectedRanges.count!=1) return false;
     NSRange range=text.selectedRange;
     *start=[[text.string substringToIndex:range.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     *end=*start+[[text.string substringWithRange:range] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
