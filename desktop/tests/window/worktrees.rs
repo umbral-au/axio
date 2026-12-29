@@ -1,6 +1,8 @@
 //! Use two disposable checkouts with separate composers and editor histories.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, settle};
 use crate::keys::hint;
+use gpui::ElementId;
+use std::path::PathBuf;
 
 pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
     let shortcut = hint("cmd-shift-x", "ctrl-shift-x");
@@ -169,10 +171,136 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
             app.capture();
         })
         .unwrap();
+    grouped(handle, original, other, cx).await;
     task_workflow(handle, original, cx).await;
+    #[cfg(feature = "window-trial")]
+    close_all(handle, original, cx).await;
     eprintln!(
         "Worktree switching passed. Checked branch filtering, cancellation, stale clicks and independent drafts."
     );
+}
+
+// The project and its worktree share one heading. The keyboard goes through
+// their chats in the order of the list.
+async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx: &mut AsyncApp) {
+    use super::clicks::{drawn, press};
+    use crate::group;
+    let on_screen = |app: &Axio| (app.index, app.project().selected);
+    let (before, tree, rows) = handle
+        .update(cx, |app, w, cx| {
+            if app.index != original {
+                app.act(Command::Project(original), w, cx);
+            }
+            app.sidebar = true;
+            let before = on_screen(app);
+            let tree = app.projects.iter().position(|p| p.root == other).unwrap();
+            assert_eq!(group::home(&app.projects, tree), original);
+            assert_eq!(group::branch(&app.projects, tree), Some("reef-branch"));
+            for (i, title) in [(original, "Read the tide table"), (tree, "Mend the lamp")] {
+                if app.index != i {
+                    app.act(Command::Project(i), w, cx);
+                }
+                app.act(Command::NewChatHere, w, cx);
+                assert_eq!(app.index, i);
+                app.project_mut().chat_mut().custom_title = title.into();
+            }
+            let rows = group::rows(&app.projects, original, "", false, on_screen(app));
+            assert_eq!(rows[0], on_screen(app), "the newest chat comes first");
+            assert_eq!(rows[1].0, original);
+            w.focus(&app.chat_browser.focus, cx);
+            (before, tree, rows)
+        })
+        .unwrap();
+    let heading = |i: usize| ElementId::from(format!("project-{i}"));
+    assert!(drawn(handle, cx, &heading(original)).is_some());
+    assert!(
+        drawn(handle, cx, &heading(tree)).is_none(),
+        "the worktree has a heading of its own"
+    );
+    list_key(handle, cx, "down");
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| assert_eq!(on_screen(app), rows[1]))
+        .unwrap();
+    // The heading folds the whole group, whichever chat of it is on screen.
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chat(rows[0].0, rows[0].1), w, cx);
+        })
+        .unwrap();
+    for folded in [true, false] {
+        press(handle, cx, heading(original));
+        handle
+            .read_with(cx, |app, _| {
+                assert_eq!(app.projects[original].collapsed, folded);
+                assert_eq!(on_screen(app), rows[0]);
+            })
+            .unwrap();
+    }
+    branches(handle, "New chat in this worktree", cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.index == tree && app.project().chat().untouched());
+            let unused = on_screen(app);
+            app.act(Command::NewChat, w, cx);
+            assert_eq!(app.index, original, "New chat starts in the main folder");
+            let rows = group::rows(&app.projects, original, "", false, on_screen(app));
+            assert!(!rows.contains(&unused), "an unused chat stayed in the list");
+            app.act(Command::Chat(before.0, before.1), w, cx);
+            app.act(Command::Project(tree), w, cx);
+        })
+        .unwrap();
+    eprintln!("Worktree chats passed. One heading, one order and the main folder for a new chat.");
+}
+
+// The project closes with its worktrees after one question. Folders stay.
+#[cfg(feature = "window-trial")]
+async fn close_all(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
+    use crate::group;
+    use crate::window_trial::interaction::{draw, wait_for_answer};
+    let roots: Vec<_> = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Project(original), w, cx);
+            let members = group::members(&app.projects, original);
+            assert!(members.len() > 2, "{members:?}");
+            members
+                .iter()
+                .map(|&i| app.projects[i].root.clone())
+                .collect()
+        })
+        .unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while handle
+        .read_with(cx, |app, _| app.projects.iter().any(|p| p.inspecting))
+        .unwrap()
+    {
+        assert!(std::time::Instant::now() < end, "Git did not finish");
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(10))
+            .await;
+    }
+    for allow in [false, true] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::CloseProject, w, cx);
+                assert!(w.has_active_prompt(), "{:?}", app.notice.problem);
+            })
+            .unwrap();
+        draw(handle, cx);
+        if allow {
+            list_key(handle, cx, "tab");
+        }
+        list_key(handle, cx, "enter");
+        wait_for_answer(handle, cx).await;
+        handle
+            .read_with(cx, |app, _| {
+                let open = |root: &PathBuf| app.projects.iter().any(|p| p.root == *root);
+                assert!(roots.iter().all(|root| open(root) != allow));
+                assert!(roots.iter().all(|root| root.is_dir()));
+            })
+            .unwrap();
+    }
+    eprintln!("Closing a project with its worktrees passed.");
 }
 
 async fn branches(handle: WindowHandle<Axio>, command: &str, cx: &mut AsyncApp) {

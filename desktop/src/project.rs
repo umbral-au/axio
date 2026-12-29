@@ -865,6 +865,20 @@ impl Project {
         self.work.chats.push(next);
         self.choose_chat(self.work.chats.len() - 1);
     }
+    /// A new chat, or one that was never used. An unused one of a group has no
+    /// row in the list, so without this there would soon be many of them.
+    pub fn start_chat(&mut self, grouped: bool) {
+        // The chat of the last window is still being read into this one.
+        let loads =
+            |n| self.awaiting == Some(n) || self.returning.as_ref().is_some_and(|r| r.0 == n);
+        let mut chats = self.work.chats.iter().enumerate();
+        let unused = chats.find(|&(n, chat)| grouped && chat.untouched() && !loads(n));
+        let Some((n, _)) = unused else {
+            return self.new_chat();
+        };
+        self.choose_chat(n);
+        self.chat_mut().added = Added::default();
+    }
     pub fn archive_chat(&mut self) {
         if self.chat().agent.running() || !self.chat().follow_ups.is_empty() {
             return;

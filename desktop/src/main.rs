@@ -2502,13 +2502,7 @@ impl Axio {
                 if elsewhere {
                     self.index = home;
                 }
-                let p = self.project_mut();
-                // An unused one has no row in the list, so there would soon
-                // be many of them.
-                match p.work.chats.iter().position(project::Chat::untouched) {
-                    Some(n) if grouped => p.choose_chat(n),
-                    _ => p.new_chat(),
-                }
+                self.project_mut().start_chat(grouped);
                 if elsewhere {
                     self.display(window, cx);
                 }

@@ -354,6 +354,41 @@ fn a_probe_refuses_a_missing_or_replaced_folder() {
 }
 
 #[test]
+fn the_last_window_opens_its_worktrees_under_their_project_again() {
+    let base = fixture();
+    let folder = base.canonicalize().unwrap();
+    let names = ["one", "reef", "two"].map(|name| folder.join(name));
+    for name in &names {
+        fs::create_dir(name).unwrap();
+    }
+    crate::group::tests::link(&names[1], &names[0], "tide");
+    crate::group::tests::link(&names[1], &names[2], "shore");
+    let mut place = Place::create(&base).unwrap();
+    // What every version writes. It says nothing about worktrees.
+    let list = names
+        .each_ref()
+        .map(|path| json!({"path":path,"chat":null,"keep":"layout","shown":false,"time":10}));
+    let doc = json!({"version":1,"project":place.store.id(),"opening":false,"projects":list});
+    place.store.version = place.store.replace(&doc, CAP).unwrap();
+    drop(place);
+    let mut place = Place::load(&base, 11).unwrap().unwrap();
+    let mut projects = vec![Project::default()];
+    for row in place.rows.clone() {
+        let (files, linked) = probe(&base, &row.path).unwrap();
+        projects.push(Project {
+            keep: Some(row.keep),
+            ..Project::with_files(row.path, files, linked)
+        });
+    }
+    assert_eq!(crate::group::members(&projects, 2), [2, 1, 3]);
+    assert_eq!(crate::group::branch(&projects, 3), Some("shore"));
+    // The relation stays out of the file, so another version still reads it.
+    place.save(rows(&projects, 2, 11), false).unwrap();
+    let saved = crate::drafts::tests::stored(&place.store.path);
+    assert!(saved.contains("reef") && !saved.contains("shore") && !saved.contains("linked"));
+}
+
+#[test]
 fn open_chats_are_listed_again_with_how_they_were_left() {
     let root = fixture();
     let mut p = Project::open(&root).unwrap();

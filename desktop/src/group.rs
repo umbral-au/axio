@@ -528,12 +528,51 @@ pub(crate) mod tests {
         assert_eq!(rows(&projects, (0, 0)), [(1, 0)]);
         assert_eq!(rows(&projects, (2, 0)), [(2, 0), (1, 0)]);
         assert_eq!(self::rows(&projects, 3, "", false, (0, 0)), [(3, 0)]);
+        // New chat goes to it again, and it comes first like any new one.
+        projects[2].start_chat(true);
+        assert_eq!(projects[2].work.chats.len(), 1);
+        assert_eq!(rows(&projects, (2, 0)), [(2, 0), (1, 0)]);
+        projects[1].work.chats[0].note.clear();
+        projects[1].start_chat(true);
+        projects[1].chat_mut().note = "check the lamp".into();
+        assert_eq!(rows(&projects, (2, 0)), [(1, 0), (2, 0)]);
+        projects[1].start_chat(true);
+        assert_eq!(projects[1].work.chats.len(), 2);
         // Without its worktrees the project lists every chat, as before.
         for i in [1, 4] {
             projects[i] = Project::default();
         }
         projects[2].work.chats.push(chat("tide"));
         assert_eq!(rows(&projects, (0, 0)), [(2, 1), (2, 0)]);
+    }
+
+    #[test]
+    fn two_chats_of_one_project_may_write_at_once_only_in_two_folders() {
+        use crate::agent::{Mode, tests::left_behind};
+        let (base, data) = (fixture(), fixture());
+        let base = base.canonicalize().unwrap();
+        for folder in ["reef", "one"] {
+            fs::create_dir(base.join(folder)).unwrap();
+        }
+        link(&base.join("reef"), &base.join("one"), "tide");
+        let mut projects = vec![Project::default()];
+        for folder in ["reef", "one"] {
+            projects.push(Project::open(&base.join(folder)).unwrap());
+        }
+        assert_eq!(members(&projects, 1), [1, 2]);
+        let mut engines = Vec::new();
+        for i in [1, 2] {
+            assert!(projects[i].allows_turn(Mode::Review), "folder {i} is free");
+            let started = serde_json::json!({"type":"turn.started","session":"bay","version":1});
+            let (turn, engine) = left_behind(&data, Some(Mode::Review), None, &[started]);
+            projects[i].chat_mut().agent.attach(&turn).unwrap();
+            engines.push(engine);
+            // Another chat of the same folder still waits for this one.
+            projects[i].new_chat();
+            assert!(!projects[i].allows_turn(Mode::Review));
+            assert!(!projects[i].allows_turn(Mode::ReadOnly));
+        }
+        assert!(projects[1..].iter().all(|p| p.work.running()));
     }
 
     #[test]
