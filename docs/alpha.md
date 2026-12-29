@@ -6,11 +6,11 @@ and the release run passed on all three platforms. It is an opt-in
 GitHub prerelease of unsigned archives with SHA-256 checksums
 ([decision 28](decisions.md#28--stage-07-acceptance-and-the-unsigned-alpha)).
 
-The second alpha is `0.1.0-alpha.2`. It adds Axio Desktop for Mac and
-signs its Mac files ([decision 30](decisions.md#30--the-second-alpha)).
-It is out once the [releases page](https://github.com/umbral-au/axio/releases)
-lists it. The version in Cargo implies no release. Only the owner
-publishes one.
+[`v0.1.0-alpha.2`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.2)
+was published on 30 December 2026 from `8705871`. It adds Axio Desktop
+for Mac, and its Mac files are signed and approved by Apple
+([decision 30](decisions.md#30--the-second-alpha)). The version in Cargo
+implies no release. Only the owner publishes one.
 
 Two manual workflows build the same files with the same checks.
 [Alpha rehearsal](../.github/workflows/rehearse.yml) can only read
