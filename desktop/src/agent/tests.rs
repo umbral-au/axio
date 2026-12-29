@@ -2167,6 +2167,21 @@ fn a_chat_open_elsewhere_says_so_instead_of_blaming_the_engine() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_folder_where_another_turn_works_is_named_as_the_cause() {
+    let busy = "Another turn is working in this folder. Wait until it is done or stop it, then \
+                try again.\n";
+    let agent = scripted(&[], busy, 1);
+    let answer = agent.last();
+    assert_eq!(answer.status, "Could not start");
+    assert_eq!(
+        answer.cause,
+        "Another turn is working in this folder. Wait until it is done or stop it, then send your message again."
+    );
+    assert_eq!(answer.diagnostic, busy.trim_end());
+}
+
+#[test]
 fn a_decline_note_is_one_short_visible_line_without_credentials() {
     let longest = "\"".repeat(1024);
     for note in [
