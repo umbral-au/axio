@@ -26,6 +26,14 @@ def step(job, name):
     return re.split(r"(?m)^      - ", job.split(f"      - name: {name}\n", 1)[1], maxsplit=1)[0]
 
 
+def evaluate(expression, **values):
+    """A `${{ }}` expression of names, strings, `==`, `&&` and `||`. Unset names are empty."""
+    python = re.sub(r"'[^']*'|[\w.]+",
+                    lambda m: m[0] if m[0][0] == "'" else repr(values.get(m[0].replace(".", "_"), "")),
+                    expression)
+    return eval(python.replace("&&", "and").replace("||", "or"), {"__builtins__": {}})
+
+
 class WorkflowTests(unittest.TestCase):
     def test_workflows_are_pinned_uncached_and_only_the_release_job_writes(self):
         self.assertEqual({p.name for p in WORKFLOWS.iterdir()},
@@ -56,12 +64,54 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("allocations.py", ci)
         for os in ("ubuntu", "windows", "macos"):
             job = ci.split(f"name: check ({os}-latest)\n")[1].split("\n\n")[0]
-            self.assertIn(f"runs-on: {os}-latest", job)
+            if os != "macos":
+                self.assertIn(f"runs-on: {os}-latest", job)
             self.assertIn("python -B .github/ci/verify.py", job)
             self.assertIn("!cancelled()", job)
             self.assertIn("needs.classify.outputs.docs != 'true'", job)
         self.assertEqual(ci.count("changes.py report"), 1)
         self.assertEqual(ci.count("privacy.py"), 1)
+
+    def test_only_our_own_pull_requests_can_use_another_mac(self):
+        mac = jobs(workflow("ci.yml"))["macos"]
+        runner = re.search(r"(?m)^    runs-on: \$\{\{ (.+) \}\}$", mac)
+        self.assertIsNotNone(runner, "The Mac job has a fixed machine.")
+
+        def machine(head, variable):
+            return evaluate(runner[1], github_repository="example/axio", vars_MAC_RUNNER=variable,
+                            github_event_pull_request_head_repo_full_name=head)
+
+        self.assertEqual(machine("example/axio", "other-mac"), "other-mac")
+        for head, variable, why in (
+            ("example/axio", "", "the variable is empty"),
+            ("fork/axio", "other-mac", "a fork"),
+            ("", "other-mac", "a deleted fork, the schedule or a run by hand"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(machine(head, variable), "macos-latest")
+        # Nothing else about the pull request, such as its branch, plays a part.
+        self.assertEqual(set(re.findall(r"[a-z_]+(?:\.\w+)+", runner[1])),
+                         {"github.event.pull_request.head.repo.full_name", "github.repository",
+                          "vars.MAC_RUNNER"})
+
+    def test_no_other_job_can_leave_the_hosted_machines(self):
+        hosted = {"ubuntu-latest", "windows-latest", "macos-latest"}
+        for path in WORKFLOWS.iterdir():
+            text = workflow(path.name)
+            for name, job in jobs(text).items():
+                with self.subTest(workflow=path.name, job=name):
+                    runner = re.search(r"(?m)^    runs-on: (.+)$", job)[1]
+                    if runner == "${{ matrix.os }}":
+                        listed = re.findall(r"\bos: (.+)", job)
+                        self.assertLessEqual(set(re.findall(r"[\w-]+", " ".join(listed))), hosted)
+                        self.assertTrue(listed)
+                    elif (path.name, name) == ("ci.yml", "macos"):
+                        self.assertEqual(text.count("vars."), 1)
+                        self.assertIn("vars.MAC_RUNNER", runner)
+                    else:
+                        self.assertIn(runner, hosted)
+            if path.name != "ci.yml":
+                self.assertNotIn("vars.", text)
 
     def test_desktop_has_separate_native_linux_and_windows_checks(self):
         job = jobs(workflow("ci.yml"))["desktop"]
