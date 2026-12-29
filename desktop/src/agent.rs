@@ -1261,16 +1261,17 @@ pub type NotStarted = Box<(io::Error, Prepared)>;
 
 // What a turn's record says, from a thread that ends once the flag is set.
 type Reading = (Receiver<run::Output>, Arc<AtomicBool>);
+type Reader = std::thread::JoinHandle<()>;
 
-fn reading(run: &run::Run, sent: Option<SystemTime>) -> io::Result<Reading> {
+fn reading(run: &run::Run, sent: Option<SystemTime>) -> io::Result<(Reading, Reader)> {
     let (tx, events) = mpsc::sync_channel(64);
     let over = Arc::new(AtomicBool::new(false));
     let (dir, ended) = (run.dir().to_owned(), over.clone());
     let lock = run::Lock::of(&dir, sent);
-    std::thread::Builder::new()
+    let reader = std::thread::Builder::new()
         .name("axio-stream".into())
         .spawn(move || run::follow(lock, &dir, ended, &tx))?;
-    Ok((events, over))
+    Ok(((events, over), reader))
 }
 
 /// A turn whose folder is complete and whose engine has not started.
@@ -1281,8 +1282,12 @@ pub struct Prepared {
     pictures: Vec<Picture>,
 }
 impl Prepared {
-    pub fn discard(mut self) {
-        self.run.remove();
+    pub fn discard(self) {
+        let Self { cmd, mut run, .. } = self;
+        // Windows can keep a folder while a file in it is open, and the command
+        // holds two.
+        drop(cmd);
+        run.remove();
     }
     /// For a message that is still somewhere else.
     pub fn discarded(failed: NotStarted) -> io::Error {
@@ -1455,8 +1460,8 @@ impl Agent {
     pub fn launch(&mut self, mut turn: Prepared) -> Result<(), NotStarted> {
         // An engine that has started may have sent the message. So all else
         // that can fail comes before it.
-        let reading = match reading(&turn.run, None) {
-            Ok(reading) => reading,
+        let (reading, reader) = match reading(&turn.run, None) {
+            Ok(both) => both,
             Err(e) => return Err(Box::new((e, turn))),
         };
         match turn.cmd.spawn() {
@@ -1468,7 +1473,10 @@ impl Agent {
                 Ok(())
             }
             Err(e) => {
+                // It looks at the flag at least every 50 ms, and holds a file of
+                // the folder until then.
                 reading.1.store(true, Ordering::Release);
+                let _ = reader.join();
                 Err(Box::new((e, turn)))
             }
         }
@@ -1490,7 +1498,7 @@ impl Agent {
         }
         let project = about.project.clone();
         let reading = if about.known {
-            reading(&run, Some(about.started))?
+            reading(&run, Some(about.started))?.0
         } else {
             (mpsc::sync_channel(0).1, Arc::default())
         };
