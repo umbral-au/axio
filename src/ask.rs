@@ -253,6 +253,12 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         Ok(files) => files,
         Err(_) => return report(1, "Could not open the working directory."),
     };
+    if let Some(folder) = &folder
+        && let Err(message) =
+            desktop::claim(&places, files.root(), folder.mode() != runs::Mode::Read)
+    {
+        return report(2, &message);
+    }
     // Settings may name the model, so they are read first. A headless run
     // never asks about trust: without it a project's rules can narrow,
     // and its other settings are listed and not applied. Nothing is
