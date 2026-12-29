@@ -213,9 +213,10 @@ fn a_session_in_a_newer_format_opens_read_only() {
     session.shows("› From the future");
     session.shows("Hello from later.");
     session.shows("1 record from a newer version of Axio is not shown.");
+    // The note above names a newer version too, so count the refusal alone.
     session.send(b"Hi\r");
     session.until("the refusal again", |contents| {
-        contents.matches("newer version of Axio").count() == 2
+        contents.matches("newer version of Axio (format 2)").count() == 2
     });
     session.shows("› Hi");
     session.send(b"\x03");
