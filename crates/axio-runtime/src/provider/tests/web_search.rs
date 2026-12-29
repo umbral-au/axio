@@ -340,3 +340,198 @@ fn a_later_turn_sends_the_answer_without_the_search() {
     assert!(answer.contains("(https://blog.example.com/releases/1.98)"));
     released(runtime);
 }
+
+const OPENAI: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/search.sse");
+const OPENAI_CALL: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/search-call.sse");
+const OPENAI_TEXT: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/text.sse");
+
+fn responses(server: &Server) -> Responses {
+    let mut provider = provider(server).reasoning(true).retries(QUICK);
+    provider.set_web_search(true);
+    provider
+}
+
+/// Runs a turn whose tool answers "one", after `during` saw the steering.
+fn run_responses(
+    runtime: &Runtime,
+    provider: &mut Responses,
+    mut during: impl FnMut(&mut Responses, &Steering),
+) -> Ended {
+    let (turn, _) = turn();
+    let steering = turn.steering();
+    let provider = std::cell::RefCell::new(provider);
+    turn.run_steps(
+        "What is new?",
+        &[tool()],
+        12,
+        |request, stream| provider.borrow_mut().step(runtime, request, stream),
+        |batch| {
+            during(&mut provider.borrow_mut(), &steering);
+            batch.report(0, Ok("one".into()))
+        },
+        |_| Ok(()),
+    )
+}
+
+/// OpenAI counts each request on its own, so Axio counts for the turn.
+#[test]
+fn openai_gets_its_searches_back_and_only_what_is_left_of_the_count() {
+    let mut replies: Vec<Reply> = (0..5)
+        .map(|n| {
+            let text = String::from_utf8(OPENAI_CALL.to_vec()).unwrap();
+            let text = text.replace("ws_mixed", &format!("ws_{n}"));
+            Reply::stream(text.replace("call_read", &format!("call_{n}")).as_bytes())
+        })
+        .collect();
+    replies.push(Reply::stream(OPENAI_TEXT));
+    let server = Server::start(replies);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = responses(&server);
+    let ended = run_responses(&runtime, &mut provider, |_, _| {});
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let searches: Vec<_> = (provider.usage().iter())
+        .map(|usage| usage.unwrap().searches)
+        .collect();
+    assert_eq!(
+        searches,
+        [Some(1), Some(1), Some(1), Some(1), Some(1), None]
+    );
+    let bodies = bodies(&server, 6);
+    let limits: Vec<_> = bodies.iter().map(|body| &body["max_tool_calls"]).collect();
+    assert_eq!(
+        limits,
+        [5, 4, 3, 2, 1]
+            .map(Value::from)
+            .iter()
+            .chain([&Value::Null])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(bodies[4]["tools"][0]["type"], "web_search");
+    assert_eq!(bodies[5]["tools"][0]["name"], "read_file");
+    let sent = bodies[1]["input"].as_array().unwrap();
+    assert_eq!(
+        types(&bodies[1]["input"]),
+        [
+            "message",
+            "reasoning",
+            "web_search_call",
+            "function_call",
+            "function_call_output"
+        ]
+    );
+    assert_eq!(sent[1]["encrypted_content"], "synthetic-encrypted-mixed");
+    assert_eq!(
+        sent[2],
+        json!({"id": "ws_0", "type": "web_search_call", "status": "completed",
+               "action": {"type": "search", "query": "example notes format", "sources": []}})
+    );
+    let ids: Vec<_> = (bodies[5]["input"].as_array().unwrap().iter())
+        .filter(|item| item["type"] == "web_search_call")
+        .map(|item| item["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["ws_0", "ws_1", "ws_2", "ws_3", "ws_4"]);
+    released(runtime);
+}
+
+#[test]
+fn a_message_from_the_user_starts_a_new_count_with_openai() {
+    let server = Server::start(vec![Reply::stream(OPENAI_CALL), Reply::stream(OPENAI)]);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = responses(&server);
+    let ended = run_responses(&runtime, &mut provider, |_, steering| {
+        steering.push(1, "And the release.".into());
+    });
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let bodies = bodies(&server, 2);
+    assert_eq!(bodies[1]["max_tool_calls"], 5);
+    released(runtime);
+}
+
+#[test]
+fn openai_forgets_searches_at_a_compaction_and_in_the_next_turn() {
+    let server = Server::start(vec![
+        Reply::stream(OPENAI_CALL),
+        Reply::stream(OPENAI_TEXT),
+        Reply::stream(OPENAI),
+        Reply::stream(OPENAI_TEXT),
+    ]);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = responses(&server);
+    let ended = run_responses(&runtime, &mut provider, |provider, _| {
+        provider.summarising(true);
+        assert_eq!(ask(&runtime, provider).outcome, Ok(()));
+        provider.summarising(false);
+    });
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let mut history = vec![Entry::Prompt("What is new?".into())];
+    history.extend(ended.items.into_iter().map(Entry::Item));
+    let (turn, _) = turn();
+    let ended = turn.run_steps(
+        Prompt {
+            history: &history,
+            text: "Thanks.",
+            ..Prompt::default()
+        },
+        &[],
+        1,
+        |request, stream| provider.step(&runtime, request, stream),
+        |_| unreachable!("no tools"),
+        |_| Ok(()),
+    );
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let bodies = bodies(&server, 4);
+    assert_eq!(bodies[1].get("tools"), None);
+    assert_eq!(bodies[2]["max_tool_calls"], 4);
+    assert_eq!(
+        types(&bodies[2]["input"]),
+        ["message", "function_call", "function_call_output"]
+    );
+    assert_eq!(bodies[3]["max_tool_calls"], 5);
+    assert!(!types(&bodies[3]["input"]).contains(&"web_search_call"));
+    let answer = bodies[3]["input"].as_array().unwrap().iter().rev().nth(1);
+    let answer = answer.unwrap()["content"].as_str().unwrap();
+    assert!(answer.ends_with("[example.org](https://www.example.org/notes_%28all%29)"));
+    released(runtime);
+}
+
+/// OpenAI refuses a search whose reasoning is missing, so the two go back
+/// together or not at all.
+#[test]
+fn openai_gets_no_search_without_the_reasoning_before_it() {
+    let text = String::from_utf8(OPENAI_CALL.to_vec()).unwrap();
+    let bare = text.replace(r#","encrypted_content":"synthetic-encrypted-mixed""#, "");
+    let server = Server::start(vec![
+        Reply::stream(bare.as_bytes()),
+        Reply::stream(OPENAI_TEXT),
+    ]);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = responses(&server);
+    let ended = run_responses(&runtime, &mut provider, |_, _| {});
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let bodies = bodies(&server, 2);
+    assert_eq!(
+        types(&bodies[1]["input"]),
+        ["message", "function_call", "function_call_output"]
+    );
+    released(runtime);
+}
+
+#[test]
+fn openai_is_not_asked_again_after_a_search() {
+    let text = String::from_utf8(OPENAI.to_vec()).unwrap();
+    let asked = text.find("\"type\":\"web_search_call\"").unwrap();
+    let early = text[..asked].rfind("event: ").unwrap();
+    let late = asked + text[asked..].find("event: ").unwrap();
+    let runtime = Runtime::start(Config::default()).unwrap();
+    for (cut, attempts) in [(early, 2), (late, 1)] {
+        let server = Server::start(vec![
+            Reply::stream(&text.as_bytes()[..cut]),
+            Reply::stream(OPENAI),
+        ]);
+        let mut provider = responses(&server);
+        let ended = run_responses(&runtime, &mut provider, |_, _| {});
+        assert_eq!(ended.outcome.is_ok(), attempts == 2);
+        assert_eq!(provider.attempts(), attempts);
+    }
+    released(runtime);
+}

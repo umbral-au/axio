@@ -360,7 +360,9 @@ impl Messages {
             }
         }
         input.push(user(&mut shown, request.prompt));
-        let mut replay = latest(&self.replay, request.items);
+        let mut replay = latest(&self.replay, request.items, |item| {
+            matches!(item, Item::Reasoning { .. })
+        });
         let mut next = 0;
         for (range, kept) in self.replies(request.items) {
             for item in &request.items[next..range.start] {

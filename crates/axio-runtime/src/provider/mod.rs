@@ -24,6 +24,7 @@ use axio_openai::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::Value;
 
 use crate::reasoning::Level;
 use crate::{Bytes, Cancel, Error, Kind, Phase, Request, Response, Runtime};
@@ -273,6 +274,9 @@ pub struct Responses {
     max_output_tokens: u32,
     /// Reasoning decoded in this turn, in transcript order.
     replay: Vec<Reasoning>,
+    searches: Searches,
+    /// The turn's web searches as they came, in transcript order.
+    searched: Vec<Value>,
     usage: Vec<Option<Usage>>,
     failure: Option<Failure>,
     retry: Policy,
@@ -327,9 +331,16 @@ impl Searches {
         used: 0,
     };
 
-    /// The most searches a request may offer, or `None` to offer none.
+    /// The most searches since the count began, for a provider that keeps
+    /// the count itself, or `None` to offer none.
     fn offered(&self) -> Option<u32> {
         (self.on && !self.summary && self.most > 0).then_some(self.most)
+    }
+
+    /// The searches left, for a provider that counts each request on its
+    /// own, or `None` to offer none.
+    fn left(&self) -> Option<u32> {
+        (self.offered()?.checked_sub(self.used)).filter(|left| *left > 0)
     }
 
     /// A new turn starts a new count. A summary request is part of the
@@ -389,6 +400,8 @@ impl Responses {
             effort: None,
             max_output_tokens: MAX_OUTPUT_TOKENS,
             replay: Vec::new(),
+            searches: Searches::NONE,
+            searched: Vec::new(),
             usage: Vec::new(),
             failure: None,
             retry: Policy::DEFAULT,
@@ -441,6 +454,13 @@ impl Responses {
         self.effort = level;
     }
 
+    /// Whether the model may search the web with the provider's own
+    /// search. One message from the user may lead to at most [`SEARCHES`]
+    /// searches and opened pages. Off unless set. A plan never searches.
+    pub fn set_web_search(&mut self, on: bool) {
+        self.searches.on = on && !self.uses_plan();
+    }
+
     pub fn set_max_output_tokens(&mut self, tokens: u32) {
         self.max_output_tokens = tokens;
     }
@@ -462,11 +482,13 @@ impl Responses {
     }
 
     /// Sends the next requests as a compaction's summary request with
-    /// `true`, and as the turn's again with `false`. The turn's reasoning is
-    /// forgotten, as a compaction replaces part of the conversation before
-    /// it.
-    pub fn summarising(&mut self, _on: bool) {
+    /// `true`, which never searches, and as the turn's again with `false`.
+    /// The turn's reasoning and searches are forgotten, as a compaction
+    /// replaces part of the conversation before them.
+    pub fn summarising(&mut self, on: bool) {
         self.replay.clear();
+        self.searched.clear();
+        self.searches.summarising(on);
     }
 
     /// Runs one step of [`axio_core::Turn::run_steps`]: sends the request
@@ -493,7 +515,12 @@ impl Responses {
     ) -> Result<(), Stop> {
         if request.step == 1 {
             self.replay.clear();
+            self.searched.clear();
             self.usage.clear();
+            self.searches.turn();
+        }
+        if matches!(request.items.last(), Some(Item::Steer { .. })) {
+            self.searches.used = 0;
         }
         let outcome = self.body(request).map(Bytes::from).map_err(Outcome::Failed);
         let (policy, mut made) = (self.retry, 0);
@@ -548,13 +575,18 @@ impl Responses {
                 plan_prefix(&bridge, &mut response, stream)?,
                 Decoder::chatgpt(),
             )
+        } else if self.searches.left().is_some() {
+            (None, Decoder::searching())
         } else {
             (None, Decoder::new())
         };
-        loop {
-            let chunk = match first.take() {
-                Some(chunk) => chunk,
-                None => bridge.chunk(&mut response, stream)?,
+        let outcome = loop {
+            let chunk = match first
+                .take()
+                .map_or_else(|| bridge.chunk(&mut response, stream), Ok)
+            {
+                Ok(chunk) => chunk,
+                Err(outcome) => break outcome,
             };
             match decoder.push(&chunk, stream) {
                 Ok(None) => {}
@@ -563,11 +595,17 @@ impl Responses {
                 Ok(Some(reply)) => {
                     self.usage.push(reply.usage);
                     self.replay.extend(reply.reasoning);
+                    self.searches.used += reply.searches.len() as u32;
+                    self.searched.extend(reply.searches);
                     return Ok(());
                 }
-                Err(error) => return Err(decoded(stream, error)),
+                Err(error) => break decoded(stream, error),
             }
-        }
+        };
+        Err(match decoder.searched() {
+            true => outcome.searched(),
+            false => outcome,
+        })
     }
 
     /// Encodes the request: the instructions, then the conversation before
@@ -575,14 +613,23 @@ impl Responses {
     /// as user messages. Reasoning from earlier turns is left out, as its
     /// encrypted content is not kept. The turn's latest reasoning items are
     /// those this provider decoded in it, in order; each is sent back only
-    /// while its text is unchanged and it carries encrypted content.
+    /// while its text is unchanged and it carries encrypted content. So are
+    /// the turn's latest searches, each only with the reasoning before it.
     fn body(&self, request: &axio_core::Request<'_>) -> Result<Vec<u8>, Failure> {
         let tools = functions(request);
         let images = images(request.history, |media_type, data| Image {
             media_type,
             data,
         });
-        let replay = Replay::Encrypted(latest(&self.replay, request.items));
+        let replay = Replay::Encrypted {
+            reasoning: latest(&self.replay, request.items, |item| {
+                matches!(item, Item::Reasoning { .. })
+            }),
+            searches: latest(&self.searched, request.items, |item| {
+                matches!(item, Item::Search { .. })
+            }),
+            lost: false,
+        };
         let input = transcript(request, replay, &images);
         let options = Options {
             model: &self.model,
@@ -591,6 +638,7 @@ impl Responses {
             reasoning: self.reasoning,
             effort: self.effort.map(effort),
             instructions: Some(request.instructions).filter(|text| !text.trim().is_empty()),
+            searches: self.searches.left(),
         };
         let encoder = if self.uses_plan() {
             axio_openai::encode_chatgpt
@@ -622,12 +670,15 @@ fn functions<'a>(request: &'a axio_core::Request<'_>) -> Vec<Function<'a>> {
         .collect()
 }
 
-/// The entry of `replay` for each reasoning item of `items`, in order.
-/// `replay` holds the latest of the turn's reasoning, so earlier items may
-/// have none, and after a compaction only the turn's latest items are sent.
-fn latest<'a, T>(replay: &'a [T], items: &[Item]) -> std::vec::IntoIter<Option<&'a T>> {
-    let reasons = |item: &&Item| matches!(item, Item::Reasoning { .. });
-    let count = items.iter().filter(reasons).count();
+/// The entry of `replay` for each of `items` that `stands` for one, in
+/// order. `replay` holds the turn's latest, so earlier items may have none,
+/// and after a compaction only the turn's latest items are sent.
+fn latest<'a, T>(
+    replay: &'a [T],
+    items: &[Item],
+    stands: fn(&Item) -> bool,
+) -> std::vec::IntoIter<Option<&'a T>> {
+    let count = items.iter().filter(|item| stands(item)).count();
     let missing = count.saturating_sub(replay.len());
     let from = replay.len().saturating_sub(count);
     let mut found = vec![None; missing];
@@ -637,9 +688,16 @@ fn latest<'a, T>(replay: &'a [T], items: &[Item]) -> std::vec::IntoIter<Option<&
 
 /// Which reasoning a transcript carries.
 enum Replay<'a> {
-    /// The reasoning decoded in this turn, in order, sent back with its
-    /// encrypted content, and none from earlier turns.
-    Encrypted(std::vec::IntoIter<Option<&'a Reasoning>>),
+    /// The reasoning and web searches decoded in this turn, in order, sent
+    /// back with their encrypted content and as they came, and none from
+    /// earlier turns.
+    Encrypted {
+        reasoning: std::vec::IntoIter<Option<&'a Reasoning>>,
+        searches: std::vec::IntoIter<Option<&'a Value>>,
+        /// Whether the reasoning before the next item was left out. The API
+        /// refuses a search without it.
+        lost: bool,
+    },
     /// The text of every reasoning item, earlier turns' included, for the
     /// Chat Completions encoder to send back or leave out.
     Text,
@@ -672,7 +730,11 @@ fn transcript<'a>(
 ) -> Vec<Input<'a>> {
     let mut input = Vec::with_capacity(request.history.len() + request.items.len() + 1);
     let mut earlier = match replay {
-        Replay::Encrypted(_) => Replay::Encrypted(Vec::new().into_iter()),
+        Replay::Encrypted { .. } => Replay::Encrypted {
+            reasoning: Vec::new().into_iter(),
+            searches: Vec::new().into_iter(),
+            lost: false,
+        },
         Replay::Text => Replay::Text,
     };
     let mut images = images.iter();
@@ -707,17 +769,25 @@ fn push<'a>(input: &mut Vec<Input<'a>>, item: &'a Item, replay: &mut Replay<'a>)
         Item::Steer { text } => input.push(Input::User(text)),
         Item::Message { text } if !text.is_empty() => input.push(Input::Assistant(text)),
         Item::Reasoning { text } => match replay {
-            Replay::Encrypted(replay) => {
-                if let Some(Some(reasoning)) = replay.next()
-                    && reasoning.encrypted.is_some()
-                    && reasoning.matches(text)
-                {
-                    input.push(Input::Reasoning(reasoning));
-                }
+            Replay::Encrypted {
+                reasoning, lost, ..
+            } => {
+                let kept = reasoning
+                    .next()
+                    .flatten()
+                    .filter(|reasoning| reasoning.encrypted.is_some() && reasoning.matches(text));
+                *lost = kept.is_none();
+                input.extend(kept.map(Input::Reasoning));
             }
             Replay::Text if !text.is_empty() => input.push(Input::Thought(text)),
             Replay::Text => {}
         },
+        Item::Search { .. } => {
+            if let Replay::Encrypted { searches, lost, .. } = replay {
+                let kept = searches.next().flatten().filter(|_| !*lost);
+                input.extend(kept.map(Input::Search));
+            }
+        }
         Item::ToolCall {
             call_id,
             name,
