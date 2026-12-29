@@ -23,6 +23,15 @@ const LOOSER: [&str; 4] = ["acceptEdits", "auto", "dontAsk", "bypassPermissions"
 
 const TOO_LONG: &str = "Claude Code sent the result of a step that is too long to show.";
 
+/// Fields of a tool with which a yes to one step would allow later ones too:
+/// commands that a plan asks for, and what a helper may do. Newer versions
+/// ignore both.
+const WIDER: [(&str, &str); 3] = [
+    ("ExitPlanMode", "allowedPrompts"),
+    ("Agent", "mode"),
+    ("Task", "mode"),
+];
+
 /// Tools that run commands, one for each system.
 const SHELLS: [&str; 2] = ["Bash", "PowerShell"];
 
@@ -795,7 +804,10 @@ impl ClaudeCode {
         if name == "AskUserQuestion" {
             return self.questions(id, request, from, out);
         }
-        let input = &request["input"];
+        if name == "Skill" {
+            return self.skill(id, request, out);
+        }
+        let input = &one_step(request);
         let step = text(&request["tool_use_id"]);
         let mut tool = Tool::read(&name, input);
         // It can know of one that is not named.
@@ -832,6 +844,19 @@ impl ClaudeCode {
         }));
     }
 
+    /// Claude Code asks for a skill that allows tools for the rest of the
+    /// turn or brings hooks, and does not say which ones.
+    fn skill(&mut self, id: &Value, request: &Value, out: &mut Output) {
+        self.steps.decline(&text(&request["tool_use_id"]));
+        let words = "This skill can allow more than a single step, which Axio never does. \
+                     Go on without it.";
+        respond(id, json!({ "behavior": "deny", "message": words }), out);
+        out.notice(
+            "Claude Code asked for a skill that can allow more than a single action, \
+             which Axio never does. It was declined.",
+        );
+    }
+
     fn questions(&mut self, id: &Value, request: &Value, from: Option<Helper>, out: &mut Output) {
         let asked = &request["input"]["questions"];
         let count = list(asked).count();
@@ -863,8 +888,8 @@ impl ClaudeCode {
     fn answer(&mut self, ask: &Ask, answer: Answer, out: &mut Output) {
         let words = match answer {
             Answer::Allow if ask.can_be_allowed(self.access) => {
-                // It goes back as it came, so that what was shown happens.
-                let input = &ask.request["input"];
+                // What was shown goes back, so that nothing else happens.
+                let input = one_step(&ask.request);
                 let response = json!({ "behavior": "allow", "updatedInput": input });
                 return respond(&ask.theirs, response, out);
             }
@@ -890,8 +915,8 @@ impl ClaudeCode {
             let response = json!({ "behavior": "deny", "message": words });
             return respond(&ask.theirs, response, out);
         };
-        let mut input = ask.request["input"].clone();
-        let answers: serde_json::Map<String, Value> = list(&input["questions"])
+        let questions = &ask.request["input"]["questions"];
+        let answers: serde_json::Map<String, Value> = list(questions)
             .zip(replies)
             .map(|(question, reply)| {
                 let options = reply.options.iter();
@@ -900,7 +925,9 @@ impl ClaudeCode {
                 (text(&question["question"]), words.join(", ").into())
             })
             .collect();
-        input["answers"] = answers.into();
+        // Nothing else of the input goes back. It can have notes that would
+        // read as if the person had written them.
+        let input = json!({ "questions": questions, "answers": answers });
         let response = json!({ "behavior": "allow", "updatedInput": input });
         respond(&ask.theirs, response, out);
     }
@@ -1165,6 +1192,16 @@ impl Tool {
             paths: named,
         }
     }
+}
+
+/// The input of the tool in a request, without what goes beyond the step.
+fn one_step(request: &Value) -> Value {
+    let name = text(&request["tool_name"]);
+    let mut input = request["input"].clone();
+    if let Some(fields) = input.as_object_mut() {
+        fields.retain(|field, _| !WIDER.contains(&(&name, field)));
+    }
+    input
 }
 
 /// Everything a yes would let happen, and whether that is all of it.

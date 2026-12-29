@@ -236,24 +236,19 @@ fn a_whole_turn() {
 }
 
 #[test]
-fn sandbox_and_questions_are_set_for_the_thread_and_for_every_turn() {
-    for (access, policy, sandbox, kind) in [
-        (Access::Read, "never", "read-only", "readOnly"),
+fn a_thread_opens_read_only_and_every_turn_sets_its_sandbox() {
+    for (access, policy, kind) in [
+        (Access::Read, "never", "readOnly"),
         // Every change is asked about, as nothing can be written without.
-        (Access::Review, "on-request", "read-only", "readOnly"),
-        (
-            Access::Alone,
-            "on-request",
-            "workspace-write",
-            "workspaceWrite",
-        ),
+        (Access::Review, "on-request", "readOnly"),
+        (Access::Alone, "on-request", "workspaceWrite"),
     ] {
         let mut script = open(access);
         script.greets();
         let start = script.call("thread/start")["params"].clone();
         assert_eq!(
             (&start["approvalPolicy"], &start["sandbox"]),
-            (&json!(policy), &json!(sandbox))
+            (&json!(policy), &json!("read-only"))
         );
         // The person reviews, whatever the settings say.
         assert_eq!(start["approvalsReviewer"], "user");
@@ -268,6 +263,35 @@ fn sandbox_and_questions_are_set_for_the_thread_and_for_every_turn() {
             assert_eq!(turn["sandboxPolicy"]["networkAccess"], false);
             script.answers("turn/start", json!({ "turn": { "id": "tu" } }));
             script.ends("completed", Value::Null);
+        }
+    }
+}
+
+/// Every message about a thread, from its opening on and past a turn that
+/// may write.
+#[test]
+fn no_thread_is_ever_opened_or_resumed_to_write() {
+    for access in [Access::Read, Access::Review, Access::Alone] {
+        for (resume, method) in [(None, "thread/start"), (Some("th"), "thread/resume")] {
+            let mut setup = setup(access);
+            setup.resume = resume.map(Into::into);
+            let mut script = Script::new(Agent::Codex, setup);
+            script.greets();
+            script.answers(method, json!({ "thread": { "id": "th" } }));
+            for (text, access) in [("one", access), ("two", Access::Alone), ("three", access)] {
+                script.send(text, access);
+                script.answers("turn/start", json!({ "turn": { "id": "tu" } }));
+                script.ends("completed", Value::Null);
+            }
+            script.tell(Command::End);
+            let of_thread = |it: &&Value| it["method"].as_str().unwrap().starts_with("thread/");
+            let sent: Vec<_> = script.sent.iter().filter(of_thread).collect();
+            assert_eq!(script.calls("turn/start"), 3);
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert_eq!(
+                (&sent[0]["method"], &sent[0]["params"]["sandbox"]),
+                (&json!(method), &json!("read-only"))
+            );
         }
     }
 }

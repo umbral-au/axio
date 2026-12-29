@@ -148,6 +148,16 @@ fn never_more_than_agreed(message: &Value) {
     let result = &message["result"];
     assert!(result["scope"].is_null() || result["scope"] == "turn");
     assert!(result["permissions"].is_null() || result["permissions"] == json!({}));
+    // Codex trusts a project for good when a thread that opens in it may
+    // write there.
+    let method = message["method"].as_str().unwrap_or_default();
+    if method.starts_with("thread/") {
+        let params = &message["params"];
+        assert_eq!(params["sandbox"], "read-only", "{message}");
+        for other in ["sandboxPolicy", "permissions", "config"] {
+            assert!(params[other].is_null(), "{other} in {message}");
+        }
+    }
     let mut found = Vec::new();
     words(message, &mut found);
     for word in found {

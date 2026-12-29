@@ -174,24 +174,25 @@ impl Codex {
         out.messages.push(message);
     }
 
-    /// What its sandbox lets happen without a question, and whether it can
-    /// ask for more. Where every change is to be asked about, nothing can be
-    /// written without. When it may only read it has nobody to ask.
-    fn limits(&self) -> (&'static str, &'static str) {
+    /// Whether it can ask for more than its sandbox allows. When it may only
+    /// read it has nobody to ask.
+    fn policy(&self) -> &'static str {
         match self.access {
-            Access::Read => ("read-only", "never"),
-            Access::Review => ("read-only", "on-request"),
-            Access::Alone => ("workspace-write", "on-request"),
+            Access::Read => "never",
+            Access::Review | Access::Alone => "on-request",
         }
     }
 
     fn open(&mut self, out: &mut Output) {
-        let (sandbox, policy) = self.limits();
         let mut params = json!({
             "cwd": self.folder,
-            "approvalPolicy": policy,
+            "approvalPolicy": self.policy(),
             "approvalsReviewer": "user",
-            "sandbox": sandbox,
+            // Never more, even if the turn may write. Codex takes a thread
+            // that starts with more as trust in the project, notes that for
+            // good and loads the project's own settings, which can start
+            // programs. Each turn sets its sandbox.
+            "sandbox": "read-only",
         });
         let method = match &self.resume {
             Some(thread) => {
@@ -252,10 +253,11 @@ impl Codex {
             None => prompt.text,
         };
         // Said every time, whatever its own settings start with.
-        let (sandbox, policy) = self.limits();
-        let sandbox = match sandbox {
-            "read-only" => json!({ "type": "readOnly", "networkAccess": false }),
-            _ => json!({
+        let sandbox = match self.access {
+            // Where every change is to be asked about, nothing can be
+            // written without.
+            Access::Read | Access::Review => json!({ "type": "readOnly", "networkAccess": false }),
+            Access::Alone => json!({
                 "type": "workspaceWrite", "writableRoots": [self.folder], "networkAccess": false,
                 "excludeTmpdirEnvVar": false, "excludeSlashTmp": false,
             }),
@@ -265,7 +267,7 @@ impl Codex {
             "input": Self::input(&words, &prompt.pictures),
             "model": prompt.model,
             "effort": prompt.effort,
-            "approvalPolicy": policy,
+            "approvalPolicy": self.policy(),
             "approvalsReviewer": "user",
             "sandboxPolicy": sandbox,
             "clientUserMessageId": prompt.id,
