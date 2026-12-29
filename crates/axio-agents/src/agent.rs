@@ -3,7 +3,9 @@
 
 use serde_json::Value;
 
-use crate::{Access, Cause, Raw, Setup, fields::text, text::clean};
+use crate::{
+    Access, Cause, Driver, Raw, Setup, claude_code::ClaudeCode, fields::text, text::clean,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
@@ -126,6 +128,16 @@ impl Agent {
 
     pub fn from_kind(kind: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|agent| agent.kind() == kind)
+    }
+
+    /// None for an agent that Axio cannot drive yet. That of Claude Code tells
+    /// of no steps, helpers or work in the background yet, and declines every
+    /// request.
+    pub fn driver(self, setup: Setup) -> Option<Box<dyn Driver>> {
+        match self {
+            Self::ClaudeCode => Some(Box::new(ClaudeCode::new(setup))),
+            Self::Codex => None,
+        }
     }
 
     /// Starts it for one conversation.
