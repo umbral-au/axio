@@ -114,7 +114,13 @@ class RuleTests(unittest.TestCase):
                 changes.parse(raw)
 
 
-EVERYTHING = {"engine", "desktop", "mac"}
+EVERYTHING = {"engine", "desktop", "variants", "mac"}
+# These hold some code of the variant with local voice, but far more of both. A
+# change to them waits for the merge to see that variant.
+MOSTLY_BOTH = {f"desktop/{name}.rs" for name in (
+    "src/drafts/preferences", "src/keys", "src/main", "src/picker", "src/picker/models",
+    "src/picker/paths", "src/project", "src/transcript", "src/ui", "src/work", "src/workspace",
+    "tests/window/trial")}
 
 
 def repository():
@@ -144,8 +150,7 @@ class AreaTests(unittest.TestCase):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"engine"})
 
     def test_a_desktop_change_needs_desktop_alone(self):
-        for path in ("desktop/src/theme.rs", "desktop/dictation/src/text/spelling.txt",
-                     "desktop/dictation/tests/text.rs", "desktop/tests/window/clicks.rs",
+        for path in ("desktop/src/theme.rs", "desktop/src/ui.rs", "desktop/tests/window/clicks.rs",
                      "desktop/Nocturne/guide.json"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"desktop"})
@@ -191,9 +196,24 @@ class AreaTests(unittest.TestCase):
         for path in ("desktop/src/TextView.m", "desktop/src/LocalSpeech.swift",
                      "desktop/src/Match.h", "desktop/tests/window/Accessibility.m"):
             with self.subTest(path=path):
-                self.assertEqual(self.areas(path), {"desktop", "mac"})
+                self.assertEqual(self.areas(path) - {"variants"}, {"desktop", "mac"})
         self.assertEqual(self.areas("src/usage.rs", mac=["src/usage.rs"]), {"engine", "mac"})
         self.assertEqual(self.areas("src/usage.rs", mac=["src/help.rs"]), {"engine"})
+
+    def test_only_voice_and_what_builds_it_need_the_second_variant(self):
+        for path in ("desktop/dictation/src/listen.rs", "desktop/dictation/tests/text.rs",
+                     "desktop/dictation/src/text/spelling.txt", "desktop/src/local/duplex.rs",
+                     "desktop/src/conversation.rs", "desktop/src/speech.rs", "desktop/src/voice.rs",
+                     "desktop/src/dictate.rs", "desktop/src/dictation_key.rs",
+                     "desktop/src/LocalSpeech.swift", "desktop/tests/window/dictation.rs",
+                     "desktop/check.sh", "desktop/build.sh", ".github/workflows/desktop.yml"):
+            with self.subTest(path=path):
+                self.assertLessEqual({"desktop", "variants"}, self.areas("docs/guide.md", path))
+        # Risky code and code for the Mac need a Mac, not the other variant.
+        for path in ("desktop/src/question.rs", "desktop/src/TextView.m", "src/auth.rs"):
+            with self.subTest(path=path):
+                self.assertIn("mac", self.areas(path))
+                self.assertNotIn("variants", self.areas(path))
 
     def test_an_unknown_path_needs_everything(self):
         for path in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "new/file.rs", "src.rs",
@@ -204,9 +224,12 @@ class AreaTests(unittest.TestCase):
 
     def test_the_desktop_checks_check_themselves(self):
         for path in (".github/workflows/desktop.yml", ".github/ci/linux_packages.sh",
-                     ".github/ci/verdict.py", "desktop/check.sh", "desktop/package.py"):
+                     "desktop/check.sh", "desktop/package.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path), EVERYTHING)
+        # Both variants get their verdict from the same script.
+        self.assertEqual(self.areas(".github/ci/verdict.py"), EVERYTHING - {"variants"})
+        self.assertNotIn("variants", self.areas("desktop/src/project.rs", "src/auth.rs"))
         # These only call the Desktop workflow. They are risky all the same.
         for path in (".github/workflows/ci.yml", ".github/workflows/full.yml"):
             with self.subTest(path=path):
@@ -226,7 +249,7 @@ class AreaTests(unittest.TestCase):
         # A renamed file must not silently leave a list.
         listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
                                 capture_output=True).stdout.decode().split("\0")
-        for start in (*changes.KNOWN, *changes.DESKTOP, *changes.SHARED,
+        for start in (*changes.KNOWN, *changes.DESKTOP, *changes.SHARED, *changes.VARIANTS,
                       *(path for paths in changes.RISKY.values() for path in paths)):
             with self.subTest(start=start):
                 self.assertTrue(any(path.startswith(start) for path in listed))
@@ -241,6 +264,19 @@ class AreaTests(unittest.TestCase):
                 self.assertIn("desktop", self.areas(path + "x.rs" if path[-1] == "/" else path))
         # A file that nothing reads any more must leave the list again.
         self.assertEqual(set(changes.SHARED) - set(found), set())
+
+    def test_every_voice_file_is_on_the_list_for_the_second_variant(self):
+        files, _ = repository()
+        found = sources.voice(files)
+        self.assertGreater(len(found), 20)
+        missing = {path: why for path, why in found.items()
+                   if path not in MOSTLY_BOTH and "variants" not in self.areas(path)}
+        self.assertEqual(missing, {}, "Add each file to VARIANTS in changes.py, or to "
+                                      "MOSTLY_BOTH here if little of it is about voice.")
+        for path in MOSTLY_BOTH:
+            with self.subTest(path=path):
+                self.assertIn(path, found)
+                self.assertNotIn("variants", self.areas(path))
 
     def test_every_desktop_file_that_the_engine_reads_runs_its_checks(self):
         files, listed = repository()
@@ -319,10 +355,11 @@ class Repository:
         )
 
 
-FULL = "engine=true\ndesktop=true\nmac=true\n"
-DOCS = "engine=false\ndesktop=false\nmac=false\n"
-ENGINE = "engine=true\ndesktop=false\nmac=false\n"
-DESKTOP = "engine=false\ndesktop=true\nmac=false\n"
+FULL = "engine=true\ndesktop=true\nvariants=true\nmac=true\n"
+DOCS = "engine=false\ndesktop=false\nvariants=false\nmac=false\n"
+ENGINE = "engine=true\ndesktop=false\nvariants=false\nmac=false\n"
+ENGINE_MAC = "engine=true\ndesktop=false\nvariants=false\nmac=true\n"
+DESKTOP = "engine=false\ndesktop=true\nvariants=false\nmac=false\n"
 
 
 def read(path):
@@ -396,6 +433,8 @@ class GitTests(unittest.TestCase):
         summary = read(env["GITHUB_STEP_SUMMARY"])
         self.assertIn("- **Engine:** not needed.", summary)
         self.assertIn("- **Desktop:** `desktop/src/theme.rs`", summary)
+        self.assertIn("- **Its second variant and voice trial:** not needed.", summary)
+        self.assertIn("- **Mac:** not needed.", summary)
 
     def test_an_empty_change_runs_full_ci(self):
         env = self.repo.pull_request(lambda r: None)
@@ -443,14 +482,14 @@ class GitTests(unittest.TestCase):
         with self.subTest("added"):
             env = self.repo.pull_request(lambda r: r.write("src/lib.rs", gate))
             output, summary = self.classified(env)
-            self.assertEqual(output, "engine=true\ndesktop=false\nmac=true\n")
+            self.assertEqual(output, ENGINE_MAC)
             self.assertIn("`src/lib.rs`", summary)
         with self.subTest("removed"):
             repo = self.repo = Repository(self)
             repo.write("src/lib.rs", gate)
             repo.base = repo.commit()
             env = repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
-            self.assertEqual(self.classified(env)[0], "engine=true\ndesktop=false\nmac=true\n")
+            self.assertEqual(self.classified(env)[0], ENGINE_MAC)
 
     def test_the_full_label_runs_everything_even_for_documentation(self):
         for path, without in (("docs/guide.md", DOCS), ("src/lib.rs", ENGINE)):

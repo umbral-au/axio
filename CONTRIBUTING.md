@@ -129,10 +129,10 @@ sound. No check downloads the speech model. For packaging changes run
 the end. On GitHub the [Desktop workflow](.github/workflows/desktop.yml)
 runs the tests beside the window trials and packaging, in two jobs for
 each system. An ordinary pull request tests the variant that ships, on
-Linux and Windows. [Risky changes](#verification) and every run after a
-merge add local voice and the voice window trial there, and macOS with
-its AppKit text views. Each system runs the editor in a real window and
-opens a development package. Linux uses Xvfb. Packages stay
+Linux and Windows. [Voice code](#verification) and every run after a
+merge add local voice and the voice window trial there. Risky changes and
+every run after a merge add macOS with its AppKit text views. Each system
+runs the editor in a real window and opens a development package. Linux uses Xvfb. Packages stay
 on the runner and are never attached to the release.
 CLI builds on all platforms remain independent of GPUI.
 
@@ -235,7 +235,8 @@ Linux checks repository privacy and the CI scripts on every PR.
 | The engine: anything outside `desktop/` | The engine's checks on Linux and Windows |
 | Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
 | An engine file that Desktop compiles or reads | Both |
-| Approvals and questions, deleting and overwriting, sign-in and keys, processes, workflows and release scripts, or code for the Mac | The same on a Mac too, and for Desktop also local voice and the voice trial |
+| Approvals and questions, deleting and overwriting, sign-in and keys, processes, workflows and release scripts, or code for the Mac | The same on a Mac too |
+| Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
 The engine's checks are formatting on Linux, Clippy, workspace tests and
@@ -245,16 +246,19 @@ fault. If the engine did not change, `check (ubuntu-latest)` says so in
 its summary and `check (windows-latest)` is skipped, which GitHub counts
 as passed.
 
-The last job, `gate`, reports on every PR. It is red unless each job that
-classification asked for ran and passed, and also if classification itself
-failed. Read `gate` first: it names every job at fault.
+The job `gate` reports on every PR. It is red unless each job on Linux
+and Windows that classification asked for ran and passed, and also if
+classification itself failed. Read `gate` first: it names every job at
+fault. It does not wait for a Mac. If the change needs one, a notice names
+the checks to read before the merge.
 
-Two tests keep the lists complete. [One](.github/ci/test_sources.py) fails
+Three tests keep the lists complete. [One](.github/ci/test_sources.py) fails
 when code that deletes, overwrites, renames, starts or ends something is
 missing from the risky list. Add the file there, or to the test's
 exceptions with a reason. [The other](.github/ci/test_changes.py) fails
 when Desktop reads an engine file that is not listed as shared, or a
-listed file is no longer read.
+listed file is no longer read. A third in the same file fails when code
+for local voice is in a file that no list names.
 
 A label only adds checks. `full` starts the missing ones at once and
 counts for later pushes too.
@@ -462,10 +466,11 @@ to authentication, data access, workflow permissions or publishing.
 1. Check the final diff and resolve blocking feedback. Confirm the branch
    still integrates with the current base.
 2. Verify that `gate` passed on the latest PR revision. Investigate
-   failures on any platform. When classification asks for a Mac, wait for
-   it, or run the same checks on a Mac at the same commit and say so in
-   the pull request. The window trials on the Mac may come after the
-   merge. Rerun interrupted required jobs manually.
+   failures on any platform. `gate` does not wait for a Mac. When it says
+   that the change needs one, read the engine's and the app's tests there
+   yourself, or the same checks run on another Mac at the same commit, and
+   say so in the pull request. The window trials on the Mac may come after
+   the merge. Rerun interrupted required jobs manually.
 3. Squash with the reviewed title. Confirm the resulting tree on
    `main` before removing the temporary branch.
 4. Read the run after the merge. If it is red, repair `main` or take the

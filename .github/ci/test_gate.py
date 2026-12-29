@@ -3,11 +3,12 @@ import io
 import json
 import unittest
 
+import changes
 import gate
 
-NOTHING = dict(engine="false", desktop="false", mac="false")
-EVERYTHING = dict(engine="true", desktop="true", mac="true")
-JOBS = ("linux", "windows", "macos", "desktop", "desktop-mac")
+NOTHING = dict.fromkeys(changes.ANSWERS, "false")
+EVERYTHING = dict.fromkeys(changes.ANSWERS, "true")
+JOBS = ("linux", "windows", "desktop")
 
 
 def results(answers, *ran, classify="success", **others):
@@ -22,7 +23,7 @@ def results(answers, *ran, classify="success", **others):
 
 class GateTests(unittest.TestCase):
     def judge(self, needs, event="pull_request"):
-        """The reasons for a red gate, or an empty text."""
+        """The reasons for a red gate, or an empty text. `self.printed` holds the log."""
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             try:
                 gate.main(dict(NEEDS=json.dumps(needs), GITHUB_EVENT_NAME=event))
@@ -30,16 +31,16 @@ class GateTests(unittest.TestCase):
                 self.assertTrue(error.code)
                 self.assertIn("::error::", printed.getvalue())
                 return str(error.code)
+            finally:
+                self.printed = printed.getvalue()
         return ""
 
     def test_each_kind_of_change_passes_with_exactly_its_jobs(self):
         for answers, ran in (
             (NOTHING, ("linux",)),
             (dict(NOTHING, engine="true"), ("linux", "windows")),
-            (dict(NOTHING, engine="true", mac="true"), ("linux", "windows", "macos")),
             (dict(NOTHING, desktop="true"), ("linux", "desktop")),
-            (dict(NOTHING, desktop="true", mac="true"), ("linux", "desktop", "desktop-mac")),
-            (dict(EVERYTHING, mac="false"), ("linux", "windows", "desktop")),
+            (dict(NOTHING, desktop="true", variants="true"), ("linux", "desktop")),
             (EVERYTHING, JOBS),
         ):
             with self.subTest(answers=answers):
@@ -48,6 +49,29 @@ class GateTests(unittest.TestCase):
                 for missing in ran:
                     left = [name for name in ran if name != missing]
                     self.assertIn(f"{missing}: skipped", self.judge(results(answers, *left)))
+
+    def test_a_mac_is_named_and_not_waited_for(self):
+        engine, desktop = "check (macos-latest)", "desktop-mac / tests (macos-latest)"
+        for answers, ran, named in (
+            (dict(NOTHING, engine="true", mac="true"), ("linux", "windows"), {engine}),
+            (dict(NOTHING, desktop="true", mac="true"), ("linux", "desktop"), {desktop}),
+            (EVERYTHING, JOBS, {engine, desktop}),
+            (dict(EVERYTHING, mac="false"), JOBS, set()),
+            (NOTHING, ("linux",), set()),
+        ):
+            with self.subTest(answers=answers):
+                self.assertEqual(self.judge(results(answers, *ran)), "")
+                notices = [line for line in self.printed.splitlines() if "::notice" in line]
+                self.assertEqual(len(notices), 1 if named else 0)
+                self.assertEqual({name for name in (engine, desktop)
+                                  if name in "".join(notices)}, named)
+        # A red gate says so too. Without an answer nobody asked for a Mac.
+        self.assertTrue(self.judge(results(EVERYTHING, "linux")))
+        self.assertEqual(self.printed.count("::notice"), 1)
+        for needs, event in ((results({}, *JOBS, classify="failure"), "pull_request"),
+                             (results({}, *JOBS, classify="skipped"), "schedule")):
+            self.judge(needs, event)
+            self.assertNotIn("::notice", self.printed)
 
     def test_a_job_that_did_not_pass_is_red_even_if_nobody_asked_for_it(self):
         for name in JOBS:
@@ -74,7 +98,7 @@ class GateTests(unittest.TestCase):
         self.assertIn("classify: missing", self.judge(needs))
 
     def test_an_answer_that_is_missing_or_unreadable_is_red(self):
-        for name in ("engine", "desktop", "mac"):
+        for name in ("engine", "desktop", "variants", "mac"):
             for answer in (None, "", "no", "False"):
                 answers = dict(EVERYTHING, **{name: answer})
                 if answer is None:
@@ -85,12 +109,11 @@ class GateTests(unittest.TestCase):
 
     def test_desktop_needs_its_own_verdict_as_well(self):
         # The caller sees one result and would miss a job skipped inside.
-        for name in ("desktop", "desktop-mac"):
-            for outputs in ({}, dict(verdict=""), dict(verdict="failed")):
-                needs = results(EVERYTHING, *JOBS)
-                needs[name]["outputs"] = outputs
-                with self.subTest(name=name, outputs=outputs):
-                    self.assertEqual(self.judge(needs), f"Not passed. {name}: no verdict")
+        for outputs in ({}, dict(verdict=""), dict(verdict="failed")):
+            needs = results(EVERYTHING, *JOBS)
+            needs["desktop"]["outputs"] = outputs
+            with self.subTest(outputs=outputs):
+                self.assertEqual(self.judge(needs), "Not passed. desktop: no verdict")
 
     def test_other_events_need_everything(self):
         # Nothing is classified there.
@@ -103,9 +126,9 @@ class GateTests(unittest.TestCase):
         self.assertIn("classify: skipped", self.judge(results({}, *JOBS, classify="skipped")))
 
     def test_every_fault_is_named(self):
-        found = self.judge(results(EVERYTHING, "linux", "macos", windows="failure",
+        found = self.judge(results(EVERYTHING, linux="skipped", windows="failure",
                                    desktop="cancelled"))
-        for fault in ("windows: failure", "desktop: cancelled", "desktop-mac: skipped"):
+        for fault in ("linux: skipped", "windows: failure", "desktop: cancelled"):
             self.assertIn(fault, found)
 
     def test_unreadable_results_are_red(self):

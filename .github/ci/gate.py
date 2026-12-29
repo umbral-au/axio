@@ -4,24 +4,22 @@ It runs even if nothing else did and compares what became of each job
 with what `changes.py` asked for. GitHub counts a skipped job as passed.
 Here a job may be skipped only if classify answered that the change does
 not need it. Without a clear answer the gate is red.
+
+It judges Linux and Windows. A Mac can be hard to get, so the gate only
+says which of its checks somebody has to read before the merge.
 """
 
 import json
 import os
 
 import verdict
+from changes import ANSWERS
 
-# Each job in ci.yml, and the answers that must all be yes for it to run.
-JOBS = {
-    "linux": (),
-    "windows": ("engine",),
-    "macos": ("engine", "mac"),
-    "desktop": ("desktop",),
-    "desktop-mac": ("desktop", "mac"),
-}
-ANSWERS = ("engine", "desktop", "mac")
-# These call desktop.yml, which hands out a verdict of its own.
-CALLS = ("desktop", "desktop-mac")
+# Each job in ci.yml that the gate waits for, and the answer that asks for it.
+JOBS = {"linux": None, "windows": "engine", "desktop": "desktop"}
+# The check on a Mac that belongs to each answer. The window trials there may
+# come after the merge.
+MACS = {"engine": "check (macos-latest)", "desktop": "desktop-mac / tests (macos-latest)"}
 
 
 def faults(needs, event):
@@ -37,18 +35,23 @@ def faults(needs, event):
                      if answers.get(name) not in ("true", "false")]
         else:
             found = [f"classify: {classify.get('result') or 'missing'}"]
-    expected = [job for job, wanted in JOBS.items()
-                if all(answers.get(name) != "false" for name in wanted)]
+    expected = [job for job, answer in JOBS.items() if answers.get(answer) != "false"]
     jobs = {name: job for name, job in needs.items() if name != "classify"}
     found += verdict.faults(jobs, expected)
-    found += [f"{name}: no verdict" for name in CALLS
-              if jobs.get(name, {}).get("result") == "success"
-              and jobs[name]["outputs"].get("verdict") != "passed"]
+    # It calls desktop.yml, which hands out a verdict of its own.
+    desktop = jobs.get("desktop", {})
+    if desktop.get("result") == "success" and desktop["outputs"].get("verdict") != "passed":
+        found.append("desktop: no verdict")
     return found
 
 
 def main(env):
     needs = json.loads(env["NEEDS"])
+    answers = needs.get("classify", {}).get("outputs", {})
+    if answers.get("mac") == "true":
+        checks = " and ".join(check for name, check in MACS.items() if answers.get(name) == "true")
+        print(f"::notice title=This change needs a Mac::The gate does not wait for it. Before the "
+              f"merge, read {checks}, or the same checks run on another Mac at the same commit.")
     verdict.stop_if(faults(needs, env["GITHUB_EVENT_NAME"]))
     for name, job in needs.items():
         print(f"{name}: {'not needed' if job['result'] == 'skipped' else 'passed'}")

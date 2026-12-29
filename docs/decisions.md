@@ -665,12 +665,17 @@ run and about macOS. Linux and Windows stay the required checks, and
   compares the list of those files with the paths in the code. The two
   required checks still report when they have nothing to build.
 - **One variant.** Ordinary pull requests test the Desktop variant that
-  ships. The second one, with local voice, and the voice trial run where a
-  Mac is asked for and after the merge.
+  ships. The second one, with local voice, and the voice trial run for
+  voice code, for what builds it, for any path on no list and after the
+  merge. A test finds voice code that is missing from the list.
 - **One gate.** The job `gate` reports on every pull request. GitHub counts
   a skipped job as passed, so the gate compares each job with what
-  classification asked for. It is red if a job failed, was cancelled, is
-  missing or was wrongly skipped, and without a clear classification.
+  classification asked for. It is red if a job on Linux or Windows failed,
+  was cancelled, is missing or was wrongly skipped, and without a clear
+  classification. A Mac can be hard to get, so the gate names its checks
+  and does not wait for them. Whoever merges risky code or code for the Mac
+  reads its engine and app tests first, or the same checks run on another
+  Mac at the same commit. A release needs all of them.
 - **The Mac before a merge.** Only for approvals and questions, deleting
   and overwriting, sign-in and keys, processes, workflows and release
   scripts, for code that a Mac builds differently, and for any path on no

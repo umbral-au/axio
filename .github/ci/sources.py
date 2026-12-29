@@ -5,7 +5,7 @@ complete. It reads text, not types, so it sees direct calls only. A call
 through a function of another file counts there.
 
 `test_changes.py` uses it to find the files that Desktop reads from the
-engine and the other way round.
+engine and the other way round, and the files with voice code.
 """
 
 import posixpath
@@ -124,3 +124,36 @@ def inside(folder, files, listed):
     named = re.compile(rf"(?<![\w./-])(?:\.{{1,2}}/)*({re.escape(folder)}/[\w./-]+)")
     return {match[1] for path, text in files.items() if not path.startswith(f"{folder}/")
             for match in named.finditer(text) if match[1] in listed}
+
+
+VOICE = re.compile(r'\bfeature\s*=\s*"(?:voice|audio)-')
+VOICE_MODULE = re.compile(r'#\[cfg\([^\]]*\bfeature\s*=\s*"voice-[^\]]*\]\s*mod\s+(\w+)\s*;')
+USE = re.compile(r"\bcrate::(?:(\w+)|\{([^;]*)\};)")
+
+
+def voice(files):
+    """Desktop's files with code for its local voice features, each with the reason.
+
+    That is Swift, Rust that names such a feature, whole modules behind one and
+    the modules that those use.
+    """
+    found = {path: "is Swift" for path in files
+             if path.startswith("desktop/") and path.endswith(".swift")}
+    found |= {path: "names a voice feature" for path, text in files.items()
+              if path.startswith("desktop/") and path.endswith(".rs") and VOICE.search(text)}
+
+    def of(module):
+        home = f"desktop/src/{module}"
+        return [path for path in files if path == f"{home}.rs" or path.startswith(f"{home}/")]
+
+    for module in VOICE_MODULE.findall(files["desktop/src/main.rs"]):
+        for path in of(module):
+            found[path] = "is built only with voice"
+            for one, group in USE.findall(files[path]):
+                # Only the first name of each entry in a group is a module.
+                names = [one] if one else re.findall(r"(?:^|,)\s*(\w+)", re.sub(r"\{.*?\}", "", group))
+                for name in names:
+                    for used in (f"desktop/src/{name}.rs", f"desktop/src/{name}/mod.rs"):
+                        if used in files:
+                            found.setdefault(used, f"is used by {path}")
+    return found

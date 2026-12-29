@@ -118,6 +118,22 @@ class SourceTests(unittest.TestCase):
             with self.subTest(path=path, text=text):
                 self.assertEqual(set(sources.inside("app", {path: text}, listed)), found)
 
+    def test_voice_code_and_what_it_uses_are_found(self):
+        gate = '#[cfg(feature = "voice-local")]\n'
+        files = {
+            "desktop/src/main.rs": gate + "mod reef;\nmod tide;",
+            "desktop/src/reef.rs": "use crate::{shell::Pearl, wave as w};\nfn f() { crate::sand::g() }",
+            "desktop/src/shell.rs": "", "desktop/src/wave/mod.rs": "", "desktop/src/sand.rs": "",
+            "desktop/src/tide.rs": "use crate::drift;", "desktop/src/drift.rs": "",
+            "desktop/src/coast.rs": 'if cfg!(feature = "voice-integrated") {}',
+            "desktop/src/fixture.rs": '#[cfg(all(test, feature = "audio-fixtures"))]\nmod t {}',
+            "desktop/src/trial.rs": '#[cfg(feature = "window-trial")]\nmod t {}',
+            "desktop/src/Talk.swift": "", "src/main.rs": gate,
+        }
+        self.assertEqual(set(sources.voice(files)), {f"desktop/src/{name}" for name in (
+            "main.rs", "reef.rs", "shell.rs", "wave/mod.rs", "sand.rs", "coast.rs", "fixture.rs",
+            "Talk.swift")})
+
     def test_every_file_of_this_repository_is_read_to_its_end(self):
         # A quote or bracket read wrongly could hide the rest of a file.
         files = repository()

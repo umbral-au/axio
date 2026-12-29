@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import changes
 import gate
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
@@ -121,43 +122,47 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(uses(ci["desktop-mac"], "desktop.yml"),
                          dict(portable="false", mac="true", variants="true"))
 
-        def started(result, engine="", desktop="", mac=""):
-            known = dict(needs_classify_result=result, needs_classify_outputs_engine=engine,
-                         needs_classify_outputs_desktop=desktop, needs_classify_outputs_mac=mac)
-            found = {name for name in gate.JOBS if condition(ci[name], **known)}
+        every_job = {*gate.JOBS, "macos", "desktop-mac"}
+
+        def started(result, **answers):
+            known = dict(needs_classify_result=result)
+            known |= {f"needs_classify_outputs_{name}": answer for name, answer in answers.items()}
+            found = {name for name in every_job if condition(ci[name], **known)}
             if "desktop" in found and evaluate(variants, **known):
                 found.add("variants")
             return found
 
-        everything = {*gate.JOBS, "variants"}
-        yes, no = "true", "false"
-        for engine, desktop, mac, ran in (
-            (no, no, no, {"linux"}),
-            (yes, no, no, {"linux", "windows"}),
-            (yes, no, yes, {"linux", "windows", "macos"}),
-            (no, yes, no, {"linux", "desktop"}),
-            (no, yes, yes, {"linux", "desktop", "variants", "desktop-mac"}),
-            (yes, yes, no, {"linux", "windows", "desktop"}),
-            (yes, yes, yes, everything),
+        everything = {*every_job, "variants"}
+        for asked, ran in (
+            ("", {"linux"}),
+            ("engine", {"linux", "windows"}),
+            ("engine mac", {"linux", "windows", "macos"}),
+            ("desktop", {"linux", "desktop"}),
+            ("desktop variants", {"linux", "desktop", "variants"}),
+            ("desktop mac", {"linux", "desktop", "desktop-mac"}),
+            ("engine desktop", {"linux", "windows", "desktop"}),
+            ("engine desktop variants mac", everything),
         ):
-            with self.subTest(engine=engine, desktop=desktop, mac=mac):
-                self.assertEqual(started("success", engine, desktop, mac), ran)
-                # The gate expects exactly the jobs that start.
-                needs = dict(classify=dict(result="success", outputs=dict(
-                    engine=engine, desktop=desktop, mac=mac)))
+            answers = {name: "true" if name in asked.split() else "false"
+                       for name in changes.ANSWERS}
+            with self.subTest(asked=asked):
+                self.assertEqual(started("success", **answers), ran)
+                # The gate expects exactly the jobs that start, except on a Mac.
+                needs = dict(classify=dict(result="success", outputs=answers))
                 needs |= {name: dict(result="success" if name in ran else "skipped",
                                      outputs=dict(verdict="passed")) for name in gate.JOBS}
                 self.assertEqual(gate.faults(needs, "pull_request"), [])
-                for name in ran - {"variants"}:
+                for name in ran & set(gate.JOBS):
                     skipped = {**needs, name: dict(result="skipped", outputs={})}
                     self.assertEqual(gate.faults(skipped, "pull_request"), [f"{name}: skipped"])
         # An answer that is missing, and main, the daily run and runs by hand,
         # where nothing is classified.
         self.assertEqual(started("success"), everything)
         for result in ("failure", "cancelled", "skipped"):
-            self.assertEqual(started(result, no, no, no), everything)
+            self.assertEqual(started(result, **dict.fromkeys(changes.ANSWERS, "false")),
+                             everything)
         self.assertIn("    if: github.event_name == 'pull_request'\n", ci["classify"])
-        for name in ("engine", "desktop", "mac"):
+        for name in changes.ANSWERS:
             self.assertIn(f"      {name}: ${{{{ steps.classify.outputs.{name} }}}}\n",
                           ci["classify"])
 
@@ -176,7 +181,13 @@ class WorkflowTests(unittest.TestCase):
                          ["ci.yml"])
         needs = re.search(r"(?m)^    needs: \[(.+)\]$", job)[1].split(", ")
         self.assertEqual(needs, ["classify", *gate.JOBS])
-        self.assertEqual({*needs, "gate", "baseline"}, set(ci))
+        # A new job must join the gate. Only the Mac's may be left out, since a
+        # Mac can be hard to get, and the gate names those by their checks.
+        self.assertEqual(set(ci) - set(needs), {"gate", "baseline", "macos", "desktop-mac"})
+        self.assertIn(f"    name: {gate.MACS['engine']}\n", ci["macos"])
+        call, inner = gate.MACS["desktop"].split(" / ")
+        self.assertEqual(call, "desktop-mac")
+        self.assertIn(f"    name: {inner}\n", jobs(workflow("desktop.yml"))["mac-tests"])
         self.assertIn("          NEEDS: ${{ toJSON(needs) }}\n"
                       "        run: python3 -B .github/ci/gate.py\n", job)
         # Forks get neither variables nor a token that can write.
@@ -376,6 +387,9 @@ class WorkflowTests(unittest.TestCase):
         for tests, window in (("tests", "window"), ("mac-tests", "mac-window")):
             self.assertNotRegex(parts[tests], r"check\.sh --(voice-)?window|package\.sh")
             self.assertNotRegex(parts[window], r"check\.sh( --voice-local)?\n")
+            # The tests also lint what only the window trials build.
+            self.assertEqual(*(re.search(r"(?m)^    if: .+$", parts[name])[0]
+                               for name in (tests, window)))
 
     def test_linux_window_check_requires_a_real_rendered_editor(self):
         job = jobs(workflow("desktop.yml"))["window"]

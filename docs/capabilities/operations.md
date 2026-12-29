@@ -54,9 +54,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   for a scarce runner.
 - **Behaviour.** PRs run on Linux and Windows, which are required. The
   engine's checks and Desktop's each run when it, its checks or a file
-  that both read changes. macOS, Desktop's second variant and the voice
-  trial run for risky changes, code for the Mac, unknown paths and the
-  label `full`. Linux alone checks documentation-only changes, including
+  that both read changes. macOS runs for risky changes and code for the
+  Mac, Desktop's second variant and the voice trial for voice code, and
+  all of them for unknown paths and the label `full`. Linux alone checks documentation-only changes, including
   privacy and public guide tests. One job, `gate`, reports on every PR.
   Each merge to main and the daily run check everything. Rehearsal and
   release require the engine and Desktop on all three platforms.
@@ -79,18 +79,21 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   9. A waiting Mac job holds up no Linux or Windows job.
   10. A label can add checks and never remove or restart a required one.
   11. `gate` reports on every pull request, also from forks. It fails if a
-      job failed, was cancelled, is missing or was skipped although
-      classification asked for it, and if classification gave no answer.
-  12. The list of engine files that Desktop reads matches the code.
+      job on Linux or Windows failed, was cancelled, is missing or was
+      skipped although classification asked for it, and if classification
+      gave no answer. It does not wait for a Mac. If the change needs one,
+      it names the checks to read before the merge.
+  12. The lists of engine files that Desktop reads and of voice code match
+      the code.
 - **Verification.** Workflow tests and hosted runs.
 - **Stage.** 03 · **Status.** Implemented. `.github/ci/verify.py` runs
   locked Clippy and workspace tests, offline script tests and the
   temporary directory check. Linux runs formatting once. In
   `.github/ci/`, `test_changes.py` covers Git classification, fallback,
-  the summary and the files that both parts read. `test_sources.py` finds
-  risky code that no list names. `test_gate.py` covers the gate,
-  `test_verdict.py` the Desktop verdict and `test_linux_packages.py` the
-  limit on package downloads.
+  the summary, the files that both parts read and voice code.
+  `test_sources.py` finds risky code that no list names. `test_gate.py`
+  covers the gate, `test_verdict.py` the Desktop verdict and
+  `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
   switches, the label and rehearsal and release order. Statements 8 to 11
   still need a hosted run. Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)

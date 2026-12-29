@@ -3,7 +3,7 @@
 `classify` runs before the check jobs. It compares the pull request's
 merge commit with its first parent, the base, in Git. `areas` answers
 whether the added, modified and deleted files need the engine's checks,
-Desktop's and a Mac. For the rest, Linux checks privacy and the CI
+Desktop's, Desktop's second variant and a Mac. For the rest, Linux checks privacy and the CI
 scripts and confirms in Git that the engine did not change. Any doubt and
 the label `full` run everything. A merge to main and the daily run always
 check everything.
@@ -44,6 +44,8 @@ READ_FOLDERS = {".github", "benches", "crates", "examples", "scripts", "src", "t
 # Axio reads these instruction files from the folder it works in.
 INSTRUCTIONS = "agents.md"
 
+# What classify answers, each with true or false.
+ANSWERS = ("engine", "desktop", "variants", "mac")
 # These build, run or judge the Desktop checks.
 DESKTOP = ("desktop/", ".github/workflows/desktop.yml", ".github/ci/linux_packages.sh",
            ".github/ci/verdict.py")
@@ -53,8 +55,21 @@ DESKTOP = ("desktop/", ".github/workflows/desktop.yml", ".github/ci/linux_packag
 SHARED = ("crates/axio-runtime/src/provider/chatgpt/mod.rs", "scripts/notices.py",
           "src/ask/review_text.rs", "src/auth.rs", "src/main.rs", "src/provider.rs",
           "src/redact/token.rs", "src/speech_model.rs")
+# Desktop has a second variant with local voice, and a voice trial. Ordinary
+# changes wait for the merge to see them. Voice code and what builds or runs
+# the variant do not, and neither do unknown paths such as desktop/check.sh.
+# test_changes.py finds voice code that is missing.
+VARIANTS = (".github/ci/linux_packages.sh", ".github/workflows/desktop.yml",
+            "desktop/dictation/", "desktop/src/Conversation.swift",
+            "desktop/src/LocalSpeech.swift", "desktop/src/conversation.rs",
+            "desktop/src/dictate.rs", "desktop/src/dictation_key.rs",
+            "desktop/src/drafts/speech.rs", "desktop/src/local/", "desktop/src/speech.rs",
+            "desktop/src/speech_model.rs", "desktop/src/ui/conversation.rs",
+            "desktop/src/ui/dictation.rs", "desktop/src/voice.rs", "desktop/src/writing.rs",
+            "desktop/tests/ConversationTrial.swift", "desktop/tests/SpeechTrial.swift",
+            "desktop/tests/window/dictation.rs")
 # A fault here can cost someone their files, keys or say, so it also needs a
-# Mac before the merge, and Desktop's second variant and voice trial. A path covers everything that starts with it.
+# Mac before the merge. A path covers everything that starts with it.
 # test_sources.py finds files that belong here and are missing.
 RISKY = {
     "approvals and questions": (
@@ -177,8 +192,8 @@ def needs_full_ci(changes):
 
 
 def areas(changes, mac_sources, labels):
-    """Why these changes need the engine's checks, Desktop or a Mac. None is no need."""
-    needed = dict(engine=None, desktop=None, mac=None)
+    """Why these changes need each of ANSWERS. None is no need."""
+    needed = dict.fromkeys(ANSWERS)
 
     def need(name, reason):
         needed[name] = needed[name] or reason
@@ -201,6 +216,8 @@ def areas(changes, mac_sources, labels):
             need("desktop", f"`{path}` is part of Desktop or its checks.")
         if path in SHARED:
             need("desktop", f"Desktop reads `{path}`.")
+        if path.startswith(VARIANTS):
+            need("variants", f"`{path}` has or builds voice code.")
         for area, starts in RISKY.items():
             if path.startswith(starts):
                 need("mac", f"`{path}` belongs to {area}.")
@@ -305,7 +322,7 @@ def classify(env, cwd=ROOT):
         if not isinstance(error, Unsure):
             reason = f"Could not classify the change: {error}"
             print(f"::warning::{reason}")
-        needed = dict.fromkeys(("engine", "desktop", "mac"), reason)
+        needed = dict.fromkeys(ANSWERS, reason)
     if not any(needed.values()):
         summary = (
             "### Documentation-only change\n\nEvery changed file is documentation, so Linux "
@@ -316,8 +333,8 @@ def classify(env, cwd=ROOT):
             "### What this change needs\n\n"
             f"- **Engine:** {needed['engine'] or 'not needed.'}\n"
             f"- **Desktop:** {needed['desktop'] or 'not needed.'}\n"
-            "- **Mac, and Desktop's second variant and voice trial:** "
-            f"{needed['mac'] or 'not needed.'}\n\n"
+            f"- **Its second variant and voice trial:** {needed['variants'] or 'not needed.'}\n"
+            f"- **Mac:** {needed['mac'] or 'not needed.'}\n\n"
             "Everything runs after the merge.\n"
         )
     print(summary)
