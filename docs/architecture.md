@@ -1451,6 +1451,39 @@ in an optional `reads` array. Resume applies these reads before the
 turn’s tool results, so an edit made during that turn remains the last
 known version. Earlier prompts without attachments omit the array.
 
+### Pictures
+
+A prompt from Desktop can bring up to five pictures.
+[`pictures`](../crates/axio-runtime/src/pictures.rs) accepts whole PNG
+and JPEG files of at most 1,568 pixels on each side and 1.5 MB. It walks
+the parts of a file from its first byte to its last without decoding the
+picture, so a cut-off, padded or wrongly labelled file is refused. The
+file's name plays no part.
+
+Desktop makes such a file from whatever the user pasted, dropped or
+chose. It picks the reader by the first bytes, decodes within fixed
+limits and writes a new file, which drops all other data in the old one.
+The turn's [folder](../crates/axio-runtime/src/runs.rs) holds the files as
+`picture-N` and lists the digest and size of each. The engine stops
+before the turn starts if one is missing, changed or not listed.
+
+- **Kept.** The files go to `blobs/` before the prompt is recorded, and
+  the record lists them. A log never holds their bytes.
+- **Sent.** Core places the pictures of a prompt right before its text.
+  Each request carries the newest pictures of the branch, up to 20 and
+  9 MB. Above 20, the oldest leave ten at a time, so that not every new
+  picture changes the start of a request that the provider may have
+  cached. A line after the prompt's text gives their number and sizes and
+  stays when the pictures leave. Compaction keeps those of the latest
+  prompt.
+- **Models.** Only a model whose registry entry lists `image` input gets
+  pictures. With another one a new picture is refused before anything is
+  recorded or sent, and pictures from before the switch stay out of its
+  requests. The note about the switch says so. They go along again after
+  a switch back. `axio models --json` gives the same fact as `pictures`.
+- **Missing files.** A picture whose file is gone or no longer has its
+  digest stays out, with a warning.
+
 ### File walker
 
 [`walk`](../crates/axio-runtime/src/files/walk.rs) lists the files
@@ -1618,7 +1651,7 @@ this order:
 | Kind | Body |
 | --- | --- |
 | `session` | Only at `seq` 0: `format` (an integer), `id`, `created` (milliseconds since the Unix epoch), `workspace` and, for a session that recorded one, `environment`: the [environment section](#instructions-and-compaction) its requests send |
-| `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix and file `reads` |
+| `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix, file `reads` and `pictures`: for each one the `sha256` of its file under `blobs/`, its `type` (`image/png` or `image/jpeg`), `width` and `height` |
 | `instructions` | `files`: each instruction file the session found, in prompt order, then those left out, with `path` (its name as shown to the user), `source` (`personal` or `project`), `state` (`loaded`, `truncated`, or why it was left out: `link`, `total`, `text` or `unreadable`), `bytes` sent to the model and, for a file that was read, its `size` |
 | `compaction` | `boundary`, `before`, `after` and `summary`, as [below](#instructions-and-compaction) |
 | `item` | One finished Core item, by `type`: `message` or `reasoning` with `text`; `tool_call` with `call_id`, `name` and `arguments` (the model's JSON text); `tool_result` with `call_id`, `status`, `output` and, for a file call, `seen` |
@@ -1679,6 +1712,10 @@ malformed `usage` body is damage, like any other record a reader of
 this version cannot decode. `reasoning` was added within format 1 as
 well. An earlier reader keeps it as a placeholder, and a level this
 version does not know, from a later Axio, gives a placeholder too.
+
+A prompt's `pictures` were added within format 1. An earlier reader
+ignores them and keeps the line that names them. A picture of a `type`
+this version does not know is left out, and a malformed entry is damage.
 
 The header's `environment` was added within
 format 1. An earlier reader ignores it and continues the session

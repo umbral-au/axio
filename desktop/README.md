@@ -1387,6 +1387,40 @@ line and exact selection. Undo removes it in one step. The whole draft
 must fit in 64 KiB. Axio skips likely secrets, but detection is imperfect.
 Read the draft before sending.
 
+### Send pictures
+
+Copy a screenshot or another picture and paste it into a project prompt.
+You can also drop picture files onto the prompt, click **+** or choose
+**Add picture to prompt…** in Commands. If you copied text together with
+a picture, as from a spreadsheet, Axio pastes the text.
+
+The pictures wait above the prompt with a small preview, their size and a
+button to remove each one. A message takes up to five and needs a few
+words as well. Axio reads PNG, JPEG, WebP, BMP and TIFF, and the first
+picture of a GIF. Each file can have up to 50 MB and 50 million pixels.
+
+Axio never sends the file itself. It writes a new PNG or JPEG file of at
+most 1,568 pixels on the longer side and 1.5 MB, and says **Made smaller**
+if yours was larger. Small text in a tall screenshot can get hard to read
+that way, so cut out the part that matters. The new file has no camera
+data and no location. See-through parts become white. The preview shows
+what the model gets, so look for passwords and names in it. Axio cannot
+find those in a picture.
+
+The first question in a chat says how many pictures go to which provider.
+If Axio does not know that the chosen model reads pictures, it sends
+nothing and keeps your draft. That includes models of your own endpoint,
+of OpenCode Go and of a ChatGPT plan.
+
+- The conversation names the pictures of each question with their size.
+- Later questions in the chat send the newest pictures again, up to 20 of
+  them. They count as input each time. Older ones are left out.
+- A message with a picture can't wait in the queue.
+- Pictures in a draft stay in this window. A recovery copy keeps the text
+  without them, and closing says so.
+- Sent pictures stay in Axio's data folder, in `blobs`, readable only by
+  you. If the file of one is missing later, the chat goes on without it.
+
 ### Choose what the agent may do
 
 - **Read only** blocks file changes and shell commands. A blocked step
@@ -1543,14 +1577,15 @@ Choosing `src/main.rs` replaces that prefix with `src/main.rs:2` in
 backticks. A selection takes precedence over a prefix. Typing an @
 alone never starts a scan.
 
-You can also drop up to 16 files from this project onto the prompt
-text area. Desktop inserts their relative paths at the caret or replaces
-the selection. It keeps the first occurrence of each name in drop order.
-Undo restores the whole selection in one step. If a file is outside the
-project, missing, hidden, linked or looks like a credential, the whole
-drop is refused. Folders and files under node_modules, target, build and
-dist are excluded. If your file manager does not deliver a drop, use
-the picker instead.
+You can also drop up to 16 files from this project onto the prompt text
+area. If all of them are pictures, they [go with the
+message](#send-pictures) instead. Desktop inserts their relative paths at
+the caret or replaces the selection. It keeps the first occurrence of each
+name in drop order. Undo restores the whole selection in one step. If a
+file is outside the project, missing, hidden, linked or looks like a
+credential, the whole drop is refused. Folders and files under
+node_modules, target, build and dist are excluded. If your file manager
+does not deliver a drop, use the picker instead.
 
 The picker uses Quick Open’s list and filters likely credential names.
 Untracked and Git-ignored files may appear. Check the name before

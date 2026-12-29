@@ -886,7 +886,9 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
      any request.
   3. Deleting the placeholder removes the attachment.
 - **Verification.** Unit test; scripted provider fixture; PTY script.
-- **Stage.** 08 · **Status.** Planned · **Docs.** [Files and images](../interaction.md#the-prompt-editor)
+- **Stage.** 08 · **Status.** Planned for the terminal.
+  [Desktop](../../desktop/README.md#send-pictures) has it in progress on
+  `send-a-picture` · **Docs.** [Files and images](../interaction.md#the-prompt-editor)
 
 ## TUI-028 · Copy replies and code
 

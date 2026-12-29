@@ -11,7 +11,7 @@ the target architecture.
 | --- | --- | :---: | --- | --- |
 | TOOL-001 | Read files with line ranges | ✓ | 04 | Implemented |
 | TOOL-002 | Read image files for vision |  | 08 | Planned |
-| TOOL-003 | Image normalisation for models |  | 08 | Planned |
+| TOOL-003 | Image normalisation for models |  | 08 | In progress |
 | TOOL-004 | List directory contents |  | 13 | Deferred |
 | TOOL-005 | Write whole files | ✓ | 04 | Partially implemented |
 | TOOL-006 | Exact text replacement edit | ✓ | 04 | Implemented |
@@ -130,7 +130,13 @@ the target architecture.
   3. With images blocked, no request contains image bytes and the tool
      result says why.
 - **Verification.** Unit test; scripted provider fixture
-- **Stage.** 08 · **Status.** Planned · **Docs.** [Providers and models](../target-architecture.md#providers-and-models)
+- **Stage.** 08 · **Status.** In progress on `send-a-picture` for
+  pictures from Desktop, with one limit for every model. Acceptance 1 is
+  met. For 2, Desktop makes the picture smaller until it fits instead of
+  refusing it. The setting that blocks pictures is not built. Tests in
+  `desktop/src/pictures/tests.rs` cover each format, damaged and falsely
+  large files and camera data, and one runs the real engine on what
+  Desktop makes · **Docs.** [Send pictures](../../desktop/README.md#send-pictures)
 
 ## TOOL-004 · List directory contents
 

@@ -516,3 +516,29 @@ separately installed library.
 sound functions that came with it.
 [AUT-034](capabilities/automation.md#aut-034--hands-free-voice-mode) lists
 the tests.
+
+## 31 · Pictures in Axio Desktop
+
+Recorded 29 December 2026.
+
+**Decision.** Axio Desktop reads the pictures that a user adds to a
+message with `image` 0.25, and writes the file that goes to the provider
+itself.
+
+- **Already there.** GPUI brings the same version of `image` along, so
+  the lockfile gains no package. `desktop/Cargo.toml` names it with
+  default features off and six formats: PNG, JPEG, WebP, GIF, BMP and
+  TIFF. The last two are what some apps copy. GPUI turns on more readers,
+  and Desktop refuses their formats before it opens a file.
+- **Untrusted input.** A file is read within limits for its bytes, pixels
+  and memory, away from the window. A reader that fails or panics refuses
+  the picture and nothing else.
+- **Kept with the chat.** Sent pictures stay in the data folder until the
+  chat's files are deleted, like file contents kept for undo.
+- **Scope.** The approval covers Axio Desktop. The CLI and its crates
+  check a picture without decoding it and gain no package.
+
+**Changes.** [TOOL-003](capabilities/tools.md#tool-003--image-normalisation-for-models),
+[RUN-019](capabilities/runtime.md#run-019--image-budget-per-request) and
+[RUN-021](capabilities/runtime.md#run-021--images-and-text-only-models)
+list what is built.

@@ -27,9 +27,9 @@ I/O thread carries it out. See the
 | RUN-016 | Live tool progress | ✓ | 04 | Partially implemented |
 | RUN-017 | Tool set changes during a session |  | 10 | Planned |
 | RUN-018 | Bounded tool output with full-result retrieval | ✓ | 04 | Partially implemented |
-| RUN-019 | Image budget per request |  | 08 | Planned |
+| RUN-019 | Image budget per request |  | 08 | In progress |
 | RUN-020 | Output limit fitted to remaining context |  | 08 | Planned |
-| RUN-021 | Images and text-only models |  | 08 | Planned |
+| RUN-021 | Images and text-only models |  | 08 | In progress |
 | RUN-022 | Steer the agent mid-turn | ✓ | 05 | Partially implemented |
 | RUN-023 | Follow-up queue | ✓ | 05 | Partially implemented |
 | RUN-024 | Take back and clear queued messages |  | 05 | Partially implemented |
@@ -600,7 +600,13 @@ I/O thread carries it out. See the
   2. The session log still holds every original image.
   3. The request body stays under the limit recorded in the registry.
 - **Verification.** Unit test
-- **Stage.** 08 · **Status.** Planned · **Docs.** [Context](../target-architecture.md#context)
+- **Stage.** 08 · **Status.** In progress on `send-a-picture`. Acceptance
+  1 and 2 are met with one budget for every model, 20 pictures and 9 MB.
+  The registry has no limit for a request body yet, so 3 rests on that
+  budget. Tests in `crates/axio-runtime/src/pictures/tests.rs` choose the
+  newest, count bytes and skip missing or changed files, and
+  `tests/cli/runs/pictures.rs` sends pictures again in later turns ·
+  **Docs.** [Pictures](../architecture.md#pictures)
 
 ## RUN-020 · Output limit fitted to remaining context
 
@@ -636,7 +642,12 @@ I/O thread carries it out. See the
      per image and a scripted text-only provider accepts it.
   3. Switching back sends the original images again.
 - **Verification.** Unit test; scripted provider fixture
-- **Stage.** 08 · **Status.** Planned · **Docs.** [The prompt editor](../interaction.md#the-prompt-editor)
+- **Stage.** 08 · **Status.** In progress on `send-a-picture` for
+  pictures from Desktop. A model that isn't known to read them gets
+  nothing, and nothing is recorded. After a switch, the line that names a
+  prompt's pictures stands in for them, and the note about the switch says
+  so. Tests in `tests/cli/runs/pictures.rs` send to both wire formats and
+  to an unknown model · **Docs.** [Pictures](../architecture.md#pictures)
 
 ## RUN-022 · Steer the agent mid-turn
 

@@ -37,6 +37,13 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   the last part. Choose Australian, British or American spelling, list
   names to write your way, or switch to commands and code.
   ([#243](https://github.com/umbral-au/axio/pull/243))
+- [Send pictures](desktop/README.md#send-pictures) with a question in
+  Desktop. Paste, drop or choose up to five. Each one waits above the
+  prompt with its size and a button to remove it. Axio makes a large one
+  smaller and leaves out where a photo was taken. A model that isn't
+  known to read pictures gets nothing. They stay with the chat, and
+  export names them with their size.
+  ([#246](https://github.com/umbral-au/axio/pull/246))
 - [Allow a command in one chat](desktop/README.md#choose-what-the-agent-may-do)
   in Desktop. **Allow in chat…** shows the whole command and then stops
   asking when the agent wants exactly the same one in that chat. Your deny
