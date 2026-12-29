@@ -8,6 +8,7 @@ fn usage(input: u64, output: u64, read: Option<u64>, write: Option<u64>) -> Usag
         cache_read: read,
         cache_write: write,
         reasoning: None,
+        searches: None,
     }
 }
 
@@ -95,6 +96,7 @@ fn codec_usage_keeps_what_each_provider_reported() {
         cached: Some(4),
         cache_write: None,
         reasoning: Some(2),
+        searches: None,
     };
     let mut expected = usage(10, 5, Some(4), None);
     expected.reasoning = Some(2);
@@ -105,6 +107,7 @@ fn codec_usage_keeps_what_each_provider_reported() {
         total: 15,
         cached: Some(4),
         cache_write: Some(3),
+        searches: None,
     };
     assert_eq!(Usage::from(anthropic), usage(10, 5, Some(4), Some(3)));
 }

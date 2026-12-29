@@ -5,6 +5,7 @@ use gpui::{AsyncApp, WindowHandle};
 #[cfg(axio_appkit)]
 unsafe extern "C" {
     fn axio_trial_reply(view: *mut std::ffi::c_void, select: bool, selected: *mut i32) -> f64;
+    fn axio_trial_resize(view: *mut std::ffi::c_void, width: f64, height: f64);
 }
 
 fn reading(app: &Axio, select: bool) -> (f64, i32) {
@@ -209,6 +210,7 @@ New paragraph",
         following > latest,
         "Latest did not follow the next paragraph"
     );
+    keeps_the_end(handle, cx);
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::ShowFind, w, cx);
@@ -226,6 +228,126 @@ New paragraph",
     eprintln!(
         "Conversation reading passed. Kept the visible row and selection through chat and status changes."
     );
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Room {
+    PaneOpens,
+    PromptGrows,
+    Back,
+    PaneCloses,
+}
+
+fn change_room(app: &mut Axio, w: &gpui::Window, room: Room, cx: &mut gpui::App) {
+    #[cfg(axio_appkit)]
+    {
+        let _ = (w, cx);
+        let (width, height) = match room {
+            Room::PaneOpens => (-500., 0.),
+            Room::PromptGrows => (0., -160.),
+            Room::Back => (500., 160.),
+            Room::PaneCloses => (500., 0.),
+        };
+        // SAFETY: the window owns the hidden native view on the main thread.
+        unsafe { axio_trial_resize(app.transcript.raw.as_ptr(), width, height) };
+    }
+    #[cfg(not(axio_appkit))]
+    match room {
+        Room::PaneOpens => {
+            app.project_mut().dock = Some(crate::Dock::Changes);
+            assert!(!app.compact(w), "the chat was not beside the pane");
+        }
+        Room::PromptGrows => {
+            let prompt = "one line of a prompt\n".repeat(8);
+            assert!(app.editor.insert(app.editor.draft_stamp(), &prompt));
+        }
+        Room::Back | Room::PaneCloses => {
+            app.editor.set("", 3, 0, "", cx);
+            app.project_mut().dock = None;
+        }
+    }
+}
+
+// A pane beside the chat makes its lines wrap, and a longer prompt takes height
+// from it. Neither is somebody scrolling up to read.
+fn keeps_the_end(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let draw = |cx: &mut AsyncApp| {
+        for _ in 0..3 {
+            gpui::AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+                .unwrap();
+        }
+        handle
+            .read_with(cx, |app, _| {
+                (reading(app, false).0, app.transcript.following())
+            })
+            .unwrap()
+    };
+    let (text, sidebar) = handle
+        .update(cx, |app, w, cx| {
+            // Leaves room for the chat beside a pane on a 1024px display too.
+            let sidebar = std::mem::replace(&mut app.sidebar_width, gpui::px(198.));
+            let tide = "the tide turns ".repeat(20);
+            let long = (0..120).map(|i| format!("Message {i:03} 🪸 {tide}\n\n"));
+            let answer = &mut app.project_mut().chat_mut().agent.history[0];
+            let text = std::mem::replace(&mut answer.text, long.collect());
+            app.act(Command::Latest, w, cx);
+            (text, sidebar)
+        })
+        .unwrap();
+    let mut end = draw(cx).0;
+    for room in [Room::PaneOpens, Room::PromptGrows, Room::Back] {
+        handle
+            .update(cx, |app, w, cx| {
+                change_room(app, w, room, cx);
+                cx.notify();
+            })
+            .unwrap();
+        let (now, following) = draw(cx);
+        assert!(following, "{room:?} moved the end out of view");
+        assert_eq!(now > end, room != Room::Back, "{room:?}: {end} -> {now}");
+        end = now;
+    }
+    // The row somebody reads further up keeps its place too.
+    handle
+        .update(cx, |app, _, cx| {
+            reading(app, true);
+            cx.notify();
+        })
+        .unwrap();
+    draw(cx);
+    let top = handle.read_with(cx, |app, _| top_line(app)).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            change_room(app, w, Room::PaneOpens, cx);
+            cx.notify();
+        })
+        .unwrap();
+    assert!(!draw(cx).1);
+    let now = handle.read_with(cx, |app, _| top_line(app)).unwrap();
+    assert_eq!(now, top, "the row being read moved");
+    handle
+        .update(cx, |app, w, cx| {
+            change_room(app, w, Room::PaneCloses, cx);
+            app.project_mut().chat_mut().agent.history[0].text = text;
+            app.sidebar_width = sidebar;
+            app.act(Command::Latest, w, cx);
+        })
+        .unwrap();
+    assert!(draw(cx).1);
+}
+
+fn top_line(app: &Axio) -> String {
+    let place = app.transcript.reading().unwrap();
+    let line = |text: &str| {
+        let at = place.row(text).unwrap().0;
+        let line = text[..at].rfind('\n').map_or(0, |n| n + 1);
+        text[line..].chars().take(11).collect()
+    };
+    #[cfg(axio_appkit)]
+    return app.transcript.with_text(line).unwrap();
+    #[cfg(not(axio_appkit))]
+    return line(&app.transcript.raw.borrow().text);
 }
 
 // Reads that end while somebody reads stay as they are, and opening output

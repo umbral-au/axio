@@ -6,12 +6,14 @@ mod context;
 mod item;
 pub mod permission;
 pub mod script;
+mod search;
 mod step;
 pub mod summary;
 mod tool;
 
-pub use context::{Entry, History, Measure, Prompt};
+pub use context::{Entry, History, Measure, Picture, PictureFormat, Prompt};
 pub use item::{Event, Item, ItemId, Kind, Reason, Status};
+pub use search::{Found, Source, words};
 pub use step::{Batch, Call, Ended, Request, STEP_LIMIT};
 pub use tool::{Effect, Tool};
 
@@ -304,6 +306,18 @@ impl<'a> Stream<'a> {
         // Keep accepted text even if a stop arrived while it was written.
         self.open[index].1.content_mut().push_str(delta);
         self.state.check()
+    }
+
+    /// Records what became of an open web search, before it is completed.
+    pub fn found(&mut self, id: ItemId, outcome: Found, pages: Vec<Source>) -> Result<(), Stop> {
+        self.state.check()?;
+        let index = self.open_index(id)?;
+        let Item::Search { found, sources, .. } = &mut self.open[index].1 else {
+            return Err(self.state.fail(Stop::Provider));
+        };
+        *found = outcome;
+        *sources = pages;
+        Ok(())
     }
 
     /// Reports the item's final content. Later use of its id is misuse.

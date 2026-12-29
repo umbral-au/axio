@@ -141,6 +141,182 @@ fn chatgpt_login_refresh_once_and_sign_out_are_bound_to_one_registration() {
 }
 
 #[test]
+fn chatgpt_gets_the_pictures_of_a_prompt() {
+    let folder = Folder::new();
+    let mut replies = grants(credentials());
+    replies.push(Reply::stream(TEXT));
+    let server = Server::start(replies);
+    let store = chatgpt::Store::fixture(folder.path(), &server.base());
+    let runtime = Runtime::start(Config::default()).unwrap();
+    store
+        .login(&runtime, &Cancel::new(), None, browser)
+        .unwrap();
+    let mut provider = Responses::chatgpt(store.session("example").unwrap());
+    let ended = turn().0.run_steps(
+        Prompt {
+            history: &shown(),
+            text: "And this?",
+            ..Prompt::default()
+        },
+        &[],
+        1,
+        |request, stream| provider.step(&runtime, request, stream),
+        |_| unreachable!("no tools"),
+        |_| Ok(()),
+    );
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let requests: Vec<_> = server
+        .finish()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Request(request) => Some(request),
+            _ => None,
+        })
+        .collect();
+    let (_, body) = split(&requests[3]);
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["store"], false);
+    assert_eq!(
+        body["input"][2],
+        json!({"type":"message", "role":"user", "content":[
+            {"type":"input_image", "image_url":"data:image/jpeg;base64,dGlkZQ=="},
+            {"type":"input_text", "text":"And this?"}]})
+    );
+    released(runtime);
+}
+
+const SEARCH_CALL: &str = include_str!("../../../../axio-openai/tests/fixtures/search-call.sse");
+
+/// The fixture's reply as a plan sends it, with its ids made its own.
+fn search_call(n: usize) -> Reply {
+    let text = SEARCH_CALL
+        .replace("ws_mixed", &format!("ws_{n}"))
+        .replace("call_read", &format!("call_{n}"))
+        .replace(
+            "\"name\":\"read_file\"",
+            "\"namespace\":\"axio\",\"name\":\"read_file\"",
+        );
+    Reply::stream(text.as_bytes())
+}
+
+/// Runs a turn that may search and returns how it ended, with the bodies
+/// of its requests.
+fn plan_search(
+    replies: Vec<Reply>,
+    check: impl Fn(&mut Responses),
+) -> (axio_core::Ended, Vec<Value>) {
+    let folder = Folder::new();
+    let mut all = grants(credentials());
+    all.extend(replies);
+    let server = Server::start(all);
+    let store = chatgpt::Store::fixture(folder.path(), &server.base());
+    let runtime = Runtime::start(Config::default()).unwrap();
+    store
+        .login(&runtime, &Cancel::new(), None, browser)
+        .unwrap();
+    let mut provider = Responses::chatgpt(store.session("example").unwrap());
+    provider.set_web_search(true);
+    assert!(provider.offers_web_search());
+    let tool = Tool::new(
+        "read_file",
+        "Reads a file.",
+        json!({"type": "object", "properties": {"path": {"type": "string"}}}),
+        axio_core::Effect::ReadOnly,
+    )
+    .unwrap();
+    let ended = turn().0.run_steps(
+        "What is new?",
+        &[tool],
+        9,
+        |request, stream| provider.step(&runtime, request, stream),
+        |batch| batch.report(0, Ok("one".into())),
+        |_| Ok(()),
+    );
+    check(&mut provider);
+    let bodies = (server.finish().into_iter())
+        .filter_map(|event| match event {
+            Event::Request(request) => Some(request),
+            _ => None,
+        })
+        .skip(3)
+        .map(|request| serde_json::from_str(&split(&request).1).unwrap())
+        .collect();
+    released(runtime);
+    (ended, bodies)
+}
+
+/// The plan's requests can't carry a limit, so Axio stops offering the
+/// search once the message has used what it may.
+#[test]
+fn chatgpt_searches_the_index_until_the_message_has_used_its_searches() {
+    let mut replies: Vec<Reply> = (0..5).map(search_call).collect();
+    replies.push(cited());
+    let (ended, bodies) = plan_search(replies, |provider| {
+        assert_eq!(provider.failure(), None);
+        let searches = provider.usage().iter().map(|u| u.unwrap().searches);
+        let counted: Vec<_> = searches.collect();
+        assert_eq!(
+            counted,
+            [Some(1), Some(1), Some(1), Some(1), Some(1), Some(0)]
+        );
+    });
+    assert_eq!(ended.outcome, Ok(()));
+    // The answer still links what the earlier searches found.
+    assert!(links_its_source(&ended), "{:?}", ended.items.last());
+    assert_eq!(bodies.len(), 6);
+    for body in &bodies[..5] {
+        assert_eq!(
+            body["tools"][0],
+            json!({"type": "web_search", "external_web_access": false})
+        );
+        assert_eq!(body.get("max_tool_calls"), None);
+    }
+    assert_eq!(bodies[5]["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(bodies[5]["tools"][0]["type"], "namespace");
+    // With storage off, a turn sends back what it found out so far.
+    assert_eq!(bodies[1]["input"][2]["id"], "ws_0");
+}
+
+/// Nothing at OpenAI holds the limit within one reply. Axio ends the reply
+/// when a search over it starts, and never sends the message again.
+#[test]
+fn chatgpt_stops_a_reply_that_starts_a_sixth_search() {
+    let searches: String = (0..6)
+        .map(|n| {
+            let item = json!({"id": format!("ws_{n}"), "type": "web_search_call",
+                              "status": "in_progress"});
+            let added = json!({"type": "response.output_item.added", "sequence_number": 2 * n + 1,
+                               "output_index": n, "item": item});
+            let mut done = item.clone();
+            done["status"] = json!("completed");
+            done["action"] = json!({"type": "search", "query": format!("tide {n}")});
+            let done = json!({"type": "response.output_item.done", "sequence_number": 2 * n + 2,
+                              "output_index": n, "item": done});
+            let event =
+                |v: &Value| format!("event: {}\ndata: {v}\n\n", v["type"].as_str().unwrap());
+            event(&added) + &event(&done)
+        })
+        .collect();
+    let created = json!({"type": "response.created", "sequence_number": 0,
+                         "response": {"id": "resp_many", "status": "in_progress", "output": []}});
+    let text = format!("event: response.created\ndata: {created}\n\n{searches}");
+    let (ended, bodies) = plan_search(vec![Reply::stream(text.as_bytes())], |provider| {
+        assert_eq!(provider.failure(), Some(Failure::Searches));
+        assert!(provider.failed_after_search());
+        assert_eq!(provider.take_usage(), [None]);
+    });
+    assert_eq!(ended.outcome, Err(Stop::Provider));
+    assert_eq!(bodies.len(), 1);
+    // The same when a request that no longer offers the search gets one.
+    let replies = (0..6).map(search_call).collect();
+    let (ended, bodies) = plan_search(replies, |provider| {
+        assert_eq!(provider.failure(), Some(Failure::Searches));
+    });
+    assert_eq!(ended.outcome, Err(Stop::Provider));
+    assert_eq!(bodies.len(), 6);
+}
+
+#[test]
 fn chatgpt_refuses_unsigned_or_ungranted_sign_in_without_replacing_a_session() {
     for change in ["signature", "scope"] {
         let folder = Folder::new();

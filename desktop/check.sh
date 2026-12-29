@@ -61,12 +61,26 @@ if sys.argv[2:] == ["--voice-window"]:
     for key in ["AXIO_SDL2", "AXIO_ESPEAK_NG", "AXIO_SPEEXDSP", "AXIO_VOSK"]:
         env[key] = str(empty)
     env.update(AXIO_DIR=str(root), AXIO_VOSK_MODEL=str(root), AXIO_VOICE_SOURCE="sample-conversation")
-    run = subprocess.run([app.resolve(), "--window-trial", "-", "--test-voice-settings"],
-                         cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    verify(run)
-    if b"Voice settings passed." not in run.stdout:
-        sys.exit("The voice settings trial did not finish.")
+    for option, done in [("--test-voice-settings", b"Voice settings passed."),
+                         ("--test-dictation", b"Dictation key passed.")]:
+        run = subprocess.run([app.resolve(), "--window-trial", "-", option],
+                             cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        verify(run)
+        if done not in run.stdout:
+            sys.exit(f"{option} did not finish.")
     sys.exit(0)
+
+# Take the offer of a speech model, then dictate. Sound, words and model are
+# made up, and nothing opens a microphone or a connection.
+speech = root / "speech"
+speech.mkdir(mode=0o700)
+run = subprocess.run([app.resolve(), "--window-trial", "-", "--test-dictation"], cwd=root,
+                     env=dict({k: v for k, v in os.environ.items() if not k.startswith("AXIO_")},
+                              AXIO_DIR=str(speech)),
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Dictation key passed." not in run.stdout:
+    sys.exit("The dictation trial did not finish.")
 
 project = root / "project"
 project.mkdir()
@@ -145,6 +159,8 @@ for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
         env=dict(os.environ, AXIO_DIR=str(shutdown)), timeout=45,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     verify(run)
+    if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:
+        sys.exit("The trial of a change that is too long to show did not finish.")
 if (other / "wave.txt").read_bytes() != original:
     sys.exit("An application quit wrote an edit to the project.")
 state = root / "state"
@@ -290,8 +306,10 @@ view, state = root / "view", root / "view-data"
 for folder in [view, state]:
     folder.mkdir(mode=0o700)
 (view / "wave.txt").write_bytes(original)
-for args in [["init", "-q", "--template="], ["add", "."], ["commit", "-qm", "start"]]:
-    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+(view / "chart.txt").write_bytes(b"".join(b"mark %d\n" % n for n in range(1, 3001)))
+for args in [["init", "-q", "--template=", "-b", "shore-main"], ["config", "user.name", "Test"],
+             ["config", "user.email", "test@example.invalid"], ["add", "."], ["commit", "-qm", "start"]]:
+    subprocess.run(["git", *args],
         cwd=view, env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
         check=True, timeout=10)
@@ -308,28 +326,39 @@ for folder in [place, state, place / "shore", place / "reef"]:
     folder.mkdir(mode=0o700)
 (place / "shore/wave.txt").write_bytes(b"high\n")
 (place / "shore/tide.txt").write_bytes(b"low\n")
+def place_trial(option, start="-"):
+    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-place", option],
+                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    if b"Place passed." not in run.stdout:
+        sys.exit("Opening where the last window stopped did not finish.")
+# Someone who never turned it on is offered it when closing would lose work.
+state = root / "kept-data"
+state.mkdir(mode=0o700)
 found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
-subprocess.run([engine.resolve(), "ask", "--new-session", "low-tide", "when is it?"],
-    cwd=place / "reef", env=dict(found, AXIO_DEV_SCRIPT=str(script)), stdin=subprocess.DEVNULL,
-    stdout=subprocess.DEVNULL, check=True, timeout=15)
-log = (state / "sessions/low-tide.jsonl").read_bytes()
+place_trial("--keep")
+place_trial("--kept")
+state = root / "place-data"
+found = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
+for session, prompt in [("low-tide", "when is it?"), ("spring-tide", "how high is it?")]:
+    subprocess.run([engine.resolve(), "ask", "--new-session", session, prompt],
+        cwd=place / "reef", env=dict(found, AXIO_DEV_SCRIPT=str(script)), stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, check=True, timeout=15)
+logs = {p.name: p.read_bytes() for p in (state / "sessions").glob("*.jsonl")}
 for option, start in [("--choose", "-"), ("--next", "-"), ("--stopped", "-"),
                       ("--gone", "-"), ("--folder", place / "reef"), ("--off", "-")]:
     if option == "--gone":
         (place / "reef").rename(place / "moved")
     elif option == "--folder":
         (place / "moved").rename(place / "reef")
-    run = subprocess.run([bin_dir / app.name, "--window-trial", start, "--test-place", option],
-                         cwd=root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    verify(run)
-    if b"Place passed." not in run.stdout:
-        sys.exit("Opening where the last window stopped did not finish.")
+    place_trial(option, start)
 if ((place / "shore/wave.txt").read_bytes() != b"high\n" or (place / "shore/tide.txt").read_bytes() != b"low\n"
-        or (state / "sessions/low-tide.jsonl").read_bytes() != log
+        or logs != {p.name: p.read_bytes() for p in (state / "sessions").glob("*.jsonl")}
         or sorted(p.name for p in place.rglob("*")) != ["reef", "shore", "tide.txt", "wave.txt"]):
     sys.exit("Opening projects again changed a project or a saved chat.")
-if list(state.glob("desktop/**/*.json")):
-    sys.exit("Turning it off left copies behind.")
+# The name and pin of a chat are no copy of any work and stay.
+if [p.parent.parent.name for p in state.glob("desktop/**/*.json")] != ["chats"]:
+    sys.exit("Turning it off left copies behind or lost the name of a chat.")
 # Leave agents at work and start again, in each way the app can end.
 agents, state = root / "agents", root / "agents-data"
 for folder in [agents, state, agents / "shore", agents / "reef"]:
@@ -410,6 +439,27 @@ if made() != ["reef/early.txt", "reef/late.txt", "shore/last.txt", "shore/made.t
 if list((state / "runs").iterdir()):
     sys.exit("Turns that were listed left folders behind.")
 agents_trial(agents / "shore", "--commands")
+# Nobody has seen a turn that ended while Axio asked about closing.
+state = root / "ends-data"
+state.mkdir(mode=0o700)
+found.update(HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(state / "turn.json"))
+agents_trial("-", "--ends")
+if len(list((state / "runs").iterdir())) != 2:
+    sys.exit("A turn that ended while Axio asked about closing was forgotten.")
+agents_trial("-", "--ends", "--again")
+if list((state / "runs").iterdir()):
+    sys.exit("Turns that were listed left folders behind.")
+# Keep and quit leaves such a turn too, alone or beside an agent at work.
+for option in [[], ["--beside"]]:
+    state = root / f"quit-data{len(option)}"
+    state.mkdir(mode=0o700)
+    found.update(HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(state / "turn.json"))
+    agents_trial("-", "--quit", *option)
+    if len(list((state / "runs").iterdir())) != 1:
+        sys.exit("Keep and quit forgot a turn that ended while Axio asked.")
+    agents_trial("-", "--back")
+    if list((state / "runs").iterdir()):
+        sys.exit("Turns that were listed left folders behind.")
 if held:
     sys.exit(f"An agent held the output of the app that started it: {held}")
 # New worktrees go beside the project, so it gets a folder of its own.
@@ -437,6 +487,72 @@ run = subprocess.run([bin_dir / app.name, "--window-trial", launch, "--test-laun
 verify(run)
 if b"Worktree send passed." not in run.stdout or b"Worktree send kept every prompt." not in run.stdout:
     sys.exit("The worktree send trial did not finish.")
+# Made-up pictures go with a question that changes nothing.
+gallery, state = root / "gallery", root / "gallery-data"
+for folder in [gallery, state]:
+    folder.mkdir(mode=0o700)
+turn = state / "turn.json"
+turn.write_text(json.dumps({"replies":[[{"text":"A bay."}]]}))
+run = subprocess.run([bin_dir / app.name, "--window-trial", gallery, "--test-pictures"], cwd=root,
+                     env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                              AXIO_DEV_SCRIPT=str(turn)),
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if b"Pictures passed." not in run.stdout or len(list((state / "blobs").iterdir())) != 2:
+    sys.exit("The pictures trial did not finish or kept something else.")
+# Deleting works on chats of its own, and has to leave nothing of them.
+shelf, state = root / "shelf", root / "shelf-data"
+for folder in [shelf, state]:
+    folder.mkdir(mode=0o700)
+turn = state / "turn.json"
+turn.write_text(json.dumps({"replies":[[{"text":"A bay."}]]}))
+own = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(turn))
+# One was cut off in another folder before the app starts.
+subprocess.run([engine.resolve(), "ask", "--new-session", "cut", "Off?"], cwd=state, env=own,
+               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=15)
+(state / "sessions/cut.jsonl").rename(state / "sessions/cut.deleting")
+run = subprocess.run([bin_dir / app.name, "--window-trial", shelf, "--test-deletion"], cwd=root, env=own,
+                     timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+verify(run)
+if (b"Deletion passed." not in run.stdout or list((state / "sessions").glob("[!.]*"))
+        or list((state / "blobs").iterdir())):
+    sys.exit("The deletion trial did not finish or left something of a chat.")
+# Signing in starts from the app. This stands in for the tool that opens the
+# browser, and waits as that does until told or until the app lets go.
+if os.name == "posix":
+    reef, state, tool = root / "reef", root / "reef-data", root / "sign-in/tool"
+    for folder in [reef, state, tool.parent]:
+        folder.mkdir(mode=0o700)
+    tool.write_text(f"#!{sys.executable}\n" + """
+import os, select, sys
+from pathlib import Path
+here = Path(__file__).parent
+assert os.read(0, 5) == b"open\\n"
+with open(here / "asked", "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+while True:
+    if select.select([0], [], [], 0.02)[0] and not os.read(0, 64):
+        with open(here / "let-go", "a") as log:
+            log.write(".")
+        sys.exit("Interrupted.")
+    for name, said in [("approve", None), ("refuse", "ChatGPT sign-in was declined.")]:
+        if (here / name).exists():
+            (here / name).unlink()
+            sys.exit(said)
+""")
+    tool.chmod(0o700)
+    run = subprocess.run([bin_dir / app.name, "--window-trial", reef, "--test-sign-in"], cwd=root,
+                         env=dict(env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_SIGN_IN=str(tool)),
+                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    if b"Sign-in passed." not in run.stdout:
+        sys.exit("The sign-in trial did not finish.")
+    # One was called off, and the last one was still open when the app ended.
+    let_go, end = tool.with_name("let-go"), time.monotonic() + 10
+    while len(let_go.read_text()) < 2:
+        if time.monotonic() > end:
+            sys.exit("A sign-in outlived the app.")
+        time.sleep(0.05)
 before = {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}
 run = subprocess.run([bin_dir / app.name, "--window-trial", history, "--test-history"],
                      cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -511,6 +627,8 @@ if [[ ${1:-} == --speech ]]; then
     exit 0
 fi
 cargo fmt --all -- --check
+cargo clippy --locked --offline --all-targets -p dictation -- -D warnings
+cargo test --locked --offline -p dictation
 if [[ $(uname -s) != Darwin ]]; then
     # Git Bash launches native Rust tools with Windows paths.
     suffix=""
@@ -522,7 +640,7 @@ if [[ $(uname -s) != Darwin ]]; then
     ./build.sh
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/axio$suffix"
     "$AXIO_TEST_ENGINE" --version
-    modes=(default voice-demo)
+    modes=(default)
     if [[ ${1:-} == --voice-local ]]; then
         modes+=(voice-local)
     fi
@@ -559,8 +677,6 @@ export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"
 "$AXIO_TEST_ENGINE" --version
 cargo test --locked --offline -- --include-ignored
-cargo clippy --locked --offline --all-targets --features voice-demo --no-deps -- -D warnings
-cargo test --locked --offline --features voice-demo -- --include-ignored
 
 # Exercise the same text services and local adapter used by the other hosts.
 cargo clippy --locked --offline --all-targets --no-deps --features portable-ui,voice-local -- -D warnings

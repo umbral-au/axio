@@ -59,7 +59,6 @@ pub const SURFACE_SUNKEN: Rgba = solid(0x12141a);
 pub const SURFACE_INPUT: Rgba = solid(0x1b1d23);
 pub const SURFACE_PROMPT: Rgba = solid(0x20293b);
 pub const SURFACE_TERMINAL: Rgba = solid(0x101217);
-#[cfg(any(test, not(feature = "voice-demo"), feature = "voice-local"))]
 pub const SURFACE_DISABLED: Rgba = solid(0x292e3a);
 pub const SURFACE_SIDEBAR_START: Rgba = solid(0x142347);
 pub const SURFACE_SIDEBAR_END: Rgba = solid(0x131925);
@@ -82,11 +81,38 @@ pub const BORDER_STRONG: Rgba = solid(0x5d667c);
 pub const BORDER_ON_TINT: Rgba = tint(0xffffff, 0x19);
 
 pub const ACTION_PRIMARY: Rgba = solid(0x345fcc);
-pub const ACTION_PRIMARY_HOVER: Rgba = solid(0x3d69d6);
-pub const ACTION_PRIMARY_ACTIVE: Rgba = solid(0x284da9);
 pub const ACTION_PRIMARY_TEXT: Rgba = solid(0xffffff);
 pub const ACTION_SECONDARY: Rgba = solid(0x242932);
 pub const ACTION_DANGER: Rgba = solid(0x763d50);
+
+/// The colours of a button that stands out: at rest, under the mouse and held
+/// down. Each is solid, because the grey that marks other buttons would hide
+/// the fill and make this one look switched off.
+#[derive(Clone, Copy)]
+pub struct Fill {
+    pub rest: Rgba,
+    pub hover: Rgba,
+    pub press: Rgba,
+    pub text: Rgba,
+}
+pub const PRIMARY: Fill = Fill {
+    rest: ACTION_PRIMARY,
+    hover: solid(0x3d69d6),
+    press: solid(0x284da9),
+    text: ACTION_PRIMARY_TEXT,
+};
+pub const DANGER: Fill = Fill {
+    rest: ACTION_DANGER,
+    hover: solid(0x87475c),
+    press: solid(0x623243),
+    text: TEXT_PRIMARY,
+};
+pub const RUNNING: Fill = Fill {
+    rest: STATUS_SUCCESS_BG,
+    hover: solid(0x294e4a),
+    press: solid(0x19312f),
+    text: TEXT_PRIMARY,
+};
 
 pub const STATUS_SUCCESS_FG: Rgba = solid(0x87dfbd);
 pub const STATUS_SUCCESS_BG: Rgba = solid(0x203e3b);
@@ -166,6 +192,34 @@ mod tests {
         all
     }
 
+    // Each filled button in every state, with the colour of its text.
+    fn fills() -> impl Iterator<Item = (String, Rgba, Rgba)> {
+        let fills = [
+            ("primary", PRIMARY),
+            ("danger", DANGER),
+            ("running", RUNNING),
+        ];
+        fills.into_iter().flat_map(|(name, fill)| {
+            let states = [
+                ("rest", fill.rest),
+                ("hover", fill.hover),
+                ("press", fill.press),
+            ];
+            states.map(|(state, bg)| (format!("{name} {state}"), bg, fill.text))
+        })
+    }
+
+    #[test]
+    fn a_filled_button_stays_filled_under_the_mouse() {
+        for (name, bg, _) in fills() {
+            assert_eq!(bg.a, 1., "{name} shows what is behind it");
+        }
+        for fill in [PRIMARY, DANGER, RUNNING] {
+            assert!(luminance(fill.hover) > luminance(fill.rest));
+            assert!(luminance(fill.press) < luminance(fill.rest));
+        }
+    }
+
     #[test]
     fn text_meets_the_contrast_floor_on_every_surface_it_is_drawn_on() {
         let mut pairs = Vec::new();
@@ -183,11 +237,6 @@ mod tests {
             }
         }
         for (name, fg, bg) in [
-            ("primary action", ACTION_PRIMARY_TEXT, ACTION_PRIMARY),
-            ("primary hover", ACTION_PRIMARY_TEXT, ACTION_PRIMARY_HOVER),
-            ("primary active", ACTION_PRIMARY_TEXT, ACTION_PRIMARY_ACTIVE),
-            ("danger action", TEXT_PRIMARY, ACTION_DANGER),
-            ("running action", TEXT_PRIMARY, STATUS_SUCCESS_BG),
             ("prompt", TEXT_PRIMARY, SURFACE_PROMPT),
             ("disabled action", TEXT_MUTED, SURFACE_DISABLED),
             ("terminal", TEXT_TERMINAL, SURFACE_TERMINAL),
@@ -208,6 +257,9 @@ mod tests {
         ] {
             pairs.push((name.to_owned(), fg, bg));
         }
+        for (name, bg, fg) in fills() {
+            pairs.push((name, fg, bg));
+        }
         let failures: Vec<_> = pairs
             .iter()
             .map(|(name, fg, bg)| (name, contrast(*fg, *bg)))
@@ -223,14 +275,8 @@ mod tests {
             .into_iter()
             .map(|(name, bg)| (format!("ring on {name}"), FOCUS_RING, bg))
             .collect();
-        for (name, fill) in [
-            ("primary action", ACTION_PRIMARY),
-            ("primary hover", ACTION_PRIMARY_HOVER),
-            ("primary active", ACTION_PRIMARY_ACTIVE),
-            ("danger action", ACTION_DANGER),
-            ("running action", STATUS_SUCCESS_BG),
-            ("prompt", SURFACE_PROMPT),
-        ] {
+        pairs.push(("ring on prompt".into(), FOCUS_RING, SURFACE_PROMPT));
+        for (name, fill, _) in fills() {
             pairs.push((format!("ring on {name}"), FOCUS_RING, fill));
         }
         pairs.push(("icon on panel".into(), ICON, SURFACE_PANEL));

@@ -11,6 +11,7 @@ fn options(cache_key: Option<&str>, reasoning: bool) -> Options<'_> {
         reasoning,
         effort: None,
         instructions: None,
+        searches: None,
     }
 }
 
@@ -305,4 +306,52 @@ fn bounds_the_encoded_body() {
     ];
     let bytes = encode(&options(None, false), &[], &input).unwrap();
     assert!(bytes.len() <= REQUEST_LIMIT);
+}
+
+#[test]
+fn pictures_come_before_the_text_about_them_in_one_message() {
+    let image = |media_type, data: &str| Image {
+        media_type,
+        data: data.into(),
+    };
+    let images = [
+        image("image/png", "c2hvcmU="),
+        image("image/jpeg", "dGlkZQ=="),
+    ];
+    let input = [
+        Input::User("Hello."),
+        Input::Shown {
+            images: &images,
+            text: "What is this?",
+        },
+    ];
+    for encoder in [encode, encode_chatgpt] {
+        let bytes = encoder(&options(None, false), &[], &input).unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body["input"],
+            json!([
+                {"type":"message", "role":"user", "content":"Hello."},
+                {"type":"message", "role":"user", "content":[
+                    {"type":"input_image", "image_url":"data:image/png;base64,c2hvcmU="},
+                    {"type":"input_image", "image_url":"data:image/jpeg;base64,dGlkZQ=="},
+                    {"type":"input_text", "text":"What is this?"}]}])
+        );
+    }
+    for (media_type, data, text) in [
+        ("image/svg+xml", "c2hvcmU=", "Look."),
+        ("image/png", "", "Look."),
+        ("image/png", "not base64\"", "Look."),
+        ("image/png", "c2hvcmU=", " "),
+    ] {
+        let images = [image(media_type, data)];
+        let input = [Input::Shown {
+            images: &images,
+            text,
+        }];
+        assert_eq!(
+            encode(&options(None, false), &[], &input),
+            Err(Error::Input)
+        );
+    }
 }

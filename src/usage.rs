@@ -123,8 +123,13 @@ fn tokens(totals: &Totals) -> Option<String> {
         true => String::new(),
         false => format!(" ({})", cache.join(", ")),
     };
+    let searches = match usage.searches {
+        None | Some(0) => String::new(),
+        Some(1) => " · 1 web search".into(),
+        Some(count) => format!(" · {} web searches", grouped(count)),
+    };
     Some(format!(
-        "{} tokens in{cache} · {} out",
+        "{} tokens in{cache} · {} out{searches}",
         grouped(usage.input),
         grouped(usage.output)
     ))
@@ -178,6 +183,7 @@ mod tests {
                 cache_read: read,
                 cache_write: write,
                 reasoning: None,
+                searches: None,
             }),
             cost,
         });
@@ -230,6 +236,19 @@ mod tests {
             tokens,
             window,
             estimated,
+        }
+    }
+
+    #[test]
+    fn a_turn_line_counts_the_web_searches_it_was_billed_for() {
+        for (searches, shown) in [
+            (Some(0), "12 tokens in · 6 out · $0"),
+            (Some(1), "12 tokens in · 6 out · 1 web search · $0"),
+            (Some(4), "12 tokens in · 6 out · 4 web searches · $0"),
+        ] {
+            let mut turn = reply((12, 6), None, None, Some(0));
+            turn.usage.as_mut().unwrap().searches = searches;
+            assert_eq!(line(&turn, &turn, None).unwrap(), shown);
         }
     }
 

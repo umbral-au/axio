@@ -43,6 +43,9 @@ evidence behind them.
 | 28 | [Stage 07 acceptance and the unsigned alpha](#28--stage-07-acceptance-and-the-unsigned-alpha) | Decided | Stage 07 acceptance, `v0.1.0-alpha.1` |
 | 29 | [Markdown in Axio Desktop](#29--markdown-in-axio-desktop) | Decided | Rendered replies in Axio Desktop |
 | 30 | [The second alpha](#30--the-second-alpha) | Decided | `v0.1.0-alpha.2` |
+| 31 | [Speech recognition in Axio Desktop](#31--speech-recognition-in-axio-desktop) | Decided | Dictation on every desktop system |
+| 32 | [Pictures in Axio Desktop](#32--pictures-in-axio-desktop) | Decided | Pictures in a message |
+| 33 | [Web search in Axio Desktop](#33--web-search-in-axio-desktop) | Decided | Web search for one chat |
 
 ## 1 · Foundation dependencies and size budget
 
@@ -526,3 +529,109 @@ command-line archives of [decision 28](#28--stage-07-acceptance-and-the-unsigned
 **Changes.** The [alpha guide](alpha.md) describes the steps.
 [DST-018](capabilities/distribution.md#dst-018--signed-and-notarised-macos-builds)
 now covers signing by hand as well as in a release job.
+
+## 31 · Speech recognition in Axio Desktop
+
+Recorded 29 December 2026.
+
+**Decision.** Axio Desktop recognises dictated speech on the device with
+`transcribe-cpp` and records with `cpal`. It needs no account, service or
+separately installed library.
+
+- **Pinned.** The `desktop` workspace pins `transcribe-cpp` to exactly
+  0.6.0 and `cpal` to exactly 0.18.2, with the packages they bring along.
+  The engine is built from the source in its package and linked into the
+  app, for the processor only. It downloads nothing during a build.
+- **CMake to build.** Machines that build Axio Desktop need CMake, and on
+  Linux the ALSA development package. The app itself needs neither.
+- **One model.** `parakeet-tdt-0.6b-v2-Q4_K_M.gguf` at a fixed revision,
+  475,491,840 bytes, with its SHA-256 checksum in the source. Axio
+  downloads it only after the user asks for it and checks it before use.
+  Axio credits NVIDIA in the app and in packages, as CC BY 4.0 asks.
+- **Scope.** The approval covers Axio Desktop. The CLI links neither
+  package. Another engine, version line or model is a new decision.
+
+- **Microphone in the signed app.** `desktop/Release.entitlements` lets the
+  app record, which the hardened runtime otherwise refuses. The `axio`
+  inside gets no permission. macOS still asks the user first.
+
+**Changes.** Axio Desktop needs macOS 14.2 or later when built from source,
+because `cpal` uses sound functions that came with it. The download keeps
+the macOS 15 of [decision 30](#30--the-second-alpha).
+[AUT-034](capabilities/automation.md#aut-034--hands-free-voice-mode) lists
+the tests.
+
+## 32 · Pictures in Axio Desktop
+
+Recorded 29 December 2026.
+
+**Decision.** Axio Desktop reads the pictures that a user adds to a
+message with `image` 0.25, and writes the file that goes to the provider
+itself.
+
+- **Already there.** GPUI brings the same version of `image` along, so
+  the lockfile gains no package. `desktop/Cargo.toml` names it with
+  default features off and six formats: PNG, JPEG, WebP, GIF, BMP and
+  TIFF. The last two are what some apps copy. GPUI turns on more readers,
+  and Desktop refuses their formats before it opens a file.
+- **Untrusted input.** A file is read within limits for its bytes, pixels
+  and memory, away from the window. A reader that fails or panics refuses
+  the picture and nothing else.
+- **Kept with the chat.** Sent pictures stay in the data folder until the
+  chat is [deleted](architecture.md#deletion), like file contents kept for
+  undo.
+- **Scope.** The approval covers Axio Desktop. The CLI and its crates
+  check a picture without decoding it and gain no package.
+- **ChatGPT plan.** Approved 29 December 2026. A plan's model gets
+  pictures when OpenAI documents them for the API model with the same ID.
+  OpenAI's pages on plan use list picture input as supported and name no
+  separate charge for it. Models of OpenCode Go and of a user's own
+  endpoint stay without pictures.
+
+**Changes.** [TOOL-003](capabilities/tools.md#tool-003--image-normalisation-for-models),
+[RUN-019](capabilities/runtime.md#run-019--image-budget-per-request) and
+[RUN-021](capabilities/runtime.md#run-021--images-and-text-only-models)
+list what is built.
+
+## 33 · Web search in Axio Desktop
+
+Recorded 29 December 2026.
+
+**Decision.** A chat in Axio Desktop can let the model use its provider's
+own web search. The owner approved this on 29 December 2026. It changes
+the earlier choice to send no tool that a provider runs.
+
+- **Off by default.** The user switches it on for one chat, after Axio
+  says where the words go, what a search costs and what a page could try.
+  No setting or project file can switch it on, and a new chat starts
+  without it.
+- **Never without the user.** A chat that works without asking does not
+  search. Changing a chat to that switches its search off and says so. The
+  engine refuses a turn that asks for both. While search is on, Axio asks
+  before every command, also one the user allowed in that chat.
+- **At most 5.** One message from the user leads to at most 5 searches. The
+  provider bills them, at $0.01 each on 29 December 2026, and Axio adds
+  them to its estimate.
+- **OpenAI and Anthropic only.** With an API key of the provider itself, or
+  with a ChatGPT plan as below. OpenCode Go and a user's own endpoints get
+  no search. `axio` in a terminal has none yet: a headless run acts on
+  rules and not on answers, which is close to working without asking.
+- **Shown.** The chat shows all the words of every search and links the
+  pages it found.
+- **ChatGPT plan.** Approved 30 December 2026, with the same limits. A plan's
+  model may search when OpenAI's documentation lists web search for the API
+  model with the same ID, and only OpenAI's index, not live pages. Axio
+  says that searches use up the plan. The plan's requests take no limit on
+  searches, so Axio counts them and can stop a sixth one within a reply only
+  after it has started. The dialog says so.
+
+**Risk that stays.** The model writes the words, so they can hold something
+from the chat or the project, and a page could try to make it search for
+such a thing. Axio tells the model to keep keys, private names and code out
+of them, but only the shown words let the user check. A page's text also
+reaches the model without passing through Axio, so Axio cannot filter it.
+What the model does next still follows the chat's rules.
+
+**Changes.** [TOOL-024](capabilities/tools.md#tool-024--search-the-web)
+lists what is built. A search tool of Axio's own, with blocked domains
+under the network policy, stays planned there.

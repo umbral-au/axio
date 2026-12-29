@@ -35,13 +35,15 @@ pub(crate) fn left_behind(
     let about = run::About {
         mode: mode.unwrap_or(Mode::Review),
         prompt: "check the tide".into(),
+        shown: Vec::new(),
         project: data.to_owned(),
         session: session.map(str::to_owned),
         used: String::new(),
         started: SystemTime::now(),
+        web_search: false,
         known: true,
     };
-    let (mut run, mut record, _errors) = run::Run::create(data, &about).unwrap();
+    let (mut run, mut record, _errors) = run::Run::create(data, &about, &[]).unwrap();
     for event in events {
         writeln!(record, "{event}").unwrap();
     }
@@ -159,7 +161,7 @@ fn a_question_an_earlier_window_showed_waits_even_before_this_one_has_read_it() 
         assert_eq!(refused, Err(io::ErrorKind::WouldBlock), "it was not read");
         assert_eq!(seen(&dir), None);
         a.catch_up(Instant::now() + Duration::from_secs(5));
-        assert!(!a.approve_alone(|_| false));
+        assert!(!a.approve_unasked(|_| false));
         a.keep().unwrap();
         assert_eq!(seen(&dir).unwrap(), "{\"seen\":1}\n");
         a.quit();
@@ -660,7 +662,7 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
                     fixture_command(&folders[i], &data[i], &script),
                     Mode::ReadOnly,
                     String::new(),
-                    &question,
+                    question.as_str(),
                 )
                 .unwrap();
             assert_eq!(agent.pending_prompt(), Some(question.as_str()));
@@ -973,7 +975,7 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
                 fixture_command(&dir, &data, &script),
                 Mode::ReadOnly,
                 String::new(),
-                &format!("question {i}"),
+                format!("question {i}").as_str(),
             )
             .unwrap();
         ids.push(p.chat().agent.target().unwrap());
@@ -1069,6 +1071,72 @@ fn review_rejects_invisible_controls_in_command_diff_and_path() {
     }
     assert!(request("shell", "", "echo cafe\u{301} 山").is_ok());
     assert!(request("edit_file", "a", "-a\n+\tb\n").is_ok());
+}
+
+/// A question about a change to `path` that is too long to show whole.
+pub(crate) fn shortened(path: &str, omitted: u64) -> Value {
+    serde_json::json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"edit_file","path":path,
+        "part":format!("--- a/{path}\n+++ b/{path}\n@@ -1,9 +1,9 @@\n-low\n"),"omitted":omitted})
+}
+
+#[test]
+fn a_shortened_change_says_what_is_missing_and_never_passes_for_a_whole_one() {
+    for (omitted, missing) in [(1, "1 more line is"), (12_345, "12,345 more lines are")] {
+        let mut answer = begun();
+        feed(&mut answer, &[shortened("tide.txt", omitted)]);
+        let review = answer.review.as_mut().unwrap();
+        assert!(review.preview.ends_with("-low\n"));
+        assert_eq!(
+            crate::question::Card::new(review, "shore", 80),
+            None,
+            "one click could approve it"
+        );
+        review.open = true;
+        let mut chat = crate::project::Chat::default();
+        chat.agent.history.push(answer);
+        let blocks = crate::transcript::blocks(&chat, false);
+        let texts: Vec<_> = blocks.iter().map(|b| b.text()).collect();
+        assert!(texts[0].contains("part of"), "{}", texts[0]);
+        assert!(texts[1].contains("not shown"), "{}", texts[1]);
+        // The reader comes past this one at the end of the part.
+        assert!(texts.last().unwrap().contains(missing), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("in full because")));
+        assert!(
+            blocks
+                .iter()
+                .flat_map(|b| &b.runs)
+                .all(|r| r.href.is_none())
+        );
+    }
+}
+
+#[test]
+fn a_question_is_whole_or_says_how_much_is_missing() {
+    let parse = |fields: Value| {
+        let mut event =
+            serde_json::json!({"type":"desktop.review","request":1,"tool":"edit_file","path":"a"});
+        for (key, value) in fields.as_object().unwrap() {
+            event[key] = value.clone();
+        }
+        Review::parse(&event, 1).is_ok()
+    };
+    assert!(parse(serde_json::json!({"preview":"+a\n"})));
+    assert!(parse(serde_json::json!({"part":"+a\n","omitted":1})));
+    for fields in [
+        serde_json::json!({}),
+        serde_json::json!({"part":"+a\n"}),
+        serde_json::json!({"part":"+a\n","omitted":0}),
+        serde_json::json!({"part":"+a\n","omitted":-1}),
+        serde_json::json!({"part":"+a\n","omitted":"1"}),
+        serde_json::json!({"preview":"+a\n","omitted":1}),
+        serde_json::json!({"preview":"+a\n","part":"+a\n"}),
+        serde_json::json!({"preview":"+a\n","part":"+a\n","omitted":1}),
+        serde_json::json!({"part":"+a\u{200b}\n","omitted":1}),
+        // A command is always shown whole.
+        serde_json::json!({"tool":"shell","path":"","part":"ls","omitted":1}),
+    ] {
+        assert!(!parse(fields.clone()), "{fields}");
+    }
 }
 
 pub(super) fn feed(answer: &mut Answer, events: &[Value]) {
@@ -1358,6 +1426,14 @@ fn usage_and_cost_are_the_ones_the_engine_reports_and_never_a_sum() {
         shown(usage.clone(), Value::Null),
         "12,830 tokens in (420 cached) · 49 out"
     );
+    for (searches, text) in [(0, ""), (1, " · 1 web search"), (3, " · 3 web searches")] {
+        let mut usage = usage.clone();
+        usage["web_searches"] = searches.into();
+        assert_eq!(
+            shown(usage, Value::Null),
+            format!("12,830 tokens in (420 cached) · 49 out{text}")
+        );
+    }
     for (usd, text) in [
         (0., "$0"),
         (0.00001, "<$0.0001"),
@@ -1382,24 +1458,32 @@ fn usage_and_cost_are_the_ones_the_engine_reports_and_never_a_sum() {
 /// Runs a turn whose engine writes `events` and `stderr`, then exits.
 #[cfg(unix)]
 fn scripted(events: &[Value], stderr: &str, code: u8) -> Agent {
+    scripted_in(Mode::ReadOnly, events, stderr, code)
+}
+
+#[cfg(unix)]
+fn scripted_in(mode: Mode, events: &[Value], stderr: &str, code: u8) -> Agent {
     let dir = fixture();
     let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
     std::fs::write(dir.join("events"), lines).unwrap();
     std::fs::write(dir.join("errors"), stderr).unwrap();
     let cmd = stand_in(&dir, &format!("cat errors >&2; cat events; exit {code}"));
     let mut agent = Agent::default();
-    agent
-        .start(cmd, Mode::ReadOnly, String::new(), "check")
-        .unwrap();
+    agent.start(cmd, mode, String::new(), "check").unwrap();
     finish(&mut agent);
     agent
 }
 
 #[cfg(unix)]
 fn turn(events: impl IntoIterator<Item = Value>, stderr: &str, code: u8) -> Agent {
+    turn_in(Mode::ReadOnly, events, stderr, code)
+}
+
+#[cfg(unix)]
+fn turn_in(mode: Mode, events: impl IntoIterator<Item = Value>, stderr: &str, code: u8) -> Agent {
     let start = serde_json::json!({"type":"turn.started","session":"local-one","version":1});
     let events: Vec<_> = std::iter::once(start).chain(events).collect();
-    scripted(&events, stderr, code)
+    scripted_in(mode, &events, stderr, code)
 }
 
 #[test]
@@ -1544,12 +1628,189 @@ fn declining_an_action_reads_differently_from_a_rule_blocking_it() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_change_nobody_could_review_is_explained_to_the_user_in_other_words() {
+    let run = |reasons: &[&str]| {
+        let mut events = Vec::new();
+        for (n, reason) in reasons.iter().enumerate() {
+            let id = n as u64 + 1;
+            events.extend(call(id, "edit_file", serde_json::json!({"path":"a.txt"})));
+            events.push(serde_json::json!({"type":"tool.refused","call_id":format!("c{id}"),"tool":"edit_file","decision":"deny","reason":reason}));
+            events.push(serde_json::json!({"type":"item.completed","id":id + 10,"stop":null,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":"not_run","reason":"refused","output":format!("Refused: {reason}. Advice for the model.")}}));
+        }
+        let refusals: Vec<_> = reasons.iter().map(|r| refusal(r)).collect();
+        events.extend(ended(
+            "completed",
+            Value::Null,
+            serde_json::json!({"refusals":refusals,"outcome":"failed","exit_code":1}),
+        ));
+        turn(events, "", 1)
+    };
+    let long = "This change is too long to review in full in Desktop";
+    let hidden = "This change has characters that do not show, so nobody can review it in Desktop";
+    for (reason, why, help) in [
+        (long, "too long", "smaller parts"),
+        (hidden, "do not show", "by hand"),
+    ] {
+        for count in [1, 2] {
+            let agent = run(&vec![reason; count]);
+            let answer = agent.last();
+            assert_eq!((answer.status, answer.label()), ("Tool refused", "Blocked"));
+            for text in [answer.cause, &answer.tools[0].output] {
+                assert!(text.contains(why) && text.contains(help), "{text}");
+                assert!(!text.contains("Advice"), "{text}");
+            }
+        }
+    }
+    // Several reasons have no single cause. Each step still tells its own.
+    let agent = run(&[long, "a rule denies `edit_file`"]);
+    let answer = agent.last();
+    assert!(
+        answer.cause.contains("current permissions"),
+        "{}",
+        answer.cause
+    );
+    assert!(answer.tools[0].output.contains("smaller parts"));
+    assert!(answer.tools[1].output.contains("a rule denies"));
+    let agent = run(&[long, DECLINED]);
+    assert!(agent.last().cause.contains("You declined at least one"));
+    // Words that a rule only quotes are not the engine's own.
+    let agent = run(&[&format!("a rule denies `{long}`")]);
+    assert!(agent.last().cause.contains("current permissions"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_turn_without_a_key_offers_to_save_one_that_axio_can_keep() {
+    let offers = |provider: &str, printed: &str| {
+        let mut agent = turn(Vec::new(), printed, 1);
+        assert_eq!(agent.last().cause == NO_KEY, printed.contains("API key"));
+        agent.consent = Some(provider.into());
+        let chat = crate::project::Chat {
+            agent,
+            ..Default::default()
+        };
+        let blocks = crate::transcript::blocks(&chat, false);
+        let mut runs = blocks.into_iter().flat_map(|b| b.runs);
+        runs.any(|r| r.href.as_deref() == Some("axio:key"))
+    };
+    let missing = "ANTHROPIC_API_KEY is not set to a usable API key.";
+    assert!(offers("anthropic", missing));
+    assert!(!offers("cove", missing));
+    assert!(!offers("anthropic", "The provider is overloaded."));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_turn_without_a_sign_in_offers_one_and_names_no_command() {
+    let offers = |provider: &str, printed: &str| {
+        let mut agent = turn(Vec::new(), printed, 1);
+        assert!(!agent.last().cause.contains("axio "), "{printed}");
+        agent.consent = Some(provider.into());
+        let chat = crate::project::Chat {
+            agent,
+            ..Default::default()
+        };
+        let blocks = crate::transcript::blocks(&chat, false);
+        let mut runs = blocks.into_iter().flat_map(|b| b.runs);
+        runs.any(|r| r.href.as_deref() == Some("axio:chatgpt"))
+    };
+    let engine = include_str!("../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
+    for said in [
+        "Sign in with axio auth login chatgpt before using a chatgpt: model.",
+        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
+    ] {
+        assert!(engine.contains(said), "{said}");
+        assert!(offers("chatgpt", said));
+        assert!(!offers("openai", said));
+    }
+    let refused = "ChatGPT authentication failed. Run axio auth login chatgpt.";
+    assert!(offers("chatgpt", refused));
+    assert!(!offers("chatgpt", "The provider is overloaded."));
+    assert!(!offers("chatgpt", "ChatGPT usage limit reached."));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_blocked_step_speaks_to_the_user_and_names_a_read_only_turn() {
+    let run = |mode, refusals: &[(&str, &str, &str)]| {
+        let mut events = Vec::new();
+        let mut listed = Vec::new();
+        for (n, (tool, decision, reason)) in refusals.iter().enumerate() {
+            let id = n as u64 + 1;
+            let refusal = serde_json::json!({"call_id":format!("c{id}"),"tool":tool,"decision":decision,"reason":reason});
+            events.extend(call(
+                id,
+                tool,
+                serde_json::json!({"path":"a.txt","command":"ls"}),
+            ));
+            let mut event = refusal.clone();
+            event["type"] = "tool.refused".into();
+            events.push(event);
+            events.push(serde_json::json!({"type":"item.completed","id":id + 10,"stop":null,"item":{"type":"tool_result","call_id":format!("c{id}"),"status":"not_run","reason":"refused","output":"Refused. Do not try the same call again."}}));
+            listed.push(refusal);
+        }
+        events.extend(ended(
+            "completed",
+            Value::Null,
+            serde_json::json!({"refusals":listed,"outcome":"failed","exit_code":1}),
+        ));
+        turn_in(mode, events, "", 1)
+    };
+    let shell = ("shell", "deny", "the rule deny shell forbids it");
+    let write = ("write_file", "deny", "the rule deny write_file forbids it");
+    let own = ("shell", "deny", "the rule deny shell:rm * forbids it");
+    let links = |agent: Agent| {
+        let chat = crate::project::Chat {
+            agent,
+            ..Default::default()
+        };
+        let blocks = crate::transcript::blocks(&chat, false);
+        assert!(blocks[1].text().contains("Blocked"), "{}", blocks[1].text());
+        let runs = blocks.into_iter().flat_map(|b| b.runs);
+        runs.filter_map(|r| r.href)
+            .filter(|href| href == "axio:access")
+            .count()
+    };
+
+    let agent = run(Mode::ReadOnly, &[shell, write]);
+    let answer = agent.last();
+    assert!(answer.cause.contains("Read only"), "{}", answer.cause);
+    assert!(answer.tools[0].output.contains("command did not run"));
+    assert!(answer.tools[1].output.contains("file was not changed"));
+    assert_eq!(links(agent), 1);
+    // The chat may change files by now.
+    let mut agent = run(Mode::ReadOnly, &[shell]);
+    agent.access = Some(Mode::Review);
+    assert_eq!(links(agent), 0);
+
+    // A rule of the user's own is not about the mode, in any turn.
+    for (mode, refusals) in [
+        (Mode::ReadOnly, vec![shell, own]),
+        (Mode::ReadOnly, vec![own]),
+        (Mode::Review, vec![shell]),
+    ] {
+        let agent = run(mode, &refusals);
+        let answer = agent.last();
+        assert!(answer.cause.contains("current permissions"));
+        let last = &answer.tools.last().unwrap().output;
+        let reason = refusals.last().unwrap().2;
+        assert_eq!(last, &format!("Axio blocked this: {reason}."));
+        assert_eq!(links(agent), 0);
+    }
+    let asks = ("shell", "ask", "running commands needs approval by default");
+    let agent = run(Mode::ReadOnly, &[asks]);
+    let output = &agent.last().tools[0].output;
+    assert!(output.ends_with("by default, and this turn could not ask you."));
+}
+
+#[test]
 fn each_setup_problem_names_its_own_fix() {
     let signed_out = "Sign in with axio auth login chatgpt before using a chatgpt: model.";
     let ineligible =
         "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.";
     let says = |text: &str| hint(text).unwrap_or_else(|| panic!("no hint for {text}"));
-    assert!(says(signed_out).starts_with("You are not signed in."));
+    assert!(says(signed_out).starts_with("You are not signed in to ChatGPT."));
     assert!(says(ineligible).starts_with("This ChatGPT account does not list the chosen model."));
     for (text, start) in [
         (
@@ -1604,6 +1865,26 @@ fn each_setup_problem_names_its_own_fix() {
         assert!(says(text).starts_with(start), "{text} gave {}", says(text));
     }
     assert_eq!(hint("Provider failed."), None);
+    // The engine's own words, whatever else the message says.
+    let provider = include_str!("../../../src/provider.rs");
+    for (said, shown) in [
+        (
+            "It had searched the web, so Axio did not send the request again.",
+            "searches cost money or use up your plan",
+        ),
+        (
+            "The model began another web search",
+            "Axio stopped the reply",
+        ),
+        (
+            "This account or model may not offer web search",
+            "Switch it off",
+        ),
+    ] {
+        assert!(provider.contains(said), "{said}");
+        let text = format!("The conversation is too long for the model (status 400). {said}");
+        assert!(says(&text).contains(shown), "{}", says(&text));
+    }
 }
 
 #[test]
@@ -2055,7 +2336,7 @@ pub(crate) fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
     let end = Instant::now() + Duration::from_secs(8);
     while a.running() {
         a.pump();
-        a.approve_alone(&unsaved);
+        a.approve_unasked(&unsaved);
         assert!(Instant::now() < end, "{}", a.last().status);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -2107,18 +2388,48 @@ fn working_alone_keeps_deny_rules_and_waits_for_unsaved_edits() {
     let end = Instant::now() + Duration::from_secs(6);
     while a.pending_review().is_none() {
         a.pump();
-        assert!(!a.approve_alone(|path| path == "open.txt"));
+        assert!(!a.approve_unasked(|path| path == "open.txt"));
         assert!(a.running() && Instant::now() < end, "{}", a.last().status);
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!dir.join("open.txt").exists());
-    assert!(a.approve_alone(|_| false), "saving the edits lets it go on");
+    assert!(
+        a.approve_unasked(|_| false),
+        "saving the edits lets it go on"
+    );
     finish_alone(&mut a, |_| false);
     assert_eq!(
         std::fs::read_to_string(dir.join("open.txt")).unwrap(),
         "agent"
     );
     assert!(!dir.join("denied").exists());
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn working_alone_changes_a_file_of_any_length() {
+    let (dir, data) = (fixture(), fixture());
+    let tide = "low \"tide\"\n";
+    std::fs::write(dir.join("long.txt"), tide.repeat(100_000)).unwrap();
+    let mut a = alone_turn(
+        &dir,
+        &data,
+        serde_json::json!([
+            {"tool_call":{"id":"r","name":"read_file","arguments":{"path":"long.txt"}}},
+            {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"long.txt","content":"high\n"}}}
+        ]),
+        &[],
+    );
+    wait_review(&mut a);
+    let blocked = |path: &str| path == "long.txt";
+    assert!(!a.approve_unasked(blocked), "it has unsaved edits");
+    assert!(a.approve_unasked(|_| false));
+    finish_alone(&mut a, |_| false);
+    assert_eq!(a.last().status, "Complete", "{}", a.last().cause);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("long.txt")).unwrap(),
+        "high\n"
+    );
 }
 
 #[test]
@@ -2131,11 +2442,117 @@ fn a_reviewed_turn_is_never_approved_for_the_user() {
         serde_json::json!([{"tool_call":{"id":"s","name":"shell","arguments":{"command":"touch no"}}}]),
     );
     let (run, _) = wait_review(&mut a);
-    assert!(!a.approve_alone(|_| false));
+    assert!(!a.approve_unasked(|_| false));
     assert!(a.pending_review().is_some());
     assert!(a.stop_target(run));
     finish(&mut a);
     assert!(!dir.join("no").exists());
+}
+
+// Pumps the turn as the app does and counts the questions it shows.
+fn asks_until_done(a: &mut Agent) -> Vec<String> {
+    let mut asked = Vec::new();
+    let end = Instant::now() + Duration::from_secs(8);
+    while a.running() {
+        a.pump();
+        a.approve_unasked(|_| false);
+        if let Some((run, review)) = a.pending_review() {
+            let request = review.request;
+            asked.push(review.preview.clone());
+            assert!(a.decide(run, request, false));
+        }
+        assert!(Instant::now() < end, "{}", a.last().status);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    asked
+}
+
+fn shell(id: &str, line: &str) -> Value {
+    serde_json::json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":line}}})
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn an_allowed_command_runs_again_word_for_word_and_nothing_else_does() {
+    let (dir, data) = (fixture(), fixture());
+    let calls = serde_json::json!([
+        shell("a", "echo tide"),
+        shell("b", "echo tide"),
+        shell("c", "echo tide "),
+        shell("d", "echo tide; echo reef"),
+        {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"new.txt","content":"echo tide"}}},
+        shell("e", "echo tide"),
+    ]);
+    let mut a = review_turn(&dir, &data, calls);
+    let (run, first) = wait_review(&mut a);
+    assert!(!a.allow_command(run, first), "it was not open to read");
+    a.show_review(run, first, true);
+    assert!(!a.allow_command(run + 1, first) && !a.allow_command(run, first + 1));
+    assert_eq!(a.allowed(), None);
+    assert!(a.allow_command(run, first));
+    assert_eq!(a.allowed().unwrap(), "1 command allowed");
+    let asked = asks_until_done(&mut a);
+    assert_eq!(asked[..2], ["echo tide ", "echo tide; echo reef"]);
+    assert_eq!(asked.len(), 3, "the change to a file asks as before");
+    let steps = &a.last().tools;
+    let ran = |n: usize| (steps[n].result, steps[n].unasked);
+    assert_eq!(
+        [ran(0), ran(1), ran(5)],
+        [("Done", false), ("Done", true), ("Done", true)]
+    );
+    assert!([2, 3, 4].iter().all(|&n| ran(n) == ("Declined", false)));
+    assert!(!dir.join("new.txt").exists());
+
+    // The next turn of the chat keeps it, until the user chooses again.
+    let data = fixture();
+    let mut next = review_turn(&dir, &data, serde_json::json!([shell("a", "echo tide")]));
+    next.allowed.clone_from(&a.allowed);
+    assert!(asks_until_done(&mut next).is_empty());
+    assert_eq!(next.last().tools[0].result, "Done");
+
+    // A page can try to make the model run it, so it asks while the turn
+    // can search the web.
+    let data = fixture();
+    let mut web = review_turn(&dir, &data, serde_json::json!([shell("a", "echo tide")]));
+    web.allowed.clone_from(&a.allowed);
+    web.flight.as_mut().unwrap().web = true;
+    assert_eq!(asks_until_done(&mut web), ["echo tide"]);
+    assert_eq!(web.allowed().unwrap(), "1 command allowed");
+
+    let _ = next.agree(Mode::Review);
+    assert_eq!(next.allowed(), None);
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn an_allowed_command_never_passes_a_deny_rule() {
+    let (dir, data) = (fixture(), fixture());
+    std::fs::write(
+        data.join("user-settings.json"),
+        r#"{"permissions":{"deny":["shell:touch *"]}}"#,
+    )
+    .unwrap();
+    let mut a = review_turn(&dir, &data, serde_json::json!([shell("a", "touch denied")]));
+    a.allowed.push("touch denied".into());
+    assert!(asks_until_done(&mut a).is_empty());
+    assert_eq!(a.last().tools[0].result, "Blocked");
+    assert!(!dir.join("denied").exists());
+}
+
+#[test]
+fn an_allowed_command_stays_in_its_chat() {
+    let mut p = crate::Project::default();
+    let agent = &mut p.chat_mut().agent;
+    let _ = agent.agree(Mode::Review);
+    agent.allowed.push("cargo test".into());
+    p.new_chat();
+    assert!(p.chat().agent.access == Some(Mode::Review));
+    assert_eq!(p.chat().agent.allowed(), None);
+    p.choose_chat(0);
+    assert_eq!(p.chat().agent.allowed.len(), 1);
+    p.archive_chat();
+    p.choose_chat(0);
+    assert_eq!(p.chat().agent.allowed(), None, "archiving closes the chat");
 }
 
 #[test]
@@ -2471,4 +2888,258 @@ fn each_step_that_may_have_written_counts_once_it_ended() {
     let agent = turn(events, "", 1);
     assert!(agent.last().tools.iter().all(|s| s.id != 140));
     assert!(agent.writes() > 4);
+}
+
+/// Both sides check a picture on their own, so what one makes has to pass
+/// the other.
+#[test]
+#[ignore = "requires locally built engine"]
+fn the_engine_keeps_every_picture_that_desktop_prepares() {
+    use crate::pictures::{Message, heavy, line, sample};
+    let dir = fixture();
+    let data = fixture();
+    let script = data.join("script.json");
+    let reply = r#"{"replies":[[{"text":"a shore"}]]}"#;
+    std::fs::write(&script, reply).unwrap();
+    let message = Message {
+        text: "What is this?".into(),
+        pictures: vec![sample(8), heavy(), sample(1_568)],
+    };
+    let mut agent = Agent::default();
+    let command = || fixture_command(&dir, &data, &script);
+    agent
+        .start(command(), Mode::ReadOnly, String::new(), message.clone())
+        .unwrap();
+    finish(&mut agent);
+    assert!(agent.last().complete(), "{}", agent.last().diagnostic);
+    assert!(agent.last().pictures == message.pictures);
+    for picture in &message.pictures {
+        let kept = std::fs::read(data.join("blobs").join(&picture.digest)).unwrap();
+        assert_eq!(kept, *picture.bytes);
+    }
+
+    // The saved chat says the same as this window.
+    let session = agent.session.clone().unwrap();
+    let export = Command::new(std::env::var_os("AXIO_TEST_ENGINE").unwrap())
+        .args(["sessions", "export", &session])
+        .current_dir(&*dir)
+        .env("AXIO_DIR", &*data)
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(export.stdout).unwrap();
+    let said = format!("What is this?{}", line(&agent.last().shown));
+    assert!(shown.contains(&said), "{shown}");
+
+    // Only the latest turn holds on to its pictures.
+    std::fs::write(&script, reply).unwrap();
+    agent
+        .start(command(), Mode::ReadOnly, String::new(), "And now?")
+        .unwrap();
+    assert!(agent.history[0].pictures.is_empty() && agent.history[0].shown.len() == 3);
+    finish(&mut agent);
+}
+
+fn searched(id: u64, query: &str, status: &str, pages: Value) -> [Value; 2] {
+    let item = |query: &str, status: &str, pages: Value| serde_json::json!({"type":"web_search","query":query,"status":status,"sources":pages});
+    [
+        serde_json::json!({"type":"item.started","id":id,"item":item("", "running", serde_json::json!([]))}),
+        serde_json::json!({"type":"item.completed","id":id,"item":item(query, status, pages),"stop":null}),
+    ]
+}
+
+#[test]
+fn a_web_search_shows_its_words_and_links_to_its_pages() {
+    let page = |url: &str, title: &str| serde_json::json!({"url":url,"title":title});
+    let many = serde_json::json!([
+        page("https://www.example.com/a?b=c", "Tide tables"),
+        // The engine sends no such address. One that arrives leads nowhere.
+        page("javascript:alert(1)", "Run"),
+        page("https://user@example.net/", "Sign in"),
+        page("https://docs.example.org:8443/b", ""),
+        page("http://example.net", "Moon\u{202e}\nphases"),
+        page("https://example.edu/d", "Waves"),
+    ]);
+    let mut events = Vec::from(searched(1, "tide `times`\n# Darwin", "done", many));
+    events.extend(searched(
+        2,
+        "",
+        "done",
+        serde_json::json!([page("https://example.com/long/page", "")]),
+    ));
+    events.extend(searched(3, "later", "later", serde_json::json!([])));
+    events.extend(searched(4, "too much", "failed", serde_json::json!([])));
+    let mut chat = shown_turn(&events);
+    let first = "Web search tide `times` # Darwin · Done";
+    let rest = [
+        "Web page example.com/long/page · Done",
+        "Web search too much · Failed",
+    ];
+    assert_eq!(
+        below(&chat),
+        [
+            &*format!(
+                "{first}   example.com   docs.example.org:8443   example.net   Show all 4 pages"
+            ),
+            rest[0],
+            rest[1]
+        ]
+    );
+    assert_eq!(
+        hrefs(&chat, "example.com"),
+        ["https://www.example.com/a?b=c"]
+    );
+    assert_eq!(
+        hrefs(&chat, "example.com/long/page"),
+        ["https://example.com/long/page"]
+    );
+    assert_eq!(hrefs(&chat, "Show all 4 pages"), ["axio:step/0/1"]);
+
+    assert!(chat.agent.history[0].toggle(1));
+    assert!(!chat.agent.history[0].toggle(2), "it has nothing to show");
+    assert_eq!(
+        below(&chat),
+        [
+            &*format!("{first}   Hide pages"),
+            "Tide tables   example.com",
+            "docs.example.org:8443",
+            "Moon phases   example.net",
+            "Waves   example.edu",
+            rest[0],
+            rest[1]
+        ]
+    );
+    assert_eq!(hrefs(&chat, "Moon phases"), ["http://example.net"]);
+}
+
+// It left this machine, so nothing of it may be missing.
+#[test]
+fn everything_a_search_or_an_opened_page_sent_out_is_shown() {
+    let words = "tide ".repeat(700);
+    let words = words.trim_end();
+    let address = format!("example.com/?q={}", "tide".repeat(400));
+    let page = serde_json::json!([{"url":format!("https://{address}"),"title":""}]);
+    let mut events = Vec::from(searched(1, words, "done", serde_json::json!([])));
+    events.extend(searched(2, "", "done", page));
+    events.extend(searched(3, "", "done", serde_json::json!([])));
+    let chat = shown_turn(&events);
+    assert_eq!(
+        below(&chat),
+        [
+            &*format!("Web search {words} · Done"),
+            &*format!("Web page {address} · Done"),
+            "Web page address not given · Done",
+        ]
+    );
+}
+
+#[test]
+fn a_web_search_that_never_ended_did_not_act() {
+    let mut answer = begun();
+    feed(&mut answer, &searched(1, "tide", "done", Value::Null)[..1]);
+    assert_eq!(answer.status, "Searching the web");
+    answer.settle();
+    assert_eq!(answer.tools[0].result, "Outcome unknown");
+    assert!(answer.notice.is_empty());
+}
+
+#[test]
+fn a_chat_offers_web_search_for_a_plan_and_for_a_key() {
+    let mut agent = Agent::default();
+    for (model, offered) in [
+        (None, true),
+        (Some("openai:gpt-tide"), true),
+        (Some("chatgpt:gpt-tide"), true),
+        (Some("opencode-go:kelp"), false),
+        (Some("cove:shell"), false),
+    ] {
+        agent.choice.model = model.map(str::to_owned);
+        assert_eq!(agent.offers_web_search(), offered, "{model:?}");
+    }
+    agent.set_web_search(true);
+    assert!(agent.offers_web_search(), "it can always go off");
+}
+
+#[test]
+fn web_search_ends_when_another_model_pays_for_it_in_another_way() {
+    let (key, plan) = (Some("openai:gpt-tide"), Some("chatgpt:gpt-tide"));
+    for (before, after, ends) in [
+        (key, plan, true),
+        (plan, key, true),
+        (plan, None, true),
+        (key, Some("anthropic:claude-reef"), false),
+        (plan, Some("chatgpt:gpt-reef"), false),
+        // The question without a model described both.
+        (None, plan, false),
+        (None, key, false),
+    ] {
+        let mut agent = Agent::default();
+        agent.choice.model = before.map(str::to_owned);
+        agent.set_web_search(true);
+        let old = agent.choice.clone();
+        agent.choice.model = after.map(str::to_owned);
+        assert_eq!(agent.search_ends(&old), ends, "{before:?} to {after:?}");
+        assert_eq!(agent.web_search(), !ends);
+        assert!(!agent.search_ends(&old), "it says so once");
+    }
+}
+
+#[test]
+fn web_search_belongs_to_one_chat_and_ends_with_work_without_asking() {
+    let mut p = crate::Project::default();
+    let agent = &mut p.chat_mut().agent;
+    assert!(!agent.web_search(), "it is off by default");
+    agent.set_web_search(true);
+    assert!(!agent.agree(Mode::Review) && agent.web_search());
+    assert!(!agent.agree(Mode::ReadOnly) && agent.web_search());
+    p.new_chat();
+    assert!(!p.chat().agent.web_search(), "a new chat starts without it");
+    p.choose_chat(0);
+    let agent = &mut p.chat_mut().agent;
+    assert!(agent.web_search());
+    assert!(agent.agree(Mode::Alone), "the user has to be told");
+    assert!(!agent.web_search());
+    agent.set_web_search(true);
+    assert!(!agent.web_search(), "it is not offered there");
+    assert!(!agent.agree(Mode::Review));
+    assert!(!agent.web_search(), "only the user switches it on again");
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn the_engine_takes_the_switch_from_the_turns_folder() {
+    let (dir, data) = (fixture(), fixture());
+    let script = serde_json::json!({"replies":[[
+        {"web_search":{"query":"tide","sources":[{"url":"https://example.com/a","title":"Tides"}]}},
+        {"text":"High at noon."},
+    ]]});
+    let turn = |mode, web| {
+        let file = data.join("script.json");
+        std::fs::write(&file, script.to_string()).unwrap();
+        let engine = std::env::var_os("AXIO_TEST_ENGINE").unwrap();
+        let mut cmd = command(Path::new(&engine), &dir, None, mode);
+        cmd.env_clear()
+            .env("HOME", &*data)
+            .env("AXIO_DIR", &*data)
+            .env("AXIO_DEV_SCRIPT", file)
+            .env("PATH", "/usr/bin:/bin");
+        let mut a = Agent {
+            web,
+            ..Default::default()
+        };
+        a.start(cmd, mode, String::new(), "When is high tide?")
+            .unwrap();
+        let about = a.flight.as_ref().unwrap().run.dir().join("about");
+        let about: Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
+        assert!(asks_until_done(&mut a).is_empty());
+        (about["web_search"].clone(), a)
+    };
+    let (sent, a) = turn(Mode::Review, true);
+    assert_eq!(sent, true);
+    assert_eq!(a.last().status, "Complete", "{}", a.last().diagnostic);
+    let step = &a.last().tools[0];
+    assert_eq!((step.name, &*step.target), ("Web search", "tide"));
+    // Even a chat that was given both by mistake never sends both.
+    let (sent, a) = turn(Mode::Alone, true);
+    assert_eq!(sent, false);
+    assert_eq!(a.last().status, "Complete", "{}", a.last().diagnostic);
 }

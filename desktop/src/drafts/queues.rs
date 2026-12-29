@@ -14,7 +14,7 @@ const FAILED: &str = "Not saving";
 const STALE: &str = "Could not update the follow-up copies. Save important text separately.";
 
 #[derive(Clone, PartialEq)]
-struct Row {
+pub(super) struct Row {
     // A fingerprint of the saved chat's ID. A chat without one is never
     // matched by position or title. Its queue opens in a separate chat.
     chat: Option<String>,
@@ -321,15 +321,14 @@ impl Project {
     }
 
     // For the saved chat being opened, after the user chose to recover.
-    pub fn attach_queue(&mut self, chat: &mut Chat, id: &str, now: u64) {
+    pub fn attach_queue(&mut self, chat: &mut Chat, key: &str, now: u64) {
         let Some(active) = &mut self.queues else {
             return;
         };
-        let key = fingerprint(id.as_bytes());
         if let Some(i) = active
             .waiting
             .iter()
-            .position(|r| r.chat.as_ref() == Some(&key))
+            .position(|r| r.chat.as_deref() == Some(key))
         {
             let mut items = active.waiting.remove(i).items;
             items.retain(|i| !expired(i, now));
@@ -343,6 +342,48 @@ impl Project {
             Some(active) => active.save(&mut self.work.chats, now),
             None => Ok(0),
         }
+    }
+
+    /// How many follow-ups of a chat the user has not chosen to recover.
+    pub(super) fn unrecovered(&self, data: &Path, key: &str, now: u64) -> io::Result<usize> {
+        if self.queues.is_some() || !FILE.available(data, &self.root) {
+            return Ok(0);
+        }
+        let (_, rows) = open(data, &self.root, now)?;
+        let mut own = rows.iter().filter(|row| row.chat.as_deref() == Some(key));
+        Ok(own.next().map_or(0, |row| row.items.len()))
+    }
+
+    /// Forgets the follow-ups of a chat that is no longer in the window.
+    /// Returns those that the user has not chosen to recover.
+    pub(super) fn drop_queue(
+        &mut self,
+        data: &Path,
+        key: &str,
+        now: u64,
+    ) -> io::Result<Option<Row>> {
+        if self.queues.is_some() {
+            return self.save_queues(now).map(|_| None);
+        }
+        if !FILE.available(data, &self.root) {
+            return Ok(None);
+        }
+        let (mut store, mut rows) = open(data, &self.root, now)?;
+        let at = rows.iter().position(|row| row.chat.as_deref() == Some(key));
+        let own = at.map(|at| rows.remove(at));
+        if own.is_some() {
+            write(&mut store, &rows)?;
+        }
+        self.queues_found = !rows.is_empty();
+        Ok(own)
+    }
+
+    pub(super) fn return_queue(&mut self, data: &Path, row: Row, now: u64) -> io::Result<()> {
+        let (mut store, mut rows) = open(data, &self.root, now)?;
+        rows.push(row);
+        write(&mut store, &rows)?;
+        self.queues_found = true;
+        Ok(())
     }
 
     pub fn remove_follow_up(&mut self, item: &project::Queued) -> Result<(), &'static str> {
@@ -412,16 +453,15 @@ impl Project {
                 .is_none_or(|q| q.failed || q.skipped > 0)
     }
 
-    pub fn waiting_follow_ups(&self, session: Option<&str>) -> usize {
+    pub fn waiting_follow_ups(&self, chat: Option<&str>) -> usize {
         let Some(active) = &self.queues else { return 0 };
         if active.waiting.is_empty() {
             return 0;
         }
-        let key = session.map(|id| fingerprint(id.as_bytes()));
         active
             .waiting
             .iter()
-            .filter(|row| key.is_none() || row.chat == key)
+            .filter(|row| chat.is_none() || row.chat.as_deref() == chat)
             .map(|row| row.items.len())
             .sum()
     }

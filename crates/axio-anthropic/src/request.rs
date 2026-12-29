@@ -26,6 +26,9 @@ pub struct Options<'a> {
     /// How the model may think, when the request says. Only a setting the
     /// model accepts.
     pub reasoning: Option<Reasoning<'a>>,
+    /// The most web searches the provider may run, or `None` to offer none.
+    /// At least 1.
+    pub searches: Option<u32>,
 }
 
 /// A request's thinking settings.
@@ -49,16 +52,44 @@ pub struct Tool<'a> {
     pub input_schema: &'a Value,
 }
 
+/// A picture as the request carries it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Image {
+    /// `image/png` or `image/jpeg`.
+    pub media_type: &'static str,
+    /// The file in standard base64.
+    pub data: String,
+}
+
+impl Image {
+    pub(crate) fn valid(&self) -> bool {
+        matches!(self.media_type, "image/png" | "image/jpeg")
+            && !self.data.is_empty()
+            && self
+                .data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    }
+}
+
 /// One item of the transcript, in order. Consecutive assistant items form
 /// one assistant message and consecutive user items one user message.
 #[derive(Clone, Copy, Debug)]
 pub enum Input<'a> {
     User(&'a str),
+    /// User text about the pictures before it.
+    Shown {
+        images: &'a [Image],
+        text: &'a str,
+    },
     /// Assistant text. Blank text is refused, as the API refuses it.
     Assistant(&'a str),
     /// Thinking from an earlier reply of the same model, sent back as it
     /// came.
     Thinking(&'a Thinking),
+    /// Any block of an earlier reply, sent back as it came. Unlike other
+    /// assistant content it may come last, to go on with a paused reply.
+    Block(&'a Value),
     /// A tool call. Arguments that are not a JSON object are sent as an
     /// empty input: such a call never ran, and its result says why.
     Call {
@@ -76,7 +107,10 @@ pub enum Input<'a> {
 
 impl Input<'_> {
     fn user(&self) -> bool {
-        matches!(self, Input::User(_) | Input::Output { .. })
+        matches!(
+            self,
+            Input::User(_) | Input::Shown { .. } | Input::Output { .. }
+        )
     }
 }
 
@@ -154,7 +188,8 @@ pub fn encode(
         output_config,
         stream: true,
         cache_control: Ephemeral,
-        tools: (!tools.is_empty()).then_some(Tools {
+        tools: (!tools.is_empty() || options.searches.is_some()).then_some(Tools {
+            searches: options.searches,
             tools,
             marked: options.system.is_none(),
         }),
@@ -186,6 +221,7 @@ fn check(options: &Options<'_>, tools: &[Tool<'_>], input: &[Input<'_>]) -> Resu
         && model.bytes().all(|b| b.is_ascii_graphic())
         && options.system.is_none_or(|text| !text.trim().is_empty())
         && options.max_tokens >= 1
+        && options.searches != Some(0)
         && match options.reasoning {
             None | Some(Reasoning::Off) => true,
             Some(Reasoning::Adaptive { effort }) => {
@@ -196,12 +232,13 @@ fn check(options: &Options<'_>, tools: &[Tool<'_>], input: &[Input<'_>]) -> Resu
             }
         }
         && input.first().is_some_and(Input::user)
-        && input.last().is_some_and(Input::user);
+        && (input.last()).is_some_and(|last| last.user() || matches!(last, Input::Block(_)));
     if !fine {
         return Err(Error::Input);
     }
     for (index, tool) in tools.iter().enumerate() {
         if !valid_name(tool.name)
+            || options.searches.is_some() && tool.name == WEB_SEARCH
             || !tool.input_schema.is_object()
             || tools[..index].iter().any(|t| t.name == tool.name)
         {
@@ -211,8 +248,12 @@ fn check(options: &Options<'_>, tools: &[Tool<'_>], input: &[Input<'_>]) -> Resu
     for item in input {
         let fine = match *item {
             Input::User(text) | Input::Assistant(text) => !text.trim().is_empty(),
+            Input::Shown { images, text } => {
+                !text.trim().is_empty() && images.iter().all(Image::valid)
+            }
             Input::Thinking(Thinking::Signed { signature, .. }) => !signature.is_empty(),
             Input::Thinking(Thinking::Redacted { data }) => !data.is_empty(),
+            Input::Block(block) => block["type"].is_string(),
             Input::Call { call_id, name, .. } => valid_id(call_id) && valid_name(name),
             Input::Output { call_id, .. } => valid_id(call_id),
         };
@@ -237,7 +278,11 @@ impl Serialize for Ephemeral {
     }
 }
 
+/// The name the API gives its web search tool.
+pub(super) const WEB_SEARCH: &str = "web_search";
+
 struct Tools<'a> {
+    searches: Option<u32>,
     tools: &'a [Tool<'a>],
     /// Whether the last tool ends the stable prefix.
     marked: bool,
@@ -253,7 +298,22 @@ impl Serialize for Tools<'_> {
             #[serde(skip_serializing_if = "Option::is_none")]
             cache_control: Option<Ephemeral>,
         }
-        let mut seq = serializer.serialize_seq(Some(self.tools.len()))?;
+        #[derive(Serialize)]
+        struct Search {
+            #[serde(rename = "type")]
+            kind: &'static str,
+            name: &'static str,
+            max_uses: u32,
+        }
+        let count = self.tools.len() + usize::from(self.searches.is_some());
+        let mut seq = serializer.serialize_seq(Some(count))?;
+        if let Some(max_uses) = self.searches {
+            seq.serialize_element(&Search {
+                kind: "web_search_20250305",
+                name: WEB_SEARCH,
+                max_uses,
+            })?;
+        }
         for (index, tool) in self.tools.iter().enumerate() {
             let last = index + 1 == self.tools.len();
             seq.serialize_element(&Wire {
@@ -303,6 +363,9 @@ impl Serialize for Blocks<'_> {
             Text {
                 text: &'a str,
             },
+            Image {
+                source: Source<'a>,
+            },
             Thinking {
                 thinking: &'a str,
                 signature: &'a str,
@@ -322,11 +385,30 @@ impl Serialize for Blocks<'_> {
                 is_error: bool,
             },
         }
+        #[derive(Serialize)]
+        struct Source<'a> {
+            #[serde(rename = "type")]
+            kind: &'static str,
+            media_type: &'a str,
+            data: &'a str,
+        }
         let empty = Value::Object(Map::new());
-        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        let mut seq = serializer.serialize_seq(None)?;
         for item in self.0 {
             match *item {
                 Input::User(text) | Input::Assistant(text) => {
+                    seq.serialize_element(&Wire::Text { text })?
+                }
+                Input::Shown { images, text } => {
+                    for image in images {
+                        seq.serialize_element(&Wire::Image {
+                            source: Source {
+                                kind: "base64",
+                                media_type: image.media_type,
+                                data: &image.data,
+                            },
+                        })?;
+                    }
                     seq.serialize_element(&Wire::Text { text })?
                 }
                 Input::Thinking(Thinking::Signed { text, signature }) => {
@@ -338,6 +420,7 @@ impl Serialize for Blocks<'_> {
                 Input::Thinking(Thinking::Redacted { data }) => {
                     seq.serialize_element(&Wire::RedactedThinking { data })?
                 }
+                Input::Block(block) => seq.serialize_element(block)?,
                 Input::Call {
                     call_id,
                     name,

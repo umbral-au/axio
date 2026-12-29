@@ -31,7 +31,18 @@ pub struct Usage {
     pub cache_write: Option<u64>,
     #[serde(rename = "reasoning_tokens")]
     pub reasoning: Option<u64>,
+    /// Web searches the provider bills beside the tokens.
+    #[serde(
+        rename = "web_searches",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub searches: Option<u64>,
 }
+
+/// What both providers with a search of their own charge for one, in
+/// picodollars: 10 US dollars for 1,000.
+pub const SEARCH_PRICE: u64 = 10_000_000_000;
 
 impl From<axio_openai::Usage> for Usage {
     fn from(usage: axio_openai::Usage) -> Self {
@@ -42,6 +53,7 @@ impl From<axio_openai::Usage> for Usage {
             cache_read: usage.cached,
             cache_write: usage.cache_write,
             reasoning: usage.reasoning,
+            searches: usage.searches,
         }
     }
 }
@@ -55,6 +67,7 @@ impl From<axio_anthropic::Usage> for Usage {
             cache_read: usage.cached,
             cache_write: usage.cache_write,
             reasoning: None,
+            searches: usage.searches,
         }
     }
 }
@@ -73,6 +86,7 @@ impl Usage {
             cache_read: add(self.cache_read, other.cache_read),
             cache_write: add(self.cache_write, other.cache_write),
             reasoning: add(self.reasoning, other.reasoning),
+            searches: add(self.searches, other.searches),
         }
     }
 }

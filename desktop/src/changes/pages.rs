@@ -1,8 +1,8 @@
 // Read a long patch one page at a time and keep the reader's place when the
-// comparison is refreshed. A page adds nothing that can be staged, committed
-// or added to a draft as a whole patch.
+// comparison is refreshed. A file whose pages can all be read in full can be
+// staged and committed. A draft takes only a patch that fits on one page.
 use super::navigation::{Numbers, Row, resumed};
-use super::{Change, PREVIEW_LINES, Reference, Scope, Snapshot};
+use super::{Change, PREVIEW_LINES, PREVIEW_WIDTH, Reference, Scope, Snapshot};
 use crate::Project;
 use std::sync::Arc;
 
@@ -19,18 +19,20 @@ pub struct Pages {
     rows: usize,
     later: Vec<Start>,
     held: bool,
+    wide: bool,
     digest: String,
 }
 
 impl Pages {
     pub fn new(patch: &str) -> Self {
         let mut next = Start::default();
-        let (mut rows, mut later) = (0, Vec::new());
+        let (mut rows, mut later, mut wide) = (0, Vec::new(), false);
         for line in patch.split_inclusive('\n') {
             if rows > 0 && rows % PREVIEW_LINES == 0 {
                 later.push(next);
             }
             next.numbers.row(line);
+            wide |= line.lines().any(|text| text.len() > PREVIEW_WIDTH);
             next.at += line.len();
             rows += 1;
         }
@@ -38,6 +40,7 @@ impl Pages {
             rows,
             later,
             held: false,
+            wide,
             digest: crate::drafts::fingerprint(patch.as_bytes()),
         }
     }
@@ -50,6 +53,16 @@ impl Pages {
 
     pub fn held(&self) -> bool {
         self.held
+    }
+
+    /// Whether a line is too long to be drawn whole.
+    pub fn wide(&self) -> bool {
+        self.wide
+    }
+
+    /// Names the exact patch these pages were built from.
+    pub fn digest(&self) -> &str {
+        &self.digest
     }
 
     pub fn count(&self) -> usize {
@@ -339,6 +352,51 @@ mod tests {
     }
 
     #[test]
+    fn every_view_of_a_long_changed_file_agrees() {
+        use crate::changes::{history, lines::tests as made};
+        let repo = Repo::new();
+        let mut dice = made::Dice(0x7368_6f72);
+        let old = made::source(&mut dice, 3000);
+        let new = made::edited(&mut dice, &old, 45);
+        repo.write("tide.rs", &old.concat());
+        repo.commit();
+        repo.git(&["branch", "start"]);
+        repo.write("tide.rs", &new.concat());
+        let counts = repo.git(&["diff", "--numstat"]);
+        let check = |snap: Snapshot| {
+            let file = find(&snap, "tide.rs");
+            let shown = format!("{}\t{}\ttide.rs", file.added, file.removed);
+            assert_eq!(shown, counts.trim_end());
+            assert!(file.pages.count() > 1);
+            // Jump to line, search and comments all read these rows.
+            let (mut added, mut removed) = (0, 0);
+            for row in file.readable() {
+                let text = row.text.get(1..).unwrap_or_default();
+                if let Some(line) = row.new {
+                    assert_eq!(new[line - 1].trim_end_matches('\n'), text);
+                }
+                if let Some(line) = row.old {
+                    assert_eq!(old[line - 1].trim_end_matches('\n'), text);
+                }
+                added += usize::from(row.new.is_some() && row.old.is_none());
+                removed += usize::from(row.old.is_some() && row.new.is_none());
+            }
+            assert_eq!((added, removed), (file.added, file.removed));
+        };
+        for scope in [Scope::All, Scope::Tracked, Scope::Unstaged] {
+            check(inspect_scope(&repo.0, scope).unwrap());
+        }
+        repo.git(&["add", "-A"]);
+        check(inspect_scope(&repo.0, Scope::Staged).unwrap());
+        repo.commit();
+        let start = branches::list(&repo.0).unwrap();
+        let start = start.iter().find(|b| b.name == "start").unwrap();
+        check(inspect_since(&repo.0, start).unwrap());
+        let commits = history::list(&repo.0).unwrap();
+        check(history::inspect(&repo.0, &commits[0]).unwrap());
+    }
+
+    #[test]
     fn a_full_page_has_no_empty_continuation() {
         for (patch, count, last) in [
             (String::new(), 1, 0),
@@ -423,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn reading_on_moves_line_comments_and_keeps_whole_file_actions_closed() {
+    fn reading_on_moves_line_comments_and_keeps_whole_file_actions() {
         let mut p = reviewing(vec![change("long.txt", added(900))]);
         p.toggle_patch(0);
         let first = comments(&p);
@@ -443,9 +501,9 @@ mod tests {
                     .contains(&format!("\nline {start}\n"))
             );
             assert!(p.comment_context(1, &first[0]).is_err());
-            assert!(p.patch_target(1).is_none() && p.index_target(1).is_none());
+            assert!(p.patch_target(1).is_none() && p.index_target(1).is_some());
             p.change_scope = Scope::Staged;
-            assert!(p.index_target(1).is_none() && p.commit_target(1).is_none());
+            assert!(p.index_target(1).is_some() && p.commit_target(1).is_some());
             p.change_scope = Scope::Unstaged;
         }
         turn(&mut p, 0);

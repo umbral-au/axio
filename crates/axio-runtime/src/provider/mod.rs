@@ -18,10 +18,13 @@ use std::fmt;
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime};
 
-use axio_core::{Entry, Item, Registration, Stop, StopToken, Stream};
+use axio_core::{Entry, Item, Picture, Registration, Stop, StopToken, Stream};
 use axio_openai::{
-    Busy, Decoder, Error as Wire, Function, Input, Options, Reasoning, Usage, encode,
+    Busy, Decoder, Error as Wire, Function, Image, Input, Options, Reasoning, Usage, encode,
 };
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::Value;
 
 use crate::reasoning::Level;
 use crate::{Bytes, Cancel, Error, Kind, Phase, Request, Response, Runtime};
@@ -46,6 +49,9 @@ pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";
 
 /// The default limit on output tokens per reply, reasoning included.
 pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
+
+/// The most web searches one message from the user may lead to.
+pub const SEARCHES: u32 = 5;
 
 /// The most bytes of an error response read to classify it.
 const ERROR_LIMIT: usize = 16 * 1024;
@@ -121,6 +127,8 @@ pub enum Failure {
     PlanResponse { status: u16, kind: &'static str },
     /// A local label for a failed check in the ChatGPT event stream.
     PlanProtocol { check: &'static str },
+    /// The model of a ChatGPT plan began a web search over the limit.
+    Searches,
     /// The model refused to answer.
     Refusal,
     /// The reply stopped before it was complete, for example at the output
@@ -212,6 +220,7 @@ impl fmt::Display for Failure {
             Failure::PlanProtocol { check } => {
                 write!(f, "the ChatGPT reply failed validation ({check})")
             }
+            Failure::Searches => f.write_str("the model began too many web searches"),
             Failure::Refusal => f.write_str("the model refused"),
             Failure::Incomplete => f.write_str("the reply was incomplete"),
             Failure::Failed => f.write_str("the provider reported a failure"),
@@ -268,7 +277,12 @@ pub struct Responses {
     max_output_tokens: u32,
     /// Reasoning decoded in this turn, in transcript order.
     replay: Vec<Reasoning>,
-    usage: Vec<Option<Usage>>,
+    searches: Searches,
+    /// The turn's web searches as they came, in transcript order.
+    searched: Vec<Value>,
+    usage: Reported<Usage>,
+    /// Whether the latest step failed after its reply had searched the web.
+    billed: bool,
     failure: Option<Failure>,
     retry: Policy,
     /// The attempts the latest step made.
@@ -286,6 +300,97 @@ enum Outcome {
     Failed(Failure),
     /// An error status, with the wait its `Retry-After` asked for.
     Refused(Failure, Option<Duration>),
+    /// A failure after the reply searched the web. Sending the request
+    /// again could search, and cost, once more.
+    Searched(Failure),
+}
+
+/// What a turn's replies reported, `None` for one that reported nothing,
+/// and how many of them the host has taken.
+#[derive(Debug)]
+struct Reported<U> {
+    replies: Vec<Option<U>>,
+    taken: usize,
+}
+
+impl<U: Copy> Reported<U> {
+    const NONE: Self = Reported {
+        replies: Vec::new(),
+        taken: 0,
+    };
+
+    /// The replies since the last call.
+    fn take(&mut self) -> Vec<Option<U>> {
+        let fresh = self.replies[self.taken..].to_vec();
+        self.taken = self.replies.len();
+        fresh
+    }
+}
+
+impl Outcome {
+    /// The same outcome for a reply that searched the web.
+    fn searched(self) -> Outcome {
+        match self {
+            Outcome::Failed(failure) | Outcome::Refused(failure, _) => Outcome::Searched(failure),
+            other => other,
+        }
+    }
+}
+
+/// Whether a turn's requests offer web search, and how often it may still
+/// be used.
+#[derive(Clone, Copy, Debug)]
+struct Searches {
+    on: bool,
+    /// Whether the next request writes a compaction's summary, which never
+    /// searches.
+    summary: bool,
+    /// The most searches since the count began, and how many there were.
+    most: u32,
+    used: u32,
+}
+
+impl Searches {
+    const NONE: Searches = Searches {
+        on: false,
+        summary: false,
+        most: SEARCHES,
+        used: 0,
+    };
+
+    /// The most searches since the count began, for a provider that keeps
+    /// the count itself, or `None` to offer none.
+    fn offered(&self) -> Option<u32> {
+        (self.on && !self.summary && self.most > 0).then_some(self.most)
+    }
+
+    /// The searches left, for a provider that counts each request on its
+    /// own, or `None` to offer none.
+    fn left(&self) -> Option<u32> {
+        (self.offered()?.checked_sub(self.used)).filter(|left| *left > 0)
+    }
+
+    /// Whether the reply can cite pages, also those of searches that an
+    /// earlier request of the turn used up.
+    fn cites(&self) -> bool {
+        self.on && !self.summary
+    }
+
+    /// A new turn starts a new count. A summary request is part of the
+    /// turn it interrupts.
+    fn turn(&mut self) {
+        if !self.summary {
+            (self.most, self.used) = (SEARCHES, 0);
+        }
+    }
+
+    /// Goes to a summary request or back from it, with what is left of the
+    /// count.
+    fn summarising(&mut self, on: bool) {
+        self.summary = on;
+        self.most = self.most.saturating_sub(self.used);
+        self.used = 0;
+    }
 }
 
 impl Responses {
@@ -328,7 +433,10 @@ impl Responses {
             effort: None,
             max_output_tokens: MAX_OUTPUT_TOKENS,
             replay: Vec::new(),
-            usage: Vec::new(),
+            searches: Searches::NONE,
+            searched: Vec::new(),
+            usage: Reported::NONE,
+            billed: false,
             failure: None,
             retry: Policy::DEFAULT,
             attempts: 0,
@@ -380,6 +488,20 @@ impl Responses {
         self.effort = level;
     }
 
+    /// Whether the model may search the web with the provider's own
+    /// search. One message from the user may lead to at most [`SEARCHES`]
+    /// searches and opened pages. Off unless set. The caller knows whether
+    /// the model of a ChatGPT plan can search. A plan's requests can't carry
+    /// the limit, so there one reply ends when a search over it begins.
+    pub fn set_web_search(&mut self, on: bool) {
+        self.searches.on = on;
+    }
+
+    /// Whether a request offers that search, with any left for the turn.
+    pub fn offers_web_search(&self) -> bool {
+        self.searches.left().is_some()
+    }
+
     pub fn set_max_output_tokens(&mut self, tokens: u32) {
         self.max_output_tokens = tokens;
     }
@@ -392,7 +514,19 @@ impl Responses {
     /// Usage reported by each reply of the latest turn, in order. `None`
     /// for a reply that reported none. Core has no place for usage yet.
     pub fn usage(&self) -> &[Option<Usage>] {
-        &self.usage
+        &self.usage.replies
+    }
+
+    /// The usage of the replies since the last call. A failed reply that
+    /// had searched the web is one that reported none.
+    pub fn take_usage(&mut self) -> Vec<Option<Usage>> {
+        self.usage.take()
+    }
+
+    /// Whether the latest step failed after its reply had searched the web,
+    /// so the request must not be sent again.
+    pub fn failed_after_search(&self) -> bool {
+        self.billed
     }
 
     /// Why the latest step failed, if it failed.
@@ -400,10 +534,14 @@ impl Responses {
         self.failure
     }
 
-    /// Forgets the turn's reasoning, once a compaction has replaced part of
-    /// the conversation before it.
-    pub fn forget(&mut self) {
+    /// Sends the next requests as a compaction's summary request with
+    /// `true`, which never searches, and as the turn's again with `false`.
+    /// The turn's reasoning and searches are forgotten, as a compaction
+    /// replaces part of the conversation before them.
+    pub fn summarising(&mut self, on: bool) {
         self.replay.clear();
+        self.searched.clear();
+        self.searches.summarising(on);
     }
 
     /// Runs one step of [`axio_core::Turn::run_steps`]: sends the request
@@ -430,7 +568,12 @@ impl Responses {
     ) -> Result<(), Stop> {
         if request.step == 1 {
             self.replay.clear();
-            self.usage.clear();
+            self.searched.clear();
+            self.usage = Reported::NONE;
+            self.searches.turn();
+        }
+        if matches!(request.items.last(), Some(Item::Steer { .. })) {
+            self.searches.used = 0;
         }
         let outcome = self.body(request).map(Bytes::from).map_err(Outcome::Failed);
         let (policy, mut made) = (self.retry, 0);
@@ -441,6 +584,7 @@ impl Responses {
             })
         });
         self.attempts = made;
+        self.billed = matches!(outcome, Err(Outcome::Searched(_)));
         settle(outcome, &mut self.failure)
     }
 
@@ -480,31 +624,44 @@ impl Responses {
                 other => break other?,
             }
         };
-        let (mut first, mut decoder) = if self.uses_plan() {
-            (
-                plan_prefix(&bridge, &mut response, stream)?,
-                Decoder::chatgpt(),
-            )
-        } else {
-            (None, Decoder::new())
+        let mut first = None;
+        let mut decoder = match (self.uses_plan(), self.searches.cites()) {
+            (false, false) => Decoder::new(),
+            (false, true) if self.searches.left().is_none() => Decoder::citing(),
+            (false, true) => Decoder::searching(),
+            (true, false) => Decoder::chatgpt(),
+            (true, true) => Decoder::chatgpt_searching(self.searches.left().unwrap_or(0)),
         };
-        loop {
-            let chunk = match first.take() {
-                Some(chunk) => chunk,
-                None => bridge.chunk(&mut response, stream)?,
+        if self.uses_plan() {
+            first = plan_prefix(&bridge, &mut response, stream)?;
+        }
+        let outcome = loop {
+            let chunk = match first
+                .take()
+                .map_or_else(|| bridge.chunk(&mut response, stream), Ok)
+            {
+                Ok(chunk) => chunk,
+                Err(outcome) => break outcome,
             };
             match decoder.push(&chunk, stream) {
                 Ok(None) => {}
                 // Returning drops the response, which closes the connection
                 // without reading to its end.
                 Ok(Some(reply)) => {
-                    self.usage.push(reply.usage);
+                    self.usage.replies.push(reply.usage);
                     self.replay.extend(reply.reasoning);
+                    self.searches.used += reply.searches.len() as u32;
+                    self.searched.extend(reply.searches);
                     return Ok(());
                 }
-                Err(error) => return Err(decoded(stream, error)),
+                Err(error) => break decoded(stream, error),
             }
+        };
+        if decoder.searched() {
+            self.usage.replies.push(None);
+            return Err(outcome.searched());
         }
+        Err(outcome)
     }
 
     /// Encodes the request: the instructions, then the conversation before
@@ -512,11 +669,24 @@ impl Responses {
     /// as user messages. Reasoning from earlier turns is left out, as its
     /// encrypted content is not kept. The turn's latest reasoning items are
     /// those this provider decoded in it, in order; each is sent back only
-    /// while its text is unchanged and it carries encrypted content.
+    /// while its text is unchanged and it carries encrypted content. So are
+    /// the turn's latest searches, each only with the reasoning before it.
     fn body(&self, request: &axio_core::Request<'_>) -> Result<Vec<u8>, Failure> {
         let tools = functions(request);
-        let replay = Replay::Encrypted(latest(&self.replay, request.items));
-        let input = transcript(request, replay);
+        let images = images(request.history, |media_type, data| Image {
+            media_type,
+            data,
+        });
+        let replay = Replay::Encrypted {
+            reasoning: latest(&self.replay, request.items, |item| {
+                matches!(item, Item::Reasoning { .. })
+            }),
+            searches: latest(&self.searched, request.items, |item| {
+                matches!(item, Item::Search { .. })
+            }),
+            lost: false,
+        };
+        let input = transcript(request, replay, &images);
         let options = Options {
             model: &self.model,
             cache_key: self.cache_key.as_deref(),
@@ -524,6 +694,7 @@ impl Responses {
             reasoning: self.reasoning,
             effort: self.effort.map(effort),
             instructions: Some(request.instructions).filter(|text| !text.trim().is_empty()),
+            searches: self.searches.left(),
         };
         let encoder = if self.uses_plan() {
             axio_openai::encode_chatgpt
@@ -555,12 +726,15 @@ fn functions<'a>(request: &'a axio_core::Request<'_>) -> Vec<Function<'a>> {
         .collect()
 }
 
-/// The entry of `replay` for each reasoning item of `items`, in order.
-/// `replay` holds the latest of the turn's reasoning, so earlier items may
-/// have none, and after a compaction only the turn's latest items are sent.
-fn latest<'a, T>(replay: &'a [T], items: &[Item]) -> std::vec::IntoIter<Option<&'a T>> {
-    let reasons = |item: &&Item| matches!(item, Item::Reasoning { .. });
-    let count = items.iter().filter(reasons).count();
+/// The entry of `replay` for each of `items` that `stands` for one, in
+/// order. `replay` holds the turn's latest, so earlier items may have none,
+/// and after a compaction only the turn's latest items are sent.
+fn latest<'a, T>(
+    replay: &'a [T],
+    items: &[Item],
+    stands: fn(&Item) -> bool,
+) -> std::vec::IntoIter<Option<&'a T>> {
+    let count = items.iter().filter(|item| stands(item)).count();
     let missing = count.saturating_sub(replay.len());
     let from = replay.len().saturating_sub(count);
     let mut found = vec![None; missing];
@@ -570,34 +744,78 @@ fn latest<'a, T>(replay: &'a [T], items: &[Item]) -> std::vec::IntoIter<Option<&
 
 /// Which reasoning a transcript carries.
 enum Replay<'a> {
-    /// The reasoning decoded in this turn, in order, sent back with its
-    /// encrypted content, and none from earlier turns.
-    Encrypted(std::vec::IntoIter<Option<&'a Reasoning>>),
+    /// The reasoning and web searches decoded in this turn, in order, sent
+    /// back with their encrypted content and as they came, and none from
+    /// earlier turns.
+    Encrypted {
+        reasoning: std::vec::IntoIter<Option<&'a Reasoning>>,
+        searches: std::vec::IntoIter<Option<&'a Value>>,
+        /// Whether the reasoning before the next item was left out. The API
+        /// refuses a search without it.
+        lost: bool,
+    },
     /// The text of every reasoning item, earlier turns' included, for the
     /// Chat Completions encoder to send back or leave out.
     Text,
 }
 
+/// The pictures a conversation carries, encoded for a request: one list
+/// for each [`Entry::Pictures`], in order. A picture without its file is
+/// left out.
+fn images<T>(history: &[Entry], image: impl Fn(&'static str, String) -> T) -> Vec<Vec<T>> {
+    let encoded = |picture: &Picture| {
+        let bytes = picture.bytes.as_deref()?;
+        Some(image(picture.format.media_type(), STANDARD.encode(bytes)))
+    };
+    history
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Pictures(pictures) => Some(pictures.iter().filter_map(encoded).collect()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The conversation before the turn, the prompt and the turn's items, as
-/// the OpenAI codecs take them. Prompts and summaries go as user messages.
-fn transcript<'a>(request: &'a axio_core::Request<'_>, mut replay: Replay<'a>) -> Vec<Input<'a>> {
+/// the OpenAI codecs take them. Prompts and summaries go as user messages,
+/// a prompt with its pictures from `images`.
+fn transcript<'a>(
+    request: &'a axio_core::Request<'_>,
+    mut replay: Replay<'a>,
+    images: &'a [Vec<Image>],
+) -> Vec<Input<'a>> {
     let mut input = Vec::with_capacity(request.history.len() + request.items.len() + 1);
     let mut earlier = match replay {
-        Replay::Encrypted(_) => Replay::Encrypted(Vec::new().into_iter()),
+        Replay::Encrypted { .. } => Replay::Encrypted {
+            reasoning: Vec::new().into_iter(),
+            searches: Vec::new().into_iter(),
+            lost: false,
+        },
         Replay::Text => Replay::Text,
     };
+    let mut images = images.iter();
+    let mut shown: &[Image] = &[];
     for entry in request.history {
         match entry {
-            Entry::Prompt(text) | Entry::Summary(text) => input.push(Input::User(text)),
+            Entry::Pictures(_) => shown = images.next().map_or(&[], Vec::as_slice),
+            Entry::Prompt(text) | Entry::Summary(text) => input.push(user(&mut shown, text)),
             Entry::Item(item) => push(&mut input, item, &mut earlier),
             _ => {}
         }
     }
-    input.push(Input::User(request.prompt));
+    input.push(user(&mut shown, request.prompt));
     for item in request.items {
         push(&mut input, item, &mut replay);
     }
     input
+}
+
+/// A prompt with the pictures that came with it, if any still go along.
+fn user<'a>(images: &mut &'a [Image], text: &'a str) -> Input<'a> {
+    match std::mem::take(images) {
+        [] => Input::User(text),
+        images => Input::Shown { images, text },
+    }
 }
 
 /// Adds one finished item to the input, with its reasoning as `replay`
@@ -607,17 +825,25 @@ fn push<'a>(input: &mut Vec<Input<'a>>, item: &'a Item, replay: &mut Replay<'a>)
         Item::Steer { text } => input.push(Input::User(text)),
         Item::Message { text } if !text.is_empty() => input.push(Input::Assistant(text)),
         Item::Reasoning { text } => match replay {
-            Replay::Encrypted(replay) => {
-                if let Some(Some(reasoning)) = replay.next()
-                    && reasoning.encrypted.is_some()
-                    && reasoning.matches(text)
-                {
-                    input.push(Input::Reasoning(reasoning));
-                }
+            Replay::Encrypted {
+                reasoning, lost, ..
+            } => {
+                let kept = reasoning
+                    .next()
+                    .flatten()
+                    .filter(|reasoning| reasoning.encrypted.is_some() && reasoning.matches(text));
+                *lost = kept.is_none();
+                input.extend(kept.map(Input::Reasoning));
             }
             Replay::Text if !text.is_empty() => input.push(Input::Thought(text)),
             Replay::Text => {}
         },
+        Item::Search { .. } => {
+            if let Replay::Encrypted { searches, lost, .. } = replay {
+                let kept = searches.next().flatten().filter(|_| !*lost);
+                input.extend(kept.map(Input::Search));
+            }
+        }
         Item::ToolCall {
             call_id,
             name,
@@ -786,7 +1012,7 @@ fn settle(outcome: Result<(), Outcome>, failure: &mut Option<Failure>) -> Result
     match outcome {
         Ok(()) => Ok(()),
         Err(Outcome::Stopped(stop)) => Err(stop),
-        Err(Outcome::Failed(failed) | Outcome::Refused(failed, _)) => {
+        Err(Outcome::Failed(failed) | Outcome::Refused(failed, _) | Outcome::Searched(failed)) => {
             *failure = Some(failed);
             Err(Stop::Provider)
         }
@@ -844,14 +1070,16 @@ const PLAN_LIMIT: Failure = Failure::ChatGpt(
     "ChatGPT usage limit reached. Manage usage at https://chatgpt.com/settings/usage",
 );
 
+/// The plan's refusal of a model or feature that it does not cover.
+pub const PLAN_UNSUPPORTED: &str = "This request uses a model or feature unsupported by the ChatGPT \
+     plan. Try another ChatGPT model with /model.";
+
 /// Only explicit codes can override the normal HTTP handling. Never
 /// include arbitrary error messages or parameter names in diagnostics.
 fn plan_rejection(error: &Fields) -> Option<Failure> {
     match error.code.as_deref()? {
         "subscription_sharing_usage_limit_exceeded" => Some(PLAN_LIMIT),
-        "subscription_sharing_unsupported_capability" => Some(Failure::ChatGpt(
-            "This request uses a model or feature unsupported by the ChatGPT plan. Try another ChatGPT model with /model.",
-        )),
+        "subscription_sharing_unsupported_capability" => Some(Failure::ChatGpt(PLAN_UNSUPPORTED)),
         _ => None,
     }
 }
@@ -863,6 +1091,7 @@ fn decoded(stream: &Stream<'_>, error: Wire) -> Outcome {
         Wire::Incomplete => Failure::Incomplete,
         Wire::Failed => Failure::Failed,
         Wire::PlanLimit => PLAN_LIMIT,
+        Wire::Searches => Failure::Searches,
         Wire::PlanProtocol(check) => Failure::PlanProtocol { check },
         Wire::Busy(busy) => Failure::Busy {
             class: busy_class(busy),

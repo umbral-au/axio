@@ -536,6 +536,29 @@ fn chatgpt_login_requires_a_terminal_and_never_takes_a_piped_secret() {
     assert!(!workspace.data().join("credentials").exists());
 }
 
+// None of these pipes gives the word, so no browser may open.
+#[test]
+fn an_app_signs_in_through_a_pipe_that_first_says_to_open_the_browser() {
+    let workspace = Workspace::new();
+    for (input, args) in [
+        (&b""[..], &["login", "chatgpt", "--app"][..]),
+        (b"synthetic\n", &["login", "chatgpt", "--app"]),
+        (b"opened\n", &["login", "chatgpt", "--app", "--new"]),
+        (b"open", &["login", "chatgpt", "--app", "1"]),
+    ] {
+        let out = piped(&workspace, args, input);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let said = text(&out.stderr);
+        assert!(said.contains("Nothing was opened"), "{said}");
+        assert!(!said.contains("synthetic") && out.stdout.is_empty());
+        assert!(!workspace.data().join("credentials").exists());
+    }
+    let out = piped(&workspace, &["logout", "chatgpt", "--app"], b"open\n");
+    assert_eq!(out.status.code(), Some(2));
+    let help = run(&workspace, &["login", "--help"]);
+    assert!(text(&help.stdout).contains("--app"));
+}
+
 #[test]
 fn a_chatgpt_model_never_uses_an_api_key_or_development_endpoint() {
     let workspace = Workspace::new();

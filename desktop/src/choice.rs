@@ -1,10 +1,6 @@
 //! The model and reasoning level of one chat, and what its next turn will
 //! use. The bundled CLI lists both from local settings and its bundled
 //! catalogue, so choosing never contacts a provider or starts a turn.
-#![cfg_attr(
-    all(feature = "voice-demo", not(feature = "voice-local")),
-    allow(dead_code)
-)]
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
 
@@ -13,6 +9,8 @@ const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "
 /// The providers that accept an id their list lacks. ChatGPT and custom
 /// endpoints refuse one.
 const OPEN: [&str; 3] = ["openai", "anthropic", "opencode-go"];
+/// The provider that goes with a ChatGPT plan instead of a key.
+const PLAN: &str = "chatgpt";
 const MODELS_ARGS: [&str; 2] = ["models", "--json"];
 const REASONING_ARGS: [&str; 4] = ["config", "get", "reasoning", "--json"];
 const LIST_BYTES: usize = 1024 * 1024;
@@ -31,6 +29,30 @@ impl Choice {
             self.model.as_deref().unwrap_or("Default model"),
             self.reasoning,
         )
+    }
+
+    /// Whether the chosen model goes with the user's ChatGPT plan, or `None`
+    /// while the CLI's settings decide.
+    pub fn on_plan(&self) -> Option<bool> {
+        self.model.as_deref().map(on_plan)
+    }
+
+    pub fn json(&self) -> Value {
+        serde_json::json!({"model":self.model,"reasoning":self.reasoning})
+    }
+
+    /// `None` for anything the lists could not have offered.
+    pub fn read(doc: &Value) -> Option<Self> {
+        Some(Self {
+            model: match &doc["model"] {
+                Value::Null => None,
+                spec => Some(spec.as_str().filter(|spec| valid(spec))?.to_owned()),
+            },
+            reasoning: match &doc["reasoning"] {
+                Value::Null => None,
+                name => Some(level(name).ok()?),
+            },
+        })
     }
 }
 
@@ -54,9 +76,39 @@ pub struct Row {
     aliases: Vec<String>,
     /// Absent when the levels are unknown, and empty when there are none.
     levels: Option<Vec<&'static str>>,
+    /// Whether it is known to read pictures.
+    pictures: bool,
+    /// Whether Axio can let it search the web.
+    web_search: bool,
     /// The variable of a missing key.
-    pub needs: Option<String>,
+    needs: Option<String>,
     default: bool,
+}
+
+impl Row {
+    pub fn ready(&self) -> bool {
+        self.needs.is_none()
+    }
+
+    /// What pays for the model, as its row in the list says it.
+    pub fn access(&self) -> String {
+        let name = provider(&self.spec);
+        match (&self.needs, crate::api_key::provider(name)) {
+            (None, _) if name == PLAN => "ChatGPT plan".into(),
+            (Some(_), _) if name == PLAN => "Needs a ChatGPT sign-in".into(),
+            (None, Some(p)) => format!("{} API key", p.name),
+            (Some(_), Some(p)) => format!("Needs an {} API key", p.name),
+            (None, None) => String::new(),
+            (Some(variable), None) => format!("Needs {variable}"),
+        }
+    }
+}
+
+/// What a turn lacks and the user can add with a click.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lacks {
+    Key(crate::api_key::Provider),
+    SignIn,
 }
 
 pub struct Catalogue {
@@ -81,6 +133,21 @@ fn valid(spec: &str) -> bool {
 
 fn provider(spec: &str) -> &str {
     spec.split_once(':').map_or("", |(name, _)| name)
+}
+
+/// Whether the model goes with the user's ChatGPT plan.
+pub fn on_plan(spec: &str) -> bool {
+    provider(spec) == PLAN
+}
+
+/// Whether Axio offers the web search of the model's provider. With a plan
+/// the list then says which models can.
+pub fn searches(spec: &str) -> bool {
+    on_plan(spec) || searches_with_a_key(spec)
+}
+
+fn searches_with_a_key(spec: &str) -> bool {
+    matches!(provider(spec), "openai" | "anthropic")
 }
 
 impl Catalogue {
@@ -116,6 +183,8 @@ impl Catalogue {
                 .collect();
             rows.push(Row {
                 spec: spec.to_owned(),
+                pictures: v["pictures"] == true,
+                web_search: v["web_search"] == true,
                 aliases,
                 levels,
                 needs,
@@ -141,6 +210,30 @@ impl Catalogue {
 
     pub fn default_model(&self) -> Option<&str> {
         Some(&self.rows.iter().find(|r| r.default)?.spec)
+    }
+
+    /// Whether an account lists models of a ChatGPT plan.
+    pub fn signed_in(&self) -> bool {
+        self.rows.iter().any(|r| on_plan(&r.spec) && r.ready())
+    }
+
+    /// The key or sign-in that a turn with `choice` lacks, if Axio can ask
+    /// for it.
+    pub fn lacks(&self, choice: &Choice) -> Option<Lacks> {
+        let spec = choice.model.as_deref().or(self.default_model())?;
+        let name = provider(spec);
+        if name == PLAN {
+            return (!self.signed_in()).then_some(Lacks::SignIn);
+        }
+        let row = self.find(spec);
+        let row = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name))?;
+        row.needs.as_ref()?;
+        crate::api_key::provider(name).map(Lacks::Key)
+    }
+
+    /// Whether neither the chat nor the settings name a model.
+    pub fn undecided(&self, choice: &Choice) -> bool {
+        choice.model.is_none() && self.default_model().is_none()
     }
 
     /// The levels of the chosen model, or `None` when they are unknown.
@@ -180,24 +273,27 @@ impl Catalogue {
             .ok_or("No default model is set. Choose a model for this chat.")?;
         let row = self.find(spec);
         let name = provider(spec);
-        if row.is_none() && !OPEN.contains(&name) {
-            return Err(if name == "chatgpt" {
-                crate::work::runnable(&format!(
-                    "{spec} is not available. Run axio auth login chatgpt in the terminal or choose another model."
-                ))
+        if name == PLAN && !row.is_some_and(Row::ready) {
+            return Err(if self.signed_in() {
+                format!(
+                    "Your ChatGPT account does not list {spec}. Choose another model, or sign in again under Settings → ChatGPT sign-in… to refresh the list."
+                )
             } else {
-                format!("{spec} is no longer listed. Choose another model.")
+                format!("{spec} needs a ChatGPT sign-in. Sign in under Settings → ChatGPT sign-in…")
             });
+        }
+        if row.is_none() && !OPEN.contains(&name) {
+            return Err(format!("{spec} is no longer listed. Choose another model."));
         }
         // Every model of one provider needs the same key.
         let key = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name));
         if let Some(variable) = key.and_then(|r| r.needs.as_deref()) {
-            return Err(if OPEN.contains(&name) {
-                crate::work::runnable(&format!(
-                    "{spec} needs a key. Run axio auth set {name} in the terminal."
-                ))
-            } else {
-                format!("{spec} needs a key. {variable} is not set.")
+            return Err(match crate::api_key::provider(name) {
+                Some(p) => format!(
+                    "{spec} needs a key. Save one under Settings → {} key…",
+                    p.name
+                ),
+                None => format!("{spec} needs a key. {variable} is not set."),
             });
         }
         let levels = self.levels(choice);
@@ -239,6 +335,8 @@ impl Catalogue {
             requested: choice.reasoning.or(self.configured).unwrap_or("default"),
             label: label(spec, sent),
             detail: format!("Model: {spec} ({origin})\nReasoning: {reasoning}"),
+            pictures: row.is_some_and(|r| r.pictures),
+            web_search: row.map_or(searches_with_a_key(spec), |r| r.web_search),
         })
     }
 }
@@ -261,9 +359,51 @@ pub struct Plan {
     requested: &'static str,
     label: String,
     detail: String,
+    /// Whether the model is known to read pictures.
+    pictures: bool,
+    /// Whether Axio can let the model search the web.
+    web_search: bool,
 }
 
 impl Plan {
+    /// Adds that many pictures to the turn, if the model reads them.
+    pub fn with(mut self, pictures: usize) -> Result<Self, String> {
+        if pictures > 0 && !self.pictures {
+            return Err(format!(
+                "Axio does not know whether {} reads pictures. Choose another model or remove the pictures.",
+                self.spec
+            ));
+        }
+        let to = provider(&self.spec);
+        match pictures {
+            0 => {}
+            1 => self.detail += &format!("\nPictures: 1 goes to {to} with your message"),
+            n => self.detail += &format!("\nPictures: {n} go to {to} with your message"),
+        }
+        Ok(self)
+    }
+    /// Lets the turn search the web, if Axio offers that for the model.
+    pub fn searching(mut self, on: bool) -> Result<Self, String> {
+        if !on {
+            return Ok(self);
+        }
+        let plan = on_plan(&self.spec);
+        if !self.web_search {
+            let why = if plan {
+                format!("OpenAI doesn't list web search for {}.", self.spec)
+            } else {
+                format!("{} can't search the web through Axio.", self.spec)
+            };
+            return Err(format!(
+                "{why} Choose another model or switch web search off."
+            ));
+        }
+        self.detail += "\nWeb search: on, at most 5 searches for this message";
+        if plan {
+            self.detail += ". They use up your ChatGPT plan";
+        }
+        Ok(self)
+    }
     pub fn model(&self) -> &str {
         &self.spec
     }

@@ -15,7 +15,7 @@ impl Global for Everywhere {}
 
 /// Shows every question in the window, for a system without a dialog of its
 /// own and for the window trials.
-#[cfg(any(target_os = "linux", feature = "window-trial"))]
+#[cfg(any(target_os = "linux", feature = "navigation-trial"))]
 pub fn everywhere(cx: &mut App) {
     cx.set_global(Everywhere);
     cx.set_prompt_builder(prompt);
@@ -30,11 +30,11 @@ pub fn as_shipped(cx: &mut App) {
     cx.reset_prompt_builder();
 }
 
-/// Asks something whose answer can give an agent rights or send to a provider.
-/// It always shows in the window with the keyboard on Cancel, because a
-/// system's dialog can start elsewhere. On macOS, Space presses the last
-/// button. Each answer carries what it stands for, so a list that varies
-/// cannot mix them up.
+/// Asks something whose answer can give an agent rights, send to a provider or
+/// delete work. It always shows in the window with the keyboard on the button
+/// that does nothing, because a system's dialog can start elsewhere. On macOS,
+/// Space presses the last button. Each answer carries what it stands for, so a
+/// list that varies cannot mix them up.
 pub fn ask<T: 'static>(
     title: &str,
     detail: &str,
@@ -42,7 +42,19 @@ pub fn ask<T: 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> impl Future<Output = Option<T>> + use<T> {
-    let mut buttons = vec![PromptButton::cancel("Cancel")];
+    ask_or("Cancel", title, detail, answers, window, cx)
+}
+
+/// Like `ask`, with `keep` on the button that does nothing.
+pub fn ask_or<T: 'static>(
+    keep: &'static str,
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, T)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    let mut buttons = vec![PromptButton::cancel(keep)];
     let mut meanings = vec![None];
     for (label, meaning) in answers {
         buttons.push(PromptButton::new(label));

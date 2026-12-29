@@ -1,7 +1,8 @@
 use super::*;
 
 enum History {
-    List(saved::Page, Vec<saved::Saved>),
+    // A page, then the chats asked for by key and those found.
+    List(saved::Page, Vec<String>, Vec<saved::Saved>),
     Transcript(saved::Saved, saved::Transcript),
 }
 
@@ -66,7 +67,7 @@ impl Axio {
         if let Some((run, request)) = review {
             (run, request).hash(&mut state);
         } else {
-            chat.note.is_empty().hash(&mut state);
+            chat.has_draft().hash(&mut state);
             (chat.agent.latest_id, chat.agent.running()).hash(&mut state);
             chat.agent
                 .turn_review
@@ -189,6 +190,9 @@ impl Axio {
                     return self.act(Command::CopyAnswer(i), window, cx);
                 }
                 (Some("doctor"), None, None) => return self.act(Command::Doctor, window, cx),
+                (Some("access"), None, None) => return self.act(Command::Access, window, cx),
+                (Some("key"), None, None) => return self.act(Command::MissingKey, window, cx),
+                (Some("chatgpt"), None, None) => return self.act(Command::SignIn, window, cx),
                 (Some("details"), Some(i), None) => {
                     if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i) {
                         answer.details = !answer.details;
@@ -702,7 +706,7 @@ impl Axio {
             self.fail("This chat is unavailable. Refresh the list after it becomes ready.");
             return;
         }
-        let keys = self.project().organized_keys();
+        let keys = self.project().wanted_chats();
         let archived = self.archived;
         // A chat listed for its name alone may hold no match to show.
         let matched = requested.as_ref().is_some_and(|row| {
@@ -744,9 +748,9 @@ impl Axio {
                         saved::list(&exe, &root, filter.as_ref(), offset)?
                     };
                     let organized = saved::selected(&exe, &root, &keys)?;
-                    Ok(History::List(rows, organized))
+                    Ok(History::List(rows, keys, organized))
                 }
-                Some(s) if keys.contains(&drafts::fingerprint(s.id.as_bytes())) => {
+                Some(s) if keys.contains(&s.key) => {
                     saved::transcript_selected(&exe, &root, &s.id, lookup.as_ref())
                         .map(|text| History::Transcript(s, text))
                 }
@@ -771,7 +775,7 @@ impl Axio {
                             app.fail(e);
                         }
                     }
-                    Ok(History::List(rows, organized)) => {
+                    Ok(History::List(rows, asked, organized)) => {
                         let current = app.index == index
                             && archived == app.archived
                             && (!replies || p.reply_search)
@@ -796,7 +800,7 @@ impl Axio {
                         let newer = rows.offset > 0;
                         let older = rows.offset_for(saved::Direction::Older).is_some();
                         let paged = newer || older;
-                        p.organized = organized;
+                        p.found_chats(&asked, organized);
                         if let Some(search) = search {
                             p.saved_matches = Some((search, rows));
                         } else {

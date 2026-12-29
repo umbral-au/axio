@@ -5,6 +5,7 @@ pub(crate) use model::filtered_matches;
 mod pane;
 
 use crate::markdown::{BOLD, Block, CODE, Kind};
+use crate::pictures::Source;
 use crate::transcript::Reading;
 use gpui::{App, Entity, Focusable, Pixels, Window, px};
 use model::Document;
@@ -60,6 +61,7 @@ struct State {
     messages: RefCell<Vec<(Range<usize>, bool)>>,
     links: Rc<Signal<Vec<String>>>,
     changes: Rc<Signal<bool>>,
+    pictures: RefCell<Vec<Source>>,
 }
 impl State {
     fn changed(&self, edited: bool) {
@@ -86,6 +88,10 @@ impl Editor {
             changes: state.changes.clone(),
             state,
         }
+    }
+    /// The pictures that the user pasted since the last call.
+    pub fn take_pictures(&self, _: &App) -> Vec<Source> {
+        self.state.pictures.take()
     }
     pub fn text(&self) -> String {
         self.raw.borrow().text.clone()
@@ -172,7 +178,8 @@ impl Editor {
     }
     pub fn prompt_range(&self) -> Option<Range<usize>> {
         let d = self.raw.borrow();
-        (d.mode == 3 && d.marked.is_none()).then(|| d.range())
+        // The scratchpad takes words as well as a prompt does.
+        (matches!(d.mode, 0 | 3) && d.marked.is_none()).then(|| d.range())
     }
     pub fn complete_path(&self, revision: u64, before: &str, value: &str) -> bool {
         let changed = self.raw.borrow_mut().complete_path(revision, before, value);
@@ -194,7 +201,7 @@ impl Editor {
     }
     pub fn draft_stamp(&self) -> u64 {
         let d = self.raw.borrow();
-        if d.mode == 3 && d.marked.is_none() && self.state.focused.get() {
+        if matches!(d.mode, 0 | 3) && d.marked.is_none() && self.state.focused.get() {
             d.stamp
         } else {
             0
@@ -207,25 +214,6 @@ impl Editor {
         self.raw.borrow_mut().insert(words);
         self.state.changed(true);
         true
-    }
-    #[cfg(feature = "voice-demo")]
-    pub fn dictate(&self, stamp: u64, words: &str) -> bool {
-        let d = self.raw.borrow();
-        let mut value = String::from(words);
-        if d.range().is_empty() {
-            if d.text[..d.caret].ends_with(char::is_alphanumeric)
-                && words.starts_with(char::is_alphanumeric)
-            {
-                value.insert(0, ' ');
-            }
-            if d.text[d.caret..].starts_with(char::is_alphanumeric)
-                && words.ends_with(char::is_alphanumeric)
-            {
-                value.push(' ');
-            }
-        }
-        drop(d);
-        self.insert(stamp, &value)
     }
     pub fn line(&self) -> usize {
         self.raw.borrow().position().0

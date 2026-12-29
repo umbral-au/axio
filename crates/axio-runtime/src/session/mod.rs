@@ -28,10 +28,11 @@ use std::fs::{File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use axio_core::{Event, Item, ItemId, Status, Stop};
+use axio_core::{Event, Item, ItemId, Picture, Status, Stop};
 use serde::{Deserialize, Serialize};
 
 mod blobs;
+mod delete;
 #[cfg(test)]
 mod fault;
 mod format;
@@ -44,6 +45,7 @@ use crate::files::{Digest, Seen};
 use crate::outputs::{Budget, Outputs};
 use crate::reasoning::Level;
 use crate::usage::Spent;
+pub use delete::{Contents, Keep};
 use format::Entry;
 pub use history::{Branch, Ending, FileEdit, Point, SETTLED, TurnChanges};
 use storage::Access;
@@ -89,6 +91,8 @@ pub enum Body {
         model: Option<String>,
         attachments: String,
         reads: Vec<Seen>,
+        /// Their files are in the store's blob directory.
+        pictures: Vec<Picture>,
     },
     /// A finished item, in transcript order. A `done` result of a file
     /// call also names the file and the content the call left the model
@@ -273,6 +277,11 @@ pub enum Error {
     Exists,
     /// A branch was to follow a record the session does not have.
     NoRecord,
+    /// The session is not as it was when its deletion was asked for.
+    Changed,
+    /// The session is deleted, but some of its files are still there. The
+    /// next [`Store::finish_deletions`] tries again.
+    Unfinished(io::Error),
 }
 
 impl fmt::Display for Error {
@@ -297,6 +306,13 @@ impl fmt::Display for Error {
             Error::InvalidId => f.write_str("the session id is not valid"),
             Error::Exists => f.write_str("a session with this id already exists"),
             Error::NoRecord => f.write_str("the session has no such record"),
+            Error::Changed => f.write_str("the session changed in the meantime"),
+            Error::Unfinished(error) => {
+                write!(
+                    f,
+                    "some files of the deleted session are still there: {error}"
+                )
+            }
         }
     }
 }
@@ -304,7 +320,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Error::Io(error) => Some(error),
+            Error::Io(error) | Error::Unfinished(error) => Some(error),
             _ => None,
         }
     }
@@ -474,11 +490,6 @@ impl Store {
         &self.blobs
     }
 
-    /// Stores `bytes` durably under their SHA-256 `digest`.
-    pub fn put_blob(&self, digest: Digest, bytes: &[u8]) -> Result<(), Error> {
-        blobs::put(&self.blobs, digest, bytes, self.durable()).map_err(Error::from)
-    }
-
     /// Loads and verifies the bytes for `digest`, or returns `Ok(None)` if absent.
     pub fn get_blob(&self, digest: Digest) -> Result<Option<Vec<u8>>, Error> {
         blobs::get(&self.blobs, digest).map_err(Error::from)
@@ -547,6 +558,10 @@ impl Store {
         let path = self.path(id, "jsonl")?;
         storage::directory(&self.dir, true)?;
         let lock = self.lock(id)?;
+        // The end of its deletion takes all that has this id.
+        if self.path(id, delete::GONE)?.symlink_metadata().is_ok() {
+            return Err(Error::Exists);
+        }
         let file = match storage::open(&path, Access::New) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 return Err(Error::Exists);
@@ -595,11 +610,37 @@ impl Store {
         self.open_checked(id, Some(expected))
     }
 
+    /// Runs `between` before the lock, for a test of what can happen there.
+    #[cfg(test)]
+    fn open_after(&self, id: &str, between: impl FnOnce()) -> Result<(Log, Writer), Error> {
+        self.open_with(id, None, between)
+    }
+
     fn open_checked(&self, id: &str, expected: Option<Digest>) -> Result<(Log, Writer), Error> {
+        self.open_with(id, expected, || ())
+    }
+
+    fn open_with(
+        &self,
+        id: &str,
+        expected: Option<Digest>,
+        between: impl FnOnce(),
+    ) -> Result<(Log, Writer), Error> {
         let path = self.path(id, "jsonl")?;
         storage::directory(&self.dir, false)?;
-        let mut file = storage::open(&path, Access::Existing)?;
+        // A session that is not there gets no lock file.
+        drop(storage::open(&path, Access::Existing)?);
+        between();
         let lock = self.lock(id)?;
+        // A deletion can have come first, and what it deleted must not be
+        // written to.
+        let mut file = match storage::open(&path, Access::Existing) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.remove_lock(id)?;
+                return Err(error.into());
+            }
+            file => file?,
+        };
         let mut bytes = Vec::new();
         if let Some(version) = expected {
             bytes = snapshot_bytes(&file)?;
@@ -977,7 +1018,21 @@ impl Writer {
         reads: &[Seen],
         model: Option<&str>,
     ) -> Result<u64, Error> {
-        let seq = self.append(&Entry::Prompt(text, attachments, reads, model))?;
+        self.prompt_with_pictures(text, attachments, reads, model, &[])
+    }
+
+    /// Records a prompt and what is known about its pictures. Their files
+    /// have to be in the store before, so the log never names one that was
+    /// not kept.
+    pub fn prompt_with_pictures(
+        &mut self,
+        text: &str,
+        attachments: &str,
+        reads: &[Seen],
+        model: Option<&str>,
+        pictures: &[Picture],
+    ) -> Result<u64, Error> {
+        let seq = self.append(&Entry::Prompt(text, attachments, reads, model, pictures))?;
         self.items.clear();
         Ok(seq)
     }

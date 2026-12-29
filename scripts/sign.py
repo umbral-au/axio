@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import subprocess
@@ -34,6 +35,9 @@ DEVELOPER_ID = ("anchor apple generic and certificate 1[field.1.2.840.113635.100
 # Signing writes these. Everything else must match the release run's build.
 TICKET = "Contents/CodeResources"
 SEALS = {TICKET, "Contents/_CodeSignature/CodeResources"}
+# The hardened runtime keeps the microphone from an app without this. Only the
+# app asks for it, so the commands that `axio` runs get nothing from Axio.
+ENTITLEMENTS = rehearse.ROOT / "desktop/Release.entitlements"
 # Apple's approval can take a while to reach the server that hands it out.
 TRIES, PAUSE = 5, 30
 
@@ -111,7 +115,7 @@ def seal(candidate, sha, identity, work):
     axio, app = unpacked(candidate, sha, work / "built")
     must("Could not sign axio.", *code, "--identifier", "au.umbral.axio", axio)
     shutil.copy2(axio, app / mac_app.ENGINE)
-    must("Could not sign the app.", *code, app)
+    must("Could not sign the app.", *code, "--entitlements", ENTITLEMENTS, app)
     # One submission covers both, since Apple approves each program in it.
     both = work / "both"
     both.mkdir()
@@ -198,8 +202,15 @@ def sign(run, candidate, signed, sha, identity, profile):
     shutil.rmtree(work)
 
 
+def permissions(code):
+    text = must(f"Could not read what {code.name} may do.",
+                "codesign", "--display", "--entitlements", "-", "--xml", code)
+    return plistlib.loads(text.encode()) if text.strip() else {}
+
+
 def approved(code, team):
-    """Refuse code without this team's signature and Apple's approval."""
+    """Refuse code without this team's signature and Apple's approval, or with
+    other permissions than Axio signs it with."""
     must(f"{code.name} has no valid Developer ID signature from the expected team.",
          "codesign", "--verify", "--strict", "--deep",
          f'-R={DEVELOPER_ID} and certificate leaf[subject.OU] = "{team}"', code)
@@ -208,6 +219,9 @@ def approved(code, team):
     if code.suffix == ".app":
         must(f"{code.name} does not carry Apple's approval.", "xcrun", "stapler", "validate", code)
         must(f"macOS would refuse {code.name}.", "spctl", "--assess", "--type", "execute", code)
+    wanted = plistlib.loads(ENTITLEMENTS.read_bytes()) if code.suffix == ".app" else {}
+    if permissions(code) != wanted:
+        raise ValueError(f"{code.name} was signed with other permissions. Sign it again.")
 
 
 def bare(program):

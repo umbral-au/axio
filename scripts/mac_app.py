@@ -15,7 +15,9 @@ PROGRAM = "Contents/MacOS/Axio"
 ENGINE = "Contents/Helpers/axio"
 NOTICES = f"Contents/Resources/{notices.NAME}"
 # The app keeps its licences when somebody moves it out of the folder.
-PARTS = ("Contents/Info.plist", "Contents/Resources/LICENSE", NOTICES)
+# The last two are for what dictation adds, which no package lists.
+PARTS = ("Contents/Info.plist", "Contents/Resources/LICENSE", NOTICES,
+         "Contents/Resources/Speech licences.txt", "Contents/Resources/Spelling list.txt")
 README = """{name} {version}
 
 Move {name}.app to your Applications folder, then open it. It needs a

@@ -31,6 +31,10 @@ pub struct Options<'a> {
     /// Standing instructions, sent before the tools and input so every
     /// request of a session shares them as a prefix. Not blank.
     pub instructions: Option<&'a str>,
+    /// The most web searches and pages the provider may open for this
+    /// request, or `None` to offer none. At least 1. A ChatGPT plan takes no
+    /// such limit, so there the reader of the reply must hold it.
+    pub searches: Option<u32>,
 }
 
 /// A tool the model may call. The parameters are a JSON Schema object.
@@ -41,14 +45,43 @@ pub struct Function<'a> {
     pub parameters: &'a Value,
 }
 
+/// A picture as the request carries it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Image {
+    /// `image/png` or `image/jpeg`.
+    pub media_type: &'static str,
+    /// The file in standard base64.
+    pub data: String,
+}
+
+impl Image {
+    pub(crate) fn valid(&self) -> bool {
+        matches!(self.media_type, "image/png" | "image/jpeg")
+            && !self.data.is_empty()
+            && self
+                .data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    }
+}
+
 /// One item of the transcript, in order.
 #[derive(Clone, Copy, Debug)]
 pub enum Input<'a> {
     User(&'a str),
+    /// User text about the pictures before it. The Chat Completions
+    /// encoder refuses it.
+    Shown {
+        images: &'a [Image],
+        text: &'a str,
+    },
     Assistant(&'a str),
     /// Reasoning from an earlier reply of the same model, replayed with
     /// its encrypted content.
     Reasoning(&'a Reasoning),
+    /// A web search of an earlier reply, sent back as it came. The Chat
+    /// Completions encoder refuses it.
+    Search(&'a Value),
     /// The text of an earlier reply's reasoning, which a Chat Completions
     /// request can send back on the assistant message that follows it.
     /// The Responses encoder refuses it.
@@ -92,6 +125,7 @@ fn encode_body(
     plan: bool,
 ) -> Result<Vec<u8>, Error> {
     check(options, tools, input)?;
+    let searching = options.searches.is_some();
 
     #[derive(Serialize)]
     struct Namespace<'a> {
@@ -106,7 +140,10 @@ fn encode_body(
     #[serde(untagged)]
     enum Tools<'a> {
         Flat(&'a [Function<'a>]),
+        Searching(Searching<'a>),
         Grouped([Namespace<'a>; 1]),
+        Indexed([IndexSearch; 1]),
+        IndexedGrouped(IndexSearch, Namespace<'a>),
     }
 
     #[derive(Serialize)]
@@ -127,6 +164,9 @@ fn encode_body(
         #[serde(skip_serializing_if = "Option::is_none")]
         tools: Option<Tools<'a>>,
         input: Transcript<'a>,
+        // What is left changes from step to step, so it comes last.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max_tool_calls: Option<u32>,
     }
 
     #[derive(Serialize)]
@@ -137,6 +177,12 @@ fn encode_body(
         summary: Option<&'static str>,
     }
 
+    let namespace = Namespace {
+        kind: "namespace",
+        name: TOOL_NAMESPACE,
+        description: "Axio workspace tools",
+        tools,
+    };
     let body = Body {
         model: options.model,
         prompt_cache_key: options.cache_key,
@@ -147,25 +193,23 @@ fn encode_body(
             effort: options.effort,
             summary: options.reasoning.then_some("auto"),
         }),
-        include: if options.reasoning {
-            &["reasoning.encrypted_content"]
-        } else {
-            &[]
+        include: match (options.reasoning, searching && !plan) {
+            (true, true) => &["reasoning.encrypted_content", SEARCH_SOURCES],
+            (true, false) => &["reasoning.encrypted_content"],
+            (false, true) => &[SEARCH_SOURCES],
+            (false, false) => &[],
         },
         instructions: options.instructions,
-        tools: if tools.is_empty() {
-            None
-        } else if plan {
-            Some(Tools::Grouped([Namespace {
-                kind: "namespace",
-                name: TOOL_NAMESPACE,
-                description: "Axio workspace tools",
-                tools,
-            }]))
-        } else {
-            Some(Tools::Flat(tools))
+        tools: match (searching, plan) {
+            (true, false) => Some(Tools::Searching(Searching(tools))),
+            (true, true) if tools.is_empty() => Some(Tools::Indexed([INDEX_SEARCH])),
+            (true, true) => Some(Tools::IndexedGrouped(INDEX_SEARCH, namespace)),
+            (false, _) if tools.is_empty() => None,
+            (false, true) => Some(Tools::Grouped([namespace])),
+            (false, false) => Some(Tools::Flat(tools)),
         },
         input: Transcript(input, plan),
+        max_tool_calls: options.searches.filter(|_| !plan),
     };
     let mut writer = Bounded(Vec::new());
     match serde_json::to_writer(&mut writer, &body) {
@@ -185,6 +229,7 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
         && options.cache_key.is_none_or(valid_id)
         && options.max_output_tokens >= 16
         && options.effort.is_none_or(word)
+        && options.searches != Some(0)
         && options
             .instructions
             .is_none_or(|text| !text.trim().is_empty())
@@ -203,8 +248,14 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
     for item in input {
         let fine = match *item {
             Input::User(text) => !text.trim().is_empty(),
+            Input::Shown { images, text } => {
+                !text.trim().is_empty() && images.iter().all(Image::valid)
+            }
             Input::Assistant(_) => true,
             Input::Reasoning(reasoning) => valid_id(&reasoning.id) && reasoning.encrypted.is_some(),
+            Input::Search(item) => {
+                item["type"] == "web_search_call" && item["id"].as_str().is_some_and(valid_id)
+            }
             Input::Thought(_) => false,
             Input::Call { call_id, name, .. } => valid_id(call_id) && valid_id(name),
             Input::Output { call_id, .. } => valid_id(call_id),
@@ -249,6 +300,53 @@ impl Serialize for Function<'_> {
     }
 }
 
+/// A plan's web search, which reads OpenAI's index and no live page.
+#[derive(Serialize)]
+struct IndexSearch {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    external_web_access: bool,
+}
+
+const INDEX_SEARCH: IndexSearch = IndexSearch {
+    kind: "web_search",
+    external_web_access: false,
+};
+
+/// Asks for the pages a search found beside its words.
+const SEARCH_SOURCES: &str = "web_search_call.action.sources";
+
+/// The provider's web search, then Axio's own tools.
+struct Searching<'a>(&'a [Function<'a>]);
+
+impl Serialize for Searching<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Wire {
+            #[serde(rename = "type")]
+            kind: &'static str,
+            user_location: Location,
+        }
+        #[derive(Serialize)]
+        struct Location {
+            #[serde(rename = "type")]
+            kind: &'static str,
+        }
+        let mut seq = serializer.serialize_seq(Some(self.0.len() + 1))?;
+        seq.serialize_element(&Wire {
+            kind: "web_search",
+            // Without a location the provider assumes the United States.
+            user_location: Location {
+                kind: "approximate",
+            },
+        })?;
+        for tool in self.0 {
+            seq.serialize_element(tool)?;
+        }
+        seq.end()
+    }
+}
+
 struct Transcript<'a>(&'a [Input<'a>], bool);
 
 impl Serialize for Transcript<'_> {
@@ -276,7 +374,7 @@ impl Serialize for WireInput<'_> {
         enum Wire<'a> {
             Message {
                 role: &'static str,
-                content: &'a str,
+                content: Content<'a>,
             },
             Reasoning {
                 id: &'a str,
@@ -296,13 +394,18 @@ impl Serialize for WireInput<'_> {
             },
         }
         match self.0 {
+            Input::Search(item) => return item.serialize(serializer),
             Input::User(content) => Wire::Message {
                 role: "user",
-                content,
+                content: Content::Text(content),
+            },
+            Input::Shown { images, text } => Wire::Message {
+                role: "user",
+                content: Content::Shown(images, text),
             },
             Input::Assistant(content) => Wire::Message {
                 role: "assistant",
-                content,
+                content: Content::Text(content),
             },
             Input::Reasoning(reasoning) => Wire::Reasoning {
                 id: &reasoning.id,
@@ -326,6 +429,36 @@ impl Serialize for WireInput<'_> {
             }
         }
         .serialize(serializer)
+    }
+}
+
+/// A message's text, or pictures and the text about them.
+enum Content<'a> {
+    Text(&'a str),
+    Shown(&'a [Image], &'a str),
+}
+
+impl Serialize for Content<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Part<'a> {
+            InputImage { image_url: String },
+            InputText { text: &'a str },
+        }
+        match *self {
+            Content::Text(text) => serializer.serialize_str(text),
+            Content::Shown(images, text) => {
+                let mut seq = serializer.serialize_seq(Some(images.len() + 1))?;
+                for image in images {
+                    seq.serialize_element(&Part::InputImage {
+                        image_url: format!("data:{};base64,{}", image.media_type, image.data),
+                    })?;
+                }
+                seq.serialize_element(&Part::InputText { text })?;
+                seq.end()
+            }
+        }
     }
 }
 

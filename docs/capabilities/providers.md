@@ -1320,7 +1320,11 @@ router is set out in
   once. `chatgpt_reports_non_stream_success_without_exposing_headers_or_bodies`
   checks safe diagnostics and
   `chatgpt_callback_clears_the_query_without_claiming_success` checks
-  the return page sent to the browser.
+  the return page sent to the browser. Axio Desktop starts the same
+  sign-in from a click. `tests/cli/auth.rs` checks that nothing opens
+  without the word that the click sends, `desktop/src/sign_in.rs` that a
+  closed window ends the attempt, and `desktop/tests/window/sign_in.rs`
+  goes through the dialogs with a made-up tool.
   `crates/axio-runtime/src/provider/tests/plan/completion.rs` covers a
   final event without repeated output, empty text deltas, annotations,
   repeated progress and extra metadata after text is visible. It checks
@@ -1513,9 +1517,13 @@ router is set out in
   1. A rejection naming the tool leads to one resend without it.
   2. The resend is disclosed.
 - **Verification.** Scripted provider fixture
-- **Stage.** 14 · **Status.** Deferred: Axio does not send provider-hosted
-  tools in its first releases; web access uses its own tools (TOOL-024,
-  TOOL-025). Revisit if provider-hosted tools are adopted. ·
+- **Stage.** 14 · **Status.** Deferred. The one provider-hosted tool Axio
+  sends is [web search](../architecture.md#web-search), and only in a chat
+  where the user switched it on (TOOL-024). A provider that refuses such a
+  request ends the turn, and the message says that the search may be why
+  (`a_refused_request_says_that_the_search_may_be_why`,
+  `a_failed_search_says_what_the_user_can_do`). Sending it again
+  without the search would answer a different question unasked. ·
   **Docs.** [Tools](../target-architecture.md#tools)
 
 ## PRV-063 · Usage-limit errors with reset times

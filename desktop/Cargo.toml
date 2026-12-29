@@ -1,6 +1,6 @@
 [package]
 name = "axio-desktop"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition = "2024"
 rust-version = "1.100"
 publish = false
@@ -11,14 +11,16 @@ portable-ui = []
 navigation-trial = []
 window-trial = ["portable-ui", "navigation-trial"]
 audio-fixtures = ["portable-ui", "voice-local"]
-voice-demo = []
 voice-integrated = ["voice-local"]
-voice-local = ["voice-demo", "dep:libloading"]
+voice-local = ["dep:libloading"]
 
 [dependencies]
+dictation = { path = "dictation" }
 libloading = { version = "0.8.9", optional = true }
 serde_json = "1"
 sha2 = "0.11"
+# GPUI brings this version along. Only the formats that people paste or drop.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 unicode-segmentation = "1"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 pulldown-cmark = { version = "=0.13.4", default-features = false }
@@ -39,6 +41,14 @@ windows-sys = { version = "0.61", features = [
 [profile.dev]
 debug = 0
 incremental = false
+
+# Sound is converted while it arrives, and the speech model is hashed before
+# each use. Without optimization both are too slow for that.
+[profile.dev.package.dictation]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
 
 [profile.ship]
 inherits = "release"

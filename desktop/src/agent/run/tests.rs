@@ -7,16 +7,18 @@ fn about(mode: Mode) -> About {
     About {
         mode,
         prompt: "check\nthe build".into(),
+        shown: Vec::new(),
         project: "sample".into(),
         session: None,
         used: "Sample model".into(),
         started: SystemTime::now(),
+        web_search: false,
         known: true,
     }
 }
 
 fn made(data: &Path) -> Run {
-    Run::create(data, &about(Mode::Review)).unwrap().0
+    Run::create(data, &about(Mode::Review), &[]).unwrap().0
 }
 
 fn turns(data: &Path) -> Vec<PathBuf> {
@@ -24,6 +26,30 @@ fn turns(data: &Path) -> Vec<PathBuf> {
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .collect()
+}
+
+#[test]
+fn a_turns_pictures_wait_in_its_folder_and_go_with_it() {
+    use crate::pictures::sample;
+    let data = fixture();
+    let pictures = [sample(8), sample(6)];
+    let mut run = Run::create(&data, &about(Mode::Review), &pictures)
+        .unwrap()
+        .0;
+    for (number, picture) in [(1, &pictures[0]), (2, &pictures[1])] {
+        let path = run.file(&format!("picture-{number}"));
+        assert_eq!(fs::read(&path).unwrap(), &*picture.bytes);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+        }
+    }
+    let (mut second, about, _) = Run::attach(run.dir()).unwrap();
+    assert_eq!(about.shown, [(8, 4), (6, 4)]);
+    run.remove();
+    second.remove();
+    assert!(turns(&data).is_empty());
 }
 
 #[test]
@@ -49,7 +75,7 @@ fn a_turns_folder_is_private_and_says_what_was_asked() {
         fs::set_permissions(run.dir(), fs::Permissions::from_mode(0o770)).unwrap();
         assert!(Run::attach(run.dir()).is_err());
         fs::set_permissions(data.join("runs"), fs::Permissions::from_mode(0o770)).unwrap();
-        assert!(Run::create(&data, &about).is_err());
+        assert!(Run::create(&data, &about, &[]).is_err());
     }
 }
 
@@ -60,7 +86,7 @@ fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
     let (place, data) = (fixture(), fixture());
     let link = place.join("linked");
     symlink(&*data, &link).unwrap();
-    let mut run = Run::create(&link, &about(Mode::Review)).unwrap().0;
+    let mut run = Run::create(&link, &about(Mode::Review), &[]).unwrap().0;
     let made = data.join("runs").join(run.id());
     assert!(made.join("about").exists());
     run.leave();
@@ -70,7 +96,7 @@ fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
     // The folder it leads to has to be the user's own.
     fs::set_permissions(&*data, fs::Permissions::from_mode(0o770)).unwrap();
     for refused in [
-        Run::create(&link, &about(Mode::Review)).err(),
+        Run::create(&link, &about(Mode::Review), &[]).err(),
         left(&link).err(),
     ] {
         assert!(refused.unwrap().to_string().contains("Other users"));
@@ -80,7 +106,7 @@ fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
     fs::rename(data.join("runs"), place.join("runs")).unwrap();
     symlink(place.join("runs"), data.join("runs")).unwrap();
     for refused in [
-        Run::create(&link, &about(Mode::Review)).err(),
+        Run::create(&link, &about(Mode::Review), &[]).err(),
         left(&link).err(),
     ] {
         let said = refused.unwrap().to_string();
@@ -188,7 +214,7 @@ fn a_window_that_closes_does_not_choose_for_one_that_stays() {
 fn sent(data: &Path, ago: Duration) -> Run {
     let mut about = about(Mode::Alone);
     about.started -= ago;
-    Run::create(data, &about).unwrap().0
+    Run::create(data, &about, &[]).unwrap().0
 }
 
 #[test]
@@ -514,7 +540,7 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
         (None, "Not run"),
     ] {
         let data = fixture();
-        let (run, mut record, _errors) = Run::create(&data, &about(Mode::Review)).unwrap();
+        let (run, mut record, _errors) = Run::create(&data, &about(Mode::Review), &[]).unwrap();
         let call = json!({"type":"tool_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make\"}"});
         for event in [
             json!({"type":"turn.started","session":"local-one","version":1}),
@@ -542,6 +568,89 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
     }
 }
 
+/// A turn of this version that stopped being followed while it asked `event`.
+fn asking(data: &Path, mode: Mode, event: &Value) -> (PathBuf, File) {
+    let started = json!({"type":"turn.started","session":"bay","version":1});
+    super::super::tests::left_behind(data, Some(mode), None, &[started, event.clone()])
+}
+
+#[test]
+fn the_longest_change_fits_in_the_record_with_every_byte_escaped() {
+    let data = fixture();
+    let preview = "\"\\".repeat(512 * 1024);
+    let ask = |preview: &str| json!({"type":"desktop.review","request":1,"tool":"edit_file","path":"a","preview":preview});
+    assert!(ask(&preview).to_string().len() > 2 * preview.len());
+    let (dir, _engine) = asking(&data, Mode::Review, &ask(&preview));
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "the question", |a| {
+        assert_ne!(a.last().status, "From another version of Axio");
+        a.pending_review().is_some()
+    });
+    assert!(agent.pending_review().unwrap().1.preview == preview);
+
+    // A longer one has to come from another version.
+    let (dir, _engine) = asking(&data, Mode::Review, &ask(&format!("{preview}+")));
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "a problem", |a| {
+        a.last().status == "From another version of Axio"
+    });
+    assert!(agent.pending_review().is_none());
+}
+
+#[test]
+fn only_a_turn_that_works_alone_can_ask_about_part_of_a_change() {
+    let part = super::super::tests::shortened("a.txt", 3);
+    for (mode, kept) in [
+        (Mode::Review, false),
+        (Mode::Alone, false),
+        (Mode::Alone, true),
+    ] {
+        let data = fixture();
+        let (dir, _engine) = asking(&data, mode, &part);
+        if kept {
+            fs::write(dir.join("keep"), choice(0)).unwrap();
+        }
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        if mode == Mode::Review {
+            wait(&mut agent, "a problem", |a| {
+                a.last().status == "From another version of Axio"
+            });
+            assert!(agent.pending_review().is_none());
+            continue;
+        }
+        wait(&mut agent, "the question", |a| a.pending_review().is_some());
+        assert_eq!(agent.approve_unasked(|_| false), kept);
+        assert_eq!(dir.join("answer-1").exists(), kept);
+        assert_eq!(agent.held().is_some(), !kept);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_event_that_is_too_long_ends_the_turn_and_says_so() {
+    let dir = fixture();
+    let mut agent = Agent::default();
+    let script = format!(
+        r#"printf '{{"type":"turn.started","session":"local-one","version":1}}\n'
+           head -c {} /dev/zero | tr '\0' x; echo; sleep 60"#,
+        super::super::LIMIT + 1
+    );
+    let cmd = super::super::tests::stand_in(&dir, &script);
+    agent.start(cmd, Mode::Alone, String::new(), "go").unwrap();
+    finish(&mut agent);
+    let answer = agent.last();
+    assert_eq!(
+        (answer.status, answer.label()),
+        ("Event too long", "Failed")
+    );
+    assert!(answer.cause.contains("too long"), "{}", answer.cause);
+    assert!(answer.cause.contains("ended the turn"), "{}", answer.cause);
+    assert!(turns(&dir.join("data")).is_empty());
+}
+
 fn wait(agent: &mut Agent, what: &str, ready: impl Fn(&mut Agent) -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     while !ready(agent) {
@@ -559,7 +668,7 @@ fn finish(agent: &mut Agent) {
 mod whole_turns {
     use super::*;
     use crate::agent::command;
-    use crate::agent::tests::{alone_turn, awaiting, finish_alone, stand_in};
+    use crate::agent::tests::{alone_turn, awaiting, finish_alone, stand_in, whole_turn};
     use crate::project::Fixture;
 
     const STARTED: &str = r#"printf '{"type":"turn.started","session":"local-one","version":1}\n'"#;
@@ -591,6 +700,52 @@ mod whole_turns {
         finish(&mut agent);
         assert_eq!(agent.last().status, "Stopped");
         assert!(turns(&dir.join("data")).is_empty());
+    }
+
+    #[test]
+    fn a_turn_that_ends_while_axio_asks_about_closing_is_there_next_time() {
+        let lines: String = whole_turn("local-one", "Done.")
+            .iter()
+            .map(|event| format!("printf '%s\\n' '{event}'; "))
+            .collect();
+        // A script cannot hold the lock. So it leaves its mark last, or the turn
+        // could seem to have ended before it printed anything.
+        let script = format!(r#"{lines} echo held > "$run/lock""#);
+        for quits in [false, true] {
+            let dir = fixture();
+            let folders = || turns(&dir.join("data"));
+            let mut agent = Agent::default();
+            let send = |agent: &mut Agent| {
+                agent
+                    .start(stand_in(&dir, &script), Mode::ReadOnly, String::new(), "go")
+                    .unwrap();
+                agent.ask(true);
+                finish(agent);
+                assert_eq!(folders().len(), 1);
+            };
+            send(&mut agent);
+            assert_eq!(agent.last().status, "Complete");
+            // Axio stays open and shows it.
+            agent.ask(false);
+            assert!(folders().is_empty());
+
+            send(&mut agent);
+            if quits {
+                agent.quit()
+            } else {
+                agent.leave()
+            }
+            drop(agent);
+            let [turn] = &folders()[..] else {
+                panic!("the turn is gone");
+            };
+            assert!(!turn.join("stop").exists() && !turn.join("keep").exists());
+            let mut next = Agent::default();
+            next.attach(turn).unwrap();
+            finish(&mut next);
+            assert_eq!(next.last().status, "Complete");
+            assert!(folders().is_empty());
+        }
     }
 
     #[test]
@@ -639,7 +794,10 @@ mod whole_turns {
     fn still_waits(agent: &mut Agent) {
         for _ in 0..40 {
             agent.pump();
-            assert!(!agent.approve_alone(|_| false), "it approved the question");
+            assert!(
+                !agent.approve_unasked(|_| false),
+                "it approved the question"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(agent.pending_review().is_some());
@@ -792,7 +950,7 @@ mod whole_turns {
         // What comes after it was the user's choice when they quit.
         pending(&mut next, 2);
         assert!(next.held().is_none() && next.alone());
-        assert!(next.approve_alone(|_| false));
+        assert!(next.approve_unasked(|_| false));
         quit(next);
         ended(&real);
         assert_eq!(real.count(), 2, "it did not work on after that");
@@ -807,7 +965,7 @@ mod whole_turns {
         let calls = json!([counted("a"), counted("b")]);
         let mut agent = alone_turn(&dir, &link, calls, &[]);
         pending(&mut agent, 1);
-        assert!(agent.approve_alone(|_| false));
+        assert!(agent.approve_unasked(|_| false));
         quit(agent);
         let found = left(&link).unwrap();
         let mut next = Agent::default();
@@ -843,7 +1001,7 @@ mod whole_turns {
                 json!([counted("a"), counted("b"), counted("c")]),
             );
             pending(&mut agent, 1);
-            assert!(agent.approve_alone(|_| false));
+            assert!(agent.approve_unasked(|_| false));
             pending(&mut agent, 2);
             crash(agent);
             std::thread::sleep(Duration::from_millis(600));
@@ -852,7 +1010,7 @@ mod whole_turns {
             let mut next = real.follow();
             pending(&mut next, 2);
             assert!(!next.alone());
-            assert!(!next.approve_alone(|_| false), "nobody let it go on");
+            assert!(!next.approve_unasked(|_| false), "nobody let it go on");
             let run = next.held().unwrap();
             if goes_on {
                 assert!(!next.go_on(run + 1).unwrap());
@@ -862,7 +1020,7 @@ mod whole_turns {
                 assert_eq!(real.count(), 1);
                 assert!(approve(&mut next, 2));
                 wait(&mut next, "the end", |a| {
-                    a.approve_alone(|_| false);
+                    a.approve_unasked(|_| false);
                     !a.running()
                 });
                 assert_eq!(next.last().status, "Complete", "{}", next.last().cause);

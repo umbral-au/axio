@@ -34,6 +34,8 @@ pub(super) fn chat(row: &Value) -> io::Result<Option<String>> {
 fn update(
     data: &Path,
     change: Option<(&Path, bool, Option<String>)>,
+    // Returns whether it changed the entry.
+    edit: impl Fn(&mut Entry) -> bool,
     now: u64,
 ) -> io::Result<Vec<Entry>> {
     let dir = data.join(FILE.0).join("index");
@@ -67,7 +69,9 @@ fn update(
                 changed = true;
                 continue;
             }
-            entries.push(Entry { path, chat, time });
+            let mut entry = Entry { path, chat, time };
+            changed |= edit(&mut entry);
+            entries.push(entry);
         }
     }
     if let Some((path, add, chat)) = change {
@@ -104,7 +108,7 @@ fn update(
 }
 
 pub fn load(data: &Path, now: u64) -> io::Result<Vec<Entry>> {
-    update(data, None, now)
+    update(data, None, |_| false, now)
 }
 
 pub fn remember(
@@ -116,12 +120,37 @@ pub fn remember(
     update(
         data,
         Some((path, true, session.map(|id| fingerprint(id.as_bytes())))),
+        |_| false,
         now,
     )
 }
 
+/// Lets go of a chat that is being deleted, and keeps its project's shortcut.
+/// Returns whether one led to the chat.
+pub(super) fn leave_chat(data: &Path, key: &str, now: u64) -> io::Result<bool> {
+    let left = std::cell::Cell::new(false);
+    let leave = |entry: &mut Entry| {
+        let own = entry.chat.take_if(|chat| chat == key).is_some();
+        left.set(left.get() || own);
+        own
+    };
+    update(data, None, leave, now).map(|_| left.get())
+}
+
+/// Leads the project's shortcut to a chat again that was not deleted.
+pub(super) fn return_to(data: &Path, root: &Path, key: &str, now: u64) -> io::Result<()> {
+    let lead = |entry: &mut Entry| {
+        let own = entry.path == root && entry.chat.is_none();
+        if own {
+            entry.chat = Some(key.to_owned());
+        }
+        own
+    };
+    update(data, None, lead, now).map(drop)
+}
+
 pub fn forget(data: &Path, path: &Path, now: u64) -> io::Result<Vec<Entry>> {
-    update(data, Some((path, false, None)), now)
+    update(data, Some((path, false, None)), |_| false, now)
 }
 
 use crate::{Axio, Context, PromptButton, PromptLevel, Window, saved, work};
@@ -340,7 +369,7 @@ impl Axio {
                 if can_switch
                     && p.selected == selected
                     && !p.work.chats[chat].archived
-                    && (own || p.chat().note.is_empty())
+                    && (own || !p.chat().has_draft())
                     && p.chat().follow_ups.is_empty()
                     && !p.chat().has_messages()
                     && p.chat().agent.session.is_none()

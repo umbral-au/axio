@@ -6,6 +6,10 @@ use std::time::{Duration, Instant};
 
 #[path = "runs/listing.rs"]
 mod listing;
+#[path = "runs/pictures.rs"]
+mod pictures;
+#[path = "runs/web_search.rs"]
+mod web_search;
 
 /// Longer than the engine takes to look for an answer several times.
 const A_WHILE: Duration = Duration::from_millis(600);
@@ -369,6 +373,98 @@ fn working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice(
     allow(&turn.dir, 1);
     assert_eq!(result(&turn.end())["outcome"], "completed");
     assert!(w.work().join("task.txt").exists());
+}
+
+/// A turn that replaces a file whose lines end as they do on Windows, too
+/// many to show.
+fn too_long(w: &Workspace, prepare: impl FnOnce(&Path)) -> Turn {
+    w.put("work/task.txt", &TIDE.repeat(LINES));
+    let read = json!({"tool_call":{"id":"r","name":"read_file","arguments":{"path":"task.txt"}}});
+    alone(w, json!([[read, write()], [{"text":"finished"}]]), prepare)
+}
+
+const TIDE: &str = "low \"tide\"\r\n";
+const LINES: usize = super::desktop::PREVIEW / TIDE.len();
+
+/// Checks that a question shows only whole lines and counts the rest.
+fn assert_shortened(asked: &Value) {
+    // An app that knows no shortened question must not take one for whole.
+    assert!(asked["preview"].is_null(), "it looks like a whole change");
+    let part = asked["part"].as_str().unwrap();
+    assert!(part.len() <= super::desktop::PREVIEW && part.len() > 1_000_000);
+    let shown = part.matches("-low \"tide\"\n\\ CRLF\n").count();
+    assert_eq!(part.lines().count(), 3 + 2 * shown, "a line was cut");
+    // The new line comes last, so it is not shown either.
+    assert_eq!(asked["omitted"], LINES - shown + 1);
+}
+
+#[test]
+fn working_alone_makes_a_change_of_any_length() {
+    let w = Workspace::new();
+    let mut turn = too_long(&w, |dir| keep(dir, 0));
+    let events = turn.end();
+    let result = result(&events);
+    assert_eq!(result["refusals"], json!([]));
+    assert_eq!(result["outcome"], "completed", "{}", turn.errors());
+    assert_shortened(&turn.asked(1));
+    assert_eq!(
+        fs::read_to_string(w.work().join("task.txt")).unwrap(),
+        "green\r\n"
+    );
+}
+
+#[test]
+fn the_record_names_a_long_new_file_without_its_text() {
+    let w = Workspace::new();
+    // Each of these takes four bytes in an event.
+    let text = "\"\\".repeat(100 * 1024);
+    let write = |path: &str| {
+        let arguments = json!({"path":path,"content":text});
+        json!([{"tool_call":{"id":"file","name":"write_file","arguments":arguments}}])
+    };
+    let named = |events: &[Value]| -> Value {
+        let call = events
+            .iter()
+            .find(|e| e["type"] == "item.completed" && e["item"]["type"] == "tool_call");
+        serde_json::from_str(call.unwrap()["item"]["arguments"].as_str().unwrap()).unwrap()
+    };
+    let mut turn = begin(&w, "alone", write("made.txt"), &[]);
+    let events = turn.end();
+    assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
+    assert!(fs::read_to_string(w.work().join("made.txt")).unwrap() == text);
+    assert_eq!(named(&events), json!({"path":"made.txt"}));
+
+    // Other programs that read the events still get all of it.
+    let script = json!({"replies":[write("other.txt"), [{"text":"finished"}]]});
+    w.put("script.json", &script.to_string());
+    let output = axio_in(&w, &["--print", "--json", "change"])
+        .env(SCRIPT, w.0.join("script.json"))
+        .output()
+        .unwrap();
+    let events: Vec<_> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(named(&events)["content"] == text);
+}
+
+#[test]
+fn a_long_change_waits_like_any_other_when_nobody_let_the_turn_go_on() {
+    let w = Workspace::new();
+    let path = w.work().join("task.txt");
+    let mut turn = too_long(&w, |_| {});
+    assert_shortened(&turn.asked(1));
+    std::thread::sleep(A_WHILE);
+    assert!(working(&turn.dir), "{}", turn.errors());
+    assert!(!turn.dir.join("answer-1").exists());
+    let before = fs::read_to_string(&path).unwrap();
+    assert!(before == TIDE.repeat(LINES));
+    // The file is compared as a whole, also where it was not shown.
+    fs::write(&path, before + "high\n").unwrap();
+    allow(&turn.dir, 1);
+    turn.end();
+    assert!(fs::read_to_string(&path).unwrap().ends_with("high\n"));
 }
 
 #[test]

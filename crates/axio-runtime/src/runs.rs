@@ -5,6 +5,10 @@
 //! which refuses a folder that others can open. It holds:
 //!
 //! - `about`: what to do, as JSON. [`FORMAT`] says how to read the folder.
+//!   `web_search` is `true` when the user switched the provider's search on
+//!   for the chat, which a turn that works without asking never has.
+//! - `picture-N`: the prompt's pictures, from 1. `about` lists the
+//!   digest and size of each in the same order.
 //! - `record` and `errors`: the engine's standard output and error, which
 //!   Desktop opens as files, so nothing is lost when nobody is reading.
 //! - `lock`: held by the engine while it lives. The system lets go of it
@@ -23,13 +27,15 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use axio_core::Picture;
 use serde_json::Value;
 
+use crate::pictures;
 use crate::places::Places;
 use crate::session::storage::{self, Access};
 
@@ -122,6 +128,8 @@ pub struct Run {
     dir: PathBuf,
     mode: Mode,
     prompt: String,
+    pictures: Vec<Picture>,
+    web_search: bool,
     _lock: File,
 }
 
@@ -159,6 +167,32 @@ fn read(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
         return Err(refuse("a file in the turn's folder is too long"));
     }
     Ok(Some(bytes))
+}
+
+/// The pictures that `listed` describes, by their digests. Each has to be the
+/// file Desktop listed and one that Axio sends, or the turn does not start.
+fn shown(dir: &Path, listed: &Value) -> io::Result<Vec<Picture>> {
+    if listed.is_null() {
+        return Ok(Vec::new());
+    }
+    let listed = listed
+        .as_array()
+        .filter(|listed| listed.len() <= pictures::EACH_PROMPT)
+        .ok_or_else(|| refuse("the turn's folder is not complete"))?;
+    let changed = || refuse("a picture of this turn is missing or damaged");
+    let mut found = Vec::with_capacity(listed.len());
+    for (index, entry) in listed.iter().enumerate() {
+        let path = dir.join(format!("picture-{}", index + 1));
+        let bytes = read(&path, pictures::BYTES as u64)
+            .map_err(|_| changed())?
+            .ok_or_else(changed)?;
+        let picture = pictures::read(&bytes).map_err(|_| changed())?;
+        if entry["sha256"] != picture.key {
+            return Err(changed());
+        }
+        found.push(picture);
+    }
+    Ok(found)
 }
 
 /// Takes the lock of a folder no engine has used.
@@ -208,15 +242,28 @@ impl Run {
             Some("alone") => Mode::Alone,
             _ => return Err(refuse("the turn's folder is not complete")),
         };
+        let web_search = match &about["web_search"] {
+            Value::Null => false,
+            Value::Bool(on) => *on,
+            _ => return Err(refuse("the turn's folder is not complete")),
+        };
+        if web_search && mode == Mode::Alone {
+            return Err(refuse(
+                "a turn that works without asking cannot search the web",
+            ));
+        }
         let prompt = about["prompt"]
             .as_str()
             .ok_or_else(|| refuse("the turn's folder is not complete"))?
             .to_owned();
+        let pictures = shown(&dir, &about["pictures"])?;
         Ok(Run {
             _lock: lock(&dir.join("lock"))?,
             dir,
             mode,
             prompt,
+            pictures,
+            web_search,
         })
     }
 
@@ -226,6 +273,16 @@ impl Run {
 
     pub fn prompt(&self) -> &str {
         &self.prompt
+    }
+
+    /// The prompt's pictures with their files.
+    pub fn pictures(&self) -> &[Picture] {
+        &self.pictures
+    }
+
+    /// Whether the user switched web search on for the chat.
+    pub fn web_search(&self) -> bool {
+        self.web_search
     }
 
     /// Whether the turn has to stop, because someone asked for that or
@@ -295,6 +352,8 @@ pub struct Sent {
     pub known: bool,
     pub project: Option<String>,
     pub at: Option<SystemTime>,
+    /// The session the turn continues.
+    session: Option<String>,
 }
 
 /// A turn as a process that does not run it sees it.
@@ -338,11 +397,45 @@ fn sent(dir: &Path) -> Option<Sent> {
     Some(Sent {
         known: about["format"] == FORMAT,
         project: about["project"].as_str().map(str::to_owned),
+        session: about["session"].as_str().map(str::to_owned),
         at: at.and_then(|at| UNIX_EPOCH.checked_add(at)),
     })
 }
 
+/// Deletes the folders of a session's ended turns, which hold its prompts,
+/// pictures and replies until Desktop has shown them. `step` comes before
+/// each.
+pub(crate) fn forget(
+    data: &Path,
+    session: &str,
+    step: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    for turn in all(data)? {
+        if turn.session().as_deref() != Some(session) || turn.state() != State::Ended {
+            continue;
+        }
+        step()?;
+        match fs::remove_dir_all(&turn.dir) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            removed => removed?,
+        }
+    }
+    Ok(())
+}
+
 impl Seen {
+    fn session(&self) -> Option<String> {
+        if let Some(session) = self.sent.as_ref().and_then(|sent| sent.session.clone()) {
+            return Some(session);
+        }
+        // The engine says first which session it began.
+        let mut line = String::new();
+        let record = self.record().ok()?.take(ABOUT_LIMIT);
+        BufReader::new(record).read_line(&mut line).ok()?;
+        let started: Value = serde_json::from_str(&line).ok()?;
+        started["session"].as_str().map(str::to_owned)
+    }
+
     pub fn state(&self) -> State {
         // Desktop starts the engine at once, unless it died before that.
         let unused = || {

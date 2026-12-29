@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 
 extern void axio_text_changed(void *context, bool edited);
+extern bool axio_names_picture(const char *path);
 
 // The undo stack and reading position of one buffer while another is shown.
 @interface AxioHistory : NSObject
@@ -33,6 +34,7 @@ extern void axio_text_changed(void *context, bool edited);
 @property(nonatomic, copy) NSString *combineBase;
 @property(nonatomic, copy) NSData *fileDrop;
 @property(nonatomic) uint64_t dropStamp;
+@property(nonatomic) BOOL picturePasted;
 @end
 
 static BOOL fileDrag(id<NSDraggingInfo> info) {
@@ -41,6 +43,23 @@ static BOOL fileDrag(id<NSDraggingInfo> info) {
         [types containsObject:@"NSFilenamesPboardType"] ||
         [types containsObject:@"com.apple.pasteboard.promised-file-url"] ||
         [types containsObject:@"com.apple.NSFilePromiseItemMetaData"];
+}
+
+// Whether a paste is for the app to read as pictures. Text goes first, but a
+// copied file also brings its name as text.
+static BOOL holdsPictures(NSPasteboard *board) {
+    NSArray<NSPasteboardItem *> *items=board.pasteboardItems;
+    NSUInteger files=0;
+    for (NSPasteboardItem *item in items) {
+        NSString *name=[item stringForType:NSPasteboardTypeFileURL];
+        if (!name) continue;
+        NSString *path=[NSURL URLWithString:name].path;
+        if (!path || !axio_names_picture(path.fileSystemRepresentation)) return NO;
+        files++;
+    }
+    if (files) return files==items.count;
+    return ![board availableTypeFromArray:@[NSPasteboardTypeString]] &&
+        [board canReadItemWithDataConformingToTypes:@[@"public.image"]];
 }
 
 @implementation AxioTextView {
@@ -308,6 +327,27 @@ static BOOL fileDrag(id<NSDraggingInfo> info) {
     [self replaceRange:NSMakeRange(0,self.string.length) withDraft:draft];
     _recallStamp=_stamp;
     return YES;
+}
+- (BOOL)takesPictures:(NSPasteboard *)board {
+    return _draft && !_field && self.editable && !self.hasMarkedText && holdsPictures(board);
+}
+- (BOOL)pastePictures:(NSPasteboard *)board {
+    if (![self takesPictures:board]) return NO;
+    _picturePasted=YES;
+    if (_context) axio_text_changed(_context,false);
+    return YES;
+}
+- (void)paste:(id)sender {
+    if (![self pastePictures:NSPasteboard.generalPasteboard]) [super paste:sender];
+}
+// Without this the menu item and its key are off while no text is copied.
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return (item.action==@selector(paste:) && [self takesPictures:NSPasteboard.generalPasteboard]) ||
+        [super validateUserInterfaceItem:item];
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    return (item.action==@selector(paste:) && [self takesPictures:NSPasteboard.generalPasteboard]) ||
+        [super validateMenuItem:item];
 }
 - (void)moveUp:(id)sender {
     if (![self recall:YES]) [super moveUp:sender];
@@ -653,6 +693,13 @@ void axio_mark_saved(void *view) {
     if (text.combineBase) text.combineBase=text.string;
 }
 
+bool axio_take_picture(void *view) {
+    AxioTextView *text=textView(view);
+    BOOL pasted=text.picturePasted;
+    text.picturePasted=NO;
+    return pasted;
+}
+
 // The foreground loop first asks for the length, then consumes the bytes.
 size_t axio_take_drop(void *view, void *buffer, size_t capacity) {
     AxioTextView *text=textView(view);
@@ -680,9 +727,13 @@ const char *axio_take_base(void *view) {
 
 // A result belongs to one uninterrupted selection in a focused prompt.
 // Moving away and back, including undo, cannot revive a stale result.
+// The scratchpad takes words as well as a prompt does.
+static bool takesWords(AxioTextView *text) {
+    return text.draft && !text.field && text.editable;
+}
 uint64_t axio_draft_stamp(void *view) {
     AxioTextView *text=textView(view);
-    return text.agent && text.editable && text.window.firstResponder==text &&
+    return takesWords(text) && text.window.firstResponder==text &&
         !text.hasMarkedText && text.selectedRanges.count==1 ? text.stamp : 0;
 }
 bool axio_draft_insert(void *view, uint64_t stamp, const char *s, size_t length) {
@@ -698,7 +749,7 @@ bool axio_draft_insert(void *view, uint64_t stamp, const char *s, size_t length)
 // in a particular revision, independent of the dictation focus stamp.
 bool axio_prompt_range(void *view, size_t *start, size_t *end) {
     AxioTextView *text=textView(view);
-    if (!text.agent || !text.editable || text.hasMarkedText || text.selectedRanges.count!=1) return false;
+    if (!takesWords(text) || text.hasMarkedText || text.selectedRanges.count!=1) return false;
     NSRange range=text.selectedRange;
     *start=[[text.string substringToIndex:range.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     *end=*start+[[text.string substringWithRange:range] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
@@ -918,7 +969,7 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor
     text.draft=mode==0||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
     [text updateDragTypeRegistration];
-    text.accessibilityLabel=mode==30?@"Commit title, date or ID":mode==29?@"Terminal name":mode==28?@"Commit message":mode==27?@"New branch name":mode==26?@"Local branch":mode==25?@"Note for the agent":mode==24?@"Branch, folder or commit":mode==23?@"Search symbols in this file":mode==22?@"Search choices for this chat":mode==21?@"New path for this file":mode==20?@"New folder path":mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
+    text.accessibilityLabel=mode==31?@"Dictation words":mode==30?@"Commit title, date or ID":mode==29?@"Terminal name":mode==28?@"Commit message":mode==27?@"New branch name":mode==26?@"Local branch":mode==25?@"Note for the agent":mode==24?@"Branch, folder or commit":mode==23?@"Search symbols in this file":mode==22?@"Search choices for this chat":mode==21?@"New path for this file":mode==20?@"New folder path":mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
     NSColor *bg=text.draft?[NSColor colorWithSRGBRed:27/255. green:29/255. blue:35/255. alpha:1]:
         [NSColor colorWithSRGBRed:18/255. green:20/255. blue:26/255. alpha:1];
     text.backgroundColor=bg;
@@ -973,26 +1024,6 @@ void axio_review_lines(void *view, const uint8_t *marks, size_t count) {
 }
 
 // Separate adjacent words at a caret, without changing literal selection replacements.
-bool axio_dictate(void *view, uint64_t stamp, const char *s, size_t length) {
-    if (!stamp || stamp!=axio_draft_stamp(view)) return false;
-    AxioTextView *text=textView(view);
-    NSRange range=text.selectedRange;
-    NSString *words=axioBufferText(s,length);
-    if (!words.length) return false;
-    NSCharacterSet *letters=NSCharacterSet.alphanumericCharacterSet;
-    if (!range.length && range.location &&
-        [letters characterIsMember:[text.string characterAtIndex:range.location-1]] &&
-        [letters characterIsMember:[words characterAtIndex:0]]) {
-        words=[@" " stringByAppendingString:words];
-    }
-    if (!range.length && range.location<text.string.length &&
-        [letters characterIsMember:[text.string characterAtIndex:range.location]] &&
-        [letters characterIsMember:[words characterAtIndex:words.length-1]]) {
-        words=[words stringByAppendingString:@" "];
-    }
-    return axio_draft_insert(view,stamp,words.UTF8String,[words lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
-}
-
 void axio_select_output(void *view) {
     AxioTextView *text=textView(view);
     if (!text.editable) text.selectedRange=NSMakeRange(0,text.string.length);

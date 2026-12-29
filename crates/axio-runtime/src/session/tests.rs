@@ -6,15 +6,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axio_core::script::{self, Step};
 use axio_core::summary;
-use axio_core::{Effect, Entry, History, Item, Prompt, Reason, Status, Stop, Tool};
+use axio_core::{Effect, Entry, Found, History, Item, Prompt, Reason, Source, Status, Stop, Tool};
 
 use super::fault::{Fault, Journal, Op};
 use super::format::crc32c;
 use super::{Body, Checkpoint, Error, FORMAT, Listed, Log, Record, Store, Writer, storage};
 use crate::usage::{self, Spent, Usage};
 
+mod delete;
 mod history;
 mod listing;
+mod pictures;
 mod reads;
 mod undo;
 
@@ -65,6 +67,19 @@ fn call(call_id: &str, name: &str, arguments: &str) -> Item {
     }
 }
 
+fn search(query: &str, found: Found, pages: usize) -> Item {
+    Item::Search {
+        query: query.into(),
+        found,
+        sources: (0..pages)
+            .map(|n| {
+                let url = format!("https://example.com/notes_({n})?q=✓");
+                Source::new(&url, ["", "All \"notes\" ✓"][n % 2]).unwrap()
+            })
+            .collect(),
+    }
+}
+
 /// One item of every kind and every tool result status.
 fn every_item() -> Vec<Item> {
     vec![
@@ -74,6 +89,10 @@ fn every_item() -> Vec<Item> {
         Item::Reasoning {
             text: "thinking".into(),
         },
+        search("newest example release", Found::Done, 2),
+        search("example \"notes\"", Found::Failed, 0),
+        search("example notes", Found::Later, 0),
+        search("", Found::Done, 1),
         call("c1", "read_file", r#"{"path":"a.txt"}"#),
         result("c1", Status::Running, ""),
         result("c1", Status::Done, "contents"),
@@ -148,6 +167,7 @@ fn records_of_every_kind_survive_a_reopen() {
             model: None,
             attachments: String::new(),
             reads: Vec::new(),
+            pictures: Vec::new(),
             text: "Fix the \"bug\"\n".into()
         }
     );
@@ -396,7 +416,8 @@ fn a_newer_format_opens_read_only_and_unchanged() {
                     model: None,
                     attachments: String::new(),
                     text: "hi".into(),
-                    reads: Vec::new()
+                    reads: Vec::new(),
+                    pictures: Vec::new()
                 },
             },
             Record {
@@ -449,6 +470,59 @@ fn unknown_kinds_open_as_placeholders_and_the_log_stays_writable() {
     let log = store.read("unknown").unwrap();
     assert_eq!(log.records.len(), 6);
     assert_eq!(log.committed, 6);
+}
+
+/// A log can be edited by hand or damaged in a way its checksum misses, so
+/// a page is checked again before anything can link to it.
+#[test]
+fn a_recorded_search_is_checked_again_when_it_is_read() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    fs::create_dir(store.dir()).unwrap();
+    let mut bytes = header(FORMAT, "pages").into_bytes();
+    let pages = r#"[{"url":"javascript:alert(1)","title":"Run"},
+        {"url":"https://user:secret@example.com/","title":"Sign in"},
+        {"url":"https://example.com/a","title":"\u202eTwo\nlines"},
+        {"url":"https://example.com/b"}]"#
+        .replace('\n', "");
+    for (seq, body) in [
+        format!(r#"{{"type":"web_search","query":"x","status":"done","sources":{pages}}}"#),
+        r#"{"type":"web_search","query":"x","status":"queued"}"#.into(),
+        r#"{"type":"web_search","query":"x","status":"running"}"#.into(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let seq = seq as u64 + 1;
+        bytes.extend(line(seq, Some(seq - 1), "item", body).bytes());
+    }
+    fs::write(log_path(&store, "pages"), &bytes).unwrap();
+    let log = store.read("pages").unwrap();
+    assert_eq!(log.damage, None);
+    assert_eq!(
+        items(&log),
+        [
+            Item::Search {
+                query: "x".into(),
+                found: Found::Done,
+                sources: vec![
+                    Source::new("https://example.com/a", "Two lines").unwrap(),
+                    Source::new("https://example.com/b", "").unwrap(),
+                ],
+            },
+            Item::Search {
+                query: "x".into(),
+                found: Found::Running,
+                sources: Vec::new(),
+            },
+        ]
+    );
+    assert_eq!(
+        log.records[1].body,
+        Body::Unknown {
+            kind: "item".into()
+        }
+    );
 }
 
 /// What a scripted session asks the writer to do.
@@ -709,6 +783,7 @@ fn each_step_is_committed_before_the_next_starts_and_before_tools_run() {
             model: None,
             attachments: String::new(),
             reads: Vec::new(),
+            pictures: Vec::new(),
             text: "read a.txt".into()
         }
     );
@@ -1149,6 +1224,7 @@ fn spent(purpose: &str, input: u64, cost: Option<u64>) -> Spent {
             cache_read: Some(input / 2),
             cache_write: None,
             reasoning: Some(4),
+            searches: None,
         }),
         cost,
     }

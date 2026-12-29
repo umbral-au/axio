@@ -6,13 +6,15 @@
 //! A script is a JSON object with a `replies` array. Each reply is an
 //! array of steps, each an object with one key: `text` or `reasoning`
 //! with a string, `tool_call` with an `id`, a `name` and `arguments` (an
-//! object, or its JSON text as a string), `pause_ms` with a number, or
-//! `fail` with `true`.
+//! object, or its JSON text as a string), `web_search` with a `query` and
+//! `sources`, each a `url` and a `title`, `pause_ms` with a number, or `fail`
+//! with `true`.
 
 use std::fs::File;
 use std::io::Read;
 use std::time::Duration;
 
+use axio_core::Source;
 use axio_core::script::Step;
 use serde_json::Value;
 
@@ -72,6 +74,12 @@ fn step_of(step: &Value) -> Option<Step> {
         "reasoning" => Step::Reasoning(value.as_str()?.into()),
         "pause_ms" => Step::Pause(Duration::from_millis(value.as_u64()?)),
         "fail" if value == &Value::Bool(true) => Step::Fail,
+        "web_search" => Step::Search {
+            query: value.get("query")?.as_str()?.into(),
+            sources: (value.get("sources")?.as_array()?.iter())
+                .map(|page| Source::new(page["url"].as_str()?, page["title"].as_str()?))
+                .collect::<Option<_>>()?,
+        },
         "tool_call" => {
             let call = value.as_object()?;
             let arguments = match call.get("arguments")? {

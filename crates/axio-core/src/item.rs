@@ -1,4 +1,4 @@
-use crate::Stop;
+use crate::{Found, Source, Stop};
 
 /// Identifies an item within its turn. Ids increase in start order.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -18,6 +18,7 @@ pub enum Kind {
     Steer,
     Message,
     Reasoning,
+    Search,
     ToolCall,
     ToolResult,
 }
@@ -32,6 +33,13 @@ pub enum Item {
     Message { text: String },
     /// Model reasoning. Hosts decide whether to show it.
     Reasoning { text: String },
+    /// A web search the provider ran itself while it wrote the reply. The
+    /// query is what the model looked for, and empty when it opened a page.
+    Search {
+        query: String,
+        found: Found,
+        sources: Vec<Source>,
+    },
     /// A request to run a tool. The arguments are complete only once the
     /// provider completes the item. A call still open when its reply ends
     /// was cut off with the reply and is never run.
@@ -96,6 +104,14 @@ impl Item {
         }
     }
 
+    pub fn search() -> Self {
+        Item::Search {
+            query: String::new(),
+            found: Found::Running,
+            sources: Vec::new(),
+        }
+    }
+
     pub fn tool_call(call_id: impl Into<String>, name: impl Into<String>) -> Self {
         Item::ToolCall {
             call_id: call_id.into(),
@@ -109,6 +125,7 @@ impl Item {
             Item::Steer { .. } => Kind::Steer,
             Item::Message { .. } => Kind::Message,
             Item::Reasoning { .. } => Kind::Reasoning,
+            Item::Search { .. } => Kind::Search,
             Item::ToolCall { .. } => Kind::ToolCall,
             Item::ToolResult { .. } => Kind::ToolResult,
         }
@@ -117,6 +134,7 @@ impl Item {
     pub(crate) fn content_mut(&mut self) -> &mut String {
         match self {
             Item::Steer { text } | Item::Message { text } | Item::Reasoning { text } => text,
+            Item::Search { query, .. } => query,
             Item::ToolCall { arguments, .. } => arguments,
             Item::ToolResult { output, .. } => output,
         }

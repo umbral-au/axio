@@ -19,7 +19,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--asked" => asked(handle, cx).await,
         "--place" => place(handle, cx).await,
         "--after" => after(handle, cx).await,
-        "--commands" => commands(handle, cx).await,
+        "--commands" => {
+            commands(handle, cx).await;
+            #[cfg(target_os = "linux")]
+            saves_a_key(handle, cx).await;
+        }
+        "--ends" => ends(handle, cx).await,
+        "--quit" => quit(handle, cx).await,
+        "--back" => back(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -158,7 +165,16 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     close(handle, cx);
-    list_key(handle, cx, "tab");
+    continues(handle, cx, 1).await;
+    assert!(runs().iter().all(|turn| !turn.join("keep").exists()));
+    leaves(handle, cx, 2).await;
+}
+
+// Accepts that unsaved work is lost, and waits for the question about agents.
+async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+    for _ in 0..choice {
+        list_key(handle, cx, "tab");
+    }
     list_key(handle, cx, "enter");
     let end = Instant::now() + Duration::from_secs(3);
     loop {
@@ -174,15 +190,16 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         }
         assert!(Instant::now() < end, "nothing asked about the agents");
     }
-    assert!(runs().iter().all(|turn| !turn.join("keep").exists()));
-    leaves(handle, cx, 2).await;
 }
 
+// The folders of the turns, oldest first.
 fn runs() -> Vec<PathBuf> {
-    std::fs::read_dir(crate::drafts::data_dir().unwrap().join("runs"))
+    let mut found: Vec<_> = std::fs::read_dir(crate::drafts::data_dir().unwrap().join("runs"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .collect()
+        .collect();
+    found.sort();
+    found
 }
 
 fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &str) {
@@ -504,6 +521,216 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert!(folder("shore").join(file).exists(), "{file}");
         std::fs::remove_file(folder("shore").join(file)).unwrap();
     }
+    allows(handle, cx).await;
+}
+
+// A command that the user allows runs again by itself, until they take that
+// back.
+async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::wait_for_answer;
+    let shell = |id: &str, command: &str| json!({"tool_call":{"id":id,"name":"shell","arguments":{"command":command}}});
+    let same = "echo tide >> again.txt";
+    let calls = json!([
+        shell("a", same),
+        shell("b", same),
+        shell("c", "echo reef"),
+        shell("d", same)
+    ]);
+    script(calls);
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("again");
+            app.act(Command::Ask, w, cx);
+        })
+        .unwrap();
+    asks(handle, cx).await;
+    draw(handle, cx);
+    press(handle, cx, "allow-command");
+    assert!(
+        handle.read_with(cx, |app, _| !app.confirming).unwrap(),
+        "allowed before it was read"
+    );
+    ready(handle, cx).await;
+    for accept in [false, true] {
+        press(handle, cx, "allow-command");
+        handle
+            .update(cx, |app, w, _| {
+                assert!(app.confirming && w.has_active_prompt())
+            })
+            .unwrap();
+        assert!(!folder("shore").join("again.txt").exists());
+        draw(handle, cx);
+        answer(handle, cx, usize::from(accept)).await;
+        wait_for_answer(handle, cx).await;
+        if !accept {
+            ready(handle, cx).await;
+        }
+    }
+    until(handle, cx, "the other command", |app| {
+        let review = app.project().chat().agent.pending_review();
+        review.is_some_and(|(_, review)| review.preview == "echo reef")
+    })
+    .await;
+    let written = || std::fs::read_to_string(folder("shore").join("again.txt")).unwrap();
+    assert_eq!(written().lines().count(), 2);
+    let (turn, request) = question(handle, cx).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::ForgetAllowed, w, cx);
+            app.act(Command::DecideAction(turn, request, false), w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "the question again", |app| {
+        let review = app.project().chat().agent.pending_review();
+        review.is_some_and(|(_, review)| review.preview == same)
+    })
+    .await;
+    let (turn, request) = question(handle, cx).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::DecideAction(turn, request, false), w, cx)
+        })
+        .unwrap();
+    finish(handle, cx).await;
+    assert_eq!(written().lines().count(), 2);
+    std::fs::remove_file(folder("shore").join("again.txt")).unwrap();
+}
+
+// Only where the key goes to the trial's own data folder. Elsewhere it would
+// reach the user's key store.
+#[cfg(target_os = "linux")]
+async fn saves_a_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let provider = crate::api_key::provider("opencode-go").unwrap();
+    let asks = async |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| app.act(Command::ApiKey(provider), w, cx))
+            .unwrap();
+        until(handle, cx, "the key question", |app| app.confirming).await;
+        draw(handle, cx);
+    };
+    asks(cx).await;
+    answer(handle, cx, 0).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let made_up = "test-0123456789-abcdef".to_owned();
+            app.change_key(provider, Some(made_up), w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "the saved key", |app| {
+        app.notice.text.contains("OpenCode Go key saved")
+    })
+    .await;
+    asks(cx).await;
+    answer(handle, cx, 2).await;
+    until(handle, cx, "the removed key", |app| {
+        app.notice.text.contains("OpenCode Go key removed")
+    })
+    .await;
+}
+
+// A turn worked alone, Axio crashed, and its next change is too long to show
+// whole. No engine runs: the record says what one would have written.
+pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let dir = crate::drafts::data_dir().unwrap().join("runs/000000000001");
+    let mut folders = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+    folders.recursive(true).create(&dir).unwrap();
+    let root = handle
+        .read_with(cx, |app, _| app.project().root.clone())
+        .unwrap();
+    let file = |name: &str, text: String| {
+        use std::io::Write;
+        let mut file = crate::disk::create(&dir.join(name)).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+        file
+    };
+    let about = json!({"format":1,"mode":"alone","prompt":"raise the tide","project":root,
+        "session":null,"used":"","started":1});
+    file("about", about.to_string());
+    let part = "-low\n".repeat(400);
+    let events = [
+        json!({"type":"turn.started","session":"local-one","version":1}),
+        json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"write_file",
+            "path":"wave.txt","part":part,"omitted":12_345}),
+    ];
+    file("record", events.map(|e| format!("{e}\n")).concat());
+    let engine = file("lock", "held\n".into());
+    engine.lock().unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().dock = None;
+            app.project_mut().chat_mut().agent.attach(&dir).unwrap();
+            app.watch_work(w, cx);
+        })
+        .unwrap();
+    asks(handle, cx).await;
+    draw(handle, cx);
+    let (turn, request) = question(handle, cx).unwrap();
+    let choose = |cx: &mut AsyncApp, command: Command| {
+        handle
+            .update(cx, |app, w, cx| app.act(command, w, cx))
+            .unwrap();
+        draw(handle, cx);
+    };
+    let press = |cx: &mut AsyncApp| {
+        for down in [true, false] {
+            super::interaction::press_approve(handle, cx, down, 1);
+        }
+        draw(handle, cx);
+    };
+    let asked_again = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.confirming).unwrap();
+    let answered = || dir.join("answer-1").exists();
+
+    // No card, so there is nothing to approve before the part is open.
+    choose(cx, Command::DecideAction(turn, request, true));
+    assert!(!asked_again(cx) && !answered());
+
+    choose(cx, Command::ReviewAction(turn, request, true));
+    ready(handle, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            let shown = &app.transcript.raw.borrow().text;
+            for words in [
+                "Review part of the changes to wave.txt",
+                "Its last lines are not shown here",
+                "12,345 more lines are not shown.",
+            ] {
+                assert!(shown.contains(words), "the review does not say: {words}");
+            }
+        })
+        .unwrap();
+    press(cx);
+    assert!(asked_again(cx) && !answered(), "applied without a warning");
+    answer(handle, cx, 0).await;
+    assert!(!answered(), "Cancel applied it");
+
+    // Going on approves only what comes after it.
+    choose(cx, Command::GoOn(turn));
+    assert!(!asked_again(cx) && !answered(), "going on applied it");
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().agent.held(), Some(turn));
+        })
+        .unwrap();
+
+    ready(handle, cx).await;
+    press(cx);
+    answer(handle, cx, 1).await;
+    let reply: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("answer-1")).unwrap()).unwrap();
+    assert_eq!(reply, json!({"request":1,"allow":true}));
+
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent = Default::default()
+        })
+        .unwrap();
+    engine.unlock().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    draw(handle, cx);
+    eprintln!("Part of a change passed.");
 }
 
 // Started with the project, after a crash while its turn worked alone.
@@ -734,6 +961,117 @@ async fn after(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the engine", |app| {
         app.project().chat().agent.history.last().unwrap().status == "Thinking"
             && app.project().chat().agent.alone()
+    })
+    .await;
+}
+
+// Each turn ends while Axio asks about closing, so the answer can come before
+// anybody has read what it did. The next launch has to say so.
+async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    if std::env::args().nth(5).is_some() {
+        let said = listed(handle, cx, 2).await;
+        assert_eq!(said, "While Axio was closed: 2 finished.");
+        list_key(handle, cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                let last = app.project().chat().agent.history.last().unwrap();
+                assert_eq!((last.status, last.text.as_str()), ("Complete", "Finished."));
+            })
+            .unwrap();
+        return;
+    }
+    open(handle, cx, "shore");
+    send(handle, cx, "sixth", 2, json!([write("sixth.txt")])).await;
+    asks(handle, cx).await;
+    close(handle, cx);
+    ends_now(handle, cx, runs().pop().unwrap()).await;
+    list_key(handle, cx, "escape");
+    super::interaction::wait_for_answer(handle, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().agent.history[0].status, "Complete");
+        })
+        .unwrap();
+    until(handle, cx, "the folder to go", |_| runs().is_empty()).await;
+
+    script(json!([write("seventh.txt")]));
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("seventh");
+            app.act(Command::Ask, w, cx);
+        })
+        .unwrap();
+    asks(handle, cx).await;
+    open(handle, cx, "reef");
+    send(handle, cx, "eighth", 2, json!([write("eighth.txt")])).await;
+    asks(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert(THOUGHT);
+        })
+        .unwrap();
+    let turns = runs();
+    assert_eq!(turns.len(), 2);
+    close(handle, cx);
+    ends_now(handle, cx, turns[0].clone()).await;
+    continues(handle, cx, 1).await;
+    ends_now(handle, cx, turns[1].clone()).await;
+    leaves(handle, cx, 2).await;
+}
+
+// Keep and quit is for someone who would lose a draft. A turn that ended while
+// Axio offered it stays for the next launch, also when Axio then has to ask
+// about another agent.
+async fn quit(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let beside = std::env::args().nth(5).is_some();
+    open(handle, cx, "shore");
+    let file = if beside { "tenth.txt" } else { "ninth.txt" };
+    send(handle, cx, "ninth", 2, json!([write(file)])).await;
+    asks(handle, cx).await;
+    let turn = runs().pop().unwrap();
+    if beside {
+        open(handle, cx, "reef");
+        send(handle, cx, "tenth", 2, json!([write("eleventh.txt")])).await;
+        asks(handle, cx).await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert(THOUGHT);
+        })
+        .unwrap();
+    close(handle, cx);
+    ends_now(handle, cx, turn).await;
+    if beside {
+        continues(handle, cx, 2).await;
+        leaves(handle, cx, 1).await;
+    }
+    leaves(handle, cx, 2).await;
+}
+
+async fn back(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let said = listed(handle, cx, 1).await;
+    assert_eq!(said, "While Axio was closed: 1 finished.");
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().root.ends_with("shore"));
+            let last = app.project().chat().agent.history.last().unwrap();
+            assert_eq!((last.status, last.text.as_str()), ("Complete", "Finished."));
+            assert!(app.chats().any(|chat| chat.note == THOUGHT));
+        })
+        .unwrap();
+}
+
+// Answers from outside, as another window would, and waits for the turn.
+async fn ends_now(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: PathBuf) {
+    let running = |app: &Axio| app.chats().filter(|c| c.agent.running()).count();
+    let before = handle.read_with(cx, |app, _| running(app)).unwrap();
+    std::fs::write(turn.join("answer-1"), "{\"request\":1,\"allow\":true}\n").unwrap();
+    until(handle, cx, "the end of the turn", |app| {
+        running(app) + 1 == before
     })
     .await;
 }

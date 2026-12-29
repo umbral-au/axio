@@ -104,19 +104,10 @@ fn an_unsupported_level_stops_the_send_instead_of_being_adjusted() {
 fn a_turn_that_cannot_start_is_refused_before_confirmation() {
     let list = unset();
     let error = |spec| list.plan(&choose(spec, None)).unwrap_err();
-    // Both name the engine the app uses, since another one saves keys elsewhere.
-    let engine = crate::work::executable().unwrap();
-    for (spec, command) in [
-        ("anthropic:claude-reef", " auth set anthropic"),
-        ("chatgpt:gpt-gone", " auth login chatgpt"),
-    ] {
-        let said = error(spec);
-        assert!(said.contains(engine.to_str().unwrap()), "{said}");
-        assert!(
-            said.contains(command) && !said.contains(" axio auth"),
-            "{said}"
-        );
-    }
+    assert!(error("anthropic:claude-reef").contains("Settings → Anthropic key…"));
+    let gone = error("chatgpt:gpt-gone");
+    assert!(gone.contains("does not list chatgpt:gpt-gone"), "{gone}");
+    assert!(gone.contains("Settings → ChatGPT sign-in…"), "{gone}");
     assert!(error("cove:gone").contains("cove:gone"));
     let none = MODELS.replace("\"default\":true", "\"default\":false");
     let none = Catalogue::parse(&none, r#"{"key":"reasoning","value":null}"#).unwrap();
@@ -126,6 +117,129 @@ fn a_turn_that_cannot_start_is_refused_before_confirmation() {
             .contains("No default model")
     );
     assert!(none.plan(&choose("openai:gpt-tide", None)).is_ok());
+    assert!(none.undecided(&Choice::default()));
+    assert!(!none.undecided(&choose("openai:gpt-tide", None)));
+    assert!(!unset().undecided(&Choice::default()));
+}
+
+// The engine lists the plan's models only for an account in use, and names
+// a default of the plan without one as missing its credentials.
+#[test]
+fn a_model_of_the_chatgpt_plan_asks_for_a_sign_in_and_never_for_a_key() {
+    let parse = |rows: &str| Catalogue::parse(rows, r#"{"key":"reasoning","value":null}"#).unwrap();
+    let list = unset();
+    assert!(list.signed_in());
+    for spec in ["chatgpt:gpt-tide", "chatgpt:gpt-gone", "openai:gpt-tide"] {
+        assert_eq!(list.lacks(&choose(spec, None)), None, "{spec}");
+    }
+    let keys: String = MODELS
+        .lines()
+        .filter(|row| !row.contains("chatgpt"))
+        .map(|row| format!("{row}\n"))
+        .collect();
+    let wanted = r#"{"aliases":[],"credentials":"missing","default":true,"id":"gpt-gone","key_variable":null,"provider":"chatgpt","reasoning":null,"spec":"chatgpt:gpt-gone"}"#;
+    let with_default = format!(
+        "{wanted}\n{}",
+        keys.replace("\"default\":true", "\"default\":false")
+    );
+    for (rows, choice) in [
+        (keys.as_str(), choose("chatgpt:gpt-tide", None)),
+        (&with_default, Choice::default()),
+    ] {
+        let out = parse(rows);
+        assert!(!out.signed_in());
+        assert_eq!(out.lacks(&choice), Some(Lacks::SignIn));
+        let error = out.plan(&choice).unwrap_err();
+        assert!(error.contains("needs a ChatGPT sign-in"), "{error}");
+        assert!(
+            !error.contains("key") && !error.contains("axio "),
+            "{error}"
+        );
+    }
+    // Signed in, but the account no longer has the model of the settings.
+    let gone = parse(&format!(
+        "{wanted}\n{}",
+        MODELS.replace("\"default\":true", "\"default\":false")
+    ));
+    assert_eq!(gone.lacks(&Choice::default()), None);
+    assert!(
+        gone.plan(&Choice::default())
+            .unwrap_err()
+            .contains("does not list")
+    );
+}
+
+#[test]
+fn a_row_says_what_pays_for_the_model() {
+    let access = |spec: &str, rows: &str| {
+        let list = Catalogue::parse(rows, r#"{"key":"reasoning","value":null}"#).unwrap();
+        list.find(spec).unwrap().access()
+    };
+    for (spec, ready, missing) in [
+        (
+            "openai:gpt-tide",
+            "OpenAI API key",
+            "Needs an OpenAI API key",
+        ),
+        (
+            "anthropic:claude-reef",
+            "Anthropic API key",
+            "Needs an Anthropic API key",
+        ),
+        (
+            "chatgpt:gpt-tide",
+            "ChatGPT plan",
+            "Needs a ChatGPT sign-in",
+        ),
+    ] {
+        let all = |state: &str| {
+            ["set", "none", "missing"]
+                .iter()
+                .fold(MODELS.to_owned(), |rows, old| {
+                    rows.replace(
+                        &format!("\"credentials\":\"{old}\""),
+                        &format!("\"credentials\":\"{state}\""),
+                    )
+                })
+        };
+        assert_eq!(access(spec, &all("set")), ready);
+        assert_eq!(access(spec, &all("missing")), missing);
+    }
+    assert_eq!(access("cove:shell", MODELS), "");
+    let own = MODELS.replace(
+        r#""credentials":"none","default":false,"id":"shell","key_variable":null"#,
+        r#""credentials":"missing","default":false,"id":"shell","key_variable":"COVE_KEY""#,
+    );
+    assert_eq!(access("cove:shell", &own), "Needs COVE_KEY");
+}
+
+#[test]
+fn a_missing_key_that_axio_can_save_is_named() {
+    let list = unset();
+    let missing = |spec| match list.lacks(&choose(spec, None)) {
+        Some(Lacks::Key(p)) => Some(p.id),
+        None => None,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(missing("anthropic:claude-reef"), Some("anthropic"));
+    // Every model of one provider needs the same key.
+    assert_eq!(missing("anthropic:claude-unlisted"), Some("anthropic"));
+    for ready in ["", "openai:gpt-tide", "chatgpt:gpt-tide", "cove:shell"] {
+        assert_eq!(missing(ready), None, "{ready}");
+    }
+    // A provider from the user's settings reads its own variable.
+    let own = MODELS.replace(
+        r#""credentials":"none","default":false,"id":"shell","key_variable":null"#,
+        r#""credentials":"missing","default":false,"id":"shell","key_variable":"COVE_KEY""#,
+    );
+    let own = Catalogue::parse(&own, r#"{"key":"reasoning","value":null}"#).unwrap();
+    let choice = choose("cove:shell", None);
+    assert_eq!(own.lacks(&choice), None);
+    assert!(
+        own.plan(&choice)
+            .unwrap_err()
+            .contains("COVE_KEY is not set")
+    );
 }
 
 #[test]
@@ -251,4 +365,54 @@ fn bundled_engine_listing_is_understood() {
     assert!(list.rows.len() > 10);
     assert_eq!(list.default_model(), Some("openai:gpt-6-luna"));
     assert!(list.levels(&Choice::default()).unwrap().contains(&"xhigh"));
+}
+
+#[test]
+fn a_key_or_a_listed_plan_model_searches_the_web() {
+    let list = Catalogue::parse(
+        concat!(
+            r#"{"credentials":"set","default":true,"reasoning":null,"spec":"openai:gpt-tide","web_search":true}"#,
+            "\n",
+            r#"{"credentials":"set","default":false,"reasoning":null,"spec":"anthropic:claude-reef","web_search":true}"#,
+            "\n",
+            r#"{"credentials":"set","default":false,"reasoning":null,"spec":"chatgpt:gpt-tide","web_search":true}"#,
+            "\n",
+            r#"{"credentials":"set","default":false,"reasoning":null,"spec":"chatgpt:gpt-reef","web_search":false}"#,
+            "\n",
+            r#"{"credentials":"none","default":false,"reasoning":null,"spec":"cove:shell","web_search":false}"#,
+            "\n",
+        ),
+        r#"{"key":"reasoning","value":null}"#,
+    )
+    .unwrap();
+    for (spec, offered, works) in [
+        ("openai:gpt-tide", true, true),
+        ("openai:unlisted", true, true),
+        ("anthropic:claude-reef", true, true),
+        ("chatgpt:gpt-tide", true, true),
+        ("chatgpt:gpt-reef", true, false),
+        ("cove:shell", false, false),
+        ("opencode-go:kelp", false, false),
+    ] {
+        assert_eq!(searches(spec), offered, "{spec}");
+        let Ok(plan) = list.plan(&choose(spec, None)) else {
+            continue;
+        };
+        let without = plan.searching(false).unwrap().detail();
+        assert!(!without.contains("Web search"));
+        match list.plan(&choose(spec, None)).unwrap().searching(true) {
+            Ok(plan) => {
+                let detail = plan.detail();
+                assert!(
+                    works && detail.contains("Web search: on, at most 5"),
+                    "{spec}"
+                );
+                assert_eq!(detail.contains("ChatGPT plan"), on_plan(spec), "{detail}");
+            }
+            Err(why) => {
+                assert!(!works && why.contains(spec), "{why}");
+                assert_eq!(why.contains("OpenAI doesn't list"), on_plan(spec));
+            }
+        }
+    }
 }

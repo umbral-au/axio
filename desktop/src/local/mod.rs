@@ -110,7 +110,7 @@ enum Input {
 }
 fn input_kind(source: i32) -> Option<Input> {
     Some(match source {
-        0 | 5 => Input::Microphone,
+        0 | 5 | 11 => Input::Microphone,
         1 => Input::Sample("Explain how this project handles cancellation."),
         2 => Input::Sample("What are my agents doing?"),
         3 => Input::Sample("Stop this turn."),
@@ -220,7 +220,7 @@ impl Listening {
         )
     }
     fn start(id: u64, source: i32, reply: Option<&std::ffi::CStr>) -> Self {
-        let auto = source >= 5;
+        let auto = (5..=10).contains(&source);
         let (mut trial, tx) = Self::sample(id, auto);
         // The ordinary capture path must never admit an overlap request.
         let reply = reply

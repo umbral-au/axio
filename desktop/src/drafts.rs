@@ -16,13 +16,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod chats;
 pub use chats::Organization;
 mod controls;
+pub mod dictionary;
+mod forget;
+mod last_choice;
 mod layout;
 mod place;
 mod preferences;
-pub use place::{Keep, Place, Row};
+pub use place::{Keep, Left, Place, Row};
 mod queues;
 pub use queues::Queues;
 pub mod recent;
+pub mod speech;
 use layout::Layout;
 pub use layout::Panes;
 #[cfg(test)]
@@ -38,6 +42,13 @@ pub(super) fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+/// What a file in Axio's folder says once it is opened again, or the bytes
+/// themselves if nothing sealed them.
+#[cfg(all(windows, feature = "window-trial"))]
+pub fn unsealed(raw: Vec<u8>) -> Vec<u8> {
+    windows::protect(raw.clone(), false).unwrap_or(raw)
 }
 
 pub fn fingerprint(bytes: &[u8]) -> String {

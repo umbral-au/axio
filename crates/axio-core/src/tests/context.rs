@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use super::tools::read_tool;
 use crate::script::{self, Step};
 use crate::summary::{self, SECTIONS};
-use crate::{Entry, History, Item, Measure, Prompt, Request, Status, Stop};
+use crate::{Entry, History, Item, Measure, Picture, PictureFormat, Prompt, Request, Status, Stop};
 
 fn prompt(text: &str) -> Entry {
     Entry::Prompt(text.into())
@@ -625,5 +625,75 @@ fn a_turn_compacted_in_progress_keeps_each_call_with_its_result() {
     assert!(
         cuts.iter().any(|&cut| cut > 3 && cut < entries.len()),
         "{cuts:?}"
+    );
+}
+
+fn pictures(keys: &[&str], side: u32) -> Entry {
+    let picture = |key: &&str| Picture {
+        key: (*key).into(),
+        format: PictureFormat::Png,
+        width: side,
+        height: side,
+        bytes: Some(b"shore"[..].into()),
+    };
+    Entry::Pictures(keys.iter().map(picture).collect())
+}
+
+fn keys(history: &mut History) -> Vec<String> {
+    history.pictures_mut().map(|p| p.key.clone()).collect()
+}
+
+#[test]
+fn a_picture_stays_with_the_latest_prompt_and_older_ones_make_room() {
+    let turns = || {
+        history(vec![
+            pictures(&["one", "two"], 750),
+            prompt("What is on this shore?"),
+            message("A lighthouse."),
+            pictures(&["three"], 750),
+            prompt("And here?"),
+            call("a", "{}"),
+            result("a", &"a".repeat(4_000)),
+            message("A harbour."),
+        ])
+    };
+    assert_eq!(keys(&mut turns()), ["three", "two", "one"]);
+    // 750 × 750 pixels count as 750 tokens.
+    assert_eq!(turns().entries()[3].tokens(), 750);
+
+    // The whole latest turn fits, and starts with its picture.
+    let mut whole = turns();
+    assert_eq!(whole.plan(2_000), Some(3));
+    whole.compact(3, 9, "summary".into());
+    assert_eq!(keys(&mut whole), ["three"]);
+    assert_eq!(whole.entries()[0], prompt("What is on this shore?"));
+
+    // It doesn't fit with its picture. The cut is inside the turn, and the
+    // picture still stays in front of its prompt.
+    let mut part = turns();
+    let cut = part.plan(1_200).unwrap();
+    assert!(cut > 4, "{cut}");
+    part.compact(cut, 9, "summary".into());
+    assert_eq!(keys(&mut part), ["three"]);
+    let at = |entry: &Entry| part.entries().iter().position(|e| e == entry).unwrap();
+    assert_eq!(at(&pictures(&["three"], 750)) + 1, at(&prompt("And here?")));
+
+    // Only the latest prompt's pictures: nothing to gain.
+    let one = history(vec![pictures(&["three"], 750), prompt("And here?")]);
+    assert_eq!(one.plan(0), None);
+}
+
+#[test]
+fn a_picture_left_out_costs_nothing_and_no_debug_output_shows_one() {
+    let mut history = history(vec![pictures(&["one"], 1_500), prompt("Look.")]);
+    assert!(history.entries()[0].tokens() == 3_000);
+    for picture in history.pictures_mut() {
+        picture.bytes = None;
+    }
+    assert_eq!(history.entries()[0].tokens(), 0);
+    let shown = format!("{:?}", pictures(&["one"], 9));
+    assert!(
+        shown.contains("Png, 9 × 9") && !shown.contains("115"),
+        "{shown}"
     );
 }

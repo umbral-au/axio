@@ -223,19 +223,17 @@ impl Axio {
             "Project\n{}\n\nFile\n{path}\n\nThis permanently deletes the file from disk. It does not go to the Trash and Axio cannot restore it.",
             root.display()
         );
-        let answer = window.prompt(
-            PromptLevel::Warning,
+        let answer = decision::ask_or(
+            "Keep file",
             "Delete this file?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Keep file"),
-                PromptButton::new("Delete file"),
-            ],
+            &detail,
+            vec![("Delete file", ())],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(answer.await, Ok(1));
+            let accepted = answer.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if accepted {

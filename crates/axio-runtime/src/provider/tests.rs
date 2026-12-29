@@ -10,7 +10,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use axio_core::{Ended, Entry, Event as Turned, Item, Prompt, Status, Tool, turn};
+use axio_core::{
+    Ended, Entry, Event as Turned, Item, Picture, PictureFormat, Prompt, Status, Tool, turn,
+};
 use serde_json::{Value, json};
 
 use super::*;
@@ -22,6 +24,7 @@ mod chat;
 mod plan;
 mod retry;
 mod server;
+mod web_search;
 
 use server::{BOUND, Event, Reply, Server};
 
@@ -31,6 +34,19 @@ const ANSWER: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/answer
 const TEXT: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/text.sse");
 const ERROR: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/error.sse");
 const INCOMPLETE: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/incomplete.sse");
+
+/// A plain answer that cites a page without linking it in its text.
+fn cited() -> Reply {
+    let page = r#""annotations":[{"type":"url_citation","start_index":0,"end_index":5,"url":"https://example.org/tides","title":"Tides"}]"#;
+    let text = String::from_utf8(TEXT.to_vec()).unwrap();
+    Reply::stream(text.replace(r#""annotations":[]"#, page).as_bytes())
+}
+
+/// Whether the turn's answer ends with a link to the page of [`cited`].
+fn links_its_source(ended: &axio_core::Ended) -> bool {
+    matches!(ended.items.last(), Some(Item::Message { text })
+        if text.ends_with("\n\nSources: [example.org](https://example.org/tides)"))
+}
 
 /// A synthetic key. Tests assert it reaches nothing but the header.
 const KEY: &str = "sk-synthetic-provider-test-0123456789";
@@ -161,6 +177,83 @@ fn sends_the_instructions_and_the_conversation_before_the_prompt() {
             {"type":"message", "role":"user", "content":"## Goal\nRead files."},
             {"type":"message", "role":"user", "content":"Say hello."},
         ])
+    );
+    released(runtime);
+}
+
+/// Pictures before two prompts: one of the first prompt is no longer sent.
+/// The last entry belongs to the prompt of the turn.
+fn shown() -> [Entry; 4] {
+    let picture = |format, bytes: Option<&[u8]>| Picture {
+        key: "k".into(),
+        format,
+        width: 640,
+        height: 480,
+        bytes: bytes.map(Into::into),
+    };
+    [
+        Entry::Pictures(vec![
+            picture(PictureFormat::Png, None),
+            picture(PictureFormat::Png, Some(b"shore?>")),
+        ]),
+        Entry::Prompt("What is this?".into()),
+        Entry::Item(Item::Message {
+            text: "A shore.".into(),
+        }),
+        Entry::Pictures(vec![picture(PictureFormat::Jpeg, Some(b"tide"))]),
+    ]
+}
+
+#[test]
+fn pictures_go_with_the_prompt_they_came_with() {
+    let server = Server::start(vec![Reply::stream(TEXT), Reply::stream(TEXT)]);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = provider(&server);
+    let mut history = shown();
+    let mut bodies = Vec::new();
+    for _ in 0..2 {
+        let (turn, _) = turn();
+        let ended = turn.run_steps(
+            Prompt {
+                history: &history,
+                text: "And this?",
+                ..Prompt::default()
+            },
+            &[],
+            1,
+            |request, stream| provider.step(&runtime, request, stream),
+            |_| unreachable!("no tools"),
+            |_| Ok(()),
+        );
+        assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+        let (_, body) = split(&server.request());
+        server.closed();
+        bodies.push(serde_json::from_str::<Value>(&body).unwrap()["input"].clone());
+        // Then without any, as for a model that cannot read them.
+        for entry in &mut history {
+            if let Entry::Pictures(pictures) = entry {
+                pictures.iter_mut().for_each(|picture| picture.bytes = None);
+            }
+        }
+    }
+    assert_eq!(
+        bodies,
+        [
+            json!([
+                {"type":"message", "role":"user", "content":[
+                    {"type":"input_image", "image_url":"data:image/png;base64,c2hvcmU/Pg=="},
+                    {"type":"input_text", "text":"What is this?"}]},
+                {"type":"message", "role":"assistant", "content":"A shore."},
+                {"type":"message", "role":"user", "content":[
+                    {"type":"input_image", "image_url":"data:image/jpeg;base64,dGlkZQ=="},
+                    {"type":"input_text", "text":"And this?"}]},
+            ]),
+            json!([
+                {"type":"message", "role":"user", "content":"What is this?"},
+                {"type":"message", "role":"assistant", "content":"A shore."},
+                {"type":"message", "role":"user", "content":"And this?"},
+            ]),
+        ]
     );
     released(runtime);
 }

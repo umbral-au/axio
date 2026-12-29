@@ -39,7 +39,11 @@ const UNFINISHED: [&str; 9] = [
 const FOLDER: &str = "Open the top folder of a Git working tree to commit.";
 const LINKED: &str = "This repository keeps its data behind links. Commit in a terminal.";
 const UNREAD: &str = "Git could not read the staged changes.";
-const UNSHOWN: &str = "A staged change cannot be shown in full as text. Commit it in a terminal.";
+// Reasons that follow the name of a file.
+const CONFLICT: &str = "still has merge conflicts";
+const UNSHOWN: &str = "can’t be shown in full as text";
+const INVISIBLE: &str = "adds hidden characters";
+const SECRET: &str = "may add secrets or credentials";
 const CHANGED: &str = "The staged changes, branch or author changed. Review them again.";
 const UNSURE: &str = "Axio could not check the result. Run git log before you try again.";
 
@@ -58,21 +62,22 @@ pub struct Plan {
     staged: String,
 }
 
-pub fn prepare(root: &Path, message: &str) -> Result<Plan, &'static str> {
+pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
     let deadline = Instant::now() + TIME;
     if message.chars().count() > SUBJECT
         || !review_text::note(message)
         || drafts::sensitive("prompt", message)
     {
         return Err(
-            "Use one visible line of up to 200 characters, without credentials, as the message.",
+            "Use one visible line of up to 200 characters, without credentials, as the message."
+                .into(),
         );
     }
     let root = root.canonicalize().map_err(|_| FOLDER)?;
     let (admin, common) = super::worktrees::owned_storage(&root, true, deadline)?;
     let (branch, head) = super::write::head(&root, deadline)?;
     if branch.is_empty() {
-        return Err("Switch to a branch before you commit.");
+        return Err("Switch to a branch before you commit.".into());
     }
     let name = format!("refs/heads/{branch}");
     if !["HEAD", "index"].iter().all(|n| direct(&admin, n))
@@ -80,25 +85,27 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, &'static str> {
             .iter()
             .all(|n| direct(&common, n))
     {
-        return Err(LINKED);
+        return Err(LINKED.into());
     }
     let exists = |path: PathBuf| path.symlink_metadata().is_ok();
     if UNFINISHED.iter().any(|n| exists(admin.join(n))) {
-        return Err("Finish or cancel the current Git operation before you commit.");
+        return Err("Finish or cancel the current Git operation before you commit.".into());
     }
     if ["index.lock", "HEAD.lock"]
         .iter()
         .any(|n| exists(admin.join(n)))
         || exists(common.join(format!("{name}.lock")))
     {
-        return Err("Another program is changing this repository. Try again when it finishes.");
+        return Err(
+            "Another program is changing this repository. Try again when it finishes.".into(),
+        );
     }
     let base = base(&root, &head, deadline)?;
     let staged = raw(&root, &["diff-index", "--cached"], &[&base], deadline)?;
     let paths = screen(&root, &staged, deadline)?;
     let author = super::write::identity(&root)?;
     if !review_text::visible(&author, false) {
-        return Err("Set a visible Git name and email before you commit.");
+        return Err("Set a visible Git name and email before you commit.".into());
     }
     Ok(Plan {
         branch,
@@ -113,16 +120,16 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, &'static str> {
 
 /// Creates the commit. An error can also mean that Git made a commit which
 /// needs a look, and then says so.
-pub fn apply(plan: &Plan) -> Result<(), &'static str> {
+pub fn apply(plan: &Plan) -> Result<(), String> {
     if prepare(&plan.root, &plan.message)? != *plan {
-        return Err(CHANGED);
+        return Err(CHANGED.into());
     }
     let input = format!("{}\n", plan.message);
     let run = super::write::run(&plan.root, &COMMIT, Some(input.as_bytes()));
     if committed(plan)? {
-        run.map_err(|_| "The commit was created, but Git reported a problem after it.")
+        run.map_err(|_| "The commit was created, but Git reported a problem after it.".into())
     } else {
-        Err(run.err().unwrap_or("Git did not create a commit."))
+        Err(run.err().unwrap_or("Git did not create a commit.").into())
     }
 }
 
@@ -210,78 +217,121 @@ fn raw(
         .map_err(|_| "A staged path is not valid text. Commit it in a terminal.")
 }
 
+/// One sentence that names the first file that stops a commit and counts the
+/// others.
+pub(super) fn refusal(blocked: &[(String, &str)]) -> Option<String> {
+    let (path, why) = blocked.first()?;
+    let more = match blocked.len() - 1 {
+        0 => String::new(),
+        1 => ", and 1 more file can’t be committed here either".into(),
+        n => format!(", and {n} more files can’t be committed here either"),
+    };
+    Some(format!("Can’t commit here because {path} {why}{more}."))
+}
+
+// Why a path may not be committed, with a name for it that is safe to show.
+fn unnamed(path: &str) -> Option<(String, &'static str)> {
+    let staged = || "a staged file".to_owned();
+    if !review_text::visible(path, false) {
+        Some((staged(), "has hidden characters in its path"))
+    } else if drafts::sensitive("prompt", path) {
+        Some((staged(), "may have a credential in its path"))
+    } else if !crate::project::visible(Path::new(path)) {
+        Some((path.to_owned(), "is in a hidden path"))
+    } else if drafts::sensitive_name(path) {
+        Some((
+            path.to_owned(),
+            "has a path that is often used for credentials",
+        ))
+    } else {
+        None
+    }
+}
+
 // Reads blobs by the object IDs in `staged`, so what is checked here is what
 // the plan pins even if the index changes meanwhile.
-fn screen(root: &Path, staged: &str, deadline: Instant) -> Result<Vec<String>, &'static str> {
+fn screen(root: &Path, staged: &str, deadline: Instant) -> Result<Vec<String>, String> {
     // Each change is ":<mode> <mode> <oid> <oid> <status>" NUL <path> NUL.
     let mut fields = staged.split_terminator('\0');
-    let mut changes = Vec::new();
+    let (mut changes, mut blocked) = (Vec::new(), Vec::new());
     while let Some(meta) = fields.next() {
         let path = fields.next().ok_or(UNREAD)?;
         let meta: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
         let [old_mode, new_mode, old, new, status] = meta[..] else {
-            return Err(UNREAD);
+            return Err(UNREAD.into());
         };
-        if status == "U" {
-            return Err("Resolve the merge conflicts before you commit.");
-        }
-        if !crate::project::visible(Path::new(path))
-            || !review_text::visible(path, false)
-            || drafts::sensitive_name(path)
-        {
-            return Err(
-                "A staged path is hidden or may name a credential. Unstage it, or commit in a terminal.",
-            );
+        if let Some(problem) = unnamed(path) {
+            blocked.push(problem);
+            continue;
         }
         let side = |mode: &str, oid: &str| match mode {
             "000000" => Some(Side::Missing),
             _ => super::regular(mode).then(|| Side::Blob(oid.to_owned(), None)),
         };
-        let (Some(before), Some(after)) = (side(old_mode, old), side(new_mode, new)) else {
-            return Err(UNSHOWN);
-        };
-        if (status == "M" && old_mode != new_mode) || (status == "A" && new_mode == "100755") {
-            return Err(UNSHOWN);
+        let sides = side(old_mode, old).zip(side(new_mode, new));
+        let mode =
+            (status == "M" && old_mode != new_mode) || (status == "A" && new_mode == "100755");
+        match sides {
+            _ if status == "U" => blocked.push((path.to_owned(), CONFLICT)),
+            Some((before, after)) if !mode => changes.push((path.to_owned(), before, after)),
+            _ => blocked.push((path.to_owned(), UNSHOWN)),
         }
-        changes.push((path.to_owned(), before, after));
     }
-    if changes.is_empty() {
-        return Err("Stage a change before you commit.");
+    if changes.is_empty() && blocked.is_empty() {
+        return Err("Stage a change before you commit.".into());
     }
     const MANY: &str =
         "Too many staged changes to review at once. Commit fewer, or use a terminal.";
     if changes.len() > FILES {
-        return Err(MANY);
+        return Err(MANY.into());
     }
-    let sizes = super::index_sizes(root, &changes, deadline)?;
+    let mut sizes = super::index_sizes(root, &changes, deadline)?;
+    changes.retain(|(path, before, after)| {
+        let large =
+            |side: &Side| matches!(side, Side::Blob(oid, _) if sizes.get(oid) > Some(&LIMIT));
+        let fits = !large(before) && !large(after);
+        if !fits {
+            blocked.push((path.clone(), UNSHOWN));
+        }
+        fits
+    });
+    sizes.retain(|_, size| *size <= LIMIT);
     let sizes: Vec<_> = sizes.into_iter().collect();
-    if sizes.iter().any(|(_, size)| *size > LIMIT) {
-        return Err(UNSHOWN);
-    }
     if sizes.iter().map(|(_, size)| size).sum::<usize>() > BUDGET {
-        return Err(MANY);
+        return Err(MANY.into());
     }
     let blobs = super::blobs(root, &sizes, deadline)?;
     let read = |side: &Side| match side {
         Side::Blob(oid, _) => {
             let data = blobs.get(oid).ok_or(UNREAD)?;
-            let text = std::str::from_utf8(data).ok().filter(|t| !t.contains('\0'));
-            text.ok_or(UNSHOWN)
+            Ok(std::str::from_utf8(data).ok().filter(|t| !t.contains('\0')))
         }
-        _ => Ok(""),
+        _ => Ok::<_, &'static str>(Some("")),
     };
     let mut written = 0;
     for (path, before, after) in &changes {
-        written += screen_text(path, read(before)?, read(after)?)?;
+        let checked = match (read(before)?, read(after)?) {
+            (Some(before), Some(after)) => screen_text(path, before, after),
+            _ => Err(UNSHOWN),
+        };
+        match checked {
+            Ok(size) => written += size,
+            Err(why) => blocked.push((path.clone(), why)),
+        }
         if written > PATCHES {
-            return Err(MANY);
+            return Err(MANY.into());
         }
     }
-    Ok(changes.into_iter().map(|(path, ..)| path).collect())
+    // In the order of the list, not of the checks.
+    blocked.sort();
+    match refusal(&blocked) {
+        Some(refusal) => Err(refusal),
+        None => Ok(changes.into_iter().map(|(path, ..)| path).collect()),
+    }
 }
 
 // Checks what a change adds, so that a credential or hidden character already
-// committed can still be removed. Returns the size of the patch.
+// committed can still be removed. Returns the size of the patch, or a reason.
 pub(super) fn screen_text(path: &str, before: &str, after: &str) -> Result<usize, &'static str> {
     let patch = super::diff(before, after).2;
     // An added line can hold the value of a name on the line above it.
@@ -298,9 +348,7 @@ pub(super) fn screen_text(path: &str, before: &str, after: &str) -> Result<usize
                     text.strip_suffix('\r').unwrap_or(text)
                 };
                 if text.chars().any(|c| c != '\t' && review_text::hidden(c)) {
-                    return Err(
-                        "A staged change adds hidden characters. Remove them, or commit in a terminal.",
-                    );
+                    return Err(INVISIBLE);
                 }
                 for text in [std::mem::take(&mut above), text] {
                     added += text;
@@ -314,9 +362,7 @@ pub(super) fn screen_text(path: &str, before: &str, after: &str) -> Result<usize
     // Added lines alone can look worse than they are. Only a whole Rust file
     // shows which names are code, so a file that passes complete is fine.
     if drafts::sensitive("prompt", &added) && drafts::sensitive(&format!("f:{path}"), after) {
-        return Err(
-            "This change may add secrets. Remove the credential or review it in a terminal.",
-        );
+        return Err(SECRET);
     }
     Ok(patch.len())
 }
@@ -395,7 +441,7 @@ mod tests {
             self.write(name, text);
             self.git(&["add", "-f", "--", name]);
         }
-        fn plan(&self) -> Result<Plan, &'static str> {
+        fn plan(&self) -> Result<Plan, String> {
             prepare(&self.root(), "feat: update the plan")
         }
         fn hook(&self, name: &str, body: &str) {
@@ -642,6 +688,37 @@ mod tests {
             repo.stage(name, "text\n");
             repo.refuses("path");
         }
+    }
+
+    #[test]
+    fn a_refusal_names_the_first_file_and_counts_the_others() {
+        let repo = Repo::new();
+        repo.stage("plan", "two\n");
+        repo.stage(".github/build.yml", "text\n");
+        let error = |repo: &Repo| repo.plan().unwrap_err().to_string();
+        assert_eq!(
+            error(&repo),
+            "Can’t commit here because .github/build.yml is in a hidden path."
+        );
+        repo.stage("chart.bin", b"a\0b");
+        assert_eq!(
+            error(&repo),
+            "Can’t commit here because .github/build.yml is in a hidden path, and 1 more file can’t be committed here either."
+        );
+        repo.stage("ebb.txt", "a\u{202e}b\n");
+        repo.git(&["reset", "-q", "--", ".github"]);
+        repo.stage("keys.txt", "password = hunter2\n");
+        assert_eq!(
+            error(&repo),
+            "Can’t commit here because chart.bin can’t be shown in full as text, and 2 more files can’t be committed here either."
+        );
+        // A name that could mislead or hold a secret itself is left out.
+        repo.git(&["reset", "-q"]);
+        repo.stage("notes\u{200b}.txt", "text\n");
+        assert_eq!(
+            error(&repo),
+            "Can’t commit here because a staged file has hidden characters in its path."
+        );
     }
 
     #[test]

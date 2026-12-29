@@ -1,0 +1,346 @@
+//! Hold the dictation key in a hidden window. The sound, the words and the
+//! speech model are made up, and no microphone or connection is opened.
+use super::list_key;
+use crate::speech_model::Status;
+use crate::voice::{Effect, Mode};
+use crate::{Axio, Command, VoiceMessage};
+use dictation::Ended;
+use gpui::{AnyWindowHandle, AsyncApp, Keystroke, WindowHandle};
+use std::time::Duration;
+
+async fn until(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    what: &str,
+    ready: impl Fn(&Axio) -> bool,
+) {
+    for _ in 0..500 {
+        if handle.read_with(cx, |app, _| ready(app)).unwrap() {
+            return;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+    }
+    panic!("no {what}");
+}
+
+fn key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str, down: bool) {
+    let keystroke = Keystroke::parse(name).unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(
+                if down {
+                    gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                        keystroke,
+                        is_held: false,
+                        prefer_character_input: false,
+                    })
+                } else {
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })
+                },
+                cx,
+            );
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+}
+
+fn control(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            let modifiers = gpui::Modifiers {
+                control: down,
+                ..Default::default()
+            };
+            w.dispatch_event(
+                gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                    modifiers,
+                    capslock: Default::default(),
+                }),
+                cx,
+            );
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+}
+
+// The user's own words are added in one field and written into the draft.
+fn own_words(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::DictationWords, w, cx);
+            app.field.set("tide tables = TideTables", 31, 24, "", cx);
+            app.choose(w, cx);
+            assert!(app.picker.as_ref().is_some_and(|p| p.is_dictionary()));
+            assert!(app.writing.words.len() == 1 && app.field.text().is_empty());
+            app.act(Command::CancelField, w, cx);
+            assert!(app.picker.is_none());
+            app.editor.set("fix the", 3, 7, "hold", cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            let now = app.target();
+            let id = app.voice.begin(Mode::Dictate, now, false).unwrap();
+            app.voice.release(Mode::Dictate, now, false).unwrap();
+            let effect = app.voice.event(id, 1, true, now, "Um, tide tables.");
+            app.apply_voice(effect, false, Ended::Released, w, cx);
+            assert_eq!(app.editor.text(), "fix the TideTables.");
+            app.editor.set("", 3, 0, "hold", cx);
+        })
+        .unwrap();
+}
+
+// The first hold offers the speech model. Nothing arrives before the click.
+async fn first_time(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    key(handle, cx, "ctrl-space", true);
+    until(handle, cx, "offer", |app| app.voice.active.is_none()).await;
+    key(handle, cx, "ctrl-space", false);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(matches!(app.voice_message, Some(VoiceMessage::Model)));
+            assert_eq!(app.speech.model.status(), Status::Missing(None));
+            assert_eq!(app.model_action(), (Some("Download"), true));
+            app.act(Command::FetchModel(true), w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "speech model", |app| {
+        app.speech.model.status() == Status::Ready
+    })
+    .await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.model_message().starts_with("Ready."));
+            assert_eq!(app.model_action().0, None);
+            assert_eq!(app.editor.text(), "a draft");
+            app.act(Command::Sidebar, w, cx);
+            app.act(Command::Sidebar, w, cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+}
+
+// Hold, speak, release: the words follow the draft.
+async fn speak(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let expected = handle
+        .read_with(cx, |app, _| {
+            let words = app.writing.write("um, tide tables", "a draft", 7..7);
+            format!("a draft{words}")
+        })
+        .unwrap();
+    assert!(expected.contains(" tide tables") && !expected.contains("um"));
+    say(handle, cx).await;
+    handle
+        .update(cx, |app, _, cx| {
+            assert!(!app.recording && app.kept_words.is_none());
+            assert_eq!(app.editor.text(), expected);
+            app.editor.set("a draft", 3, 7, "hold", cx);
+        })
+        .unwrap();
+}
+
+async fn say(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .update(cx, |app, w, cx| {
+            let id = app.voice.active.unwrap().id;
+            app.start_dictation(id, w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "recording", |app| app.recording).await;
+    // A shorter hold is a tap, which writes nothing.
+    cx.background_executor()
+        .timer(Duration::from_millis(250))
+        .await;
+    key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "words", |app| app.voice.active.is_none()).await;
+}
+
+// X11 can report a repeat as a release and then a press. It can also lose
+// the release of Space when Control comes up with it.
+async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let hold = |app: &Axio| app.voice.active.map(|h| h.id);
+    key(handle, cx, "ctrl-space", true);
+    let first = handle.read_with(cx, |app, _| hold(app)).unwrap();
+    key(handle, cx, "ctrl-space", false);
+    key(handle, cx, "ctrl-space", true);
+    cx.background_executor()
+        .timer(Duration::from_millis(100))
+        .await;
+    let same = handle.read_with(cx, |app, _| hold(app)).unwrap();
+    assert!(first.is_some() && first == same, "a repeat ended the hold");
+    control(handle, cx, true);
+    control(handle, cx, false);
+    until(handle, cx, "end", |app| !app.voice.holding(Mode::Dictate)).await;
+    control(handle, cx, true);
+    key(handle, cx, "ctrl-space", true);
+    let next = handle.read_with(cx, |app, _| hold(app)).unwrap();
+    assert!(next.is_some() && next != first, "a hold was ignored");
+    key(handle, cx, "ctrl-space", false);
+    control(handle, cx, false);
+    until(handle, cx, "release", |app| !app.space.down()).await;
+    handle
+        .update(cx, |app, _, _| {
+            app.drop_voice();
+            app.voice_message = None;
+            assert_eq!(app.editor.text(), "a draft");
+        })
+        .unwrap();
+}
+
+// Removing the model brings the offer back.
+async fn remove_model(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::SpeechModel, w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    list_key(handle, cx, "escape");
+    until(handle, cx, "answer", |app| !app.confirming).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.speech.model.status(), Status::Ready);
+            app.remove_model(w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "removal", |app| {
+        app.speech.model.status() == Status::Missing(None)
+    })
+    .await;
+}
+
+// The key works in the ordinary prompt, without choosing voice first.
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let project = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap()).join("hold");
+    std::fs::create_dir_all(&project).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            #[cfg(feature = "voice-local")]
+            if app.voice_controls {
+                app.act(Command::ToggleVoice, w, cx);
+            }
+            assert!(app.open(&project, w, cx) && app.index != 0);
+            app.space_key = true;
+            app.editor.set("a draft", 3, 7, "hold", cx);
+            app.focus_editor(w, cx);
+            cx.notify();
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    first_time(handle, cx).await;
+    speak(handle, cx).await;
+    handle
+        .update(cx, |app, _, _| app.voice_message = None)
+        .unwrap();
+    let idle = |app: &Axio| app.voice.active.is_none() && app.voice_message.is_none();
+
+    // A tap leaves nothing behind. Neither do its repeats once it came up.
+    key(handle, cx, "ctrl-space", true);
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.voice.by_key() && app.voice.holding(Mode::Dictate) && app.space.down());
+        })
+        .unwrap();
+    key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "release", |app| !app.space.down()).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(idle(app) && app.editor.text() == "a draft");
+        })
+        .unwrap();
+    if cfg!(target_os = "linux") {
+        repeats_come_apart(handle, cx).await;
+    }
+
+    // Another key makes it a shortcut, which ends the hold without a word.
+    key(handle, cx, "ctrl-space", true);
+    key(handle, cx, "ctrl-a", true);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(idle(app), "a shortcut left the hold on")
+        })
+        .unwrap();
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .read_with(cx, |app, _| assert!(idle(app), "a repeat began a new hold"))
+        .unwrap();
+    key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "release", |app| !app.space.down()).await;
+
+    key(handle, cx, "ctrl-space", true);
+    let id = handle
+        .read_with(cx, |app, _| app.voice.active.unwrap().id)
+        .unwrap();
+    cx.background_executor()
+        .timer(Duration::from_millis(250))
+        .await;
+    // Control ends a hold at once, so the words can't be there yet.
+    control(handle, cx, true);
+    control(handle, cx, false);
+    key(handle, cx, "ctrl-space", false);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.voice.transcribing());
+            // The window can go on. The words then have no place to go.
+            app.act(Command::Sidebar, w, cx);
+            assert!(app.voice.transcribing() && app.voice_message.is_none());
+            let mut now = app.target();
+            now.stamp += 1;
+            let effect = app.voice.event(id, 1, true, now, "tide tables");
+            assert_eq!(effect, Effect::Keep("tide tables"));
+            app.apply_voice(effect, false, Ended::Released, w, cx);
+            app.act(Command::Sidebar, w, cx);
+            assert!(matches!(app.voice_message, Some(VoiceMessage::Kept)));
+            assert_eq!(app.kept_words.as_deref(), Some("Tide tables."));
+            assert_eq!(app.editor.text(), "a draft");
+            app.act(Command::Commands, w, cx);
+            let offered = |app: &Axio| {
+                let entries = &app.picker.as_ref().unwrap().entries;
+                entries
+                    .iter()
+                    .any(|e| matches!(e.command, Command::KeptWords(true)))
+            };
+            assert!(offered(app));
+            app.act(Command::KeptWords(false), w, cx);
+            assert!(idle(app) && app.kept_words.is_none());
+            app.act(Command::Commands, w, cx);
+            assert!(!offered(app));
+            app.editor.set("", 3, 0, "hold", cx);
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    own_words(handle, cx);
+    // The scratchpad takes words too.
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Project(0), w, cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    say(handle, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            let written = &app.project().chat().note;
+            assert!(app.index == 0 && *written == app.editor.text());
+            // The made-up engine repeats the user's own words after its own.
+            assert_eq!(written, "TideTables TideTables.");
+        })
+        .unwrap();
+    remove_model(handle, cx).await;
+    eprintln!("Dictation key passed.");
+}

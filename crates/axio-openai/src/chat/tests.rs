@@ -41,6 +41,7 @@ fn usage(input: u64, output: u64, cached: u64, reasoning: u64) -> Usage {
         cached: Some(cached),
         cache_write: None,
         reasoning: Some(reasoning),
+        searches: None,
     }
 }
 
@@ -202,6 +203,7 @@ fn usage_is_optional_and_may_come_with_the_finish() {
         cached: None,
         cache_write: None,
         reasoning: None,
+        searches: None,
     };
     assert_eq!(decoded([&stream[..]]).0, Ok(Some(expected)));
 }
@@ -795,4 +797,13 @@ fn a_rate_limit_or_overload_before_any_delta_is_busy() {
         json!({"message":"synthetic", "type":"invalid_request_error"}),
     )]);
     assert_eq!(decoded([&other[..]]).0, Err(Error::Failed));
+}
+
+#[test]
+fn pictures_are_refused() {
+    let shown = Input::Shown {
+        images: &[],
+        text: "What is this?",
+    };
+    assert_eq!(encode(&options(), &[], &[shown]), Err(Error::Input));
 }

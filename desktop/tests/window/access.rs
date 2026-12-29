@@ -106,7 +106,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     answer(handle, cx, 1).await;
     handle
-        .read_with(cx, |app, _| {
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx), "the question kept the keyboard");
             assert!(app.project().chat().agent.access == Some(Mode::ReadOnly));
             assert!(app.work().chats[0].agent.access == Some(Mode::Alone));
             assert!(!app.work().running(), "changing access sent something");
@@ -114,9 +115,76 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     paused(handle, cx).await;
     assert!(!made.exists() && !seen.exists());
+    web_search(handle, cx).await;
     eprintln!("Access passed.");
     #[cfg(unix)]
     startup(handle, cx).await;
+}
+
+// The switch belongs to one chat, asks before it goes on, and does not
+// survive work without asking. Nothing here sends a turn.
+async fn web_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    async fn choose(
+        handle: WindowHandle<Axio>,
+        cx: &mut AsyncApp,
+        command: Command,
+        choice: usize,
+    ) {
+        shipped(handle, cx, |app, w, cx| {
+            app.act(command, w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+        });
+        draw(handle, cx);
+        answer(handle, cx, choice).await;
+    }
+    let on = |cx: &mut AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.project().chat().agent.web_search())
+            .unwrap()
+    };
+
+    choose(handle, cx, Command::WebSearch, 0).await;
+    assert!(!on(cx), "Cancel switched web search on");
+    choose(handle, cx, Command::WebSearch, 1).await;
+    assert!(on(cx), "web search did not go on");
+    draw(handle, cx);
+
+    choose(handle, cx, Command::Access, 0).await;
+    assert!(on(cx), "Cancel switched web search off");
+    choose(handle, cx, Command::Access, 3).await;
+    assert!(!on(cx), "a chat that works without asking can search");
+    handle
+        .update(cx, |app, w, cx| {
+            let said = &app.notice.text;
+            assert!(said.contains("Web search is off now"), "{said}");
+            app.act(Command::WebSearch, w, cx);
+            assert!(!app.confirming && !w.has_active_prompt());
+        })
+        .unwrap();
+
+    choose(handle, cx, Command::Access, 1).await;
+    assert!(!on(cx), "web search came back by itself");
+    choose(handle, cx, Command::WebSearch, 1).await;
+    let searching = handle
+        .update(cx, |app, w, cx| {
+            let chat = app.project().selected;
+            app.act(Command::NewChat, w, cx);
+            chat
+        })
+        .unwrap();
+    assert!(!on(cx), "a new chat can search");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.work().chats[searching].agent.web_search());
+            app.act(Command::Chat(app.index, searching), w, cx);
+            // Off needs no question.
+            app.act(Command::WebSearch, w, cx);
+            assert!(!app.confirming && !w.has_active_prompt());
+            assert!(!app.work().running(), "the switch sent something");
+        })
+        .unwrap();
+    assert!(!on(cx), "web search stayed on");
+    eprintln!("Web search switch passed.");
 }
 
 fn type_and(handle: WindowHandle<Axio>, cx: &mut AsyncApp, steps: Vec<(&str, Command)>) {
@@ -132,7 +200,7 @@ fn type_and(handle: WindowHandle<Axio>, cx: &mut AsyncApp, steps: Vec<(&str, Com
         .unwrap();
 }
 
-fn clear_draft(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub fn clear_draft(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             app.editor.select_all();
@@ -154,7 +222,8 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         cx,
         vec![
             ("opening", Command::Ask),
-            ("next", Command::QueueFollowUp),
+            // The key that sends queues while this chat works.
+            ("next", Command::Ask),
             ("last", Command::QueueFollowUp),
             ("still typing", Command::NewChat),
         ],
@@ -482,7 +551,7 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     shows(handle, cx, "reef> ").await;
     let engine = crate::work::executable().unwrap();
-    let typed = crate::work::doctor(&engine).unwrap();
+    let typed = crate::work::doctor(&engine, crate::work::own_data().as_deref()).unwrap();
     shows(handle, cx, std::str::from_utf8(&typed).unwrap()).await;
     handle
         .update(cx, |app, w, cx| {

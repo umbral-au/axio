@@ -153,6 +153,8 @@ fn bound(store: Store, id: String, workspace: &str) -> Found {
 /// is one line for stderr and means exit code 2.
 pub(crate) fn find(store: &Store, choice: Choice, workspace: &str) -> Result<Found, String> {
     let failed = |error: Error| format!("Could not look for sessions: {error}.");
+    // What is left of a deletion that was cut off. It is no reason to stop.
+    let _ = store.finish_deletions();
     match choice {
         Choice::New => Ok(Found::New(None)),
         Choice::Named(id) => match store.find(&id) {
@@ -295,10 +297,11 @@ pub(crate) fn record_file_change(
     call_id: &str,
     applied: &Applied,
 ) -> Result<(), Error> {
+    let keep = store.keep()?;
     if let (Some(before), Some(prior)) = (applied.before, &applied.prior) {
-        store.put_blob(before, prior)?;
+        keep.put(before, prior)?;
     }
-    store.put_blob(applied.after, &applied.written)?;
+    keep.put(applied.after, &applied.written)?;
     writer.file_change(&FileChange {
         call_id: call_id.to_owned(),
         path: applied.path.clone(),

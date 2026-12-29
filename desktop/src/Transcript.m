@@ -73,6 +73,17 @@ static const CGFloat kPad=12;
     CGFloat side=MAX(20,floor((size.width-kColumn)/2));
     if (self.textContainerInset.width!=side) self.textContainerInset=NSMakeSize(side,18);
 }
+// A pane beside the chat makes its lines wrap, and a longer prompt takes
+// height from it. Neither is somebody scrolling up to read.
+- (void)resizeWithOldSuperviewSize:(NSSize)old {
+    CGFloat top=NSMinY(self.enclosingScrollView.contentView.bounds);
+    BOOL follow=!_searching && top+old.height>=NSHeight(self.frame)-24;
+    CGFloat width=NSWidth(self.frame);
+    AxioReadingPosition at=readingPosition(self);
+    [super resizeWithOldSuperviewSize:old];
+    if (follow) [self latest];
+    else if (NSWidth(self.frame)!=width) restoreReadingPosition(self,at);
+}
 - (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
     if (_context && [link isKindOfClass:NSString.class]) axio_transcript_link(_context,[link UTF8String]);
     // Handled here, so AppKit never opens an address by itself.

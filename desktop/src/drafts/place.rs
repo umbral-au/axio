@@ -2,7 +2,9 @@
 //! the list of open projects lives here. Drafts and layouts stay in the draft
 //! store, under its own lease, limits and expiry.
 use super::*;
-use crate::{Axio, Context, PromptButton, PromptLevel, Window};
+use crate::agent::{Answer, LABELS};
+use crate::project::Chat;
+use crate::{Axio, Context, PromptButton, PromptLevel, Window, saved, work};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -13,6 +15,11 @@ const DAY: u64 = 24 * 3600;
 // Long enough to be away for a weekend.
 const SOON: u64 = 4 * DAY;
 const WAIT: Duration = Duration::from_secs(10);
+const STORAGE: &str = if cfg!(windows) {
+    "encrypted for this Windows user"
+} else {
+    "as unencrypted text that only your account can open"
+};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Keep {
@@ -21,10 +28,52 @@ pub enum Keep {
     Nothing,
 }
 
+// More than a person looks over in the sidebar.
+const CHATS: usize = 64;
+
+/// A chat as the last window left it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Left {
+    pub key: String,
+    pub state: Option<&'static str>,
+    pub unread: bool,
+    time: u64,
+}
+
+impl Left {
+    fn of(chat: &Chat, time: u64) -> Option<Self> {
+        let id = chat.agent.session.as_ref().filter(|_| !chat.archived)?;
+        let last = chat.agent.history.last();
+        Some(Self {
+            key: fingerprint(id.as_bytes()),
+            state: last.filter(|_| !chat.agent.running()).map(Answer::label),
+            unread: chat.unread,
+            time,
+        })
+    }
+    fn json(&self) -> Value {
+        json!({"key":self.key,"state":self.state,"unread":self.unread,"time":self.time})
+    }
+    fn read(row: &Value) -> io::Result<Self> {
+        Ok(Self {
+            key: row["key"]
+                .as_str()
+                .filter(|key| session_key(key))
+                .ok_or_else(reject)?
+                .into(),
+            // Another version may have a word that this one does not.
+            state: LABELS.into_iter().find(|label| row["state"] == *label),
+            unread: row["unread"].as_bool().ok_or_else(reject)?,
+            time: row["time"].as_u64().ok_or_else(reject)?,
+        })
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Row {
     pub path: PathBuf,
     chat: Option<String>,
+    chats: Vec<Left>,
     keep: Keep,
     shown: bool,
     time: u64,
@@ -37,16 +86,26 @@ impl Row {
             Keep::Drafts => "drafts",
             Keep::Nothing => "nothing",
         };
-        json!({"path":self.path,"chat":self.chat,"keep":keep,"shown":self.shown,"time":self.time})
+        let chats: Vec<_> = self.chats.iter().map(Left::json).collect();
+        json!({"path":self.path,"chat":self.chat,"chats":chats,"keep":keep,"shown":self.shown,"time":self.time})
     }
     fn read(row: &Value) -> io::Result<Self> {
         let path = PathBuf::from(row["path"].as_str().ok_or_else(reject)?);
         if !recent::eligible(&path) {
             return Err(reject());
         }
+        // Older versions kept only the chat on screen.
+        let chats = match &row["chats"] {
+            Value::Null => Vec::new(),
+            Value::Array(list) if list.len() <= CHATS => {
+                list.iter().map(Left::read).collect::<io::Result<_>>()?
+            }
+            _ => return Err(reject()),
+        };
         Ok(Self {
             path,
             chat: recent::chat(row)?,
+            chats,
             keep: match row["keep"].as_str() {
                 Some("layout") => Keep::Layout,
                 Some("drafts") => Keep::Drafts,
@@ -113,6 +172,10 @@ impl Place {
             // The clock can move back. The next save would lose a row that is
             // left out here, so a later time counts as now.
             row.time = row.time.min(now);
+            for chat in &mut row.chats {
+                chat.time = chat.time.min(now);
+            }
+            row.chats.retain(|chat| now - chat.time < TTL);
             if now - row.time < TTL {
                 place.rows.push(row);
             }
@@ -131,11 +194,20 @@ impl Place {
 
     pub(super) fn save(&mut self, mut rows: Vec<Row>, opening: bool) -> io::Result<()> {
         for row in &mut rows {
-            // An open project counts from its last day of use.
-            if let Some(old) = self.rows.iter().find(|old| old.path == row.path)
-                && row.time.saturating_sub(old.time) < DAY
-            {
-                row.time = old.time;
+            let Some(old) = self.rows.iter().find(|old| old.path == row.path) else {
+                continue;
+            };
+            // An open project or chat counts from its last day of use.
+            let used = |time: &mut u64, old: u64| {
+                if time.saturating_sub(old) < DAY {
+                    *time = old;
+                }
+            };
+            used(&mut row.time, old.time);
+            for chat in &mut row.chats {
+                if let Some(old) = old.chats.iter().find(|old| old.key == chat.key) {
+                    used(&mut chat.time, old.time);
+                }
             }
         }
         if rows == self.rows && opening == self.opening {
@@ -143,6 +215,21 @@ impl Place {
         }
         self.write(rows, opening)
     }
+}
+
+// The open chats, and those from the last window that nobody opened since.
+fn chats(p: &Project, now: u64) -> Vec<Left> {
+    let open: Vec<_> = p
+        .work
+        .chats
+        .iter()
+        .filter_map(|c| Left::of(c, now))
+        .collect();
+    let mut all: Vec<_> = p.left.clone();
+    all.retain(|left| !open.iter().any(|c| c.key == left.key));
+    all.extend(open);
+    all.drain(..all.len().saturating_sub(CHATS));
+    all
 }
 
 pub(super) fn rows(projects: &[Project], index: usize, now: u64) -> Vec<Row> {
@@ -157,6 +244,7 @@ pub(super) fn rows(projects: &[Project], index: usize, now: u64) -> Vec<Row> {
             (None, Some(keep)) => Some(Row {
                 path: p.root.clone(),
                 chat: p.chat_key(),
+                chats: chats(p, now),
                 keep,
                 shown: i == index,
                 time: now,
@@ -416,10 +504,11 @@ impl Axio {
     // Puts a newly opened project in the slot that waited for it, or a new one.
     pub fn add_project(
         &mut self,
-        p: Project,
+        mut p: Project,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        p.chat_mut().agent.choice = self.last_choice.clone();
         let slot = self
             .projects
             .iter()
@@ -431,6 +520,10 @@ impl Axio {
         } else {
             std::mem::replace(&mut self.projects[slot], p).absent
         };
+        if let Some(row) = &row {
+            self.projects[slot].left.clone_from(&row.chats);
+        }
+        self.find_chats(slot, cx);
         if self.place.is_none() {
             self.place_turns(slot, window, cx);
             return slot;
@@ -446,6 +539,32 @@ impl Axio {
             self.resume_chat(slot, key, window, cx);
         }
         slot
+    }
+
+    // Lists the pinned chats and those the last window had open. Only a click
+    // opens one.
+    fn find_chats(&self, index: usize, cx: &mut Context<Self>) {
+        let p = &self.projects[index];
+        let (asked, root) = (p.wanted_chats(), p.root.clone());
+        if asked.is_empty() {
+            return;
+        }
+        let (keys, folder) = (asked.clone(), root.clone());
+        let found = cx.background_executor().spawn(async move {
+            let exe = work::executable().ok()?;
+            saved::selected(&exe, &folder, &keys).ok()
+        });
+        cx.spawn(async move |this, cx| {
+            let Some(found) = found.await else { return };
+            let _ = this.update(cx, |app, cx| {
+                let p = &mut app.projects[index];
+                if p.root == root {
+                    p.found_chats(&asked, found);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn keep_copies(&mut self, i: usize, keep: Keep, window: &mut Window, cx: &mut Context<Self>) {
@@ -476,7 +595,7 @@ impl Axio {
         }
     }
 
-    fn save_place(&mut self) {
+    pub(super) fn save_place(&mut self) {
         let rows = rows(&self.projects, self.index, now());
         let Some(place) = &mut self.place else { return };
         let failed = place.save(rows, false).is_err();
@@ -509,6 +628,32 @@ impl Axio {
         .detach();
     }
 
+    /// What closing says about keeping the work instead of losing it, while
+    /// that is off and would help.
+    pub fn keep_offer(&self) -> Option<String> {
+        let data = data_dir().ok()?;
+        let helps = self
+            .projects
+            .iter()
+            .any(|p| p.unkept() && !p.root.as_os_str().is_empty());
+        (helps && self.place.is_none() && !self.place_unavailable).then(|| {
+            format!(
+                "Keep and quit copies the drafts and edits in your projects first. Each time Axio starts, it then opens the same projects, chats and layout. The copies are stored {STORAGE}, in {}, for seven days. Likely secrets are skipped, but some can still be saved. You can turn this off in Settings.",
+                data.display()
+            )
+        })
+    }
+
+    /// Turns on opening where this window stopped, then closes as usual. That
+    /// asks again about anything without a copy.
+    pub fn keep_and_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Ok(data) = data_dir() else { return false };
+        if self.place.is_none() {
+            self.start_place(&data, window, cx);
+        }
+        self.place.is_some() && self.may_close(window, cx)
+    }
+
     pub fn keep_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.decision_pending(window) {
             return;
@@ -519,11 +664,6 @@ impl Axio {
         };
         let on = self.place.is_some();
         let unavailable = self.place_unavailable;
-        let storage = if cfg!(windows) {
-            "encrypted for this Windows user"
-        } else {
-            "as unencrypted text that only your account can open"
-        };
         let (title, detail, choices) = if on {
             (
                 "Stop opening where you left off?",
@@ -541,7 +681,7 @@ impl Axio {
                 "Open where you left off?",
                 format!(
                     "Each time Axio starts, it will open the same projects with the chat, tabs, layout and unsent drafts you had. It never sends a prompt or starts an agent or terminal.\n\n\
-                     For every project you open, Axio will keep its folder path, open file names, pane sizes, which chat was open, unsent prompts and unsaved edits. They are stored {storage}, in {}.\n\n\
+                     For every project you open, Axio will keep its folder path, open file names, pane sizes, which chats were open and how each ended, unsent prompts and unsaved edits. They are stored {STORAGE}, in {}.\n\n\
                      Each copy expires after seven days without a change and is deleted when Axio next opens that project. Likely secrets are skipped, but some can still be saved. Quitting won’t ask about work with a recent copy.\n\n\
                      Turn this off or delete the copies in Settings.",
                     data.display()

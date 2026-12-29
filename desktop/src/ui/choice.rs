@@ -20,10 +20,12 @@ impl Axio {
             return controls.child(muted(label).ml(px(8.)).truncate());
         }
         let model = choice.model.as_deref().unwrap_or("Default model");
+        // The list and the spoken name have all of it.
+        let short = short(model);
         let level = choice.reasoning.unwrap_or("Default");
         controls
             .child(
-                button("model", model, Icon::Down, Command::Model, cx)
+                button("model", short, Icon::Down, Command::Model, cx)
                     .flex_shrink(1.)
                     .min_w_0()
                     .max_w(px(240.))
@@ -45,4 +47,33 @@ impl Axio {
                 s.child(muted(format!("Last turn: {used}")).min_w_0().truncate())
             })
     }
+}
+
+// A model's name as far as it fits on its button. The provider goes first,
+// then the middle, since a name often ends in what tells it from the next.
+fn short(model: &str) -> String {
+    const MOST: usize = 28;
+    let name = model.split_once(':').map_or(model, |(_, name)| name);
+    let count = name.chars().count();
+    if count <= MOST {
+        return name.into();
+    }
+    let start: String = name.chars().take(MOST / 2).collect();
+    let end: String = name.chars().skip(count - (MOST / 2 - 1)).collect();
+    format!("{start}…{end}")
+}
+
+#[test]
+fn a_model_button_keeps_what_tells_two_models_apart() {
+    assert_eq!(short("Default model"), "Default model");
+    assert_eq!(short("coast:tide-large-5-5"), "tide-large-5-5");
+    let (low, high) = (
+        short("coast:tide-large-experimental-2026-10-01-low"),
+        short("coast:tide-large-experimental-2026-10-01-high"),
+    );
+    assert_eq!(low, "tide-large-exp…026-10-01-low");
+    assert_ne!(low, high);
+    assert!(
+        short("coast:潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮潮").contains('…')
+    );
 }

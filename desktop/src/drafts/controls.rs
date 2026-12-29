@@ -226,11 +226,13 @@ impl Axio {
         let detail = if !unavailable.is_empty() {
             "An open file is unavailable on disk. Save a copy before closing. Work without recovery copies will be lost."
         } else if !p.dirty() {
-            "Recovery copies, recent projects and saved chat organization will stay on disk."
+            "Recovery copies, recent projects and the names and pins of chats will stay on disk."
         } else if p.loses_follow_ups() {
             "Queued follow-ups, drafts and edits without recovery copies will be lost."
         } else if p.drafts.is_none() {
             "Draft recovery is off. Unsaved edits and drafts will be lost. Follow-up copies stay on disk."
+        } else if p.loses_pictures() {
+            "Pictures in drafts are not kept. Recovery stays on disk. Any other unsaved work without a recovery copy will be lost."
         } else {
             "Recovery stays on disk. Any unsaved work without a recovery copy will be lost."
         };
@@ -294,7 +296,7 @@ impl Axio {
         let (title, detail, action) = if remove {
             (
                 "Remove project from this window?",
-                "Discard this project’s open drafts, chats, queued follow-ups and local copies, including the recent shortcut and saved chat organization. Project files and saved sessions stay on disk.",
+                "Discard this project’s open drafts, chats, queued follow-ups and local copies, including the recent shortcut and the names and pins of its chats. Project files and saved sessions stay on disk.",
                 "Remove project",
             )
         } else if on {
@@ -564,11 +566,13 @@ impl Axio {
 
 impl Axio {
     pub fn remember_current(&mut self, index: usize) {
-        match self.project_mut().remember_chat(index, now()) {
+        let kept =
+            data_dir().and_then(|data| self.project_mut().remember_chat(&data, index, now()));
+        match kept {
             Ok(false) => {}
             Ok(true) => self.tell("That name may contain sensitive text. It stays in this window."),
             Err(_) => self.fail(
-                "Chat changes kept in this window only. Check storage or the 128-chat limit.",
+                "Chat changes kept in this window only. Check storage, or remove some if 1,024 chats here have a name or pin.",
             ),
         }
     }
@@ -584,60 +588,43 @@ impl Axio {
         let index = self.index;
         let p = self.project();
         let root = p.root.clone();
-        let on = p.organization.is_some();
-        let unavailable = p.organization_unavailable;
-        let storage = if cfg!(windows) {
-            "encrypted for this Windows user"
-        } else {
-            "as unencrypted text"
-        };
-        let (title, detail, action) = if on || unavailable {
-            ("Delete saved chat organization?",
-             "Remove local pins, archive choices and custom names for this project. Open chats keep their current names and order until you close the window. Saved sessions and draft recovery are unaffected.".to_string(),
-             "Turn off and delete")
-        } else {
-            (
-                "Remember chat organization for this project?",
-                format!(
-                    "Keep pins, archive choices and names you enter for up to 128 saved chats {storage} in Axio’s data folder. Includes current and future choices. Avoid secrets in names. No drafts or messages are copied.\n\nApplies automatically when you reopen this project. Each entry expires seven days after its last change. After seven days without changes, the setting also expires on reopen."
-                ),
-                "Remember in this project",
-            )
-        };
-        let detail = format!("{}\n\n{detail}", root.display());
+        if p.organized_keys().is_empty() && !p.organization_unavailable {
+            self.tell("Axio keeps names, pins and archived chats here once you choose one.");
+            cx.notify();
+            return;
+        }
+        let detail = format!(
+            "{}\n\nRemove the names, pins and archive choices Axio keeps for this project. Open chats keep them until you close the window. Saved chats and drafts stay.",
+            root.display()
+        );
         let choice = window.prompt(
             PromptLevel::Warning,
-            title,
+            "Delete saved names and pins?",
             Some(&detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(action)],
+            &[PromptButton::cancel("Cancel"), PromptButton::new("Delete")],
             cx,
         );
         self.confirming = true;
-        cx.spawn_in(window,async move |this,cx|{
-            let accepted = matches!(choice.await,Ok(1));
-            let _ = this.update_in(cx, move |app,_,cx|{
+        cx.spawn_in(window, async move |this, cx| {
+            let accepted = matches!(choice.await, Ok(1));
+            let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
-                if !accepted || app.index!=index || app.project().root!=root
-                    || app.project().organization.is_some()!=on
-                    || app.project().organization_unavailable!=unavailable
-                    || app.project().loading {return;}
-                let Ok(data) = data_dir() else {
-                    app.fail("Axio needs an absolute data folder.");return;
-                };
-                if on || unavailable {
-                    match app.project_mut().forget_organization(&data) {
-                        Ok(()) => app.tell("Saved organization deleted. Open chats kept."),
-                        Err(_) => app.fail("Could not delete chat settings. Check for another window or changed data."),
-                    }
-                } else {
-                    match app.project_mut().enable_organization(&data,now()) {
-                        Ok(false)=>app.tell("Remembering saved chat names, pins and archive choices."),
-                        Ok(true)=>app.tell("Remembering chat organization. Some sensitive names were skipped."),
-                        Err(_)=>app.fail("Chat settings unchanged. Check for another window, existing settings or the 128-chat limit."),
-                    }
+                if !accepted
+                    || app.index != index
+                    || app.project().root != root
+                    || app.project().loading
+                {
+                    return;
+                }
+                let deleted =
+                    data_dir().and_then(|data| app.project_mut().forget_organization(&data));
+                match deleted {
+                    Ok(()) => app.tell("Saved names and pins deleted. Open chats keep theirs."),
+                    Err(_) => app.fail("Could not delete saved names and pins. Check for another window or changed data."),
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 }

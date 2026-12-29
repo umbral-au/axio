@@ -1,7 +1,9 @@
-//! `axio sessions`: lists and searches this folder's sessions, and
-//! `axio sessions export` writes one as Markdown or JSON. Both only read session
-//! logs; neither opens a connection or changes a session.
+//! `axio sessions`: lists and searches this folder's sessions,
+//! `axio sessions export` writes one as Markdown or JSON, and
+//! `axio sessions delete` removes one. The first two only read session
+//! logs. None opens a connection.
 
+mod delete;
 mod messages;
 mod pages;
 
@@ -10,7 +12,7 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axio_core::{Item, Status};
+use axio_core::{Item, Picture, Source, Status};
 use axio_runtime::session::{Body, FORMAT, Log, Record, Store, Summary};
 use serde_json::json;
 
@@ -49,8 +51,12 @@ const EXPORT_UNSUPPORTED: &str = "Unsupported arguments for axio sessions export
 pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
     let mut args = std::iter::from_fn(|| args.next().map(OsString::into_string));
     let mut first = args.next();
-    let exporting = matches!(&first, Some(Ok(arg)) if arg == "export");
-    if exporting {
+    let command = match &first {
+        Some(Ok(arg)) if arg == "export" => Kind::Export,
+        Some(Ok(arg)) if arg == "delete" => Kind::Delete,
+        _ => Kind::List,
+    };
+    if command != Kind::List {
         first = args.next();
     }
     let parsed = Flags::parse(first.into_iter().chain(args));
@@ -59,10 +65,10 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
         Err(message) if message == UNSUPPORTED => {
             return report(
                 2,
-                &crate::launcher::hint(if exporting {
-                    EXPORT_UNSUPPORTED
-                } else {
-                    UNSUPPORTED
+                &crate::launcher::hint(match command {
+                    Kind::List => UNSUPPORTED,
+                    Kind::Export => EXPORT_UNSUPPORTED,
+                    Kind::Delete => delete::UNSUPPORTED,
                 }),
             );
         }
@@ -86,11 +92,21 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
             );
         }
     };
-    if exporting {
-        export(&store, &workspace, flags)
-    } else {
-        list(&store, &workspace, flags)
+    // What is left of a deletion that was cut off. The next command tries
+    // again if this fails.
+    let _ = store.finish_deletions();
+    match command {
+        Kind::List => list(&store, &workspace, flags),
+        Kind::Export => export(&store, &workspace, flags),
+        Kind::Delete => delete::main(&store, &workspace, flags),
     }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Kind {
+    List,
+    Export,
+    Delete,
 }
 
 /// What a search looks in.
@@ -543,7 +559,7 @@ fn export(store: &Store, workspace: &str, flags: Flags) -> u8 {
         let parts: Vec<_> = parts
             .into_iter()
             .map(|part| match part {
-                Part::Question(text) => json!({"kind":"question","text":text}),
+                Part::Question(text, _) => json!({"kind":"question","text":text}),
                 Part::Reply(text) => json!({"kind":"reply","text":text.trim_matches('\n')}),
                 Part::Interrupted => json!({"kind":"interrupted"}),
             })
@@ -599,7 +615,9 @@ fn save(path: &str, text: &str) -> u8 {
 }
 
 enum Part {
-    Question(String),
+    /// What the user sent, and how many of its bytes they typed. The rest
+    /// says which pictures came with it.
+    Question(String, usize),
     Reply(String),
     Interrupted,
 }
@@ -612,6 +630,24 @@ fn answer(parts: &mut Vec<Part>) -> &mut String {
         unreachable!()
     };
     reply
+}
+
+/// Says after a question which pictures came with it. Desktop says the same
+/// while the turn runs.
+fn shown(pictures: &[Picture]) -> String {
+    if pictures.is_empty() {
+        return String::new();
+    }
+    let sizes: Vec<String> = pictures
+        .iter()
+        .map(|p| format!("{} × {}", p.width, p.height))
+        .collect();
+    let noun = if sizes.len() == 1 {
+        "picture"
+    } else {
+        "pictures"
+    };
+    format!("\n\n(With {} {noun}: {})", sizes.len(), sizes.join(", "))
 }
 
 /// A message as an export shows it.
@@ -647,15 +683,42 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(
     let mut messages = Vec::new();
     for record in &chain {
         match &record.body {
-            Body::Prompt { text, .. } | Body::Item(Item::Steer { text }, _) => {
+            Body::Prompt { text, pictures, .. } => {
                 messages.push((parts.len(), 0));
-                parts.push(Part::Question(clean(text, redactor)));
+                let text = clean(text, redactor);
+                let typed = text.len();
+                parts.push(Part::Question(text + &shown(pictures), typed));
+            }
+            Body::Item(Item::Steer { text }, _) => {
+                messages.push((parts.len(), 0));
+                let text = clean(text, redactor);
+                let typed = text.len();
+                parts.push(Part::Question(text, typed));
             }
             Body::Item(Item::Message { text }, _) => {
                 let out = answer(&mut parts);
                 let start = out.len() + 1;
                 out.push_str(&format!("\n{}\n", clean(text, redactor)));
                 messages.push((parts.len() - 1, start));
+            }
+            Body::Item(
+                Item::Search {
+                    query,
+                    found,
+                    sources,
+                },
+                _,
+            ) => {
+                let Some(row) = search(query, *found, sources, &safe) else {
+                    continue;
+                };
+                let out = answer(&mut parts);
+                out.push_str(&format!("\n- {row}\n"));
+                if full && !query.is_empty() {
+                    for source in sources {
+                        out.push_str(&format!("  - {}\n", code(&safe(source.url()))));
+                    }
+                }
             }
             Body::Item(
                 Item::ToolCall {
@@ -688,6 +751,32 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(
     (parts, messages)
 }
 
+/// The row of a web search, or `None` for one that runs only in a later
+/// reply, which has its own row. A search without words opened one page.
+fn search(
+    query: &str,
+    found: axio_core::Found,
+    sources: &[Source],
+    safe: &impl Fn(&str) -> String,
+) -> Option<String> {
+    use axio_core::Found;
+    let outcome = match (found, sources.len()) {
+        (Found::Later, _) => return None,
+        (Found::Running, _) => "running".to_owned(),
+        (Found::Failed, _) => "failed".to_owned(),
+        _ if query.is_empty() => "done".to_owned(),
+        (_, 1) => "1 page".to_owned(),
+        (_, pages) => format!("{pages} pages"),
+    };
+    let (name, about) = match (query.is_empty(), sources) {
+        (true, [page, ..]) => ("web page", page.url()),
+        _ => ("web search", query),
+    };
+    // All of it left this machine, so none of it is left out.
+    let about = safe(about).split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(format!("{} {} · {outcome}", code(name), code(&about)))
+}
+
 fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {
     let started = UNIX_EPOCH + std::time::Duration::from_millis(log.header.created);
     let mut out = format!(
@@ -697,7 +786,7 @@ fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {
     let mut answered = true;
     for part in parts {
         match part {
-            Part::Question(text) => {
+            Part::Question(text, _) => {
                 out.push_str(&format!("\n## You\n\n{text}\n"));
                 answered = false;
             }
@@ -845,6 +934,38 @@ mod tests {
             timestamp(at(1_797_292_799), ' ', " UTC", false),
             "2026-12-14 23:59 UTC"
         );
+    }
+
+    #[test]
+    fn a_web_search_is_one_row_whatever_its_words_are() {
+        use axio_core::Found;
+        let safe = |text: &str| axio_term::sanitize(text);
+        let page = Source::new("https://example.com/a", "A").unwrap();
+        let row = |query, found, pages: &[Source]| search(query, found, pages, &safe);
+        assert_eq!(
+            row(
+                "a`b\u{1b}[2J\n# c",
+                Found::Done,
+                &[page.clone(), page.clone()]
+            )
+            .unwrap(),
+            "`web search` ``a`b # c`` · 2 pages"
+        );
+        // The words left this machine, so none are missing.
+        let words = "tide table ".repeat(300);
+        assert_eq!(
+            row(&words, Found::Done, &[]).unwrap(),
+            format!("`web search` `{}` · 0 pages", words.trim_end())
+        );
+        assert_eq!(
+            row("", Found::Done, &[page]).unwrap(),
+            "`web page` `https://example.com/a` · done"
+        );
+        assert_eq!(
+            row("x", Found::Failed, &[]).unwrap(),
+            "`web search` `x` · failed"
+        );
+        assert_eq!(row("x", Found::Later, &[]), None);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 //! Dispatch only to hidden, disposable application windows.
+mod dictation;
 mod navigation;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
@@ -8,7 +9,6 @@ pub use navigation::clicks::{answers, press};
 pub use navigation::output::{grid_controls, snapshot_controls, terminal_panes, terminal_tabs};
 #[cfg(feature = "window-trial")]
 pub use navigation::paths::drawn_controls;
-#[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
 pub use navigation::paths::prompt_controls;
 pub use navigation::precision::measure_find;
 pub use navigation::project_replace::controls as replace_controls;
@@ -16,22 +16,69 @@ pub use navigation::project_replace::controls as replace_controls;
 pub use navigation::rights::shipped;
 
 pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> bool {
+    let app = cx.clone();
+    let passed = script(handle, target, cx).await;
+    finish(
+        passed,
+        || {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        },
+        || app.update(|cx| cx.quit()),
+    )
+}
+
+// A failed script can leave drafts and edits behind. Quitting would ask about
+// them, and a question can bring the window on the screen. So close it first.
+fn finish(passed: bool, close: impl FnOnce(), quit: impl FnOnce()) -> bool {
+    if !passed {
+        close();
+    }
+    quit();
+    passed
+}
+
+#[test]
+fn a_failed_script_closes_its_window_before_the_app_quits() {
+    for passed in [false, true] {
+        let steps = std::cell::RefCell::new(vec![]);
+        let result = finish(
+            passed,
+            || steps.borrow_mut().push("close"),
+            || steps.borrow_mut().push("quit"),
+        );
+        assert_eq!(result, passed);
+        // After a pass the quit itself is part of what some scripts check.
+        let expected: &[_] = if passed {
+            &["quit"]
+        } else {
+            &["close", "quit"]
+        };
+        assert_eq!(*steps.borrow(), expected);
+    }
+}
+
+async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> bool {
     if std::env::args_os()
         .nth(3)
         .is_some_and(|option| option == "--test-navigation")
     {
-        let passed = checked(async {
+        return checked(async {
             prepare_viewport(handle.into(), target, cx).await;
             navigation::run(handle, target, cx).await;
             eprintln!("Window script completed.");
         })
         .await;
-        if !passed {
-            // A failed replacement assertion can leave a dirty fixture.
-            // Do not leave AppKit waiting for an invisible quit dialog.
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-        }
-        return passed;
+    }
+    if std::env::args_os()
+        .nth(3)
+        .is_some_and(|option| option == "--test-dictation")
+    {
+        return checked(async {
+            prepare_viewport(handle.into(), target, cx).await;
+            dictation::run(handle, cx).await;
+            eprintln!("Window script completed.");
+        })
+        .await;
     }
     #[cfg(feature = "window-trial")]
     return crate::window_trial::run(handle, target, cx).await;

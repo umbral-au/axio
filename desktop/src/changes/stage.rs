@@ -62,7 +62,7 @@ struct Found {
     differs: bool,
 }
 
-pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, &'static str> {
+pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
     let Found {
         state,
         side,
@@ -70,8 +70,12 @@ pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, &'static
     } = inspect(root, path)?;
     let staged = state.intent || state.staged != state.saved;
     match action {
-        Action::Unstage if !staged => return Err("Nothing is staged for this file."),
-        Action::Stage if !differs => return Err("This file has no unstaged changes."),
+        Action::Unstage if !staged => {
+            return Err("Nothing is staged for this file.".into());
+        }
+        Action::Stage if !differs => {
+            return Err("This file has no unstaged changes.".into());
+        }
         Action::Stage => stageable(&state, path, &side)?,
         Action::Unstage => {}
     }
@@ -83,7 +87,7 @@ pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, &'static
     })
 }
 
-pub fn apply(plan: &Plan) -> Result<(), &'static str> {
+pub fn apply(plan: &Plan) -> Result<(), String> {
     let Plan {
         path,
         action,
@@ -91,7 +95,7 @@ pub fn apply(plan: &Plan) -> Result<(), &'static str> {
         ..
     } = plan;
     if prepare(&state.root, path, *action)? != *plan {
-        return Err(STALE);
+        return Err(STALE.into());
     }
     let run = |args: &[&str]| write::run(&state.root, args, None);
     // update-index takes exact names. Unlike add and reset it never enters a
@@ -125,15 +129,19 @@ pub fn apply(plan: &Plan) -> Result<(), &'static str> {
     if done && !now.intent && now.head == state.head && now.branch == state.branch {
         Ok(())
     } else {
-        Err(UNSURE)
+        Err(UNSURE.into())
     }
 }
 
-fn stageable(state: &State, path: &str, side: &Side) -> Result<(), &'static str> {
+fn stageable(state: &State, path: &str, side: &Side) -> Result<(), String> {
+    let screen = |before: &str, after: &str| {
+        super::commit::screen_text(path, before, after)
+            .map_err(|why| format!("This file {why}, so Axio will not stage it."))
+    };
     let text = super::text(side).ok_or(TEXT)?;
     let private = crate::drafts::data_root().is_some_and(|d| state.root.join(path).starts_with(d));
     if private || crate::drafts::sensitive_name(path) {
-        return Err(SECRET);
+        return Err(SECRET.into());
     }
     if let Some(entry) = &state.staged {
         let before = git(
@@ -147,12 +155,12 @@ fn stageable(state: &State, path: &str, side: &Side) -> Result<(), &'static str>
             .ok()
             .filter(|s| before.ok && !before.capped && !s.contains('\0'))
             .ok_or(TEXT)?;
-        super::commit::screen_text(path, previous, text)?;
+        screen(previous, text)?;
     } else {
         if crate::drafts::sensitive(&format!("f:{path}"), text) {
-            return Err(SECRET);
+            return Err(SECRET.into());
         }
-        super::commit::screen_text(path, "", text)?;
+        screen("", text)?;
     }
     if state.staged.is_none() {
         let only = literal(path);
@@ -166,7 +174,7 @@ fn stageable(state: &State, path: &str, side: &Side) -> Result<(), &'static str>
         ];
         let run = git(&state.root, &args, None, LISTING, Instant::now() + TIME)?;
         if !run.ok || run.out.strip_suffix(b"\0") != Some(path.as_bytes()) {
-            return Err("Git ignores this file, so Axio will not stage it.");
+            return Err("Git ignores this file, so Axio will not stage it.".into());
         }
     }
     Ok(())
@@ -459,7 +467,7 @@ mod tests {
         fn status(&self, name: &str) -> String {
             self.git(&["--literal-pathspecs", "status", "--short", "--", name])
         }
-        fn plan(&self, name: &str, action: Action) -> Result<Plan, &'static str> {
+        fn plan(&self, name: &str, action: Action) -> Result<Plan, String> {
             let before = self.index();
             let plan = prepare(&self.0, name, action);
             assert_eq!(self.index(), before, "preparing changed the index");
@@ -473,7 +481,7 @@ mod tests {
             assert_eq!(self.others(name), others);
             plan
         }
-        fn refuse(&self, name: &str, action: Action) -> &'static str {
+        fn refuse(&self, name: &str, action: Action) -> String {
             self.plan(name, action).unwrap_err()
         }
     }

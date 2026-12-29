@@ -6,6 +6,8 @@ use super::*;
 // the prompt included, it moves focus. In a picker it steps through results.
 const MOVES_FOCUS: &str = "!Terminal && !FileEditor && !Picker";
 
+const HOLDING: &str = "Holding";
+
 macro_rules! shortcut {
     ($key:literal) => {
         shortcut!($key, cfg!(target_os = "macos"), false)
@@ -47,7 +49,7 @@ pub const fn hint(mac: &'static str, pc: &'static str) -> &'static str {
     if cfg!(target_os = "macos") { mac } else { pc }
 }
 // Leave Ctrl+Shift+U to input methods that use it for Unicode entry.
-#[cfg(feature = "voice-demo")]
+#[cfg(feature = "voice-local")]
 pub const fn question_hint(
     mac: &'static str,
     windows: &'static str,
@@ -62,16 +64,21 @@ pub const fn question_hint(
 
 pub fn bindings() -> Vec<KeyBinding> {
     vec![
-        #[cfg(feature = "voice-demo")]
+        #[cfg(feature = "voice-local")]
         bind(shortcut!("shift-i"), DemoDictate, Some("VoicePrompt")),
-        #[cfg(feature = "voice-demo")]
+        #[cfg(feature = "voice-local")]
         bind(
             question_hint("cmd-shift-u", "ctrl-shift-u", "ctrl-shift-y"),
             DemoQuestion,
             Some("VoicePrompt"),
         ),
-        #[cfg(feature = "voice-demo")]
-        bind("escape", DemoCancel, Some("VoicePrompt && Holding")),
+        bind("escape", CancelVoice, Some(HOLDING)),
+        // The dictation key is still down while Escape is pressed.
+        bind("alt-escape", CancelVoice, Some(HOLDING)),
+        bind("ctrl-escape", CancelVoice, Some(HOLDING)),
+        bind("ctrl-space", HoldDictate, Some("SpaceKey")),
+        // Space can come up after Control. Its repeats must not be typed.
+        bind("space", HeldSpace, Some("SpaceKey && SpaceDown")),
         bind(
             shortcut!("alt-f"),
             ShowReplace,
@@ -194,9 +201,9 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("j"), ShowTerminal, None),
         bind(shortcut!("alt-up"), TallerTerminal, None),
         bind(shortcut!("alt-down"), ShorterTerminal, None),
-        #[cfg(not(feature = "voice-demo"))]
+        #[cfg(not(feature = "voice-local"))]
         bind(shortcut!("enter"), AskAgent, Some("!Picker")),
-        #[cfg(feature = "voice-demo")]
+        #[cfg(feature = "voice-local")]
         bind(shortcut!("enter"), AskAgent, Some("ChatField")),
         #[cfg(feature = "voice-local")]
         bind(shortcut!("enter"), AskAgent, Some("AgentComposer")),
@@ -206,7 +213,7 @@ pub fn bindings() -> Vec<KeyBinding> {
             AskAgent,
             Some("VoicePrompt && AgentDraft && !Holding"),
         ),
-        #[cfg(feature = "voice-demo")]
+        #[cfg(feature = "voice-local")]
         bind(shortcut!("shift-enter"), DemoStatus, Some("VoicePrompt")),
         bind(shortcut!("."), StopAgent, None),
         bind(shortcut!("shift-r"), Reload, None),
@@ -331,6 +338,53 @@ mod tests {
         );
         assert_eq!(bound("cmd-enter", &["Axio", "VoicePrompt Holding"]), None);
         assert_eq!(bound("cmd-enter", &["Axio", "VoicePrompt"]), None);
+    }
+
+    #[test]
+    fn control_space_dictates_only_in_a_prompt_that_uses_it() {
+        for prompt in [
+            "Prompt SpaceKey",
+            "AgentComposer SpaceKey",
+            "VoicePrompt AgentDraft SpaceKey",
+        ] {
+            assert_eq!(
+                bound("ctrl-space", &["Axio", prompt]),
+                action("HoldDictate")
+            );
+            assert_eq!(bound("space", &["Axio", prompt]), None, "typing");
+            // Repeats of a held Space, after Control came up first.
+            let down = format!("{prompt} SpaceDown");
+            for (key, name) in [("space", "HeldSpace"), ("ctrl-space", "HoldDictate")] {
+                assert_eq!(bound(key, &["Axio", &down]), action(name));
+            }
+        }
+        for area in [
+            "Terminal TerminalGrid",
+            "TerminalReader",
+            "FileEditor",
+            "Picker",
+            "ChatField",
+            "AgentComposer",
+            "VoicePrompt",
+        ] {
+            assert_eq!(bound("ctrl-space", &["Axio", area]), None, "{area}");
+        }
+    }
+
+    #[test]
+    fn escape_cancels_while_the_dictation_key_is_still_down() {
+        for key in ["escape", "alt-escape", "ctrl-escape"] {
+            for prompt in [
+                "Prompt Holding",
+                "AgentComposer Holding",
+                "VoicePrompt Holding",
+            ] {
+                assert_eq!(bound(key, &["Axio", prompt]), action("CancelVoice"));
+            }
+            for prompt in ["Prompt", "AgentComposer", "VoicePrompt"] {
+                assert_ne!(bound(key, &["Axio", prompt]), action("CancelVoice"));
+            }
+        }
     }
 
     fn action(name: &str) -> Option<String> {
@@ -790,7 +844,7 @@ mod tests {
         assert_eq!(closes(false, false, false), Closes::Window);
     }
 
-    #[cfg(feature = "voice-demo")]
+    #[cfg(feature = "voice-local")]
     #[test]
     fn demo_keys_stay_in_the_prompt_and_escape_only_cancels_a_hold() {
         assert_eq!(bound("cmd-enter", &["Axio", "VoicePrompt"]), None);
@@ -823,7 +877,7 @@ mod tests {
         assert_eq!(bound("escape", &["Axio", "VoicePrompt"]), None);
         assert_eq!(
             bound("escape", &["Axio", "VoicePrompt Holding"]),
-            action("DemoCancel")
+            action("CancelVoice")
         );
     }
 }

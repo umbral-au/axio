@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{Item, ItemId, Stop, Stream};
+use crate::{Found, Item, ItemId, Source, Stop, Stream};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Step {
@@ -10,6 +10,8 @@ pub enum Step {
     Text(String),
     /// One complete reasoning item.
     Reasoning(String),
+    /// One complete web search and the pages it found.
+    Search { query: String, sources: Vec<Source> },
     /// One complete tool call, with its arguments in a single delta.
     ToolCall {
         call_id: String,
@@ -38,6 +40,13 @@ pub fn play(steps: &[Step], stream: &mut Stream<'_>) -> Result<(), Stop> {
             Step::Reasoning(text) => {
                 end(&mut message, stream)?;
                 whole(stream, Item::reasoning(), text)?;
+            }
+            Step::Search { query, sources } => {
+                end(&mut message, stream)?;
+                let id = stream.start(Item::search())?;
+                stream.delta(id, query)?;
+                stream.found(id, Found::Done, sources.clone())?;
+                stream.complete(id)?;
             }
             Step::ToolCall {
                 call_id,

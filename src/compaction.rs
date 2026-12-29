@@ -113,7 +113,7 @@ pub(crate) fn compact<'w>(
         1,
         |request, stream| {
             provider.step(runtime, request, stream, &mut *notice)?;
-            used = provider.spent(usage::COMPACTION);
+            used = provider.spent(usage::COMPACTION).pop();
             Ok(())
         },
         |_| Err(Stop::Tool),

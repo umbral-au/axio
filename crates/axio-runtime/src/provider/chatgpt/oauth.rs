@@ -130,18 +130,18 @@ pub(super) struct Grant {
 }
 
 /// Clear the one-time query from the current history entry. The browser
-/// has only delivered the callback. The terminal verifies the account.
+/// has only delivered the callback. The waiting command verifies the account.
 fn return_page(tcp: &mut TcpStream, accepted: Option<bool>) {
     const CLEAR: &str = "history.replaceState(null, '', location.pathname)";
     let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(CLEAR));
     let (status, message) = match accepted {
         Some(true) => (
             "200 OK",
-            "Check your terminal for the sign-in result. You can close this tab.",
+            "Axio shows whether the sign-in worked. You can close this tab.",
         ),
         Some(false) => (
             "200 OK",
-            "Sign-in did not finish. Check your terminal before trying again.",
+            "Sign-in did not finish. Axio shows why. You can close this tab.",
         ),
         None => (
             "400 Bad Request",

@@ -6,7 +6,7 @@ pub use reading::Reading;
 
 use super::{
     agent::{
-        Answer, Piece, STEPS, Step,
+        Answer, Page, Piece, STEPS, Step,
         redact::{around, left_out},
     },
     markdown::{self, Block, Kind, Run},
@@ -159,7 +159,7 @@ mod apple {
                 )
             }
         }
-        fn with_text<T>(&self, f: impl FnOnce(&str) -> T) -> Option<T> {
+        pub fn with_text<T>(&self, f: impl FnOnce(&str) -> T) -> Option<T> {
             let mut len = 0;
             // SAFETY: the view lives on the main thread. No AppKit calls while
             // the Rust position calculations borrow the UTF-8 representation.
@@ -293,12 +293,18 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
             if !step.target.is_empty() {
                 runs.push(Run::new(" ", 0));
                 // The leading `./` keeps a file name from reading as an action.
-                let href = step.file.as_ref().map(|file| format!("./{file}"));
+                let href = match &step.pages[..] {
+                    [page] if step.name == "Web page" => Some(page.url.clone()),
+                    _ => step.file.as_ref().map(|file| format!("./{file}")),
+                };
                 runs.push(Run {
                     text: step.target.clone(),
                     style: markdown::CODE,
                     href,
                 });
+            }
+            if step.unasked {
+                runs.push(Run::new(" · Allowed in this chat", 0));
             }
             if !step.result.is_empty() {
                 let style = if step.result == "Done" {
@@ -307,6 +313,9 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
                     markdown::WARNING
                 };
                 runs.push(Run::new(format!(" · {}", step.result), style));
+            }
+            if step.name == "Web search" {
+                pages(&mut runs, step, &toggle);
             }
             if !step.output.is_empty() {
                 let words = if step.open() {
@@ -325,6 +334,34 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
     }
     if !lines.is_empty() {
         out.push(Block::new(Kind::Label, lines));
+    }
+}
+
+// The pages a web search found, as links that name their host.
+fn pages(runs: &mut Vec<Run>, step: &Step, toggle: &impl Fn(&str, &Step) -> [Run; 2]) {
+    let link = |words: &str, page: &Page| Run::link(words, page.url.clone());
+    if step.listed() {
+        runs.extend(toggle("Hide pages", step));
+        for page in &step.pages {
+            runs.push(Run::new("\n", 0));
+            if page.title.is_empty() {
+                runs.push(link(&page.host, page));
+            } else {
+                runs.push(link(&page.title, page));
+                runs.push(Run::new(format!("   {}", page.host), markdown::MUTED));
+            }
+        }
+        return;
+    }
+    for page in step.pages.iter().take(Step::PAGES) {
+        runs.push(Run::new("   ", 0));
+        runs.push(link(&page.host, page));
+    }
+    if step.pages.len() > Step::PAGES {
+        runs.extend(toggle(
+            &format!("Show all {} pages", step.pages.len()),
+            step,
+        ));
     }
 }
 
@@ -384,10 +421,16 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         .and_then(|a| a.review.as_ref())
         .filter(|r| r.open)
     {
+        let missing = review.missing();
         let (title, notice) = if review.shell() {
             (
                 "Review command".into(),
                 "Runs with your permissions. It can change files, access the network and return output to the provider.",
+            )
+        } else if missing.is_some() {
+            (
+                format!("Review part of the changes to {}", review.path),
+                "This change is too long to show in full. Its last lines are not shown here, and approval applies them too.",
             )
         } else {
             (
@@ -395,12 +438,19 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 "Approval applies this change to disk once. Axio checks the saved file again first.",
             )
         };
-        return vec![
+        let mut out = vec![
             label(title, markdown::BOLD),
             label(notice, markdown::WARNING),
-            label(crate::question::why(review), markdown::MUTED),
-            Block::new(Kind::Code, vec![Run::new(review.preview.clone(), 0)]),
         ];
+        if missing.is_none() {
+            out.push(label(crate::question::why(review), markdown::MUTED));
+        }
+        out.push(Block::new(
+            Kind::Code,
+            vec![Run::new(review.preview.clone(), 0)],
+        ));
+        out.extend(missing.map(|missing| label(missing, markdown::WARNING)));
+        return out;
     }
     let mut out = Vec::new();
     let head = |status: &str, style: u8, actions: Vec<Run>| {
@@ -522,7 +572,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         local(&mut out, i);
         out.push(Block::new(
             Kind::Prompt,
-            vec![Run::new(answer.prompt.clone(), 0)],
+            vec![Run::new(
+                answer.prompt.clone() + &crate::pictures::line(&answer.shown),
+                0,
+            )],
         ));
         let mut actions = Vec::new();
         if !answer.text.is_empty() {
@@ -534,7 +587,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             actions.push(Run::link("Review all changes", href));
         }
         if reusable && i == last && !answer.complete() && chat.agent.latest_id != 0 {
-            let (label, action) = if chat.note.is_empty() {
+            let (label, action) = if !chat.has_draft() {
                 ("Use prompt again", "reuse")
             } else {
                 ("Queue draft and reuse prompt", "queue-reuse")
@@ -549,7 +602,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         } else {
             markdown::MUTED
         };
-        out.push(head(answer.status, style, actions));
+        out.push(head(answer.state(), style, actions));
         let mut codes = 0;
         for piece in answer.pieces() {
             match piece {
@@ -568,10 +621,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             }
         }
         if !answer.cause.is_empty() {
-            let mut runs = vec![Run::new(
-                crate::work::runnable(answer.cause),
-                markdown::WARNING,
-            )];
+            let mut runs = vec![Run::new(answer.cause, markdown::WARNING)];
             if !answer.diagnostic.is_empty() {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link(
@@ -582,6 +632,23 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     },
                     format!("axio:details/{i}"),
                 ));
+            }
+            let may_only_read =
+                matches!(chat.agent.access, None | Some(crate::agent::Mode::ReadOnly));
+            if i == last && answer.only_read() && may_only_read && !chat.agent.running() {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Change what this chat may do", "axio:access"));
+            }
+            let provider = chat.agent.consent.as_deref();
+            let savable = provider.is_some_and(|p| crate::api_key::provider(p).is_some());
+            if i == last && savable && answer.cause == crate::agent::NO_KEY {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Save a key…", "axio:key"));
+            }
+            let plan = provider == Some("chatgpt");
+            if i == last && plan && crate::agent::NO_SIGN_IN.contains(&answer.cause) {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Sign in with ChatGPT…", "axio:chatgpt"));
             }
             if !matches!(answer.status, "Tool refused" | "Finished with errors") {
                 runs.push(Run::new("   ", 0));
@@ -869,12 +936,6 @@ mod tests {
         let shown = blocks(&chat, false);
         assert_eq!(shown[3].kind, Kind::Code);
         assert_eq!(shown[3].text(), chat.agent.history[0].diagnostic);
-        // A command to run names the engine the app uses, ready to paste.
-        chat.agent.history[0].cause = "Run axio auth login chatgpt in the terminal.";
-        let engine = crate::work::executable().unwrap();
-        let shown = blocks(&chat, false)[2].text();
-        assert!(shown.contains(engine.to_str().unwrap()), "{shown}");
-        assert!(!shown.contains(" axio auth"), "{shown}");
         // A stopped turn needs no explanation.
         chat.agent.history[0].status = "Stopped";
         chat.agent.history[0].cause = "";

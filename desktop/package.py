@@ -71,7 +71,7 @@ This is an unoptimized debug build for your own testing. Its programs can
 contain folder names from the computer that built them, so do not publish it.
 """
     if voice:
-        text += ("\nThis build includes the local voice controls. "
+        text += ("\nThis build includes the trial of local conversations. "
                  "No speech programs or models are included.\n")
     return text + f"\nCommit: {commit}{' with local changes' if modified else ''}\n"
 
@@ -109,6 +109,9 @@ def contents(build, system, commit, voice=False, modified=False):
         if not path.name.startswith("."):
             add(f"{beside}Nocturne/{path.name}", path, 0o644)
     add("LICENSE", DESKTOP.parent / "LICENSE", 0o644)
+    # The app contains this list, and its licence asks for the notice beside it.
+    add("Spelling list.txt", DESKTOP / "dictation/src/text/spelling.txt", 0o644)
+    add("Speech licences.txt", DESKTOP / "dictation/licences.txt", 0o644)
     found["README.txt"] = (notes(system, commit, voice, modified).encode(), 0o644)
     return {f"{FOLDER}/{name}": item for name, item in found.items()}
 

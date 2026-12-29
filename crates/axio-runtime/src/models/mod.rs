@@ -19,6 +19,10 @@
 //! and for an Anthropic model the way it `thinking`s: `adaptive`, steered
 //! by an effort, or to a token `budget`. A model without `reasoning` has
 //! levels that are unknown, so none is sent.
+//!
+//! `web_search` is the page, with its date, on which an OpenAI model's
+//! documentation lists the web search OpenAI runs. A ChatGPT plan names
+//! its models as the API does, and Axio lets only these search with one.
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -27,7 +31,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::reasoning::Level;
-use crate::usage::Usage;
+use crate::usage::{SEARCH_PRICE, Usage};
 
 /// The catalogue format this build reads. A catalogue in a newer format
 /// is refused.
@@ -80,6 +84,8 @@ pub struct Model {
     pub limits: Option<Source>,
     pub prices: Option<Prices>,
     pub reasoning: Option<Reasoning>,
+    /// Where OpenAI lists its web search for the model.
+    pub web_search: Option<Source>,
 }
 
 /// The reasoning levels a model accepts.
@@ -199,6 +205,12 @@ impl Model {
         self.id == name || self.aliases.iter().any(|alias| alias == name)
     }
 
+    /// Whether the model is known to read pictures.
+    pub fn reads_pictures(&self) -> bool {
+        let kinds = self.input.iter().flatten();
+        kinds.into_iter().any(|kind| kind == "image")
+    }
+
     /// The estimated cost of one reply in picodollars, or `None` when a
     /// price it needs is unknown.
     pub fn cost(&self, usage: &Usage) -> Option<u64> {
@@ -249,7 +261,8 @@ impl Prices {
         let read = cached(usage.cache_read, rates.cache_read)?;
         let written = cached(usage.cache_write, rates.cache_write)?;
         let plain = usage.input.checked_sub(read)?.checked_sub(written)?;
-        let mut sum = 0u128;
+        let searches = u128::from(usage.searches.unwrap_or(0));
+        let mut sum = searches * u128::from(SEARCH_PRICE);
         for (count, rate) in [
             (plain, rates.input),
             (read, rates.cache_read),
@@ -286,6 +299,7 @@ struct Entry {
     limits: Option<SourceEntry>,
     prices: Option<PricesEntry>,
     reasoning: Option<ReasoningEntry>,
+    web_search: Option<SourceEntry>,
 }
 
 #[derive(Deserialize)]
@@ -370,6 +384,7 @@ impl Entry {
             limits,
             prices: self.prices.map(PricesEntry::check).transpose()?,
             reasoning: self.reasoning.map(ReasoningEntry::check).transpose()?,
+            web_search: self.web_search.map(SourceEntry::check).transpose()?,
         })
     }
 }

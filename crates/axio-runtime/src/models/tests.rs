@@ -49,6 +49,7 @@ fn usage(input: u64, output: u64, read: Option<u64>, write: Option<u64>) -> Usag
         cache_read: read,
         cache_write: write,
         reasoning: None,
+        searches: None,
     }
 }
 

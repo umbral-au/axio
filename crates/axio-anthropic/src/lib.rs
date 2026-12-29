@@ -4,16 +4,19 @@
 //! [`Decoder`] reads a response stream chunk by chunk into a Core turn,
 //! starting an item for each thinking block, text block and tool call,
 //! and returns what Core has no place for: usage and the opaque thinking
-//! that later requests of the turn send back unchanged.
+//! that later requests of the turn send back unchanged. When the model may
+//! search the web, that is every block of the reply.
 
-use axio_core::{Stop, Stream};
+use axio_core::{ItemId, Stop, Stream};
+use serde_json::Value;
 
 mod events;
 mod fields;
 mod request;
+mod search;
 mod sse;
 
-pub use request::{Input, MIN_BUDGET, Options, REQUEST_LIMIT, Reasoning, Tool, encode};
+pub use request::{Image, Input, MIN_BUDGET, Options, REQUEST_LIMIT, Reasoning, Tool, encode};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -75,6 +78,8 @@ pub struct Usage {
     pub cached: Option<u64>,
     /// Input tokens written to the cache, when the reply reported them.
     pub cache_write: Option<u64>,
+    /// Web searches the provider bills, when the reply reported them.
+    pub searches: Option<u64>,
 }
 
 /// One thinking block of a reply, kept opaque so it can be sent back
@@ -104,10 +109,47 @@ pub struct Reply {
     pub usage: Option<Usage>,
     /// Each thinking block, in the order its Core item started.
     pub thinking: Vec<Thinking>,
+    /// Present when the reply could search the web.
+    pub searched: Option<Searched>,
+}
+
+/// What it takes to go on after a reply that could search the web.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Searched {
+    /// Every block as it came. What the search returned is encrypted and
+    /// must go back unchanged, in the same place.
+    pub blocks: Vec<Value>,
+    /// How many Core items the reply started.
+    pub items: usize,
+    /// How many searches the model asked for.
+    pub searches: u32,
+    /// Searches without a result yet, which the next reply starts with.
+    pub waiting: Vec<Waiting>,
+    /// The provider paused the reply. Sending its blocks back as they are
+    /// lets the model go on with it.
+    pub paused: bool,
+}
+
+/// A search that has no result yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    id: String,
+    query: String,
+    /// The search's open item, while the same step goes on.
+    core: Option<ItemId>,
+}
+
+impl Waiting {
+    /// The id of the block that asked for the search.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
 }
 
 /// The most consumed body bytes of one response.
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
+/// The same for a reply that could search the web.
+const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Reads one response stream into a turn. Feed it the body's chunks as
 /// they arrive, and stop reading once it returns the reply.
@@ -130,6 +172,23 @@ impl Default for Decoder {
 impl Decoder {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Reads a reply that may search the web. `waiting` are the searches
+    /// the reply before it left without a result. Consecutive text blocks
+    /// become one message, with links to the pages each of them cites.
+    pub fn searching(waiting: Vec<Waiting>) -> Self {
+        Self {
+            frame: sse::Frame::new(sse::SEARCH_FRAME_LIMIT),
+            state: events::State::searching(waiting),
+            remaining: SEARCH_BODY_LIMIT,
+        }
+    }
+
+    /// Whether the model asked for a search in this reply or got what one
+    /// returned. The provider may bill that even if the reply breaks off.
+    pub fn searched(&self) -> bool {
+        self.state.searched()
     }
 
     /// Decodes one chunk, returning the reply at the terminal event. It

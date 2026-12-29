@@ -7,6 +7,7 @@ import ast
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import subprocess
@@ -73,8 +74,10 @@ class GitHub:
 class Apple:
     """Signatures are a last line in a program. Approval is a list of digests."""
 
-    def __init__(self, team=TEAM, answer="Accepted", staples=True):
+    def __init__(self, team=TEAM, answer="Accepted", staples=True, grants=None):
         self.team, self.answer, self.staples = team, answer, staples
+        # What each signed file may do, by its name. `grants` replaces it.
+        self.allowed, self.grants = {}, grants or {}
         self.approved = set()
         self.calls = []
         self.github = None
@@ -97,6 +100,9 @@ class Apple:
         if "--sign" in args:
             who = args[args.index("--sign") + 1]
             program.write_bytes(body + SEAL + (b"-" if who == "-" else self.team.encode()))
+            if who != "-":
+                self.allowed[path.name] = Path(args[args.index("--entitlements") + 1]).read_text(
+                    encoding="utf-8") if "--entitlements" in args else ""
             if path.suffix == ".app":
                 (path / "Contents/_CodeSignature").mkdir(exist_ok=True)
                 (path / "Contents/_CodeSignature/CodeResources").write_bytes(b"seal")
@@ -118,6 +124,9 @@ class Apple:
             return subprocess.CompletedProcess(args, 1, stdout="", stderr="connection lost")
         if args[0] == "gh":
             done, out = self.github(args)
+        elif args[:2] == ["codesign", "--display"]:
+            assert args[2:5] == ["--entitlements", "-", "--xml"], args
+            done, out = True, self.grants.get(path.name, self.allowed.get(path.name, ""))
         elif args[0] == "codesign":
             done = self.codesign(args, path)
         elif args[0] == "ditto":
@@ -230,8 +239,23 @@ class Signing(unittest.TestCase):
         for call in signings:
             self.assertEqual(call[call.index("--options") + 1], "runtime")
             self.assertIn("--timestamp", call)
-            self.assertNotIn("--entitlements", call)
+        # Only the app records speech. A command it runs never needs to.
+        self.assertEqual(["--entitlements" in call for call in signings], [False, True])
+        self.assertEqual(plistlib.loads(apple.allowed[mac_app.APP].encode()),
+                         {"com.apple.security.device.audio-input": True})
         self.assertEqual(apple.count("notarytool", "submit"), 1)
+
+    def test_an_app_that_cannot_record_or_may_do_more_is_never_ready(self):
+        """Without the entitlement, macOS keeps the microphone from a hardened app."""
+        microphone = sign.ENTITLEMENTS.read_text(encoding="utf-8")
+        more = plistlib.dumps({**plistlib.loads(microphone.encode()),
+                               "com.apple.security.get-task-allow": True}).decode()
+        for name, grants in ((mac_app.APP, ""), (mac_app.APP, more), ("axio", microphone)):
+            with self.subTest(name=name, grants=grants[:9]):
+                apple = Apple(grants={name: grants})
+                self.sign(apple)
+                self.refused(f"{name} was signed with other permissions", apple)
+                shutil.rmtree(self.signed)
 
     def test_the_run_s_own_unsigned_files_are_never_ready(self):
         self.refused("axio has no valid Developer ID signature", Apple(), signed=self.candidate)
@@ -511,6 +535,14 @@ class RealTools(unittest.TestCase):
             with self.subTest(code=code), \
                     self.assertRaisesRegex(ValueError, "no valid Developer ID signature"):
                 sign.approved(code, TEAM)
+
+    def test_codesign_says_what_a_program_may_do(self):
+        self.codesign("--force", "--sign", "-", "--timestamp=none", "--options", "runtime")
+        self.assertEqual(sign.permissions(self.program), {})
+        self.codesign("--force", "--sign", "-", "--timestamp=none", "--options", "runtime",
+                      "--entitlements", str(sign.ENTITLEMENTS))
+        self.assertEqual(sign.permissions(self.program),
+                         {"com.apple.security.device.audio-input": True})
 
     def test_only_the_signature_is_ignored_when_comparing_programs(self):
         self.codesign("--force", "--sign", "-", "--timestamp=none")

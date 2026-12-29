@@ -6,14 +6,18 @@
 //! request again as it does. The key travels only in the `x-api-key`
 //! header of this provider's own requests.
 
+use std::ops::Range;
+
 use axio_anthropic::{
-    Busy, Decoder, Error as Wire, Input, MIN_BUDGET, Options, Reasoning, Thinking, Tool, encode,
+    Busy, Decoder, Error as Wire, Image, Input, MIN_BUDGET, Options, Reasoning, Reply, Thinking,
+    Tool, Waiting, encode,
 };
 use axio_core::{Entry, Item, Status, Stop, Stream};
+use serde_json::Value;
 
 use super::{
-    Class, Failure, Key, Outcome, Policy, Retry, checked_endpoint, latest, open, post, retry,
-    settle, settled,
+    Class, Failure, Key, Outcome, Policy, Reported, Retry, Searches, checked_endpoint, images,
+    latest, open, post, retry, settle, settled,
 };
 use crate::models;
 use crate::reasoning::Level;
@@ -34,6 +38,10 @@ pub const VERSION: &str = "2023-06-01";
 /// The default limit on output tokens per reply, thinking included.
 pub const MAX_TOKENS: u32 = 32_768;
 
+/// How often one step goes on with a reply the provider paused. It pauses
+/// one only after many searches, so more than this is a fault.
+const PAUSES: usize = 3;
+
 /// A provider for the steps of one turn at a time. It keeps the opaque
 /// thinking of the current turn to send back with later steps, and the
 /// usage each reply reported.
@@ -49,11 +57,48 @@ pub struct Messages {
     level: Option<(Level, models::Thinking)>,
     /// Thinking decoded in this turn, in transcript order.
     replay: Vec<Thinking>,
-    usage: Vec<Option<Usage>>,
+    searches: Searches,
+    /// The turn's replies that could search the web, in order.
+    kept: Vec<Kept>,
+    usage: Reported<Usage>,
+    /// Whether the latest step failed after its reply had searched the web.
+    billed: bool,
     failure: Option<Failure>,
     retry: Policy,
     /// The attempts the latest step made.
     attempts: u32,
+}
+
+/// A reply that could search the web, kept whole for the rest of its
+/// turn: what a search returned is encrypted and goes back unchanged.
+#[derive(Debug, Default)]
+struct Kept {
+    blocks: Vec<Value>,
+    /// How many items of the turn the blocks stand for.
+    items: usize,
+    /// Searches whose result the next reply brings.
+    waiting: Vec<Waiting>,
+}
+
+impl Kept {
+    /// Leaves out the searches that wait for a result, and the thinking
+    /// after them, whose signature covers them.
+    fn abandon(&mut self) {
+        let waiting = std::mem::take(&mut self.waiting);
+        let mut lost = false;
+        self.blocks.retain(|block| {
+            let waits = waiting.iter().any(|waiting| block["id"] == waiting.id());
+            lost |= waits;
+            !waits && !(lost && thinks(block))
+        });
+    }
+}
+
+fn thinks(block: &Value) -> bool {
+    matches!(
+        block["type"].as_str(),
+        Some("thinking" | "redacted_thinking")
+    )
 }
 
 impl Messages {
@@ -68,7 +113,10 @@ impl Messages {
             max_tokens: MAX_TOKENS,
             level: None,
             replay: Vec::new(),
-            usage: Vec::new(),
+            searches: Searches::NONE,
+            kept: Vec::new(),
+            usage: Reported::NONE,
+            billed: false,
             failure: None,
             retry: Policy::DEFAULT,
             attempts: 0,
@@ -105,6 +153,18 @@ impl Messages {
         self.level = level;
     }
 
+    /// Whether the model may search the web with the provider's own
+    /// search, at most [`SEARCHES`](super::SEARCHES) times for one message
+    /// from the user. Off unless set.
+    pub fn set_web_search(&mut self, on: bool) {
+        self.searches.on = on;
+    }
+
+    /// Whether the latest request offered that search.
+    pub fn offers_web_search(&self) -> bool {
+        self.searches.offered().is_some()
+    }
+
     pub fn set_max_tokens(&mut self, tokens: u32) {
         self.max_tokens = tokens;
     }
@@ -115,9 +175,22 @@ impl Messages {
     }
 
     /// Usage reported by each reply of the latest turn, in order. `None`
-    /// for a reply that reported none.
+    /// for a reply that reported none. A step whose reply the provider
+    /// paused has one for each part.
     pub fn usage(&self) -> &[Option<Usage>] {
-        &self.usage
+        &self.usage.replies
+    }
+
+    /// The usage of the replies since the last call. A failed reply that
+    /// had searched the web is one that reported none.
+    pub fn take_usage(&mut self) -> Vec<Option<Usage>> {
+        self.usage.take()
+    }
+
+    /// Whether the latest step failed after its reply had searched the web,
+    /// so the request must not be sent again.
+    pub fn failed_after_search(&self) -> bool {
+        self.billed
     }
 
     /// Why the latest step failed, if it failed.
@@ -125,10 +198,15 @@ impl Messages {
         self.failure
     }
 
-    /// Forgets the turn's thinking, once a compaction has replaced part of
-    /// the conversation before it: a signature covers everything earlier.
-    pub fn forget(&mut self) {
+    /// Sends the next requests as a compaction's summary request with
+    /// `true`, which never searches, and as the turn's again with `false`.
+    /// The turn's thinking and what its searches returned are forgotten: a
+    /// compaction replaces part of the conversation before them, and a
+    /// signature covers everything earlier.
+    pub fn summarising(&mut self, on: bool) {
         self.replay.clear();
+        self.kept.clear();
+        self.searches.summarising(on);
     }
 
     /// Runs one step of [`axio_core::Turn::run_steps`]: sends the request
@@ -155,25 +233,83 @@ impl Messages {
     ) -> Result<(), Stop> {
         if request.step == 1 {
             self.replay.clear();
-            self.usage.clear();
+            self.kept.clear();
+            self.usage = Reported::NONE;
+            self.searches.turn();
         }
-        let outcome = self.body(request).map(Bytes::from).map_err(Outcome::Failed);
+        if matches!(request.items.last(), Some(Item::Steer { .. })) {
+            // The provider counts searches from the user's latest message,
+            // and takes no other text before a result it still owes.
+            self.searches.used = 0;
+            if let Some(kept) = self.kept.last_mut() {
+                kept.abandon();
+            }
+        }
+        let outcome = self.body(request, &[]).map_err(Outcome::Failed);
         let (policy, mut made) = (self.retry, 0);
         let outcome = outcome.and_then(|body| {
             retry::retried(&policy, &mut made, stream, notice, |stream| {
-                self.exchange(runtime, &body, stream)
+                if self.searches.offered().is_some() {
+                    return self.search(runtime, request, &body, stream);
+                }
+                let reply = self.exchange(runtime, &body, Decoder::new(), stream)?;
+                self.usage.replies.push(reply.usage);
+                self.replay.extend(reply.thinking);
+                Ok(())
             })
         });
         self.attempts = made;
+        self.billed = matches!(outcome, Err(Outcome::Searched(_)));
         settle(outcome, &mut self.failure)
     }
 
+    /// Sends a request whose reply may search the web, and goes on with
+    /// the reply each time the provider pauses it.
+    fn search(
+        &mut self,
+        runtime: &Runtime,
+        request: &axio_core::Request<'_>,
+        body: &Bytes,
+        stream: &mut Stream<'_>,
+    ) -> Result<(), Outcome> {
+        let mut kept = Kept {
+            waiting: (self.kept.last()).map_or_else(Vec::new, |kept| kept.waiting.clone()),
+            ..Kept::default()
+        };
+        let mut body = body.clone();
+        for pauses in 0..=PAUSES {
+            let decoder = Decoder::searching(std::mem::take(&mut kept.waiting));
+            let reply = self.exchange(runtime, &body, decoder, stream);
+            let reply = reply.map_err(|outcome| match pauses {
+                0 => outcome,
+                _ => outcome.searched(),
+            })?;
+            self.usage.replies.push(reply.usage);
+            let searched = reply.searched.unwrap_or_default();
+            self.searches.used = self.searches.used.saturating_add(searched.searches);
+            kept.items += searched.items;
+            kept.blocks.extend(searched.blocks);
+            kept.waiting = searched.waiting;
+            if !searched.paused {
+                if kept.items > 0 {
+                    self.kept.push(kept);
+                }
+                return Ok(());
+            }
+            let next = self.body(request, &kept.blocks);
+            body = next.map_err(Outcome::Searched)?;
+        }
+        Err(settled(stream, Failure::Incomplete).searched())
+    }
+
+    /// Sends one request and decodes its reply.
     fn exchange(
         &mut self,
         runtime: &Runtime,
         body: &Bytes,
+        mut decoder: Decoder,
         stream: &mut Stream<'_>,
-    ) -> Result<(), Outcome> {
+    ) -> Result<Reply, Outcome> {
         let http = post(&self.endpoint, self.loopback)?
             .header("anthropic-version", VERSION)
             .map_err(|_| Outcome::Failed(Failure::Endpoint))?
@@ -182,33 +318,41 @@ impl Messages {
             .body(body.clone());
 
         let (bridge, mut response) = open(runtime, http, stream, false)?;
-        let mut decoder = Decoder::new();
-        loop {
-            let chunk = bridge.chunk(&mut response, stream)?;
+        let outcome = loop {
+            let chunk = match bridge.chunk(&mut response, stream) {
+                Ok(chunk) => chunk,
+                Err(outcome) => break outcome,
+            };
             match decoder.push(&chunk, stream) {
                 Ok(None) => {}
                 // Returning drops the response, which closes the connection
                 // without reading to its end.
-                Ok(Some(reply)) => {
-                    self.usage.push(reply.usage);
-                    self.replay.extend(reply.thinking);
-                    return Ok(());
-                }
-                Err(error) => return Err(decoded(stream, error)),
+                Ok(Some(reply)) => return Ok(reply),
+                Err(error) => break decoded(stream, error),
             }
+        };
+        if decoder.searched() {
+            self.usage.replies.push(None);
+            return Err(outcome.searched());
         }
+        Err(outcome)
     }
 
-    /// Encodes the request: the instructions as the system prompt, then
-    /// the conversation before the turn, the prompt and the turn's items.
-    /// Prompts and summaries go as user text; one that follows tool results
-    /// joins their user message, after them. The turn's latest reasoning
-    /// items are the thinking blocks this provider decoded in it, in order,
-    /// and each is sent back only while its text is unchanged. Thinking from
-    /// before a compaction or of earlier turns is left out, as its signature
-    /// no longer holds or is not kept. Blank messages are left out, since the
-    /// API refuses blank text.
-    fn body(&self, request: &axio_core::Request<'_>) -> Result<Vec<u8>, Failure> {
+    /// Encodes the request: the instructions as the system prompt, then the
+    /// conversation before the turn, the prompt and the turn's items.
+    /// Prompts and summaries go as user text, a prompt after its pictures;
+    /// one that follows tool results joins their user message, after them.
+    /// The turn's latest reasoning items are the thinking blocks this
+    /// provider decoded in it, in order, and each is sent back only while its
+    /// text is unchanged. Thinking from before a compaction or of earlier
+    /// turns is left out, as its signature no longer holds or is not kept. Blank
+    /// messages are left out, since the API refuses blank text.
+    ///
+    /// A reply of the turn that could search the web goes back as the blocks
+    /// it came as. Replies from before a compaction or of earlier turns go
+    /// as their text, which holds the links, and without their searches.
+    /// `paused` are the blocks of a reply to go on with.
+    fn body(&self, request: &axio_core::Request<'_>, paused: &[Value]) -> Result<Bytes, Failure> {
         let tools: Vec<Tool<'_>> = request
             .tools
             .iter()
@@ -219,18 +363,36 @@ impl Messages {
             })
             .collect();
         let mut input = Vec::with_capacity(request.history.len() + request.items.len() + 1);
+        let images = images(request.history, |media_type, data| Image {
+            media_type,
+            data,
+        });
+        let mut images = images.iter();
+        let mut shown: &[Image] = &[];
         for entry in request.history {
             match entry {
-                Entry::Prompt(text) | Entry::Summary(text) => input.push(Input::User(text)),
+                Entry::Pictures(_) => shown = images.next().map_or(&[], Vec::as_slice),
+                Entry::Prompt(text) | Entry::Summary(text) => input.push(user(&mut shown, text)),
                 Entry::Item(item) => push(&mut input, item, None),
                 _ => {}
             }
         }
-        input.push(Input::User(request.prompt));
-        let mut replay = latest(&self.replay, request.items);
-        for item in request.items {
+        input.push(user(&mut shown, request.prompt));
+        let mut replay = latest(&self.replay, request.items, |item| {
+            matches!(item, Item::Reasoning { .. })
+        });
+        let mut next = 0;
+        for (range, kept) in self.replies(request.items) {
+            for item in &request.items[next..range.start] {
+                push(&mut input, item, Some(&mut replay));
+            }
+            input.extend(blocks(&kept.blocks));
+            next = range.end;
+        }
+        for item in &request.items[next..] {
             push(&mut input, item, Some(&mut replay));
         }
+        input.extend(blocks(paused));
         let options = Options {
             model: &self.model,
             system: Some(request.instructions).filter(|text| !text.trim().is_empty()),
@@ -244,9 +406,44 @@ impl Messages {
                     tokens: budget(level).min(self.max_tokens.saturating_sub(1)),
                 },
             }),
+            searches: self.searches.offered(),
         };
-        encode(&options, &tools, &input).map_err(|_| Failure::Request)
+        let body = encode(&options, &tools, &input).map_err(|_| Failure::Request)?;
+        Ok(Bytes::from(body))
     }
+
+    /// Where the kept replies stand among the turn's `items`. The latest
+    /// reply is the latest run of the model's items, and so on backwards.
+    /// None at all if one doesn't fit, as a signature covers every reply
+    /// before it.
+    fn replies(&self, items: &[Item]) -> Vec<(Range<usize>, &Kept)> {
+        let mut runs: Vec<Range<usize>> = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            match (item, runs.last_mut()) {
+                (Item::Steer { .. } | Item::ToolResult { .. }, _) => {}
+                (_, Some(run)) if run.end == index => run.end += 1,
+                _ => runs.push(index..index + 1),
+            }
+        }
+        let Some(first) = runs.len().checked_sub(self.kept.len()) else {
+            return Vec::new();
+        };
+        let replies: Vec<_> = runs.into_iter().skip(first).zip(&self.kept).collect();
+        match replies.iter().all(|(run, kept)| run.len() == kept.items) {
+            true => replies,
+            false => Vec::new(),
+        }
+    }
+}
+
+/// Blocks to send back as they came, without the blank text the API
+/// refuses.
+fn blocks(blocks: &[Value]) -> impl Iterator<Item = Input<'_>> {
+    let blank = |block: &Value| {
+        let text = block["text"].as_str();
+        block["type"] == "text" && text.is_none_or(|text| text.trim().is_empty())
+    };
+    (blocks.iter().filter(move |block| !blank(block))).map(Input::Block)
 }
 
 /// The thinking budget for a level, below the output limit in use.
@@ -258,6 +455,14 @@ pub fn budget(level: Level) -> u32 {
         Level::High => 16_384,
         Level::Xhigh => 24_576,
         Level::Max => 32_000,
+    }
+}
+
+/// A prompt with the pictures that came with it, if any still go along.
+fn user<'a>(images: &mut &'a [Image], text: &'a str) -> Input<'a> {
+    match std::mem::take(images) {
+        [] => Input::User(text),
+        images => Input::Shown { images, text },
     }
 }
 

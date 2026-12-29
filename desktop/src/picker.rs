@@ -4,6 +4,7 @@ use super::*;
 use std::sync::Arc;
 pub mod branches;
 mod decline;
+mod dictionary;
 mod launch;
 pub mod models;
 mod outline;
@@ -78,7 +79,7 @@ pub struct Picker {
     launch: Option<Arc<launch::Launch>>,
     pub terminal_name: Option<u64>,
     pub commit: bool,
-    pub commit_error: Option<(u64, &'static str)>,
+    pub commit_error: Option<(u64, String)>,
     pub task_error: Option<(String, &'static str)>,
     pub decline: Option<(u64, u64)>,
     pub matches: Vec<usize>,
@@ -93,6 +94,7 @@ pub struct Picker {
     destination: Option<paths::Destination>,
     pub activity: Option<Filter>,
     pub settings: bool,
+    pub dictionary: Option<Vec<dictation::text::Entry>>,
     pub shortcuts: bool,
     pub queue: bool,
     pub moving_draft: bool,
@@ -134,6 +136,10 @@ pub fn turn_chat(returned: &[meanwhile::Returned], turn: u64) -> Option<&project
 }
 
 impl Picker {
+    pub fn is_dictionary(&self) -> bool {
+        self.dictionary.is_some()
+    }
+
     pub fn reject_position(&mut self) {
         self.matches.clear();
         self.entries.clear();
@@ -170,6 +176,41 @@ impl Picker {
         }
         picker.search("");
         picker
+    }
+
+    /// Adds what a person looks for by name: open projects and their chats,
+    /// then projects to open again. Commands come first for the same words.
+    fn add_places(&mut self, projects: &[Project], recent: &[drafts::recent::Entry]) {
+        for (i, p) in projects.iter().enumerate().skip(1) {
+            if p.root.as_os_str().is_empty() {
+                continue;
+            }
+            let label = ui::project_label(projects, i);
+            self.entries
+                .push(Entry::new(label.clone(), "Project", Command::Project(i)));
+            for (n, chat) in p.work.chats.iter().enumerate() {
+                // A new chat goes by its draft, which stays out of such lists.
+                let named = !chat.agent.history.is_empty()
+                    || chat.agent.session.is_some()
+                    || !chat.custom_title.is_empty();
+                if named && !chat.archived {
+                    let title = format!("{label} · {}", chat.label());
+                    self.entries
+                        .push(Entry::new(title, "Chat", Command::Chat(i, n)));
+                }
+            }
+        }
+        for entry in recent {
+            if projects.iter().any(|p| p.root == entry.path) {
+                continue;
+            }
+            let name = entry.path.file_name().unwrap_or(entry.path.as_os_str());
+            self.entries.push(Entry::new(
+                format!("Open {}", name.to_string_lossy()),
+                "Recent project",
+                Command::Resume(entry.clone()),
+            ));
+        }
     }
 
     fn follow_ups(chat: &project::Chat) -> Self {
@@ -396,7 +437,7 @@ impl Picker {
                     ("Toggle files", keys::hint("⌘1", "Ctrl+1"), Files),
                     ("Recover File Edits…", "", Recover),
                     ("Draft recovery…", "", DraftRecovery),
-                    ("Saved chat organization…", "", ChatOrganization),
+                    ("Names and pins…", "", ChatOrganization),
                     ("Close project…", "", CloseProject),
                     ("Follow-up recovery…", "", FollowUpRecovery),
                     ("Remove project…", "", RemoveProject),
@@ -463,6 +504,7 @@ impl Picker {
                         Latest,
                     ),
                     ("Rename chat", "", Rename),
+                    ("Delete chat…", "", DeleteChat),
                     ("Toggle archived chats", "", Archived),
                 ],
             );
@@ -480,6 +522,11 @@ impl Picker {
     }
 
     fn search(&mut self, query: &str) {
+        if let Some(words) = self.dictionary.take() {
+            self.search_dictionary(&words, query);
+            self.dictionary = Some(words);
+            return;
+        }
         if let Some(id) = self.terminal_name {
             self.entries.clear();
             if let Some(name) = work::terminal_label(query) {
@@ -887,7 +934,7 @@ impl Axio {
             if cfg!(feature = "voice-local") {
                 "Save window, editor and voice preferences"
             } else {
-                "Save window and editor preferences"
+                "Save window, editor and dictation preferences"
             },
             "New windows",
             SavePreferences,
@@ -941,14 +988,13 @@ impl Axio {
                 "7 days",
                 RememberProject(self.index),
             );
-            let state = if p.organization_unavailable {
-                "Unavailable"
-            } else if p.organization.is_some() {
-                "On"
-            } else {
-                "Off"
+            let kept = match p.organized_keys().len() {
+                _ if p.organization_unavailable => "Unavailable".into(),
+                0 => "None saved".into(),
+                1 => "1 chat".into(),
+                n => format!("{n} chats"),
             };
-            add("Saved chat organization…", state, ChatOrganization);
+            add("Names and pins…", &kept, ChatOrganization);
             add("Follow-up recovery…", &p.queue_summary(), FollowUpRecovery);
             if !p.chat().agent.running() {
                 let access = p.chat().agent.access;
@@ -957,8 +1003,15 @@ impl Axio {
                     access.map_or("Asks when you send", agent::Mode::label),
                     Access,
                 );
+                if p.chat().agent.offers_web_search() {
+                    let on = p.chat().agent.web_search();
+                    add(
+                        "Search the web in this chat…",
+                        if on { "On" } else { "Off" },
+                        WebSearch,
+                    );
+                }
             }
-            #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
             if !work::scripted() && !p.chat().agent.running() {
                 let choice = &p.chat().agent.choice;
                 let model = choice.model.as_deref().unwrap_or("Default");
@@ -977,6 +1030,35 @@ impl Axio {
                 if self.voice_controls { "On" } else { "Off" },
                 ToggleVoice,
             );
+        }
+        self.add_dictation_key(&mut add);
+        add(
+            "Dictation style",
+            if self.writing.style == writing::Style::Symbols {
+                "Commands and code"
+            } else {
+                "Sentences"
+            },
+            ToggleDictationStyle,
+        );
+        add(
+            "Dictation spelling",
+            writing::spelling_name(self.writing.spelling),
+            NextSpelling,
+        );
+        add("Dictation words…", &self.words_hint(), DictationWords);
+        add("Speech model…", &self.model_hint(), SpeechModel);
+        add(
+            "ChatGPT sign-in…",
+            if self.signing_in.is_some() {
+                "Waiting for your browser"
+            } else {
+                ""
+            },
+            SignIn,
+        );
+        for provider in crate::api_key::PROVIDERS {
+            add(&format!("{} key…", provider.name), "", ApiKey(provider));
         }
         #[cfg(feature = "voice-local")]
         add(
@@ -1118,7 +1200,10 @@ impl Axio {
             }
         } else if matches!(kind, Command::CommitStaged) {
             if !self.project().can_commit() {
-                self.tell("Open Staged in Changes and review the files first.");
+                let reason = self.project().commit_refusal();
+                self.tell(reason.unwrap_or_else(|| {
+                    "Open Staged in Changes and review the files first.".into()
+                }));
                 self.focus_surface(window, cx);
                 return;
             }
@@ -1203,6 +1288,8 @@ impl Axio {
             Picker::shortcuts()
         } else if matches!(kind, Command::Settings) {
             self.settings()
+        } else if matches!(kind, Command::DictationWords) {
+            Picker::dictionary(&self.writing.words)
         } else if in_project {
             Picker {
                 project_search: true,
@@ -1299,6 +1386,13 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            if self.kept_words.is_some() {
+                picker.entries.push(Entry::new(
+                    "Copy the last dictated words".into(),
+                    "Not inserted",
+                    Command::KeptWords(true),
+                ));
+            }
             let chat = self.project().chat();
             if self.index != 0
                 && !chat.archived
@@ -1328,6 +1422,13 @@ impl Axio {
                     "Decline with note…".into(),
                     "Review",
                     Command::DeclineNote(run, r.request),
+                ));
+            }
+            if let Some(allowed) = self.project().chat().agent.allowed() {
+                picker.entries.push(Entry::new(
+                    "Ask before every command again".into(),
+                    &allowed,
+                    Command::ForgetAllowed,
                 ));
             }
             let tabs = &self.work().terminals;
@@ -1432,6 +1533,11 @@ impl Axio {
                     keys::hint("⇧⌘M", "Ctrl+Shift+M"),
                     Command::InsertPath,
                 ));
+                picker.entries.push(Entry::new(
+                    "Add picture to prompt…".into(),
+                    "",
+                    Command::AddPicture,
+                ));
             }
             if self.can_move_draft() {
                 picker.entries.push(Entry::new(
@@ -1459,7 +1565,8 @@ impl Axio {
                     Command::RecentProjects,
                 ));
             }
-            if self.project().can_commit() {
+            // Choosing it says why, if these files cannot be committed.
+            if self.project().can_commit() || self.project().commit_refusal().is_some() {
                 picker.entries.push(Entry::new(
                     "Commit staged changes…".into(),
                     "Local",
@@ -1501,6 +1608,12 @@ impl Axio {
                 ));
             }
             picker.query = None;
+            for entry in self.settings().entries {
+                if !picker.entries.iter().any(|e| e.label == entry.label) {
+                    picker.entries.push(entry);
+                }
+            }
+            picker.add_places(&self.projects, &self.recent);
             picker.search("");
             picker
         };
@@ -1522,6 +1635,7 @@ impl Axio {
                 .unwrap_or_default()
                 .to_owned();
         }
+        let words = picker.is_dictionary();
         self.picker = Some(picker);
         if jumping {
             initial = format!("{}:{}", self.document.line(), self.document.column());
@@ -1571,6 +1685,8 @@ impl Axio {
                 20
             } else if naming.is_some() {
                 21
+            } else if words {
+                31
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
                 15
             } else if in_project {
@@ -1590,6 +1706,12 @@ impl Axio {
             "",
             cx,
         );
+        // Before a message is typed, not only after it is sent.
+        if matches!(kind, Command::CommitStaged)
+            && let Some(reason) = self.project().commit_refusal()
+        {
+            self.git_error(reason);
+        }
         if in_project || jumping || inserting || matches!(kind, Command::RenameTerminal(_)) {
             self.update_picker(0, window, cx);
             if !inserting && !initial.is_empty() {
@@ -1842,8 +1964,10 @@ mod tests {
     #[test]
     fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
         let mut list = Picker::shortcuts();
-        assert_eq!(list.matches.len(), keys::bindings().len());
+        // The repeats of the dictation key are nothing to press.
+        assert_eq!(list.matches.len(), keys::bindings().len() - 1);
         for entry in &list.entries {
+            assert!(!entry.label.contains("SpaceDown"));
             assert!(!entry.hint.is_empty());
             assert!(!entry.label.contains("::"));
         }
@@ -2346,6 +2470,54 @@ mod tests {
         assert!(rank("src/clock.rs", "src/cl").is_some());
         assert!(rank("src/clock.rs", "clock/").is_none());
         assert!(rank("名前/雪.rs", "名雪").is_some());
+    }
+
+    #[test]
+    fn commands_find_projects_and_chats_by_name_after_the_commands() {
+        let root = project::fixture();
+        let mut projects = Vec::new();
+        for name in ["", "shore-files", "reef"] {
+            let mut p = Project::default();
+            if !name.is_empty() {
+                p.root = root.join(name);
+            }
+            projects.push(p);
+        }
+        for title in ["Count the waves", "", "Files of the reef"] {
+            let chat = project::Chat {
+                custom_title: title.into(),
+                note: "an unsent draft".into(),
+                archived: title.starts_with("Files"),
+                ..Default::default()
+            };
+            projects[2].work.chats.push(chat);
+        }
+        let mut menu = Picker::commands(true);
+        menu.add_places(&projects, &[]);
+        let mut found = |query: &str| -> Vec<String> {
+            menu.search(query);
+            let entries = menu.matches.iter().map(|&i| &menu.entries[i]);
+            entries.map(|e| e.label.clone()).collect()
+        };
+        assert_eq!(found("reef")[..2], ["reef", "reef · Count the waves"]);
+        assert_eq!(found("count the")[0], "reef · Count the waves");
+        let all = found("");
+        assert!(
+            !all.iter()
+                .any(|label| label.contains("draft") && label.contains('·'))
+        );
+        assert!(
+            !all.iter().any(|label| label.contains("Files of")),
+            "archived"
+        );
+        // A command with the same word stays above a project.
+        let files = found("files");
+        let at = |label: &str| files.iter().position(|l| l == label).unwrap();
+        assert!(at("Toggle files") < at("shore-files"));
+        menu.search("waves");
+        assert!(matches!(menu.choice(), Some(Command::Chat(2, _))));
+        menu.search("reef");
+        assert!(matches!(menu.choice(), Some(Command::Project(2))));
     }
 
     #[test]

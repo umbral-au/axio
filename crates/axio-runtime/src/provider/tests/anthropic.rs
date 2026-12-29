@@ -43,6 +43,7 @@ fn usage(input: u64, output: u64, cached: u64, written: u64) -> Option<Usage> {
         total: input + output,
         cached: Some(cached),
         cache_write: Some(written),
+        searches: None,
     })
 }
 
@@ -277,6 +278,45 @@ fn a_later_turn_sends_the_earlier_turns_before_its_prompt() {
     );
     // No instructions, no system prompt.
     assert_eq!(body.get("system"), None);
+    released(runtime);
+}
+
+#[test]
+fn pictures_go_with_the_prompt_they_came_with() {
+    let server = Server::start(vec![Reply::stream(TEXT)]);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut provider = provider(&server);
+    let (turn, _) = turn();
+    let ended = turn.run_steps(
+        Prompt {
+            history: &shown(),
+            text: "And this?",
+            ..Prompt::default()
+        },
+        &[],
+        1,
+        |request, stream| provider.step(&runtime, request, stream),
+        |_| unreachable!("no tools"),
+        |_| Ok(()),
+    );
+    assert_eq!(ended.outcome, Ok(()), "{:?}", provider.failure());
+    let (_, body) = split(&server.request());
+    server.closed();
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        body["messages"],
+        json!([
+            {"role":"user", "content":[
+                {"type":"image", "source":{"type":"base64", "media_type":"image/png",
+                 "data":"c2hvcmU/Pg=="}},
+                {"type":"text", "text":"What is this?"}]},
+            {"role":"assistant", "content":[{"type":"text", "text":"A shore."}]},
+            {"role":"user", "content":[
+                {"type":"image", "source":{"type":"base64", "media_type":"image/jpeg",
+                 "data":"dGlkZQ=="}},
+                {"type":"text", "text":"And this?"}]},
+        ])
+    );
     released(runtime);
 }
 

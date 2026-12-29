@@ -1,11 +1,14 @@
 pub mod access;
 pub mod agents;
 pub mod changes;
+pub mod deletion;
 pub mod editor;
 pub mod history;
 pub mod interaction;
 pub mod launch;
+pub mod pictures;
 pub mod place;
+pub mod sign_in;
 use crate::runner::{checked, list_key, prepare_viewport};
 // Dispatch only to the fixture window. No desktop input injection, clipboard
 // access, live provider or microphone is needed.
@@ -25,6 +28,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             interaction::close_after_deletion(handle, cx).await;
             interaction::scrolling(handle, cx);
             interaction::short_layout(handle, target.width, cx).await;
+            agents::part_of_a_change(handle, cx).await;
             eprintln!("Window script completed.");
             return;
         }
@@ -155,6 +159,12 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             place::run(handle, cx).await;
         } else if option == "--test-launch" {
             launch::run(handle, cx).await;
+        } else if option == "--test-pictures" {
+            pictures::run(handle, cx).await;
+        } else if option == "--test-deletion" {
+            deletion::run(handle, cx).await;
+        } else if option == "--test-sign-in" {
+            sign_in::run(handle, cx).await;
         } else {
             workspace(handle, cx).await;
             if option == "--test-reopen" {
@@ -330,7 +340,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 assert_eq!(app.document.cursor(), 1);
                 assert_eq!(app.editor.text(), "keep my draft");
                 assert_eq!(app.sidebar_width, px(287.));
-                assert_eq!(app.dock_width, px(463.));
+                assert_eq!(app.dock_width, Some(px(463.)));
                 assert_eq!(app.text_size.percent(), 110);
                 assert!(!p.work.busy() && p.work.shell().is_none());
                 assert!(p.work.chats.iter().all(|c| c.agent.history.is_empty()));
@@ -1424,7 +1434,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.sidebar_width = px(287.);
-            app.dock_width = px(463.);
+            app.dock_width = Some(px(463.));
             app.capture();
             app.begin_recovery(&data, false, true, w, cx);
             assert!(app.project().drafts.is_some());

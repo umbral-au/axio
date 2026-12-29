@@ -67,6 +67,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Steer => "steer",
         Kind::Message => "message",
         Kind::Reasoning => "reasoning",
+        Kind::Search => "web_search",
         Kind::ToolCall => "tool_call",
         Kind::ToolResult => "tool_result",
         _ => "unknown",
@@ -252,6 +253,21 @@ fn item(item: &Item) -> Value {
         Item::Steer { text } => json!({ "type": "steer", "text": text }),
         Item::Message { text } => json!({ "type": "message", "text": text }),
         Item::Reasoning { text } => json!({ "type": "reasoning", "text": text }),
+        Item::Search {
+            query,
+            found,
+            sources,
+        } => {
+            let sources: Vec<Value> = (sources.iter())
+                .map(|page| json!({ "url": page.url(), "title": page.title() }))
+                .collect();
+            json!({
+                "type": "web_search",
+                "query": query,
+                "status": found.name(),
+                "sources": sources,
+            })
+        }
         Item::ToolCall {
             call_id,
             name,
@@ -284,6 +300,21 @@ fn item(item: &Item) -> Value {
         }
         _ => json!({ "type": "unknown" }),
     }
+}
+
+/// Leaves long texts, such as a whole new file, out of a call's arguments.
+/// Desktop only names what the call is about, and reads lines up to a limit.
+pub(super) fn shorten(event: &mut Value) {
+    const TEXT: usize = 4096;
+    let Some(Value::String(arguments)) = event.pointer_mut("/item/arguments") else {
+        return;
+    };
+    if arguments.len() <= TEXT {
+        return;
+    }
+    let mut named: serde_json::Map<_, _> = serde_json::from_str(arguments).unwrap_or_default();
+    named.retain(|_, value| value.as_str().is_some_and(|text| text.len() <= TEXT));
+    *arguments = Value::Object(named).to_string();
 }
 
 /// One Core event as a line's object, or `None` for an event this

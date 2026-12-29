@@ -12,7 +12,6 @@ thread_local! {
     static INSERT: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) };
     static CONTROLS: std::cell::Cell<Vec<Bounds<Pixels>>> = const { std::cell::Cell::new(Vec::new()) };
 }
-#[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
 pub fn prompt_controls(items: Vec<Bounds<Pixels>>, _: &mut gpui::Window, _: &mut gpui::App) {
     INSERT.set(items.first().copied());
     CONTROLS.set(items);

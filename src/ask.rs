@@ -15,6 +15,7 @@ use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, Stop
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
+use axio_runtime::pictures;
 use axio_runtime::places::Places;
 use axio_runtime::provider::Retry;
 use axio_runtime::runs::{self, Run as Folder};
@@ -264,12 +265,29 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         stdio::diagnostic(notice);
     }
     let applied = loaded.settings();
-    let provider = match provider::choose(&applied) {
+    let mut provider = match provider::choose(&applied) {
         Ok(provider) => provider,
         Err(message) => return report(2, &message),
     };
     if let Some(notice) = View::of(&provider).notice() {
         stdio::diagnostic(&notice);
+    }
+    let shown = folder.as_ref().map_or(&[][..], |folder| folder.pictures());
+    if !shown.is_empty() && !provider.reads_pictures() {
+        let model = provider.spec().unwrap_or_default();
+        return report(
+            2,
+            &format!(
+                "Axio does not know whether {model} reads pictures, so nothing was sent. Choose \
+                 another model or remove the pictures."
+            ),
+        );
+    }
+    let searches = folder.as_ref().is_some_and(|folder| folder.web_search());
+    let plan = provider.name() == "chatgpt";
+    if searches && !provider.search_web() {
+        let model = provider.spec().unwrap_or_default();
+        return report(2, &provider::cannot_search(&model));
     }
     let store = match Store::locate() {
         Ok(store) => store,
@@ -410,7 +428,16 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     {
         return abandon(turn, 1, &format!("Could not record the session: {error}."));
     }
+    let keep = match pictures::keep(&store, shown) {
+        Ok(keep) => keep,
+        Err(error) => {
+            return abandon(turn, 1, &format!("Could not keep the pictures: {error}."));
+        }
+    };
     let draft_bytes = prompt.len();
+    if !shown.is_empty() {
+        prompt.push_str(&pictures::note(shown));
+    }
     let mut latest = branch.reasoning;
     let recorded = reasoning::record(&provider, &mut session, &mut latest).and_then(|()| {
         context::record_prompt(
@@ -420,6 +447,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             &mut prompt,
             draft_bytes,
             &[],
+            shown,
         )
     });
     let seq = match recorded {
@@ -428,6 +456,18 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             return abandon(turn, 1, &format!("Could not record the session: {error}."));
         }
     };
+    drop(keep);
+    if !shown.is_empty() {
+        let entry = axio_core::Entry::Pictures(shown.to_vec());
+        branch.history.push(seq, entry);
+    }
+    let missing = pictures::choose(&mut branch.history, provider.reads_pictures(), &store);
+    if missing > 0 {
+        stdio::diagnostic(&format!(
+            "The model does not get {missing} earlier {}, because the file is missing or damaged.",
+            if missing == 1 { "picture" } else { "pictures" }
+        ));
+    }
     let run = Run {
         threshold: provider.threshold(provider.threshold_setting(&applied)),
         max_steps: applied.max_steps(),
@@ -446,11 +486,14 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let review = folder
         .filter(|folder| folder.mode() != runs::Mode::Read)
         .map(|folder| desktop::Review { folder, asked: 0 });
-    let instructions = if review.is_some() {
+    let mut instructions = if review.is_some() {
         context::review_instructions(&found, environment.as_deref())
     } else {
         context::instructions(&found, environment.as_deref())
     };
+    if searches {
+        instructions.push_str(&context::web_search(plan));
+    }
     let output = Output {
         review,
         strict: options.strict,
@@ -625,7 +668,7 @@ impl Run {
             self.max_steps,
             |request, stream| {
                 let step = request.step;
-                automatic.step(
+                let stepped = automatic.step(
                     request,
                     stream,
                     &mut self.provider,
@@ -640,19 +683,21 @@ impl Run {
                                 .retrying(step, usage::COMPACTION, &name, retry);
                         },
                     },
-                )?;
+                );
                 // The reply is complete, so its text can no longer be
                 // discarded.
-                if host.borrow_mut().out.release().is_err() {
+                if stepped.is_ok() && host.borrow_mut().out.release().is_err() {
                     return Err(Stop::Output);
                 }
                 let spent = self.provider.spent(usage::TURN);
-                automatic.replied(request.items, spent.as_ref());
-                if let Some(spent) = spent {
-                    let context = automatic.context(request.items, window);
-                    host.borrow_mut().spent(request.step, &spent, &context);
+                if stepped.is_ok() {
+                    automatic.replied(request.items, spent.last());
                 }
-                Ok(())
+                let context = automatic.context(request.items, window);
+                for spent in &spent {
+                    host.borrow_mut().spent(request.step, spent, &context);
+                }
+                stepped
             },
             |batch| {
                 answer(
@@ -785,7 +830,7 @@ pub(crate) fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, 
     if verdict.decision == Decision::Deny {
         (
             format!("Refused {tool} ({call_id}): {reason}."),
-            format!("Refused: {reason}. Do not try the same call again."),
+            format!("Refused: {reason}. {}", desktop::advice(reason)),
         )
     } else {
         (
@@ -1175,7 +1220,10 @@ impl Host<'_> {
                 Event::ItemCompleted { .. } => Ok(()),
                 _ => self.replied(),
             };
-            if let Some(value) = json::event(event, self.session.id()) {
+            if let Some(mut value) = json::event(event, self.session.id()) {
+                if self.review.is_some() {
+                    json::shorten(&mut value);
+                }
                 shown = shown.and(self.out.line(&value));
             }
             if matches!(event, Event::TurnStarted) {

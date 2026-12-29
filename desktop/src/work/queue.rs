@@ -226,8 +226,10 @@ impl Axio {
         {
             return self.watch_work(window, cx);
         }
-        let choice = &self.projects[i].work.chats[n].agent.choice;
-        match list.map_err(str::to_owned).and_then(|l| l.plan(choice)) {
+        let agent = &self.projects[i].work.chats[n].agent;
+        let plan = (list.map_err(str::to_owned))
+            .and_then(|list| list.plan(&agent.choice)?.searching(agent.web_search()));
+        match plan {
             Ok(plan) => self.send_planned(i, n, Some(plan), window, cx),
             Err(e) => self.keep_queued(i, n, &e, window, cx),
         }
@@ -249,7 +251,7 @@ impl Axio {
             Ok(item) => item,
             Err(reason) => return self.keep_queued(i, n, reason, window, cx),
         };
-        if let Err(e) = self.launch_turn(i, n, mode, plan.as_ref(), &item.text) {
+        if let Err(e) = self.launch_turn(i, n, mode, plan.as_ref(), (&*item.text).into()) {
             let p = &mut self.projects[i];
             p.work.chats[n].follow_ups.push_front(item);
             let _ = p.save_queues(drafts::now());
@@ -300,7 +302,7 @@ impl Axio {
         if chat.agent.running() {
             return self.tell("The queue goes on when this turn finishes.");
         }
-        if chat.agent.consent.is_none() && chat.note.is_empty() {
+        if chat.agent.consent.is_none() && !chat.has_draft() {
             // Sending a draft is what asks about this chat and its provider.
             self.act(Command::NextFollowUp, window, cx);
             return self.act(Command::Ask, window, cx);

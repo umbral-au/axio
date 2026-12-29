@@ -60,6 +60,7 @@ impl Request {
                 Body::Prompt { text, .. } | Body::Item(Item::Steer { text }, _) => ("Prompt", text),
                 Body::Item(Item::Message { text }, _) => ("Reply", text),
                 Body::Item(Item::ToolResult { output, .. }, _) => ("Result", output),
+                Body::Item(Item::Search { query, .. }, _) => ("Search", query),
                 Body::Item(
                     Item::ToolCall {
                         call_id,

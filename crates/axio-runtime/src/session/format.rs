@@ -3,8 +3,9 @@
 //! parsing it: `{"seq":N,"parent":P,"kind":K,"body":{...},"crc":"hhhhhhhh"}`.
 
 use std::io::Write;
+use std::num::NonZeroU32;
 
-use axio_core::{Item, Reason, Status, Stop};
+use axio_core::{Found, Item, Picture, PictureFormat, Reason, Source, Status, Stop};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -50,7 +51,7 @@ pub(super) fn crc32c(bytes: &[u8]) -> u32 {
 /// A record to write, borrowing its content.
 pub(super) enum Entry<'a> {
     Header(&'a Header),
-    Prompt(&'a str, &'a str, &'a [Seen], Option<&'a str>),
+    Prompt(&'a str, &'a str, &'a [Seen], Option<&'a str>, &'a [Picture]),
     Item(&'a Item, Option<&'a Seen>),
     Interrupted(Stop),
     Instructions(&'a [Listed]),
@@ -83,6 +84,8 @@ struct Text<'a> {
     attachments: &'a str,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reads: Vec<SeenOut<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pictures: Vec<PictureOut<'a>>,
 }
 
 #[derive(Serialize)]
@@ -162,6 +165,12 @@ enum ItemOut<'a> {
     Reasoning {
         text: &'a str,
     },
+    WebSearch {
+        query: &'a str,
+        status: &'static str,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<SourceOut<'a>>,
+    },
     ToolCall {
         call_id: &'a str,
         name: &'a str,
@@ -178,6 +187,20 @@ enum ItemOut<'a> {
         seen: Option<SeenOut<'a>>,
         output: &'a str,
     },
+}
+
+#[derive(Serialize)]
+struct SourceOut<'a> {
+    url: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    title: &'a str,
+}
+
+#[derive(Deserialize)]
+struct SourceIn {
+    url: String,
+    #[serde(default)]
+    title: String,
 }
 
 /// A file a call left the model knowing: its resolved path and the
@@ -197,23 +220,52 @@ fn seen_out(seen: &Seen) -> Option<SeenOut<'_>> {
     })
 }
 
-/// Parses 64 lowercase hexadecimal ASCII digits into a SHA-256 [`Digest`].
-fn parse_digest(hex: &str) -> Option<Digest> {
-    let hex = hex.as_bytes();
-    if hex.len() != 64 || !hex.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return None;
+/// A picture of a prompt, whose file is kept under its digest.
+#[derive(Serialize)]
+struct PictureOut<'a> {
+    sha256: &'a str,
+    #[serde(rename = "type")]
+    media_type: &'static str,
+    width: u32,
+    height: u32,
+}
+
+/// Recorded pictures, or `None` unless each is well formed. One of a type
+/// this version does not know, written by a newer Axio, is left out.
+fn pictures_in(values: Vec<Value>) -> Option<Vec<Picture>> {
+    #[derive(Deserialize)]
+    struct PictureIn {
+        sha256: String,
+        #[serde(rename = "type")]
+        media_type: String,
+        width: NonZeroU32,
+        height: NonZeroU32,
     }
-    let mut digest = [0; 32];
-    for (byte, pair) in digest.iter_mut().zip(hex.chunks(2)) {
-        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    let mut pictures = Vec::with_capacity(values.len());
+    for value in values {
+        let picture: PictureIn = serde_json::from_value(value).ok()?;
+        Digest::parse(&picture.sha256)?;
+        let known = [PictureFormat::Png, PictureFormat::Jpeg];
+        if let Some(format) = known
+            .into_iter()
+            .find(|format| format.media_type() == picture.media_type)
+        {
+            pictures.push(Picture {
+                key: picture.sha256,
+                format,
+                width: picture.width.get(),
+                height: picture.height.get(),
+                bytes: None,
+            });
+        }
     }
-    Some(Digest(digest))
+    Some(pictures)
 }
 
 /// A recorded file, or `None` unless it is well formed.
 fn seen_in(value: &Value) -> Option<Seen> {
     let path = value.get("path")?.as_str()?;
-    let digest = parse_digest(value.get("sha256")?.as_str()?)?;
+    let digest = Digest::parse(value.get("sha256")?.as_str()?)?;
     Some(Seen {
         path: path.into(),
         digest,
@@ -277,6 +329,12 @@ enum ItemIn {
     },
     Reasoning {
         text: String,
+    },
+    WebSearch {
+        query: String,
+        status: String,
+        #[serde(default)]
+        sources: Vec<SourceIn>,
     },
     ToolCall {
         call_id: String,
@@ -356,6 +414,20 @@ fn item_out<'a>(item: &'a Item, seen: Option<&'a Seen>) -> Option<ItemOut<'a>> {
         Item::Steer { text } => ItemOut::Steer { text },
         Item::Message { text } => ItemOut::Message { text },
         Item::Reasoning { text } => ItemOut::Reasoning { text },
+        Item::Search {
+            query,
+            found,
+            sources,
+        } => ItemOut::WebSearch {
+            query,
+            status: found.name(),
+            sources: (sources.iter())
+                .map(|source| SourceOut {
+                    url: source.url(),
+                    title: source.title(),
+                })
+                .collect(),
+        },
         Item::ToolCall {
             call_id,
             name,
@@ -416,13 +488,22 @@ pub(super) fn encode(
     )?;
     match entry {
         Entry::Header(header) => serde_json::to_writer(&mut *line, header),
-        Entry::Prompt(text, attachments, reads, model) => serde_json::to_writer(
+        Entry::Prompt(text, attachments, reads, model, pictures) => serde_json::to_writer(
             &mut *line,
             &Text {
                 text,
                 model: *model,
                 attachments,
                 reads: reads.iter().filter_map(seen_out).collect(),
+                pictures: pictures
+                    .iter()
+                    .map(|picture| PictureOut {
+                        sha256: &picture.key,
+                        media_type: picture.format.media_type(),
+                        width: picture.width,
+                        height: picture.height,
+                    })
+                    .collect(),
             },
         ),
         Entry::Item(item, seen) => {
@@ -569,12 +650,15 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
                 attachments: String,
                 #[serde(default)]
                 reads: Vec<Value>,
+                #[serde(default)]
+                pictures: Vec<Value>,
             }
             let TextIn {
                 text,
                 model,
                 attachments,
                 reads,
+                pictures,
             } = serde_json::from_value(envelope.body).map_err(|_| malformed)?;
             Body::Prompt {
                 text,
@@ -585,6 +669,7 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
                     .map(seen_in)
                     .collect::<Option<Vec<_>>>()
                     .ok_or(malformed)?,
+                pictures: pictures_in(pictures).ok_or(malformed)?,
             }
         }
         "item" => decode_item(envelope.body).ok_or(malformed)?,
@@ -628,10 +713,10 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
             let parsed: FileChangeIn =
                 serde_json::from_value(envelope.body).map_err(|_| malformed)?;
             let before = match parsed.before {
-                Some(hex) => Some(parse_digest(&hex).ok_or(malformed)?),
+                Some(hex) => Some(Digest::parse(&hex).ok_or(malformed)?),
                 None => None,
             };
-            let after = parse_digest(&parsed.after).ok_or(malformed)?;
+            let after = Digest::parse(&parsed.after).ok_or(malformed)?;
             Body::FileChange(FileChange {
                 call_id: parsed.call_id,
                 path: parsed.path.into(),
@@ -675,7 +760,7 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
 fn decode_item(body: Value) -> Option<Body> {
     let known = matches!(
         body.get("type").and_then(Value::as_str),
-        Some("steer" | "message" | "reasoning" | "tool_call" | "tool_result")
+        Some("steer" | "message" | "reasoning" | "web_search" | "tool_call" | "tool_result")
     );
     let unknown = Body::Unknown {
         kind: "item".into(),
@@ -688,6 +773,21 @@ fn decode_item(body: Value) -> Option<Body> {
         ItemIn::Steer { text } => Item::Steer { text },
         ItemIn::Message { text } => Item::Message { text },
         ItemIn::Reasoning { text } => Item::Reasoning { text },
+        // An address that no longer passes the checks is left out.
+        ItemIn::WebSearch {
+            query,
+            status,
+            sources,
+        } => match Found::named(&status) {
+            Some(found) => Item::Search {
+                query,
+                found,
+                sources: (sources.iter())
+                    .filter_map(|source| Source::new(&source.url, &source.title))
+                    .collect(),
+            },
+            None => return Some(unknown),
+        },
         ItemIn::ToolCall {
             call_id,
             name,

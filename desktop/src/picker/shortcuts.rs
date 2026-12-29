@@ -27,9 +27,10 @@ fn title(name: &str) -> String {
         "Reload" => "Reload from disk",
         "AskAgent" => "Send prompt for review",
         "StopAgent" => "Stop turn",
-        "DemoDictate" => "Hold to dictate",
+        "DemoDictate" => "Start or finish dictation",
+        "HoldDictate" => "Hold to dictate",
         "DemoQuestion" => "Hold to ask",
-        "DemoCancel" => "Cancel voice input",
+        "CancelVoice" => "Cancel voice input",
         "DemoStatus" => "Ask with text",
         "PickSelected" => "Open selected result",
         "PickPageUp" => "Previous page of results",
@@ -81,7 +82,8 @@ fn scope(context: &str) -> &str {
         "ChatField" => "Chat field",
         "VoicePrompt" => "Voice prompt",
         "AgentComposer" => "Project prompt",
-        "VoicePrompt && Holding" => "While holding to speak",
+        "Holding" => "While holding to speak",
+        "SpaceKey" => "Prompt",
         "VoicePrompt && AgentDraft && !Holding" => "Idle agent draft",
         _ => context,
     }
@@ -134,6 +136,10 @@ impl Picker {
             ..Default::default()
         };
         for binding in keys::bindings() {
+            // It only keeps the dictation key's repeats out of the draft.
+            if binding.action().as_any().is::<HeldSpace>() {
+                continue;
+            }
             let name = binding.action().name();
             let name = title(name.rsplit("::").next().unwrap_or(name));
             let context = binding

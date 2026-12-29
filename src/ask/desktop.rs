@@ -129,7 +129,23 @@ fn deny(reason: &str) -> Verdict {
 }
 
 pub(super) use crate::review_text::{DECLINED, NOTED};
-use crate::review_text::{NOTE_LIMIT, note, visible};
+use crate::review_text::{INVISIBLE, NOTE_LIMIT, PREVIEW_LIMIT, TOO_LONG, note, visible};
+
+/// What the model can do about a call that was refused for `reason`.
+pub(super) fn advice(reason: &str) -> &'static str {
+    match reason {
+        TOO_LONG => {
+            "Make the same change in smaller parts, such as one edit_file call for each \
+             place in the file."
+        }
+        INVISIBLE => {
+            "Write it without them. They include control characters, zero-width spaces and \
+             emoji variation selectors. If the file already has them there, tell the user \
+             which lines to change by hand."
+        }
+        _ => "Do not try the same call again.",
+    }
+}
 
 pub(super) fn local(files: &Files, raw: &str) -> bool {
     let path = Path::new(raw);
@@ -154,6 +170,25 @@ pub(super) fn hunk(diff: files::ReviewDiff) -> String {
         }
     }
     shown
+}
+
+/// As many whole lines of a hunk as fit in `limit` bytes, and how many lines
+/// that leaves out. A line stays together with the marks on its ending.
+fn shorten(hunk: &str, limit: usize) -> (&str, usize) {
+    let (mut read, mut end, mut omitted) = (0, 0, 0);
+    let mut rows = hunk.split_inclusive('\n').peekable();
+    while let Some(row) = rows.next() {
+        read += row.len();
+        while let Some(mark) = rows.next_if(|row| row.starts_with('\\')) {
+            read += mark.len();
+        }
+        if read <= limit {
+            end = read;
+        } else {
+            omitted += 1;
+        }
+    }
+    (&hunk[..end], omitted)
 }
 
 pub(super) fn review(
@@ -212,8 +247,13 @@ pub(super) fn review(
                 },
                 hunk,
             );
-            if text.len() > 32768 || !visible(&text, true) {
-                return Ok(deny("This diff cannot be reviewed in full in Desktop"));
+            if !visible(&text, true) {
+                return Ok(deny(INVISIBLE));
+            }
+            // A person approves only what they can read in full. A turn that
+            // works without asking was allowed changes that nobody reads.
+            if text.len() > PREVIEW_LIMIT && review.folder.mode() != runs::Mode::Alone {
+                return Ok(deny(TOO_LONG));
             }
             (path, text, Some(preview))
         }
@@ -226,8 +266,17 @@ pub(super) fn review(
         // Nobody can have answered a question that was not asked.
         return Err(Stop::Input);
     }
-    let event = json!({"type":"desktop.review", "request":request, "call_id":call_id,
-        "tool":name,"path":target,"preview":text});
+    let mut event = json!({"type":"desktop.review", "request":request, "call_id":call_id,
+        "tool":name,"path":target});
+    match shorten(&text, PREVIEW_LIMIT) {
+        (_, 0) => event["preview"] = text.into(),
+        // An older Desktop looks for `preview`. Without one it says that it
+        // cannot read the turn, and never shows a part as the whole.
+        (part, omitted) => {
+            event["part"] = part.into();
+            event["omitted"] = omitted.into();
+        }
+    }
     host.out.line(&event).map_err(|_| Stop::Output)?;
     let alone = match decision(&folder, host.out.token, request).ok_or(Stop::Input)? {
         Reply::Declined(reason) => return Ok(deny(&reason)),
@@ -260,6 +309,17 @@ mod tests {
     use std::process::Command;
 
     const CHILD: &str = "AXIO_STOP_TEST_DATA";
+
+    #[test]
+    fn a_shortened_hunk_has_whole_lines_with_their_marks_and_counts_the_rest() {
+        let hunk = "@@\n-a\n+b\n\\ CRLF\n+c\n\\ No newline at end of file\n";
+        assert_eq!(shorten(hunk, hunk.len()), (hunk, 0));
+        assert_eq!(shorten(hunk, hunk.len() - 1), ("@@\n-a\n+b\n\\ CRLF\n", 1));
+        assert_eq!(shorten(hunk, 16), ("@@\n-a\n+b\n\\ CRLF\n", 1));
+        assert_eq!(shorten(hunk, 15), ("@@\n-a\n", 2));
+        assert_eq!(shorten(hunk, 5), ("@@\n", 3));
+        assert_eq!(shorten("Create empty file", 32), ("Create empty file", 0));
+    }
 
     #[test]
     fn a_turn_that_cannot_stop_still_ends_soon_after_its_stop_file() {

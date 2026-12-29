@@ -35,7 +35,7 @@ fn pieces(parts: &[Part]) -> Vec<Piece<'_>> {
     for part in parts {
         let (kind, mut text) = match part {
             Part::Reply(text) => ("reply", text.trim_matches('\n')),
-            Part::Question(text) => ("question", text.as_str()),
+            Part::Question(text, _) => ("question", text.as_str()),
             Part::Interrupted => ("interrupted", ""),
         };
         let mut continued = false;
@@ -123,15 +123,18 @@ fn recall(parts: &[Part]) -> Vec<&str> {
     let mut remaining = 64 * 1024;
     let mut recent = Vec::new();
     for part in parts.iter().rev() {
-        let Part::Question(text) = part else { continue };
-        if text.trim().is_empty() || recent.last() == Some(&text.as_str()) {
+        let Part::Question(text, typed) = part else {
+            continue;
+        };
+        let text = &text[..*typed];
+        if text.trim().is_empty() || recent.last() == Some(&text) {
             continue;
         }
         if recent.len() == 64 || text.len() > remaining {
             break;
         }
         remaining -= text.len();
-        recent.push(text.as_str());
+        recent.push(text);
     }
     recent.reverse();
     recent

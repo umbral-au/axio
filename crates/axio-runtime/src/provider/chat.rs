@@ -27,8 +27,8 @@ use axio_openai::chat::{Decoder, Options, encode};
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    Failure, Key, MAX_OUTPUT_TOKENS, Outcome, Policy, Replay, Retry, checked_endpoint, decoded,
-    functions, open, post, retry, settle, transcript,
+    Failure, Key, MAX_OUTPUT_TOKENS, Outcome, Policy, Replay, Reported, Retry, checked_endpoint,
+    decoded, functions, open, post, retry, settle, transcript,
 };
 use crate::reasoning::Level;
 use crate::{Bytes, Request, Runtime};
@@ -89,7 +89,7 @@ pub struct Chat {
     /// The most output tokens a request asks for, sent as `max_tokens`,
     /// or `None` to leave it to the server.
     max_tokens: Option<u32>,
-    usage: Vec<Option<Usage>>,
+    usage: Reported<Usage>,
     failure: Option<Failure>,
     retry: Policy,
     /// The attempts the latest step made.
@@ -174,7 +174,7 @@ impl Chat {
             service: Service::Endpoint,
             effort: None,
             max_tokens: None,
-            usage: Vec::new(),
+            usage: Reported::NONE,
             failure: None,
             retry: Policy::DEFAULT,
             attempts: 0,
@@ -249,7 +249,12 @@ impl Chat {
     /// Usage reported by each reply of the latest turn, in order. `None`
     /// for a reply that reported none.
     pub fn usage(&self) -> &[Option<Usage>] {
-        &self.usage
+        &self.usage.replies
+    }
+
+    /// The usage of the replies since the last call.
+    pub fn take_usage(&mut self) -> Vec<Option<Usage>> {
+        self.usage.take()
     }
 
     /// Why the latest step failed, if it failed.
@@ -280,7 +285,7 @@ impl Chat {
         notice: &mut dyn FnMut(&Retry),
     ) -> Result<(), Stop> {
         if request.step == 1 {
-            self.usage.clear();
+            self.usage = Reported::NONE;
         }
         let options = Options {
             model: &self.model,
@@ -292,7 +297,7 @@ impl Chat {
         let outcome = encode(
             &options,
             &functions(request),
-            &transcript(request, Replay::Text),
+            &transcript(request, Replay::Text, &[]),
         )
         .map(Bytes::from)
         .map_err(|_| Outcome::Failed(Failure::Request));
@@ -333,7 +338,7 @@ impl Chat {
                 // Returning drops the response, which closes the connection
                 // without reading to its end.
                 Ok(Some(reply)) => {
-                    self.usage.push(reply.usage);
+                    self.usage.replies.push(reply.usage);
                     return Ok(());
                 }
                 Err(error) => return Err(decoded(stream, error)),

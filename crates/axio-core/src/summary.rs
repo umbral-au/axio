@@ -117,6 +117,8 @@ pub fn request(entries: &[Entry], kept: &[Entry], note: &str) -> String {
 /// `reasoning` bytes of allowance remain, which it uses up.
 fn render(entry: &Entry, reasoning: &mut usize) -> String {
     let (label, body, limit) = match entry {
+        // The prompt after them says what was sent.
+        Entry::Pictures(_) => return String::new(),
         Entry::Prompt(text) | Entry::Item(Item::Steer { text }) => {
             ("[user]".to_owned(), text.as_str(), TEXT_LIMIT)
         }
@@ -130,6 +132,9 @@ fn render(entry: &Entry, reasoning: &mut usize) -> String {
         }
         Entry::Item(Item::Reasoning { text }) => {
             ("[reasoning]".to_owned(), text.as_str(), ITEM_LIMIT)
+        }
+        Entry::Item(Item::Search { query, .. }) => {
+            ("[web search]".to_owned(), query.as_str(), ITEM_LIMIT)
         }
         Entry::Item(Item::ToolCall {
             name, arguments, ..

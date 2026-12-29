@@ -1,5 +1,6 @@
 // Exercise the actual asynchronous history reader in an isolated window.
 // The Python fixture supplies a bundled CLI, project and private data folder.
+use super::access::until;
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle};
 use crate::saved::{Direction::Older, Part};
 use std::time::{Duration, Instant};
@@ -231,10 +232,6 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::CloseFind, w, cx);
-            let data = crate::drafts::data_dir().unwrap();
-            app.project_mut()
-                .enable_organization(&data, crate::drafts::now())
-                .unwrap();
             app.act(Command::Rename, w, cx);
             app.field.set("Lagoon 山", 5, 8, "", cx);
             app.act(Command::ApplyTitle, w, cx);
@@ -438,8 +435,8 @@ async fn check_queued(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-// Send asks the bundled CLI for its models first. The fixture has no keys, so
-// a check that finishes in its own chat reports that and never opens a prompt.
+// Send asks the bundled CLI for its models first. The fixture names no
+// model, so a check that finishes in its own chat asks for one and sends nothing.
 async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let data = crate::drafts::data_dir().unwrap();
     let root = data.parent().unwrap();
@@ -537,22 +534,15 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::Ask, w, cx);
         })
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while handle
-        .read_with(cx, |app, _| app.notice.problem.is_none())
-        .unwrap()
-    {
-        assert!(
-            Instant::now() < deadline,
-            "the open chat's check did not report"
-        );
-        cx.background_executor()
-            .timer(Duration::from_millis(10))
-            .await;
-    }
+    let what = "the models, from the open chat's check";
+    until(handle, cx, what, |app| app.picker.is_some()).await;
     let count = handle
         .update(cx, |app, w, cx| {
+            assert!(app.notice.text.starts_with("Choose a model for this chat."));
+            assert!(app.notice.problem.is_none() && !app.confirming);
             app.act(Command::Dismiss, w, cx);
+            assert!(app.picker.is_none());
+            assert_eq!(app.editor.text(), "lagoon draft two");
             app.act(Command::SendInWorktree, w, cx);
             assert!(app.checking.is_some());
             app.projects.len()

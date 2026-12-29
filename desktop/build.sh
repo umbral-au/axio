@@ -45,6 +45,8 @@ if [[ ${1:-} == --release ]]; then
     install -m 644 "$scratch/Axio.icns" ../LICENSE "$app/Contents/Resources/"
     python3 -B ../scripts/notices.py axio-desktop axio \
         >"$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+    install -m 644 dictation/licences.txt "$app/Contents/Resources/Speech licences.txt"
+    install -m 644 dictation/src/text/spelling.txt "$app/Contents/Resources/Spelling list.txt"
     install -m 644 Info.plist "$app/Contents/"
     # Its own name and identity, so it never replaces an earlier Axio.app.
     for entry in "CFBundleName=Axio Alpha" "CFBundleDisplayName=Axio Alpha" \
@@ -95,8 +97,8 @@ if [[ ${1:-} == --voice-local ]]; then
     plutil -replace CFBundleIdentifier -string au.umbral.axio.desktop.trial "$app/Contents/Info.plist"
 fi
 if [[ ${1:-} == --voice-local || ${1:-} == --with-voice ]]; then
-    plutil -insert NSMicrophoneUsageDescription -string "Transcribe on this Mac during a hold or a conversation you start, including while speaking so you can interrupt." "$app/Contents/Info.plist"
-    plutil -insert LSMinimumSystemVersion -string 26.0 "$app/Contents/Info.plist"
+    plutil -replace NSMicrophoneUsageDescription -string "Axio listens while you hold a key or button, or during a conversation you start. Your speech stays on this Mac." "$app/Contents/Info.plist"
+    plutil -replace LSMinimumSystemVersion -string 26.0 "$app/Contents/Info.plist"
 fi
 install -m 644 "$scratch/Axio.icns" "$app/Contents/Resources/"
 codesign --force --sign - --timestamp=none "$app"

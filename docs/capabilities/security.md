@@ -24,7 +24,7 @@ in the target architecture. The user-facing behaviour is in
 | SEC-012 | Review audit records |  | 13 | Planned |
 | SEC-013 | Operating-system sandbox for commands |  | 09 | Planned |
 | SEC-014 | Run tools in a local virtual machine or container |  | 14 | Deferred |
-| SEC-015 | Destructive session action guards |  | 06 | Planned |
+| SEC-015 | Destructive session action guards |  | 06 | Partially implemented |
 | SEC-016 | Workspace trust for repository-supplied configuration | ✓ | 07 | Partially implemented |
 | SEC-017 | Headless trust defaults |  | 09 | Planned |
 | SEC-018 | Terminal-safe rendering of untrusted text | ✓ | 03 | Partially implemented |
@@ -82,11 +82,14 @@ in the target architecture. The user-facing behaviour is in
   In Axio Desktop a short command or change shows whole above the button
   that approves it, with the folder. Any other opens in full first, and a
   command that may run more than one always does. A command opened in full
-  asks a second time. A click counts once the text has been on screen in
+  asks a second time. A change over 1 MiB is refused, or, if a turn that
+  works without asking has to wait with it, opens in part and asks a second
+  time. A click counts once the text has been on screen in
   the front window for 700 ms, and a held key never does (tests in
   `desktop/src/question.rs`, and `decide` and `commands` in
-  `desktop/tests/window/agents.rs`). A question that gives a chat rights
-  starts on Cancel on every system, so a stray key gives none
+  `desktop/tests/window/agents.rs`). A question that gives a chat rights,
+  or deletes a chat, a file or edits, starts on the button that does
+  nothing on every system, so a stray key does neither
   (`desktop/tests/window/rights.rs`).
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash
@@ -466,9 +469,26 @@ in the target architecture. The user-facing behaviour is in
   2. Deleting a session with unreviewed changes asks and lists them.
   3. Declining the deletion leaves the session intact.
 - **Verification.** Unit test; PTY script
-- **Stage.** 06 · **Status.** Planned. Branching and switching sessions
-  are separate from file restoration (SEC-026). Session deletion and
-  its confirmation checks remain outstanding. · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface)
+- **Stage.** 06 · **Status.** Partially implemented: statements 2
+  and 3 hold in Axio Desktop and for `axio sessions delete ID`, which
+  shows what goes and deletes only with the token it printed. Both name
+  the files whose changes could still be undone. A
+  [deletion](../architecture.md#deletion) that is cut off leaves the
+  session whole or is finished later, keeps what another session uses and
+  touches no project file. Branching and switching are separate from file
+  restoration (SEC-026), without a test of statement 1. The interactive
+  session has no command to delete one. Evidence:
+  `crates/axio-runtime/src/session/tests/delete.rs`
+  `deleting_a_session_takes_what_only_it_uses`,
+  `only_the_version_that_was_shown_is_deleted` and
+  `a_deletion_that_dies_on_the_way_is_whole_or_finished_later`;
+  `tests/cli/delete.rs`
+  `delete_shows_what_goes_and_then_takes_only_that` and
+  `delete_leaves_a_session_that_changed_or_is_in_use_or_elsewhere`;
+  `desktop/src/drafts/forget.rs`
+  `a_deleted_chat_leaves_no_trace_and_the_others_stay_as_they_were` and
+  `a_copy_that_cannot_go_keeps_the_chat`; `desktop/src/saved/delete.rs`;
+  the window test `desktop/tests/window/deletion.rs`. · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface)
 
 ## SEC-016 · Workspace trust for repository-supplied configuration
 

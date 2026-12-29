@@ -2,6 +2,7 @@ pub mod queue;
 mod terminals;
 use super::*;
 use crate::{
+    pictures::Message,
     project::{Buffer, Chat},
     terminal::Terminal,
 };
@@ -96,7 +97,6 @@ impl Project {
             && (selected.session.is_none() || selected.session != other.session)
     }
 
-    #[cfg(any(feature = "voice-demo", test))]
     pub fn visible_turn(&self) -> Option<u64> {
         if self.chat().agent.running() {
             return self.chat().agent.target();
@@ -167,18 +167,31 @@ pub fn outdates(activity: Activity) -> bool {
 
 /// Typed at the shell prompt for the user to read and run. It ends without
 /// Return, so nothing runs until they press it. Startup files can put another
-/// `axio` first on PATH or behind an alias, so this names the bundled one.
+/// `axio` first on PATH or behind an alias, so this names the bundled one. The
+/// terminal does not inherit a data folder that was chosen for the app.
 #[cfg(unix)]
-pub fn doctor(engine: &Path) -> Option<Vec<u8>> {
-    let path = engine
-        .to_str()
-        .filter(|p| !p.chars().any(char::is_control))?;
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
-    Some(if path.chars().all(plain) {
-        format!("{path} doctor").into_bytes()
-    } else {
-        format!("'{}' doctor", path.replace('\'', r"'\''")).into_bytes()
+pub fn doctor(engine: &Path, data: Option<&Path>) -> Option<Vec<u8>> {
+    let word = |path: &Path| {
+        let path = path.to_str().filter(|p| !p.chars().any(char::is_control))?;
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+        Some(if path.chars().all(plain) {
+            path.to_owned()
+        } else {
+            format!("'{}'", path.replace('\'', r"'\''"))
+        })
+    };
+    let engine = word(engine)?;
+    Some(match data {
+        Some(data) => format!("AXIO_DIR={} {engine} doctor", word(data)?).into_bytes(),
+        None => format!("{engine} doctor").into_bytes(),
     })
+}
+
+/// The data folder chosen for this app instead of the usual one.
+#[cfg(unix)]
+pub fn own_data() -> Option<PathBuf> {
+    let data = std::env::var_os("AXIO_DIR").filter(|data| !data.is_empty());
+    data.map(PathBuf::from)
 }
 
 /// Gives a child the default SIGINT. An ignored signal stays ignored across
@@ -251,25 +264,6 @@ pub fn executable() -> std::io::Result<PathBuf> {
             .ok_or_else(|| std::io::Error::other("Missing application bundle"))?;
         Ok(contents.join("Helpers/axio"))
     }
-}
-
-/// `text` with each `axio auth` as a command to paste. An `axio` that a shell
-/// finds by name may be missing or keep its keys in another folder.
-pub fn runnable(text: &str) -> String {
-    executable().map_or_else(|_| text.to_owned(), |engine| pasted(text, &engine))
-}
-
-fn pasted(text: &str, engine: &Path) -> String {
-    let Some(engine) = engine.to_str() else {
-        return text.to_owned();
-    };
-    // The terminal on Windows is cmd.exe, and no path there holds a quote.
-    let engine = if cfg!(windows) {
-        format!("\"{engine}\"")
-    } else {
-        format!("'{}'", engine.replace('\'', r"'\''"))
-    };
-    text.replace("axio auth", &format!("{engine} auth"))
 }
 
 impl Axio {
@@ -346,7 +340,7 @@ impl Axio {
                                 refresh |= i == app.index && p.dock == Some(Dock::Changes);
                             }
                             // Before anything counts or announces a review.
-                            let approved = chat.agent.approve_alone(|path| {
+                            let approved = chat.agent.approve_unasked(|path| {
                                 pending_edit(&p.root, &p.buffers, &p.root.join(path))
                             });
                             if changed || approved {
@@ -390,7 +384,9 @@ impl Axio {
                             refresh |= update.refresh;
                         }
                         for n in assigned {
-                            unsaved |= !matches!(p.remember_chat(n, drafts::now()), Ok(false));
+                            let kept = drafts::data_dir()
+                                .and_then(|data| p.remember_chat(&data, n, drafts::now()));
+                            unsaved |= !matches!(kept, Ok(false));
                         }
                         if ended {
                             refresh |= i == app.index;
@@ -523,7 +519,7 @@ impl Axio {
             #[cfg(unix)]
             Some(shell) if shell.idle() => {
                 let engine = executable().ok().filter(|p| p.is_file());
-                match engine.and_then(|p| doctor(&p)) {
+                match engine.and_then(|p| doctor(&p, own_data().as_deref())) {
                     Some(typed) => self.send_keys(&typed, window, cx),
                     None => self.fail("Could not find the bundled engine."),
                 }
@@ -641,39 +637,92 @@ impl Axio {
                 .decide(id, request, false);
             return;
         }
-        // The button belongs to one request. A click counts once that request
-        // has been on screen in full.
-        if !self
-            .asked
-            .as_ref()
-            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
-        {
+        if !self.has_read(id, request) {
             return;
         }
         let p = self.project();
         let Some((_, review)) = p.chat().agent.pending_review() else {
             return;
         };
-        if !(review.open && review.shell()) {
-            self.approve(id, request);
+        let root = p.root.display();
+        let (title, detail, yes) = if let Some(missing) = review.missing() {
+            (
+                "Apply a change you can’t see in full?",
+                format!(
+                    "{missing} Axio applies the whole change, also what you have not seen.\n\n{root}\n\n{}",
+                    review.path
+                ),
+                "Apply all of it",
+            )
+        } else if review.open && review.shell() {
+            // Too long to show whole beside its button, or with letters that can
+            // look like others. A command cannot be undone, so ask once more.
+            (
+                "Run this command once?",
+                format!(
+                    "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{root}\n\n{}",
+                    review.preview
+                ),
+                "Run once",
+            )
+        } else {
+            self.approve(id, request, false);
+            return;
+        };
+        self.ask_again(title, &detail, yes, window, cx, move |app| {
+            app.approve(id, request, false);
+        });
+    }
+
+    // A button belongs to one request. A click counts once that request has
+    // been on screen in full.
+    fn has_read(&self, id: u64, request: u64) -> bool {
+        self.asked
+            .as_ref()
+            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
+    }
+
+    /// Asks whether the command that waits may run, now and whenever the agent
+    /// wants the same one in this chat.
+    pub fn allow_command(
+        &mut self,
+        id: u64,
+        request: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.decision_pending(window) || !self.has_read(id, request) {
             return;
         }
-        // Too long to show whole beside its button, or with letters that can
-        // look like others. A command cannot be undone, so ask once more.
-        let detail = format!(
-            "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{}\n\n{}",
-            p.root.display(),
-            review.preview
-        );
-        let title = "Run this command once?";
-        let decision = decision::ask(title, &detail, vec![("Run once", ())], window, cx);
+        let p = self.project();
+        let Some((_, review)) = p.chat().agent.pending_review().filter(|(_, r)| r.shell()) else {
+            return;
+        };
+        let detail = format!("{ALLOWING}\n\n{}\n\n{}", p.root.display(), review.preview);
+        let title = "Allow this command in this chat?";
+        self.ask_again(title, &detail, "Allow", window, cx, move |app| {
+            app.approve(id, request, true);
+        });
+    }
+
+    // Asks a second time and does `then` once the user says `yes`.
+    fn ask_again(
+        &mut self,
+        title: &str,
+        detail: &str,
+        yes: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self) + 'static,
+    ) {
+        let decision = decision::ask(title, detail, vec![(yes, ())], window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let accepted = decision.await.is_some();
-            let _ = this.update_in(cx, move |app, _, cx| {
+            let _ = this.update(cx, move |app, cx| {
                 app.confirming = false;
                 if accepted {
-                    app.approve(id, request);
+                    then(app);
                 }
                 cx.notify();
             });
@@ -681,7 +730,7 @@ impl Axio {
         .detach();
     }
 
-    fn approve(&mut self, id: u64, request: u64) {
+    fn approve(&mut self, id: u64, request: u64, always: bool) {
         self.capture();
         let agent = &mut self.project_mut().chat_mut().agent;
         let open = agent.pending_review().is_some_and(|(_, r)| r.open);
@@ -690,12 +739,15 @@ impl Axio {
             let agent = &mut self.project_mut().chat_mut().agent;
             agent.show_review(id, request, open);
             self.fail("The request changed, or its file has unsaved edits. Nothing was approved.");
-        } else if self
-            .project_mut()
-            .chat_mut()
-            .agent
-            .decide(id, request, true)
-        {
+            return;
+        }
+        let agent = &mut self.project_mut().chat_mut().agent;
+        let approved = if always {
+            agent.allow_command(id, request)
+        } else {
+            agent.decide(id, request, true)
+        };
+        if approved {
             self.follow_reply();
             self.project_mut().stale = true;
         } else {
@@ -859,9 +911,8 @@ impl Axio {
             self.tell("Draft kept. Wait for the active turn or open Activity.");
             return false;
         }
-        let prompt = &self.project().chat().note;
-        if prompt.trim().is_empty() || prompt.len() > 65536 || prompt.contains('\0') {
-            self.fail("Enter a prompt of up to 64 KiB.");
+        if let Err(wrong) = self.project().chat().message() {
+            self.fail(wrong);
             return false;
         }
         true
@@ -877,7 +928,9 @@ impl Axio {
         if !self.can_confirm(window) {
             return;
         }
-        let prompt = self.project().chat().note.clone();
+        let Ok(message) = self.project().chat().message() else {
+            return;
+        };
         let choice = self.project().chat().agent.choice.clone();
         let index = self.index;
         let selected = self.project().selected;
@@ -885,7 +938,7 @@ impl Axio {
         let provider = plan.as_ref().map_or("", choice::Plan::provider).to_owned();
         let agreed = self.project().chat().agent.agreed(&provider);
         if let Some(mode) = agreed.filter(|&mode| self.project().allows_turn(mode)) {
-            self.start_turn(mode, plan.as_ref(), &prompt, window, cx);
+            self.start_turn(mode, plan.as_ref(), message, window, cx);
             return;
         }
         let can_review = self.project().allows_turn(agent::Mode::Review);
@@ -906,6 +959,9 @@ impl Axio {
         let choices = if can_review { &MODES[..] } else { &MODES[..1] };
         if can_review {
             detail.push_str(&format!("\n\n{REMEMBERED}"));
+            if self.project().chat().agent.web_search() {
+                detail.push_str(&format!("\n\n{UNSEARCHES}"));
+            }
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
@@ -924,19 +980,23 @@ impl Axio {
                     return;
                 }
                 app.capture();
-                if app.project().chat().note != prompt
+                if !app.project().chat().still_says(&message)
                     || app.project().chat().agent.choice != choice
                 {
                     return;
                 }
                 // Read only was the one choice while another chat runs, so it
                 // says nothing about the turns after this one.
+                let mut unsearched = false;
                 if can_review {
                     let agent = &mut app.project_mut().chat_mut().agent;
-                    agent.access = Some(mode);
+                    unsearched = agent.agree(mode);
                     agent.consent = Some(provider);
                 }
-                app.start_turn(mode, plan.as_ref(), &prompt, window, cx);
+                app.start_turn(mode, plan.as_ref(), message, window, cx);
+                if unsearched && app.project().chat().agent.running() {
+                    app.tell(UNSEARCHED);
+                }
             });
         })
         .detach();
@@ -946,15 +1006,16 @@ impl Axio {
         &mut self,
         mode: agent::Mode,
         plan: Option<&choice::Plan>,
-        prompt: &str,
+        message: Message,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let selected = self.project().selected;
-        match self.launch_turn(self.index, selected, mode, plan, prompt) {
+        match self.launch_turn(self.index, selected, mode, plan, message) {
             Ok(()) => {
                 let chat = self.project_mut().chat_mut();
                 chat.note.clear();
+                chat.pictures = Default::default();
                 chat.recalled = None;
                 self.follow_reply();
                 self.display_chat(window, cx);
@@ -974,7 +1035,7 @@ impl Axio {
         chat: usize,
         mode: agent::Mode,
         plan: Option<&choice::Plan>,
-        prompt: &str,
+        message: Message,
     ) -> std::io::Result<()> {
         let path = executable()?;
         let project = &mut self.projects[project];
@@ -993,7 +1054,7 @@ impl Axio {
         #[cfg(feature = "voice-local")]
         let full = agent.history.len() == agent::HISTORY_LIMIT;
         let used = plan.map(choice::Plan::label).unwrap_or_default();
-        agent.start(cmd, mode, used, prompt)?;
+        agent.start(cmd, mode, used, message)?;
         #[cfg(feature = "voice-local")]
         if full {
             chat.dialogue.retire_agent_turn();
@@ -1009,11 +1070,20 @@ impl Axio {
             return;
         }
         let (index, selected) = (self.index, self.project().selected);
-        let now = self.project().chat().agent.access;
-        let detail = format!(
-            "Now: {}\n\n{ACCESS}\n\nThis sends nothing.",
-            now.map_or("Asks when you send", agent::Mode::label)
-        );
+        let agent = &self.project().chat().agent;
+        let now = agent
+            .access
+            .map_or("Asks when you send", agent::Mode::label);
+        let allowed = agent.allowed().map_or(String::new(), |allowed| {
+            format!(", {allowed}. Any choice here takes that back.")
+        });
+        let search = if agent.web_search() {
+            format!("\n\n{UNSEARCHES}")
+        } else {
+            String::new()
+        };
+        let access = access(&self.project().root);
+        let detail = format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
         let decision = decision::ask(
             "What may this chat do?",
             &detail,
@@ -1024,18 +1094,68 @@ impl Axio {
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let mode = decision.await;
-            let _ = this.update(cx, move |app, cx| {
+            let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
                 if app.index != index || app.project().selected != selected {
                     return;
                 }
+                app.focus_editor(window, cx);
                 let agent = &mut app.project_mut().chat_mut().agent;
                 if agent.running() {
                     return;
                 }
-                agent.access = Some(mode);
-                app.tell(format!("This chat: {}. Nothing sent.", mode.label()));
+                let unsearched = agent.agree(mode);
+                let mut said = format!("This chat: {}. Nothing sent.", mode.label());
+                if unsearched {
+                    said = format!("{said} {UNSEARCHED}");
+                }
+                app.tell(said);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Switches web search on for this chat, once the user knows what that
+    /// means, or off. It sends nothing.
+    pub fn choose_web_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.decision_pending(window) {
+            return;
+        }
+        let agent = &mut self.project_mut().chat_mut().agent;
+        if !agent.offers_web_search() {
+            return;
+        }
+        if agent.web_search() {
+            agent.set_web_search(false);
+            self.tell("Web search is off for this chat. Nothing sent.");
+            return cx.notify();
+        }
+        let detail = searching(agent.choice.model.as_deref());
+        let (index, selected) = (self.index, self.project().selected);
+        let decision = decision::ask(
+            "Let this chat search the web?",
+            &detail,
+            vec![("Switch on", ())],
+            window,
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let on = decision.await.is_some();
+            let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                if !on || app.index != index || app.project().selected != selected {
+                    return;
+                }
+                app.focus_editor(window, cx);
+                let agent = &mut app.project_mut().chat_mut().agent;
+                if !agent.offers_web_search() {
+                    return;
+                }
+                agent.set_web_search(true);
+                app.tell("Web search is on for this chat. Nothing sent.");
                 cx.notify();
             });
         })
@@ -1043,14 +1163,46 @@ impl Axio {
     }
 }
 
-pub(super) const PROVIDER: &str = "The provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
-pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
+pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat and web search is off. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
+const NO_GIT: &str =
+    "This folder isn't in Git, so there is no simple way back from what a command changes.";
+const WITH_A_KEY: &str = "With an OpenAI or Anthropic API key, a message gets at most 5 searches, each about $0.01 plus tokens. What it finds can count as tokens at each step of that answer, but not in later messages.";
+const WITH_A_PLAN: &str = "With a ChatGPT plan, searches use up the plan, and OpenAI doesn't say how much. They read OpenAI's saved copies of pages, which can be out of date. It only works with models that OpenAI's documentation lists for web search.\n\nA message on the plan gets at most 5 searches too, but only Axio counts them. Within one reply it can stop a sixth search only after it has started. The reply then ends unfinished.";
+
+/// What switching web search on means with `model`, or with either kind of
+/// model while the chat follows the CLI's settings.
+fn searching(model: Option<&str>) -> String {
+    let costs = match model.map(choice::on_plan) {
+        Some(true) => WITH_A_PLAN.into(),
+        Some(false) => WITH_A_KEY.into(),
+        None => format!("{WITH_A_KEY}\n\n{WITH_A_PLAN}"),
+    };
+    format!(
+        "The model decides when to search and writes the words itself. They go to your model's provider and its search. They can contain something from this chat or your project, and Axio shows them after each search.\n\n{costs}\n\nA web page can try to make the model do something. So a chat that works without asking cannot search the web, and while search is on Axio asks before every command, also one you allowed in this chat.\n\nIt stays on for this chat until you switch it off or close the project. This sends nothing."
+    )
+}
+const UNSEARCHES: &str = "Web search is on for this chat. Work without asking switches it off.";
+const UNSEARCHED: &str = "Web search is off now, because this chat works without asking.";
+const ALLOWING: &str = "It runs now. From then on Axio runs exactly this command without asking when the agent wants it in this chat, until you close the project. It asks again while web search is on. The command can do something else once the files it uses have changed.\n\nIt runs with your account permissions, including access beyond this folder. Output can go to the provider. Your deny rules still apply.";
 const MODES: [(&str, agent::Mode); 3] = [
     ("Read only", agent::Mode::ReadOnly),
     ("Review actions", agent::Mode::Review),
     ("Work without asking", agent::Mode::Alone),
 ];
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
+
+pub(super) fn sendable(prompt: &str) -> Result<(), &'static str> {
+    if prompt.trim().is_empty() {
+        Err("Write a prompt first.")
+    } else if prompt.len() > 65536 {
+        Err("This prompt is over 64 KiB. Shorten it, or save the text in a file and name that.")
+    } else if prompt.contains('\0') {
+        Err("This prompt has a character that cannot be sent. Remove it, or type the text again.")
+    } else {
+        Ok(())
+    }
+}
 
 fn excerpt(
     path: &str,
@@ -1118,21 +1270,34 @@ pub(super) fn ready_action(p: &Project, id: u64, request: u64) -> Option<&agent:
 
 fn consent_detail(root: &std::path::Path) -> String {
     format!(
-        "Project on this device\n{}\n\n{PROVIDER}\n\n{ACCESS}",
-        root.display()
+        "Project on this device\n{}\n\n{PROVIDER}\n\n{}",
+        root.display(),
+        access(root)
     )
+}
+
+// What the agent may do in a folder, and what is missing there.
+fn access(root: &std::path::Path) -> String {
+    if crate::project::in_git(root) {
+        ACCESS.into()
+    } else {
+        format!("{ACCESS}\n\n{NO_GIT}")
+    }
 }
 
 #[cfg(unix)]
 #[test]
 fn the_setup_check_is_typed_but_never_submitted() {
-    let typed = doctor(Path::new("/opt/Axio.app/axio")).unwrap();
+    let typed = doctor(Path::new("/opt/Axio.app/axio"), None).unwrap();
     assert_eq!(typed, b"/opt/Axio.app/axio doctor");
     assert!(!outdates(Activity::Typed(&typed)));
-    let quoted = doctor(Path::new("/a friend's/$x/axio")).unwrap();
+    let quoted = doctor(Path::new("/a friend's/$x/axio"), None).unwrap();
     assert_eq!(quoted, br"'/a friend'\''s/$x/axio' doctor");
+    let own = doctor(Path::new("/opt/axio"), Some(Path::new("/data/Axio Two"))).unwrap();
+    assert_eq!(own, b"AXIO_DIR='/data/Axio Two' /opt/axio doctor");
     for hidden in ["/a\nb/axio", "/a\x1bb/axio"] {
-        assert!(doctor(Path::new(hidden)).is_none(), "{hidden:?}");
+        assert!(doctor(Path::new(hidden), None).is_none(), "{hidden:?}");
+        assert!(doctor(Path::new("/opt/axio"), Some(Path::new(hidden))).is_none());
     }
 }
 
@@ -1157,9 +1322,35 @@ fn consent_distinguishes_checkouts_and_explains_hidden_file_access() {
     assert!(one.contains("/work/one/example"));
     assert!(one.contains("hidden files"));
     assert!(one.contains("provider"));
+    assert!(one.contains(NO_GIT));
 }
 
-#[cfg(feature = "voice-demo")]
+#[test]
+fn a_folder_in_git_or_below_one_has_a_way_back() {
+    let base = crate::project::fixture();
+    let inside = base.join("crates/tide");
+    std::fs::create_dir_all(&inside).unwrap();
+    assert!(consent_detail(&inside).contains(NO_GIT));
+    std::fs::create_dir(base.join(".git")).unwrap();
+    for folder in [&*base, &inside] {
+        assert_eq!(access(folder), ACCESS);
+    }
+}
+
+#[test]
+fn the_question_about_web_search_says_what_this_kind_of_model_costs() {
+    let (key, plan) = (
+        searching(Some("openai:gpt-tide")),
+        searching(Some("chatgpt:gpt-tide")),
+    );
+    assert!(key.contains("$0.01") && !key.contains("ChatGPT"), "{key}");
+    assert!(plan.contains("use up the plan") && !plan.contains("$0.01"));
+    assert!(plan.contains("only after it has started"), "{plan}");
+    let either = searching(None);
+    assert!(either.contains(WITH_A_KEY) && either.contains(WITH_A_PLAN));
+}
+
+#[cfg(feature = "voice-local")]
 #[test]
 fn status_counts_only_this_window_and_reports_the_selected_turn() {
     let mut projects = [Project::default(), Project::default()];
@@ -1181,7 +1372,7 @@ fn status_counts_only_this_window_and_reports_the_selected_turn() {
     );
 }
 
-#[cfg(feature = "voice-demo")]
+#[cfg(feature = "voice-local")]
 pub fn workspace_status(projects: &[Project], selected: usize) -> String {
     let running: usize = projects.iter().map(|p| p.work.active_count()).sum();
     let agent = &projects[selected].chat().agent;
@@ -1191,30 +1382,6 @@ pub fn workspace_status(projects: &[Project], selected: usize) -> String {
         agent.history.last().map_or("idle", |a| a.status)
     };
     format!("Window · {running} running · This chat · {state}")
-}
-
-#[test]
-#[cfg(unix)]
-fn a_command_to_paste_reaches_the_engine_through_any_folder_name() {
-    use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("axio-paste-{}", std::process::id()));
-    for name in ["Axio Alpha.app", "it's $HOME `id` \"5\" !!"] {
-        let engine = root.join(name).join("axio");
-        std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
-        std::fs::write(&engine, "#!/bin/sh\necho \"ran $*\"\n").unwrap();
-        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let command = pasted("axio auth login chatgpt", &engine);
-        let out = std::process::Command::new("/bin/sh")
-            .args(["-c", &command])
-            .output()
-            .unwrap();
-        assert_eq!(out.stdout, b"ran auth login chatgpt\n", "{command}");
-    }
-    std::fs::remove_dir_all(root).unwrap();
-    assert_eq!(
-        pasted("Run axio doctor.", Path::new("/x/axio")),
-        "Run axio doctor."
-    );
 }
 
 #[test]

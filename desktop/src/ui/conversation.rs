@@ -1,20 +1,16 @@
-//! Controls compiled only for the offline demonstration and local trial.
+//! Controls of the trial build that can converse on this device.
 use super::*;
 use crate::voice::{Input, Mode};
 use gpui::MouseButton::Left;
 
 fn source() -> &'static str {
-    #[cfg(feature = "voice-local")]
     if speech::microphone() {
         if speech::allowed() { "Mic" } else { "Mic off" }
     } else {
         "Sample"
     }
-    #[cfg(not(feature = "voice-local"))]
-    "Demo"
 }
 
-#[cfg(feature = "voice-local")]
 pub(super) fn live_status(
     recording: bool,
     speaking: bool,
@@ -52,7 +48,7 @@ fn hold(
         .border_color(CLEAR)
         .focus_visible(|s| s.border_color(FOCUS_RING))
         .cursor_pointer()
-        .hover(|s| s.bg(SURFACE_HOVER))
+        .hover(move |s| s.bg(if active { PRIMARY.hover } else { SURFACE_HOVER }))
         .text_color(TEXT_SECONDARY)
         .when(active, |s| {
             s.bg(ACTION_PRIMARY).text_color(ACTION_PRIMARY_TEXT)
@@ -93,43 +89,112 @@ fn hold(
 
 impl Axio {
     pub(super) fn compact_prompt(&self, window: &Window) -> bool {
-        let width = window.viewport_size().width;
-        let sidebar = if self.sidebar {
-            sidebar_width(self.sidebar_width, width)
-        } else {
-            px(0.)
-        };
-        self.project().dock.is_some()
-            || width - sidebar < px(720.) * self.text_size.factor()
-            || work::scripted()
+        self.narrow_prompt(window) || work::scripted()
     }
 
-    // The row keeps its height, since a hold ends if its button moves from
-    // under the pointer. Two lines of text fit at the default size.
-    pub(super) fn voice_feedback(&self, text: &str) -> Div {
-        row().h(px(33.)).flex_shrink_0().child(
-            muted(text.to_owned())
-                .id("voice-feedback")
-                .role(Role::Status)
-                .aria_label(text.to_owned())
-                .flex_1()
-                .min_w_0()
-                .map(|s| {
-                    if self.text_size.factor() > 1. {
-                        s.truncate()
-                    } else {
-                        s.line_height(px(16.)).line_clamp(2).text_ellipsis()
-                    }
-                })
-                .when(text.starts_with("●"), |s| s.text_color(STATUS_DANGER_FG)),
-        )
+    pub(super) fn conversation_hint(&self) -> &'static str {
+        if self.voice.hands_free.is_some() {
+            "Pause when you finish. Say “stop listening” to end."
+        } else if !speech::microphone() {
+            keys::hint(
+                "Try the audio sample or type a question with ⇧⌘Return.",
+                "Try the audio sample or type a question with Ctrl+Shift+Enter.",
+            )
+        } else if self.replies.muted {
+            "Start a hands-free conversation. Replies are muted."
+        } else if speech::has_echo_control() && !self.voice.wait_for_playback {
+            "Talk hands-free or type a question. You can interrupt by speaking."
+        } else {
+            "Talk hands-free. Listening resumes after each reply."
+        }
+    }
+
+    pub(super) fn conversation_row(&self, context: Div, cx: &mut Context<Self>) -> Div {
+        let text = self.voice_text();
+        let feedback = text.as_deref();
+        let message = if let Some(session) = self.voice.hands_free {
+            Some(if self.voice.active.is_some_and(|h| h.released) {
+                "Transcribing · Mic off · Esc to end"
+            } else if self.voice.active.is_some() && speech::microphone() {
+                "Starting microphone · Esc to end"
+            } else if self.voice.active.is_some() && self.replies.speaking {
+                "Speaking · Generated interruption · Mic off"
+            } else if self.voice.active.is_some() {
+                "Generated speech · Mic off · Esc to end"
+            } else if self.replies.speaking
+                && (!session.can_interrupt || !speech::has_echo_control())
+            {
+                keys::question_hint(
+                    "Speaking · Mic off · ⇧⌘U or Speak now to interrupt",
+                    "Speaking · Mic off · Ctrl+Shift+U or Speak now to interrupt",
+                    "Speaking · Mic off · Ctrl+Shift+Y or Speak now to interrupt",
+                )
+            } else if self.replies.speaking {
+                feedback.unwrap_or("Speaking · Mic off · Esc to end")
+            } else if self.replies.busy() {
+                "Thinking · Mic off · Esc to end"
+            } else {
+                feedback.unwrap_or("Getting ready to listen · Esc to end")
+            })
+        } else if self.voice.active.is_some() && !self.voice.by_key() && !speech::microphone() {
+            Some("Generated audio · Release or repeat shortcut · Esc to cancel")
+        } else if self.voice.active.is_some() {
+            self.dictation_status()
+        } else if self.replies.speaking {
+            Some(feedback.unwrap_or("Speaking · Esc to stop"))
+        } else if self.replies.busy() {
+            Some("Replying on this device · Esc to stop")
+        } else {
+            feedback
+        };
+        let live = self
+            .voice
+            .hands_free
+            .and_then(|_| live_status(self.recording, self.replies.speaking, self.replies.paused));
+        let bar = live.map(|(state, hint)| {
+            row()
+                .h(px(33.))
+                .flex_shrink_0()
+                .gap(px(9.))
+                .child(
+                    row()
+                        .id("voice-state")
+                        .role(Role::Status)
+                        .aria_label(format!("{state}. {hint}. Escape ends the conversation."))
+                        .gap(px(6.))
+                        .rounded(px(9.))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .bg(STATUS_DANGER_BG)
+                        .child(dot(STATUS_DANGER_FG))
+                        .child(
+                            muted(state)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(STATUS_DANGER_FG),
+                        ),
+                )
+                .child(muted(hint).text_color(TEXT_PRIMARY))
+                .when(
+                    matches!(self.voice_message, Some(VoiceMessage::Status)),
+                    |s| {
+                        s.child(
+                            muted(work::workspace_status(&self.projects, self.index)).truncate(),
+                        )
+                    },
+                )
+                .child(div().flex_1())
+                .child(muted("Esc to end"))
+        });
+        bar.unwrap_or_else(|| match message {
+            Some(text) => self.voice_feedback(text).children(self.voice_actions(cx)),
+            None => context,
+        })
     }
 
     pub(super) fn prompt_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let compact = self.compact_prompt(window);
         let typed = !self.project().chat().note.trim().is_empty();
         let controls = row().h(px(35.)).gap(px(3.)).text_size(type_size(12.));
-        #[cfg(feature = "voice-local")]
         let controls = controls.when(
             cfg!(feature = "voice-integrated") && self.voice.hands_free.is_none(),
             |s| {
@@ -145,7 +210,6 @@ impl Axio {
                 )
             },
         );
-        #[cfg(feature = "voice-local")]
         let (controls, mute) = {
             let mute = button(
                 "reply-voice",
@@ -173,7 +237,8 @@ impl Axio {
             if self.voice.hands_free.is_some() {
                 return controls
                     .child(
-                        button(
+                        button_in(
+                            DANGER,
                             "end-conversation",
                             if compact { "End" } else { "End conversation" },
                             Icon::Stop,
@@ -181,8 +246,7 @@ impl Axio {
                             cx,
                         )
                         .on_mouse_down(Left, |_, window, _| window.prevent_default())
-                        .aria_label("End conversation")
-                        .bg(ACTION_DANGER),
+                        .aria_label("End conversation"),
                     )
                     .child(div().flex_1())
                     .when(self.replies.busy(), |s| {
@@ -208,7 +272,8 @@ impl Axio {
             let available = speech::microphone() || speech::conversation_sample();
             let controls = controls.when(available, |s| {
                 s.child(
-                    button(
+                    button_in(
+                        (!typed).then_some(PRIMARY),
                         "start-conversation",
                         if compact {
                             "Talk"
@@ -221,17 +286,13 @@ impl Axio {
                     )
                     .aria_label("Start conversation")
                     .on_mouse_down(Left, |_, window, _| window.prevent_default())
-                    .bg(if typed {
-                        ACTION_SECONDARY
-                    } else {
-                        ACTION_PRIMARY
-                    }),
+                    .when(typed, |s| s.bg(ACTION_SECONDARY)),
                 )
             });
             (controls, mute)
         };
         let controls = controls
-            .when(!compact || !cfg!(feature = "voice-local"), |s| {
+            .when(!compact, |s| {
                 s.child(
                     muted(if self.voice.active.is_some() {
                         "Esc"
@@ -258,7 +319,6 @@ impl Axio {
                 cx,
             ))
             .child(div().flex_1());
-        #[cfg(feature = "voice-local")]
         let controls = controls
             .when(self.replies.busy(), |s| {
                 s.child(
@@ -289,53 +349,39 @@ impl Axio {
                 |s| s.child(button("fixture", "Run fixture", Icon::Up, Command::Ask, cx)),
             )
             .child(
-                button(
+                button_in(
+                    typed.then_some(PRIMARY),
                     "ask-text",
                     if compact { "" } else { "Ask text" },
                     if typed { Icon::Up } else { Icon::Chat },
                     Command::Voice(Input::Typed),
                     cx,
                 )
-                .when(typed, |s| {
-                    s.bg(ACTION_PRIMARY).text_color(ACTION_PRIMARY_TEXT)
-                })
                 .when(!compact && typed, |s| {
                     s.child(div().child(keys::hint("⇧⌘↩", "Ctrl+Shift+Enter")))
                 })
-                .aria_label(if cfg!(feature = "voice-local") {
-                    keys::hint(
-                        "Ask text · Command Shift Return",
-                        "Ask text · Control Shift Enter",
-                    )
-                } else {
-                    keys::hint(
-                        "Ask about local agents · Command Shift Return",
-                        "Ask about local agents · Control Shift Enter",
-                    )
-                }),
+                .aria_label(keys::hint(
+                    "Ask text · Command Shift Return",
+                    "Ask text · Control Shift Enter",
+                )),
             )
     }
 
     pub(super) fn voice_prompt(&self, view: Div, cx: &mut Context<Self>) -> Div {
-        #[cfg(feature = "voice-local")]
         if !self.voice_controls {
-            return view.key_context("AgentComposer");
+            return self.agent_prompt(view, true, cx);
         }
-        let busy = self.voice.active.is_some();
-        #[cfg(feature = "voice-local")]
-        let busy = busy || self.replies.busy() || self.voice.hands_free.is_some();
-        #[cfg(feature = "voice-local")]
-        let agent_draft = self.agent_draft_ready();
-        #[cfg(not(feature = "voice-local"))]
-        let agent_draft = false;
+        let busy =
+            self.voice.active.is_some() || self.replies.busy() || self.voice.hands_free.is_some();
         let context = if busy {
             "VoicePrompt Holding"
-        } else if agent_draft {
+        } else if self.agent_draft_ready() {
             "VoicePrompt AgentDraft"
         } else {
             "VoicePrompt"
         };
-        view.key_context(context)
+        self.hold_to_dictate(view, cx)
+            .key_context(format!("{context}{}", self.key_context()).as_str())
             .on_action(cx.listener(|app, _: &DemoDictate, window, cx| {
                 app.act(Command::Voice(Input::Toggle(Mode::Dictate)), window, cx);
             }))
@@ -345,13 +391,13 @@ impl Axio {
             .on_action(cx.listener(|app, _: &DemoStatus, window, cx| {
                 app.act(Command::Voice(Input::Typed), window, cx);
             }))
-            .on_action(cx.listener(|app, _: &DemoCancel, window, cx| {
+            .on_action(cx.listener(|app, _: &CancelVoice, window, cx| {
                 app.act(Command::Voice(Input::Cancel), window, cx);
             }))
     }
 }
 
-#[cfg(all(feature = "voice-local", test))]
+#[cfg(test)]
 #[test]
 fn voice_indicator_distinguishes_playback_from_a_live_mic_and_a_pause() {
     assert_eq!(

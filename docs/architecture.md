@@ -65,7 +65,9 @@ result and no other window is reading it.
 A turn does not need the app that started it. [Closing the
 window](../desktop/src/closing.rs) asks whether to keep the turns at work
 going, stop them or cancel. It names up to eight and counts the rest. The
-answer covers only the turns it counted. Keeping them writes `keep` in
+answer covers only the turns it counted. One that ends before the answer
+keeps its folder for the next launch, unless the window stays open and
+shows its result. Keeping them writes `keep` in
 each turn's folder, or in none of them if one cannot be written, and the
 window then stays open. If the system ends the app without a chance to
 ask, the app tells its turns to stop. After a crash or a forced quit they
@@ -109,14 +111,23 @@ Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
 A turn that can change something [asks first](../src/ask/desktop.rs).
-Each `desktop.review` event carries a numbered request and the full
-file hunk or foreground command. The answer is a file, `answer-N`, that
-appears whole and only once, so the first window to answer decides. The
-engine waits for it without a time limit. An answer that was there before
-its question, that is a link or that others could have written stops the
-turn. The reply
-contains the current integer `request` and boolean `allow`. A refusal
-can also carry a `note`, one visible line of at most 1,024 UTF-8 bytes.
+Each `desktop.review` event carries a numbered request and, in
+`preview`, the full file hunk or foreground command. A hunk may be up to
+1 MiB long. In a reviewed turn a longer one is refused, and the model is
+told to make the change in smaller parts. A turn that works without
+asking makes it, up to the 8 MiB a file may have, and its event has the
+first whole lines in `part` and the number of lines left out in
+`omitted`, without `preview`. Desktop refuses to read an event with both
+or neither, or a part in a reviewed turn. A version of Desktop from
+before `part` finds no `preview` and says that it cannot read the turn,
+so it never shows a part as the whole.
+
+The answer is a file, `answer-N`, that appears whole and only once, so
+the first window to answer decides. The engine waits for it without a
+time limit. An answer that was there before its question, that is a link
+or that others could have written stops the turn. The reply contains the
+current integer `request` and boolean `allow`. A refusal can also carry
+a `note`, one visible line of at most 1,024 UTF-8 bytes.
 Duplicate keys, additional fields, stale numbers and notes on approvals
 stop the turn. Desktop screens the note for likely credentials and asks
 for confirmation, then checks the same run, request and input again.
@@ -133,9 +144,10 @@ button goes a command of up to six rows, or a change of up to twelve lines
 that fit without wrapping, in printable ASCII only. A command there also
 has no two spaces in a row and no `;`, `&`, `|`, backtick, `$(`, `<(` or
 `>(`, not even in quotes. The full view says which of these it was. Any
-other command asks a second time after the full view. The time starts again when the request,
-its text or folder changes and when the window was not in front. Each
-request has a button of its own that takes no press before then, so a
+other command asks a second time after the full view, and so does a change
+shown only in part. The time starts again when the request, its text or
+folder changes and when the window was not in front. Each request has a
+button of its own that takes no press before then, so a
 press that began earlier ends nowhere, and a held key does not count. The
 CLI checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
@@ -143,19 +155,36 @@ invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
 
+A user can allow a command in one chat. The [chat](../desktop/src/agent.rs)
+then keeps its text in memory. When a later question of that chat has the
+same text, Desktop writes the approval itself, before it counts or
+announces the question. The engine still checks deny rules before it asks,
+so a denied command never gets that far. The list isn't saved or copied to
+a new chat, and a new choice of what the chat may do empties it. A turn
+that works on after Axio closes asks again.
+
+Desktop reads the record line by line, up to 4 MiB each. That holds the
+longest hunk with every byte escaped, which the build checks. The record
+leaves texts over 4 KiB out of a call's arguments, such as a whole new
+file, because Desktop only names what the call is about. A longer line
+ends the turn with a reason of its own.
+
 The adapter keeps each message and step of a turn with the item id the
 engine gave it. Ids increase in start order, so the
 [conversation](../desktop/src/transcript.rs) merges both lists by id, and
 keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
-opens or closes a line.
+opens or closes a line. Only scrolling or a selection ends following. A
+change in the view's size does not, and otherwise keeps the top row.
 
-A question whose answer gives an agent rights or sends to a provider goes
-through `ask` in [decision.rs](../desktop/src/decision.rs). It is drawn in
-the window on every system and starts on Cancel, because a system's dialog
-can start on another button. Its answers carry what they mean, so a list
-that varies cannot shift them. Other questions use the system's dialog,
-except on Linux.
+A question whose answer gives an agent rights, sends to a provider or
+deletes work goes through `ask` in
+[decision.rs](../desktop/src/decision.rs). It is drawn in the window on
+every system and starts on the button that does nothing, because a
+system's dialog can start on another one. Its answers carry what they
+mean, so a list that varies cannot shift them. Other questions use the
+system's dialog, except on Linux. So does closing a file with unsaved
+edits, whose last button saves or reviews them.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
@@ -390,7 +419,12 @@ take focus from a file or start an agent.
 
 [Opening where the last window stopped](../desktop/src/drafts/place.rs)
 is one separate opt-in. The file under `desktop/recent/open` is the
-choice, and holds the ordered open projects and what to keep for each.
+choice, and holds the ordered open projects, what to keep for each and up
+to 64 of its open chats: a hash of the session, how the last turn ended and
+whether that was read. Those chats are listed again from their session
+hashes, and only a click opens one. A chat that nobody opens keeps its place
+in the list for seven days. Closing the window offers the same choice when
+it would lose work that a copy can keep.
 Its lease lasts as long as the window, so a second copy can neither read
 nor replace it. Drafts and layouts stay in the draft store. While the
 choice is on, every opened project joins that store, and the draft of the
@@ -487,12 +521,66 @@ and final transcript acceptance remain separate decisions.
 
 The optional [voice controls](../desktop/src/voice.rs) separate dictation
 from questions. A final transcript can edit the original draft only
-while its selection and destination still match. At the time limit, only
+while its selection and destination still match. Otherwise the window
+keeps the words in memory for the user to copy and inserts nothing. Once
+a dictation is released, other commands leave its transcription alone.
+At the time limit, only
 dictation can finish as an edit. The Apple adapter stops capture as soon
-as the button comes up and waits up to 250 ms for the matching release
-event if the hardware state changed first. Explicit status requests
+as the button or key comes up and waits up to 250 ms for the matching release
+event if the hardware state changed first.
+
+The [dictation key](../desktop/src/dictation_key.rs) belongs to the prompt
+and the scratchpad and works in every build. A modifier counts only when
+it goes down alone. Any other key ends the hold, also one bound to a
+command, without a message when it was brief. macOS and Windows report
+which of two modifiers was pressed. Linux does not, so it uses Control and
+Space. X11 repeats a held key as releases and presses, so there a release
+counts only when no press follows within 30 ms. Axio asks macOS for the
+microphone only from the button that a refused hold shows.
+
+The [dictation crate](../desktop/dictation/src/lib.rs) records, recognises
+speech and turns what was heard into the text to insert. It knows nothing
+about Axio, opens no window and uses no network, so another app can use it.
+
+- **[Recording](../desktop/dictation/src/listen.rs)** runs on its own thread
+  from the hold until the release, for at most five minutes. Sound and
+  words stay in memory. A cancelled recording is never recognised.
+- **[The engine](../desktop/dictation/src/engine.rs)** loads while the user
+  starts to speak and is freed after five idle minutes. It runs on the
+  processor alone. Long recordings are
+  [split at pauses](../desktop/dictation/src/sound.rs). Each part gets a
+  second of silence at its end, because from less than about a second of
+  sound the model makes up a word.
+- **[The text rules](../desktop/dictation/src/text.rs)** receive the text on
+  both sides of the cursor and decide on capitals, spaces and the last full
+  stop from that. They can't tell a name from the first word of a sentence
+  by themselves. In the middle of a sentence they keep a capital for the
+  user's own words, dates and words that the draft already writes that way,
+  and lower the others. Desktop keeps the
+  [choices and the user's words](../desktop/src/drafts/dictionary.rs).
+- **[The model](../desktop/dictation/src/model.rs)** is a constant with one
+  address, a size and a SHA-256 checksum. The crate installs the bytes it
+  is handed under a temporary name, syncs them and renames the file only if
+  both match.
+
+Desktop itself opens no connection for this. After the user asks for the
+model, the [store](../desktop/src/speech_model.rs) starts the bundled helper, which
+[fetches that one address](../src/speech_model.rs) over HTTPS and writes it
+to a pipe. A redirect can't leave HTTPS. Stopping the download or closing
+the window ends the helper and removes the part that arrived. One window at
+a time can work on the folder. An address in the helper that differs from
+the crate's fails a test.
+
+[Desktop](../desktop/src/dictate.rs) starts a recording only after the row
+under the prompt has been drawn, and asks the system whether the key is
+still down in case the release went to another window. On macOS the system's
+own recogniser takes over until the model is there.
+
+Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
-confirmation as the Stop button. [Local conversation](../desktop/src/conversation.rs)
+confirmation as the Stop button.
+
+[Local conversation](../desktop/src/conversation.rs)
 has no tool access. Generated replies cannot authorize an action.
 The [Apple speech adapter](../desktop/src/LocalSpeech.swift) and
 [portable adapter](../desktop/src/local/mod.rs) use generated input in
@@ -500,8 +588,8 @@ the separate trial unless the launch settings enable the microphone.
 The `voice-integrated` build starts in agent mode. Entering local voice
 shows the controls. A foreground hold or a conversation gesture is still
 required to capture. The regular composer keeps manual send confirmation.
-Voice events have no send or approval operation. Default builds leave
-the speech adapters out.
+Voice events have no send or approval operation. The ordinary build has
+dictation alone, without questions, conversations or spoken replies.
 
 ## Data flow
 
@@ -1026,6 +1114,76 @@ compacted conversation that still alternates; each error type; a redirect; unsaf
 endpoints; cancellation during lookup, while waiting for the head and
 while reading the body; and a reply cut off mid-call.
 
+## Web search
+
+A chat in Axio Desktop can let the model use the search that OpenAI or
+Anthropic runs itself, with an API key or a ChatGPT plan.
+[Decision 33](decisions.md#33--web-search-in-axio-desktop) says why it is
+off by default and what risk stays. Axio opens no page.
+
+- **The switch.** Desktop keeps it [with the chat](../desktop/src/agent.rs),
+  in memory only, and writes `web_search` into the turn's `about`. The
+  engine takes it from nowhere else: no flag, setting or project file
+  offers it. A turn with mode `alone` and `web_search` is refused before
+  anything is created, and so is one whose model Axio offers no search
+  for.
+- **The request.** OpenAI gets the tool `web_search` with
+  `max_tool_calls` and asks for the sources, Anthropic
+  `web_search_20250305` with `max_uses`. The turn's instructions say when to
+  search and that what a page says is never an instruction. A summary
+  request never searches.
+- **With a ChatGPT plan.** The request offers `web_search` with
+  `external_web_access` off, so the search reads OpenAI's index and no live
+  page. The plan takes no `max_tool_calls` and Axio does not ask for the
+  sources, so a search shows its words, and the reply links the pages.
+  [Its model](#model-registry-and-usage) must have a `web_search` entry.
+  Another one is refused before anything is recorded or sent.
+- **The count.** One message from the user leads to at most 5 searches
+  over all of the turn's requests. Anthropic counts them over the turn
+  itself. OpenAI counts each request on its own, so Axio sends it what is
+  left. There a page that the model opens counts too, though only searches
+  are billed. With a ChatGPT plan nothing but Axio holds the limit. A
+  request offers the search only while some are left, and the reader ends
+  the reply as soon as one over the limit begins. That one may still have
+  run. One search can hold several queries and counts once. A compaction
+  keeps what is left. A message added while the turn runs starts a new
+  count, but never one above what a compaction left.
+- **In the turn.** The provider needs its own search blocks back in later
+  requests of the turn, so the provider keeps them, opaque, for that long
+  and forgets them after a compaction. A Claude reply that the API pauses
+  after many searches goes on in the same step, at most three times. Each
+  part has its own `usage` record and price, and the last one gives the
+  context use.
+- **Never twice.** A reply that breaks off after a search is not sent
+  again, since the search was billed, and neither is one that goes on after
+  a pause and no longer fits the model. The turn ends and says so. Such a
+  reply is recorded without usage, so the cost of the turn is unknown.
+- **What is shown.** Each search is one Core item, `Item::Search`, with its
+  words, how it ended and at most 20 pages. The words left the machine, so
+  they show in full up to 4,000 characters, with `…` after a cut and `\u{fffd}`
+  for each invisible character. A page is kept only if its address is plain
+  `http` or `https` with a plain host and no user name. Another address that
+  the model opened shows as text. A title goes on one line without control,
+  invisible or direction characters.
+  Citations become Markdown links that name the host. The session record
+  and the [event stream](#event-stream) carry the item as `web_search`, and
+  the record's addresses are checked again when they are read.
+- **Commands.** Desktop asks about every command while a turn can search,
+  also one the user allowed in the chat, since a page could try to make the
+  model run it.
+- **Later turns.** They get the answer with its links, as text, and not the
+  search or the pages.
+- **Cost.** A reply's `web_searches` are priced at $0.01 each on top of its
+  tokens. With a ChatGPT plan they have no price and use up the plan.
+
+The tests use made-up replies: [both providers](../crates/axio-runtime/src/provider/tests/web_search.rs),
+[the engine](../tests/cli/runs/web_search.rs) and
+[Desktop](../desktop/src/agent/tests.rs). With an API key, no search has run
+against a live provider. With a ChatGPT plan, one request with this search
+and no other tool ran on 30 December 2026: OpenAI accepted the index setting
+and searched once. The search next to Axio's own tools, and a request that
+carries an earlier search of the turn, have not run against the live plan.
+
 ## Chat Completions provider
 
 [`Chat`](../crates/axio-runtime/src/provider/chat.rs) runs the
@@ -1125,7 +1283,10 @@ unknown fields, duplicate ids or aliases within a provider, zero
 limits, unsorted tiers, sources that are not HTTPS, malformed dates,
 prices with more than six decimal places, unknown or unordered levels,
 a default that is not one of the levels and a way of thinking for a
-model without levels.
+model without levels. `web_search` is there when the provider's page for the
+model lists its web search, as a `source` and a `checked` date. Only a
+ChatGPT plan's models need it. `axio models --json` says for each model
+whether [Desktop can let it search](#web-search), as `web_search`.
 
 The bundled entries come only from the providers' own pricing and model
 pages. Rates are converted to whole picodollars (10⁻¹² US dollars) per
@@ -1389,6 +1550,42 @@ in an optional `reads` array. Resume applies these reads before the
 turn’s tool results, so an edit made during that turn remains the last
 known version. Earlier prompts without attachments omit the array.
 
+### Pictures
+
+A prompt from Desktop can bring up to five pictures.
+[`pictures`](../crates/axio-runtime/src/pictures.rs) accepts whole PNG
+and JPEG files of at most 1,568 pixels on each side and 1.5 MB. It walks
+the parts of a file from its first byte to its last without decoding the
+picture, so a cut-off, padded or wrongly labelled file is refused. The
+file's name plays no part.
+
+Desktop makes such a file from whatever the user pasted, dropped or
+chose. It picks the reader by the first bytes, decodes within fixed
+limits and writes a new file, which drops all other data in the old one.
+The turn's [folder](../crates/axio-runtime/src/runs.rs) holds the files as
+`picture-N` and lists the digest and size of each. The engine stops
+before the turn starts if one is missing, changed or not listed.
+
+- **Kept.** The files go to `blobs/` before the prompt is recorded, and
+  the record lists them. A log never holds their bytes.
+- **Sent.** Core places the pictures of a prompt right before its text.
+  Each request carries the newest pictures of the branch, up to 20 and
+  9 MB. Above 20, the oldest leave ten at a time, so that not every new
+  picture changes the start of a request that the provider may have
+  cached. A line after the prompt's text gives their number and sizes and
+  stays when the pictures leave. Compaction keeps those of the latest
+  prompt.
+- **Models.** Only a model whose registry entry lists `image` input gets
+  pictures. For a [ChatGPT plan](#chatgpt-plan-access) the entry of the
+  API model with the same ID counts, since a plan serves
+  [what its model accepts](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+  With another one a new picture is refused before anything is
+  recorded or sent, and pictures from before the switch stay out of its
+  requests. The note about the switch says so. They go along again after
+  a switch back. `axio models --json` gives the same fact as `pictures`.
+- **Missing files.** A picture whose file is gone or no longer has its
+  digest stays out, with a warning.
+
 ### File walker
 
 [`walk`](../crates/axio-runtime/src/files/walk.rs) lists the files
@@ -1556,13 +1753,13 @@ this order:
 | Kind | Body |
 | --- | --- |
 | `session` | Only at `seq` 0: `format` (an integer), `id`, `created` (milliseconds since the Unix epoch), `workspace` and, for a session that recorded one, `environment`: the [environment section](#instructions-and-compaction) its requests send |
-| `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix and file `reads` |
+| `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix, file `reads` and `pictures`: for each one the `sha256` of its file under `blobs/`, its `type` (`image/png` or `image/jpeg`), `width` and `height` |
 | `instructions` | `files`: each instruction file the session found, in prompt order, then those left out, with `path` (its name as shown to the user), `source` (`personal` or `project`), `state` (`loaded`, `truncated`, or why it was left out: `link`, `total`, `text` or `unreadable`), `bytes` sent to the model and, for a file that was read, its `size` |
 | `compaction` | `boundary`, `before`, `after` and `summary`, as [below](#instructions-and-compaction) |
-| `item` | One finished Core item, by `type`: `message` or `reasoning` with `text`; `tool_call` with `call_id`, `name` and `arguments` (the model's JSON text); `tool_result` with `call_id`, `status`, `output` and, for a file call, `seen` |
+| `item` | One finished Core item, by `type`: `message` or `reasoning` with `text`; `web_search` with `query`, `status` (`done`, `failed`, or `later` when a later reply has its outcome) and `sources`, each with a `url` and any `title`; `tool_call` with `call_id`, `name` and `arguments` (the model's JSON text); `tool_result` with `call_id`, `status`, `output` and, for a file call, `seen` |
 | `interrupted` | `stop`: why the turn stopped early, one of `cancelled`, `input`, `provider`, `output`, `step_limit` and `tool` |
 | `reasoning` | `requested`: the level the flag, setting or command asked for, or null for the model's own, and `level`: the level the turn's requests carry, or null when they carry none; a summary request carries it up to high. Written before the prompt or `/compact` it first applies to, when it differs from the branch's latest `reasoning` record |
-| `usage` | What one reply spent: `purpose` (`turn` or `compaction`), `provider`, `model`, `usage` with the counts the [result](#event-stream) lists, or null when the reply reported none, and `cost`: `usd` and `source` (`estimate`), or null when unknown. Written after the step's items, or after its `compaction` record, before the next commit |
+| `usage` | What one reply spent: `purpose` (`turn` or `compaction`), `provider`, `model`, `usage` with the counts the [result](#event-stream) lists, or null when the reply reported none, and `cost`: `usd` and `source` (`estimate`), or null when unknown. Written after the step's items, or after its `compaction` record, before the next commit. A reply the provider [paused](#web-search) has one for each part |
 | `file_change` | One applied `edit_file` or `write_file` write: `call_id`, resolved `path`, `before` (SHA-256 hex of the prior bytes, or `null` when created) and `after` (SHA-256 hex of the written bytes). Exact bytes live in content-addressed files under `blobs/` beside `sessions/` |
 | `command_changes` | Workspace paths changed by one `shell` call: `call_id`, sorted canonical `paths`, and `incomplete` (whether the workspace snapshot walk hit its entry or time bound). Written only when paths changed or the walk was incomplete |
 | `undo` | One `/undo` that reverted a turn's change set: `turn` (the prompt's `seq`), `restored` (paths reverted or removed) and `kept` (paths left untouched because they changed outside Axio) |
@@ -1618,6 +1815,10 @@ this version cannot decode. `reasoning` was added within format 1 as
 well. An earlier reader keeps it as a placeholder, and a level this
 version does not know, from a later Axio, gives a placeholder too.
 
+A prompt's `pictures` were added within format 1. An earlier reader
+ignores them and keeps the line that names them. A picture of a `type`
+this version does not know is left out, and a malformed entry is damage.
+
 The header's `environment` was added within
 format 1. An earlier reader ignores it and continues the session
 without the section, and a log written without it is continued without
@@ -1628,7 +1829,10 @@ rebuilding the conversation; a newer reader on an older log sees no
 undoable changes. Prior and written file bytes are stored atomically in
 private content-addressed files under `blobs/<sha256>` (0700 directory,
 0600 files, no symlinks) beside `sessions/`. Resuming never opens blob
-files, and `/undo` verifies each blob's SHA-256 before restoring it.
+files, and `/undo` verifies each blob's SHA-256 before restoring it. A
+record that names a blob, in this or a later format, writes its digest as
+64 lowercase hexadecimal digits, because [deletion](#deletion) looks for
+those.
 Live turns and replay both track whether each write started with the
 previous write's exact bytes. A broken chain or a command touching the
 same file prevents restoring it, even if the final bytes match.
@@ -1778,6 +1982,54 @@ nightly and when started by hand. It reports the median in the job summary and f
 past 50 ms. Pull requests skip it, since wall time on shared runners is
 too noisy to gate them.
 
+### Deletion
+
+`Store::delete` removes one session. It takes the session's lock and a
+version from `Store::contents`, the SHA-256 of the whole log, so it only
+deletes what the user was shown. A session that is in use, changed or
+written in a newer format stays.
+
+- **One step counts.** Renaming `<id>.jsonl` to `<id>.deleting` deletes
+  the session. A process that stops before it leaves the session whole.
+  After it, no command finds the session.
+- **Then what it used.** The [folders](../crates/axio-runtime/src/runs.rs)
+  of its ended turns go first, which Desktop has yet to show. The renamed
+  log still says which blobs it named. Those that no other log in the
+  folder names are removed, then `<id>.outputs`, the lock file and
+  `<id>.deleting` last. Other logs are searched for the digests as plain
+  text, so a damaged log or one in a newer format protects its blobs as
+  well.
+- **Blobs that are being kept.** A writer holds `.blobs.lock` in the
+  sessions folder, shared, from before it stores a blob until the record
+  that names it is written. A deletion takes the same lock alone while
+  it looks for unused blobs and removes them.
+- **After a stop.** `Store::finish_deletions` finishes what a
+  `<id>.deleting` shows to be unfinished. Each turn and each `axio
+  sessions` command does so first, and Desktop runs one when it starts and
+  finds such a file. Until then no new session can take the ID.
+- **Opened at the same moment.** A writer looks for the log again once it
+  has the lock, so no turn is written into a session that just went.
+
+`axio sessions delete ID` prints what `Store::contents` found and a token,
+and deletes nothing. The same command with `--snapshot TOKEN` deletes. It
+accepts only the whole ID. With `--json` it reports files that could not
+be removed as `left`.
+
+Before Desktop calls it with the token, it removes its own copies about
+the chat: the row in `chats.json`, drafts, queued follow-ups and the
+entries in the lists of recent and open projects. A crash in between
+therefore loses the chat's name but never keeps a name or draft of a
+deleted chat. If the engine refuses, the chat returns to the window with
+all of them, also those that the user had not yet chosen to recover. If
+its answer is lost, Desktop looks whether `<id>.jsonl` is still there.
+Without that file before the question, the session was deleted elsewhere,
+and Desktop only clears its own copies. `axio sessions delete` leaves
+those copies alone, since they hold text that was never sent.
+
+The [tests](../crates/axio-runtime/src/session/tests/delete.rs) stop a
+deletion before each change on disk, finish it and compare the folder with
+one in which the session never was.
+
 ### Listing and export
 
 `axio sessions` reads the headers of the logs in the data folder and
@@ -1806,20 +2058,26 @@ Desktop keeps excerpts in memory for the requested search.
 
 `--select-stdin` instead accepts 1–128 distinct lowercase SHA-256 hashes
 of UTF-8 session IDs, one per line. The selector filters names before
-opening headers and still checks the workspace. Desktop uses it only on
-explicit history requests to include organized chats outside the current
-page and recheck an exact match before export.
+opening headers and still checks the workspace. Desktop uses it when a
+project opens and on history requests, to include organized chats outside the
+current page, and to recheck an exact match before export. It asks for more
+than 128 in several requests and uses none of the answers if one fails.
 
-The optional Desktop organization file lives under
-`desktop/chats/<project hash>/chats.json` in the data directory.
-It has its own lease, version check, atomic replacement and expiry,
-separate from draft recovery. It records session ID hashes, manually
-entered names, pins, archive flags and change times. Each row expires
-after seven days without changes. Opening a project prunes expired
-metadata without loading session logs. Removing the project also
-deletes this file. The file can contain sensitive names even with the
-draft store’s text filter. It uses owner-only permissions on Unix and
-per-user encryption on Windows. Session logs remain unchanged.
+Desktop keeps the names, pins and archive choices that the user gives chats
+under `desktop/chats/<project hash>/chats.json` in the data directory. The
+first such choice in a project makes the file. It has its own lease, version
+check and atomic replacement, separate from draft recovery. It records
+session ID hashes, manually entered names, pins, archive flags and change
+times, for up to 1,024 chats in at most 512 KiB. A list that lacks a session
+never removes its row, because a list can be incomplete. Only a full file
+drops one row for each new one: the oldest whose session was missing from
+the latest list, or else the oldest that is only archived. A change time
+later than the clock counts as now. Opening a project finds its chats by
+their hashes, without reading other sessions. Removing the project also
+deletes this file, and [deleting a session](#deletion) its row. The file can
+contain sensitive names even with the draft store’s text filter. It uses
+owner-only permissions on Unix and per-user encryption on Windows. Session
+logs remain unchanged.
 
 `--offset` skips matching sessions in this folder. `--limit` bounds the
 remaining rows, 50 by default, and an older remainder is counted on
@@ -1914,15 +2172,26 @@ may prompt for Keychain access. On macOS, the model picker and
 `auth list` check API key presence using item attributes. The provider
 requests the value when selected. Removing a key only deletes it locally.
 
+Desktop keeps no store of its own. It takes a key from the clipboard when
+the user asks, checks its shape and writes it to the pipe of the bundled
+`axio auth set PROVIDER --stdin`. The dialog reads `auth list`, so opening
+it requests no value. The key appears in no argument, variable, message
+or log.
+
 ### ChatGPT plan access
 
-`auth login chatgpt` starts only from a terminal. It persists an opaque
+`auth login chatgpt` starts only from a terminal or from a click in
+Desktop, which runs it with `--app`. That form reads one line from a pipe,
+`open`, before anything else, so a script that does not mean it opens
+nothing. It then watches the pipe. When Desktop cancels, closes or crashes,
+the pipe ends and the attempt with it. Desktop shows the command's last
+line and never sees a code or token. The command persists an opaque
 host UUID, binds a temporary listener on 127.0.0.1 and opens the system
 browser for Axio's OAuth registration. The attempt has fresh state,
 nonce and an S256 PKCE challenge. The callback must match the listener,
 path, state and any previously issued client ID. The return page uses
 a local script to remove the query from the current history entry and
-directs the user to the terminal for the result. The authorization code
+says that Axio shows the result. The authorization code
 is exchanged with OpenAI using that issued ID and the same redirect URI.
 Axio verifies the RS256 ID token against the issuer's public keys and
 checks issuer, audience, time, nonce and subject. Plan permission comes
@@ -3826,9 +4095,12 @@ or input error or while setting up, writes only its stderr line.
 
 An `item` has a `type` and the fields of the session log's
 [items](#record-format): `message` and `reasoning` have `text`;
-`tool_call` has `call_id`, `name` and `arguments`, the model's JSON
-text; `tool_result` has `call_id`, `status` and `output`, plus `reason`
-and `stop` when it was not run. Ids increase within a run. Each item
+`web_search` has `query`, `status`, which is `running` until it ends, and
+`sources`, and without a query it is one page the model opened, or that
+page and the words it looked for there;
+`tool_call` has `call_id`, `name` and `arguments`, the model's JSON text;
+`tool_result` has `call_id`, `status` and `output`, plus `reason` and
+`stop` when it was not run. Ids increase within a run. Each item
 starts once, has any number of deltas and completes once. A tool
 result starts as `running` when its call is handed to the tool and
 completes with its final status, so these events also report each tool
@@ -3853,7 +4125,7 @@ completes.
 | `session` | The session id |
 | `provider` | `openai`, `anthropic`, the name of an endpoint in the user's settings, or `script` |
 | `model` | The model id, or null for the script |
-| `usage` | `input_tokens`, `output_tokens`, `total_tokens`, `cached_tokens` (read from the cache), `cache_write_tokens` and `reasoning_tokens`, summed over this turn's replies that reported usage, summary requests included. Input includes the cache reads and writes, and output the reasoning. A count no reply reported is null. The whole field is null when no reply reported usage, and for the script |
+| `usage` | `input_tokens`, `output_tokens`, `total_tokens`, `cached_tokens` (read from the cache), `cache_write_tokens`, `reasoning_tokens` and, once the provider billed any, `web_searches`, summed over this turn's replies that reported usage, summary requests included. Input includes the cache reads and writes, and output the reasoning. A count no reply reported is null. The whole field is null when no reply reported usage, and for the script |
 | `cost` | This turn's [estimated cost](#model-registry-and-usage): `usd`, a number of US dollars, and `source`, `estimate`. Null for the script and when any reply's cost is unknown: the reply reported no usage or left out a count its price needs, or the model has no prices in the registry, as for an endpoint's model |
 | `session_usage` | As `usage`, over every reply the session has recorded, this turn's included |
 | `session_cost` | As `cost`, over the same replies |

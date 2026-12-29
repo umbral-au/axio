@@ -1,10 +1,19 @@
-//! Dictation edits one selection. Questions may converse locally, read
-//! status, show a run or request a confirmation.
+//! Dictation edits one selection and does nothing else. In the trial of
+//! local conversations, a question may also converse, read status, show a run
+//! or request a confirmation.
 //! No event in this protocol can send a prompt or confirm an action.
+use dictation::Ended;
+use std::time::{Duration, Instant};
+
+// The dictation key is also part of ordinary shortcuts and typed characters.
+// Below these limits a press was one of those, not somebody speaking.
+const TAP: Duration = Duration::from_millis(180);
+const BRIEF: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     Dictate,
+    #[cfg(feature = "voice-local")]
     Question,
     #[cfg(feature = "voice-local")]
     Conversation,
@@ -25,6 +34,8 @@ pub struct Hold {
     mode: Mode,
     target: Target,
     keyboard: bool,
+    // When a key held down for dictation was pressed.
+    key: Option<Instant>,
     pub released: bool,
     sequence: u64,
 }
@@ -62,7 +73,8 @@ impl HandsFree {
     pub fn control(input: Input, busy: bool) -> Control {
         match input {
             Input::Cancel => Control::End,
-            Input::Release(_) => Control::Ignore,
+            // The key can also be part of a character being typed.
+            Input::Release(_) | Input::KeyDown | Input::KeyUp => Control::Ignore,
             Input::Toggle(Mode::Question) if busy => Control::SpeakNow,
             Input::Toggle(Mode::Question) => {
                 Control::Unsupported("No reply to interrupt. Speak when Listening appears.")
@@ -88,13 +100,17 @@ pub enum Control {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Refusal {
+    #[cfg(feature = "voice-local")]
     Unfocused,
     Changed,
+    #[cfg(feature = "voice-local")]
     Empty,
     NoSpeech,
     TooLong,
     Unreadable,
+    #[cfg(feature = "voice-local")]
     NoTurn,
+    #[cfg(feature = "voice-local")]
     Unknown,
     #[cfg(feature = "voice-local")]
     AgentControl,
@@ -103,13 +119,17 @@ pub enum Refusal {
 impl Refusal {
     pub fn message(self) -> &'static str {
         match self {
+            #[cfg(feature = "voice-local")]
             Self::Unfocused => "Click in the prompt and finish any text entry, then try again.",
             Self::Changed => "The chat or prompt changed. Nothing used. Try again.",
+            #[cfg(feature = "voice-local")]
             Self::Empty => "Type a question first.",
             Self::NoSpeech => "No words recognized. Try again.",
             Self::TooLong => "Too long. Shorten it to a few paragraphs and try again.",
             Self::Unreadable => "Hidden control characters found. Retype the text and try again.",
+            #[cfg(feature = "voice-local")]
             Self::NoTurn => "That turn is not running. Nothing changed.",
+            #[cfg(feature = "voice-local")]
             Self::Unknown => "No change. Focus the prompt or try “workspace status”.",
             #[cfg(feature = "voice-local")]
             Self::AgentControl => "Use the on-screen buttons to stop or view an agent run.",
@@ -121,23 +141,27 @@ impl Refusal {
 pub enum Effect<'a> {
     None,
     Insert(u64, &'a str),
+    // Finished words whose place in the draft is gone. Never inserted.
+    Keep(&'a str),
+    #[cfg(feature = "voice-local")]
     Status,
     #[cfg(feature = "voice-local")]
     Talk(&'a str),
     #[cfg(feature = "voice-local")]
     EndConversation(Option<Refusal>),
+    #[cfg(feature = "voice-local")]
     ConfirmStop(u64),
+    #[cfg(feature = "voice-local")]
     ViewRun(u64),
     Cancelled(&'static str),
     Refused(Refusal),
 }
 
-#[cfg(feature = "voice-demo")]
-pub fn insert_feedback(limited: bool) -> String {
-    let result = if limited {
-        "Time limit reached. Inserted what was heard."
-    } else {
-        "Inserted text."
+pub fn insert_feedback(ended: Ended) -> String {
+    let result = match ended {
+        Ended::Released => "Inserted text.",
+        Ended::TimeLimit => "Time limit reached. Inserted what was heard.",
+        Ended::Microphone => "The microphone went away. Inserted what was heard.",
     };
     format!("{result} Undo with {}.", crate::keys::hint("⌘Z", "Ctrl+Z"))
 }
@@ -208,6 +232,7 @@ impl Session {
         true
     }
 
+    #[cfg(feature = "voice-local")]
     fn query<'a>(&self, raw: &'a str, start: Target, now: Target) -> Effect<'a> {
         let words = raw.trim().trim_end_matches(['.', '?', '!']);
         if !words.contains(['\n', '\r'])
@@ -247,7 +272,6 @@ impl Session {
             Effect::Refused(Refusal::Empty)
         } else {
             // A conversational reply is plain text. Never reparse it as an instruction.
-            #[cfg(feature = "voice-local")]
             if self.conversational {
                 return if raw.len() > 4096 {
                     Effect::Refused(Refusal::TooLong)
@@ -270,11 +294,42 @@ fn unreadable(words: &str) -> bool {
 
 #[derive(Clone, Copy)]
 pub enum Input {
-    Press(Mode),
-    Release(Mode),
-    Toggle(Mode),
+    KeyDown,
+    KeyUp,
     Cancel,
+    #[cfg(feature = "voice-local")]
+    Press(Mode),
+    #[cfg(feature = "voice-local")]
+    Release(Mode),
+    #[cfg(feature = "voice-local")]
+    Toggle(Mode),
+    #[cfg(feature = "voice-local")]
     Typed,
+}
+
+impl Session {
+    pub fn by_key(&self) -> bool {
+        self.active.is_some_and(|h| h.key.is_some())
+    }
+
+    pub fn brief(&self) -> bool {
+        self.active
+            .is_some_and(|h| !h.released && h.key.is_some_and(|at| at.elapsed() < BRIEF))
+    }
+
+    // The key came up a while ago, which was only known now.
+    pub fn held_until(&mut self, ago: Duration) {
+        if let Some(at) = self.active.as_mut().and_then(|h| h.key.as_mut()) {
+            *at += ago;
+        }
+    }
+
+    // Recording has ended and only the words are missing. Nothing that
+    // happens in the window can change what was said.
+    pub fn transcribing(&self) -> bool {
+        self.active
+            .is_some_and(|h| h.released && h.mode == Mode::Dictate)
+    }
 }
 
 impl Session {
@@ -288,6 +343,7 @@ impl Session {
             mode,
             target,
             keyboard,
+            key: None,
             released: false,
             sequence: 0,
         });
@@ -314,6 +370,7 @@ impl Session {
         }
         self.active.map(|h| match h.mode {
             Mode::Dictate => "Dictation cancelled. Mic off. Nothing inserted.",
+            #[cfg(feature = "voice-local")]
             _ => "Question cancelled. Mic off. Nothing asked.",
         })
     }
@@ -336,7 +393,6 @@ impl Session {
     }
 
     // Only dictation can finish on a timer. A partial question might be a command.
-    #[cfg(feature = "voice-local")]
     pub fn finish_dictation(&mut self, id: u64, now: Target) -> bool {
         self.active
             .is_some_and(|h| h.id == id && self.release(Mode::Dictate, now, h.keyboard) == Some(id))
@@ -371,7 +427,8 @@ impl Session {
         }
         hold.sequence = sequence;
         let hold = *hold;
-        if !self.valid(now) {
+        let unchanged = self.valid(now);
+        if !unchanged && !(hold.released && hold.mode == Mode::Dictate) {
             return self.refuse(Refusal::Changed);
         }
         if !final_result || !hold.released {
@@ -388,7 +445,9 @@ impl Session {
             return self.refuse(Refusal::Unreadable);
         }
         match hold.mode {
-            Mode::Dictate => Effect::Insert(now.stamp, words),
+            Mode::Dictate if unchanged => Effect::Insert(now.stamp, words),
+            Mode::Dictate => Effect::Keep(words),
+            #[cfg(feature = "voice-local")]
             Mode::Question => self.query(words, hold.target, now),
             #[cfg(feature = "voice-local")]
             Mode::Conversation => {
@@ -409,64 +468,77 @@ impl Session {
         }
     }
 
-    #[cfg(feature = "voice-demo")]
+    pub fn recording(&self, id: u64) -> bool {
+        self.active.is_some_and(|h| h.id == id && !h.released)
+    }
+
     pub fn holding(&self, mode: Mode) -> bool {
         self.active
             .is_some_and(|hold| hold.mode == mode && !hold.released)
     }
 
-    #[cfg(feature = "voice-demo")]
+    #[cfg(feature = "voice-local")]
     pub fn pointer_held(&self, mode: Mode) -> bool {
         self.holding(mode) && self.active.is_some_and(|h| !h.keyboard)
     }
 
-    pub fn handle<'a>(&mut self, input: Input, now: Target, draft: &'a str) -> Effect<'a> {
+    pub fn handle<'a>(&mut self, input: Input, now: Target, _draft: &'a str) -> Effect<'a> {
         use Input::*;
         match input {
             Cancel => self.cancel(),
+            #[cfg(feature = "voice-local")]
             Typed => {
                 if let Some(lost) = self.loss() {
                     self.cancel();
                     return Effect::Cancelled(lost);
                 }
-                return self.query(draft, now, now);
+                return self.query(_draft, now, now);
             }
+            #[cfg(feature = "voice-local")]
             Press(mode) | Toggle(mode) if self.active.is_none() => {
                 if self.begin(mode, now, matches!(input, Toggle(_))).is_none() {
                     return Effect::Refused(Refusal::Unfocused);
                 }
             }
+            #[cfg(feature = "voice-local")]
             Release(mode) | Toggle(mode) => {
                 let lost = self.loss();
-                let Some(_id) = self.release(mode, now, matches!(input, Toggle(_))) else {
-                    // Another control's release leaves the hold running.
-                    return match lost {
-                        Some(lost) if self.active.is_none() => Effect::Cancelled(lost),
-                        _ => Effect::None,
-                    };
-                };
-                #[cfg(not(feature = "voice-local"))]
+                // Another control's release leaves the hold running.
+                if self
+                    .release(mode, now, matches!(input, Toggle(_)))
+                    .is_none()
+                    && self.active.is_none()
                 {
-                    return self.event(
-                        _id,
-                        1,
-                        true,
-                        now,
-                        match mode {
-                            Mode::Dictate => DICTATION,
-                            Mode::Question => "What are my agents doing?",
-                        },
-                    );
+                    return lost.map_or(Effect::None, Effect::Cancelled);
                 }
             }
+            #[cfg(feature = "voice-local")]
             Press(_) => {}
+            KeyDown => {
+                if self.active.is_none()
+                    && self.begin(Mode::Dictate, now, true).is_some()
+                    && let Some(hold) = &mut self.active
+                {
+                    hold.key = Some(Instant::now());
+                }
+            }
+            KeyUp => {
+                let Some(pressed) = self.active.and_then(|h| h.key) else {
+                    return Effect::None;
+                };
+                if pressed.elapsed() < TAP || self.brief() && !self.valid(now) {
+                    self.cancel();
+                    return Effect::None;
+                }
+                let lost = self.loss();
+                if self.release(Mode::Dictate, now, true).is_none() && self.active.is_none() {
+                    return lost.map_or(Effect::None, Effect::Cancelled);
+                }
+            }
         }
         Effect::None
     }
 }
-
-#[cfg(not(feature = "voice-local"))]
-const DICTATION: &str = "Explain how this project handles cancellation.";
 
 #[cfg(test)]
 mod delayed {
@@ -536,15 +608,25 @@ mod delayed {
             assert_eq!(s.event(old, 1, true, HERE, "cancelled"), Effect::None);
             assert_eq!(
                 s.event(id, 1, true, now, "wrong target"),
-                Effect::Refused(Refusal::Changed)
+                Effect::Keep("wrong target")
             );
             assert_eq!(s.event(id, 2, true, HERE, "returned"), Effect::None);
+            #[cfg(feature = "voice-local")]
+            {
+                let question = s.begin(Mode::Question, HERE, false).unwrap();
+                s.release(Mode::Question, HERE, false);
+                assert_eq!(
+                    s.event(question, 1, true, now, "stop this turn"),
+                    Effect::Refused(Refusal::Changed)
+                );
+            }
             s.begin(Mode::Dictate, HERE, false).unwrap();
             assert!(s.release(Mode::Dictate, now, false).is_none());
             assert!(s.active.is_none());
         }
     }
 
+    #[cfg(feature = "voice-local")]
     #[test]
     fn view_run_follows_a_stable_project_turn_and_never_a_replacement() {
         let mut s = Session::default();
@@ -581,6 +663,7 @@ mod delayed {
         }
     }
 
+    #[cfg(feature = "voice-local")]
     #[test]
     fn an_instruction_can_only_propose_stopping_the_exact_turn_present_at_press() {
         let mut s = Session::default();
@@ -610,6 +693,7 @@ mod delayed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "voice-local")]
     use Input::*;
     use Mode::*;
     const HERE: Target = Target {
@@ -635,7 +719,7 @@ mod tests {
             "🐚\nsecond line",
         ] {
             let id = s.begin(Dictate, HERE, false).unwrap();
-            assert!(s.begin(Question, HERE, false).is_none());
+            assert!(s.begin(Dictate, HERE, false).is_none());
             assert_eq!(s.release(Dictate, HERE, false), Some(id));
             assert_eq!(s.event(id, 1, true, HERE, text), Effect::Insert(9, text));
             assert_eq!(s.event(id, 2, true, HERE, text), Effect::None);
@@ -657,6 +741,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "voice-local")]
     #[test]
     fn typed_and_spoken_requests_share_the_same_closed_vocabulary() {
         let mut s = Session::default();
@@ -679,6 +764,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "voice-local")]
     #[test]
     fn keyboard_and_pointer_release_only_their_own_hold() {
         let mut s = Session::default();
@@ -686,17 +772,6 @@ mod tests {
         assert_eq!(s.handle(Release(Question), HERE, ""), Effect::None);
         assert_eq!(s.handle(Toggle(Dictate), HERE, ""), Effect::None);
         assert!(!s.active.unwrap().released);
-        #[cfg(not(feature = "voice-local"))]
-        {
-            assert_eq!(
-                s.handle(Release(Dictate), HERE, ""),
-                Effect::Insert(9, DICTATION)
-            );
-            assert_eq!(s.handle(Release(Dictate), HERE, ""), Effect::None);
-            s.handle(Toggle(Question), HERE, "");
-            assert_eq!(s.handle(Release(Question), HERE, ""), Effect::None);
-            assert_eq!(s.handle(Toggle(Question), HERE, ""), Effect::Status);
-        }
         s.handle(Press(Dictate), HERE, "");
         assert_eq!(
             s.handle(Typed, HERE, "workspace status"),
@@ -709,6 +784,7 @@ mod tests {
         assert_eq!(s.handle(Release(Dictate), HERE, ""), Effect::None);
     }
 
+    #[cfg(feature = "voice-local")]
     #[test]
     fn an_interrupted_hold_says_what_was_lost_once() {
         let mut s = Session::default();
@@ -734,6 +810,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "voice-local")]
     #[test]
     fn a_refused_press_or_question_gives_its_own_reason() {
         let mut s = Session::default();
@@ -1014,6 +1091,114 @@ mod hands_free {
                 s.hands_free.is_none(),
                 matches!(expected, Effect::EndConversation(_))
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod held_key {
+    use super::*;
+    const HERE: Target = Target {
+        project: 1,
+        chat: 0,
+        stamp: 5,
+        turn: None,
+        project_turn: None,
+    };
+
+    // A session whose key went down `ago` milliseconds before now.
+    fn held(ago: u64) -> (Session, u64) {
+        let mut s = Session::default();
+        assert_eq!(s.handle(Input::KeyDown, HERE, ""), Effect::None);
+        let hold = s.active.as_mut().unwrap();
+        hold.key = Some(Instant::now() - Duration::from_millis(ago));
+        let id = hold.id;
+        (s, id)
+    }
+
+    #[test]
+    fn a_held_key_dictates_like_a_held_button_and_only_its_release_ends_it() {
+        let (mut s, id) = held(1500);
+        assert!(s.by_key() && s.holding(Mode::Dictate));
+        // A repeated press and a release of the button leave it running.
+        s.handle(Input::KeyDown, HERE, "");
+        #[cfg(feature = "voice-local")]
+        s.handle(Input::Release(Mode::Dictate), HERE, "");
+        assert!(s.active.is_some_and(|h| h.id == id && !h.released));
+        assert!(!s.transcribing());
+        assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
+        assert!(s.transcribing() && s.by_key());
+        assert_eq!(
+            s.event(id, 1, true, HERE, "hello"),
+            Effect::Insert(5, "hello")
+        );
+        assert!(!s.by_key() && !s.transcribing());
+        assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
+
+        // The key coming up does not end a hold that something else started.
+        s.begin(Mode::Dictate, HERE, false).unwrap();
+        s.handle(Input::KeyUp, HERE, "");
+        assert!(s.active.is_some_and(|h| !h.released) && !s.by_key());
+    }
+
+    #[test]
+    fn a_tap_or_an_ordinary_shortcut_leaves_no_trace() {
+        let (mut s, _) = held(40);
+        assert!(s.brief());
+        assert_eq!(s.handle(Input::KeyUp, HERE, ""), Effect::None);
+        assert!(s.active.is_none());
+        // The key typed a character, so the draft moved on before the release.
+        let typed = Target { stamp: 6, ..HERE };
+        let (mut s, _) = held(600);
+        assert!(s.brief());
+        assert_eq!(s.handle(Input::KeyUp, typed, ""), Effect::None);
+        assert!(s.active.is_none());
+        // Longer than that, somebody was speaking and hears what was lost.
+        let (mut s, _) = held(1500);
+        assert!(!s.brief());
+        assert!(matches!(
+            s.handle(Input::KeyUp, typed, ""),
+            Effect::Cancelled(_)
+        ));
+        // Nothing to dictate into, for example while an input method composes.
+        let mut s = Session::default();
+        let composing = Target { stamp: 0, ..HERE };
+        assert_eq!(s.handle(Input::KeyDown, composing, ""), Effect::None);
+        assert!(s.active.is_none());
+    }
+
+    #[test]
+    fn finished_words_are_kept_when_their_place_is_gone_and_never_inserted() {
+        for now in [
+            Target { project: 2, ..HERE },
+            Target { chat: 1, ..HERE },
+            Target { stamp: 0, ..HERE },
+            Target { stamp: 6, ..HERE },
+        ] {
+            let (mut s, id) = held(1500);
+            s.handle(Input::KeyUp, HERE, "");
+            assert_eq!(s.event(id, 1, false, now, "hel"), Effect::None);
+            assert_eq!(s.event(id, 2, true, now, "hello"), Effect::Keep("hello"));
+            assert!(s.active.is_none());
+            for (words, why) in [(" ", Refusal::NoSpeech), ("a\0", Refusal::Unreadable)] {
+                let (mut s, id) = held(1500);
+                s.handle(Input::KeyUp, HERE, "");
+                assert_eq!(s.event(id, 1, true, now, words), Effect::Refused(why));
+            }
+            // Before the release nothing is finished, so nothing is kept.
+            let (mut s, id) = held(1500);
+            assert_eq!(
+                s.event(id, 1, true, now, "hello"),
+                Effect::Refused(Refusal::Changed)
+            );
+        }
+    }
+
+    #[cfg(feature = "voice-local")]
+    #[test]
+    fn a_conversation_ignores_the_dictation_key() {
+        for input in [Input::KeyDown, Input::KeyUp] {
+            assert_eq!(HandsFree::control(input, true), Control::Ignore);
         }
     }
 }

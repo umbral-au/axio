@@ -1,4 +1,6 @@
 mod agent;
+mod api_key;
+mod ask;
 mod attention;
 mod changes;
 mod choice;
@@ -6,6 +8,8 @@ mod closing;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod decision;
+mod dictate;
+mod dictation_key;
 mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
@@ -26,14 +30,17 @@ mod keys;
 mod markdown;
 mod meanwhile;
 mod picker;
+mod pictures;
 mod project;
 mod question;
 mod recovery;
 mod saved;
 #[cfg(unix)]
 mod shell;
+mod sign_in;
 #[cfg(feature = "voice-local")]
 mod speech;
+mod speech_model;
 mod symbols;
 mod syntax;
 mod terminal;
@@ -41,11 +48,12 @@ mod theme;
 mod transcript;
 mod turn_files;
 mod ui;
-#[cfg(any(test, feature = "voice-demo"))]
 mod voice;
 mod work;
 mod workspace;
+mod writing;
 
+use dictation::Ended;
 use editor::Editor;
 use gpui::{
     App, Bounds, Context, Focusable, KeyBinding, Menu, MenuItem, OsAction, PathPromptOptions,
@@ -157,8 +165,9 @@ actions!(
     ]
 );
 
-#[cfg(feature = "voice-demo")]
-actions!(axio, [DemoDictate, DemoQuestion, DemoCancel, DemoStatus]);
+actions!(axio, [HoldDictate, HeldSpace, CancelVoice]);
+#[cfg(feature = "voice-local")]
+actions!(axio, [DemoDictate, DemoQuestion, DemoStatus]);
 
 #[derive(Clone)]
 enum Command {
@@ -175,6 +184,8 @@ enum Command {
     InsertPath,
     PlacePath(String),
     DropPaths(Vec<PathBuf>),
+    AddPicture,
+    RemovePicture(String),
     ProjectSearch,
     NextResult,
     PreviousResult,
@@ -207,8 +218,20 @@ enum Command {
     SmallerText,
     DefaultText,
     ResetLayout,
-    #[cfg(feature = "voice-demo")]
     Voice(voice::Input),
+    // Copy the words that could not be inserted, or let them go.
+    KeptWords(bool),
+    AllowMicrophone(dictate::Access),
+    SpeechModel,
+    // Start downloading the speech model, or stop.
+    FetchModel(bool),
+    ToggleDictationKey,
+    ToggleDictationStyle,
+    NextSpelling,
+    DictationWords,
+    AddWord(dictation::text::Entry),
+    EditWord(dictation::text::Entry),
+    RemoveWord(dictation::text::Entry),
     #[cfg(feature = "voice-local")]
     VoiceSetup,
     #[cfg(feature = "voice-local")]
@@ -261,12 +284,18 @@ enum Command {
     CommentLine(changes::CommentTarget),
     ReviewAction(u64, u64, bool),
     DecideAction(u64, u64, bool),
+    AllowInChat(u64, u64),
+    ForgetAllowed,
+    ApiKey(api_key::Provider),
+    MissingKey,
+    SignIn,
+    StopSignIn,
     DeclineNote(u64, u64),
     SendDecline(u64, u64),
     Stop,
-    #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
     Model,
     Access,
+    WebSearch,
     Choose(choice::Pick),
     NewChat,
     Chat(usize, usize),
@@ -275,6 +304,7 @@ enum Command {
     Pin,
     ChatOrganization,
     Archive,
+    DeleteChat,
     Archived,
     Rename,
     ApplyTitle,
@@ -399,10 +429,17 @@ impl Notice {
     }
 }
 
-#[cfg(feature = "voice-demo")]
+const KEPT_WORDS: &str = "The draft changed, so your words weren’t inserted.";
+const NOTHING_LEFT: &str = "Nothing left to insert.";
+
 enum VoiceMessage {
+    #[cfg(feature = "voice-local")]
     Status,
     Text(String),
+    Kept,
+    Microphone(dictate::Access),
+    // What the speech model needs, or how far it has arrived.
+    Model,
 }
 
 struct Axio {
@@ -410,21 +447,29 @@ struct Axio {
     place: Option<drafts::Place>,
     // Another window holds the list of open projects, or it can't be read.
     place_unavailable: bool,
+    /// What the user chose last, for the first chat of the next project.
+    last_choice: choice::Choice,
     projects: Vec<Project>,
     // Turns that an earlier window started in projects not open here.
     returned: Vec<meanwhile::Returned>,
     arrivals: Option<meanwhile::Arrivals>,
     index: usize,
-    #[cfg(feature = "voice-demo")]
     voice: voice::Session,
+    speech: dictate::Speech,
+    signing_in: Option<sign_in::Attempt>,
+    sign_in_problem: Option<String>,
     #[cfg(feature = "voice-local")]
     voice_controls: bool,
-    #[cfg(feature = "voice-local")]
     recording: bool,
     #[cfg(feature = "voice-local")]
     replies: conversation::Replies,
-    #[cfg(feature = "voice-demo")]
     voice_message: Option<VoiceMessage>,
+    // Dictated words whose place in the draft changed. Held in memory only.
+    kept_words: Option<String>,
+    writing: writing::Writing,
+    space_key: bool,
+    space: dictation_key::Space,
+    modifiers: gpui::Modifiers,
     editor: Editor,
     document: Editor,
     output: Option<Editor>,
@@ -448,7 +493,9 @@ struct Axio {
     archived: bool,
     manage: bool,
     tabs_scroll: gpui::ScrollHandle,
-    dock_width: gpui::Pixels,
+    shelf: pictures::Shelf,
+    /// Half of the space until somebody drags the edge.
+    dock_width: Option<gpui::Pixels>,
     sidebar: bool,
     unwrapped: bool,
     quiet: bool,
@@ -570,19 +617,25 @@ impl Axio {
         #[cfg(not(target_os = "macos"))]
         window.set_window_title("Axio");
         let editor = Editor::new(window, cx);
-        #[cfg(feature = "voice-demo")]
+        #[cfg(axio_appkit)]
         {
-            #[cfg(axio_appkit)]
-            editor.view.reserve_action::<DemoDictate>();
-            #[cfg(axio_appkit)]
-            editor.view.reserve_action::<DemoQuestion>();
-            #[cfg(axio_appkit)]
-            editor.view.reserve_action::<DemoCancel>();
-            #[cfg(axio_appkit)]
-            editor.view.reserve_action::<DemoStatus>();
+            #[cfg(feature = "voice-local")]
+            {
+                editor.view.reserve_action::<DemoDictate>();
+                editor.view.reserve_action::<DemoQuestion>();
+                editor.view.reserve_action::<DemoStatus>();
+            }
+            editor.view.reserve_action::<CancelVoice>();
+            editor.view.reserve_action::<HoldDictate>();
+            editor.view.reserve_action::<HeldSpace>();
+        }
+        {
             cx.observe_window_activation(window, |app, window, cx| {
                 if !window.is_window_active() {
                     app.drop_voice();
+                    // The other window receives these keys coming up.
+                    app.space.reset();
+                    app.modifiers = Default::default();
                     #[cfg(feature = "voice-local")]
                     app.interrupt_reply();
                     cx.notify();
@@ -592,6 +645,7 @@ impl Axio {
         }
         cx.observe_window_activation(window, Self::switched_window)
             .detach();
+        Self::end_with_other_keys(cx);
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {
@@ -609,7 +663,6 @@ impl Axio {
         for view in [&editor, &document, &field, &find_box] {
             #[cfg(axio_appkit)]
             let is_file = std::ptr::eq(view, &document);
-            #[cfg(axio_appkit)]
             let is_composer = std::ptr::eq(view, &editor);
             let is_find = std::ptr::eq(view, &find_box);
             #[cfg(axio_appkit)]
@@ -663,6 +716,12 @@ impl Axio {
                             if is_composer && let Some(paths) = app.editor.take_drop() {
                                 app.act(Command::DropPaths(paths), window, cx);
                             }
+                            if is_composer {
+                                let pasted = app.editor.take_pictures(cx);
+                                if !pasted.is_empty() {
+                                    app.add_pictures(pasted, cx);
+                                }
+                            }
                             cx.notify();
                         })
                         .is_err()
@@ -701,8 +760,9 @@ impl Axio {
         // The platform may terminate the app without requesting a window
         // close. Capture the last keystroke synchronously while views exist.
         cx.on_app_quit(|app, _| {
-            #[cfg(feature = "voice-demo")]
             app.cancel_voice();
+            app.speech.model.stop();
+            app.signing_in = None;
             #[cfg(feature = "voice-local")]
             app.interrupt_reply();
             app.stop_agents();
@@ -740,11 +800,15 @@ impl Axio {
                 .unwrap_or_default(),
             place: None,
             place_unavailable: false,
+            last_choice: Default::default(),
             projects: vec![Project::default()],
             returned: Vec::new(),
             arrivals: None,
             index: 0,
-            #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
+            speech: dictate::Speech::new(),
+            signing_in: None,
+            sign_in_problem: None,
+            #[cfg(not(feature = "voice-local"))]
             voice: voice::Session::default(),
             #[cfg(feature = "voice-local")]
             voice: voice::Session::conversational(),
@@ -752,10 +816,13 @@ impl Axio {
             replies: conversation::Replies::default(),
             #[cfg(feature = "voice-local")]
             voice_controls: !cfg!(feature = "voice-integrated"),
-            #[cfg(feature = "voice-local")]
             recording: false,
-            #[cfg(feature = "voice-demo")]
             voice_message: None,
+            kept_words: None,
+            writing: Default::default(),
+            space_key: false,
+            space: Default::default(),
+            modifiers: Default::default(),
             editor,
             document,
             output: None,
@@ -777,7 +844,8 @@ impl Axio {
             archived: false,
             manage: false,
             tabs_scroll: gpui::ScrollHandle::default(),
-            dock_width: px(400.),
+            shelf: pictures::Shelf::new(cx),
+            dock_width: None,
             sidebar: true,
             unwrapped: false,
             quiet: false,
@@ -808,8 +876,17 @@ impl Axio {
             badge: attention::Badge::default(),
         };
         app.load_preferences();
+        app.load_words();
+        app.load_last_choice();
         let reopen = app.find_place(cx);
         app.pick_up_turns();
+        cx.background_executor()
+            .spawn(async {
+                if let (Ok(exe), Ok(data)) = (work::executable(), drafts::data_dir()) {
+                    saved::delete::finish(&exe, &data);
+                }
+            })
+            .detach();
         if let Some(path) = std::env::args_os()
             .skip(1)
             .find(|s| !s.to_string_lossy().starts_with('-'))
@@ -1076,6 +1153,9 @@ impl Axio {
     }
     fn pick(&mut self, terminal: bool, window: &mut Window, cx: &mut Context<Self>) {
         let move_draft = !terminal && self.index == 0 && !self.project().chat().note.is_empty();
+        if !ask::allowed() {
+            return;
+        }
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -1095,6 +1175,9 @@ impl Axio {
                 Ok(Ok(Some(paths))) if !paths.is_empty() => {
                     app.capture();
                     let opened = app.open(&paths[0], window, cx);
+                    if opened && !project::in_git(&app.project().root) {
+                        app.tell("This folder isn't in Git: a command's changes have no simple way back.");
+                    }
                     if move_draft && app.index!=0 && opened {
                         let (scratch,rest)=app.projects.split_at_mut(1);
                         let target=&mut rest[app.index-1];
@@ -1138,6 +1221,9 @@ impl Axio {
         } else {
             std::env::home_dir().unwrap_or_default()
         };
+        if !ask::allowed() {
+            return;
+        }
         let path = cx.prompt_for_new_path(&root, Some(if !note { "copy.txt" } else { "Notes.md" }));
         let target = self.index;
 
@@ -1205,19 +1291,17 @@ impl Axio {
         let index = self.index;
         let active = self.project().active.clone();
         let draft = buf.text.clone();
-        let answer = window.prompt(
-            PromptLevel::Warning,
+        let answer = decision::ask_or(
+            "Keep edits",
             "Discard edits and reload this file?",
-            Some("This replaces only the current file’s unsaved edits with the version on disk."),
-            &[
-                PromptButton::cancel("Keep edits"),
-                PromptButton::new("Discard and reload"),
-            ],
+            "This replaces only the current file’s unsaved edits with the version on disk.",
+            vec![("Discard and reload", ())],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let discard = matches!(answer.await, Ok(1));
+            let discard = answer.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 if !discard {
@@ -1234,7 +1318,6 @@ impl Axio {
         })
         .detach();
     }
-    #[cfg(feature = "voice-demo")]
     fn target(&self) -> voice::Target {
         voice::Target {
             project: self.index,
@@ -1245,24 +1328,31 @@ impl Axio {
         }
     }
 
-    #[cfg(feature = "voice-demo")]
     fn voice_allowed(&self, window: &Window) -> bool {
         #[cfg(feature = "voice-local")]
-        if !self.voice_controls {
+        if !self.voice.by_key()
+            && (!self.voice_controls
+                || self.index == 0
+                || self.project().chat().agent.pending_review().is_some())
+        {
             return false;
         }
-        window.is_window_active()
-            && self.project().chat().agent.pending_review().is_none()
+        self.can_dictate(window)
+    }
+
+    // The key edits a draft just as typing does, also in the scratchpad and
+    // while an agent waits for an answer. It can't give that answer.
+    fn can_dictate(&self, window: &Window) -> bool {
+        // The trial's window stays hidden, so it is never the active one.
+        (window.is_window_active() || cfg!(feature = "navigation-trial"))
             && !self.decision_pending(window)
             && self.input.is_none()
             && self.picker.is_none()
-            && self.index != 0
             && !self.work().expanded
             && !(self.project().dock.is_some() && self.compact(window))
     }
 
-    #[cfg(feature = "voice-demo")]
-    fn demo(&mut self, input: voice::Input, window: &mut Window, cx: &mut Context<Self>) {
+    fn voice_input(&mut self, input: voice::Input, window: &mut Window, cx: &mut Context<Self>) {
         use voice::Input;
         #[cfg(feature = "voice-local")]
         if self.voice.hands_free.is_some() {
@@ -1284,7 +1374,9 @@ impl Axio {
             }
             return;
         }
-        if !self.voice_allowed(window) {
+        let allowed = self.voice_allowed(window)
+            || matches!(input, Input::KeyDown) && self.can_dictate(window);
+        if !allowed {
             self.drop_voice();
             return;
         }
@@ -1299,68 +1391,84 @@ impl Axio {
         }
         // A pointer press leaves focus where it was, for example in the
         // transcript. The keyboard route has already returned to the prompt.
+        #[cfg(feature = "voice-local")]
         if matches!(input, Input::Press(_))
             && self.voice.active.is_none()
             && self.editor.draft_stamp() == 0
         {
             self.focus_editor(window, cx);
         }
-        #[cfg(feature = "voice-local")]
         let previous = self.voice.active;
         #[cfg(feature = "voice-local")]
         if matches!(
             input,
-            Input::Press(_) | Input::Toggle(_) | Input::Typed | Input::Cancel
+            Input::Press(_) | Input::Toggle(_) | Input::Typed | Input::Cancel | Input::KeyDown
         ) {
             self.interrupt_reply();
         }
+        #[cfg(feature = "voice-local")]
         let draft = matches!(input, Input::Typed).then(|| self.editor.text());
+        #[cfg(not(feature = "voice-local"))]
+        let draft: Option<String> = None;
         let effect = self
             .voice
             .handle(input, self.target(), draft.as_deref().unwrap_or_default());
-        #[cfg(feature = "voice-local")]
         match (previous, self.voice.active) {
-            (None, Some(h)) => self.listen(h.id, window, cx),
-            (Some(h), None) => {
-                speech::end(h.id, false);
-                self.recording = false;
+            (None, Some(h)) => {
+                #[cfg(feature = "voice-local")]
+                self.listen(h.id, window, cx);
+                #[cfg(not(feature = "voice-local"))]
+                self.dictate(h.id, window, cx);
             }
-            (Some(old), Some(h)) if h.released && !old.released => {
-                speech::end(h.id, true);
-                self.recording = false;
-            }
+            (Some(h), None) => self.end_input(h.id, false),
+            (Some(old), Some(h)) if h.released && !old.released => self.end_input(h.id, true),
             _ => {}
         }
         if matches!(input, Input::Cancel) {
             self.cancel_voice();
             self.voice_message("Cancelled.".into());
         } else {
-            self.apply_voice(effect, draft.is_some(), false, window, cx);
+            self.apply_voice(effect, draft.is_some(), Ended::Released, window, cx);
         }
     }
 
-    #[cfg(feature = "voice-demo")]
     fn cancel_voice(&mut self) {
         #[cfg(feature = "voice-local")]
         if self.voice.hands_free.is_some() {
             self.notice.settle();
         }
-        #[cfg(feature = "voice-local")]
         if let Some(h) = self.voice.active {
-            speech::end(h.id, false);
-            self.recording = false;
+            self.end_input(h.id, false);
         }
         self.voice.cancel();
     }
 
+    fn end_input(&mut self, id: u64, release: bool) {
+        self.recording = false;
+        if !self.speech.end(id, release) {
+            #[cfg(feature = "voice-local")]
+            speech::end(id, release);
+        }
+    }
+
     // Stop input that the user did not cancel, and say so. Once it has
     // stopped there is nothing left to report again.
-    #[cfg(feature = "voice-demo")]
     fn drop_voice(&mut self) {
+        if self.voice.transcribing() {
+            return;
+        }
+        self.stop_voice();
+    }
+
+    fn stop_voice(&mut self) {
         let Some(lost) = self.voice.loss() else {
             return;
         };
+        let shortcut = self.voice.brief();
         self.cancel_voice();
+        if shortcut {
+            return;
+        }
         // This announcement can cut off the one for the review that caused it.
         let review = self.project().chat().agent.pending_review().is_some();
         self.voice_message(if review {
@@ -1379,32 +1487,55 @@ impl Axio {
         }
     }
 
-    #[cfg(feature = "voice-demo")]
     fn voice_message(&mut self, message: String) {
         #[cfg(axio_appkit)]
         transcript::announce(&message);
         self.voice_message = Some(VoiceMessage::Text(message));
     }
 
-    #[cfg(feature = "voice-demo")]
+    fn keep_words(&mut self, heard: &str) {
+        let words = self.writing.write(heard, "", 0..0);
+        if words.is_empty() {
+            self.voice_message(NOTHING_LEFT.into());
+            return;
+        }
+        self.kept_words = Some(words);
+        #[cfg(axio_appkit)]
+        transcript::announce(KEPT_WORDS);
+        self.voice_message = Some(VoiceMessage::Kept);
+    }
+
     fn apply_voice(
         &mut self,
         effect: voice::Effect<'_>,
         _typed: bool,
-        limited: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        ended: Ended,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
     ) {
         use voice::Effect;
         let message = match effect {
             Effect::None => return,
-            Effect::Insert(target, text) => {
-                if self.editor.dictate(target, text) {
-                    self.capture_prompt();
-                    voice::insert_feedback(limited)
-                } else {
-                    "The prompt changed. Try dictating again.".to_owned()
+            Effect::Insert(target, heard) => {
+                let words = self
+                    .editor
+                    .prompt_range()
+                    .map(|at| self.writing.write(heard, &self.editor.text(), at));
+                match words {
+                    Some(words) if words.is_empty() => NOTHING_LEFT.into(),
+                    Some(words) if self.editor.insert(target, &words) => {
+                        self.capture_prompt();
+                        voice::insert_feedback(ended)
+                    }
+                    _ => {
+                        self.keep_words(heard);
+                        return;
+                    }
                 }
+            }
+            Effect::Keep(heard) => {
+                self.keep_words(heard);
+                return;
             }
             #[cfg(feature = "voice-local")]
             Effect::EndConversation(why) => {
@@ -1416,19 +1547,19 @@ impl Axio {
             }
             #[cfg(feature = "voice-local")]
             Effect::Talk(question) => {
-                self.converse(question, _typed, window, cx);
+                self.converse(question, _typed, _window, _cx);
                 return;
             }
+            #[cfg(feature = "voice-local")]
             Effect::Status => {
-                #[cfg(any(axio_appkit, feature = "voice-local"))]
                 let status = work::workspace_status(&self.projects, self.index);
-                #[cfg(feature = "voice-local")]
-                self.read_aloud(&status.replace(" · ", ". "), window, cx);
+                self.read_aloud(&status.replace(" · ", ". "), _window, _cx);
                 #[cfg(axio_appkit)]
                 transcript::announce(&status);
                 self.voice_message = Some(VoiceMessage::Status);
                 return;
             }
+            #[cfg(feature = "voice-local")]
             Effect::ViewRun(id) => {
                 if let Some(chat) = self
                     .work()
@@ -1436,13 +1567,14 @@ impl Axio {
                     .iter()
                     .position(|c| c.agent.target() == Some(id))
                 {
-                    self.act(Command::Chat(self.index, chat), window, cx);
+                    self.act(Command::Chat(self.index, chat), _window, _cx);
                 }
                 return;
             }
+            #[cfg(feature = "voice-local")]
             Effect::ConfirmStop(id) => {
                 self.voice_message = None;
-                self.confirm_stop(id, window, cx);
+                self.confirm_stop(id, _window, _cx);
                 return;
             }
             Effect::Cancelled(lost) => lost.into(),
@@ -1491,6 +1623,7 @@ impl Axio {
                 Command::Chat(..)
                     | Command::NewChat
                     | Command::Archive
+                    | Command::DeleteChat
                     | Command::Sample
                     | Command::Project(_)
                     | Command::CloseProject
@@ -1507,12 +1640,14 @@ impl Axio {
                 self.interrupt_reply();
             }
         }
-        #[cfg(feature = "voice-demo")]
         {
             if matches!(cmd, Command::Voice(_)) {
                 return;
             }
-            self.voice_message = None;
+            // Kept words stay on offer until they are copied or dismissed.
+            if !matches!(self.voice_message, Some(VoiceMessage::Kept)) {
+                self.voice_message = None;
+            }
             self.drop_voice();
         }
         if matches!(
@@ -1690,7 +1825,6 @@ impl Axio {
             {
                 return;
             }
-            #[cfg(feature = "voice-demo")]
             if self.voice.active.is_some() {
                 return;
             }
@@ -1703,7 +1837,6 @@ impl Axio {
             if self.index == 0 || self.work().expanded || self.decision_pending(window) {
                 return;
             }
-            #[cfg(feature = "voice-demo")]
             if self.voice.active.is_some() {
                 self.tell("Finish the voice input before commenting on a line.");
                 cx.notify();
@@ -1752,7 +1885,6 @@ impl Axio {
             {
                 return;
             }
-            #[cfg(feature = "voice-demo")]
             if self.voice.active.is_some() {
                 return;
             }
@@ -1831,14 +1963,25 @@ impl Axio {
                 Command::ToggleWrap | Command::ToggleAttention => true,
                 #[cfg(unix)]
                 Command::ToggleStartup => true,
+                Command::ToggleDictationKey
+                | Command::ToggleDictationStyle
+                | Command::NextSpelling => true,
                 #[cfg(feature = "voice-local")]
                 Command::ToggleReplies
                 | Command::ToggleInterruption
                 | Command::ToggleShortReplies => true,
                 _ => false,
             };
+        let keep_words = matches!(
+            cmd,
+            Command::DictationWords
+                | Command::AddWord(_)
+                | Command::EditWord(_)
+                | Command::RemoveWord(_)
+        );
         if self.picker.is_some()
             && !keep_settings
+            && !keep_words
             && !cmd.changes_text_size()
             && !matches!(
                 cmd,
@@ -1922,8 +2065,27 @@ impl Axio {
         let reveal = self.project().editing() && matches!(cmd, Command::Files);
         let mut reload = false;
         match cmd {
-            #[cfg(feature = "voice-demo")]
-            Command::Voice(input) => self.demo(input, window, cx),
+            Command::Voice(input) => self.voice_input(input, window, cx),
+            Command::KeptWords(copy) => {
+                self.voice_message = None;
+                if let Some(words) = self.kept_words.take()
+                    && copy
+                {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(words));
+                    self.tell("Dictated words copied.");
+                }
+                self.focus_editor(window, cx);
+            }
+            Command::AllowMicrophone(shown) => self.allow_microphone(shown, window, cx),
+            Command::SpeechModel => self.speech_model(window, cx),
+            Command::FetchModel(start) => self.fetch_model(start, window, cx),
+            Command::ToggleDictationKey => self.toggle_dictation_key(),
+            Command::ToggleDictationStyle => self.toggle_dictation_style(),
+            Command::NextSpelling => self.next_spelling(),
+            Command::DictationWords => self.open_picker(cmd, window, cx),
+            Command::EditWord(word) => self.edit_word(&word, cx),
+            Command::AddWord(word) => self.change_word(&word, true, cx),
+            Command::RemoveWord(word) => self.change_word(&word, false, cx),
             #[cfg(feature = "voice-local")]
             Command::StartConversation => self.start_conversation(window, cx),
             #[cfg(feature = "voice-local")]
@@ -1934,7 +2096,7 @@ impl Axio {
             Command::ToggleVoice => {
                 if cfg!(feature = "voice-integrated") && !self.decision_pending(window) {
                     self.interrupt_reply();
-                    self.cancel_voice();
+                    self.drop_voice();
                     self.voice_controls = !self.voice_controls;
                     self.tell(if self.voice_controls {
                         "Local voice selected. Mic off until you hold a button or start a conversation."
@@ -2039,6 +2201,8 @@ impl Axio {
             Command::SendInWorktree => self.send_in_worktree(window, cx),
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
             Command::DropPaths(_) => unreachable!(),
+            Command::AddPicture => self.choose_pictures(window, cx),
+            Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
@@ -2139,8 +2303,6 @@ impl Axio {
             Command::CloseTerminal(id) => self.close_terminal(id, window, cx),
             Command::Ask if self.input == Some(Field::Rename) => self.apply_title(window, cx),
             Command::Ask if self.input.is_some() => self.cancel_field(window, cx),
-            #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
-            Command::Ask if !work::scripted() => self.tell("Sending is off in the voice demo."),
             Command::Ask if self.index == 0 => self.pick(false, window, cx),
             Command::EditLines(action, target) => {
                 let text = self.document.text();
@@ -2172,6 +2334,10 @@ impl Axio {
                     self.tell("Line added to the draft. Type your comment below it.");
                 }
             }
+            // The key that sends also queues, and says when that goes out.
+            Command::Ask if self.project().chat().agent.running() => {
+                self.act(Command::QueueFollowUp, window, cx);
+            }
             Command::Ask => self.confirm_agent(window, cx),
             Command::ReviewAction(id, request, open) => {
                 self.project_mut()
@@ -2181,6 +2347,15 @@ impl Axio {
             }
             Command::DecideAction(id, request, allow) => {
                 self.review_action(id, request, allow, window, cx);
+            }
+            Command::AllowInChat(id, request) => self.allow_command(id, request, window, cx),
+            Command::ApiKey(provider) => self.api_key(provider, None, window, cx),
+            Command::MissingKey => self.missing_key(window, cx),
+            Command::SignIn => self.sign_in(None, window, cx),
+            Command::StopSignIn => self.stop_sign_in(),
+            Command::ForgetAllowed => {
+                self.project_mut().chat_mut().agent.forget_allowed();
+                self.tell("This chat asks before every command again.");
             }
             Command::Stop => {
                 if let Some(id) = self.project().chat().agent.target() {
@@ -2193,9 +2368,9 @@ impl Axio {
                     self.tell("No turn is running.");
                 }
             }
-            #[cfg(any(not(feature = "voice-demo"), feature = "voice-local"))]
-            Command::Model => self.choose_model(window, cx),
+            Command::Model => self.choose_model(None, window, cx),
             Command::Access => self.choose_access(window, cx),
+            Command::WebSearch => self.choose_web_search(window, cx),
             Command::Choose(pick) => self.choose_for_chat(pick, window, cx),
             Command::QueueFollowUp | Command::NextFollowUp | Command::SendQueued
                 if self.index == 0 =>
@@ -2254,12 +2429,25 @@ impl Axio {
                 }
             }
             Command::ReusePrompt(run, false) => {
-                if let Some(prompt) = self.project().chat().retry_target(run)
-                    && self.project().chat().note.is_empty()
+                if let Some(answer) = self.project().chat().retry_target(run)
+                    && !self.project().chat().has_draft()
                 {
+                    let (missing, pictures) = (
+                        answer.pictures.len() < answer.shown.len(),
+                        answer.pictures.clone(),
+                    );
                     self.focus_editor(window, cx);
-                    if self.editor.insert(self.editor.draft_stamp(), prompt) {
+                    if self
+                        .editor
+                        .insert(self.editor.draft_stamp(), &answer.prompt)
+                    {
                         self.capture_prompt();
+                        self.project_mut().chat_mut().pictures.put(pictures);
+                        if missing {
+                            self.tell(
+                                "Axio no longer has the pictures of this prompt. Add them again.",
+                            );
+                        }
                     } else {
                         self.tell("Focus the empty prompt and try again.");
                     }
@@ -2287,7 +2475,11 @@ impl Axio {
                 }
                 self.switch_to_chat(window, cx);
             }
+            Command::DeleteChat => self.confirm_delete_chat(window, cx),
             Command::Archived => self.archived = !self.archived,
+            Command::Chat(i, n) if self.projects[i].work.chats[n].deleted => {
+                self.tell("That chat was deleted.");
+            }
             Command::Chat(i, n) => {
                 let switched = self.index != i;
                 self.index = i;
@@ -2327,6 +2519,9 @@ impl Axio {
                 }
             }
             Command::Restore(index, id) => {
+                if index != self.index {
+                    self.act(Command::Project(index), window, cx);
+                }
                 if index == self.index {
                     self.load_saved(Some(id), search, None, window, cx);
                 }
@@ -2391,7 +2586,7 @@ impl Axio {
             Command::Compare => self.compare(window, cx),
             Command::ReviewDraft(path) => reload = self.project_mut().review_draft(&path),
             Command::Patch(i) => {
-                self.project_mut().toggle_patch(i);
+                self.project_mut().open_row(i);
                 // A patch that was being read can have held a newer list back.
                 self.refresh_changes(window, cx);
             }
@@ -2815,17 +3010,13 @@ fn main() -> std::process::ExitCode {
     shell::start();
     let result = Rc::new(Cell::new(ExitCode::FAILURE));
     let startup = result.clone();
-    let trial = cfg!(feature = "navigation-trial")
-        && std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--window-trial"));
+    let trial = ask::trial(std::env::args_os());
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             cx.bind_keys(keys::bindings());
             question::follow_keys(cx);
-            #[cfg(any(target_os = "linux", feature = "window-trial"))]
-            if cfg!(target_os = "linux") || trial {
-                decision::everywhere(cx);
-            }
+            ask::draw_questions(cx);
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),
@@ -2892,10 +3083,7 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Activity…", ActivityList),
                     MenuItem::action("Next Pending Review", NextReview),
                     MenuItem::action("Next Unread Reply", NextUnread),
-                    #[cfg(any(not(feature = "voice-demo"), feature = "voice-integrated"))]
                     MenuItem::action("Send Prompt…", AskAgent),
-                    #[cfg(all(feature = "voice-demo", not(feature = "voice-local")))]
-                    MenuItem::action("Ask About Local Agents", DemoStatus),
                     #[cfg(feature = "voice-local")]
                     MenuItem::action("Ask on This Device", DemoStatus),
                     MenuItem::action("Stop Turn…", StopAgent),
@@ -2942,12 +3130,8 @@ fn main() -> std::process::ExitCode {
             cx.spawn(async move |cx| match window.await {
                 Ok(_window) => {
                     #[cfg(feature = "navigation-trial")]
-                    if trial {
-                        let passed = runner::run(_window, bounds.size, cx).await;
-                        cx.update(|cx| cx.quit());
-                        if !passed {
-                            return;
-                        }
+                    if trial && !runner::run(_window, bounds.size, cx).await {
+                        return;
                     }
                     startup.set(ExitCode::SUCCESS);
                 }

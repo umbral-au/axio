@@ -10,14 +10,16 @@
 use std::ops::ControlFlow;
 
 use axio_core::{Stop, Stream};
+use serde_json::Value;
 
 pub mod chat;
 mod events;
 mod fields;
 mod request;
+mod search;
 mod sse;
 
-pub use request::{Function, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
+pub use request::{Function, Image, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
 
 const TOOL_NAMESPACE: &str = "axio";
 
@@ -38,6 +40,8 @@ pub enum Error {
     Failed,
     /// The plan or this app has reached its usage limit.
     PlanLimit,
+    /// The model began a web search over the reply's limit.
+    Searches,
     /// The stream reported a rate limit or an overload before any item
     /// began, so nothing reached Core and the request can be sent again.
     Busy(Busy),
@@ -89,6 +93,9 @@ pub struct Usage {
     /// Input tokens written to the cache.
     pub cache_write: Option<u64>,
     pub reasoning: Option<u64>,
+    /// Web searches the provider bills, when the reply could search. The
+    /// provider doesn't report them, so they are counted from its items.
+    pub searches: Option<u64>,
 }
 
 /// One reasoning item of a reply, kept opaque so it can be sent back.
@@ -131,10 +138,15 @@ pub struct Reply {
     pub usage: Option<Usage>,
     /// Each reasoning item, in the order its Core item started.
     pub reasoning: Vec<Reasoning>,
+    /// Each web search and page the model opened, as it came, in the order
+    /// its Core item started.
+    pub searches: Vec<Value>,
 }
 
 /// The most consumed body bytes of one response.
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
+/// The same for a reply that could search the web.
+const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Reads one response stream into a turn. Feed it the body's chunks as
 /// they arrive, and stop reading once it returns the reply.
@@ -166,6 +178,42 @@ impl Decoder {
             state: events::State::chatgpt(),
             ..Self::default()
         }
+    }
+
+    /// Reads a plan's reply that may search the web, `most` times at the
+    /// most. No request can tell the plan so, and one more search is an
+    /// error as soon as it begins. Stop reading then: closing the
+    /// connection is all that ends the reply.
+    pub fn chatgpt_searching(most: u32) -> Self {
+        Self {
+            state: events::State::chatgpt_searching(most),
+            ..Self::searching()
+        }
+    }
+
+    /// Reads a reply that may search the web. A message ends with links to
+    /// the pages it cites, unless its text holds them already.
+    pub fn searching() -> Self {
+        Self {
+            frame: sse::Frame::new(sse::SEARCH_FRAME_LIMIT),
+            state: events::State::searching(),
+            remaining: SEARCH_BODY_LIMIT,
+        }
+    }
+
+    /// Reads the reply to a request that no longer offers the search. It may
+    /// cite the pages of earlier ones, and a new search is an error.
+    pub fn citing() -> Self {
+        Self {
+            state: events::State::citing(),
+            ..Self::searching()
+        }
+    }
+
+    /// Whether the model began a search in this reply, which the provider
+    /// may bill even if the reply breaks off.
+    pub fn searched(&self) -> bool {
+        self.state.searched()
     }
 
     /// Decodes one chunk, returning the reply at the terminal event. It

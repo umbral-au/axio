@@ -49,7 +49,8 @@ before sending. After a failed turn, you can queue the current draft
 and bring the previous prompt back for editing in one step.
 Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
 in Settings.
-For [local dictation and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
+[Hold a key to dictate](desktop/README.md#dictate-into-a-prompt) a prompt on
+your device. For [local conversations and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
 build with `--with-voice`. You can [package a local build](desktop/README.md#local-development-packages)
 with its matching CLI. The first alpha's archives contain only the CLI.
 From `0.1.0-alpha.2` there is also [an app for Mac](#axio-desktop-on-a-mac).
@@ -190,8 +191,9 @@ The app's settings and chats are in Axio's usual folders,
 `~/.config/axio` and `~/.local/share/axio`, apart from the folder that the
 alias above gives the command. So the app does not list chats you made
 with that alias, and you connect a model in each. [Axio Desktop](desktop/README.md)
-describes what it can do. It has no voice controls or sample project. For
-those, [build it from source](desktop/README.md#build-and-open).
+describes the newest source. The app in `0.1.0-alpha.2` has no dictation,
+pictures, web search, voice controls or sample project. For those,
+[build it from source](desktop/README.md#build-and-open).
 
 ### Update, go back or remove
 
@@ -288,7 +290,9 @@ axio models --provider chatgpt
 
 Continue with ChatGPT in your browser and approve plan access for Axio.
 Return to your terminal to confirm which account is active. Keep the
-callback URL private. Ctrl+C cancels the sign-in.
+callback URL private. Ctrl+C cancels the sign-in. From `0.1.0-alpha.3`, a
+[button in Axio Desktop](desktop/README.md#sign-in-with-chatgpt) does all of
+this.
 
 Choose a listed `chatgpt:ID` with `/model` or pass the full name to
 `axio --model`. Login leaves your default alone.
@@ -540,6 +544,16 @@ For long transcripts, add `--page latest` with an exact ID, then
 use the returned snapshot with `--page N --snapshot TOKEN` to read
 an earlier page. Use `--page all --snapshot TOKEN` for
 [one JSON line per page](docs/architecture.md#listing-and-export).
+
+From `0.1.0-alpha.3`, `axio sessions delete ID` shows what deleting a session
+of this folder would take with it and deletes nothing yet. It prints the command that
+goes ahead. That command deletes the session for good, with its pictures,
+saved output and the file versions kept for undo, unless the session
+changed since or is in use. What another session uses stays, and Axio
+never touches your project files. Your provider can still have a copy of
+what you sent. Axio Desktop keeps a chat's name, draft and queued
+follow-ups, so delete a chat
+[there](desktop/README.md#delete-a-chat) if you use it.
 
 `axio runs` lists the turns that Axio Desktop started and that have not
 ended, in every project, also after you closed it. Each row shows how

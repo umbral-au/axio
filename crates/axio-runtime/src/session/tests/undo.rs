@@ -46,9 +46,9 @@ fn blobs_are_content_addressed_private_link_safe_and_verified() {
     let bytes = b"\xef\xbb\xbfline one\r\nline two\r\n";
     let digest = files::digest(bytes);
 
-    store.put_blob(digest, bytes).unwrap();
+    store.keep().unwrap().put(digest, bytes).unwrap();
     // Putting the same content again deduplicates cleanly.
-    store.put_blob(digest, bytes).unwrap();
+    store.keep().unwrap().put(digest, bytes).unwrap();
     assert_eq!(store.get_blob(digest).unwrap(), Some(bytes.to_vec()));
 
     let blobs_dir = store.blobs_dir();
@@ -132,9 +132,17 @@ fn turn_changes_collapse_edits_and_undo_restores_byte_exact_and_permissions() {
         let done = call_file(&mut files, name, args);
         let applied = done.change.as_ref().unwrap();
         if let Some(prior) = &applied.prior {
-            store.put_blob(applied.before.unwrap(), prior).unwrap();
+            store
+                .keep()
+                .unwrap()
+                .put(applied.before.unwrap(), prior)
+                .unwrap();
         }
-        store.put_blob(applied.after, &applied.written).unwrap();
+        store
+            .keep()
+            .unwrap()
+            .put(applied.after, &applied.written)
+            .unwrap();
         writer
             .file_change(&FileChange {
                 call_id: cid.into(),
@@ -223,13 +231,17 @@ fn undo_refuses_to_overwrite_manual_edit_and_selective_restore_keeps_it() {
     let ca = da.change.unwrap();
     let cb = db.change.unwrap();
     store
-        .put_blob(ca.before.unwrap(), ca.prior.as_ref().unwrap())
+        .keep()
+        .unwrap()
+        .put(ca.before.unwrap(), ca.prior.as_ref().unwrap())
         .unwrap();
-    store.put_blob(ca.after, &ca.written).unwrap();
+    store.keep().unwrap().put(ca.after, &ca.written).unwrap();
     store
-        .put_blob(cb.before.unwrap(), cb.prior.as_ref().unwrap())
+        .keep()
+        .unwrap()
+        .put(cb.before.unwrap(), cb.prior.as_ref().unwrap())
         .unwrap();
-    store.put_blob(cb.after, &cb.written).unwrap();
+    store.keep().unwrap().put(cb.after, &cb.written).unwrap();
 
     // User manually edits b.txt after Axio wrote it.
     fs::write(root.join("b.txt"), b"b_user\n").unwrap();
@@ -434,7 +446,7 @@ fn undo_refuses_symlinks_hardlinks_and_corrupt_or_missing_blobs() {
     assert_eq!(fs::read(root.join("a.txt")).unwrap(), b"v1\n");
 
     // Store prior blob, then replace a.txt with a hard link and b.txt with a symlink.
-    store.put_blob(before, b"v0\n").unwrap();
+    store.keep().unwrap().put(before, b"v0\n").unwrap();
     fs::hard_link(root.join("a.txt"), root.join("a_hard.txt")).unwrap();
     let plan = files::inspect_undo(&store, &turn);
     assert!(matches!(plan.items[0].status, UndoStatus::Blocked(_)));
@@ -473,7 +485,7 @@ fn conflict_diff_shows_unified_diff_and_handles_removed_and_binary_files() {
     let store = scratch.store();
     let axio_text = b"line 1\naxio edit\n";
     let after_text = files::digest(axio_text);
-    store.put_blob(after_text, axio_text).unwrap();
+    store.keep().unwrap().put(after_text, axio_text).unwrap();
 
     let item = files::UndoItem {
         path: root.join("text.txt"),
@@ -638,9 +650,17 @@ fn undo_keeps_command_paths_and_incomplete_scans_on_resume() {
 fn record(store: &Store, writer: &mut Writer, done: files::Done) {
     let applied = done.change.unwrap();
     if let Some(prior) = &applied.prior {
-        store.put_blob(applied.before.unwrap(), prior).unwrap();
+        store
+            .keep()
+            .unwrap()
+            .put(applied.before.unwrap(), prior)
+            .unwrap();
     }
-    store.put_blob(applied.after, &applied.written).unwrap();
+    store
+        .keep()
+        .unwrap()
+        .put(applied.after, &applied.written)
+        .unwrap();
     writer
         .file_change(&FileChange {
             call_id: "file".into(),

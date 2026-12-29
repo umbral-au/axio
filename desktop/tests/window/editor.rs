@@ -774,7 +774,7 @@ fn click_location(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.act(Command::File("New Notes.md".into()), w, cx);
             app.sidebar = false;
-            app.dock_width = px(386.);
+            app.dock_width = Some(px(386.));
             app.document.select_all();
             for _ in 0..8 {
                 app.act(Command::LargerText, w, cx);

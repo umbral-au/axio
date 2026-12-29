@@ -1,9 +1,12 @@
 use super::Error;
 
 const FRAME_LIMIT: usize = 256 * 1024;
+/// The same for a reply that could search the web, whose snapshots repeat
+/// every page and citation.
+pub(super) const SEARCH_FRAME_LIMIT: usize = 2 * 1024 * 1024;
 
-#[derive(Default)]
 pub(super) struct Frame {
+    limit: usize,
     size: usize,
     started: bool,
     after_cr: bool,
@@ -12,7 +15,25 @@ pub(super) struct Frame {
     data: String,
 }
 
+impl Default for Frame {
+    fn default() -> Self {
+        Self::new(FRAME_LIMIT)
+    }
+}
+
 impl Frame {
+    pub(super) fn new(limit: usize) -> Self {
+        Frame {
+            limit,
+            size: 0,
+            started: false,
+            after_cr: false,
+            line: Vec::new(),
+            event: String::new(),
+            data: String::new(),
+        }
+    }
+
     pub(super) fn push(&mut self, byte: u8) -> Result<Option<(&str, &str)>, Error> {
         let paired_lf = self.after_cr && byte == b'\n';
         self.after_cr = byte == b'\r';
@@ -27,7 +48,7 @@ impl Frame {
         }
 
         // Each saved field fits in its wire line, including the joined LF.
-        if self.size == FRAME_LIMIT {
+        if self.size == self.limit {
             return Err(Error::Limit);
         }
         self.size += 1;

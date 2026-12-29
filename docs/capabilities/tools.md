@@ -11,7 +11,7 @@ the target architecture.
 | --- | --- | :---: | --- | --- |
 | TOOL-001 | Read files with line ranges | ✓ | 04 | Implemented |
 | TOOL-002 | Read image files for vision |  | 08 | Planned |
-| TOOL-003 | Image normalisation for models |  | 08 | Planned |
+| TOOL-003 | Image normalisation for models |  | 08 | In progress |
 | TOOL-004 | List directory contents |  | 13 | Deferred |
 | TOOL-005 | Write whole files | ✓ | 04 | Partially implemented |
 | TOOL-006 | Exact text replacement edit | ✓ | 04 | Implemented |
@@ -32,7 +32,7 @@ the target architecture.
 | TOOL-021 | Agent markers in the child environment |  | 04 | Partially implemented |
 | TOOL-022 | PowerShell tool for Windows |  | 13 | Planned |
 | TOOL-023 | Command rewrite before spawn |  | 10 | Planned |
-| TOOL-024 | Search the web |  | 09 | Planned |
+| TOOL-024 | Search the web |  | 09 | Partially implemented |
 | TOOL-025 | Fetch a URL as Markdown |  | 09 | Planned |
 | TOOL-026 | Questions to the user |  | 07 | Planned |
 | TOOL-027 | Task list |  | 13 | Implemented |
@@ -130,7 +130,13 @@ the target architecture.
   3. With images blocked, no request contains image bytes and the tool
      result says why.
 - **Verification.** Unit test; scripted provider fixture
-- **Stage.** 08 · **Status.** Planned · **Docs.** [Providers and models](../target-architecture.md#providers-and-models)
+- **Stage.** 08 · **Status.** In progress on `send-a-picture` for
+  pictures from Desktop, with one limit for every model. Acceptance 1 is
+  met. For 2, Desktop makes the picture smaller until it fits instead of
+  refusing it. The setting that blocks pictures is not built. Tests in
+  `desktop/src/pictures/tests.rs` cover each format, damaged and falsely
+  large files and camera data, and one runs the real engine on what
+  Desktop makes · **Docs.** [Send pictures](../../desktop/README.md#send-pictures)
 
 ## TOOL-004 · List directory contents
 
@@ -778,7 +784,25 @@ the target architecture.
   2. Every result carries its address and is marked as untrusted text.
   3. With network access off, the tool is unavailable and says why.
 - **Verification.** Unit test; scripted provider fixture
-- **Stage.** 09 · **Status.** Planned · **Docs.** [09 · Containment](../roadmap.md#09--containment)
+- **Stage.** 09 · **Status.** Partially implemented. A chat in Axio
+  Desktop can [use its provider's search](../architecture.md#web-search),
+  off by default and never while it works without asking.
+  Statement 2 holds as far as Axio sees the results: each one has its
+  checked web address, and the turn's instructions say that a page is
+  information and never an instruction, in
+  `a_chat_with_web_search_on_shows_what_it_searched_and_what_that_cost`,
+  `a_recorded_search_is_checked_again_when_it_is_read` and
+  `a_change_after_a_search_still_waits_for_the_user`. The provider hands
+  the pages to the model, so Axio cannot mark their text itself.
+  `a_turn_that_works_without_asking_never_searches` and
+  `web_search_belongs_to_one_chat_and_ends_with_work_without_asking` hold
+  the limits. With a ChatGPT plan,
+  `chatgpt_searches_the_index_until_the_message_has_used_its_searches`,
+  `chatgpt_stops_a_reply_that_starts_a_sixth_search` and
+  `a_plan_searches_only_with_models_that_openai_lists` do. Statements 1 and
+  3 wait for the network policy, and the terminal has no search. One plain
+  search has run on a live ChatGPT plan, and none with an API key. ·
+  **Docs.** [09 · Containment](../roadmap.md#09--containment)
 
 ## TOOL-025 · Fetch a URL as Markdown
 

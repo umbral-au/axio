@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import Foundation
 
 @main struct LocalSpeechTest {
@@ -15,6 +16,20 @@ import Foundation
     precondition(!LocalSpeech.permitted(.denied, held: true))
     precondition(!LocalSpeech.permitted(.authorized, held: false))
     precondition(LocalSpeech.permitted(.authorized, held: true))
+    let right = NSEvent.ModifierFlags.option.union(DictationKey.rightOption)
+    precondition(DictationKey.isRightOption(keyCode: 61, flags: right))
+    precondition(!DictationKey.isRightOption(keyCode: 58, flags: .option))
+    precondition(!DictationKey.isRightOption(keyCode: 61, flags: []))
+    precondition(!DictationKey.isRightOption(keyCode: 61, flags: right.union(.shift)))
+    precondition(DictationKey.held(right) && DictationKey.held(.control))
+    precondition(!DictationKey.held([]) && !DictationKey.held([.control, .option]))
+    let shortcut: [String: Any] = ["code": 49, "modifiers": 4096, "enabled": true]
+    precondition(DictationKey.usesControlSpace([shortcut]))
+    for (name, value) in [("enabled", false), ("code", 48), ("modifiers", 4608)] as [(String, Any)]
+    {
+      precondition(!DictationKey.usesControlSpace([shortcut.merging([name: value]) { $1 }]))
+    }
+    print("Control Space used by the system: \(controlSpaceTaken())")
     var pause = SpeechPause()
     let now = ContinuousClock.now
     var release = SpeechRelease()

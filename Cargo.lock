@@ -16,7 +16,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "axio"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
  "axio-runtime",
@@ -30,14 +30,14 @@ dependencies = [
 
 [[package]]
 name = "axio-agents"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "axio-anthropic"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
  "serde",
@@ -46,14 +46,14 @@ dependencies = [
 
 [[package]]
 name = "axio-core"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "axio-openai"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
  "serde",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "axio-runtime"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "axio-anthropic",
  "axio-core",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "axio-term"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "libc",
  "unicode-segmentation",

@@ -722,8 +722,30 @@ permission modes keep working names until the first terminal release.
 ## AUT-034 · Hands-free voice mode
 
 - **Need.** Dictate a prompt or ask about work without sending a turn.
-- **Behaviour.** Choose dictation or a question before speaking. Dictation
-  edits only the focused draft. A question can read status, show the
+- **Behaviour.** Hold a key in the prompt or the scratchpad to dictate, or
+  choose dictation or a question with a button before speaking. Dictation
+  edits only the focused draft. Words that arrive after the draft changed
+  are kept in memory to copy and are never inserted. Every desktop build
+  has dictation. It uses a speech model on the device, which Axio
+  downloads only after a click, checks against a fixed size and checksum
+  and removes on request. macOS can dictate without it. The
+  [text rules](../../desktop/dictation/src/text.rs) drop fillers and
+  spoken corrections, write marks by name, use the user's own words and
+  Australian, British or American spelling, and fit the result to the
+  text around the cursor. Their
+  [tests](../../desktop/dictation/tests/text.rs) use typed transcripts,
+  not real speech.
+  [Key tests](../../desktop/src/dictation_key.rs) tell the key from a
+  shortcut, [session tests](../../desktop/src/voice.rs) cover taps, late
+  words and a changed draft, and the
+  [key trial](../../desktop/tests/window/dictation.rs) holds it in a
+  hidden window without a microphone.
+  [Recording tests](../../desktop/dictation/src/listen.rs) feed made-up
+  sound through release, cancellation, time limit and a microphone that
+  goes away. [Model tests](../../desktop/dictation/tests/model.rs) refuse
+  short and changed files, [download tests](../../desktop/src/speech_model.rs)
+  stop, fail, retry and remove, and [helper tests](../../src/speech_model.rs)
+  follow redirects from a local server. A question can read status, show the
   selected or sole running turn in a project, or ask to stop the selected
   turn. Free-form
   questions can start a local conversation with optional spoken replies.
@@ -745,12 +767,14 @@ permission modes keep working names until the first terminal release.
   and a time limit that finalizes dictation once without acting on a
   partial question. The [speech trial](../../desktop/tests/SpeechTrial.swift)
   exercises the interval between a physical release and the window event.
-- **Scope.** The optional [integrated build](../../desktop/README.md#local-voice-in-the-regular-app)
-  starts in agent mode. Showing the voice controls never starts capture.
-  Separate trials use fixed text or generated speech by default. Using a
+- **Scope.** [Dictation](../../desktop/README.md#dictate-into-a-prompt) is in
+  every desktop build. Questions, conversations and spoken replies need the
+  optional [integrated build](../../desktop/README.md#local-voice-in-the-regular-app),
+  which starts in agent mode. Showing the voice controls never starts capture.
+  Separate trials use generated speech by default. Using a
   microphone requires an explicit opt-in and a visible hold or an explicitly
-  started foreground conversation. macOS also checks for an existing
-  microphone grant. On Linux and Windows the OS controls device access.
+  started foreground conversation. macOS asks for the microphone only
+  after a click on the offer to do so. On Linux and Windows the OS controls device access.
   No background listening, screen capture or cloud fallback.
 - **Depends on.** AUT-037
 - **Acceptance.**
@@ -805,8 +829,9 @@ permission modes keep working names until the first terminal release.
   cadence. [Speaker tests](../../desktop/src/conversation.rs) cover link
   labels, fenced code, Unicode and truncation.
   These cover 1–4 where installed assets allow. Check 5 separately with
-  an authorised microphone before release.
-- **Stage.** 14 · **Status.** In progress · **Docs.** [Offline demo](../../desktop/README.md#try-the-voice-demo-offline)
+  an authorised microphone before release. The speech model has recognised
+  generated speech on a Mac. It has not been run on Windows or Linux yet.
+- **Stage.** 14 · **Status.** In progress · **Docs.** [Dictate into a prompt](../../desktop/README.md#dictate-into-a-prompt)
 
 ## AUT-035 · Scoped worker command
 
@@ -895,7 +920,14 @@ permission modes keep working names until the first terminal release.
       and keep paste and dictation separate in the undo history.
   13. For an explicitly reviewed turn, show the exact command or full
       hunk, confirm each action separately, reject stale answers and
-      report individual tool outcomes. Respect existing denials.
+      report individual tool outcomes. Respect existing denials. Refuse
+      a hunk over 1 MiB or with characters that do not show, and give the
+      model and the user each a reason they can act on. In a turn that
+      works without asking, never refuse a hunk for its length. If it has
+      to wait, say how many lines are not shown and confirm it twice.
+     Let the user allow one command in one chat after showing all of it.
+     Run it again only when its text is the same, mark each such run, keep
+     deny rules in force and forget it with the chat.
   14. Add selected file text to a draft as one undoable edit. Search
       this folder's saved prompts explicitly, including follow-ups.
   15. Let the user opt into tab and pane recovery separately from draft
@@ -925,9 +957,10 @@ permission modes keep working names until the first terminal release.
   22. Review separate edits with the surrounding source intact. Keep
       markers in the margin, outside the searchable and selectable text.
       Preserve draft undo when returning to the editor.
-  23. Let a project remember pinned chats, archive choices and names
-      independently of drafts. Require an explicit history request
-      before displaying saved chats and preserve session logs.
+  23. Remember the pins, archive choices and names that the user gives
+      chats, independently of drafts and without a setting to find first.
+      List pinned chats when a project opens. Require an explicit history
+      request before displaying other saved chats and preserve session logs.
   24. Offer per-folder shortcuts only by request. Resume a project and
       its selected saved chat without starting work or replacing a draft.
       Allow forgetting a shortcut separately from deleting recovery data.
@@ -1038,9 +1071,13 @@ permission modes keep working names until the first terminal release.
   54. Compare tracked files with the merge base of a chosen local branch.
       Keep each comparison in its project and refuse stale patch choices.
   55. Confirm staging or unstaging a whole file in its current comparison.
-      Warn before replacing a separately staged version.
+      Warn before replacing a separately staged version. Allow it for
+      any file whose patch can be paged through in full, and otherwise
+      say why in place of the button.
   56. Confirm a local commit after reviewing the staged paths, message,
       identity and branch. Leave other changes on disk and never push.
+      Compare again just before writing. Name the first file that stops
+      the commit and count the others, before a message is typed too.
   57. Name terminal tabs and show two shells side by side. Scroll either
       shell and send input to the selected shell only. Keep both tabs
       alive when the window narrows or the user leaves the split.
@@ -1055,9 +1092,12 @@ permission modes keep working names until the first terminal release.
       tree. Keep historical patch and line choices bound to that commit.
   61. Read a long patch in pages of 400 lines. Keep an unchanged patch
       open at its page after a refresh and close a changed one. Limit
-      line comments to the open page and whole-patch actions to patches
-      that fit on one page. Show only the first page of a file that may
-      hold credentials.
+      line comments to the open page, and adding a whole patch to a
+      draft to patches that fit on one page. Show only the first page of
+      a file that may hold credentials. Compare a long file as exactly
+      as a short one, within a fixed number of steps. Past that the
+      patch may be longer but still leads from the old text to the new
+      one.
   62. On macOS and Linux, give agent commands and Git hooks the PATH of
       the user's own shell when the app inherits only system folders.
       Take no other variable, never hold up the window and never run a
@@ -1080,10 +1120,12 @@ permission modes keep working names until the first terminal release.
       moved on.
   65. Offer one choice, off by default, to open each launch where the
       last window stopped. Return the open projects in order with their
-      saved chat, tabs, layout and unsent drafts. Start no work and write
-      no project file. Say what is kept, where and for how long, and offer
-      to delete it. Survive a crash, skip and name a folder that does not
-      open, and leave the list to the first window.
+      saved chat, tabs, layout and unsent drafts, and list the other open
+      chats with how each ended and whether it was read. Start no work and
+      write no project file. Say what is kept, where and for how long, and
+      offer to delete it. Offer the choice again when closing would lose
+      work that it can copy. Survive a crash, skip and name a folder that
+      does not open, and leave the list to the first window.
   66. Show a turn's text, steps and command output in the order they
       arrived, also once it ends. Fold long runs of finished reads and
       searches into one line and the output of a command that succeeded.
@@ -1104,6 +1146,33 @@ permission modes keep working names until the first terminal release.
       agent's writes without a timer or a second Git reader. Keep the open
       patch, page, scroll position and focus, and hold back a newer patch
       of the file being read.
+  70. Keep what a person looks at or points at in place. A message, a
+      longer prompt or a pane beside the chat moves neither the prompt's
+      buttons nor the end of the chat, and a row read further up stays on
+      screen. A file opened in Changes stays under the pointer although
+      the one above it closes. Say to the person, not to the model, why a
+      step was blocked, and offer to change what a **Read only** chat may
+      do. Find projects, chats and settings in Commands.
+  71. Save or remove a built-in provider's API key in the window, from the
+      clipboard and only when asked. Keep it where `axio auth set` does,
+      never show it and never pass it as an argument or a variable. Offer
+      it when a prompt or a finished turn lacks the key, and keep the
+      draft. Say when the provider's variable comes first.
+- **Verification for 71.** [Key tests](../../desktop/src/api_key.rs) cover
+  what counts as a key, where one comes from and the pipe to the helper.
+  On Linux they also save and remove a made-up key with the engine, and
+  the [window trial](../../desktop/tests/window/agents.rs) does so in the
+  dialog. [Model tests](../../desktop/src/choice/tests.rs) and
+  [agent tests](../../desktop/src/agent/tests.rs) cover when Axio offers
+  it.
+- **Verification for 70.** The [reading trial](../../desktop/tests/window/reading.rs)
+  opens a pane and lengthens the prompt with both text renderers. The
+  [interaction trial](../../desktop/tests/window/interaction.rs) measures
+  the buttons with and without messages and presses the empty part of the
+  prompt box. The [window trial](../../desktop/tests/window/changes.rs)
+  opens one long file after another. [Agent tests](../../desktop/src/agent/tests.rs)
+  cover blocked steps and [picker tests](../../desktop/src/picker.rs) what
+  Commands finds.
 - **Verification for 69.** [Snapshot tests](../../desktop/src/changes.rs)
   cover new, deleted and unindexed files, hidden and withheld ones, a
   repository inside the project, full lists and the same screening as in
@@ -1173,9 +1242,15 @@ permission modes keep working names until the first terminal release.
   [window trial](../../desktop/tests/window/access.rs) runs a turn that
   needs a tool from a startup file. The [package check](../../desktop/package.py)
   starts the Mac app with Finder's PATH.
-- **Verification for 61.** [Page tests](../../desktop/src/changes/pages.rs)
+- **Verification for 61.** [Comparison tests](../../desktop/src/changes/lines.rs)
+  apply the shown change of thousands of made-up pairs to the old text,
+  compare the counts of files of up to 20,000 lines with Git's and bound
+  the steps for texts of 100,000 lines that are hard to compare.
+  [Page tests](../../desktop/src/changes/pages.rs)
   cover line numbers, page limits, late choices, refreshed and moved
-  files and credentials in either version. The [window trial](../../desktop/tests/window/worktrees.rs)
+  files, credentials in either version and the same counts in every view
+  of a long file. The [changes trial](../../desktop/tests/window/changes.rs)
+  opens three small edits in a file of 3,000 lines. The [window trial](../../desktop/tests/window/worktrees.rs)
   pages from the keyboard, refreshes and checks the rows drawn, scroll
   position and controls at 100% and 150% text size.
 - **Verification for 60.** [History tests](../../desktop/src/changes/history.rs)
@@ -1197,7 +1272,12 @@ permission modes keep working names until the first terminal release.
   naming, pointer focus, marked text, scrolling and narrow layouts.
 - **Verification for 55 and 56.** [Staging tests](../../desktop/src/changes/stage.rs)
   check path scope, partial staging, filters and stale plans. [Commit tests](../../desktop/src/changes/commit.rs)
-  check copied worktree records, hidden changes, hooks and diverging results.
+  check copied worktree records, hidden changes, hooks, diverging results
+  and the file that a refusal names. [Review tests](../../desktop/src/changes/review.rs)
+  stage and commit a patch of several pages, refuse it after a later edit
+  on its last page and check the reason for each file that is refused.
+  The [changes trial](../../desktop/tests/window/changes.rs) stages such a
+  patch with its button and commits it.
   The [portable window trial](../../desktop/tests/window/worktrees.rs)
   cancels and confirms each action in a disposable checkout.
 - **Verification for 53 and 54.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
@@ -1363,8 +1443,9 @@ permission modes keep working names until the first terminal release.
   checks a pinned name beyond page one, resetting the name, leaving
   the archive during a restore, reopening a chat and deleting the
   settings. [Storage tests](../../desktop/src/drafts/tests.rs) cover
-  isolation, expiry, conflicts, deletion and sensitive names.
-  For 22, [line comparison tests](../../desktop/src/changes.rs)
+  isolation, a full list, an incomplete answer from the engine, a clock that
+  moves back, conflicts, deletion and sensitive names.
+  For 22, [line comparison tests](../../desktop/src/changes/lines.rs)
   reconstruct both versions after distant edits. The
   [native review test](../../desktop/tests/TextViewReview.m) checks
   source text, margin marks, line endings, search and private pasteboard
@@ -1408,6 +1489,17 @@ permission modes keep working names until the first terminal release.
   and [adapter tests](../../desktop/src/agent/tests.rs) cover decisions,
   stale files, interrupted reviews, failed commands and default denials.
   Both sides reject invisible controls in commands, diffs and paths.
+  The engine tests also check a hunk of exactly 1 MiB, a longer one and
+  the reason for each refusal. [Turn tests](../../tests/cli/runs.rs) check
+  a longer change in a turn that works without asking, alone and while it
+  waits. [Record tests](../../desktop/src/agent/run/tests.rs) read the
+  longest hunk with every byte escaped, refuse part of one in a reviewed
+  turn and end a turn whose event is too long. The
+  [window trial](../../desktop/tests/window/agents.rs) reads a shortened
+  review, cancels it and approves it with the second question. It also
+  allows a command, which runs again without a question until that is taken
+  back. The adapter tests repeat it with one more space, inside a longer
+  command, as text of a file and against a deny rule.
   For 14, the [window trial](../../desktop/tests/window/trial.rs) checks
   selection and undo. [Saved history tests](../../desktop/src/saved.rs)
   check prompt search, export and folder scope.

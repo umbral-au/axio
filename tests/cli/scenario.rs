@@ -728,7 +728,11 @@ fn a_bug_is_found_fixed_and_tested_across_an_interruption() {
     assert_eq!(names(&workspace.data()), ["blobs", "sessions"]);
     assert_eq!(
         names(&workspace.data().join("sessions")),
-        [format!("{id}.jsonl"), format!("{id}.lock")]
+        [
+            ".blobs.lock".into(),
+            format!("{id}.jsonl"),
+            format!("{id}.lock")
+        ]
     );
     assert_unlocked(&workspace, &id);
     assert_no_command_left(&workspace);

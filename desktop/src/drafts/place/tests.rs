@@ -1,12 +1,23 @@
 use super::*;
+use crate::drafts::tests::{choice, earlier_choices};
 use crate::project::fixture;
 
 fn row(path: &Path, time: u64) -> Row {
     Row {
         path: path.canonicalize().unwrap(),
         chat: Some("a".repeat(64)),
+        chats: Vec::new(),
         keep: Keep::Layout,
         shown: true,
+        time,
+    }
+}
+
+fn left(id: &str, time: u64) -> Left {
+    Left {
+        key: fingerprint(id.as_bytes()),
+        state: Some("Done"),
+        unread: false,
         time,
     }
 }
@@ -89,10 +100,25 @@ fn altered_lists_are_refused_whole() {
         ("keep", json!("everything")),
         ("shown", json!(1)),
         ("time", Value::Null),
+        ("chats", json!("tide")),
+        ("chats", json!(["tide"])),
+        ("chats", json!(vec![left("tide", 10).json(); CHATS + 1])),
     ] {
         let mut changed = good.clone();
         changed[name] = bad;
         assert!(Row::read(&changed).is_err(), "accepted {name}");
+    }
+    let chat = left("tide", 10).json();
+    for (name, bad) in [
+        ("key", json!("tide")),
+        ("unread", Value::Null),
+        ("time", json!("10")),
+    ] {
+        let mut changed = good.clone();
+        changed["chats"] = json!([chat]);
+        assert!(Row::read(&changed).is_ok());
+        changed["chats"][0][name] = bad;
+        assert!(Row::read(&changed).is_err(), "accepted a chat's {name}");
     }
     let mut place = Place::create(&base).unwrap();
     place
@@ -304,4 +330,114 @@ fn a_probe_refuses_a_missing_or_replaced_folder() {
         std::os::unix::fs::symlink(&path, &link).unwrap();
         assert!(probe(&base, &link).is_err());
     }
+}
+
+#[test]
+fn open_chats_are_listed_again_with_how_they_were_left() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.keep = Some(Keep::Layout);
+    for (session, archived) in [(Some("tide"), false), (Some("reef"), true), (None, false)] {
+        p.new_chat();
+        p.chat_mut().agent.session = session.map(str::to_owned);
+        p.chat_mut().archived = archived;
+    }
+    p.work.chats[1].unread = true;
+    let mut answer = Answer::default();
+    answer.status = "Turn failed";
+    let label = answer.label();
+    p.work.chats[1].agent.history.push(answer);
+    // Not opened since the last launch, so it stays on the list.
+    p.left = vec![left("kelp", 5), left("tide", 5)];
+    let row = rows(&[Project::default(), p], 1, 20).remove(0);
+    let tide = Left {
+        state: Some(label),
+        unread: true,
+        ..left("tide", 20)
+    };
+    assert_eq!(row.chats, [left("kelp", 5), tide]);
+    assert_eq!(Row::read(&row.json()).unwrap(), row);
+}
+
+#[test]
+fn a_list_from_another_version_still_opens() {
+    let root = fixture();
+    let mut old = row(&root, 10).json();
+    old.as_object_mut().unwrap().remove("chats");
+    assert_eq!(Row::read(&old).unwrap(), row(&root, 10));
+    // A state this version has no word for is left out, not made up.
+    let mut newer = row(&root, 10).json();
+    newer["chats"] = json!([left("tide", 10).json()]);
+    newer["chats"][0]["state"] = json!("Dreaming");
+    assert_eq!(Row::read(&newer).unwrap().chats[0].state, None);
+}
+
+#[test]
+fn a_chat_leaves_the_list_a_week_after_it_was_last_open() {
+    let (base, root) = (fixture(), fixture());
+    let mut place = Place::create(&base).unwrap();
+    let list = |time, chats| Row {
+        chats,
+        ..row(&root, time)
+    };
+    place
+        .save(
+            vec![list(10, vec![left("kelp", 10), left("tide", 10)])],
+            false,
+        )
+        .unwrap();
+    // Only one of them is still open days later.
+    let later = 10 + 3 * DAY;
+    place
+        .save(
+            vec![list(later, vec![left("kelp", 10), left("tide", later)])],
+            false,
+        )
+        .unwrap();
+    drop(place);
+    let load = |now| {
+        Place::load(&base, now).unwrap().unwrap().rows[0]
+            .chats
+            .clone()
+    };
+    assert_eq!(load(9 + TTL).len(), 2);
+    assert_eq!(load(10 + TTL), [left("tide", later)]);
+    // A clock that moved back counts as now.
+    assert_eq!(load(5), [left("kelp", 5), left("tide", 5)]);
+}
+
+#[test]
+fn the_list_of_chats_keeps_the_latest_and_stays_bounded() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.keep = Some(Keep::Layout);
+    p.left = (0..CHATS).map(|n| left(&format!("old-{n}"), 5)).collect();
+    p.chat_mut().agent.session = Some("tide".into());
+    let chats = rows(&[Project::default(), p], 1, 20).remove(0).chats;
+    assert_eq!(chats.len(), CHATS);
+    assert!(
+        chats.last().unwrap().key == fingerprint(b"tide") && chats[0].key != fingerprint(b"old-0")
+    );
+}
+
+#[test]
+fn chats_of_the_last_window_do_not_push_out_the_other_ones_to_find() {
+    let (base, root) = (fixture(), fixture());
+    let rows = (0..MAX_COUNT).map(|n| choice(format!("old-{n}"), "", n < 9, 10));
+    earlier_choices(&root, &base, 10, rows.collect());
+    let mut p = Project::open(&root).unwrap();
+    p.open_organization(&base, 20).unwrap();
+    p.left = (0..CHATS).map(|n| left(&format!("open-{n}"), 5)).collect();
+    let wanted = p.wanted_chats();
+    assert_eq!(wanted.len(), CHATS + MAX_COUNT);
+    assert!(p.organized_keys().iter().all(|key| wanted.contains(key)));
+    // Those that the sidebar shows without a search come first.
+    let shown = p.left.iter().map(|left| &left.key).cloned();
+    let shown: Vec<_> = shown
+        .chain((0..9).map(|n| fingerprint(format!("old-{n}").as_bytes())))
+        .collect();
+    assert!(shown.iter().all(|key| wanted[..CHATS + 9].contains(key)));
+    // An incomplete list doesn't end what a later launch opens.
+    p.found_chats(&wanted, vec![]);
+    assert_eq!(p.left.len(), CHATS);
 }

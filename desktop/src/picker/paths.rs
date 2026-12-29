@@ -15,7 +15,6 @@ impl Axio {
     pub fn project_composer(&self) -> bool {
         self.index != 0
             && !self.local_composer()
-            && !cfg!(all(feature = "voice-demo", not(feature = "voice-local")))
             && self.project().chat().agent.pending_review().is_none()
     }
 
@@ -95,12 +94,11 @@ impl Axio {
     }
 
     fn can_drop_paths(&self, window: &Window) -> bool {
-        #[cfg(feature = "voice-demo")]
         if self.voice.active.is_some() {
             return false;
         }
         #[cfg(feature = "voice-local")]
-        if self.recording || self.voice.hands_free.is_some() {
+        if self.voice.hands_free.is_some() {
             return false;
         }
         self.project_composer()
@@ -116,6 +114,10 @@ impl Axio {
     pub fn drop_paths(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_drop_paths(window) {
             return;
+        }
+        if pictures::all_named(&paths) {
+            let sources = paths.into_iter().map(pictures::Source::File);
+            return self.add_pictures(sources.collect(), cx);
         }
         let Some(target) = self.path_destination() else {
             return;

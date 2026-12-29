@@ -16,7 +16,7 @@ import notices
 
 ROOT = Path(__file__).resolve().parents[1]
 # The one version this checkout may package. Change it together with Cargo.
-CANDIDATE = "0.1.0-alpha.2"
+CANDIDATE = "0.1.0-alpha.3"
 REPOSITORY = "umbral-au/axio"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 TARGETS = {

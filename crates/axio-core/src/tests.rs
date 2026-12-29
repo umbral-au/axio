@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 mod context;
 mod permission;
+mod search;
 mod steps;
 mod tools;
 

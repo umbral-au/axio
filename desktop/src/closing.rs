@@ -104,6 +104,8 @@ impl Axio {
             "Some drafts could not be backed up. Save a copy before closing to keep them."
         } else if any(|p| p.keep.is_some() && p.dirty() && p.expires_soon()) {
             "Some drafts or queued follow-ups are close to their seven-day limit and may be gone when you return. Save or send them to keep them. Work without a recovery copy will be lost."
+        } else if any(Project::loses_pictures) {
+            "Pictures in drafts are not kept. Only projects with recovery enabled keep the text of a draft. Other unsaved edits will be lost."
         } else if any(|p| p.drafts.is_some()) {
             "Only projects with recovery enabled keep eligible drafts. Other unsaved edits will be lost."
         } else {
@@ -143,9 +145,16 @@ impl Axio {
             self.shut();
             return true;
         }
-        self.closing = true;
+        self.asks_to_close(true);
+        let offer = losses
+            .filter(|_| !incomplete && unavailable.is_empty())
+            .and_then(|_| self.keep_offer());
         let first = (losses.is_some() || !agents).then(|| {
             let mut detail = losses.unwrap_or_default().to_owned();
+            if let Some(offer) = &offer {
+                detail.push_str("\n\n");
+                detail.push_str(offer);
+            }
             if agents {
                 detail.push_str("\n\nAxio asks about your agents next.");
             } else if terminals {
@@ -157,11 +166,13 @@ impl Axio {
             } else {
                 "Close workspace"
             };
+            let mut choices = vec![PromptButton::cancel("Cancel"), PromptButton::new(accept)];
+            choices.extend(offer.map(|_| PromptButton::new("Keep and quit")));
             window.prompt(
                 PromptLevel::Warning,
                 "Close this workspace?",
                 Some(detail.trim_start()),
-                &[PromptButton::cancel("Cancel"), PromptButton::new(accept)],
+                &choices,
                 cx,
             )
         });
@@ -173,29 +184,50 @@ impl Axio {
             // The turns the user was asked about, and whether they work on.
             let mut answer = Some((BTreeSet::new(), false));
             if let Some(first) = first {
-                if matches!(first.await, Ok(1)) {
+                match first.await {
                     // Some may have ended while that question was open.
-                    let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
-                    next = asked.ok().flatten();
-                } else {
-                    answer = None;
+                    Ok(1) => {
+                        let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
+                        next = asked.ok().flatten();
+                    }
+                    Ok(2) => {
+                        let _ = this.update_in(cx, |app, window, cx| {
+                            // Closing starts over, and may ask about agents.
+                            app.closing = false;
+                            if app.keep_and_close(window, cx) {
+                                window.remove_window();
+                            } else if !app.closing {
+                                app.asks_to_close(false);
+                            }
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    _ => answer = None,
                 }
             }
             if let Some((asked, reply)) = next {
                 answer = reply.await.map(|keep| (asked, keep));
             }
             let _ = this.update_in(cx, |app, window, cx| {
-                app.closing = false;
                 if let Some((asked, keep)) = answer
                     && app.finish_closing(&unavailable, &asked, keep, window)
                 {
                     window.remove_window();
                 }
+                app.asks_to_close(false);
                 cx.notify();
             });
         })
         .detach();
         false
+    }
+
+    fn asks_to_close(&mut self, asks: bool) {
+        self.closing = asks;
+        for chat in self.chats_mut() {
+            chat.agent.ask(asks);
+        }
     }
 
     // Asks about the turns at work now, and names them for the answer, which
@@ -296,6 +328,9 @@ impl Axio {
     fn shut(&mut self) {
         #[cfg(unix)]
         self.close_shells();
+        for chat in self.chats_mut() {
+            chat.agent.leave_ended();
+        }
         self.close_place();
         for project in &mut self.projects {
             project.finish_recovery();
@@ -323,7 +358,7 @@ impl Chat {
         let running = self.agent.running();
         self.agent.catch_up(end);
         // Axio still sees here which files have unsaved edits. The engine won't.
-        self.agent.approve_alone(unsaved);
+        self.agent.approve_unasked(unsaved);
         let ended = running && !self.agent.running();
         if ended {
             self.turn_ended();

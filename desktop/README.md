@@ -2,14 +2,15 @@
 
 Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
-It leaves installed commands alone. From `0.1.0-alpha.2` there is also a
-[Mac app to download](../README.md#axio-desktop-on-a-mac), without voice or
-the sample project.
+It leaves installed commands alone. There is also a
+[Mac app to download](../README.md#axio-desktop-on-a-mac). Its version,
+`0.1.0-alpha.2`, is older than this guide and has no dictation, pictures,
+web search, voice controls or sample project.
 
 | To try | Start here |
 | --- | --- |
 | Edit files, review changes or ask an agent | [Build the regular app](#build-and-open). Choose whether an agent only reads, asks before each action or works without asking. |
-| Test dictation controls without audio | [Run the fixed-text demo](#try-the-voice-demo-offline). |
+| Speak instead of typing | [Hold a key to dictate](#hold-a-key-to-dictate). Every build from this source can do it, on your device and without an account. |
 | Talk to a local model | [Build with voice](#local-voice-in-the-regular-app) or use a separate trial with generated speech on [macOS](#macos-local-voice-trial) or [Windows and Linux](#windows-and-linux-local-voice-trial). |
 
 ## Build and open
@@ -17,13 +18,16 @@ the sample project.
 Use Git, Bash, Python 3, rustup and the toolchains in
 [the CLI](../rust-toolchain.toml) and [desktop](rust-toolchain.toml).
 Install the desktop prerequisites for the platform you are building on.
+All of them need CMake 3.16 or later and a C++ compiler for the speech
+engine.
 
-- **macOS** needs Xcode command line tools. Only the optional Apple speech
-  build invokes Swift. The ordinary app uses AppKit text controls.
+- **macOS** needs Xcode with the macOS 26 SDK. The app uses AppKit text
+  controls and a little Swift for speech. It runs on macOS 14.2 or later.
 - **Linux** needs Bash, a C/C++ compiler, pkg-config, the X11, Wayland,
-  xkbcommon, XCB and fontconfig development packages, and a Vulkan driver
-  for the window. The [desktop CI job](../.github/workflows/ci.yml) lists
-  the Ubuntu packages. Both X11 and Wayland backends are enabled.
+  xkbcommon, XCB, fontconfig and ALSA development packages, and a Vulkan
+  driver for the window. The [desktop CI job](../.github/workflows/ci.yml)
+  lists the Ubuntu packages. Both X11 and Wayland backends are enabled.
+  The finished app needs `libasound.so.2`.
 - **Windows** needs the MSVC C++ build tools and Windows SDK, a Windows
   version with ConPTY, and Git Bash for these scripts. Changes uses
   Git for Windows installed under Program Files. The Windows SDK supplies
@@ -136,8 +140,9 @@ The composer shows **Offline fixture** in place of the model, and each
 first send in a folder asks **Run the offline fixture?**. **Read only** blocks shell
 commands and file changes. **Review actions** can apply real edits and
 run real commands after confirmation. Use a disposable folder for that
-test. The terminal does not inherit either variable, so `axio doctor`
-there checks your usual setup.
+test. The terminal does not inherit either variable, so an `axio doctor`
+that you type there checks your usual setup. **Check setup in the
+terminal** names the review's folder in the command.
 
 ## Local development packages
 
@@ -155,18 +160,130 @@ on macOS, **Axio.cmd** on Windows or **Axio** on Linux. On Linux keep
 the executable bits and use a system with compatible libraries. To remove
 the app, delete the extracted folder. Settings and projects stay separate.
 These are development builds. The Mac signature is local, Windows binaries
-are unsigned and the script publishes nothing.
+are unsigned and the script publishes nothing. `Speech licences.txt`
+holds the notices of the components that dictation uses.
 
 `./desktop/build.sh --release` builds **Axio Alpha.app** for the
 [release workflows](../docs/alpha.md) around the `axio` that `AXIO_ENGINE`
 names, with the [licences](../docs/alpha.md#licences) of the software
 inside. Its signature is local too, so it is not a release.
 
+## Dictate into a prompt
+
+Hold a key, speak and let go. Your device turns the speech into text,
+without an account or a service. It works offline. Only the
+[speech model](#get-the-speech-model) has to be downloaded once.
+
+### Hold a key to dictate
+
+Click in the prompt or the scratchpad, hold the dictation key, speak and
+let go. Your words go in at the cursor as one edit, which you can undo.
+Axio never sends them for you.
+
+| System | Dictation key | Other choice |
+| --- | --- | --- |
+| macOS | Right Option | Ctrl+Space |
+| Windows | Right Ctrl | Ctrl+Space |
+| Linux | Ctrl+Space | None |
+
+Change it under **Settings → Dictation key** and save your preferences to
+keep it for new windows. macOS can use Ctrl+Space itself, often to switch
+the input source. Settings says so when it does. The key only works where
+you write a draft, so the built-in terminal still receives Ctrl+Space.
+
+The first time, the row under the prompt offers what is still missing.
+Then hold the key again.
+
+- **macOS** needs your permission. Choose **Allow microphone…**. macOS
+  asks its own question only after you click that. If you said no, the
+  same row opens System Settings.
+- **Windows and Linux** need the speech model. Choose **Download**. If
+  Windows keeps the microphone off for desktop apps, Axio says so and
+  opens Windows Settings.
+
+While you hold the key, the row shows when Axio records.
+
+- **You press another key while holding.** Axio treats the key as part of
+  a shortcut or a typed character and drops the recording. A short tap
+  does nothing. Press Escape to cancel on purpose.
+- **You move on before the words arrive.** Axio still finishes them after
+  you let go. If you switched chats or changed the draft meanwhile, it
+  does not guess where they belong. It offers **Copy words** instead,
+  also in the command palette. They stay in memory until you copy or
+  dismiss them or close Axio.
+- **You leave the window while still holding.** The recording stops and
+  nothing goes in.
+
+### Get the speech model
+
+Axio recognises English with a speech model by NVIDIA. It downloads the
+model once, only after you ask for it.
+
+| | |
+| --- | --- |
+| Download and disk | 475 MB |
+| Memory | About 1 GB while you dictate. Axio frees it after five minutes without dictation. |
+| Processor | One by Intel or AMD needs AVX2. Axio says so if it can't run the model. |
+| Source | One fixed address at `huggingface.co`. Axio checks the size and checksum before it uses the file. |
+| Kept in | `desktop/speech` in the Axio data folder |
+
+- **On Windows and Linux** your first hold offers the download. You can
+  keep working while it arrives. **Stop** ends it and keeps nothing, so
+  the next attempt starts again.
+- **On macOS** you can dictate without it. Axio then uses the speech
+  recognition of macOS on the Mac, which stops after 29 seconds. It needs
+  macOS 26 and installed English speech assets. If they are missing, the
+  row offers the model. With the model a recording can last five minutes.
+- **Settings → Speech model…** shows where the model stands, downloads it
+  or removes it.
+
+The model is [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2),
+licensed under CC BY 4.0 and converted to the GGUF format. It is not part
+of the app or its packages.
+
+### How dictated words are written
+
+Axio fits your words to the text around the cursor. It adds the spaces,
+starts a sentence with a capital and goes on in lower case in the middle
+of one. It leaves out "um" and "uh" and changes nothing else you said.
+
+| Say | Axio writes |
+| --- | --- |
+| "comma", "full stop", "question mark", "colon" | The mark. In "remove the trailing comma" it stays a word. |
+| "new line", "new paragraph" | A line break or an empty line |
+| "Fix the header, scratch that, fix the footer" | "Fix the footer". The part since the last pause goes. |
+
+Change the rest in **Settings**. Save your preferences to keep the first
+two for new windows. Your words are kept at once.
+
+- **Dictation style** switches from sentences to commands and code. Axio
+  then writes only what you say, with symbols by name. "cargo test dash
+  dash all" becomes `cargo test --all` and "main dot rs" becomes
+  `main.rs`. Say "word dot" for the word itself.
+- **Dictation spelling** is Australian, British or American. Words that
+  look like code keep their spelling.
+- **Dictation words…** lists names and terms that Axio should write your
+  way. Type `Seabreeze` to fix its capital. If it is heard as something
+  else, type both, as in `sea breeze = Seabreeze`. Choose a word to change
+  or remove it.
+
+The list holds up to 500 words in `desktop/dictionary` under the Axio data
+folder. On macOS and Linux it is a private, unencrypted file. On Windows it
+is encrypted for your account. Avoid secrets in it.
+
+Axio writes no audio to disk and no words to a log, and sends neither
+anywhere. Words in your draft are kept like text you type.
+
 ## Local voice in the regular app
 
-Use `./desktop/build.sh --with-voice`. The app opens in agent mode. Choose
-**Voice** to see the local controls. This leaves the microphone off.
-**Hold to dictate** edits your draft. **Hold to ask** asks one local
+Use `./desktop/build.sh --with-voice` to also talk to a local model. The
+app opens in agent mode, where you can [hold a key to dictate](#hold-a-key-to-dictate).
+On a Mac this build needs macOS 26.
+
+### Talk and listen
+
+Choose **Voice** to see the other local controls. This leaves the
+microphone off. **Hold to dictate** edits your draft. **Hold to ask** asks one local
 question. **Start conversation** listens for successive questions while
 the window is active. Check the recording indicator and press Escape to
 cancel. Choose **Agent** to return to the regular composer and review a
@@ -174,16 +291,11 @@ draft before sending. Switching modes never sends a message.
 
 This build uses the microphone for a deliberate hold or conversation by
 default. Use **Settings → Voice setup** to check prerequisites. On macOS
-you need macOS 26 or later, installed speech assets and an existing grant.
+you need macOS 26 or later and installed speech assets.
 On Windows and Linux use the [local component settings](#windows-and-linux-local-voice-trial).
+Dictation does not need them.
 For a dry run set `AXIO_VOICE_SOURCE=sample-conversation` before launch.
 The separate `--voice-local` trial below defaults to generated input.
-
-## Try the voice demo offline
-
-The default build omits voice. For a deterministic test without
-any audio, run `cargo run --locked --offline --features voice-demo -- path/to/project`
-from `desktop/`. The two hold buttons supply fixed text.
 
 ### Windows and Linux local voice trial
 
@@ -383,19 +495,18 @@ conversation and finish recording or playback before sending.
 ### Use a microphone for a local trial
 
 Set `AXIO_VOICE_SOURCE=microphone` on the trial launch only if you want
-to use a microphone. This needs an existing microphone grant for the
-launch context. The app never requests permission or downloads a model.
-If either is missing, it refuses capture. A different launch context
-or a rebuilt app may have a different grant.
+to use a microphone. Axio offers to ask macOS for it when you first hold
+a control, and asks only if you accept. A conversation never downloads a
+model. A rebuilt app may have to ask again.
 
 Choose **Start conversation** or hold a voice button with the pointer.
-For a hold, wait for
-**Recording**, speak, then release to finish. The shortcuts cannot turn on
-the microphone. Escape or leaving the window cancels. At about 29 seconds,
-dictation stops recording and tries to insert what it heard as one
-undoable edit. A question still times out after 30 seconds without
-acting on partial words. Allow up to eight seconds after recording for
-on-device transcription on macOS. Audio stays in
+For a hold, wait for **Recording**, speak, then release to finish. The
+dictation key works the same way. The other shortcuts cannot turn on the
+microphone. Escape or leaving the window cancels. At its
+[time limit](#get-the-speech-model), dictation stops recording and tries
+to insert what it heard as one undoable edit. A question times out after
+30 seconds without acting on partial words. Allow up to eight seconds
+after recording for on-device transcription on macOS. Audio stays in
 memory during recognition. Axio saves no audio, has no cloud fallback
 and accepts only final text. Enabling the microphone leaves agent sends
 off. There is no background listening or screen capture.
@@ -435,7 +546,8 @@ voice builds. Choose **Save window and editor preferences** (also labelled
 with voice when included) to keep pane sizes, sidebar visibility, text
 size, wrapping and terminal startup files for new windows. Voice builds
 also save mute, reply length and whether to wait through playback. **Clear
-saved preferences** returns new windows to defaults. Neither action changes
+saved preferences** returns new windows to defaults and forgets the last
+model you chose. Neither action changes
 microphone access, starts a conversation or saves chat text.
 
 Open **Keyboard shortcuts** from Settings, the command palette or the
@@ -460,8 +572,14 @@ open the focused item. Moving focus leaves the open file and chat alone.
 Choose **Open where I left off…** on the start screen or in Settings.
 After you confirm, each launch opens the projects you had open, in the
 same order and with the same one on screen. Each returns to its open
-saved chat, tabs, layout and unsent drafts. There is nothing to set up
-per project. It is off until you choose it.
+saved chat, tabs, layout and unsent drafts. The other chats you had open
+are listed in the sidebar as you left them, with how the last turn ended
+here and a dot if you had not read it. Click one to open it. There is
+nothing to set up per project. It is off until you choose it.
+
+If you close Axio while this is off and would lose drafts or edits in a
+project, the question also offers **Keep and quit**. That turns this on,
+copies your work and closes. Axio asks again about anything it cannot copy.
 
 Opening never sends a prompt, starts an agent or terminal, runs Git
 writes or saves your edits. A draft in the chat on screen returns to that
@@ -472,13 +590,14 @@ follow the [recovery rules](#opt-in-to-project-recovery).
 This one choice turns on **Drafts + layout** recovery, with its limits
 and expiry, for every project you open. Axio also keeps a list of up to
 32 open projects in `desktop/recent/open` under the Axio data folder. The
-list holds folder paths, a hash of each open chat's session ID, which
-project was on screen and when you last used each one. The draft in an
-open saved chat records the same hash. Axio checks the list
+list holds folder paths, which project was on screen and when you last used
+each one. For up to 64 open chats per project it holds a hash of the
+session ID, how the last turn ended, whether you had read it and when the
+chat was last open. The draft in an open saved chat records the same hash. Axio checks the list
 every two seconds and saves it when it changes, and again when you quit.
 A crash can lose the latest changes.
 A project leaves the list when you close it, or after seven days without
-opening. The list has the same
+opening. So does a chat that you have not opened for seven days. The list has the same
 [storage protections](#opt-in-to-project-recovery) as recovery copies,
 which are **unencrypted text** on macOS and Linux.
 
@@ -532,7 +651,7 @@ before sending.
 **Resume all remembered projects** in the recent projects list opens valid shortcuts
 together, most recent last. Each project can return to its remembered
 chat while you work in another project. To leave a project without removing its
-shortcuts, chat organization or recovery copies, finish its tasks,
+shortcuts, chat names and pins or recovery copies, finish its tasks,
 exit its terminal and choose **Close project…**. Save work that recovery
 does not cover first.
 
@@ -941,7 +1060,7 @@ Select **Recovery on** to change whether the layout is included.
 **Turn off and delete** removes the recovery copies and leaves your
 edits open.
 **File → Remove Project…** also discards the project’s open chats, edits,
-follow-up copies, recent shortcut and saved chat organization after confirmation. Finish active
+follow-up copies, recent shortcut and the names and pins of its chats after confirmation. Finish active
 work and exit its shell first.
 Project files, manually saved copies and saved sessions stay on disk.
 
@@ -1039,10 +1158,11 @@ project, the review says that it turns on for the new folder too.
 
 ## Work beside a chat
 
-Use **Files** or **Changes** to open a pane beside the conversation.
-Drag the divider to resize it. In a narrow window, choose **Back to chat** to
-return to the conversation. **⌘L** focuses the prompt and keeps the pane
-open when the window has room for both. **⌘W** closes the pane.
+Use **Files** or **Changes** to open a pane beside the conversation. It
+takes half of the space until you drag the divider. In a narrow window,
+choose **Back to chat** to return to the conversation. **⌘L** focuses the
+prompt and keeps the pane open when the window has room for both. **⌘W**
+closes the pane.
 **Terminal** opens below the workspace and stays with the project.
 
 Axio checks the visible file in the background when you return to
@@ -1147,15 +1267,19 @@ make Git's own diff look different. Large comparisons may be partial.
 The view lists up to 500 changes and says how many files are left out.
 Binary files and files over 1 MiB have no text preview.
 
+A long file shows only what changed in it, as a short one does. If two
+versions have thousands of differences, the patch can be longer than it
+has to be. It always leads from the old text to the new one.
+
 A patch over 400 lines opens in pages. Use **Previous lines** and **Next
 lines** above or below the patch, or **Next patch lines** in Commands.
 You can comment on any line of the page you are reading. **Refresh**
 returns to the same page if the file's patch is the same and closes the
-patch if it changed. **Add patch to draft**, staging and committing still
-need every patch involved to fit on one page. If either version of the
-file may contain credentials, only the first page is shown and **Jump to
-line** leaves out the rest. This check can miss secrets or hide ordinary
-files.
+patch if it changed. You can stage and commit a patch of any number of
+pages. **Add patch to draft** still needs it to fit on one page. If
+either version of the file may contain credentials, only the first page
+is shown and **Jump to line** leaves out the rest. This check can miss
+secrets or hide ordinary files.
 
 ### Review a commit
 
@@ -1196,9 +1320,17 @@ If the selected commit leaves the recent list, reopen History.
 3. These commands also appear in **Commands** in the same views.
    Refresh after external changes. Finish active agent turns and save
    edits to the files you want to review. Use a terminal for individual
-   hunks, unresolved conflicts, a detached HEAD, long or incomplete
-   previews, hidden paths, new executables and binary changes. Before
-   the first commit, Git must support `show-ref --exists`.
+   hunks, unresolved conflicts, a detached HEAD, hidden paths, new
+   executables and binary changes. Before the first commit, Git must
+   support `show-ref --exists`.
+
+Axio stages and commits only what it can show you in full. A line over
+1,000 bytes appears shortened, so a file with one, such as minified
+code, needs a terminal. So does a file whose later pages are hidden
+because it may contain credentials. Changes says why a file cannot be
+staged in place of its button, and why Staged cannot be committed beside
+**Commit staged changes…**. It names the file, or the first one and how
+many more there are.
 
 Only confirm in repositories you trust. Confirmed actions use Git's
 normal settings. Filters, hooks and signing programs can run, change
@@ -1218,12 +1350,27 @@ Open a folder and type in the composer, or write on the scratchpad and
 choose **Move draft to project**. If the project already has a draft, the
 scratchpad keeps yours. Opening a folder never sends a prompt.
 
-**Default model** follows the CLI configuration. Open the model menu to
-search the CLI's offline catalogue for this chat. For an unlisted model
+**Default model** follows the CLI configuration. If that names none, Axio
+opens the model menu when you send and keeps your draft. Open the menu
+yourself to search the CLI's offline catalogue for this chat. Each row says
+whether the model uses your ChatGPT plan or an API key. Those you can use
+at once come first. For an unlisted model
 enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 **Reasoning** to choose a supported level. Unknown models use their
 default. Choosing a model sends nothing. The buttons under the
-prompt show the choice for the next turn, and so does the confirmation. The helper uses the CLI's settings, credentials
+prompt show the choice for the next turn, and so does the confirmation.
+
+Axio remembers the last model and reasoning level you chose, also after you
+quit. The next project you open starts with them. A new chat, or a saved one
+that you open again, starts with those of the chat you were in. Choose
+**Default model** or **Clear saved preferences** in Settings to go back.
+Only the model's name and the level are kept, in Axio's data folder. If the
+model needs a key or a sign-in that is gone, Axio says so when you send.
+
+If a folder you open is not in Git, Axio tells you, because nothing there
+can bring back what a command changes. Choose your project's own folder.
+
+The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
 Axio finds the [tools you installed](#find-your-developer-tools) for
 commands and Git hooks.
@@ -1237,6 +1384,50 @@ and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
 output are not attached automatically.
 
+### Sign in with ChatGPT
+
+Models that start with `chatgpt:` use your ChatGPT plan or credits. No
+other model does. Choose **Sign in with ChatGPT…** in the model menu, or
+**ChatGPT sign-in…** in Settings, then **Open browser**. Approve access on
+OpenAI's page and return to Axio. It says whether the sign-in worked and
+opens the model list. You type no command, and Axio never sees your
+password. Signing in sends nothing to a model.
+
+Axio waits up to five minutes. **Cancel sign-in** under the prompt ends the
+wait, and so does closing the app. Axio also asks when you send to a plan
+model without a sign-in, and keeps your draft. A turn that failed because
+of the sign-in shows **Sign in with ChatGPT…**.
+
+The dialog says whether you are signed in and offers **Sign in again**,
+**Use another account** and **Sign out**. It also says how Axio keeps the
+sign-in. On macOS, a new data folder uses private files, which programs
+running as you could read. To use Keychain, [choose it in a
+terminal](../README.md#sign-in-with-chatgpt) before you sign in. Desktop and
+the `axio` command share the sign-in if they use the same data folder.
+
+### Save a provider's key
+
+Models that start with `openai:`, `anthropic:` or `opencode-go:` need that
+provider's API key, which it bills separately from a ChatGPT plan.
+Copy the key from the provider's page. Then choose **OpenAI key…**,
+**Anthropic key…** or **OpenCode Go key…** in Settings and choose **Save
+from clipboard**. You do not need a terminal. Axio also asks when you send
+to a model whose key is missing, and keeps your draft. A turn that failed
+for want of a key shows **Save a key…**. For an OpenAI model, the dialog
+also offers **Use ChatGPT plan…**.
+
+The dialog says whether a key is saved and offers **Remove saved key**.
+If the provider's variable, such as `OPENAI_API_KEY`, was set when Axio
+started, that key comes first. Desktop and the `axio` command share the
+same saved key: in the Keychain on macOS, in Credential Manager on
+Windows and in a private, unencrypted file on Linux. Axio never shows a
+key and checks nothing with the provider when you save one. The key stays
+on your clipboard until you copy something else.
+
+An endpoint from your own settings reads the variable you named there.
+
+### Add unsaved text to your question
+
 To include an unsaved excerpt, select text in a file and choose
 **Add selection** in the file footer or **Add file selection to draft**
 from Commands. Axio appends the project-relative file name, starting
@@ -1244,9 +1435,90 @@ line and exact selection. Undo removes it in one step. The whole draft
 must fit in 64 KiB. Axio skips likely secrets, but detection is imperfect.
 Read the draft before sending.
 
+### Send pictures
+
+Copy a screenshot or another picture and paste it into a project prompt.
+You can also drop picture files onto the prompt, click **+** or choose
+**Add picture to prompt…** in Commands. If you copied text together with
+a picture, as from a spreadsheet, Axio pastes the text.
+
+The pictures wait above the prompt with a small preview, their size and a
+button to remove each one. A message takes up to five and needs a few
+words as well. Axio reads PNG, JPEG, WebP, BMP and TIFF, and the first
+picture of a GIF. Each file can have up to 50 MB and 50 million pixels.
+
+Axio never sends the file itself. It writes a new PNG or JPEG file of at
+most 1,568 pixels on the longer side and 1.5 MB, and says **Made smaller**
+if yours was larger. Small text in a tall screenshot can get hard to read
+that way, so cut out the part that matters. The new file has no camera
+data and no location. See-through parts become white. The preview shows
+what the model gets, so look for passwords and names in it. Axio cannot
+find those in a picture.
+
+The first question in a chat says how many pictures go to which provider.
+If Axio does not know that the chosen model reads pictures, it sends
+nothing and keeps your draft. That includes models of your own endpoint
+and of OpenCode Go. A model of your ChatGPT plan gets pictures if OpenAI
+documents that the model of that name reads them.
+
+- The conversation names the pictures of each question with their size.
+- Later questions in the chat send the newest pictures again, up to 20 of
+  them. They count as input each time. Older ones are left out.
+- A message with a picture can't wait in the queue.
+- Pictures in a draft stay in this window. A recovery copy keeps the text
+  without them, and closing says so.
+- Sent pictures stay in Axio's data folder, in `blobs`, readable only by
+  you, until you [delete the chat](#delete-a-chat). If the file of one is
+  missing later, the chat goes on without it.
+
+### Let a chat search the web
+
+**Web search off** under the prompt, or **Search the web in this chat…** in
+Commands, lets the model use its provider's own web search. Axio first says
+what that means. The button then shows **Web search on** until you switch
+it off or close the project. A new chat starts without it.
+
+- The model decides when to search and writes the words. They go to your
+  provider and can contain something from the chat or your project.
+- One message leads to at most 5 searches. With an API key, OpenAI and
+  Anthropic charge about $0.01 for each, on top of the tokens. The line
+  under the reply counts them.
+- With your [ChatGPT plan](#sign-in-with-chatgpt), searches use up the plan.
+  OpenAI does not say how much. They read OpenAI's saved copies of pages,
+  which can be out of date. Only Axio counts them there, so within one reply
+  it can stop a sixth search only after it has started. The reply then ends
+  unfinished, and Axio says why. Opening a page counts as a search too.
+  The reply links the pages it cites. They are not listed under each search.
+- What a search finds counts as tokens too, and can count again at each
+  further step of the same answer. Later messages do not send it again:
+  they keep the answer and its links, not the pages.
+- Every search shows all its words in the conversation, with links to the
+  first three pages it found. **Show all** lists up to 20 with their titles.
+  A link asks before it opens. A character that you could not see shows as
+  `�`, and `…` marks words cut after 4,000 characters. A page that the model
+  opened shows its whole address. A chat you open again shows the words and
+  how many pages there were.
+- A web page can try to make the model do something. So a chat that works
+  without asking cannot search. If you change a chat to **Work without
+  asking**, its web search goes off and Axio says so. While search is on,
+  Axio also asks before each command that you allowed in the chat.
+- If you change from a model on your plan to one with a key, or back, web
+  search goes off, because what you agreed to no longer fits.
+- If a reply breaks off after a search, Axio does not send your message
+  again by itself, since the search was billed. It says so, and the cost
+  shows as unknown.
+- It works with an OpenAI or Anthropic API key and with your ChatGPT plan.
+  On the plan, Axio allows it only for models that OpenAI's documentation
+  lists for web search. It does not work with OpenCode Go or your own
+  endpoint, and some models or accounts may not offer it.
+
+With an API key this has not been tried with a real provider yet. On the
+plan, one search was tried on 30 December 2026, without Axio's own tools.
+
 ### Choose what the agent may do
 
-- **Read only** blocks file changes and shell commands.
+- **Read only** blocks file changes and shell commands. A blocked step
+  says so, and **Change what this chat may do** below it opens this choice.
 - **Review actions** asks you about each proposal.
 - **Work without asking** lets the agent change files in the project
   folder and run commands until the turn ends.
@@ -1257,19 +1529,27 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Settings. That sends nothing.
 
-A question that gives an agent rights or sends something opens inside the
-window, with the keyboard on **Cancel**. Return, Space or a key you hold
-down gives and sends nothing. Tab moves to the other answers, and a short
-press of Space or Return chooses one.
+A question that gives an agent rights, sends something, or deletes a chat,
+a file or edits opens inside the window. The keyboard starts on the button
+that does nothing, so Return, Space or a key you hold down gives, sends
+and deletes nothing. Tab moves to the other answers, and a short press of
+Space or Return chooses one.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
 in your settings still apply. The turn pauses for you if it wants to
 change a file with unsaved edits, and goes on once you save them. Hidden
-paths, changes over 32 KiB, background processes and commands over one
-line are refused. **Review this turn** can undo its file edits but not
-the effects of its commands. For work you may want to throw away,
+paths, background processes and commands over one line are refused. A
+long change is not, though the agent cannot change files over 8 MiB. One
+reply holds up to 256 KiB, so a longer new file takes several changes.
+**Review this turn** can undo its file edits but not the effects of its
+commands. For work you may want to throw away,
 [send the prompt in a new worktree](#send-a-prompt-in-a-new-worktree).
+
+If such a turn has to wait for you and its change is longer than 1 MiB,
+**Review part** opens the beginning and says how many lines are not
+shown. **Apply…** then asks a second time, because it also applies what
+you have not seen.
 
 With **Review actions**:
 
@@ -1288,15 +1568,31 @@ With **Review actions**:
   hold down or a press that began on the question before approves nothing.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
-  paths, links and previews over 32 KiB are refused.
+  paths and links are refused.
+- You can only approve a change that you can read in full. The full view
+  takes up to 1 MiB of diff. Axio refuses a longer one, asks the agent to
+  make it in smaller parts and tells you why it was blocked.
 - **Run once** runs the command from the project folder with your
   account permissions. It can read or change other files and use the
   network. The command runs outside the manual terminal. Only
   single-line foreground requests up to 4 KiB are offered. Output can go
   to the provider.
+- **Allow in chat…** is for a command that comes back often, such as your
+  tests. It shows the whole command and asks once more. After **Allow** the
+  command runs, and Axio doesn't ask again when the agent wants it in this
+  chat. Only the same text counts, down to the last space. The chat marks
+  each such run with **Allowed in this chat**. The command can do something
+  else once the files it uses have changed, so read the changes you apply.
+  While [web search](#let-a-chat-search-the-web) is on, every command asks.
+  To take it back, choose **Ask before every command again** in Commands or
+  make a new choice under **What this chat may do…**. It also ends when you
+  archive the chat, change provider or close the project, and Axio never
+  saves it. File changes always ask.
 - **Chat** returns to the conversation without deciding. **Decline**
   skips only that action. **Declined** records your choice. **Blocked**
-  identifies a refusal by Axio. An allow rule cannot skip review. **Stop**
+  identifies a refusal by Axio. A deny rule in your settings also stops a
+  command that you allowed in this chat, and an allow rule in your settings
+  cannot skip review. **Stop**
   asks to interrupt the turn.
 - To suggest an alternative, choose **Note…** (the pen in a narrow
   pane) or **Decline with note…**
@@ -1313,8 +1609,9 @@ With **Review actions**:
 
 Axio refuses commands, paths and changes containing invisible formatting
 controls, fillers or variation selectors. Even a legitimate emoji can
-include a variation selector. Check the original text before making
-such a change by hand.
+include a variation selector. For a file change, the step says so and the
+agent is asked to write it without them. Check the original text before
+making such a change by hand.
 
 Two read-only turns can run in separate chats in the same open project.
 Each uses a separate session and can
@@ -1344,7 +1641,8 @@ patterns, so read the text before you share it. **Check setup in the
 terminal** opens the terminal. On macOS and Linux, Axio types the full
 path of its bundled `axio` and `doctor` at an idle prompt, then waits for
 you to press Return. The full path matters because your startup files can
-put another installed copy first. If the shell is busy, check again once
+put another installed copy first. If this app has a data folder of its own,
+the command names that too. If the shell is busy, check again once
 it is free. On Windows, type `axio doctor` yourself.
 
 ### Find your developer tools
@@ -1381,14 +1679,15 @@ Choosing `src/main.rs` replaces that prefix with `src/main.rs:2` in
 backticks. A selection takes precedence over a prefix. Typing an @
 alone never starts a scan.
 
-You can also drop up to 16 files from this project onto the prompt
-text area. Desktop inserts their relative paths at the caret or replaces
-the selection. It keeps the first occurrence of each name in drop order.
-Undo restores the whole selection in one step. If a file is outside the
-project, missing, hidden, linked or looks like a credential, the whole
-drop is refused. Folders and files under node_modules, target, build and
-dist are excluded. If your file manager does not deliver a drop, use
-the picker instead.
+You can also drop up to 16 files from this project onto the prompt text
+area. If all of them are pictures, they [go with the
+message](#send-pictures) instead. Desktop inserts their relative paths at
+the caret or replaces the selection. It keeps the first occurrence of each
+name in drop order. Undo restores the whole selection in one step. If a
+file is outside the project, missing, hidden, linked or looks like a
+credential, the whole drop is refused. Folders and files under
+node_modules, target, build and dist are excluded. If your file manager
+does not deliver a drop, use the picker instead.
 
 The picker uses Quick Open’s list and filters likely credential names.
 Untracked and Git-ignored files may appear. Check the name before
@@ -1420,6 +1719,8 @@ characters.
   16 lines, or less if they are long, and says how many lines are left
   out between them. **Show all** opens the rest, up to 2,000 lines and
   64 KB. **Show less** beside the step closes it again.
+- A web search shows its words and links up to three of its pages. **Show
+  all** lists the others. See [Let a chat search the web](#let-a-chat-search-the-web).
 - Likely secrets in output are replaced with `[redacted]`. See
   [what is hidden](#what-is-hidden-in-output).
 - Nothing folds while you read further up, select text or use Find. It
@@ -1533,29 +1834,26 @@ may have no selectable match. Closing the search drops the excerpts.
 
 Use the title menu to pin, rename or archive a chat. Clear a custom
 name and choose **Reset** to use the original title again. Choose a row
-in **Archived chats** to restore it. These choices last only for this
-window by default. Archiving leaves the saved session intact.
+in **Archived chats** to restore it. Archiving leaves the saved session
+intact. To remove it from your device, [delete the chat](#delete-a-chat).
 
-To keep these choices after a restart, open **Settings → Saved chat
-organization…** and choose **Remember in this project**. This applies
-to current and future choices for up to 128 saved chats in this folder.
-A new chat needs a saved session before it can be remembered. This
-setting works independently of draft recovery. It never saves unsent
-text, generated titles or messages.
+Axio keeps these choices for the next launch, for up to 1,024 chats in
+each folder. A new chat is included once its first turn has a saved session.
+Only the names you enter, pins and archive choices are kept, never unsent
+text, generated titles or messages. On macOS and Linux they are private,
+unencrypted files in the Axio data folder. On Windows they are encrypted
+for your account. Avoid secrets in names. Axio skips some sensitive names
+and says so, but cannot detect all of them.
 
-Axio keeps the names you enter, pins and archive choices in its data
-folder. On macOS and Linux these are private, unencrypted files.
-On Windows they are encrypted for your account. Avoid secrets in names.
-Axio skips some sensitive names but cannot detect all of them.
-Each chat’s settings expire seven days after you last change them.
-Axio prunes expired entries on the next change or reopen. After seven
-days without changes, reopening also turns the setting off. To remove
-these choices sooner, choose **Turn off and delete**. Open chats keep
-their current labels and order for this window.
+They don't expire. Once a folder has 1,024, the next one replaces the
+oldest choice for a chat that Axio can no longer find, or else for one that
+is only archived. Names and pins of the other chats are never replaced. To
+delete all of them for a project, choose **Settings → Names and pins…** and
+**Delete**. Open chats keep theirs until you close the window.
 
-After restarting, open the same folder and choose **Load saved chats**.
-Remembered pins appear first, including older sessions. Search by a
-custom name or open **Archived chats** to find a hidden chat.
+Pinned chats are listed as soon as you open their folder. Choose **Load
+saved chats** for the others. Search by a custom name or open **Archived
+chats** to find a hidden chat.
 Use **Older chats** and **Newer chats** to browse this folder's history
 or saved search results in pages of 50. Pins from other pages can add
 rows. Open and archived sessions count toward the page size and are
@@ -1584,9 +1882,37 @@ To continue in the CLI, choose **Copy ID** from the title menu and use
 `axio --session ID` in the same folder. The CLI uses its own permission
 settings when you resume there.
 
+## Delete a chat
+
+Open the chat and choose **… → Delete…**, or **Delete chat…** in Commands.
+Axio looks at what the chat holds and asks first. **Keep chat** is the
+default. The question names:
+
+- its turns, pictures and saved command output,
+- an unsent message and queued follow-ups, which go too,
+- the files in which Axio can still undo a change of this chat. It can't
+  afterwards. The files in your project stay as they are.
+
+This can't be undone. Axio also forgets the chat's name, pin, draft and
+queue copies and its place in the lists of recent and saved chats. A
+picture or file version that another chat uses stays. Your provider can
+still have a copy of what you sent, and so can your own backups.
+
+Stop a chat that is at work first. If the chat changed after you were
+asked, or another program uses it, nothing is deleted. If your computer
+stops in the middle, the chat is either still there or gone. A chat that
+is still there can have lost its name, pin, draft and queue copies. Axio
+removes what is left of one that is gone the next time it starts.
+
+A damaged chat can't be opened here. Delete it with
+[`axio sessions delete ID`](../README.md#sessions). A name, draft or
+queued follow-ups that Axio Desktop keeps for a chat stay when you delete
+it that way. If the chat is still open here, **Delete…** clears them.
+
 ## Queue follow-ups
 
-While a turn runs, write the next prompt and choose **Queue**. Axio
+While a turn runs, write the next prompt and choose **Queue**, or press
+⌘Return or Ctrl+Enter, which queues while this chat works. Axio
 sends it when the turn finishes, then sends the rest in order, one per
 turn. This goes on while you work in another chat or project, and your
 current draft stays where it is. Each message uses the model and
@@ -1711,9 +2037,10 @@ While Axio is closed:
 - Nothing appears on screen, and Axio does not keep the computer awake.
 
 The next launch opens **Activity** with every turn that went on or ended
-meanwhile: finished, waiting for your answer, stopped, or cut off. A turn
-that was cut off during an action says that it may have partly run. Axio
-never runs it again by itself. Choose a turn to open its project and chat.
+meanwhile: finished, waiting for your answer, stopped, or cut off. That
+includes one that ended while Axio was still asking you. A turn that was
+cut off during an action says that it may have partly run. Axio never
+runs it again by itself. Choose a turn to open its project and chat.
 Earlier messages in that chat appear once the turn ends.
 
 If Axio crashes or is forced to quit, nobody has chosen what happens next.
@@ -1930,7 +2257,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Close the open pane, or the window | ⌘W or ⇧⌘W |
 | Toggle Files or Changes | ⌘1 or ⌘2 |
 | Switch Git worktrees | ⇧⌘X or Ctrl+Shift+X |
-| Review a prompt before sending | ⌘Return |
+| Send a prompt, or queue it while this chat works | ⌘Return |
 | See agent activity | ⇧⌘A |
 | Visit the next pending review | ⌥⌘A |
 | Visit the next unread reply | ⌥⌘U |
@@ -2004,9 +2331,10 @@ jobs that ignore hangup may survive closing the window.
 ## Limits
 
 - Each chat displays up to 100 new turns, with a 4 MiB limit per message
-  or event, and lists up to 128 tool steps per turn with up to 2,000
-  lines and 64 KB of output each. Failure details read the first 16 KiB
-  of the engine's error output. Each page of saved history displays up
+  or event. A longer event ends the turn as **Event too long**. A chat
+  lists up to 128 tool steps per turn with up to 2,000 lines and 64 KB
+  of output each. Failure details read the first 16 KiB of the engine's
+  error output. Each page of saved history displays up
   to 200 parts and 128 KiB of text. The CLI still reads the log for each
   page. A read taking over 20 seconds times out. To keep drafts across
   restarts, save copies, opt in to project recovery or choose to open
@@ -2035,9 +2363,10 @@ jobs that ignore hangup may survive closing the window.
 
 Run `./desktop/check.sh` from the repository root after fetching dependencies.
 It uses a temporary target by default and runs formatting, Clippy, builds
-and tests including the offline voice demo. macOS also verifies the
+and tests, also with the voice controls. macOS also verifies the
 development signature and the licences of the app's dependencies, and
-runs the portable text and voice tests. The tests use real local shells and a scripted provider with isolated settings.
+runs the portable text and voice tests. The tests use real local shells
+and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
 Run `./desktop/check.sh --window` in a graphical session for editor
@@ -2054,6 +2383,8 @@ It clicks buttons that go away, such as **Refresh**, **Combine separate
 edits** and **Hide sidebar**, and saves by shortcut after each. It checks
 that a refresh never takes the keyboard from the prompt, the terminal, a
 picker or a button that is still there.
+It signs in to ChatGPT with a made-up tool in place of the browser: called
+off, declined, approved and still open when the app ends.
 The trial switches between two disposable worktrees, checks separate
 drafts and edits, compares with a local branch and rejects stale choices.
 It also reviews a past commit, checks that Git writes are unavailable
@@ -2115,6 +2446,9 @@ It also checks terminal selection during small trackpad movements and measures t
 controls in a 470-pixel-high window at three text sizes.
 The native macOS Quit test uses a disposable
 window that first refuses and then accepts a system quit request.
+Another process sends made-up pictures in two chats and deletes both, by
+way of a kept chat, a turn at work and a chat that another program uses. It
+then searches everything Axio saved for what the first one held.
 Two launches without project arguments test recent
 projects, recovery, delayed chat loading, file focus and forgotten shortcuts.
 Another process pages through 53 sessions made with the bundled CLI,
@@ -2130,6 +2464,9 @@ Six launches in a row quit and start the app with two projects. They
 check the choice, the order, the open saved chat, tabs, file edits and
 drafts, then end one process without closing it, remove a folder, start a
 second copy, start with a folder and delete the copies.
+Another lets an agent write while Changes is open, reads three edits in a
+file of 3,000 lines, stages and commits them, and checks the reason shown
+for a file with a line that is too long.
 Six more leave agents at work. They cancel the question, keep two agents
 working while both programs are replaced, end the app in the middle of a
 turn, stop an agent and let the platform end the app. The script checks
@@ -2148,6 +2485,10 @@ without a desktop,
 use `xvfb-run -a ./desktop/check.sh --window` with Xvfb, xauth, fonts and
 a Vulkan driver such as Mesa's software renderer. On macOS this command
 exercises the Rust views separately from the regular AppKit checks.
+
+Another trial dictates. It asks for the speech model, receives a made-up
+one of four bytes, holds the key with made-up sound and scripted words
+and removes the model again. It uses no microphone and no network.
 
 Run `./desktop/check.sh --voice-window` in a graphical session to test
 switching between the agent and local voice controls and saving voice

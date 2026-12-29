@@ -10,6 +10,7 @@
 @end
 
 void axio_text_changed(void *context, bool edited) {}
+bool axio_names_picture(const char *path) { return strstr(path,".png")!=NULL; }
 
 static void load(void *view, const char *value, int mode, const char *key) {
     axio_text_set(view, value, strlen(value), mode, strlen(value), key);
@@ -385,15 +386,19 @@ int main(void) {
 
         load(chat, "local", 0, "scratchpad");
         axio_text_focus(chat);
+        expect(axio_draft_insert(chat, axio_draft_stamp(chat), " words", 6) &&
+            shows(chat, @"local words"), "the scratchpad refused dictated words");
+        load(chat, "local", 1, "source file");
+        axio_text_focus(chat);
         expect(!axio_draft_stamp(chat) && !axio_draft_insert(chat, 1, "bad", 3),
-            "scratchpad allowed as a prompt");
+            "a source file took dictated words");
         load(chat, "Hold here", 3, "words");
-        expect(axio_dictate(chat, axio_draft_stamp(chat), "explain this.", 13), "dictation failed");
-        expect(shows(chat, @"Hold here explain this."), "dictation ran words together");
+        expect(axio_draft_insert(chat, axio_draft_stamp(chat), " explain this.", 14), "dictation failed");
+        expect(shows(chat, @"Hold here explain this."), "dictation lost its place");
         undo(chat);
         expect(shows(chat, @"Hold here"), "separator must undo with the words");
         textView(chat).selectedRange=NSMakeRange(5,4);
-        expect(axio_dictate(chat, axio_draft_stamp(chat), "there", 5), "replace failed");
+        expect(axio_draft_insert(chat, axio_draft_stamp(chat), "there", 5), "replace failed");
         expect(shows(chat, @"Hold there"), "selection replacement added a space");
 
         load(chat, "A", 3, "typing");

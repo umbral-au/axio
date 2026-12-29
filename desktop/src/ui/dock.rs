@@ -14,7 +14,8 @@ pub(super) fn divider(cx: &mut Context<Axio>) -> impl IntoElement {
         .on_drag(ResizeDock, |_, _, _, cx| cx.new(|_| gpui::EmptyView))
         .on_drag_move::<ResizeDock>(cx.listener(
             |app, ev: &gpui::DragMoveEvent<ResizeDock>, window, cx| {
-                app.dock_width = window.viewport_size().width - ev.event.position.x - px(10.);
+                let right = window.viewport_size().width - px(10.);
+                app.dock_width = Some(right - ev.event.position.x);
                 cx.notify();
             },
         ))
@@ -647,6 +648,7 @@ impl Axio {
                     cx,
                 ))
             })
+            .when_some(p.commit_refusal(), |s, why| s.child(muted(why)))
             .when(outdated && !clean, |s| {
                 s.child(
                     muted("Snapshot may be out of date. Refresh to compare again.")
@@ -813,6 +815,8 @@ impl Axio {
                         Command::IndexFile(std::sync::Arc::new(target)),
                         cx,
                     ));
+                } else if let Some(why) = p.index_refusal() {
+                    actions = actions.child(muted(why).min_w_0());
                 }
                 if let Some(target) = p.patch_target(self.index) {
                     actions = actions.child(button(
@@ -823,6 +827,9 @@ impl Axio {
                         cx,
                     ));
                 }
+                #[cfg(feature = "window-trial")]
+                let actions =
+                    actions.on_children_prepainted(window_trial::interaction::measure_actions);
                 entry = entry.child(actions);
                 let page = p.patch_page();
                 let summary = file.pages.summary(page);
@@ -977,6 +984,30 @@ impl Project {
         if let Some(row) = self.patch.and_then(|file| list.bounds_for_item(file + 1)) {
             list.set_offset(gpui::point(px(0.), list.bounds().top() - row.top()));
         }
+    }
+
+    /// Opens or closes a file. Its row stays under the pointer even when a file
+    /// open above it closes. A row in the lower half goes to the top, so that
+    /// the change has room.
+    pub fn open_row(&mut self, file: usize) {
+        let list = &self.change_scroll;
+        let place = |file: usize| list.bounds_for_item(file + 1);
+        let above = self.patch.filter(|open| *open < file).and_then(place);
+        let (view, offset, row) = (list.bounds(), list.offset().y, place(file));
+        self.toggle_patch(file);
+        let (Some(row), true) = (row, self.patch == Some(file)) else {
+            return;
+        };
+        let shown = row.top() + offset - view.top();
+        let kept = if (px(0.)..view.size.height / 2.).contains(&shown) {
+            shown
+        } else {
+            px(0.)
+        };
+        // Closed rows are all as high as this one.
+        let closes = above.map_or(px(0.), |open| open.size.height - row.size.height);
+        let top = view.top() + kept - (row.top() - closes);
+        self.change_scroll.set_offset(gpui::point(px(0.), top));
     }
 
     /// The files whose place on screen matters, the most important first. At

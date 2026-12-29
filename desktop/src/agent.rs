@@ -1,6 +1,7 @@
 // The shipped Axio executable owns credentials, project policy, tools and
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
+use crate::pictures::{Message, Picture};
 use serde_json::Value;
 use std::{
     io,
@@ -22,18 +23,21 @@ pub(crate) mod redact;
 #[path = "../../src/ask/review_text.rs"]
 pub(super) mod review_text;
 pub use redact::redact;
-use review_text::{DECLINED, NOTED};
+use review_text::{DECLINED, INVISIBLE, NOTED, PREVIEW_LIMIT, TOO_LONG};
 
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
 const LIMIT: usize = 4 * 1024 * 1024;
+// JSON can escape every byte of the longest change, beside a path and an id.
+const _: () = assert!(2 * PREVIEW_LIMIT + 64 * 1024 < LIMIT);
 /// The steps a turn lists. Later ones are only counted.
 pub const STEPS: usize = 128;
 // This many finished reads and searches in a row still show line by line.
 const FEW: usize = 5;
 const INVALID: &str = "Invalid engine stream";
 const UNREADABLE: &str = "From another version of Axio";
+const OVERLONG: &str = "Event too long";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -47,8 +51,8 @@ impl Mode {
     pub fn label(self) -> &'static str {
         match self {
             Mode::ReadOnly => "Read only",
-            Mode::Review => "Asks before each action",
-            Mode::Alone => "Works without asking",
+            Mode::Review => "Review actions",
+            Mode::Alone => "Work without asking",
         }
     }
 }
@@ -96,6 +100,54 @@ fn declined(reason: &Value) -> bool {
     })
 }
 
+// What a refusal of a change that nobody could review means for the user. The
+// engine's own words tell the model what to do.
+fn unreviewable(reason: &Value) -> Option<&'static str> {
+    match reason.as_str()? {
+        TOO_LONG => Some(
+            "Axio blocked a change that is too long to review in full. Ask for it in smaller parts, or choose Work without asking for this chat.",
+        ),
+        INVISIBLE => Some(
+            "Axio blocked a change with characters that do not show on screen, such as zero-width spaces. Check the original text before you make this change by hand.",
+        ),
+        _ => None,
+    }
+}
+
+const READ_ONLY: &str = "This turn was Read only, so Axio blocked what would change something.";
+
+// Whether the app's own rules for a Read only turn refused the call.
+fn only_reads(refusal: &Value) -> bool {
+    let tool = refusal["tool"].as_str().unwrap_or_default();
+    matches!(tool, "shell" | "write_file" | "edit_file")
+        && refusal["reason"].as_str() == Some(&format!("the rule deny {tool} forbids it"))
+}
+
+// Why Axio blocked a call, for the user. The call's output tells the model.
+fn blocked(refusal: &Value, read_only: bool) -> String {
+    if let Some(why) = unreviewable(&refusal["reason"]) {
+        return why.into();
+    }
+    if read_only && only_reads(refusal) {
+        return if refusal["tool"] == "shell" {
+            "This turn was Read only, so the command did not run."
+        } else {
+            "This turn was Read only, so the file was not changed."
+        }
+        .into();
+    }
+    let reason = refusal["reason"].as_str().unwrap_or_default();
+    let more = if refusal["decision"] == "deny" {
+        ""
+    } else {
+        ", and this turn could not ask you"
+    };
+    redact::output(
+        &format!("Axio blocked this: {reason}{more}."),
+        std::env::home_dir().as_deref(),
+    )
+}
+
 // The engine's error output repeats each refusal's reason. The user's note is
 // for the model, so it must not be classified or shown as a diagnostic.
 fn without_notes(text: &str) -> String {
@@ -118,8 +170,12 @@ pub struct Step {
     pub(crate) id: u64,
     pub(crate) call_id: String,
     pub(crate) declined: bool,
+    // Why Axio blocked it, in words for the user.
+    pub(crate) blocked: Option<String>,
     // Waiting for the user's approval, without which it cannot run.
     pub(crate) held: bool,
+    // It ran because the user had allowed the same command in this chat.
+    pub(crate) unasked: bool,
     pub result: &'static str,
     // As `redact::output` keeps it.
     pub output: String,
@@ -130,8 +186,47 @@ pub struct Step {
     pub(crate) folded: bool,
     // The user asked for the opposite of what a step shows by itself.
     pub(crate) flipped: bool,
+    /// What a web search found, or the one page it opened.
+    pub pages: Vec<Page>,
 }
+
+/// A page on the web, whose title and address its owner chose.
+#[derive(Debug, Clone)]
+pub struct Page {
+    pub url: String,
+    pub title: String,
+    pub host: String,
+}
+impl Page {
+    // The engine sends only plain web addresses. The host is what the user
+    // goes by, so anything else is left out here too.
+    fn parse(v: &Value) -> Option<Self> {
+        let url = v["url"].as_str()?;
+        let rest = (url.strip_prefix("https://")).or_else(|| url.strip_prefix("http://"))?;
+        let host = rest.split(['/', '?', '#']).next()?;
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':');
+        if !host.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || !host.chars().all(plain)
+            || !url.chars().all(|c| c.is_ascii_graphic())
+        {
+            return None;
+        }
+        Some(Self {
+            url: url.into(),
+            title: one_line(v["title"].as_str().unwrap_or_default(), 100),
+            host: host.strip_prefix("www.").unwrap_or(host).into(),
+        })
+    }
+}
+
 impl Step {
+    /// How many pages a web search shows by itself.
+    pub const PAGES: usize = 3;
+
+    /// Whether a web search lists all of its pages.
+    pub fn listed(&self) -> bool {
+        self.flipped && self.pages.len() > Self::PAGES
+    }
     pub fn searched(&self) -> bool {
         matches!(self.name, "Find files" | "Search files")
     }
@@ -152,7 +247,8 @@ impl std::hash::Hash for Step {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         (self.name, &self.target, &self.file, self.id).hash(state);
         (self.result, self.output.len(), self.all).hash(state);
-        (self.folded, self.flipped).hash(state);
+        (self.folded, self.flipped, self.unasked).hash(state);
+        self.pages.len().hash(state);
     }
 }
 
@@ -171,10 +267,20 @@ pub struct Review {
     pub request: u64,
     pub path: String,
     pub preview: String,
+    /// How many lines of a change `preview` leaves out.
+    omitted: u64,
     pub open: bool,
 }
 
 impl Review {
+    /// Says how much of the change cannot be shown, unless all of it is here.
+    pub fn missing(&self) -> Option<String> {
+        match self.omitted {
+            0 => None,
+            1 => Some("1 more line is not shown.".into()),
+            n => Some(format!("{} more lines are not shown.", grouped(n))),
+        }
+    }
     pub fn shell(&self) -> bool {
         self.path.is_empty()
     }
@@ -185,14 +291,21 @@ impl Review {
             request: 1,
             path: path.into(),
             preview: preview.into(),
+            omitted: 0,
             open: false,
         }
     }
     fn parse(v: &Value, expected: u64) -> Result<Self, ()> {
         let path = v["path"].as_str().ok_or(())?;
-        let preview = v["preview"].as_str().ok_or(())?;
+        let (preview, omitted) = match (&v["preview"], &v["part"], &v["omitted"]) {
+            (Value::String(whole), Value::Null, Value::Null) => (whole, 0),
+            (Value::Null, Value::String(part), omitted) if !path.is_empty() => {
+                (part, omitted.as_u64().filter(|&n| n > 0).ok_or(())?)
+            }
+            _ => return Err(()),
+        };
         if v["request"] != expected
-            || preview.len() > 32768
+            || preview.len() > PREVIEW_LIMIT
             || !review_text::visible(preview, !path.is_empty())
             || path.len() > 512
             || (!path.is_empty() && !review_text::visible(path, false))
@@ -209,10 +322,16 @@ impl Review {
             request: expected,
             path: path.into(),
             preview: preview.into(),
+            omitted,
             open: false,
         })
     }
 }
+
+/// Every word that `Answer::label` has.
+pub const LABELS: [&str; 7] = [
+    "Done", "Errors", "Stopped", "Declined", "Blocked", "Unknown", "Failed",
+];
 
 #[derive(Default)]
 pub struct Answer {
@@ -221,6 +340,11 @@ pub struct Answer {
     // The visible step list is capped. Approvals beyond it still need a result.
     approved: std::collections::BTreeSet<String>,
     pub prompt: String,
+    /// The sizes of the pictures that went with it.
+    pub shown: Vec<(u32, u32)>,
+    /// The pictures themselves, while this is the latest turn and this
+    /// window sent it.
+    pub pictures: Vec<Picture>,
     pub text: String,
     pub status: &'static str,
     pub tools: Vec<Step>,
@@ -229,6 +353,8 @@ pub struct Answer {
     pub review: Option<Review>,
     last_request: u64,
     receipt: Option<String>,
+    // The app started it with rules that only let it read.
+    read_only: bool,
     // An action was refused, by the user or by a rule.
     refused: bool,
     // The user asked for a stop, even if the turn completed first.
@@ -277,7 +403,18 @@ impl Answer {
             && !self.stopped
             && self.notice.is_empty()
     }
-    /// How the turn ended, in the word a chat's row has room for.
+    /// The state in the conversation, which names a refusal as a chat's row does.
+    pub fn state(&self) -> &'static str {
+        match self.status {
+            "Tool refused" => self.label(),
+            status => status,
+        }
+    }
+    /// Whether nothing but being Read only kept this turn from its actions.
+    pub fn only_read(&self) -> bool {
+        self.why == Some(READ_ONLY)
+    }
+    /// How the turn ended, in the word a chat's row has room for. One of `LABELS`.
     pub fn label(&self) -> &'static str {
         match self.status {
             "Complete" => "Done",
@@ -391,7 +528,7 @@ impl Answer {
             let count = steps.iter().take_while(|step| step.folded).count();
             let open = steps[..count].iter().any(|step| step.flipped);
             steps[..count].iter_mut().for_each(|s| s.flipped = !open);
-        } else if steps[0].output.is_empty() {
+        } else if steps[0].output.is_empty() && steps[0].pages.len() <= Step::PAGES {
             return false;
         } else {
             steps[0].flipped = !steps[0].flipped;
@@ -474,6 +611,46 @@ impl Answer {
                     self.unlisted.push(id);
                 }
             }
+            "item.started" if v["item"]["type"] == "web_search" => {
+                self.status = "Searching the web";
+                let id = v["id"].as_u64().ok_or(())?;
+                if self.tools.len() < STEPS {
+                    self.tools.push(Step {
+                        name: "Web search",
+                        id,
+                        ..Default::default()
+                    });
+                } else {
+                    self.unlisted.push(id);
+                }
+            }
+            "item.completed" if v["item"]["type"] == "web_search" => {
+                let (id, item) = (v["id"].as_u64().ok_or(())?, &v["item"]);
+                // It runs in the next reply, which has a step for it.
+                if item["status"] == "later" {
+                    self.tools.retain(|s| s.id != id);
+                    self.unlisted.retain(|other| *other != id);
+                } else if let Some(step) = self.tools.iter_mut().find(|s| s.id == id) {
+                    let pages = item["sources"].as_array().map_or(&[][..], Vec::as_slice);
+                    step.pages = pages.iter().filter_map(Page::parse).collect();
+                    // It left this machine, so all of it shows. The engine
+                    // bounds it and marks what it had to cut.
+                    step.target = one_line(item["query"].as_str().unwrap_or_default(), LIMIT);
+                    if step.target.is_empty() && item["status"] == "done" {
+                        step.name = "Web page";
+                        step.target = match &step.pages[..] {
+                            [page] => page.url.split_once("://").map_or("", |(_, rest)| rest),
+                            _ => "address not given",
+                        }
+                        .into();
+                    }
+                    step.result = match item["status"].as_str() {
+                        Some("done") => "Done",
+                        _ => "Failed",
+                    };
+                }
+                self.status = "Thinking";
+            }
             // The arguments are complete only once the call is.
             "item.completed" if v["item"]["type"] == "tool_call" => {
                 let id = v["id"].as_u64().ok_or(())?;
@@ -547,7 +724,11 @@ impl Answer {
                         _ => return Err(()),
                     };
                     // A declined call's output only repeats that to the model.
-                    if !step.declined && (step.name == "Shell requested" || step.result != "Done") {
+                    if let Some(why) = step.blocked.take() {
+                        step.output = why;
+                    } else if !step.declined
+                        && (step.name == "Shell requested" || step.result != "Done")
+                    {
                         step.output = redact::output(
                             item["output"].as_str().unwrap_or_default(),
                             std::env::home_dir().as_deref(),
@@ -572,6 +753,7 @@ impl Answer {
                     .find(|s| s.call_id == call && s.result.is_empty())
                 {
                     step.declined = declined(&v["reason"]);
+                    step.blocked = (!step.declined).then(|| blocked(&v, self.read_only));
                 }
             }
             // A reply that is sent again voids its text and the calls it
@@ -647,6 +829,14 @@ impl Answer {
                     "Tool refused" if declined > 0 => Some(
                         "Some actions did not run. You declined at least one, and Axio blocked another.",
                     ),
+                    "Tool refused" => {
+                        let why = |refusal: &Value| match unreviewable(&refusal["reason"]) {
+                            None if self.read_only && only_reads(refusal) => Some(READ_ONLY),
+                            why => why,
+                        };
+                        let first = why(&refusals[0]);
+                        first.filter(|_| refusals.iter().all(|refusal| why(refusal) == first))
+                    }
                     _ => None,
                 };
                 if outcome == "Turn failed" {
@@ -785,6 +975,11 @@ fn spent(usage: &Value, cost: &Value) -> String {
         let unit = if parts.is_empty() { " tokens" } else { "" };
         parts.push(format!("{}{unit} out", grouped(output)));
     }
+    match count("web_searches").unwrap_or_default() {
+        0 => {}
+        1 => parts.push("1 web search".into()),
+        n => parts.push(format!("{} web searches", grouped(n))),
+    }
     if cost["source"] == "estimate"
         && let Some(usd) = cost["usd"].as_f64().filter(|n| (0. ..1e9).contains(n))
     {
@@ -847,6 +1042,9 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
             "The agent finished, but at least one tool failed. Check each result, including any retry."
         }
         (INVALID, _) => "The engine sent output that this app could not read.",
+        (OVERLONG, _) => {
+            "The engine sent an event that is too long for this app to read, so Axio ended the turn. Check the project before you try again."
+        }
         (UNREADABLE, _) => {
             "A different version of Axio ran this turn, so this one cannot show its steps."
         }
@@ -863,14 +1061,31 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
     }
 }
 
+/// The cause of a failed turn that a saved key can fix.
+pub const NO_KEY: &str = "The provider has no usable API key.";
+const SIGNED_OUT: &str = "You are not signed in to ChatGPT. Sign in, then send your message again.";
+const REFUSED: &str = "ChatGPT did not accept the saved sign-in. Sign in again.";
+const UNLISTED: &str = "This ChatGPT account does not list the chosen model. Choose another, or sign in again to refresh the list.";
+/// The causes that signing in to ChatGPT can fix.
+pub const NO_SIGN_IN: [&str; 3] = [SIGNED_OUT, REFUSED, UNLISTED];
+
 // Problems the engine names in its result, or on stderr before the turn
 // begins, said plainly with what to do. The first match wins: a missing model
 // also mentions signing in, and a used-up quota is not a missing key.
 fn hint(text: &str) -> Option<&'static str> {
-    const SIGNED_OUT: &str = "You are not signed in. Run axio auth login chatgpt in the terminal.";
-    const NO_KEY: &str =
-        "The provider has no usable API key. Run axio auth set PROVIDER in the terminal.";
-    const HINTS: [(&str, &str); 18] = [
+    const HINTS: [(&str, &str); 21] = [
+        (
+            "It had searched the web",
+            "The reply broke off after it searched the web. Axio did not send your message again, because searches cost money or use up your plan. Send it again if you want to.",
+        ),
+        (
+            "The model began another web search",
+            "The model began more than the 5 web searches that one message may use, so Axio stopped the reply. Ask again with a narrower question, or switch web search off for this chat.",
+        ),
+        (
+            "may not offer web search",
+            "The provider refused the request. This account or model may not offer web search. Switch it off for this chat, or choose another model.",
+        ),
         (
             "open for writing in another process",
             "Another Axio process has this chat open. Finish or close it there, then try again.",
@@ -879,10 +1094,7 @@ fn hint(text: &str) -> Option<&'static str> {
             "No model is configured",
             "No model is configured. Choose a model for this chat or set a default for Axio.",
         ),
-        (
-            "Choose a model from",
-            "This ChatGPT account does not list the chosen model. Choose another, or run axio auth login chatgpt in the terminal to refresh the list.",
-        ),
+        ("Choose a model from", UNLISTED),
         (
             "unsupported by the ChatGPT plan",
             "The ChatGPT plan does not support the chosen model or a feature it needs. Choose another model.",
@@ -899,10 +1111,7 @@ fn hint(text: &str) -> Option<&'static str> {
             "app limits",
             "The ChatGPT usage limit may have been reached. Review it at chatgpt.com/settings/usage.",
         ),
-        (
-            "ChatGPT authentication failed",
-            "ChatGPT did not accept the saved sign-in. Run axio auth login chatgpt in the terminal.",
-        ),
+        ("ChatGPT authentication failed", REFUSED),
         ("auth login", SIGNED_OUT),
         ("sign in", SIGNED_OUT),
         (
@@ -964,6 +1173,7 @@ struct Flight {
     over: Arc<AtomicBool>,
     events: Receiver<run::Output>,
     mode: Mode,
+    web: bool,
     // When it was sent, if an earlier window sent it.
     sent: Option<SystemTime>,
     // The last question the user had seen when they let the turn work without
@@ -1075,9 +1285,18 @@ pub struct Agent {
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
+    // The user switched web search on for this chat. Never saved, and never
+    // on while its turns work without asking.
+    web: bool,
+    // Commands the user allowed in this chat, word for word. Never saved.
+    allowed: Vec<String>,
     /// The provider the user agreed to send this folder's work to.
     pub consent: Option<String>,
     flight: Option<Flight>,
+    // Whether the user is being asked about closing, and the turn that ended
+    // since. They may not have seen its end when they answer.
+    asked: bool,
+    ended: Option<Flight>,
 }
 fn elapsed(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -1131,7 +1350,7 @@ impl Agent {
     }
     pub fn activity(&self) -> String {
         let last = self.history.last();
-        let mut status = last.map_or("Idle", |turn| turn.status).to_owned();
+        let mut status = last.map_or("Idle", Answer::state).to_owned();
         if self.held().is_some() && self.pending_review().is_none() {
             status.push_str(" · waits before its next change");
         } else if last.is_some_and(|turn| turn.notice == UNSETTLED) {
@@ -1164,20 +1383,18 @@ impl Agent {
         mut cmd: Command,
         mode: Mode,
         used: String,
-        prompt: &str,
+        message: impl Into<Message>,
     ) -> io::Result<()> {
-        if self.running()
-            || prompt.trim().is_empty()
-            || prompt.len() > 65536
-            || prompt.contains('\0')
-        {
+        let Message { text, pictures } = message.into();
+        if self.running() || text.trim().is_empty() || text.len() > 65536 || text.contains('\0') {
             return Err(io::Error::other(
                 "Use a non-empty prompt up to 64 KiB and wait for the current turn.",
             ));
         }
         let about = run::About {
             mode,
-            prompt: prompt.to_owned(),
+            prompt: text,
+            shown: pictures.iter().map(|p| (p.width, p.height)).collect(),
             project: cmd
                 .get_current_dir()
                 .map(Path::to_owned)
@@ -1185,9 +1402,10 @@ impl Agent {
             session: self.session.clone(),
             used,
             started: SystemTime::now(),
+            web_search: self.web && mode != Mode::Alone,
             known: true,
         };
-        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about)?;
+        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
         cmd.args(["--desktop-run", run.id()]);
         if let Some(id) = &self.session {
             cmd.args(["--session", id]);
@@ -1200,7 +1418,13 @@ impl Agent {
             .stderr(errors)
             .spawn();
         match child {
-            Ok(child) => self.follow(run, Some(child), about, Some(0)),
+            Ok(child) => {
+                self.follow(run, Some(child), about, Some(0))?;
+                if let Some(answer) = self.history.last_mut() {
+                    answer.pictures = pictures;
+                }
+                Ok(())
+            }
             Err(e) => {
                 run.remove();
                 Err(e)
@@ -1261,6 +1485,7 @@ impl Agent {
             over: over.clone(),
             events,
             mode: about.mode,
+            web: about.web_search,
             sent,
             kept,
             read: 0,
@@ -1279,15 +1504,20 @@ impl Agent {
                 .spawn(move || run::follow(lock, &dir, over, &tx))?;
         }
         self.forget_turn_files();
+        if let Some(answer) = self.history.last_mut() {
+            answer.pictures = Vec::new();
+        }
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
         self.last_update = 0;
         self.flight = Some(flight);
         self.history.push(Answer {
             prompt: about.prompt,
+            shown: about.shown,
             used: about.used,
             status: if about.known { "Starting" } else { UNREADABLE },
             root: about.project,
+            read_only: about.mode == Mode::ReadOnly,
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {
@@ -1398,22 +1628,36 @@ impl Agent {
         }
     }
 
+    /// Keeps the folder of a turn that ends while the user is asked about
+    /// closing. If Axio stays open after all, they can see how it ended.
+    pub fn ask(&mut self, asked: bool) {
+        self.asked = asked;
+        if !asked {
+            self.ended = None;
+        }
+    }
+
+    /// Leaves a turn that ended while the user was asked for the next launch
+    /// to show.
+    pub fn leave_ended(&mut self) {
+        self.ended.take().into_iter().for_each(Flight::leave);
+    }
+
     /// Stops following the running turn, which works on as `keep` recorded.
     pub fn leave(&mut self) {
-        if let Some(flight) = self.flight.take() {
-            flight.leave();
-        }
+        self.flight.take().into_iter().for_each(Flight::leave);
+        self.leave_ended();
     }
 
     /// Asks the running turn to stop and does not wait for it. Its folder
     /// stays for the next launch to read.
     pub fn quit(&mut self) {
-        if let Some(mut flight) = self.flight.take() {
-            if flight.stopped.is_none() {
-                flight.stop();
-            }
-            flight.leave();
+        if let Some(flight) = &mut self.flight
+            && flight.stopped.is_none()
+        {
+            flight.stop();
         }
+        self.leave();
     }
 
     /// What the running turn does about its next action, in a few words.
@@ -1431,22 +1675,107 @@ impl Agent {
         }
     }
 
-    /// Approves the waiting action of a turn that works alone. A question the
-    /// user was told would wait stays with them, and so does a change to a
-    /// file with unsaved edits, which they can lose.
-    pub fn approve_alone(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
-        if !self.alone() {
-            return false;
+    /// Records what the user lets this chat's turns do. Commands they allowed
+    /// before belong to the earlier choice. True if that switched web search
+    /// off: a page could try to make the model act, and nobody would be asked.
+    #[must_use]
+    pub fn agree(&mut self, mode: Mode) -> bool {
+        self.access = Some(mode);
+        self.allowed.clear();
+        mode == Mode::Alone && std::mem::take(&mut self.web)
+    }
+
+    /// Whether the running turn may search the web, or else the next one.
+    pub fn web_search(&self) -> bool {
+        self.flight.as_ref().map_or(self.web, |f| f.web)
+    }
+
+    /// Whether the user can switch it on or off. A chat whose model has no
+    /// such search only gets to switch it off.
+    pub fn offers_web_search(&self) -> bool {
+        let model = self.choice.model.as_deref();
+        self.access != Some(Mode::Alone)
+            && !self.running()
+            && (self.web || model.is_none_or(crate::choice::searches))
+    }
+
+    pub fn set_web_search(&mut self, on: bool) {
+        self.web = on && self.access != Some(Mode::Alone);
+    }
+
+    /// Switches web search off when the model the user chose after `before`
+    /// pays for it in another way than the one they agreed to. True if so.
+    #[must_use]
+    pub fn search_ends(&mut self, before: &crate::choice::Choice) -> bool {
+        let plan = before.on_plan();
+        plan.is_some() && plan != self.choice.on_plan() && std::mem::take(&mut self.web)
+    }
+
+    /// How many commands run in this chat without a question, in words.
+    pub fn allowed(&self) -> Option<String> {
+        match self.allowed.len() {
+            0 => None,
+            1 => Some("1 command allowed".into()),
+            n => Some(format!("{n} commands allowed")),
         }
+    }
+
+    /// Asks about every command again.
+    pub fn forget_allowed(&mut self) {
+        self.allowed.clear();
+    }
+
+    /// Approves the waiting command like `decide`, and the same command in
+    /// this chat from now on.
+    pub fn allow_command(&mut self, id: u64, request: u64) -> bool {
+        let command = match self.pending_review() {
+            Some((_, review)) if review.shell() => review.preview.clone(),
+            _ => return false,
+        };
+        let approved = self.decide(id, request, true);
+        if approved {
+            self.allowed.push(command);
+        }
+        approved
+    }
+
+    /// Approves the waiting action if the user needs no question about it. The
+    /// turn works alone, or they allowed this command in this chat and the
+    /// turn cannot search the web. A question
+    /// they were told would wait stays with them, and so does a change to a
+    /// file with unsaved edits, which they can lose.
+    pub fn approve_unasked(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
         let Some((run, review)) = self.pending_review() else {
             return false;
         };
         let request = review.request;
-        if self.waits(request) || !review.shell() && unsaved(&review.path) {
+        let alone = self.alone();
+        let agreed = if alone {
+            !self.waits(request) && (review.shell() || !unsaved(&review.path))
+        } else {
+            // A web page can try to make the model run one of them.
+            !self.web_search()
+                && self.held().is_none()
+                && review.shell()
+                && self.allowed.contains(&review.preview)
+        };
+        if !agreed {
             return false;
         }
+        let call = review.call.clone();
         self.show_review(run, request, true);
-        self.decide(run, request, true)
+        let approved = self.decide(run, request, true);
+        if approved && !alone {
+            let steps = self
+                .history
+                .last_mut()
+                .into_iter()
+                .flat_map(|a| &mut a.tools);
+            for step in steps.filter(|s| call.as_ref() == Some(&s.call_id)) {
+                step.unasked = true;
+            }
+        }
+        approved
     }
 
     pub fn pending_review(&self) -> Option<(u64, &Review)> {
@@ -1554,7 +1883,12 @@ impl Agent {
                     self.last_update = seconds;
                     answer.see_answer(&f.run);
                     if answer.event(&line).is_err()
-                        || (answer.review.is_some() && f.mode == Mode::ReadOnly)
+                        || answer.review.as_ref().is_some_and(|review| match f.mode {
+                            Mode::ReadOnly => true,
+                            // A person only approves what they can see in full.
+                            Mode::Review => review.omitted > 0,
+                            Mode::Alone => false,
+                        })
                         || (self.session.is_some()
                             && answer.session.is_some()
                             && self.session != answer.session)
@@ -1640,7 +1974,7 @@ impl Agent {
                     if let Some(took) = f.sent.and_then(|sent| f.run.lasted(sent)) {
                         self.elapsed_seconds = took.as_secs();
                     }
-                    self.flight = None;
+                    self.ended = self.flight.take().filter(|_| self.asked);
                     return true;
                 }
             }

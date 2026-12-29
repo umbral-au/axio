@@ -47,6 +47,9 @@ fn run_raw(
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+/// The longest change that a person is asked about.
+pub(super) const PREVIEW: usize = 1 << 20;
+
 fn write() -> Value {
     json!({"tool_call":{"id":"file","name":"write_file","arguments":{"path":"task.txt","content":"green\n"}}})
 }
@@ -304,7 +307,6 @@ fn edit_after_read_shows_the_actual_diff_and_rechecks_the_base() {
 fn unreviewable_changes_and_background_commands_are_refused() {
     for call in [
         json!({"id":"w","name":"write_file","arguments":{"path":".hidden","content":"no"}}),
-        json!({"id":"w","name":"write_file","arguments":{"path":"task.txt","content":"x".repeat(32770)}}),
         json!({"id":"c","name":"shell","arguments":{"command":"echo hi","background":true}}),
         json!({"id":"c","name":"shell","arguments":{"command":"echo hi\necho bye"}}),
         json!({"id":"c","name":"shell","arguments":{"command":"echo \u{202e}hi"}}),
@@ -337,6 +339,65 @@ fn review_shows_line_endings_and_all_changed_lines_or_refuses() {
     });
     assert!(events.iter().any(|e| e["type"] == "desktop.review"));
     assert!(!w.work().join("task.txt").exists());
+}
+
+/// Calls that replace the one long line of `task.txt`, whose diff is `size`
+/// bytes long. JSON escapes every byte of the line.
+fn long_change(w: &Workspace, size: usize) -> (Value, String) {
+    let rest = "--- a/task.txt\n+++ b/task.txt\n@@ -1 +1 @@\n-\n+green\n".len();
+    let line = "\"\\".repeat(size / 2)[..size - rest].to_owned();
+    w.put("work/task.txt", &format!("{line}\n"));
+    let read =
+        json!({"tool_call":{"id":"read","name":"read_file","arguments":{"path":"task.txt"}}});
+    (json!([read, write()]), line)
+}
+
+#[test]
+fn a_long_change_is_reviewed_whole_up_to_the_limit() {
+    let w = Workspace::new();
+    let (calls, line) = long_change(&w, PREVIEW);
+    let mut asked = 0;
+    let events = run(&w, calls, &[], |event| {
+        asked += 1;
+        let diff = event["preview"].as_str().expect("a whole preview");
+        assert_eq!(diff.len(), PREVIEW);
+        assert!(diff.ends_with(&format!("-{line}\n+green\n")));
+        assert!(event["omitted"].is_null() && event["part"].is_null());
+        Some(json!({"request":1,"allow":true}))
+    });
+    assert_eq!(asked, 1, "refused: {}", output(&events, "file"));
+    assert_eq!(result(&events)["outcome"], "completed");
+    assert_eq!(
+        fs::read_to_string(w.work().join("task.txt")).unwrap(),
+        "green\n"
+    );
+}
+
+#[test]
+fn a_refused_change_says_why_and_what_would_work() {
+    let mut hidden = write();
+    hidden["tool_call"]["arguments"]["content"] = json!("fine\n\u{2764}\u{fe0f}\n");
+    for (long, why, next) in [
+        (true, "too long", "in smaller parts"),
+        (false, "characters that do not show", "without them"),
+    ] {
+        let w = Workspace::new();
+        let calls = if long {
+            long_change(&w, PREVIEW + 1).0
+        } else {
+            json!([hidden])
+        };
+        let events = run(&w, calls, &[], |_| {
+            panic!("asked about what nobody can see in full")
+        });
+        let kept = fs::read_to_string(w.work().join("task.txt")).ok();
+        assert_eq!(kept.is_some_and(|text| text.len() > PREVIEW / 2), long);
+        let told = output(&events, "file");
+        assert!(told.contains(why) && told.contains(next), "{told}");
+        assert!(!told.contains("Do not try"), "{told}");
+        let reason = result(&events)["refusals"][0]["reason"].clone();
+        assert!(reason.as_str().unwrap().contains(why), "{reason}");
+    }
 }
 
 fn turn_request(w: &Workspace, frame: Value) -> Output {

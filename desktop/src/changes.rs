@@ -4,12 +4,14 @@
 pub mod branches;
 pub mod commit;
 pub mod history;
+mod lines;
 mod navigation;
 mod pages;
 pub mod review;
 pub mod stage;
 pub mod worktrees;
 mod write;
+pub(crate) use lines::line_edits;
 #[cfg(test)]
 use navigation::numbered;
 pub use navigation::{CommentTarget, Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget};
@@ -33,7 +35,6 @@ const BUDGET: usize = 32 * 1024 * 1024;
 const PATCHES: usize = 8 * 1024 * 1024;
 const LISTING: usize = 16 * 1024 * 1024;
 const FILES: usize = 500;
-const CELLS: usize = 2_000_000;
 const CONTEXT: usize = 3;
 const TIME: Duration = Duration::from_secs(10);
 
@@ -1045,74 +1046,6 @@ fn git(
     }
 }
 
-pub(super) fn line_edits<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(u8, &'a str)> {
-    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    let end = a[start..]
-        .iter()
-        .rev()
-        .zip(b[start..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let (x, y) = (&a[start..a.len() - end], &b[start..b.len() - end]);
-    let mut ops: Vec<(u8, &str)> = a[..start].iter().map(|l| (b' ', *l)).collect();
-    if !x.is_empty() && !y.is_empty() && x.len().saturating_mul(y.len()) <= CELLS {
-        // Longest common subsequence over the changed middle.
-        let w = y.len() + 1;
-        let mut table = vec![0u32; (x.len() + 1) * w];
-        for i in (0..x.len()).rev() {
-            for j in (0..y.len()).rev() {
-                table[i * w + j] = if x[i] == y[j] {
-                    table[(i + 1) * w + j + 1] + 1
-                } else {
-                    table[(i + 1) * w + j].max(table[i * w + j + 1])
-                };
-            }
-        }
-        let (mut i, mut j) = (0, 0);
-        while i < x.len() || j < y.len() {
-            if i < x.len() && j < y.len() && x[i] == y[j] {
-                ops.push((b' ', x[i]));
-                (i, j) = (i + 1, j + 1);
-            } else if j == y.len()
-                || (i < x.len() && table[(i + 1) * w + j] >= table[i * w + j + 1])
-            {
-                ops.push((b'-', x[i]));
-                i += 1;
-            } else {
-                ops.push((b'+', y[j]));
-                j += 1;
-            }
-        }
-    } else {
-        // Stay linear for large files. Distant edits often leave most lines
-        // aligned from one end, even with a block inserted at the other.
-        let overlap = x.len().min(y.len());
-        let offsets = (x.len() - overlap, y.len() - overlap);
-        let matches =
-            |(dx, dy): (usize, usize)| x[dx..].iter().zip(&y[dy..]).filter(|(a, b)| a == b).count();
-        let (dx, dy) = if offsets != (0, 0) && matches(offsets) > matches((0, 0)) {
-            offsets
-        } else {
-            (0, 0)
-        };
-        let (mut from, mut to) = (0, 0);
-        for n in 0..overlap {
-            let (i, j) = (dx + n, dy + n);
-            if x[i] == y[j] {
-                ops.extend(x[from..i].iter().map(|l| (b'-', *l)));
-                ops.extend(y[to..j].iter().map(|l| (b'+', *l)));
-                ops.push((b' ', x[i]));
-                (from, to) = (i + 1, j + 1);
-            }
-        }
-        ops.extend(x[from..].iter().map(|l| (b'-', *l)));
-        ops.extend(y[to..].iter().map(|l| (b'+', *l)));
-    }
-    ops.extend(a[a.len() - end..].iter().map(|l| (b' ', *l)));
-
-    ops
-}
-
 fn diff(old: &str, new: &str) -> (usize, usize, String) {
     let a: Vec<&str> = old.split_inclusive('\n').collect();
     let b: Vec<&str> = new.split_inclusive('\n').collect();
@@ -1663,6 +1596,13 @@ mod tests {
     fn trusts_index_stat_only_for_untouched_files() {
         let repo = Repo::new();
         repo.write("a.txt", "one\n");
+        // The index has to be newer, and both can fall in one clock tick.
+        let file = fs::File::options()
+            .write(true)
+            .open(repo.0.join("a.txt"))
+            .unwrap();
+        let earlier = std::time::SystemTime::now() - Duration::from_secs(5);
+        file.set_modified(earlier).unwrap();
         repo.commit();
         let debug = repo.git(&["ls-files", "-s", "--debug"]);
         let entry = Entry {
@@ -1675,6 +1615,9 @@ mod tests {
         let index = fs::metadata(repo.0.join(".git/index")).unwrap();
         let saved = Some((index.mtime(), index.mtime_nsec()));
         assert!(clean(&repo.0, "a.txt", &entry, saved));
+        // A file as new as the index may have changed since.
+        let same = entry.stat.map(|s| (s[2], s[3]));
+        assert!(!clean(&repo.0, "a.txt", &entry, same));
         repo.write("a.txt", "two\n");
         assert!(!clean(&repo.0, "a.txt", &entry, saved));
     }
@@ -1883,9 +1826,9 @@ mod navigation_tests {
         p.stale = true;
         assert!(!p.accepts_index(1, &target));
         p.stale = false;
-        p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0]
-            .patch
-            .push_str("+more\n");
+        let file = &mut p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0];
+        file.patch.push_str("+more\n");
+        file.pages = Pages::new(&file.patch);
         assert!(!p.accepts_index(1, &target));
         p.change_scope = Scope::Staged;
         assert_eq!(p.index_target(1).unwrap().action, stage::Action::Unstage);
