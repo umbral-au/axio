@@ -31,8 +31,9 @@ the person's commands into messages for the agent and events in Axio's own
 words. It does no I/O and starts nothing: the caller owns the process and
 its pipes, files and time limits. It depends only on `serde_json`, and
 nothing uses it yet. Its docs list what the caller must do. A driver allows
-nothing by itself and never lifts an agent's limits. It cannot show steps
-or requests yet, so it declines every request. Its
+nothing by itself and never lifts an agent's limits. It answers a request
+with exactly what was shown, for one action. A request that the agent did
+not describe in full cannot be allowed by hand. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 

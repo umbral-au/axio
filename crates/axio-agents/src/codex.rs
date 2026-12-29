@@ -1,17 +1,21 @@
 //! Codex's `app-server` protocol: JSON-RPC over lines, with one thread for
 //! the conversation and one for each helper.
 
-use std::collections::HashMap;
+use std::{cmp::Reverse, collections::HashMap};
 
 use serde_json::{Value, json};
 
 use crate::{
-    Abilities, Access, Cause, Command, Context, Delivery, Driver, End, Event, Limit, Model, Output,
-    Picture, PlanStep, Prompt, Raw, Ready, Setup, State, Usage,
+    Abilities, Access, Answer, Approval, Cause, Choice, Command, Context, Delivery, Driver, End,
+    Event, File, Helper, Kind, Limit, Model, OPTION_LIMIT, Output, Picture, PlanStep, Prompt,
+    QUESTION_LIMIT, Question, Questions, Raw, Ready, Reply, Setup, State, Status, Step, Usage,
+    Work,
     agent::version,
-    fields::{heading, list, number, some, text},
+    asks::{Ask, Asks, Wants},
+    fields::{heading, list, number, others, some, text},
     sent::Sent,
-    text::clean,
+    steps::Steps,
+    text::{clean, exact, exact_file, exact_line, outside, paths, places, stays_inside},
 };
 
 /// What a call was for, to know what its answer means.
@@ -26,8 +30,48 @@ enum Call {
     Interrupt(String),
 }
 
+/// What a request for a yes is about.
+struct Action {
+    kind: Kind,
+    title: String,
+    /// Written out already.
+    text: String,
+    complete: bool,
+    /// Whether a yes to it would mean the same again.
+    repeat: bool,
+    outside: Vec<Raw>,
+}
+
+/// Fields of a request that only say where it belongs or what else could
+/// be answered, which nobody agrees to with a plain yes.
+const PLACE: [&str; 10] = [
+    "threadId",
+    "turnId",
+    "itemId",
+    "approvalId",
+    "startedAtMs",
+    "reason",
+    "commandActions",
+    "proposedExecpolicyAmendment",
+    "proposedNetworkPolicyAmendments",
+    "availableDecisions",
+];
+
 /// How many pages of models are asked for.
 const MODEL_PAGES: usize = 10;
+
+/// A thread that is not the conversation.
+#[derive(Default)]
+struct Other {
+    name: Option<Raw>,
+    /// The thread that sent it, if that is not the conversation.
+    parent: Option<String>,
+    running: bool,
+    /// The turn at work.
+    turn: Option<String>,
+    /// A turn of it ended, and none began since.
+    over: bool,
+}
 
 pub(crate) struct Codex {
     folder: String,
@@ -46,6 +90,14 @@ pub(crate) struct Codex {
     running: bool,
     interrupted: bool,
     sent: Sent,
+    asks: Asks,
+    steps: Steps,
+    /// The hooks that run, in the order they began.
+    hooks: Vec<Hook>,
+    hooks_seen: u64,
+    /// What each change of files is, as requests only name it.
+    changes: HashMap<String, Change>,
+    others: HashMap<String, Other>,
     usage: Usage,
     /// Tokens of the whole thread before this turn: input, cached, output.
     before: Option<[u64; 3]>,
@@ -54,6 +106,22 @@ pub(crate) struct Codex {
     trouble: Option<String>,
     /// Nothing more can come of this agent.
     over: Option<End>,
+}
+
+struct Hook {
+    thread: String,
+    /// The same each time this hook runs.
+    theirs: String,
+    /// When it was announced, in seconds.
+    started: Option<u64>,
+    step: String,
+}
+
+#[derive(PartialEq)]
+struct Change {
+    /// Written out already.
+    action: String,
+    outside: Vec<Raw>,
 }
 
 const ABILITIES: Abilities = Abilities {
@@ -85,6 +153,12 @@ impl Codex {
             running: false,
             interrupted: false,
             sent: Sent::default(),
+            asks: Asks::default(),
+            steps: Steps::default(),
+            hooks: Vec::new(),
+            hooks_seen: 0,
+            changes: HashMap::new(),
+            others: HashMap::new(),
             usage: Usage::default(),
             before: None,
             limits: Vec::new(),
@@ -204,6 +278,7 @@ impl Codex {
 
     fn end_turn(&mut self, cause: Cause, said: Option<Raw>, out: &mut Output) {
         self.turn = None;
+        self.asks.end_turn(out);
         if let Some(prompt) = self.queued.take() {
             out.delivery(prompt.id, Delivery::Refused);
         }
@@ -217,6 +292,7 @@ impl Codex {
     fn give_up(&mut self, cause: Cause, said: Raw, out: &mut Output) {
         if self.over.is_none() {
             let said = Some(said);
+            self.asks.end_all(out);
             self.end_turn(cause, said.clone(), out);
             self.over = Some(End { cause, said });
         }
@@ -362,20 +438,53 @@ impl Codex {
         thread.is_empty() || Some(thread) == self.thread.as_deref()
     }
 
-    /// Whether something belongs to another turn than the one at work.
-    fn is_of_another_turn(&self, params: &Value) -> bool {
+    fn helper(&self, thread: &str) -> Option<Helper> {
+        let known = self.others.get(thread);
+        (!self.is_own(thread)).then(|| Helper {
+            id: thread.into(),
+            parent: known.and_then(|it| it.parent.clone()),
+            name: known.and_then(|it| it.name.clone()),
+        })
+    }
+
+    /// The id of an item here. Two threads can have the same one for theirs.
+    fn item_id(&self, thread: &str, id: &Value) -> String {
+        match self.is_own(thread) {
+            true => text(id),
+            false => format!("{thread}:{}", text(id)),
+        }
+    }
+
+    /// Whether something belongs to another turn of its thread than the one
+    /// at work.
+    fn is_of_another_turn(&self, thread: &str, params: &Value) -> bool {
         let turn = some(&params["turnId"]).or_else(|| some(&params["turn"]["id"]));
-        turn.is_some_and(|turn| match &self.turn {
+        let (now, over) = match (self.is_own(thread), self.others.get(thread)) {
+            (true, _) => (&self.turn, !self.running),
+            (false, Some(helper)) => (&helper.turn, helper.over),
+            (false, None) => return false,
+        };
+        turn.is_some_and(|turn| match now {
             Some(now) => *now != turn,
-            None => !self.running,
+            None => over,
         })
     }
 
     fn notified(&mut self, method: &str, params: &Value, out: &mut Output) {
         let thread = text(&params["threadId"]);
-        // Each helper has a thread of its own.
-        if !self.is_own(&thread) || method != "turn/started" && self.is_of_another_turn(params) {
-            return;
+        if !self.is_own(&thread) {
+            return self.beneath(&thread, method, params, out);
+        }
+        if method.starts_with("hook/") {
+            // It can run before a turn and past it.
+            return self.worked(&thread, method, params, out);
+        }
+        if method != "turn/started" && self.is_of_another_turn(&thread, params) {
+            // Only a step that began before can still end.
+            let item = some(&params["itemId"]).or_else(|| some(&params["item"]["id"]));
+            if !item.is_some_and(|item| self.steps.is_open(&item)) {
+                return;
+            }
         }
         match method {
             "turn/started" if self.turn.is_none() => {
@@ -427,10 +536,132 @@ impl Codex {
                     self.trouble = Some(why);
                 }
             }
-            "item/started" => self.item(&params["item"], false, out),
-            "item/completed" => self.item(&params["item"], true, out),
+            _ => self.worked(&thread, method, params, out),
+        }
+    }
+
+    /// What a helper does. What it says stays with it.
+    fn beneath(&mut self, thread: &str, method: &str, params: &Value, out: &mut Output) {
+        match method {
+            "turn/started" => {
+                self.turn_of(thread, some(&params["turn"]["id"]), false, out);
+                self.other(thread, None, Some(true), out);
+            }
+            // The end of a turn can come after the start of the next one.
+            "turn/completed" if self.is_of_another_turn(thread, params) => {}
+            "turn/completed" | "thread/closed" => {
+                self.turn_of(thread, None, true, out);
+                self.other(thread, None, Some(false), out);
+            }
+            _ => self.worked(thread, method, params, out),
+        }
+    }
+
+    /// Learns which turn a helper is in. What it asked in another is over.
+    fn turn_of(&mut self, thread: &str, turn: Option<String>, over: bool, out: &mut Output) {
+        let helper = self.others.entry(thread.into()).or_default();
+        helper.over = over;
+        if over || helper.turn != turn {
+            helper.turn = turn;
+            self.asks.end_helper(thread, out);
+        }
+    }
+
+    /// Learns what a helper is called or that it began or ended its work.
+    fn other(&mut self, thread: &str, name: Option<Raw>, running: Option<bool>, out: &mut Output) {
+        let other = self.others.entry(thread.into()).or_default();
+        let named = name.is_some() && other.name != name;
+        if named {
+            other.name = name;
+        }
+        let was = other.running;
+        other.running = running.unwrap_or(was);
+        if other.running != was || named && other.running {
+            let running = other.running;
+            let title = other.name.clone();
+            out.events.push(Event::Background(Work {
+                id: thread.into(),
+                title: title.unwrap_or_else(|| Raw::line("Work without a name")),
+                running,
+            }));
+        }
+    }
+
+    /// Steps and requests, which are the same for every thread.
+    fn worked(&mut self, thread: &str, method: &str, params: &Value, out: &mut Output) {
+        match method {
+            "item/started" => self.item(thread, &params["item"], false, out),
+            "item/completed" => self.item(thread, &params["item"], true, out),
+            "hook/started" => {
+                let run = &params["run"];
+                let step = self.hook(thread, run, out);
+                self.hooks.push(Hook {
+                    thread: thread.into(),
+                    theirs: text(&run["id"]),
+                    started: number(&run["startedAt"]),
+                    step,
+                });
+            }
+            "hook/completed" => self.hook_ended(thread, &params["run"], out),
+            "item/commandExecution/outputDelta" => {
+                let id = self.item_id(thread, &params["itemId"]);
+                self.steps.output(&id, &text(&params["delta"]), out);
+            }
+            "item/fileChange/patchUpdated" => {
+                let id = self.item_id(thread, &params["itemId"]);
+                self.learn_change(&id, &params["changes"], out);
+            }
+            "serverRequest/resolved" => self.asks.withdraw(&params["requestId"], out),
             _ => {}
         }
+    }
+
+    /// The step of a hook, under an id of its own: Codex gives a hook the
+    /// same one every time it runs.
+    fn hook(&mut self, thread: &str, run: &Value, out: &mut Output) -> String {
+        self.hooks_seen += 1;
+        let id = format!("hook:{}:{}", text(&run["startedAt"]), self.hooks_seen);
+        let target = [&run["eventName"], &run["sourcePath"]].map(text).join(", ");
+        let kind = match run["handlerType"] == "command" {
+            true => Kind::Run,
+            false => Kind::Other,
+        };
+        let from = self.helper(thread);
+        self.steps.hook(&id, kind, &target, from, out);
+        id
+    }
+
+    /// Which of the open runs of a hook has ended. Codex takes the time anew
+    /// when the hook really starts, so an end can name a later one than was
+    /// announced: it is the last run announced by then, and of several in one
+    /// second the oldest.
+    fn hook_run(&self, thread: &str, run: &Value) -> Option<usize> {
+        let (theirs, started) = (text(&run["id"]), number(&run["startedAt"]));
+        let open = self.hooks.iter().enumerate();
+        let mut open = open.filter(|(_, it)| it.thread == thread && it.theirs == theirs);
+        let by_then = open.clone().filter(|(_, it)| it.started <= started);
+        let last = by_then.min_by_key(|(_, it)| Reverse(it.started));
+        last.or_else(|| open.next()).map(|(at, _)| at)
+    }
+
+    fn hook_ended(&mut self, thread: &str, run: &Value, out: &mut Output) {
+        let id = match self.hook_run(thread, run) {
+            Some(at) => self.hooks.remove(at).step,
+            None => self.hook(thread, run, out),
+        };
+        let (status, title) = match run["status"].as_str() {
+            Some("completed") => (Status::Done, None),
+            // It said no to what Codex was about to do, or to all of the turn.
+            Some("blocked") => (Status::Declined, Some("Blocked by a hook")),
+            Some("stopped") => (Status::Declined, Some("Stopped by a hook")),
+            _ => (Status::Failed, None),
+        };
+        if let Some(title) = title {
+            self.steps.rename(&id, title);
+        }
+        let entries: Vec<String> = list(&run["entries"]).map(|it| text(&it["text"])).collect();
+        self.steps
+            .finish(&id, status, Some(&entries.join("\n")), out);
     }
 
     fn completed(&mut self, turn: &Value, out: &mut Output) {
@@ -497,43 +728,371 @@ impl Codex {
         out.events.push(Event::Usage(self.usage));
     }
 
-    fn item(&mut self, item: &Value, done: bool, out: &mut Output) {
-        let Some(id) = some(&item["id"]) else {
+    fn item(&mut self, thread: &str, item: &Value, done: bool, out: &mut Output) {
+        let own = self.is_own(thread);
+        if some(&item["id"]).is_none() {
             return;
-        };
-        match item["type"].as_str() {
+        }
+        let id = self.item_id(thread, &item["id"]);
+        let (kind, title, target, output) = match item["type"].as_str() {
             // A plan that it proposes, not the list of its steps.
-            Some("agentMessage" | "plan") if done => {
-                let text = clean(&text(&item["text"]));
-                out.events.push(Event::TextDone { item: id, text });
+            Some("agentMessage" | "plan") => {
+                if own && done {
+                    let text = clean(&text(&item["text"]));
+                    out.events.push(Event::TextDone { item: id, text });
+                }
+                return;
             }
             Some("userMessage") => {
                 let known = text(&item["clientId"]);
                 self.sent.settle(&known, Delivery::Accepted, out);
+                return;
             }
-            Some("contextCompaction") if done => {
-                out.notice("Codex summed up earlier messages to make room.");
+            Some("contextCompaction") => {
+                if own && done {
+                    out.notice("Codex summed up earlier messages to make room.");
+                }
+                return;
             }
-            _ => {}
+            Some("commandExecution") => {
+                let command = text(&item["command"]);
+                let command = Raw::line(inner_command(&command));
+                let output = some(&item["aggregatedOutput"]);
+                let (kind, title) = command_kind(&item["commandActions"]);
+                (kind, Raw::line(title), Some(command), output)
+            }
+            Some("fileChange") => {
+                if done {
+                    self.changes.remove(&id);
+                } else {
+                    self.learn_change(&id, &item["changes"], out);
+                }
+                let paths: Vec<String> = list(&item["changes"])
+                    .map(|change| text(&change["path"]))
+                    .collect();
+                let target = Raw::line(&paths.join(", "));
+                (Kind::Edit, Raw::line("Edit files"), Some(target), None)
+            }
+            Some("mcpToolCall") => {
+                let (server, tool) = (text(&item["server"]), text(&item["tool"]));
+                let parts = list(&item["result"]["content"]).filter_map(|it| it["text"].as_str());
+                let output = some(&item["error"]["message"])
+                    .unwrap_or_else(|| parts.collect::<Vec<_>>().join("\n"));
+                let title = Raw::line(&format!("Use {tool} from {server}"));
+                (Kind::Other, title, None, Some(output))
+            }
+            Some("webSearch") => {
+                let query = some(&item["query"]).map(|it| Raw::line(&it));
+                (Kind::Web, Raw::line("Search the web"), query, None)
+            }
+            Some("collabAgentToolCall") => {
+                let prompt = some(&item["prompt"]).map(|it| Raw::line(&it));
+                let sender = some(&item["senderThreadId"]).unwrap_or_else(|| thread.into());
+                for helper in list(&item["receiverThreadIds"]).filter_map(Value::as_str) {
+                    if item["tool"] == "spawnAgent" {
+                        self.sent_by(&sender, helper);
+                    }
+                    if !self.is_own(helper) && prompt.is_some() {
+                        self.other(helper, prompt.clone(), None, out);
+                    }
+                }
+                let title = match item["tool"].as_str() {
+                    Some("spawnAgent") => "Send a helper",
+                    Some("wait") => "Wait for helpers",
+                    Some("closeAgent" | "interruptAgent") => "Stop a helper",
+                    _ => "Work with helpers",
+                };
+                (Kind::Other, Raw::line(title), prompt, None)
+            }
+            // That a helper is done is no step. Its own turn says so too.
+            Some("subAgentActivity") if item["kind"] == "completed" || self.steps.is_open(&id) => {
+                if done {
+                    self.steps.finish(&id, Status::Done, None, out);
+                }
+                return;
+            }
+            Some("subAgentActivity") => {
+                let path = text(&item["agentPath"]);
+                let name = path.rsplit('/').next().unwrap_or_default();
+                let name = Some(Raw::line(name)).filter(|it| !it.unfiltered().is_empty());
+                let title = match item["kind"].as_str() {
+                    Some("started") => "Send a helper",
+                    Some("interrupted") => "Stop a helper",
+                    _ => "Work with helpers",
+                };
+                if let Some(helper) = some(&item["agentThreadId"]) {
+                    if item["kind"] == "started" {
+                        self.sent_by(thread, &helper);
+                    }
+                    self.other(&helper, name.clone(), None, out);
+                }
+                (Kind::Other, Raw::line(title), name, None)
+            }
+            Some("imageView") => {
+                let path = Some(Raw::line(&text(&item["path"])));
+                (Kind::Read, Raw::line("Look at a picture"), path, None)
+            }
+            Some("imageGeneration") => {
+                let path = some(&item["savedPath"]).map(|it| Raw::line(&it));
+                (Kind::Other, Raw::line("Make a picture"), path, None)
+            }
+            _ => return,
+        };
+        let changed: Vec<&str> = list(&item["changes"]).flat_map(changed).collect();
+        let files = changed.iter().map(|path| File {
+            path: Raw::line(path),
+            outside: outside(&self.folder, path),
+        });
+        let files = files.collect();
+        let named = ["path", "savedPath", "cwd"].iter();
+        let named = named.filter_map(|field| item[field].as_str());
+        let command = paths(inner_command(&text(&item["command"])));
+        let named = command.iter().map(String::as_str).chain(named);
+        let status = match item["status"].as_str() {
+            Some("failed") => Status::Failed,
+            Some("declined") => Status::Declined,
+            _ if done => Status::Done,
+            _ => Status::Running,
+        };
+        let step = Step {
+            id: id.clone(),
+            kind,
+            title,
+            target,
+            outside: places(&self.folder, changed.into_iter().chain(named)),
+            status: Status::Running,
+            output: None,
+            omitted: 0,
+            files,
+            from: self.helper(thread),
+        };
+        if !self.steps.is_open(&id) {
+            self.steps.begin(step, out);
+        } else if done {
+            // Only its end says what it really did.
+            self.steps.learn(step);
+        }
+        if done {
+            self.steps.finish(&id, status, output.as_deref(), out);
         }
     }
 
-    fn asked(id: &Value, method: &str, params: &Value, out: &mut Output) {
-        match method {
-            "item/commandExecution/requestApproval"
-            | "item/fileChange/requestApproval"
-            | "item/permissions/requestApproval"
-            | "item/tool/requestUserInput"
-            | "mcpServer/elicitation/request" => {
-                let words = "Codex asked for something that Axio does not show yet. \
+    fn sent_by(&mut self, sender: &str, helper: &str) {
+        let parent = (!self.is_own(sender)).then(|| sender.to_string());
+        if !self.is_own(helper) {
+            self.others.entry(helper.into()).or_default().parent = parent;
+        }
+    }
+
+    fn learn_change(&mut self, id: &str, changes: &Value, out: &mut Output) {
+        let parts = list(changes).map(|change| {
+            let kind = &change["kind"];
+            let more = others(kind, &["type"]);
+            let kind = kind.as_str().or(kind["type"].as_str());
+            let mut what = exact_line(kind.unwrap_or("change"));
+            if let Some(more) = more.strip_prefix('\n') {
+                what = format!("{what}, {}", exact_line(more));
+            }
+            let more = exact(&others(change, &["path", "diff", "kind"]));
+            let path = exact_line(&text(&change["path"]));
+            let diff = exact_file(&text(&change["diff"]));
+            format!("{what} {path}\n{diff}{more}")
+        });
+        let action = parts.collect::<Vec<_>>().join("\n\n");
+        let outside = places(&self.folder, list(changes).flat_map(changed));
+        let change = Change { action, outside };
+        if change.action.is_empty() || self.changes.get(id) == Some(&change) {
+            return;
+        }
+        self.changes.insert(id.into(), change);
+        // What was shown is not what would happen any more.
+        for ask in self.asks.withdraw_step(id, out) {
+            let method = text(&ask.request["method"]);
+            self.asked(&ask.theirs, &method, &ask.request["params"], out);
+        }
+    }
+
+    fn asked(&mut self, id: &Value, method: &str, params: &Value, out: &mut Output) {
+        const TOOL: &str = "mcp_tool_call";
+        let thread = text(&params["threadId"]);
+        let from = self.helper(&thread);
+        let request = json!({ "method": method, "params": params });
+        if self.asks.knows(id, &request, out) {
+            return;
+        }
+        let step = self.item_id(&thread, &params["itemId"]);
+        let action = match method {
+            _ if self.is_of_another_turn(&thread, params) => {
+                let words = "Codex asked for something in a turn that is over. It was declined.";
+                return refuse(id, method, params, words, out);
+            }
+            "item/tool/requestUserInput" => return self.questions(id, request, step, from, out),
+            // For the whole turn, for a folder or for good.
+            "item/permissions/requestApproval" => return too_much(id, method, params, out),
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval"
+                if !params["grantRoot"].is_null() || !offers(params, "accept") =>
+            {
+                return too_much(id, method, params, out);
+            }
+            "item/commandExecution/requestApproval" => self.run(params, from.as_ref()),
+            "item/fileChange/requestApproval" => self.edit(&step, params),
+            "mcpServer/elicitation/request" if params["_meta"]["codex_approval_kind"] == TOOL => {
+                use_tool(params)
+            }
+            "mcpServer/elicitation/request" => {
+                let words = "A tool server asked for a form, which Axio does not show yet. \
                              It was declined.";
-                refuse(id, method, params, words, out);
+                return refuse(id, method, params, words, out);
             }
             _ => {
                 let error = json!({ "code": -32601, "message": "Axio does not support this" });
-                out.messages.push(json!({ "id": id, "error": error }));
+                return out.messages.push(json!({ "id": id, "error": error }));
             }
+        };
+        let complete = action.complete;
+        let ask = Ask {
+            theirs: id.clone(),
+            request,
+            step: step.clone(),
+            helper: from.as_ref().map(|it| it.id.clone()),
+            wants: Wants::Yes { complete },
+        };
+        let Some(own) = self.asks.open(ask, out) else {
+            return;
+        };
+        out.events.push(Event::Approval(Approval {
+            id: own,
+            step: Some(step).filter(|step| self.steps.is_open(step)),
+            kind: action.kind,
+            title: Raw::line(&action.title),
+            action: Raw::written_out(action.text),
+            complete,
+            repeat: complete && action.repeat,
+            outside: action.outside,
+            folder: some(&params["cwd"]).map(|it| Raw::written_out(exact_line(&it))),
+            why: some(&params["reason"]).map(|it| Raw::text(&it)),
+            from,
+            tried: tried(method, params),
+            reasons: ABILITIES.reasons,
+            leaves_planning: false,
+        }));
+    }
+
+    fn run(&self, params: &Value, from: Option<&Helper>) -> Action {
+        let command = text(&params["command"]);
+        let host = some(&params["networkApprovalContext"]["host"]);
+        let kind = some(&params["kind"]).unwrap_or_else(|| "command".into());
+        let more = more(params, &["command", "cwd"]);
+        // A helper that nobody announced could be any of them.
+        let known = from.is_none_or(|helper| helper.name.is_some());
+        let folder = some(&params["cwd"]);
+        let script = inner_command(&command);
+        let outside = places(&self.folder, paths(script).iter().chain(&folder));
+        let inside = folder.is_some() && outside.is_empty() && stays_inside(&self.folder, script);
+        // What is compared later is the text that was shown.
+        let plain =
+            exact(&command) == command && folder.as_ref().is_none_or(|it| exact_line(it) == *it);
+        Action {
+            kind: Kind::Run,
+            title: match host.as_ref() {
+                _ if kind == "writeStdin" => "Type into a running command".into(),
+                Some(host) => format!("Reach {host}"),
+                None => "Run a command".into(),
+            },
+            // It does not say which running command it would type into.
+            complete: kind == "command" && (!command.trim().is_empty() || host.is_some()),
+            repeat: known && inside && plain && more.is_empty(),
+            outside,
+            text: exact(&command) + &exact(&more),
         }
+    }
+
+    /// The request only names the change, which came before.
+    fn edit(&self, step: &str, params: &Value) -> Action {
+        let change = self.changes.get(step);
+        let what = change.map(|it| it.action.clone()).unwrap_or_default();
+        Action {
+            kind: Kind::Edit,
+            title: "Edit files".into(),
+            text: what + &exact(&more(params, &[])),
+            complete: change.is_some(),
+            repeat: false,
+            outside: change.map(|it| it.outside.clone()).unwrap_or_default(),
+        }
+    }
+
+    fn questions(
+        &mut self,
+        id: &Value,
+        request: Value,
+        step: String,
+        from: Option<Helper>,
+        out: &mut Output,
+    ) {
+        const METHOD: &str = "item/tool/requestUserInput";
+        let params = &request["params"];
+        let asked = &params["questions"];
+        let count = list(asked).count();
+        let fits = |it: &Value| {
+            list(&it["options"]).count() <= OPTION_LIMIT && some(&it["question"]).is_some()
+        };
+        if list(asked).any(|it| it["isSecret"] == true) {
+            // It would be kept with the chat.
+            let words = "Codex asked for a secret, which Axio does not pass on. It was declined.";
+            return refuse(id, METHOD, params, words, out);
+        }
+        if count == 0 || count > QUESTION_LIMIT || !list(asked).all(fits) {
+            let words = "Codex asked something that Axio cannot show. It was declined.";
+            return refuse(id, METHOD, params, words, out);
+        }
+        let questions = list(asked).map(question).collect();
+        let ask = Ask {
+            theirs: id.clone(),
+            request,
+            step,
+            helper: from.as_ref().map(|it| it.id.clone()),
+            wants: Wants::Words,
+        };
+        if let Some(id) = self.asks.open(ask, out) {
+            out.events.push(Event::Questions(Questions {
+                id,
+                questions,
+                from,
+            }));
+        }
+    }
+
+    fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Output) {
+        let method = text(&ask.request["method"]);
+        let result = if *answer == Answer::Allow && ask.can_be_allowed(self.access) {
+            match method.as_str() {
+                "mcpServer/elicitation/request" => json!({ "action": "accept" }),
+                _ => json!({ "decision": "accept" }),
+            }
+        } else {
+            self.steps.decline(&ask.step);
+            refusal(&method, &ask.request["params"])
+        };
+        out.messages
+            .push(json!({ "id": ask.theirs, "result": result }));
+    }
+
+    fn reply(&mut self, ask: &Ask, replies: Option<Vec<Reply>>, out: &mut Output) {
+        let Some(replies) = replies.filter(|_| ask.wants == Wants::Words) else {
+            return self.answer(ask, &Answer::Decline { words: None }, out);
+        };
+        let answers: serde_json::Map<String, Value> = list(&ask.request["params"]["questions"])
+            .zip(replies)
+            .map(|(question, reply)| {
+                let options = reply.options.iter();
+                let labels = options.filter_map(|at| some(&question["options"][*at]["label"]));
+                let words: Vec<String> = labels.chain(reply.text).collect();
+                (text(&question["id"]), json!({ "answers": words }))
+            })
+            .collect();
+        let result = json!({ "answers": answers });
+        out.messages
+            .push(json!({ "id": ask.theirs, "result": result }));
     }
 }
 
@@ -555,7 +1114,7 @@ impl Driver for Codex {
         }
         let id = message.get("id").filter(|id| !id.is_null());
         match (message["method"].as_str(), id) {
-            (Some(method), Some(id)) => Self::asked(id, method, &message["params"], out),
+            (Some(method), Some(id)) => self.asked(id, method, &message["params"], out),
             (Some(method), None) => self.notified(method, &message["params"], out),
             (None, Some(id)) => {
                 if let Some(call) = number(id).and_then(|id| self.open_calls.remove(&id)) {
@@ -604,9 +1163,20 @@ impl Driver for Codex {
                     self.stop(out);
                 }
             }
-            // It has asked nothing that is still open.
-            Command::Approve { .. } | Command::Reply { .. } => {}
+            Command::Approve { id, answer } => {
+                if let Some(ask) = self.asks.take(&id) {
+                    self.answer(&ask, &answer, out);
+                }
+            }
+            Command::Reply { id, replies } => {
+                if let Some(ask) = self.asks.take(&id) {
+                    self.reply(&ask, replies, out);
+                }
+            }
             Command::End => {
+                for ask in self.asks.take_all() {
+                    self.answer(&ask, &Answer::Decline { words: None }, out);
+                }
                 self.command(Command::Interrupt, out);
                 out.close = true;
             }
@@ -614,11 +1184,44 @@ impl Driver for Codex {
     }
 
     fn closed(&mut self, errors: &str, out: &mut Output) {
+        let working: Vec<String> = self
+            .others
+            .iter()
+            .filter(|(_, other)| other.running)
+            .map(|(thread, _)| thread.clone())
+            .collect();
+        for thread in working {
+            self.other(&thread, None, Some(false), out);
+        }
         let cause = match self.interrupted {
             true => Cause::Interrupted,
             false => Cause::Crashed,
         };
         self.give_up(cause, Raw::output(errors.trim()).0, out);
+    }
+}
+
+/// What else a request says, beside the fields that were `named`.
+fn more(params: &Value, named: &[&str]) -> String {
+    // Said without need where they are the usual. A command can also be
+    // meant for another machine or be typed into one that runs.
+    let usual = [("environmentId", "local"), ("kind", "command")];
+    let usual = usual.iter().filter(|(field, it)| params[field] == *it);
+    let mut shown = [&PLACE[..], named].concat();
+    shown.extend(usual.map(|(field, _)| *field));
+    others(params, &shown)
+}
+
+/// Whether Codex asks after its sandbox stopped a first try, of which some
+/// may have happened. First questions can have an id too. A change of files
+/// never has one, but only its second question has a reason.
+fn tried(method: &str, params: &Value) -> bool {
+    match method {
+        "item/commandExecution/requestApproval" => {
+            text(&params["approvalId"]).starts_with("sandbox-retry:")
+        }
+        "item/fileChange/requestApproval" => some(&params["reason"]).is_some(),
+        _ => false,
     }
 }
 
@@ -650,6 +1253,41 @@ fn refuse(id: &Value, method: &str, params: &Value, words: &str, out: &mut Outpu
     out.notice(words);
 }
 
+fn too_much(id: &Value, method: &str, params: &Value, out: &mut Output) {
+    let words = "Codex asked for more than a single action, which Axio never allows. \
+                 It was declined.";
+    refuse(id, method, params, words, out);
+}
+
+fn use_tool(params: &Value) -> Action {
+    let about = &params["_meta"];
+    let (server, tool) = (text(&params["serverName"]), text(&about["tool_name"]));
+    let given = about.get("tool_params");
+    let shown = given.filter(|it| !it.is_null());
+    let shown = shown.and_then(|it| serde_json::to_string_pretty(it).ok());
+    let (shown, words) = (shown.unwrap_or_default(), text(&params["message"]));
+    Action {
+        kind: Kind::Other,
+        title: format!("Use {tool} from {server}"),
+        text: format!(
+            "{}: {}\n{}\n\n{}",
+            exact_line(&server),
+            exact_line(&tool),
+            exact(&shown),
+            exact(&words)
+        ),
+        complete: !server.is_empty() && !tool.is_empty() && given.is_some(),
+        repeat: false,
+        outside: Vec::new(),
+    }
+}
+
+/// The files that one change is about: where it is, and where it goes.
+fn changed(change: &Value) -> impl Iterator<Item = &str> {
+    let paths = [&change["path"], &change["kind"]["move_path"]];
+    paths.into_iter().filter_map(Value::as_str)
+}
+
 fn model(value: &Value) -> Model {
     Model {
         id: text(&value["model"]),
@@ -658,6 +1296,53 @@ fn model(value: &Value) -> Model {
             .map(|it| text(&it["reasoningEffort"]))
             .collect(),
         default: value["isDefault"] == true,
+    }
+}
+
+fn question(value: &Value) -> Question {
+    let choices = list(&value["options"]).map(|option| Choice {
+        label: Raw::line(&text(&option["label"])),
+        detail: Raw::text(&text(&option["description"])),
+    });
+    Question {
+        text: Raw::text(&text(&value["question"])),
+        free: value["isOther"] == true || list(&value["options"]).count() == 0,
+        options: choices.collect(),
+        many: false,
+    }
+}
+
+/// What a command does, as far as Codex can tell for all of its parts.
+fn command_kind(actions: &Value) -> (Kind, &'static str) {
+    let all = |kinds: &[&str]| {
+        let mut parts = list(actions).peekable();
+        parts.peek().is_some() && parts.all(|it| kinds.contains(&text(&it["type"]).as_str()))
+    };
+    if all(&["read"]) {
+        (Kind::Read, "Read files")
+    } else if all(&["read", "search", "listFiles"]) {
+        (Kind::Search, "Look through files")
+    } else {
+        (Kind::Run, "Run a command")
+    }
+}
+
+/// The script in a call of a shell such as `/bin/sh -lc 'ls'`.
+fn inner_command(command: &str) -> &str {
+    let mut parts = command.splitn(3, ' ');
+    let (Some(shell), Some("-lc" | "-c"), Some(script)) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return command;
+    };
+    if !shell.ends_with("sh") {
+        return command;
+    }
+    let script = script.trim();
+    let mark = script.chars().next().filter(|it| ['\'', '"'].contains(it));
+    match mark {
+        Some(mark) if script.len() > 1 && script.ends_with(mark) => &script[1..script.len() - 1],
+        _ => script,
     }
 }
 
