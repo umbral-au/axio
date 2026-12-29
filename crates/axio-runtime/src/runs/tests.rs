@@ -343,7 +343,7 @@ fn a_word_that_cannot_be_used_is_told_from_a_folder_that_cannot_be_read() {
 }
 
 fn kind(run: &Run, number: u64) -> io::ErrorKind {
-    run.steer(number).err().expect("an error").kind()
+    run.steer(number).expect_err("an error").kind()
 }
 
 /// Between a look at who is there and the note of what was allowed, a window
