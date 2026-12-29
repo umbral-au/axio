@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      docs: ${{ steps.classify.outputs.docs }}
+      engine: ${{ steps.classify.outputs.engine }}
       desktop: ${{ steps.classify.outputs.desktop }}
       mac: ${{ steps.classify.outputs.mac }}
     steps:
@@ -62,19 +62,19 @@ jobs:
         run: |
           python3 -B -m unittest discover -s .github/ci
           python3 -B .github/ci/privacy.py
-      - name: Report a documentation-only change
-        if: ${{ !cancelled() && needs.classify.result == 'success' && needs.classify.outputs.docs == 'true' }}
+      - name: Report a change that leaves the engine alone
+        if: ${{ !cancelled() && needs.classify.result == 'success' && needs.classify.outputs.engine == 'false' }}
         env:
           PRIVACY: ${{ steps.privacy.outcome }}
         run: python3 -B .github/ci/changes.py report
       - name: Verify workspace
-        if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs != 'true') }}
+        if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.engine != 'false') }}
         run: python -B .github/ci/verify.py
 
   windows:
     name: check (windows-latest)
     needs: classify
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs != 'true') }}
+    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.engine != 'false') }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-windows
       cancel-in-progress: false
@@ -87,11 +87,12 @@ jobs:
       - run: python -B .github/ci/verify.py
 
   # A pull request needs a Mac only for risky changes, code for the Mac, paths
-  # that changes.py does not know, and the label `full`.
+  # that changes.py does not know, and the label `full`. The same changes need
+  # Desktop's second variant and voice trial.
   macos:
     name: check (macos-latest)
     needs: classify
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.mac != 'false') }}
+    if: ${{ !cancelled() && (needs.classify.result != 'success' || (needs.classify.outputs.engine != 'false' && needs.classify.outputs.mac != 'false')) }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-mac
       cancel-in-progress: false
@@ -115,6 +116,7 @@ jobs:
     with:
       portable: true
       mac: false
+      variants: ${{ needs.classify.result != 'success' || needs.classify.outputs.mac != 'false' }}
 
   desktop-mac:
     needs: classify
@@ -126,6 +128,23 @@ jobs:
     with:
       portable: false
       mac: true
+      variants: true
+
+  # The check that every pull request needs. `always()` runs it even if other
+  # jobs failed, were skipped or were cancelled. After a merge a newer commit
+  # may replace a waiting job, which is no fault, so it does not run there.
+  gate:
+    if: ${{ always() && github.event_name != 'push' }}
+    needs: [classify, linux, windows, macos, desktop, desktop-mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -B .github/ci/gate.py
 
   baseline:
     if: github.event_name == 'workflow_dispatch' && inputs.baseline_sha != ''

@@ -3,8 +3,12 @@
 `test_sources.py` uses this to keep the risky list in `changes.py`
 complete. It reads text, not types, so it sees direct calls only. A call
 through a function of another file counts there.
+
+`test_changes.py` uses it to find the files that Desktop reads from the
+engine and the other way round.
 """
 
+import posixpath
 import re
 from pathlib import PurePosixPath
 
@@ -87,3 +91,36 @@ def calls(sources):
         if lines:
             found[path] = lines
     return found
+
+
+def outside(folder, files, listed):
+    """The files that `folder` reads from elsewhere, and its crates there with a final slash.
+
+    `files` maps paths to text and `listed` names every file.
+    """
+    found = set()
+    for path, text in files.items():
+        if not path.startswith(f"{folder}/"):
+            continue
+        for match in re.finditer(r"(?:\.\./)+[\w./-]+", text):
+            # From the file itself, or from its package or script further up.
+            # The nearest one that exists is meant.
+            for start in PurePosixPath(path).parents:
+                if not start.is_relative_to(folder):
+                    break
+                target = posixpath.normpath(start / match[0])
+                if path.endswith("/Cargo.toml") and f"{target}/Cargo.toml" in listed:
+                    target += "/"
+                elif target not in listed:
+                    continue
+                if not target.startswith(f"{folder}/"):
+                    found.add(target)
+                break
+    return found
+
+
+def inside(folder, files, listed):
+    """The files in `folder` that files elsewhere name from the root of the repository."""
+    named = re.compile(rf"(?<![\w./-])(?:\.{{1,2}}/)*({re.escape(folder)}/[\w./-]+)")
+    return {match[1] for path, text in files.items() if not path.startswith(f"{folder}/")
+            for match in named.finditer(text) if match[1] in listed}

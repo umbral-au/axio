@@ -83,6 +83,41 @@ class SourceTests(unittest.TestCase):
         files["src/wave.rs"] = "#[cfg(test)]\nmod fault;\nmod used;"
         self.assertEqual(set(sources.calls(files)), {"src/wave/used.rs"})
 
+    def test_paths_that_leave_a_folder_are_found(self):
+        listed = {"src/wave.rs", "src/reef.rs", "crates/tide/Cargo.toml", "crates/tide/src/lib.rs",
+                  "scripts/sand.py", "app/src/wave.rs", "app/src/main.rs", "app/Cargo.toml"}
+        for path, text, found in (
+            ("app/src/main.rs", '#[path = "../../src/wave.rs"]', {"src/wave.rs"}),
+            ("app/src/deep/a.rs", 'include_str!("../../../src/wave.rs")', {"src/wave.rs"}),
+            # From the package, as `CARGO_MANIFEST_DIR` and the scripts have it.
+            ("app/src/deep/a.rs", 'concat!(env!("CARGO_MANIFEST_DIR"), "/../src/reef.rs")',
+             {"src/reef.rs"}),
+            ("app/check.sh", "python3 -B ../scripts/sand.py x", {"scripts/sand.py"}),
+            ("app/Cargo.toml", 'tide = { path = "../crates/tide" }', {"crates/tide/"}),
+            # The nearest file is meant, a folder counts only as a crate, and
+            # some paths are only text.
+            ("app/src/a.rs", 'include_str!("../src/wave.rs")', set()),
+            ("app/src/a.rs", '"cd ../../crates/tide"', set()),
+            ("app/src/a.rs", 'include_str!("../../src/none.rs")', set()),
+            ("app/src/a.rs", '"../../../../src/wave.rs"', set()),
+            ("src/wave.rs", 'include_str!("../src/reef.rs")', set()),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(set(sources.outside("app", {path: text}, listed)), found)
+
+    def test_paths_into_a_folder_are_found(self):
+        listed = {"app/Cargo.toml", "app/src/main.rs", "src/app/tide.rs"}
+        for path, text, found in (
+            ("scripts/a.py", 'ROOT / "app/Cargo.toml"', {"app/Cargo.toml"}),
+            ("scripts/a.py", '["./app/src/main.rs"]', {"app/src/main.rs"}),
+            ("src/a.rs", 'include_str!("../app/Cargo.toml")', {"app/Cargo.toml"}),
+            ("src/a.rs", 'open("src/app/tide.rs")', set()),
+            ("src/a.rs", 'open("app/none.rs")', set()),
+            ("app/src/a.rs", 'open("app/Cargo.toml")', set()),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(set(sources.inside("app", {path: text}, listed)), found)
+
     def test_every_file_of_this_repository_is_read_to_its_end(self):
         # A quote or bracket read wrongly could hide the rest of a file.
         files = repository()
