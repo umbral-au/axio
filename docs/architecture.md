@@ -518,7 +518,9 @@ about Axio, opens no window and uses no network, so another app can use it.
 - **[The engine](../desktop/dictation/src/engine.rs)** loads while the user
   starts to speak and is freed after five idle minutes. It runs on the
   processor alone. Long recordings are
-  [split at pauses](../desktop/dictation/src/sound.rs).
+  [split at pauses](../desktop/dictation/src/sound.rs). Each part gets a
+  second of silence at its end, because from less than about a second of
+  sound the model makes up a word.
 - **[The text rules](../desktop/dictation/src/text.rs)** receive the text on
   both sides of the cursor and decide on capitals, spaces and the last full
   stop from that. They can't tell a name from the first word of a sentence

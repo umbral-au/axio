@@ -1,7 +1,11 @@
 //! Recognition on this device with a [model](crate::model) file.
-use crate::{Failure, Hear, model::Model};
+use crate::{Failure, Hear, model::Model, sound::RATE};
 use std::{path::Path, sync::Once, thread};
 use transcribe_cpp::{RunOptions, Session, SessionOptions};
+
+// From less than about a second of sound the model makes up a word, such as
+// "Okay." for an empty room. With silence after it, it doesn't.
+const SILENCE: usize = RATE;
 
 struct Engine(Session);
 
@@ -33,8 +37,11 @@ impl Hear for Engine {
             vocabulary: words.to_vec(),
             ..Default::default()
         };
+        let mut sound = Vec::with_capacity(samples.len() + SILENCE);
+        sound.extend_from_slice(samples);
+        sound.resize(samples.len() + SILENCE, 0.);
         self.0
-            .run(samples, &options)
+            .run(&sound, &options)
             .map(|heard| heard.text)
             .map_err(|_| Failure::Engine)
     }
