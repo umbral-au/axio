@@ -375,6 +375,50 @@ fn a_turn_allows_only_while_it_has_the_place_of_the_window() {
     assert!(window.try_lock_shared().is_ok());
 }
 
+/// While a window has its place, the turn answers nothing, so what the window
+/// sees then does not change under it.
+#[test]
+fn a_window_that_comes_waits_until_the_answer_is_written() {
+    let data = Data::new();
+    let mut sent = about(example());
+    sent["mode"] = "alone".into();
+    let dir = data.turn("alone", &sent);
+    let (run, _) = Run::open_for_agent(&data.0, "alone").unwrap();
+    put(&dir.join("keep"), "{\"seen\":0}\n");
+    put(&dir.join("desktop"), "");
+    let now = AtomicUsize::new(1);
+    let last = 200;
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while now.load(Ordering::SeqCst) <= last {
+                let window = File::open(dir.join("desktop")).unwrap();
+                window.lock_shared().unwrap();
+                let request = now.load(Ordering::SeqCst) as u64;
+                let seen = run.answer(request, 64).unwrap();
+                std::thread::sleep(std::time::Duration::from_micros(200));
+                assert_eq!(run.answer(request, 64).unwrap(), seen, "{request}");
+            }
+        });
+        for request in 1..=last {
+            while !run.allow(request as u64).unwrap() {}
+            now.store(request + 1, Ordering::SeqCst);
+        }
+    });
+}
+
+#[test]
+fn a_window_that_cannot_be_looked_for_counts_as_gone_and_allows_nothing() {
+    let data = Data::new();
+    let mut sent = about(example());
+    sent["mode"] = "alone".into();
+    let dir = data.turn("alone", &sent);
+    let (run, _) = Run::open_for_agent(&data.0, "alone").unwrap();
+    make(&dir.join("desktop"));
+    assert!(run.abandoned());
+    put(&dir.join("keep"), "{\"seen\":0}\n");
+    assert!(!run.allow(1).unwrap());
+}
+
 #[test]
 fn a_turn_is_abandoned_when_no_window_follows_it_and_none_left_word() {
     let data = Data::new();
