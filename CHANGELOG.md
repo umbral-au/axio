@@ -387,8 +387,9 @@ was working. They return when you update again.
   it. ([#245](https://github.com/umbral-au/axio/pull/245))
 - [Letting an agent keep working](desktop/README.md#keep-agents-working-after-you-quit)
   as you quit no longer lets it answer a question that Axio had not read
-  yet. Axio first reads what the agent has written by the time you quit. If
-  that takes longer than about a second, it stays open and says so.
+  yet. Axio first reads what each agent has written so far. If that takes
+  longer than about a second, it stays open and says so. An agent whose
+  record can't be read gets no permission to go on alone.
   ([#245](https://github.com/umbral-au/axio/pull/245))
 - A long turn goes on after Axio compacts the conversation in the middle
   of it. The next requests no longer carry what the model thought before

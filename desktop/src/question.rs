@@ -15,8 +15,9 @@ pub const READ: Duration = Duration::from_millis(700);
 /// The longest press of a key that is not a hold.
 const TAP: Duration = Duration::from_millis(400);
 
-/// No system waits this long before a key repeats, so a press that comes later
-/// is a new one, and the release went elsewhere.
+/// macOS and Windows never wait this long before a key repeats, so a press that
+/// comes later is a new one, and the release went to a dialog of the system.
+/// Linux can wait longer, and shows Axio's own dialogs.
 const LOST: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
@@ -200,7 +201,7 @@ impl Press {
         let follows = self.last.is_some_and(|last| at - last < TAP / 4);
         let again = self.held[key]
             .replace(at)
-            .is_some_and(|before| at - before < LOST);
+            .is_some_and(|before| cfg!(target_os = "linux") || at - before < LOST);
         self.began = (!again && !follows).then_some((key, at));
         self.last = Some(at);
     }
@@ -480,9 +481,11 @@ mod tests {
         down(&mut keys, "tab", false, 7340);
         down(&mut keys, "enter", false, 7360);
         assert!(up(&mut keys, "enter", 7380), "a quick tap was lost");
-        // A dialog of the system can take the release.
+        // A dialog of the system can take the release. X11 has none, can wait
+        // longer before a key repeats and does not mark that.
         down(&mut keys, "enter", false, 8000);
         down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
-        assert!(up(&mut keys, "enter", 8080 + LOST.as_millis() as u64));
+        let taken = up(&mut keys, "enter", 8080 + LOST.as_millis() as u64);
+        assert_eq!(taken, !cfg!(target_os = "linux"));
     }
 }

@@ -178,14 +178,15 @@ question the app had seen, so one that was on screen still waits for its
 answer. Without `keep`, or with one that is damaged, is a link or that
 others could have written, the turn finishes its reply and what only
 reads, then waits at its next change. The next app to follow a turn
-deletes `keep`, so quitting asks again. As the user quits, an app first
-reads all that the record holds by then, or it stays open. What the agent
-asks after that counts as a later question. The app leaves the same
-questions to the user, whether or not the turn's project is open, until
-they answer. After a crash that is every question. Once the user lets such
-a turn go on, Desktop answers from the next question on. Whatever the
-record held at that moment still waits for them, read or not. Deny rules
-and the request limit apply in the engine either way.
+deletes `keep`, so quitting asks again. As the user quits, an app reads
+each turn's record up to the end it finds, or it stays open. What the agent
+asks after that counts as a later question. A turn whose record cannot be
+read gets no `keep`. The app leaves the same questions to the user, whether
+or not the turn's project is open, until they answer. After a crash that is
+every question. Once the user lets such a turn go on, Desktop answers from
+the next question on. Whatever the record held at that moment still waits
+for them, read or not. Deny rules and the request limit apply in the engine
+either way.
 
 File tools, searches and mentions refuse or skip every turn's folder, so
 a model cannot answer its own questions with them. A command the user
