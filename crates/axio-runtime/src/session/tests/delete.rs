@@ -140,6 +140,25 @@ fn a_turn_that_lives_keeps_its_folder() {
     assert!(!scratch.0.join("runs/turn-3").exists());
 }
 
+/// Its engine may still write there, and its folder has the chat's prompts.
+#[test]
+fn a_turn_that_cannot_be_checked_keeps_its_folder_until_a_later_run() {
+    let scratch = Scratch::new();
+    let (store, alone) = two(&scratch);
+    let dir = turn(&scratch, "turn-4", "bay", false);
+    let lock = dir.join("lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    let left = store.delete("bay", version(&store, "bay")).unwrap_err();
+    assert!(matches!(left, Error::Unfinished(_)), "{left}");
+    assert!(dir.join("record").is_file());
+
+    fs::remove_dir(&lock).unwrap();
+    fs::write(&lock, "held\n").unwrap();
+    store.finish_deletions().unwrap();
+    assert_eq!(kept(&scratch), alone);
+}
+
 /// Between the look at the log and its lock, all of a deletion can happen.
 #[test]
 fn a_session_that_goes_before_it_is_locked_is_not_opened() {

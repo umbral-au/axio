@@ -2065,6 +2065,13 @@ After an update, a turn that is still working stays on the version that
 started it. If the new version cannot read it, Axio says so and can only
 stop it.
 
+Sometimes Axio cannot check whether a turn from an earlier window has
+ended, for example after its files were moved or copied. It then keeps
+looking, deletes nothing and does not say that the turn ended. You can
+still stop the turn or quit. A few seconds after you stop it, the chat says
+**May still be working**. Check the project before you send another
+message. The next launch lists the turn again.
+
 Each turn keeps its prompt, events and answers in `runs` under the Axio
 data folder until Axio has shown the result. On macOS and Linux only your
 account can open it. Axio does not check that on Windows. It is

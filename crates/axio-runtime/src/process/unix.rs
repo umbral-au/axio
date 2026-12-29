@@ -105,3 +105,58 @@ impl Drop for Group {
         self.kill();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::pin::pin;
+    use std::process::Stdio;
+    use std::task::Poll;
+    use std::time::Duration;
+
+    use tokio::time::sleep;
+
+    use super::super::{Capture, Handoff, Limits, Watch, poll_ended};
+    use super::*;
+
+    #[test]
+    fn a_group_is_known_to_be_empty_while_an_output_is_still_open() {
+        let io = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        io.block_on(async {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "exit 0"]).stdin(Stdio::null());
+            let ticket = prepare(&mut command).unwrap();
+            let mut child = command.spawn().unwrap();
+            let mut group = Group::adopt(&child, ticket).unwrap();
+            let status = child.wait().await;
+            let handoff = Handoff::new(Capture::new(Limits::default()));
+            // Somebody outside the group has it.
+            let (output, _open) = tokio::io::duplex(1);
+            let mut wait = pin!(std::future::pending());
+            let mut watch = Watch {
+                wait: wait.as_mut(),
+                status: Some(status),
+                pipes: [Some(Box::pin(output)), None],
+                buffer: Box::new([0; 1]),
+                handoff: &handoff,
+                notify: false,
+            };
+            let mut check = pin!(sleep(Duration::ZERO));
+            let mut limit = pin!(sleep(Duration::from_secs(10)));
+            std::future::poll_fn(|cx| {
+                watch.poll(cx);
+                let ended = poll_ended(&watch, &mut group, check.as_mut(), cx);
+                assert!(ended.is_pending(), "the output is open");
+                if group.empty {
+                    return Poll::Ready(());
+                }
+                assert!(limit.as_mut().poll(cx).is_pending(), "nobody asked");
+                Poll::Pending
+            })
+            .await;
+            assert!(group.ticket.is_none(), "the watcher still holds it");
+        });
+    }
+}

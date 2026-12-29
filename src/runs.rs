@@ -207,6 +207,13 @@ fn row(turn: Seen) -> Option<Row> {
     if turn.stopping() {
         row.state = "stopping";
     }
+    if state == State::Unknown {
+        // It may have ended since, so what its record says is not what it does.
+        row.state = "unknown";
+        row.says = "may still be working";
+        row.since = started;
+        (row.doing, row.tool) = (None, None);
+    }
     row.project = turn.sent.and_then(|sent| sent.project);
     row.id = turn.id;
     Some(row)
@@ -305,15 +312,20 @@ fn stop(turns: Vec<Seen>, wanted: &str) -> u8 {
         return report(1, &format!("Could not ask the turn to stop: {error}."));
     }
     let end = Instant::now() + STOP_LIMIT;
-    while turn.state() != State::Ended {
+    loop {
+        let state = turn.state();
+        if state == State::Ended {
+            break;
+        }
         if Instant::now() >= end {
-            return report(
-                1,
-                &hint(
-                    "The turn was asked to stop but has not stopped yet. \
-                     Run axio runs to look again.",
-                ),
-            );
+            let said = if state == State::Unknown {
+                "The turn was asked to stop, but Axio cannot tell whether it has. \
+                 Run axio runs to look again."
+            } else {
+                "The turn was asked to stop but has not stopped yet. \
+                 Run axio runs to look again."
+            };
+            return report(1, &hint(said));
         }
         thread::sleep(runs::POLL);
     }
