@@ -216,6 +216,19 @@ struct SpeechPause {
   }
 }
 
+// One buffer for a converter, which takes it before `convert` returns. The
+// macOS 26 SDK doesn't say that a buffer may go to its block.
+private final class ConverterInput: @unchecked Sendable {
+  private var pcm: AVAudioPCMBuffer?
+
+  init(_ pcm: AVAudioPCMBuffer) { self.pcm = pcm }
+
+  func take() -> AVAudioPCMBuffer? {
+    defer { pcm = nil }
+    return pcm
+  }
+}
+
 // Compiled only with voice. Never request assets, or permission while recording.
 enum LocalSpeech {
   typealias Progress = @MainActor @Sendable (Bool) -> Void
@@ -307,15 +320,11 @@ enum LocalSpeech {
         let frames = ceil(Double(pcm.frameLength) * format.sampleRate / pcm.format.sampleRate)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(frames) + 64)
         else { throw Failure.format }
-        var consumed = false
+        let input = ConverterInput(pcm)
         let status = converter.convert(to: buffer, error: nil) { _, state in
-          if consumed {
-            state.pointee = .noDataNow
-            return nil
-          }
-          consumed = true
-          state.pointee = .haveData
-          return pcm
+          let next = input.take()
+          state.pointee = next == nil ? .noDataNow : .haveData
+          return next
         }
         guard status != .error else { throw Failure.format }
         var began = false
