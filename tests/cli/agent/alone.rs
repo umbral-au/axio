@@ -12,6 +12,9 @@ const PLACE: &str = "MADE_UP_WINDOW";
 /// How it is told once all of it has ended.
 const STOPPED: &str = "Axio closed before you chose to let this go on, so it stopped the agent and \
                        everything it saw it start. What it changed stays.";
+/// How it is told when the agent was never started.
+const NEVER_BEGAN: &str =
+    "Axio closed before this began, so the agent didn't start. Nothing was changed.";
 
 /// Not a test: the process of a window, which holds its place in the turn's
 /// folder until it is killed.
@@ -75,13 +78,13 @@ fn follow_with_a_window(w: &Workspace, program: &str) -> (Turn, Window) {
 }
 
 /// Checks that the turn was ended because nobody followed it.
-fn unattended(events: &[Value], turn: &mut Turn) {
+fn unattended(events: &[Value], turn: &mut Turn, told: &str) {
     assert_eq!(turn.child.wait().unwrap().code(), Some(130));
     let result = result(events);
     assert_eq!(result["outcome"], "interrupted", "{result}");
     assert_eq!(result["cause"], "unattended");
     assert_eq!(result["cleanup"], "complete");
-    assert_eq!(result["error"], STOPPED);
+    assert_eq!(result["error"], told);
     assert_eq!(result["next"], Value::Null);
 }
 
@@ -120,7 +123,7 @@ fn a_crash_of_the_window_ends_the_agent_and_what_it_started() {
         let events = turn.end();
         let took = crashed.elapsed();
         assert!(took < Duration::from_secs(5), "{program}: {took:?}");
-        unattended(&events, &mut turn);
+        unattended(&events, &mut turn, STOPPED);
         gone(&w);
         // What was written stays, and nothing writes any more.
         let after = read();
@@ -144,7 +147,7 @@ fn a_turn_that_nobody_let_go_on_can_be_followed_by_another() {
     marked(&w, "up");
     drop(window);
     let events = turn.end();
-    unattended(&events, &mut turn);
+    unattended(&events, &mut turn, STOPPED);
     let log = records(&w);
     let end = log.iter().find(|it| it["kind"] == "turn_ended").unwrap();
     assert_eq!(end["body"]["outcome"], "interrupted");
@@ -205,7 +208,7 @@ fn the_choice_to_let_a_turn_go_on_ends_with_the_next_window() {
     assert!(working(&turn.dir), "{}", turn.errors());
     drop(next);
     let events = turn.end();
-    unattended(&events, &mut turn);
+    unattended(&events, &mut turn, STOPPED);
 }
 
 #[test]
@@ -222,7 +225,7 @@ fn a_question_that_nobody_can_answer_ends_with_the_turn() {
     turn.asked(1);
     drop(window);
     let events = turn.end();
-    unattended(&events, &mut turn);
+    unattended(&events, &mut turn, STOPPED);
     // What is open is declined with the request to stop.
     let answers = told(&w, "q").into_iter();
     assert_eq!(answers.filter(|it| it["behavior"] != "deny").count(), 0);
@@ -235,7 +238,8 @@ fn a_turn_whose_window_never_came_starts_no_agent() {
         let w = Workspace::new();
         let mut turn = launch(&w, program, "alone", &opened(program));
         let events = turn.end();
-        unattended(&events, &mut turn);
+        unattended(&events, &mut turn, NEVER_BEGAN);
+        assert!(of(&events, "agent.starting").is_empty());
         let sent = of(&events, "agent.delivery");
         assert_eq!(sent[0]["state"], "not_arrived");
         assert!(

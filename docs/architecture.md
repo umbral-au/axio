@@ -714,8 +714,9 @@ stops the agent and what it started within the same 5 seconds, and tells the
 turn as interrupted with the cause `unattended`. Nothing takes back what was
 changed until then. The record says that the agent and everything it was
 seen to start were stopped only once all of that has ended, and otherwise
-that Axio cannot tell. In the same way a step is told as declined or not run
-only if none of it can have run.
+that Axio cannot tell. If no program of the agent was started, not even for
+its version, it says so. In the same way a step is told as declined or not
+run only if none of it can have run.
 
 [`axio agents --json`](../src/agents.rs) writes one line for each agent that
 Axio knows: whether it can run, its version, how the user is signed in but
