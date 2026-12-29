@@ -11,7 +11,10 @@ pub enum Access {
     /// already.
     Review,
     /// Change files in the folder without a question. What the agent asks
-    /// for beyond that, the app answers without showing it.
+    /// for beyond that, the app answers without showing it. An agent that
+    /// [`acts_unasked`](crate::Agent::acts_unasked) goes on when nobody
+    /// answers, so the caller must end its turn when the person's window is
+    /// gone, unless the person chose to let it work on.
     Alone,
 }
 

@@ -76,6 +76,15 @@ fn a_value_cannot_become_an_option() {
 }
 
 #[test]
+fn every_agent_acts_without_a_request_when_it_works_alone() {
+    for agent in Agent::ALL {
+        assert!(agent.acts_unasked(Access::Alone));
+        assert!(!agent.acts_unasked(Access::Read));
+        assert!(!agent.acts_unasked(Access::Review));
+    }
+}
+
+#[test]
 fn codex_is_told_everything_by_message() {
     let mut setup = setup(Access::Read);
     setup.resume = Some("--c".into());
@@ -222,6 +231,7 @@ fn every_failure_has_one_next_step() {
     for agent in Agent::ALL {
         assert_eq!(agent.next_step(Completed), None);
         assert_eq!(agent.next_step(Interrupted), None);
+        assert_eq!(agent.next_step(Unattended), None);
         for cause in [
             Limit,
             NotSignedIn,
