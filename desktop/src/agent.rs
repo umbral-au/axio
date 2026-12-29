@@ -1286,6 +1286,45 @@ impl Drop for Flight {
         }
     }
 }
+pub type NotStarted = Box<(io::Error, Prepared)>;
+
+// What a turn's record says, from a thread that ends once the flag is set.
+type Reading = (Receiver<run::Output>, Arc<AtomicBool>);
+type Reader = std::thread::JoinHandle<()>;
+
+fn reading(run: &run::Run, sent: Option<SystemTime>) -> io::Result<(Reading, Reader)> {
+    let (tx, events) = mpsc::sync_channel(64);
+    let over = Arc::new(AtomicBool::new(false));
+    let (dir, ended) = (run.dir().to_owned(), over.clone());
+    let lock = run::Lock::of(&dir, sent);
+    let reader = std::thread::Builder::new()
+        .name("axio-stream".into())
+        .spawn(move || run::follow(lock, &dir, ended, &tx))?;
+    Ok(((events, over), reader))
+}
+
+/// A turn whose folder is complete and whose engine has not started.
+pub struct Prepared {
+    cmd: Command,
+    run: run::Run,
+    about: run::About,
+    pictures: Vec<Picture>,
+}
+impl Prepared {
+    pub fn discard(self) {
+        let Self { cmd, mut run, .. } = self;
+        // Windows can keep a folder while a file in it is open, and the command
+        // holds two.
+        drop(cmd);
+        run.remove();
+    }
+    /// For a message that is still somewhere else.
+    pub fn discarded(failed: NotStarted) -> io::Error {
+        failed.1.discard();
+        failed.0
+    }
+}
+
 #[derive(Default)]
 pub struct Agent {
     pub latest_id: u64,
@@ -1388,15 +1427,27 @@ impl Agent {
     fn last(&self) -> &Answer {
         self.history.last().unwrap()
     }
-    /// Starts a turn in a folder of its own. `used` names the model and level
-    /// it is sent with.
+    #[cfg(any(test, feature = "window-trial"))]
     pub fn start(
         &mut self,
-        mut cmd: Command,
+        cmd: Command,
         mode: Mode,
         used: String,
         message: impl Into<Message>,
     ) -> io::Result<()> {
+        let turn = self.prepare(cmd, mode, used, message)?;
+        self.launch(turn).map_err(Prepared::discarded)
+    }
+
+    /// Makes the folder of a turn, message included, and starts nothing.
+    /// `used` names the model and level it is sent with.
+    pub fn prepare(
+        &self,
+        mut cmd: Command,
+        mode: Mode,
+        used: String,
+        message: impl Into<Message>,
+    ) -> io::Result<Prepared> {
         let Message { text, pictures } = message.into();
         if self.running() || text.trim().is_empty() || text.len() > 65536 || text.contains('\0') {
             return Err(io::Error::other(
@@ -1417,29 +1468,45 @@ impl Agent {
             web_search: self.web && mode != Mode::Alone,
             known: true,
         };
-        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
+        let (run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
         cmd.args(["--desktop-run", run.id()]);
         if let Some(id) = &self.session {
             cmd.args(["--session", id]);
         }
         crate::work::default_interrupt(&mut cmd);
         crate::work::own_session(&mut cmd);
-        let child = cmd
-            .stdin(Stdio::null())
-            .stdout(record)
-            .stderr(errors)
-            .spawn();
-        match child {
+        cmd.stdin(Stdio::null()).stdout(record).stderr(errors);
+        Ok(Prepared {
+            cmd,
+            run,
+            about,
+            pictures,
+        })
+    }
+
+    /// Starts the engine. If that fails, nothing was sent, and the turn comes
+    /// back with its folder, which still has the message.
+    pub fn launch(&mut self, mut turn: Prepared) -> Result<(), NotStarted> {
+        // An engine that has started may have sent the message. So all else
+        // that can fail comes before it.
+        let (reading, reader) = match reading(&turn.run, None) {
+            Ok(both) => both,
+            Err(e) => return Err(Box::new((e, turn))),
+        };
+        match turn.cmd.spawn() {
             Ok(child) => {
-                self.follow(run, Some(child), about, Some(0))?;
+                self.follow(turn.run, Some(child), turn.about, Some(0), reading);
                 if let Some(answer) = self.history.last_mut() {
-                    answer.pictures = pictures;
+                    answer.pictures = turn.pictures;
                 }
                 Ok(())
             }
             Err(e) => {
-                run.remove();
-                Err(e)
+                // It looks at the flag at least every 50 ms, and holds a file of
+                // the folder until then.
+                reading.1.store(true, Ordering::Release);
+                let _ = reader.join();
+                Err(Box::new((e, turn)))
             }
         }
     }
@@ -1459,7 +1526,12 @@ impl Agent {
             self.session = about.session.clone().or_else(|| run.session());
         }
         let project = about.project.clone();
-        self.follow(run, None, about, kept)?;
+        let reading = if about.known {
+            reading(&run, Some(about.started))?.0
+        } else {
+            (mpsc::sync_channel(0).1, Arc::default())
+        };
+        self.follow(run, None, about, kept, reading);
         Ok((project, continues))
     }
 
@@ -1482,26 +1554,27 @@ impl Agent {
         child: Option<Child>,
         about: run::About,
         kept: Option<u64>,
-    ) -> io::Result<()> {
+        (events, over): Reading,
+    ) {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let (tx, events) = mpsc::sync_channel(64);
-        let (dir, over) = (run.dir().to_owned(), Arc::new(AtomicBool::new(false)));
         let age = about.started.elapsed().unwrap_or_default();
         let sent = child.is_none().then_some(about.started);
+        // If nobody can tell, there is always more to read.
+        let written = run.recorded().unwrap_or(u64::MAX);
         let flight = Flight {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             started: Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
-            lock: run::Lock::of(&dir, sent),
+            lock: run::Lock::of(run.dir(), sent),
             run,
             child,
-            over: over.clone(),
+            over,
             events,
             mode: about.mode,
             web: about.web_search,
             sent,
             kept,
             read: 0,
-            written: 0,
+            written,
             goes_on: None,
             stopped: None,
             unsure: None,
@@ -1510,12 +1583,6 @@ impl Agent {
             diagnostic: String::new(),
             left: false,
         };
-        let lock = run::Lock::of(&dir, sent);
-        if about.known {
-            std::thread::Builder::new()
-                .name("axio-stream".into())
-                .spawn(move || run::follow(lock, &dir, over, &tx))?;
-        }
         self.forget_turn_files();
         if let Some(answer) = self.history.last_mut() {
             answer.pictures = Vec::new();
@@ -1536,7 +1603,6 @@ impl Agent {
         if self.history.len() > HISTORY_LIMIT {
             self.history.remove(0);
         }
-        Ok(())
     }
     // The child PID can be recycled while a confirmation is on screen.
     pub fn target(&self) -> Option<u64> {
@@ -1616,6 +1682,8 @@ impl Agent {
     }
 
     /// Records that the user lets the running turn work on without the app.
+    /// Fails until this window has read what was there before it, and what
+    /// `catch_up` found, since a question in it may need the user.
     pub fn keep(&self) -> io::Result<()> {
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last()) else {
             return Ok(());

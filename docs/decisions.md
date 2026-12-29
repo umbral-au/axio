@@ -39,13 +39,14 @@ evidence behind them.
 | 24 | [Equivalent runs on main](#24--equivalent-runs-on-main) | See [decision 27](#27--pull-request-and-release-checks) | Faster pushes to `main` |
 | 25 | [Content search backend](#25--content-search-backend) | Decided | Content search (TOOL-012) |
 | 26 | [Re-runs after runner shortages](#26--re-runs-after-runner-shortages) | See [decision 27](#27--pull-request-and-release-checks) | macOS results without a re-run by hand |
-| 27 | [Pull request and release checks](#27--pull-request-and-release-checks) | Decided | CI and release rehearsal |
+| 27 | [Pull request and release checks](#27--pull-request-and-release-checks) | Decided. [Decision 35](#35--checks-that-match-the-change) sets what runs when | CI and release rehearsal |
 | 28 | [Stage 07 acceptance and the unsigned alpha](#28--stage-07-acceptance-and-the-unsigned-alpha) | Decided | Stage 07 acceptance, `v0.1.0-alpha.1` |
 | 29 | [Markdown in Axio Desktop](#29--markdown-in-axio-desktop) | Decided | Rendered replies in Axio Desktop |
 | 30 | [The second alpha](#30--the-second-alpha) | Decided | `v0.1.0-alpha.2` |
 | 31 | [Speech recognition in Axio Desktop](#31--speech-recognition-in-axio-desktop) | Decided | Dictation on every desktop system |
 | 32 | [Pictures in Axio Desktop](#32--pictures-in-axio-desktop) | Decided | Pictures in a message |
 | 33 | [Web search in Axio Desktop](#33--web-search-in-axio-desktop) | Decided | Web search for one chat |
+| 35 | [Checks that match the change](#35--checks-that-match-the-change) | Decided | Shorter waits on pull requests, Desktop checks on `main` and before a release |
 
 ## 1 · Foundation dependencies and size budget
 
@@ -635,3 +636,39 @@ What the model does next still follows the chat's rules.
 **Changes.** [TOOL-024](capabilities/tools.md#tool-024--search-the-web)
 lists what is built. A search tool of Axio's own, with blocked domains
 under the network policy, stays planned there.
+
+## 35 · Checks that match the change
+
+Recorded 30 December 2026.
+
+**Decision.** A pull request runs what its change can break, side by
+side. Everything else runs after the merge, while nobody waits. A release
+needs everything green on exactly its commit. This replaces what
+[decision 27](#27--pull-request-and-release-checks) says about when checks
+run and about macOS. Linux and Windows stay the required checks.
+
+- **Why.** Pull requests waited up to 25 minutes, mostly for work that
+  their change could not affect or that ran one after the other. Meanwhile
+  Desktop's tests ran on pull requests only, so neither `main` nor a
+  release had them.
+- **One Desktop workflow.** Pull requests, `main`, the daily run, the
+  rehearsal and the release call the same file. It fails unless every
+  requested job ran and passed, because its caller sees one combined
+  result and would miss a job that was skipped inside.
+- **After a merge and daily.** The engine and Desktop run on all three
+  systems, on GitHub's own machines. The Mac waits in queues of its own. A
+  run that has started is never cancelled, and a newer commit replaces one
+  that still waits.
+- **The Mac before a merge.** Only for approvals and questions, deleting
+  and overwriting, sign-in and keys, processes, workflows and release
+  scripts, for code that a Mac builds differently, and for any path on no
+  list. The label `full` adds everything. No label removes a check. Someone
+  can also run the same checks on a Mac at the same commit and say so in
+  the pull request. The window trials on the Mac may come after the merge.
+- **Risk that stays.** A fault that only a Mac shows can reach `main` with
+  an ordinary change. The run after the merge finds it, and repairing
+  `main` comes before other work. A release cannot be drafted with it.
+
+**Changes.** [Verification](../CONTRIBUTING.md#verification) lists what
+runs when, and [OPS-001](capabilities/operations.md#ops-001--cross-platform-ci)
+records it.

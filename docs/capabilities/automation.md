@@ -1158,6 +1158,20 @@ permission modes keep working names until the first terminal release.
       never show it and never pass it as an argument or a variable. Offer
       it when a prompt or a finished turn lacks the key, and keep the
       draft. Say when the provider's variable comes first.
+  74. Show the pull request of a project's branch and its state through the
+      person's own signed-in `gh`. Refuse a remote whose addresses for
+      reading and pushing name different repositories. Open only the page
+      of that pull request. Ask GitHub only after a click, and end open
+      questions with their project. Never read the token.
+- **Verification for 74.** [Pull request tests](../../desktop/src/changes/pull_request/tests.rs)
+  use a made-up `gh`. They cover signing out, strange and endless answers,
+  a fork and different addresses for reading and pushing. They run on
+  macOS and Linux. The tests of
+  [addresses](../../desktop/src/changes/pull_request/remote.rs) and
+  [late answers](../../desktop/src/changes/pull_request/control.rs) run on
+  Windows as well. The [window trial](../../desktop/tests/window/pull_requests.rs)
+  signs in, shows one, looks again and closes the project during a look.
+  Nothing has been tried against GitHub itself yet.
 - **Verification for 71.** [Key tests](../../desktop/src/api_key.rs) cover
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and
@@ -1226,7 +1240,9 @@ permission modes keep working names until the first terminal release.
   covers a failed model check.
 - **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
   cover each kind of ending, edited and dropped messages, recovered
-  queues, a busy folder and a chat without a permission.
+  queues, a busy folder and a chat without a permission. They also check
+  that a message is in its turn's folder before it leaves the queue, and
+  that this folder stays until the message is back in the queue's copy.
   [Agent tests](../../desktop/src/agent/tests.rs) cover a stop that comes
   too late and a refusal hidden by a tool error. The
   [window trial](../../desktop/tests/window/access.rs) sends off screen
@@ -1416,8 +1432,9 @@ permission modes keep working names until the first terminal release.
   catalogue and result stream. [Terminal tests](../../desktop/src/terminal/tests.rs)
   cover keys and shutdown. The window trial checks quit before a recovery
   tick, composed input on Unix and focus changes. [Archive tests](../../desktop/tests/test_package.py)
-  check contents and launchers. [CI](../../.github/workflows/ci.yml) runs
-  the window and development package checks on desktop changes.
+  check contents and launchers. The [Desktop workflow](../../.github/workflows/desktop.yml) runs
+  the window and development package checks on desktop changes, after
+  each merge and before a release.
   For 24–28, [window trials](../../desktop/tests/window/trial.rs)
   start without a project, resume both kinds of shortcut, keep file focus
   during delayed history loading, reject forgotten entries and hold a

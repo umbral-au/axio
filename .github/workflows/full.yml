@@ -1,0 +1,36 @@
+name: Full check
+
+# The label `full` adds every check to a pull request at once. This file is
+# separate so that a label can neither repeat, cancel nor skip the required
+# checks in ci.yml, which sees the label itself from the next push on.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Without the label's name, adding another label would cancel this run.
+  group: full-${{ github.event.label.name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: full check (macos-latest)
+    if: github.event.label.name == 'full'
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNNER || 'macos-latest' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python -B .github/ci/verify.py
+
+  desktop:
+    name: full desktop
+    if: github.event.label.name == 'full'
+    uses: ./.github/workflows/desktop.yml
+    with:
+      portable: true
+      mac: true
