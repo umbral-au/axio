@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use crate::{Access, Cause, Raw, Setup, fields::text, text::clean};
+use crate::{Access, Cause, Driver, Raw, Setup, codex::Codex, fields::text, text::clean};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
@@ -128,6 +128,15 @@ impl Agent {
         Self::ALL.into_iter().find(|agent| agent.kind() == kind)
     }
 
+    /// None for an agent that Axio cannot drive yet. That of Codex tells of no
+    /// steps, hooks or helpers yet, and declines every request.
+    pub fn driver(self, setup: Setup) -> Option<Box<dyn Driver>> {
+        match self {
+            Self::ClaudeCode => None,
+            Self::Codex => Some(Box::new(Codex::new(setup))),
+        }
+    }
+
     /// Starts it for one conversation.
     pub fn launch(self, setup: &Setup) -> Result<Launch, Unfit> {
         let arguments = match self {
@@ -201,6 +210,18 @@ impl Agent {
         numbers(version) < numbers(self.lowest_version())
     }
 
+    /// Whether the agent can change something when nobody answers it, so that
+    /// a turn nobody follows has to end. Every agent can when it works alone:
+    /// Codex writes inside its sandbox without a request, and with Claude
+    /// Code the tool servers, hooks and commands that the person's settings
+    /// allow run without one. For an agent of which nobody can tell, it is
+    /// true as well.
+    pub fn acts_unasked(self, access: Access) -> bool {
+        match self {
+            Self::ClaudeCode | Self::Codex => access == Access::Alone,
+        }
+    }
+
     /// Reads what [`Agent::sign_in_status_command`] printed to its output and its
     /// error output together. `succeeded` tells whether it ended well.
     pub fn sign_in(self, succeeded: bool, printed: &str) -> SignIn {
@@ -211,13 +232,13 @@ impl Agent {
         }
     }
 
-    /// The one thing to do next, for the person to read. None when a turn
-    /// ended as it should.
+    /// The one thing to do next, for the person to read. None when nothing
+    /// is wrong with the agent.
     pub fn next_step(self, cause: Cause) -> Option<String> {
         let (name, program, sign_in) = (self.name(), self.program(), self.sign_in_command());
         let again = "then send the message again";
         Some(match cause {
-            Cause::Completed | Cause::Interrupted => return None,
+            Cause::Completed | Cause::Interrupted | Cause::Unattended => return None,
             Cause::NotInstalled => {
                 format!("Install {name} so that `{program}` runs in a terminal, {again}.")
             }
