@@ -78,7 +78,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("ctrl-escape", CancelVoice, Some(HOLDING)),
         bind("ctrl-space", HoldDictate, Some("SpaceKey")),
         // Space can come up after Control. Its repeats must not be typed.
-        bind("space", HoldDictate, Some("SpaceKey && SpaceDown")),
+        bind("space", HeldSpace, Some("SpaceKey && SpaceDown")),
         bind(
             shortcut!("alt-f"),
             ShowReplace,
@@ -354,8 +354,8 @@ mod tests {
             assert_eq!(bound("space", &["Axio", prompt]), None, "typing");
             // Repeats of a held Space, after Control came up first.
             let down = format!("{prompt} SpaceDown");
-            for key in ["space", "ctrl-space"] {
-                assert_eq!(bound(key, &["Axio", &down]), action("HoldDictate"));
+            for (key, name) in [("space", "HeldSpace"), ("ctrl-space", "HoldDictate")] {
+                assert_eq!(bound(key, &["Axio", &down]), action(name));
             }
         }
         for area in [

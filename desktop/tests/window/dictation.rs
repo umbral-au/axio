@@ -142,6 +142,56 @@ async fn say(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "words", |app| app.voice.active.is_none()).await;
 }
 
+// X11 can report a repeat as a release and then a press. It can also lose
+// the release of Space when Control comes up with it.
+async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let hold = |app: &Axio| app.voice.active.map(|h| h.id);
+    key(handle, cx, "ctrl-space", true);
+    let first = handle.read_with(cx, |app, _| hold(app)).unwrap();
+    key(handle, cx, "ctrl-space", false);
+    key(handle, cx, "ctrl-space", true);
+    cx.background_executor()
+        .timer(Duration::from_millis(100))
+        .await;
+    let same = handle.read_with(cx, |app, _| hold(app)).unwrap();
+    assert!(first.is_some() && first == same, "a repeat ended the hold");
+    let control = |cx: &mut AsyncApp, down| {
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                let modifiers = gpui::Modifiers {
+                    control: down,
+                    ..Default::default()
+                };
+                w.dispatch_event(
+                    gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                        modifiers,
+                        capslock: Default::default(),
+                    }),
+                    cx,
+                );
+                w.draw(cx).clear(cx);
+            })
+            .unwrap();
+    };
+    control(cx, true);
+    control(cx, false);
+    until(handle, cx, "end", |app| !app.voice.holding(Mode::Dictate)).await;
+    control(cx, true);
+    key(handle, cx, "ctrl-space", true);
+    let next = handle.read_with(cx, |app, _| hold(app)).unwrap();
+    assert!(next.is_some() && next != first, "a hold was ignored");
+    key(handle, cx, "ctrl-space", false);
+    control(cx, false);
+    until(handle, cx, "release", |app| !app.space.down()).await;
+    handle
+        .update(cx, |app, _, _| {
+            app.drop_voice();
+            app.voice_message = None;
+            assert_eq!(app.editor.text(), "a draft");
+        })
+        .unwrap();
+}
+
 // Removing the model brings the offer back.
 async fn remove_model(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
@@ -199,15 +249,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(handle, cx, "ctrl-space", true);
     handle
         .read_with(cx, |app, _| {
-            assert!(app.voice.by_key() && app.voice.holding(Mode::Dictate) && app.key_down);
+            assert!(app.voice.by_key() && app.voice.holding(Mode::Dictate) && app.space.down());
         })
         .unwrap();
     key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "release", |app| !app.space.down()).await;
     handle
         .read_with(cx, |app, _| {
-            assert!(idle(app) && !app.key_down && app.editor.text() == "a draft");
+            assert!(idle(app) && app.editor.text() == "a draft");
         })
         .unwrap();
+    if cfg!(target_os = "linux") {
+        repeats_come_apart(handle, cx).await;
+    }
 
     // Another key makes it a shortcut, which ends the hold without a word.
     key(handle, cx, "ctrl-space", true);
@@ -222,6 +276,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| assert!(idle(app), "a repeat began a new hold"))
         .unwrap();
     key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "release", |app| !app.space.down()).await;
 
     key(handle, cx, "ctrl-space", true);
     let id = handle
@@ -231,6 +286,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .timer(Duration::from_millis(250))
         .await;
     key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "release", |app| !app.space.down()).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(app.voice.transcribing());

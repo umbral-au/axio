@@ -502,9 +502,11 @@ event if the hardware state changed first.
 The [dictation key](../desktop/src/dictation_key.rs) belongs to the prompt
 and the scratchpad and works in every build. A modifier counts only when
 it goes down alone. Any other key ends the hold, also one bound to a
-command, without a message when it was brief. macOS and Windows report which of two modifiers was
-pressed. Linux does not, so it uses Control and Space. Axio asks macOS
-for the microphone only from the button that a refused hold shows.
+command, without a message when it was brief. macOS and Windows report
+which of two modifiers was pressed. Linux does not, so it uses Control and
+Space. X11 repeats a held key as releases and presses, so there a release
+counts only when no press follows within 30 ms. Axio asks macOS for the
+microphone only from the button that a refused hold shows.
 
 The [dictation crate](../desktop/dictation/src/lib.rs) records, recognises
 speech and turns what was heard into the text to insert. It knows nothing
