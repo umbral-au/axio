@@ -113,6 +113,93 @@ class RuleTests(unittest.TestCase):
                 changes.parse(raw)
 
 
+class AreaTests(unittest.TestCase):
+    """Which changes also need Desktop or a Mac."""
+
+    def areas(self, *paths, mac=(), labels=()):
+        found = changes.areas([change(path) for path in paths], set(mac), labels)
+        return {name for name, reason in found.items() if reason}
+
+    def test_an_ordinary_change_needs_neither(self):
+        self.assertEqual(self.areas("src/usage.rs", "crates/axio-term/src/text.rs",
+                                    "tests/cli/help.rs", "scripts/live.py", "docs/guide.md",
+                                    "docs/public.json", "AGENTS.md"), set())
+
+    def test_an_ordinary_desktop_change_stays_off_the_mac(self):
+        self.assertEqual(self.areas("desktop/src/theme.rs", "src/usage.rs"), {"desktop"})
+
+    def test_documentation_needs_neither_wherever_it_is(self):
+        self.assertEqual(self.areas("desktop/README.md", "docs/guide.md"), set())
+
+    def test_risky_changes_need_a_mac(self):
+        for path in (
+            "crates/axio-core/src/permission.rs", "desktop/src/question.rs",
+            "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/files/undo.rs",
+            "desktop/src/saved/delete.rs", "crates/axio-runtime/src/credentials/file.rs",
+            "src/auth/chatgpt.rs", "desktop/src/api_key.rs",
+            "crates/axio-runtime/src/process/unix.rs", "desktop/src/terminal.rs",
+            ".github/workflows/release.yml", ".github/ci/changes.py", "scripts/release.py",
+            "scripts/sign.py", "desktop/build.sh",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("mac", self.areas("src/usage.rs", path))
+        # Its reason names the file and the area.
+        reason = changes.areas([change("src/auth.rs")], set(), ())["mac"]
+        self.assertIn("`src/auth.rs`", reason)
+        self.assertIn("sign-in and keys", reason)
+
+    def test_a_deleted_risky_file_counts(self):
+        self.assertTrue(changes.areas([change("src/auth.rs", "D")], set(), ())["mac"])
+
+    def test_mac_code_needs_a_mac(self):
+        for path in ("desktop/src/TextView.m", "desktop/src/LocalSpeech.swift",
+                     "desktop/src/Match.h", "desktop/tests/window/Accessibility.m"):
+            with self.subTest(path=path):
+                self.assertEqual(self.areas(path), {"desktop", "mac"})
+        self.assertEqual(self.areas("src/usage.rs", mac=["src/usage.rs"]), {"mac"})
+        self.assertEqual(self.areas("src/usage.rs", mac=["src/help.rs"]), set())
+
+    def test_an_unknown_path_needs_everything(self):
+        for path in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "new/file.rs", "src.rs",
+                     "desktop/Cargo.lock", "desktop/Info.plist", "desktop/new/file.rs",
+                     "desktop/build.rs", "docs"):
+            with self.subTest(path=path):
+                self.assertEqual(self.areas("docs/guide.md", path), {"desktop", "mac"})
+
+    def test_the_desktop_checks_check_themselves(self):
+        for path in (".github/workflows/ci.yml", ".github/workflows/desktop.yml",
+                     ".github/workflows/full.yml",
+                     ".github/ci/linux_packages.sh", ".github/ci/verdict.py"):
+            with self.subTest(path=path):
+                self.assertEqual(self.areas(path), {"desktop", "mac"})
+
+    def test_a_label_adds_and_never_removes(self):
+        self.assertEqual(self.areas("src/usage.rs", labels=["full"]), {"desktop", "mac"})
+        self.assertEqual(self.areas("docs/guide.md", labels=["full"]), {"desktop", "mac"})
+        for labels in ((), ["bug"], ["Full check"], ["docs"], ["skip"]):
+            with self.subTest(labels=labels):
+                self.assertEqual(self.areas("src/usage.rs", labels=labels), set())
+                self.assertEqual(self.areas("src/auth.rs", labels=labels), {"mac"})
+                self.assertEqual(self.areas("desktop/src/theme.rs", labels=labels), {"desktop"})
+
+    def test_every_listed_path_exists(self):
+        # A renamed file must not silently leave a list.
+        listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
+                                capture_output=True).stdout.decode().split("\0")
+        for start in (*changes.KNOWN, *changes.DESKTOP,
+                      *(path for paths in changes.RISKY.values() for path in paths)):
+            with self.subTest(start=start):
+                self.assertTrue(any(path.startswith(start) for path in listed))
+
+    def test_the_mac_files_of_this_repository_are_found(self):
+        found = changes.mac_sources("HEAD", ROOT)
+        # Built only on a Mac, for a Mac among others, and the other way round.
+        for path in ("desktop/src/editor.rs", "desktop/src/keys.rs", "src/auth/chatgpt.rs",
+                     "crates/axio-runtime/Cargo.toml"):
+            self.assertIn(path, found)
+        self.assertNotIn("src/usage.rs", found)
+
+
 class Repository:
     """A throwaway repository with a pull request's merge commit at HEAD."""
 
@@ -148,7 +235,7 @@ class Repository:
         self.git("commit", "-q", "--allow-empty", "-m", "change")
         return self.git("rev-parse", "HEAD")
 
-    def pull_request(self, edit):
+    def pull_request(self, edit, labels=()):
         """Merge a topic branch made by `edit` into a moved main, as GitHub does."""
         self.git("checkout", "-q", "-b", "topic", self.base)
         edit(self)
@@ -157,11 +244,12 @@ class Repository:
         self.write("other.txt", "Moved on.\n")
         self.base = self.commit()
         self.git("merge", "-q", "--no-ff", "-m", "merge", "topic")
-        return self.event(head)
+        return self.event(head, labels)
 
-    def event(self, head):
+    def event(self, head, labels=()):
         event = self.home / "event.json"
-        payload = dict(pull_request=dict(number=7, head=dict(sha=head)))
+        payload = dict(pull_request=dict(number=7, head=dict(sha=head),
+                                         labels=[dict(name=name) for name in labels]))
         event.write_text(json.dumps(payload))
         return dict(
             GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event),
@@ -170,6 +258,11 @@ class Repository:
             GITHUB_STEP_SUMMARY=str(self.home / "summary"),
             PRIVACY="success",
         )
+
+
+FULL = "docs=false\ndesktop=true\nmac=true\n"
+DOCS = "docs=true\ndesktop=false\nmac=false\n"
+ENGINE = "docs=false\ndesktop=false\nmac=false\n"
 
 
 def read(path):
@@ -225,13 +318,13 @@ class GitTests(unittest.TestCase):
     def test_classify_writes_its_answer_for_the_check_jobs(self):
         env = self.repo.pull_request(lambda r: r.write("docs/guide.md", "Better guide\n"))
         self.run_command(changes.classify, env)
-        self.assertEqual(read(env["GITHUB_OUTPUT"]), "docs=true\n")
+        self.assertEqual(read(env["GITHUB_OUTPUT"]), DOCS)
         self.assertIn("### Documentation-only change", read(env["GITHUB_STEP_SUMMARY"]))
 
         repo = self.repo = Repository(self)
         env = repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
         self.run_command(changes.classify, env)
-        self.assertEqual(read(env["GITHUB_OUTPUT"]), "docs=false\n")
+        self.assertEqual(read(env["GITHUB_OUTPUT"]), ENGINE)
         summary = read(env["GITHUB_STEP_SUMMARY"])
         self.assertIn("### Full CI", summary)
         self.assertIn("`src/lib.rs` is not a Markdown file.", summary)
@@ -239,7 +332,7 @@ class GitTests(unittest.TestCase):
     def test_an_empty_change_runs_full_ci(self):
         env = self.repo.pull_request(lambda r: None)
         self.run_command(changes.classify, env)
-        self.assertEqual(read(env["GITHUB_OUTPUT"]), "docs=false\n")
+        self.assertEqual(read(env["GITHUB_OUTPUT"]), FULL)
         self.assertIn("No files changed.", read(env["GITHUB_STEP_SUMMARY"]))
 
     def classified(self, env, cwd=None):
@@ -251,7 +344,7 @@ class GitTests(unittest.TestCase):
     def test_any_doubt_about_the_commit_runs_full_ci(self):
         env = self.repo.pull_request(lambda r: r.write("docs/guide.md", "Better guide\n"))
         head = self.repo.git("rev-parse", "HEAD^2")
-        self.assertEqual(self.classified(env)[0], "docs=true\n")
+        self.assertEqual(self.classified(env)[0], DOCS)
         for changes_to_env, reason in (
             (dict(GITHUB_EVENT_NAME="push"), "Only a pull request"),
             (dict(GITHUB_SHA="b" * 40), "merge commit"),
@@ -259,23 +352,45 @@ class GitTests(unittest.TestCase):
         ):
             with self.subTest(changes=changes_to_env):
                 output, summary = self.classified(dict(env, **changes_to_env))
-                self.assertEqual(output, "docs=false\n")
+                self.assertEqual(output, FULL)
                 self.assertIn(reason, summary)
         with self.subTest("a merge of some other head"):
             output, summary = self.classified(self.repo.event("c" * 40))
-            self.assertEqual(output, "docs=false\n")
+            self.assertEqual(output, FULL)
             self.assertIn("merge commit", summary)
         self.repo.event(head)
         with self.subTest("git failing outside a repository"):
             with tempfile.TemporaryDirectory() as elsewhere:
                 output, summary = self.classified(env, Path(elsewhere))
-            self.assertEqual(output, "docs=false\n")
+            self.assertEqual(output, FULL)
             self.assertIn("Could not classify", summary)
         with self.subTest("a commit that is not a merge, as a shallow checkout shows"):
             self.repo.git("checkout", "-q", "--detach", self.repo.base)
             output, summary = self.classified(dict(env, GITHUB_SHA=self.repo.base))
-            self.assertEqual(output, "docs=false\n")
+            self.assertEqual(output, FULL)
             self.assertIn("merge commit", summary)
+
+    def test_mac_code_is_found_on_both_sides_of_a_change(self):
+        gate = '#[cfg(target_os = "macos")]\nfn f() {}\n'
+        with self.subTest("added"):
+            env = self.repo.pull_request(lambda r: r.write("src/lib.rs", gate))
+            output, summary = self.classified(env)
+            self.assertEqual(output, "docs=false\ndesktop=false\nmac=true\n")
+            self.assertIn("`src/lib.rs`", summary)
+        with self.subTest("removed"):
+            repo = self.repo = Repository(self)
+            repo.write("src/lib.rs", gate)
+            repo.base = repo.commit()
+            env = repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
+            self.assertEqual(self.classified(env)[0], "docs=false\ndesktop=false\nmac=true\n")
+
+    def test_the_full_label_runs_everything_even_for_documentation(self):
+        for path, without in (("docs/guide.md", DOCS), ("src/lib.rs", ENGINE)):
+            for labels, expected in ((["bug", "full"], FULL), (["bug"], without)):
+                with self.subTest(path=path, labels=labels):
+                    repo = self.repo = Repository(self)
+                    env = repo.pull_request(lambda r: r.write(path, "Changed\n"), labels)
+                    self.assertEqual(self.classified(env)[0], expected)
 
     def test_the_report_lists_the_files_and_every_skipped_step(self):
         def edit(repo):
