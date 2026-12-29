@@ -279,13 +279,18 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     assert!(runs().is_empty(), "a turn that was read left its folder");
 
-    // Works without asking, and the app crashes in the middle.
-    let calls = json!([write("second.txt"), {"pause_ms": 700}, write("third.txt")]);
+    // Works without asking, and the app crashes in the middle. The pause is
+    // long enough for a slow computer to notice the first change in time.
+    let calls = json!([write("second.txt"), {"pause_ms": 4000}, write("third.txt")]);
     send(handle, cx, "second", 3, calls).await;
     until(handle, cx, "the first change", |_| {
         folder("shore").join("second.txt").exists()
     })
     .await;
+    assert!(
+        !folder("shore").join("third.txt").exists(),
+        "the crash came too late"
+    );
     eprintln!("Agents passed.");
     eprintln!("Window script completed.");
     std::process::exit(0);
