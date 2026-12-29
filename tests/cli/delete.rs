@@ -8,7 +8,7 @@ use std::process::Output;
 use serde_json::{Value, json};
 
 use super::sessions::{here, message, ok, prompt, refused, run, session};
-use super::{Workspace, ask, fixture, text};
+use super::{Workspace, ask, fixture};
 
 const ONLY: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const BOTH: &str = "2222222222222222222222222222222222222222222222222222222222222222";
@@ -211,7 +211,7 @@ fn delete_says_when_something_is_left() {
     let token = object(&delete(&w, &["bay", "--json"]))["snapshot"].clone();
     let output = delete(&w, &["bay", "--snapshot", token.as_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
-    let said = text(&output.stderr);
+    let said = super::text(&output.stderr);
     assert!(
         said.contains("deleted") && said.contains("still there"),
         "{said}"
