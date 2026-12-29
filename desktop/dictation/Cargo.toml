@@ -1,0 +1,8 @@
+[package]
+name = "dictation"
+description = "Turns speech into text that is ready to insert at a cursor"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "Apache-2.0"

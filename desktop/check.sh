@@ -548,6 +548,8 @@ if [[ ${1:-} == --speech ]]; then
     exit 0
 fi
 cargo fmt --all -- --check
+cargo clippy --locked --offline --all-targets -p dictation -- -D warnings
+cargo test --locked --offline -p dictation
 if [[ $(uname -s) != Darwin ]]; then
     # Git Bash launches native Rust tools with Windows paths.
     suffix=""

@@ -505,6 +505,7 @@ dependencies = [
 name = "axio-desktop"
 version = "0.1.0"
 dependencies = [
+ "dictation",
  "gpui",
  "gpui_platform",
  "icu_normalizer",
@@ -1045,6 +1046,10 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "dictation"
+version = "0.1.0"
 
 [[package]]
 name = "digest"
