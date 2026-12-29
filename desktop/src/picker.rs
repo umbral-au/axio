@@ -1039,6 +1039,9 @@ impl Axio {
         );
         add("Dictation words…", &self.words_hint(), DictationWords);
         add("Speech model…", &self.model_hint(), SpeechModel);
+        for provider in crate::api_key::PROVIDERS {
+            add(&format!("{} key…", provider.name), "", ApiKey(provider));
+        }
         #[cfg(feature = "voice-local")]
         add(
             "Voice setup…",

@@ -1977,6 +1977,12 @@ may prompt for Keychain access. On macOS, the model picker and
 `auth list` check API key presence using item attributes. The provider
 requests the value when selected. Removing a key only deletes it locally.
 
+Desktop keeps no store of its own. It takes a key from the clipboard when
+the user asks, checks its shape and writes it to the pipe of the bundled
+`axio auth set PROVIDER --stdin`. The dialog reads `auth list`, so opening
+it requests no value. The key appears in no argument, variable, message
+or log.
+
 ### ChatGPT plan access
 
 `auth login chatgpt` starts only from a terminal. It persists an opaque

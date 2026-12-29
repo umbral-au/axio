@@ -279,9 +279,17 @@ impl Axio {
                 app.tell("Draft kept. It changed during the model check, so send it again.");
                 return;
             }
+            let choice = &app.project().chat().agent.choice;
+            if let Some(missing) = list.as_ref().ok().and_then(|l| l.missing_key(choice)) {
+                let why = format!(
+                    "This chat’s model needs a key for {}. Nothing was sent, and your draft is still here.",
+                    missing.name
+                );
+                return app.api_key(missing, Some(why), window, cx);
+            }
             let plan = list
                 .map_err(str::to_owned)
-                .and_then(|list| list.plan(&app.project().chat().agent.choice));
+                .and_then(|list| list.plan(choice));
             match plan {
                 Ok(plan) => app.confirm_turn(Some(plan), window, cx),
                 Err(e) => app.fail(e),

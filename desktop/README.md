@@ -1359,6 +1359,27 @@ and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
 output are not attached automatically.
 
+### Save a provider's key
+
+Copy the key from the provider's page. Then choose **OpenAI key…**,
+**Anthropic key…** or **OpenCode Go key…** in Settings and choose **Save
+from clipboard**. You do not need a terminal. Axio also asks when you send
+to a model whose key is missing, and keeps your draft. A turn that failed
+for want of a key shows **Save a key…**.
+
+The dialog says whether a key is saved and offers **Remove saved key**.
+If the provider's variable, such as `OPENAI_API_KEY`, was set when Axio
+started, that key comes first. Desktop and the `axio` command share the
+same saved key: in the Keychain on macOS, in Credential Manager on
+Windows and in a private, unencrypted file on Linux. Axio never shows a
+key and checks nothing with the provider when you save one. The key stays
+on your clipboard until you copy something else.
+
+A ChatGPT plan still needs `axio auth login chatgpt` in a terminal, and
+an endpoint from your own settings reads the variable you named there.
+
+### Add unsaved text to your question
+
 To include an unsaved excerpt, select text in a file and choose
 **Add selection** in the file footer or **Add file selection to draft**
 from Commands. Axio appends the project-relative file name, starting

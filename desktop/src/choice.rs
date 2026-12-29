@@ -139,6 +139,16 @@ impl Catalogue {
         Some(&self.rows.iter().find(|r| r.default)?.spec)
     }
 
+    /// The provider whose key a turn with `choice` lacks, if Axio can save it.
+    pub fn missing_key(&self, choice: &Choice) -> Option<crate::api_key::Provider> {
+        let spec = choice.model.as_deref().or(self.default_model())?;
+        let name = provider(spec);
+        let row = self.find(spec);
+        let row = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name))?;
+        row.needs.as_ref()?;
+        crate::api_key::provider(name)
+    }
+
     /// The levels of the chosen model, or `None` when they are unknown.
     pub fn levels(&self, choice: &Choice) -> Option<&[&'static str]> {
         let spec = choice.model.as_deref().or(self.default_model())?;
@@ -188,10 +198,12 @@ impl Catalogue {
         // Every model of one provider needs the same key.
         let key = row.or_else(|| self.rows.iter().find(|r| provider(&r.spec) == name));
         if let Some(variable) = key.and_then(|r| r.needs.as_deref()) {
-            return Err(if OPEN.contains(&name) {
-                format!("{spec} needs a key. Run axio auth set {name} in the terminal.")
-            } else {
-                format!("{spec} needs a key. {variable} is not set.")
+            return Err(match crate::api_key::provider(name) {
+                Some(p) => format!(
+                    "{spec} needs a key. Save one under Settings → {} key…",
+                    p.name
+                ),
+                None => format!("{spec} needs a key. {variable} is not set."),
             });
         }
         let levels = self.levels(choice);

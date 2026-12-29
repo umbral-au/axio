@@ -42,6 +42,11 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   asking when the agent wants exactly the same one in that chat. Your deny
   rules still apply, file changes still ask, and it ends with the chat.
   ([#244](https://github.com/umbral-au/axio/pull/244))
+- [Save a provider's key](desktop/README.md#save-a-providers-key) in
+  Desktop without a terminal. Copy it and choose **Save from clipboard**.
+  Axio also asks when you send to a model whose key is missing. The key
+  goes where `axio auth set` keeps it and is never shown.
+  ([#245](https://github.com/umbral-au/axio/pull/245))
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists

@@ -965,12 +965,14 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
     }
 }
 
+/// The cause of a failed turn that a saved key can fix.
+pub const NO_KEY: &str = "The provider has no usable API key.";
+
 // Problems the engine names in its result, or on stderr before the turn
 // begins, said plainly with what to do. The first match wins: a missing model
 // also mentions signing in, and a used-up quota is not a missing key.
 fn hint(text: &str) -> Option<&'static str> {
     const SIGNED_OUT: &str = "You are not signed in. Run axio auth login chatgpt in the terminal.";
-    const NO_KEY: &str = "The provider has no usable API key. Run axio auth set in the terminal.";
     const HINTS: [(&str, &str); 18] = [
         (
             "open for writing in another process",

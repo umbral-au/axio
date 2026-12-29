@@ -19,7 +19,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--asked" => asked(handle, cx).await,
         "--place" => place(handle, cx).await,
         "--after" => after(handle, cx).await,
-        "--commands" => commands(handle, cx).await,
+        "--commands" => {
+            commands(handle, cx).await;
+            #[cfg(target_os = "linux")]
+            saves_a_key(handle, cx).await;
+        }
         "--ends" => ends(handle, cx).await,
         "--quit" => quit(handle, cx).await,
         "--back" => back(handle, cx).await,
@@ -587,6 +591,38 @@ async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     finish(handle, cx).await;
     assert_eq!(written().lines().count(), 2);
     std::fs::remove_file(folder("shore").join("again.txt")).unwrap();
+}
+
+// Only where the key goes to the trial's own data folder. Elsewhere it would
+// reach the user's key store.
+#[cfg(target_os = "linux")]
+async fn saves_a_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let provider = crate::api_key::provider("opencode-go").unwrap();
+    let asks = async |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| app.act(Command::ApiKey(provider), w, cx))
+            .unwrap();
+        until(handle, cx, "the key question", |app| app.confirming).await;
+        draw(handle, cx);
+    };
+    asks(cx).await;
+    answer(handle, cx, 0).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let made_up = "test-0123456789-abcdef".to_owned();
+            app.change_key(provider, Some(made_up), w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "the saved key", |app| {
+        app.notice.text.contains("OpenCode Go key saved")
+    })
+    .await;
+    asks(cx).await;
+    answer(handle, cx, 2).await;
+    until(handle, cx, "the removed key", |app| {
+        app.notice.text.contains("OpenCode Go key removed")
+    })
+    .await;
 }
 
 // A turn worked alone, Axio crashed, and its next change is too long to show

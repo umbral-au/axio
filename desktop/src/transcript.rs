@@ -601,6 +601,12 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Change what this chat may do", "axio:access"));
             }
+            let provider = chat.agent.consent.as_deref();
+            let savable = provider.is_some_and(|p| crate::api_key::provider(p).is_some());
+            if i == last && savable && answer.cause == crate::agent::NO_KEY {
+                runs.push(Run::new("   ", 0));
+                runs.push(Run::link("Save a key…", "axio:key"));
+            }
             if !matches!(answer.status, "Tool refused" | "Finished with errors") {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Check setup in the terminal", "axio:doctor"));

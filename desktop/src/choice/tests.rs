@@ -104,7 +104,7 @@ fn an_unsupported_level_stops_the_send_instead_of_being_adjusted() {
 fn a_turn_that_cannot_start_is_refused_before_confirmation() {
     let list = unset();
     let error = |spec| list.plan(&choose(spec, None)).unwrap_err();
-    assert!(error("anthropic:claude-reef").contains("axio auth set anthropic"));
+    assert!(error("anthropic:claude-reef").contains("Settings → Anthropic key…"));
     assert!(error("chatgpt:gpt-gone").contains("axio auth login chatgpt"));
     assert!(error("cove:gone").contains("cove:gone"));
     let none = MODELS.replace("\"default\":true", "\"default\":false");
@@ -115,6 +115,31 @@ fn a_turn_that_cannot_start_is_refused_before_confirmation() {
             .contains("No default model")
     );
     assert!(none.plan(&choose("openai:gpt-tide", None)).is_ok());
+}
+
+#[test]
+fn a_missing_key_that_axio_can_save_is_named() {
+    let list = unset();
+    let missing = |spec| list.missing_key(&choose(spec, None)).map(|p| p.id);
+    assert_eq!(missing("anthropic:claude-reef"), Some("anthropic"));
+    // Every model of one provider needs the same key.
+    assert_eq!(missing("anthropic:claude-unlisted"), Some("anthropic"));
+    for ready in ["", "openai:gpt-tide", "chatgpt:gpt-tide", "cove:shell"] {
+        assert_eq!(missing(ready), None, "{ready}");
+    }
+    // A provider from the user's settings reads its own variable.
+    let own = MODELS.replace(
+        r#""credentials":"none","default":false,"id":"shell","key_variable":null"#,
+        r#""credentials":"missing","default":false,"id":"shell","key_variable":"COVE_KEY""#,
+    );
+    let own = Catalogue::parse(&own, r#"{"key":"reasoning","value":null}"#).unwrap();
+    let choice = choose("cove:shell", None);
+    assert_eq!(own.missing_key(&choice), None);
+    assert!(
+        own.plan(&choice)
+            .unwrap_err()
+            .contains("COVE_KEY is not set")
+    );
 }
 
 #[test]

@@ -1153,6 +1153,18 @@ permission modes keep working names until the first terminal release.
       the one above it closes. Say to the person, not to the model, why a
       step was blocked, and offer to change what a **Read only** chat may
       do. Find projects, chats and settings in Commands.
+  71. Save or remove a built-in provider's API key in the window, from the
+      clipboard and only when asked. Keep it where `axio auth set` does,
+      never show it and never pass it as an argument or a variable. Offer
+      it when a prompt or a finished turn lacks the key, and keep the
+      draft. Say when the provider's variable comes first.
+- **Verification for 71.** [Key tests](../../desktop/src/api_key.rs) cover
+  what counts as a key, where one comes from and the pipe to the helper.
+  On Linux they also save and remove a made-up key with the engine, and
+  the [window trial](../../desktop/tests/window/agents.rs) does so in the
+  dialog. [Model tests](../../desktop/src/choice/tests.rs) and
+  [agent tests](../../desktop/src/agent/tests.rs) cover when Axio offers
+  it.
 - **Verification for 70.** The [reading trial](../../desktop/tests/window/reading.rs)
   opens a pane and lengthens the prompt with both text renderers. The
   [interaction trial](../../desktop/tests/window/interaction.rs) measures

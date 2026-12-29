@@ -1601,6 +1601,27 @@ fn a_change_nobody_could_review_is_explained_to_the_user_in_other_words() {
 
 #[test]
 #[cfg(unix)]
+fn a_turn_without_a_key_offers_to_save_one_that_axio_can_keep() {
+    let offers = |provider: &str, printed: &str| {
+        let mut agent = turn(Vec::new(), printed, 1);
+        assert_eq!(agent.last().cause == NO_KEY, printed.contains("API key"));
+        agent.consent = Some(provider.into());
+        let chat = crate::project::Chat {
+            agent,
+            ..Default::default()
+        };
+        let blocks = crate::transcript::blocks(&chat, false);
+        let mut runs = blocks.into_iter().flat_map(|b| b.runs);
+        runs.any(|r| r.href.as_deref() == Some("axio:key"))
+    };
+    let missing = "ANTHROPIC_API_KEY is not set to a usable API key.";
+    assert!(offers("anthropic", missing));
+    assert!(!offers("cove", missing));
+    assert!(!offers("anthropic", "The provider is overloaded."));
+}
+
+#[test]
+#[cfg(unix)]
 fn a_blocked_step_speaks_to_the_user_and_names_a_read_only_turn() {
     let run = |mode, refusals: &[(&str, &str, &str)]| {
         let mut events = Vec::new();

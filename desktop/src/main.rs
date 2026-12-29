@@ -1,4 +1,5 @@
 mod agent;
+mod api_key;
 mod ask;
 mod attention;
 mod changes;
@@ -282,6 +283,8 @@ enum Command {
     DecideAction(u64, u64, bool),
     AllowInChat(u64, u64),
     ForgetAllowed,
+    ApiKey(api_key::Provider),
+    MissingKey,
     DeclineNote(u64, u64),
     SendDecline(u64, u64),
     Stop,
@@ -2295,6 +2298,8 @@ impl Axio {
                 self.review_action(id, request, allow, window, cx);
             }
             Command::AllowInChat(id, request) => self.allow_command(id, request, window, cx),
+            Command::ApiKey(provider) => self.api_key(provider, None, window, cx),
+            Command::MissingKey => self.missing_key(window, cx),
             Command::ForgetAllowed => {
                 self.project_mut().chat_mut().agent.forget_allowed();
                 self.tell("This chat asks before every command again.");
