@@ -211,6 +211,18 @@ impl Agent {
         numbers(version) < numbers(self.lowest_version())
     }
 
+    /// Whether the agent can change something when nobody answers it, so that
+    /// a turn nobody follows has to end. Every agent can when it works alone:
+    /// Codex writes inside its sandbox without a request, and with Claude
+    /// Code the tool servers, hooks and commands that the person's settings
+    /// allow run without one. For an agent of which nobody can tell, it is
+    /// true as well.
+    pub fn acts_unasked(self, access: Access) -> bool {
+        match self {
+            Self::ClaudeCode | Self::Codex => access == Access::Alone,
+        }
+    }
+
     /// Reads what [`Agent::sign_in_status_command`] printed to its output and its
     /// error output together. `succeeded` tells whether it ended well.
     pub fn sign_in(self, succeeded: bool, printed: &str) -> SignIn {

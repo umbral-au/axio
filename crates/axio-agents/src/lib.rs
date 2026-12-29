@@ -34,17 +34,20 @@
 //!    changes is withdrawn and comes again under a new id. A driver allows
 //!    nothing by itself. It declines what the person cannot be asked, such
 //!    as leave for more than one action, and says so in a notice.
-//! 7. Pass every [`Raw`] text through Axio's filter for secrets before it
+//! 7. End the turn when the person's window is gone and they did not choose
+//!    to let it work on. An agent that [`Agent::acts_unasked`] goes on
+//!    changing files then, even if nobody answers it.
+//! 8. Pass every [`Raw`] text through Axio's filter for secrets before it
 //!    is stored or shown. A step's output can come in pieces that divide a
 //!    secret, so filter the pieces together.
-//! 8. After [`Event::TurnEnded`], go on while [`Event::Background`] says
+//! 9. After [`Event::TurnEnded`], go on while [`Event::Background`] says
 //!    that something still runs. The agent may begin another turn by itself
 //!    then, which [`Event::TurnStarted`] tells. A step that is still
 //!    running when all of it ends was interrupted.
-//! 9. Send [`Command::End`], close the agent's input when
-//!    [`Output::close`] says so, and end its process group if it stays.
-//!    Do this without waiting for a lock that writing holds.
-//! 10. When the agent's output ends, also when the process lives on, call
+//! 10. Send [`Command::End`], close the agent's input when
+//!     [`Output::close`] says so, and end its process group if it stays.
+//!     Do this without waiting for a lock that writing holds.
+//! 11. When the agent's output ends, also when the process lives on, call
 //!     [`Driver::closed`] with the last of its error output.
 //!
 //! The caller sets the time limits: for the agent to be [`Event::Ready`],
