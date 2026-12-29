@@ -136,26 +136,70 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
 #[test]
 fn a_turn_works_on_alone_only_past_the_questions_it_has_already_asked() {
     use serde_json::json;
-    let data = fixture();
-    let mut events = vec![json!({"type":"turn.started","session":"bay","version":1})];
+    let begun = json!({"type":"turn.started","session":"bay","version":1});
     let word = json!({"type":"item.delta","kind":"message","id":1,"delta":"tide "});
-    events.extend(std::iter::repeat_n(word, 400));
-    events.push(
+    let mut asks = vec![word; 400];
+    asks.push(
         json!({"type":"desktop.review","request":1,"call_id":"c","tool":"write_file",
         "path":"chart.txt","preview":"+low"}),
     );
-    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &events);
+    let soon = || Instant::now() + Duration::from_secs(5);
+    let seen = |dir: &Path| std::fs::read_to_string(dir.join("keep")).ok();
+
+    // An earlier window may have shown the question and left it open.
+    let data = fixture();
+    let whole = [std::slice::from_ref(&begun), &asks].concat();
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &whole);
     let mut a = Agent::default();
     a.attach(&dir).unwrap();
-    // An earlier window may have shown the question and left it open.
     a.pump();
     assert!(a.keep().is_err(), "this window has not read that far");
-    assert!(!dir.join("keep").exists());
-    a.catch_up(Instant::now() + Duration::from_secs(5));
+    assert_eq!(seen(&dir), None);
+    a.catch_up(soon());
     a.keep().unwrap();
-    let kept = std::fs::read_to_string(dir.join("keep")).unwrap();
-    assert_eq!(kept, "{\"seen\":1}\n");
+    assert_eq!(seen(&dir).unwrap(), "{\"seen\":1}\n");
     a.quit();
+
+    // Or the engine asks just before the user quits.
+    let data = fixture();
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[begun]);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    a.catch_up(soon());
+    let text: String = asks.iter().map(|event| format!("{event}\n")).collect();
+    let mut record = std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.join("record"))
+        .unwrap();
+    std::io::Write::write_all(&mut record, text.as_bytes()).unwrap();
+    a.catch_up(Instant::now());
+    let refused = a.keep().unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(seen(&dir), None);
+    a.catch_up(soon());
+    a.keep().unwrap();
+    assert_eq!(seen(&dir).unwrap(), "{\"seen\":1}\n");
+    a.quit();
+}
+
+#[test]
+fn a_turn_whose_engine_does_not_start_keeps_its_message_until_it_is_discarded() {
+    let folder = fixture();
+    let mut cmd = Command::new(folder.join("no-such-engine"));
+    cmd.current_dir(&*folder)
+        .env("AXIO_DIR", folder.join("data"));
+    let mut a = Agent::default();
+    let turn = a
+        .prepare(cmd, Mode::Review, String::new(), "check the tide")
+        .unwrap();
+    let failed = a.launch(turn).unwrap_err();
+    assert!(!a.running() && a.history.is_empty());
+    let mut runs = std::fs::read_dir(folder.join("data/runs")).unwrap();
+    let dir = runs.next().unwrap().unwrap().path();
+    let about = std::fs::read_to_string(dir.join("about")).unwrap();
+    assert!(about.contains("check the tide"));
+    failed.1.discard();
+    assert!(!dir.exists());
 }
 
 #[test]

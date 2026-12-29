@@ -227,36 +227,52 @@ fn a_sent_message_is_in_its_turn_before_it_leaves_the_queue() {
     p.enable_queues(&data, false, drafts::now()).unwrap();
     queue(p.chat_mut(), "low tide at noon");
     p.save_queues(drafts::now()).unwrap();
-    let kept = || {
-        std::fs::read_dir(data.join("desktop/queues"))
-            .unwrap()
-            .flatten()
-            .filter_map(|dir| std::fs::read_to_string(dir.path().join("queues.json")).ok())
-            .any(|copy| copy.contains("low tide"))
+    let copies = |folder: &str, file: &str| {
+        let dirs = std::fs::read_dir(data.join(folder)).into_iter().flatten();
+        dirs.flatten()
+            .filter_map(|dir| std::fs::read_to_string(dir.path().join(file)).ok())
+            .filter(|copy| copy.contains("low tide at noon"))
+            .count()
     };
+    let queued = || copies("desktop/queues", "queues.json");
+    let turns = || copies("runs", "about");
     let ready = |p: &Project, program: &str| {
         let mut cmd = agent::tests::stand_in(&root, &agent::tests::awaiting("stop"));
         if !program.is_empty() {
             cmd = std::process::Command::new(program);
-            cmd.current_dir(&*root).env("AXIO_DIR", root.join("data"));
         }
+        cmd.current_dir(&*root).env("AXIO_DIR", &*data);
         let text = p.chat().follow_ups[0].text.clone();
         let agent = &p.chat().agent;
         agent
             .prepare(cmd, agent::Mode::Review, String::new(), &*text)
             .unwrap()
     };
-    let runs = || std::fs::read_dir(root.join("data/runs")).unwrap().count();
 
     // A crash here leaves both copies, and nothing was sent.
     let turn = ready(&p, "/no/such/engine");
-    assert!(kept() && runs() == 1);
+    assert_eq!((queued(), turns()), (1, 1));
     // An engine that does not start gives the message back.
     assert!(p.start_queued(0, turn).is_err());
     assert_eq!(texts(p.chat()), ["low tide at noon"]);
-    assert!(kept() && runs() == 0);
+    assert_eq!((queued(), turns()), (1, 0));
     // It is gone from the queue once an engine can send it.
     let turn = ready(&p, "");
     p.start_queued(0, turn).unwrap();
-    assert!(texts(p.chat()).is_empty() && !kept() && runs() == 1);
+    assert!(texts(p.chat()).is_empty());
+    assert_eq!((queued(), turns()), (0, 1));
+    p.chat_mut().agent = Default::default();
+
+    // If it can't go back into the queue's copy, its turn's folder stays.
+    queue(p.chat_mut(), "low tide at noon");
+    p.save_queues(drafts::now()).unwrap();
+    let turn = ready(&p, "/no/such/engine");
+    let item = p.take_queued(0, 0).unwrap();
+    let dirs = std::fs::read_dir(data.join("desktop/queues")).unwrap();
+    for dir in dirs.flatten() {
+        std::fs::write(dir.path().join("queues.json"), "changed elsewhere").unwrap();
+    }
+    p.return_queued(0, item, turn);
+    assert_eq!(texts(p.chat()), ["low tide at noon"]);
+    assert_eq!((queued(), turns()), (0, 1));
 }

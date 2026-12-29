@@ -289,9 +289,10 @@ impl Run {
         self.dir.join(name)
     }
 
-    /// How many bytes the engine has written to the record.
+    /// How many bytes the engine has written to the record. If nobody can
+    /// tell, there is always more to read.
     pub fn recorded(&self) -> u64 {
-        fs::metadata(self.file("record")).map_or(0, |record| record.len())
+        fs::metadata(self.file("record")).map_or(u64::MAX, |record| record.len())
     }
 
     pub fn dir(&self) -> &Path {

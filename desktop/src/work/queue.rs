@@ -71,7 +71,7 @@ impl Chat {
         })
     }
 
-    pub fn launch(&mut self, turn: agent::Prepared) -> std::io::Result<()> {
+    pub fn launch(&mut self, turn: agent::Prepared) -> Result<(), agent::NotStarted> {
         #[cfg(feature = "voice-local")]
         let full = self.agent.history.len() == agent::HISTORY_LIMIT;
         self.agent.launch(turn)?;
@@ -149,11 +149,20 @@ impl Project {
                 return Err(reason.into());
             }
         };
-        self.work.chats[n].launch(turn).map_err(|e| {
-            self.work.chats[n].follow_ups.push_front(item);
-            let _ = self.save_queues(drafts::now());
+        self.work.chats[n].launch(turn).map_err(|failed| {
+            let (e, turn) = *failed;
+            self.return_queued(n, item, turn);
             not_started(e)
         })
+    }
+
+    // Until the queue's copy has the message again, the turn's folder has the
+    // only one. Then the next start shows it as a turn that could not start.
+    fn return_queued(&mut self, n: usize, item: crate::project::FollowUp, turn: agent::Prepared) {
+        self.work.chats[n].follow_ups.push_front(item);
+        if self.save_queues(drafts::now()).is_ok() {
+            turn.discard();
+        }
     }
 
     fn next_queued(&self, n: usize) -> Next {

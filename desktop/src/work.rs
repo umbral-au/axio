@@ -1076,7 +1076,8 @@ impl Axio {
         message: Message,
     ) -> std::io::Result<()> {
         let turn = self.prepare_turn(project, chat, mode, plan, message)?;
-        self.projects[project].work.chats[chat].launch(turn)
+        let chat = &mut self.projects[project].work.chats[chat];
+        chat.launch(turn).map_err(agent::Prepared::discarded)
     }
 
     fn prepare_turn(

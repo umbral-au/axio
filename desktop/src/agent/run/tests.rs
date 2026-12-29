@@ -849,6 +849,7 @@ mod whole_turns {
 
     /// As if the user had quit and let the turn work on.
     fn quit(mut agent: Agent) {
+        agent.catch_up(Instant::now() + Duration::from_secs(5));
         agent.keep().unwrap();
         agent.leave();
     }
@@ -975,7 +976,9 @@ mod whole_turns {
         let mut agent = real.start(Mode::Alone, json!([counted("a")]));
         pending(&mut agent, 1);
         quit(agent);
-        quit(real.follow());
+        let next = real.follow();
+        assert!(next.keep().is_err(), "nobody has read the question");
+        quit(next);
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(real.count(), 0, "it answered a question for the user");
         let mut last = real.follow();

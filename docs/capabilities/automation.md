@@ -1227,7 +1227,8 @@ permission modes keep working names until the first terminal release.
 - **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
   cover each kind of ending, edited and dropped messages, recovered
   queues, a busy folder and a chat without a permission. They also check
-  that a message is in its turn's folder before it leaves the queue.
+  that a message is in its turn's folder before it leaves the queue, and
+  that this folder stays until the message is back in the queue's copy.
   [Agent tests](../../desktop/src/agent/tests.rs) cover a stop that comes
   too late and a refusal hidden by a tool error. The
   [window trial](../../desktop/tests/window/access.rs) sends off screen

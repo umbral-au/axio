@@ -1175,10 +1175,10 @@ struct Flight {
     // asking. Up to it, only they answer. Without a number Axio closed and
     // nobody chose, so every question waits for them.
     kept: Option<u64>,
-    // How many bytes of its record this window has taken in, and how many
-    // there were before it followed the turn.
+    // How many bytes of its record this window has taken in, and how many it
+    // has to before the turn may work on alone.
     read: u64,
-    earlier: u64,
+    written: u64,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
@@ -1186,6 +1186,10 @@ struct Flight {
     left: bool,
 }
 impl Flight {
+    // Whether the record has more than this window has read.
+    fn behind(&self) -> bool {
+        self.error.is_none() && self.read < self.written
+    }
     fn alive(&mut self) -> bool {
         match &mut self.child {
             Some(child) => matches!(child.try_wait(), Ok(None)),
@@ -1253,6 +1257,22 @@ impl Drop for Flight {
         }
     }
 }
+pub type NotStarted = Box<(io::Error, Prepared)>;
+
+// What a turn's record says, from a thread that ends once the flag is set.
+type Reading = (Receiver<run::Output>, Arc<AtomicBool>);
+
+fn reading(run: &run::Run, sent: Option<SystemTime>) -> io::Result<Reading> {
+    let (tx, events) = mpsc::sync_channel(64);
+    let over = Arc::new(AtomicBool::new(false));
+    let (dir, ended) = (run.dir().to_owned(), over.clone());
+    let lock = run::Lock::of(&dir, sent);
+    std::thread::Builder::new()
+        .name("axio-stream".into())
+        .spawn(move || run::follow(lock, &dir, ended, &tx))?;
+    Ok((events, over))
+}
+
 /// A turn whose folder is complete and whose engine has not started.
 pub struct Prepared {
     cmd: Command,
@@ -1263,6 +1283,11 @@ pub struct Prepared {
 impl Prepared {
     pub fn discard(mut self) {
         self.run.remove();
+    }
+    /// For a message that is still somewhere else.
+    pub fn discarded(failed: NotStarted) -> io::Error {
+        failed.1.discard();
+        failed.0
     }
 }
 
@@ -1377,7 +1402,7 @@ impl Agent {
         message: impl Into<Message>,
     ) -> io::Result<()> {
         let turn = self.prepare(cmd, mode, used, message)?;
-        self.launch(turn)
+        self.launch(turn).map_err(Prepared::discarded)
     }
 
     /// Makes the folder of a turn, message included, and starts nothing.
@@ -1425,24 +1450,26 @@ impl Agent {
         })
     }
 
-    pub fn launch(&mut self, turn: Prepared) -> io::Result<()> {
-        let Prepared {
-            mut cmd,
-            mut run,
-            about,
-            pictures,
-        } = turn;
-        match cmd.spawn() {
+    /// Starts the engine. If that fails, nothing was sent, and the turn comes
+    /// back with its folder, which still has the message.
+    pub fn launch(&mut self, mut turn: Prepared) -> Result<(), NotStarted> {
+        // An engine that has started may have sent the message. So all else
+        // that can fail comes before it.
+        let reading = match reading(&turn.run, None) {
+            Ok(reading) => reading,
+            Err(e) => return Err(Box::new((e, turn))),
+        };
+        match turn.cmd.spawn() {
             Ok(child) => {
-                self.follow(run, Some(child), about, Some(0))?;
+                self.follow(turn.run, Some(child), turn.about, Some(0), reading);
                 if let Some(answer) = self.history.last_mut() {
-                    answer.pictures = pictures;
+                    answer.pictures = turn.pictures;
                 }
                 Ok(())
             }
             Err(e) => {
-                run.remove();
-                Err(e)
+                reading.1.store(true, Ordering::Release);
+                Err(Box::new((e, turn)))
             }
         }
     }
@@ -1462,7 +1489,12 @@ impl Agent {
             self.session = about.session.clone().or_else(|| run.session());
         }
         let project = about.project.clone();
-        self.follow(run, None, about, kept)?;
+        let reading = if about.known {
+            reading(&run, Some(about.started))?
+        } else {
+            (mpsc::sync_channel(0).1, Arc::default())
+        };
+        self.follow(run, None, about, kept, reading);
         Ok((project, continues))
     }
 
@@ -1485,39 +1517,31 @@ impl Agent {
         child: Option<Child>,
         about: run::About,
         kept: Option<u64>,
-    ) -> io::Result<()> {
+        (events, over): Reading,
+    ) {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let (tx, events) = mpsc::sync_channel(64);
-        let (dir, over) = (run.dir().to_owned(), Arc::new(AtomicBool::new(false)));
         let age = about.started.elapsed().unwrap_or_default();
         let sent = child.is_none().then_some(about.started);
-        let earlier = run.recorded();
         let flight = Flight {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             started: Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
-            lock: run::Lock::of(&dir, sent),
+            lock: run::Lock::of(run.dir(), sent),
+            written: run.recorded(),
             run,
             child,
-            over: over.clone(),
+            over,
             events,
             mode: about.mode,
             web: about.web_search,
             sent,
             kept,
             read: 0,
-            earlier,
             stopped: None,
             error: (!about.known).then_some(UNREADABLE),
             hint: None,
             diagnostic: String::new(),
             left: false,
         };
-        let lock = run::Lock::of(&dir, sent);
-        if about.known {
-            std::thread::Builder::new()
-                .name("axio-stream".into())
-                .spawn(move || run::follow(lock, &dir, over, &tx))?;
-        }
         self.forget_turn_files();
         if let Some(answer) = self.history.last_mut() {
             answer.pictures = Vec::new();
@@ -1538,7 +1562,6 @@ impl Agent {
         if self.history.len() > HISTORY_LIMIT {
             self.history.remove(0);
         }
-        Ok(())
     }
     // The child PID can be recycled while a confirmation is on screen.
     pub fn target(&self) -> Option<u64> {
@@ -1592,14 +1615,14 @@ impl Agent {
     }
 
     /// Records that the user lets the running turn work on without the app.
-    /// Fails until this window has read what was there before it, since an
-    /// earlier window may have left a question in it open.
+    /// Fails until this window has read what was there before it, and what
+    /// `catch_up` found, since a question in it may need the user.
     pub fn keep(&self) -> io::Result<()> {
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last()) else {
             return Ok(());
         };
-        if flight.error.is_none() && flight.read < flight.earlier {
-            return Err(io::Error::other("Axio is still reading the turn."));
+        if flight.behind() {
+            return Err(io::ErrorKind::WouldBlock.into());
         }
         let seen = match flight.error {
             None => flight.kept.unwrap_or_default().max(answer.last_request),
@@ -1848,13 +1871,15 @@ impl Agent {
             answer.stopped = true;
         }
     }
-    /// Reads all that the turn has written by now, but not past `end`.
+    /// Reads all that the turn has written by now, but not past `end`. If
+    /// that was too short, `keep` fails.
     pub fn catch_up(&mut self, end: Instant) {
-        let written = self.flight.as_ref().map_or(0, |f| f.run.recorded());
+        if let Some(f) = &mut self.flight {
+            f.written = f.run.recorded();
+        }
         loop {
             self.pump();
-            let behind = |f: &Flight| f.error.is_none() && f.read < written;
-            if !self.flight.as_ref().is_some_and(behind) || Instant::now() >= end {
+            if !self.flight.as_ref().is_some_and(Flight::behind) || Instant::now() >= end {
                 return;
             }
             std::thread::sleep(Duration::from_millis(2));
