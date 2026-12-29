@@ -83,6 +83,14 @@ fn only_a_sandbox_counts_as_reading_only() {
 }
 
 #[test]
+fn only_codex_acts_without_a_request_and_only_when_it_works_alone() {
+    for access in [Access::Read, Access::Review, Access::Alone] {
+        assert!(!Agent::ClaudeCode.acts_unasked(access));
+        assert_eq!(Agent::Codex.acts_unasked(access), access == Access::Alone);
+    }
+}
+
+#[test]
 fn codex_is_told_everything_by_message() {
     let mut setup = setup(Access::Read);
     setup.resume = Some("--c".into());

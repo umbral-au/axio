@@ -211,6 +211,19 @@ impl Agent {
         numbers(version) < numbers(self.lowest_version())
     }
 
+    /// Whether it can change files in the folder without a request, so that
+    /// leaving its requests unanswered does not hold it up. Codex can when
+    /// it works alone, as its sandbox lets it write there. It would have to
+    /// ask in a sandbox that only reads, but a yes can then run a command
+    /// with no sandbox at all. What an agent's own settings allow comes on
+    /// top of this. For an agent of which nobody can tell, it is true.
+    pub fn acts_unasked(self, access: Access) -> bool {
+        match self {
+            Self::ClaudeCode => false,
+            Self::Codex => access == Access::Alone,
+        }
+    }
+
     /// Reads what [`Agent::sign_in_status_command`] printed to its output and its
     /// error output together. `succeeded` tells whether it ended well.
     pub fn sign_in(self, succeeded: bool, printed: &str) -> SignIn {
