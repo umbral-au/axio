@@ -810,6 +810,13 @@ impl EntityInputHandler for Pane {
         self.input(r, text, true, cx);
     }
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.raw.borrow().mode, 0 | 3) {
+            let pictures = crate::pictures::copied(&item);
+            if !pictures.is_empty() {
+                self.state.pictures.borrow_mut().extend(pictures);
+                return self.changed(false, cx);
+            }
+        }
         if let Some(text) = item.text() {
             self.input(None, &text, false, cx);
         }

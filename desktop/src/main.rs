@@ -31,6 +31,7 @@ mod keys;
 mod markdown;
 mod meanwhile;
 mod picker;
+mod pictures;
 mod project;
 mod question;
 mod recovery;
@@ -183,6 +184,8 @@ enum Command {
     InsertPath,
     PlacePath(String),
     DropPaths(Vec<PathBuf>),
+    AddPicture,
+    RemovePicture(String),
     ProjectSearch,
     NextResult,
     PreviousResult,
@@ -652,7 +655,6 @@ impl Axio {
         for view in [&editor, &document, &field, &find_box] {
             #[cfg(axio_appkit)]
             let is_file = std::ptr::eq(view, &document);
-            #[cfg(axio_appkit)]
             let is_composer = std::ptr::eq(view, &editor);
             let is_find = std::ptr::eq(view, &find_box);
             #[cfg(axio_appkit)]
@@ -705,6 +707,12 @@ impl Axio {
                             #[cfg(axio_appkit)]
                             if is_composer && let Some(paths) = app.editor.take_drop() {
                                 app.act(Command::DropPaths(paths), window, cx);
+                            }
+                            if is_composer {
+                                let pasted = app.editor.take_pictures(cx);
+                                if !pasted.is_empty() {
+                                    app.add_pictures(pasted, cx);
+                                }
                             }
                             cx.notify();
                         })
@@ -2171,6 +2179,11 @@ impl Axio {
             Command::SendInWorktree => self.send_in_worktree(window, cx),
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
             Command::DropPaths(_) => unreachable!(),
+            Command::AddPicture => self.choose_pictures(window, cx),
+            Command::RemovePicture(digest) => {
+                self.project_mut().chat_mut().pictures.remove(&digest);
+                self.tell("Picture removed.");
+            }
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
@@ -2376,12 +2389,25 @@ impl Axio {
                 }
             }
             Command::ReusePrompt(run, false) => {
-                if let Some(prompt) = self.project().chat().retry_target(run)
-                    && self.project().chat().note.is_empty()
+                if let Some(answer) = self.project().chat().retry_target(run)
+                    && !self.project().chat().has_draft()
                 {
+                    let (missing, pictures) = (
+                        answer.pictures.len() < answer.shown.len(),
+                        answer.pictures.clone(),
+                    );
                     self.focus_editor(window, cx);
-                    if self.editor.insert(self.editor.draft_stamp(), prompt) {
+                    if self
+                        .editor
+                        .insert(self.editor.draft_stamp(), &answer.prompt)
+                    {
                         self.capture_prompt();
+                        self.project_mut().chat_mut().pictures.put(pictures);
+                        if missing {
+                            self.tell(
+                                "Axio no longer has the pictures of this prompt. Add them again.",
+                            );
+                        }
                     } else {
                         self.tell("Focus the empty prompt and try again.");
                     }

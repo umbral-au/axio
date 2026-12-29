@@ -19,7 +19,7 @@ impl Picker {
         let chats = &project.work.chats;
         for (target, label) in ui::chat_names(chats).into_iter().enumerate() {
             let chat = &chats[target];
-            if target == project.selected || !chat.draft_idle() || !chat.note.is_empty() {
+            if target == project.selected || !chat.draft_idle() || chat.has_draft() {
                 continue;
             }
             let row = DraftTarget {

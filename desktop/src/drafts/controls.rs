@@ -231,6 +231,8 @@ impl Axio {
             "Queued follow-ups, drafts and edits without recovery copies will be lost."
         } else if p.drafts.is_none() {
             "Draft recovery is off. Unsaved edits and drafts will be lost. Follow-up copies stay on disk."
+        } else if p.loses_pictures() {
+            "Pictures in drafts are not kept. Recovery stays on disk. Any other unsaved work without a recovery copy will be lost."
         } else {
             "Recovery stays on disk. Any unsaved work without a recovery copy will be lost."
         };

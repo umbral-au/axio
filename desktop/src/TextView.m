@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 
 extern void axio_text_changed(void *context, bool edited);
+extern bool axio_names_picture(const char *path);
 
 // The undo stack and reading position of one buffer while another is shown.
 @interface AxioHistory : NSObject
@@ -33,6 +34,7 @@ extern void axio_text_changed(void *context, bool edited);
 @property(nonatomic, copy) NSString *combineBase;
 @property(nonatomic, copy) NSData *fileDrop;
 @property(nonatomic) uint64_t dropStamp;
+@property(nonatomic) BOOL picturePasted;
 @end
 
 static BOOL fileDrag(id<NSDraggingInfo> info) {
@@ -41,6 +43,23 @@ static BOOL fileDrag(id<NSDraggingInfo> info) {
         [types containsObject:@"NSFilenamesPboardType"] ||
         [types containsObject:@"com.apple.pasteboard.promised-file-url"] ||
         [types containsObject:@"com.apple.NSFilePromiseItemMetaData"];
+}
+
+// Whether a paste is for the app to read as pictures. Text goes first, but a
+// copied file also brings its name as text.
+static BOOL holdsPictures(NSPasteboard *board) {
+    NSArray<NSPasteboardItem *> *items=board.pasteboardItems;
+    NSUInteger files=0;
+    for (NSPasteboardItem *item in items) {
+        NSString *name=[item stringForType:NSPasteboardTypeFileURL];
+        if (!name) continue;
+        NSString *path=[NSURL URLWithString:name].path;
+        if (!path || !axio_names_picture(path.fileSystemRepresentation)) return NO;
+        files++;
+    }
+    if (files) return files==items.count;
+    return ![board availableTypeFromArray:@[NSPasteboardTypeString]] &&
+        [board canReadItemWithDataConformingToTypes:@[@"public.image"]];
 }
 
 @implementation AxioTextView {
@@ -308,6 +327,27 @@ static BOOL fileDrag(id<NSDraggingInfo> info) {
     [self replaceRange:NSMakeRange(0,self.string.length) withDraft:draft];
     _recallStamp=_stamp;
     return YES;
+}
+- (BOOL)takesPictures:(NSPasteboard *)board {
+    return _draft && !_field && self.editable && !self.hasMarkedText && holdsPictures(board);
+}
+- (BOOL)pastePictures:(NSPasteboard *)board {
+    if (![self takesPictures:board]) return NO;
+    _picturePasted=YES;
+    if (_context) axio_text_changed(_context,false);
+    return YES;
+}
+- (void)paste:(id)sender {
+    if (![self pastePictures:NSPasteboard.generalPasteboard]) [super paste:sender];
+}
+// Without this the menu item and its key are off while no text is copied.
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return (item.action==@selector(paste:) && [self takesPictures:NSPasteboard.generalPasteboard]) ||
+        [super validateUserInterfaceItem:item];
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    return (item.action==@selector(paste:) && [self takesPictures:NSPasteboard.generalPasteboard]) ||
+        [super validateMenuItem:item];
 }
 - (void)moveUp:(id)sender {
     if (![self recall:YES]) [super moveUp:sender];
@@ -651,6 +691,13 @@ bool axio_combine(void *view, const char *s, const char *original, const char *d
 void axio_mark_saved(void *view) {
     AxioTextView *text=textView(view);
     if (text.combineBase) text.combineBase=text.string;
+}
+
+bool axio_take_picture(void *view) {
+    AxioTextView *text=textView(view);
+    BOOL pasted=text.picturePasted;
+    text.picturePasted=NO;
+    return pasted;
 }
 
 // The foreground loop first asks for the length, then consumes the bytes.

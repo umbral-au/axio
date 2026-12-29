@@ -67,7 +67,7 @@ impl Axio {
         if let Some((run, request)) = review {
             (run, request).hash(&mut state);
         } else {
-            chat.note.is_empty().hash(&mut state);
+            chat.has_draft().hash(&mut state);
             (chat.agent.latest_id, chat.agent.running()).hash(&mut state);
             chat.agent
                 .turn_review

@@ -2,6 +2,7 @@ pub mod queue;
 mod terminals;
 use super::*;
 use crate::{
+    pictures::Message,
     project::{Buffer, Chat},
     terminal::Terminal,
 };
@@ -925,7 +926,7 @@ impl Axio {
             self.tell("Draft kept. Wait for the active turn or open Activity.");
             return false;
         }
-        if let Err(wrong) = sendable(&self.project().chat().note) {
+        if let Err(wrong) = self.project().chat().message() {
             self.fail(wrong);
             return false;
         }
@@ -942,7 +943,9 @@ impl Axio {
         if !self.can_confirm(window) {
             return;
         }
-        let prompt = self.project().chat().note.clone();
+        let Ok(message) = self.project().chat().message() else {
+            return;
+        };
         let choice = self.project().chat().agent.choice.clone();
         let index = self.index;
         let selected = self.project().selected;
@@ -950,7 +953,7 @@ impl Axio {
         let provider = plan.as_ref().map_or("", choice::Plan::provider).to_owned();
         let agreed = self.project().chat().agent.agreed(&provider);
         if let Some(mode) = agreed.filter(|&mode| self.project().allows_turn(mode)) {
-            self.start_turn(mode, plan.as_ref(), &prompt, window, cx);
+            self.start_turn(mode, plan.as_ref(), message, window, cx);
             return;
         }
         let can_review = self.project().allows_turn(agent::Mode::Review);
@@ -999,7 +1002,7 @@ impl Axio {
                     return;
                 }
                 app.capture();
-                if app.project().chat().note != prompt
+                if !app.project().chat().still_says(&message)
                     || app.project().chat().agent.choice != choice
                 {
                     return;
@@ -1011,7 +1014,7 @@ impl Axio {
                     agent.agree(mode);
                     agent.consent = Some(provider);
                 }
-                app.start_turn(mode, plan.as_ref(), &prompt, window, cx);
+                app.start_turn(mode, plan.as_ref(), message, window, cx);
             });
         })
         .detach();
@@ -1021,15 +1024,16 @@ impl Axio {
         &mut self,
         mode: agent::Mode,
         plan: Option<&choice::Plan>,
-        prompt: &str,
+        message: Message,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let selected = self.project().selected;
-        match self.launch_turn(self.index, selected, mode, plan, prompt) {
+        match self.launch_turn(self.index, selected, mode, plan, message) {
             Ok(()) => {
                 let chat = self.project_mut().chat_mut();
                 chat.note.clear();
+                chat.pictures = Default::default();
                 chat.recalled = None;
                 self.follow_reply();
                 self.display_chat(window, cx);
@@ -1049,7 +1053,7 @@ impl Axio {
         chat: usize,
         mode: agent::Mode,
         plan: Option<&choice::Plan>,
-        prompt: &str,
+        message: Message,
     ) -> std::io::Result<()> {
         let path = executable()?;
         let project = &mut self.projects[project];
@@ -1068,7 +1072,7 @@ impl Axio {
         #[cfg(feature = "voice-local")]
         let full = agent.history.len() == agent::HISTORY_LIMIT;
         let used = plan.map(choice::Plan::label).unwrap_or_default();
-        agent.start(cmd, mode, used, prompt)?;
+        agent.start(cmd, mode, used, message)?;
         #[cfg(feature = "voice-local")]
         if full {
             chat.dialogue.retire_agent_turn();
@@ -1133,7 +1137,7 @@ impl Axio {
     }
 }
 
-pub(super) const PROVIDER: &str = "The provider may receive your prompt, conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
+pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
 pub(super) const ACCESS: &str = "Read only blocks edits and commands. Review actions asks before each file change or shell command, unless you allowed that same command in this chat. Work without asking lets the agent change files in this folder and run any command with your account, including ones that reach other folders or the network. Your deny rules still apply. Undo covers its file edits, not its commands.";
 const ALLOWING: &str = "It runs now. From then on Axio runs exactly this command without asking when the agent wants it in this chat, until you close the project. The command can do something else once the files it uses have changed.\n\nIt runs with your account permissions, including access beyond this folder. Output can go to the provider. Your deny rules still apply.";
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";

@@ -5,6 +5,7 @@ pub(crate) use model::filtered_matches;
 mod pane;
 
 use crate::markdown::{BOLD, Block, CODE, Kind};
+use crate::pictures::Source;
 use crate::transcript::Reading;
 use gpui::{App, Entity, Focusable, Pixels, Window, px};
 use model::Document;
@@ -60,6 +61,7 @@ struct State {
     messages: RefCell<Vec<(Range<usize>, bool)>>,
     links: Rc<Signal<Vec<String>>>,
     changes: Rc<Signal<bool>>,
+    pictures: RefCell<Vec<Source>>,
 }
 impl State {
     fn changed(&self, edited: bool) {
@@ -86,6 +88,10 @@ impl Editor {
             changes: state.changes.clone(),
             state,
         }
+    }
+    /// The pictures that the user pasted since the last call.
+    pub fn take_pictures(&self, _: &App) -> Vec<Source> {
+        self.state.pictures.take()
     }
     pub fn text(&self) -> String {
         self.raw.borrow().text.clone()

@@ -221,7 +221,7 @@ impl Axio {
         if file && (!p.editing() || p.review || p.current().is_none_or(project::Buffer::dirty)) {
             return Err("Open an unmodified file in the editor to recover a copy.");
         }
-        if !file && !p.chat().note.is_empty() {
+        if !file && p.chat().has_draft() {
             return Err("Recover into an empty draft. Start a new chat to keep this one.");
         }
         Ok(Destination {

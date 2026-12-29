@@ -1515,6 +1515,11 @@ impl Axio {
                     keys::hint("⇧⌘M", "Ctrl+Shift+M"),
                     Command::InsertPath,
                 ));
+                picker.entries.push(Entry::new(
+                    "Add picture to prompt…".into(),
+                    "",
+                    Command::AddPicture,
+                ));
             }
             if self.can_move_draft() {
                 picker.entries.push(Entry::new(

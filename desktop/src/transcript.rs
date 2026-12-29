@@ -537,7 +537,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         local(&mut out, i);
         out.push(Block::new(
             Kind::Prompt,
-            vec![Run::new(answer.prompt.clone(), 0)],
+            vec![Run::new(
+                answer.prompt.clone() + &crate::pictures::line(&answer.shown),
+                0,
+            )],
         ));
         let mut actions = Vec::new();
         if !answer.text.is_empty() {
@@ -549,7 +552,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             actions.push(Run::link("Review all changes", href));
         }
         if reusable && i == last && !answer.complete() && chat.agent.latest_id != 0 {
-            let (label, action) = if chat.note.is_empty() {
+            let (label, action) = if !chat.has_draft() {
                 ("Use prompt again", "reuse")
             } else {
                 ("Queue draft and reuse prompt", "queue-reuse")

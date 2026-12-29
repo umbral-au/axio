@@ -1,4 +1,5 @@
 use super::theme;
+use crate::pictures::{Source, copied, named};
 use gpui::{App, Focusable, NativeView, Window};
 use std::{
     cell::RefCell,
@@ -58,6 +59,7 @@ unsafe extern "C" {
     fn axio_take_base(view: *mut c_void) -> *const c_char;
     fn axio_mark_saved(view: *mut c_void);
     fn axio_selection(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
+    fn axio_take_picture(view: *mut c_void) -> bool;
     fn axio_take_drop(view: *mut c_void, buffer: *mut u8, capacity: usize) -> usize;
     fn axio_prompt_range(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
     fn axio_complete_path(
@@ -124,6 +126,14 @@ unsafe extern "C" fn axio_text_changed(context: *const Changes, edited: bool) {
     if let Some(w) = waker {
         w.wake()
     }
+}
+
+/// Whether AppKit should leave a copied file to the app.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn axio_names_picture(path: *const c_char) -> bool {
+    // SAFETY: the caller's string is valid until this returns.
+    let path = unsafe { std::ffi::CStr::from_ptr(path) };
+    named(std::path::Path::new(&*path.to_string_lossy()))
 }
 
 pub struct Editor {
@@ -248,6 +258,15 @@ impl Editor {
         let (mut start, mut end) = (0, 0);
         // SAFETY: The attached AppKit view writes two UTF-8 offsets synchronously.
         unsafe { axio_selection(self.raw.as_ptr(), &mut start, &mut end) }.then_some(start..end)
+    }
+    /// The pictures that the user pasted since the last call.
+    pub fn take_pictures(&self, cx: &App) -> Vec<Source> {
+        // SAFETY: the editor owns this main-thread view.
+        if !unsafe { axio_take_picture(self.raw.as_ptr()) } {
+            return Vec::new();
+        }
+        let item = cx.read_from_clipboard();
+        item.as_ref().map(copied).unwrap_or_default()
     }
     pub fn take_drop(&self) -> Option<Vec<std::path::PathBuf>> {
         // SAFETY: the view holds the bounded JSON until the second call,

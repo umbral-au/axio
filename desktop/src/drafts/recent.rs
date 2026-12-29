@@ -340,7 +340,7 @@ impl Axio {
                 if can_switch
                     && p.selected == selected
                     && !p.work.chats[chat].archived
-                    && (own || p.chat().note.is_empty())
+                    && (own || !p.chat().has_draft())
                     && p.chat().follow_ups.is_empty()
                     && !p.chat().has_messages()
                     && p.chat().agent.session.is_none()

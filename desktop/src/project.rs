@@ -11,6 +11,7 @@ pub use merge::combine_at;
 pub use navigation::Selection;
 pub(crate) use tree::Tree as Files;
 
+use crate::pictures::{Message, Tray};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -121,6 +122,8 @@ pub struct Chat {
     pub agent: crate::agent::Agent,
     pub cursor: usize,
     pub note: String,
+    // Kept in this window only, not in the draft's recovery copy.
+    pub pictures: Tray,
     pub follow_ups: std::collections::VecDeque<FollowUp>,
     pub queue_version: Arc<()>,
     pub flow: crate::work::queue::Flow,
@@ -191,8 +194,32 @@ impl Chat {
             && self.agent.pending_prompt().is_none()
             && self.agent.pending_review().is_none()
     }
-    /// Takes the text out of this chat, for another chat to hold.
-    pub fn release_draft(&mut self) -> (String, usize) {
+    pub fn has_draft(&self) -> bool {
+        !self.note.is_empty() || !self.pictures.is_empty()
+    }
+
+    /// The draft as one send would carry it, or why it cannot go yet.
+    pub fn message(&self) -> Result<Message, &'static str> {
+        if self.pictures.reading() {
+            return Err("A picture is still being added. Send again in a moment.");
+        }
+        if self.note.trim().is_empty() && !self.pictures.is_empty() {
+            return Err("Write a few words to go with the picture first.");
+        }
+        crate::work::sendable(&self.note)?;
+        Ok(Message {
+            text: self.note.clone(),
+            pictures: self.pictures.ready(),
+        })
+    }
+
+    /// Whether the draft is still the one that `message` was made from.
+    pub fn still_says(&self, message: &Message) -> bool {
+        self.message().is_ok_and(|now| now == *message)
+    }
+
+    /// Takes the draft out of this chat, for another chat to hold.
+    pub fn release_draft(&mut self) -> (String, usize, Tray) {
         if !self.has_messages()
             && self.agent.session.is_none()
             && self.title.starts_with("Recovered · ")
@@ -200,8 +227,11 @@ impl Chat {
             self.title.clear();
         }
         self.drop_draft();
-        let note = std::mem::take(&mut self.note);
-        (note, std::mem::take(&mut self.cursor))
+        (
+            std::mem::take(&mut self.note),
+            std::mem::take(&mut self.cursor),
+            std::mem::take(&mut self.pictures),
+        )
     }
     // A saved snapshot cannot replace a turn seen only in this window, or
     // establish which of the live turns made it to disk.
@@ -212,30 +242,32 @@ impl Chat {
             && !self.agent.running()
     }
 
-    pub fn retry_target(&self, run: u64) -> Option<&str> {
-        self.agent
-            .history
-            .last()
-            .filter(|a| {
-                run != 0 && self.agent.latest_id == run && !self.agent.running() && !a.complete()
-            })
-            .map(|a| a.prompt.as_str())
+    pub fn retry_target(&self, run: u64) -> Option<&crate::agent::Answer> {
+        self.agent.history.last().filter(|a| {
+            run != 0 && self.agent.latest_id == run && !self.agent.running() && !a.complete()
+        })
     }
 
     pub fn queue_for_retry(&mut self, run: u64) -> Result<(), &'static str> {
-        let prompt = self
+        let answer = self
             .retry_target(run)
-            .ok_or("This turn is no longer available to retry.")?
-            .to_owned();
+            .ok_or("This turn is no longer available to retry.")?;
+        let (prompt, pictures) = (answer.prompt.clone(), answer.pictures.clone());
         self.queue()?;
         self.cursor = prompt.encode_utf16().count();
         self.note = prompt;
+        self.pictures.put(pictures);
         Ok(())
     }
 
     pub fn queue(&mut self) -> Result<(), &'static str> {
         if self.note.trim().is_empty() {
             return Err("Write a follow-up first.");
+        }
+        if !self.pictures.is_empty() {
+            return Err(
+                "A message with a picture can’t wait in the queue. Send it when this turn is done, or remove the picture.",
+            );
         }
         if self.note.len() > 64 * 1024 || self.follow_ups.len() >= MAX_FOLLOW_UPS {
             return Err("Keep up to eight follow-ups per chat, each at most 64 KiB.");
@@ -279,7 +311,7 @@ impl Chat {
         if !self.contains_queued(item) {
             return Err("Open the current follow-up queue.");
         }
-        if !self.note.is_empty() {
+        if self.has_draft() {
             return Err("Finish or queue the current draft first.");
         }
         let loaded = self
@@ -775,11 +807,7 @@ impl Project {
         let from = self.selected;
         let own = self.returning.take().is_some_and(|(n, _)| n == from);
         let collapsed = self.collapsed;
-        if own
-            && from != chat
-            && !self.chat().note.is_empty()
-            && self.work.chats[chat].note.is_empty()
-        {
+        if own && from != chat && self.chat().has_draft() && !self.work.chats[chat].has_draft() {
             self.shift_draft(chat);
         } else {
             self.choose_chat(chat);
@@ -913,7 +941,7 @@ impl Project {
             .unwrap_or(usize::MAX)
     }
     pub fn take_draft(&mut self, scratch: &mut Project) -> bool {
-        if !self.chat().note.is_empty() {
+        if self.chat().has_draft() {
             return false;
         }
         self.chat_mut().note = std::mem::take(&mut scratch.chat_mut().note);
@@ -935,7 +963,7 @@ impl Project {
                 .work
                 .chats
                 .get(target)
-                .is_some_and(|c| c.draft_idle() && c.note.is_empty())
+                .is_some_and(|c| c.draft_idle() && !c.has_draft())
         {
             return false;
         }
@@ -952,10 +980,12 @@ impl Project {
         self.prompt_order
             .extend(self.prompt_order.len()..self.work.chats.len());
         self.prompt_order.swap(a, b);
-        let (note, cursor) = self.chat_mut().release_draft();
+        let (note, cursor, pictures) = self.chat_mut().release_draft();
         self.choose_chat(target);
-        self.chat_mut().note = note;
-        self.chat_mut().cursor = cursor;
+        let chat = self.chat_mut();
+        chat.note = note;
+        chat.cursor = cursor;
+        chat.pictures = pictures;
     }
     pub fn open(root: &Path) -> io::Result<Self> {
         let root = root.canonicalize()?;
@@ -1215,7 +1245,7 @@ impl Project {
     }
     pub fn dirty(&self) -> bool {
         self.work.chats.iter().any(|c| {
-            !c.note.is_empty() || !c.follow_ups.is_empty() || c.agent.pending_prompt().is_some()
+            c.has_draft() || !c.follow_ups.is_empty() || c.agent.pending_prompt().is_some()
         }) || self.buffers.values().any(Buffer::dirty)
     }
     // Unsaved work that closing the window would lose.
@@ -1224,7 +1254,11 @@ impl Project {
             && (self.keep.is_none()
                 || self.drafts.is_none()
                 || self.loses_follow_ups()
+                || self.loses_pictures()
                 || self.expires_soon())
+    }
+    pub fn loses_pictures(&self) -> bool {
+        self.work.chats.iter().any(|c| !c.pictures.is_empty())
     }
     // Also check background tabs on exit. A clean tab can be the only copy
     // after an external deletion. Avoid reading every file's contents here.
@@ -2575,4 +2609,46 @@ fn combine_preserves_line_endings_and_rejects_overlapping_or_ambiguous_changes()
     assert_eq!(combine("a\nb", "a\nL\nb", "a\nD\nb"), None);
     assert_eq!(combine("a\nb\nc", "A\nb\nC", "a\nB\nc"), None);
     assert_eq!(combine("a\nb", "a\nb", "b"), None);
+}
+
+#[cfg(test)]
+#[test]
+fn pictures_stay_with_their_draft_and_never_wait_in_the_queue() {
+    let picture = crate::pictures::sample(8);
+    let mut p = Project::default();
+    p.new_chat();
+    p.chat_mut().pictures.put(vec![picture.clone()]);
+    // A picture alone is a draft, but not a message yet.
+    assert!(p.chat().has_draft() && p.dirty() && p.loses_pictures() && p.unkept());
+    assert!(
+        p.chat()
+            .message()
+            .is_err_and(|why| why.contains("few words"))
+    );
+    p.chat_mut().note = "What is this?".into();
+    let message = p.chat().message().unwrap();
+    assert!(message.pictures == [picture.clone()] && p.chat().still_says(&message));
+
+    let refused = p.chat_mut().queue().unwrap_err();
+    assert!(refused.contains("queue") && p.chat().follow_ups.is_empty());
+    assert!(p.chat().still_says(&message));
+
+    // Another draft never lands on top of it, and it moves as one.
+    p.work.chats[0].note = "other".into();
+    assert!(!p.move_draft(0));
+    p.work.chats[0].note.clear();
+    assert!(p.move_draft(0));
+    assert!(p.chat().still_says(&message) && !p.work.chats[1].has_draft());
+    p.work.chats[0].note.clear();
+    p.chat_mut().follow_ups.push_back(FollowUp::new("next", 1));
+    assert!(p.chat_mut().recall_next().is_err());
+
+    // One that is still being read holds the message back.
+    p.chat_mut().note = "And this?".into();
+    let place = p.chat_mut().pictures.reserve(1).unwrap();
+    assert!(p.chat().message().is_err_and(|why| why.contains("still")));
+    let at = p.chat().pictures.holds(&place[0]).unwrap();
+    assert!(!p.chat_mut().pictures.settle(at, Some(picture)));
+    assert_eq!(p.chat().message().unwrap().pictures.len(), 1);
+    assert!(!p.chat().still_says(&message));
 }

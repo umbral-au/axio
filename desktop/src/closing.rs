@@ -101,6 +101,8 @@ impl Axio {
             "Some drafts could not be backed up. Save a copy before closing to keep them."
         } else if any(|p| p.keep.is_some() && p.dirty() && p.expires_soon()) {
             "Some drafts or queued follow-ups are close to their seven-day limit and may be gone when you return. Save or send them to keep them. Work without a recovery copy will be lost."
+        } else if any(Project::loses_pictures) {
+            "Pictures in drafts are not kept. Only projects with recovery enabled keep the text of a draft. Other unsaved edits will be lost."
         } else if any(|p| p.drafts.is_some()) {
             "Only projects with recovery enabled keep eligible drafts. Other unsaved edits will be lost."
         } else {

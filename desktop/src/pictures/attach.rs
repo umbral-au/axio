@@ -1,0 +1,149 @@
+//! Adds pictures to the draft on screen, by paste, drop or a file dialog.
+//! Each one is read in the background and keeps its place meanwhile.
+use super::*;
+use crate::{Axio, markdown, project::Chat};
+use gpui::{ClipboardEntry, ClipboardItem, Context, PathPromptOptions, Window};
+use std::path::PathBuf;
+
+pub enum Source {
+    File(PathBuf),
+    Copied(Vec<u8>),
+}
+
+impl Source {
+    fn read(self) -> Result<Picture, String> {
+        match self {
+            Self::Copied(bytes) => prepare(&bytes).map_err(str::to_owned),
+            Self::File(path) => load(&path).map_err(|why| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                format!("{} was not added. {why}", markdown::clean(&name))
+            }),
+        }
+    }
+}
+
+/// The pictures that a paste brings, unless it is meant as text. A copied
+/// file brings its name as text as well.
+pub fn copied(item: &ClipboardItem) -> Vec<Source> {
+    let mut found = Vec::new();
+    let mut text = false;
+    for entry in item.entries() {
+        match entry {
+            ClipboardEntry::ExternalPaths(paths) if all_named(paths.paths()) => {
+                return paths.paths().iter().cloned().map(Source::File).collect();
+            }
+            // One copied picture can come in several formats.
+            ClipboardEntry::Image(image) if found.is_empty() => {
+                found.push(Source::Copied(image.bytes.clone()));
+            }
+            ClipboardEntry::Image(_) => {}
+            _ => text = true,
+        }
+    }
+    if text { Vec::new() } else { found }
+}
+
+pub fn all_named(paths: &[PathBuf]) -> bool {
+    !paths.is_empty() && paths.iter().all(|path| named(path))
+}
+
+impl Axio {
+    pub fn choose_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_add_pictures() || !crate::ask::allowed() {
+            return;
+        }
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add picture".into()),
+        });
+        // The dialog can outlive the chat it was opened for.
+        let owner = self.project().chat().queue_version.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let chosen = chosen.await;
+            let _ = this.update(cx, |app, cx| match chosen {
+                Ok(Ok(Some(paths))) if Arc::ptr_eq(&owner, &app.project().chat().queue_version) => {
+                    app.add_pictures(paths.into_iter().map(Source::File).collect(), cx);
+                }
+                Ok(Ok(Some(_))) => app.tell("You moved to another chat. No picture was added."),
+                Ok(Ok(None)) => {}
+                _ => app.fail("Could not open the file picker."),
+            });
+        })
+        .detach();
+    }
+
+    fn can_add_pictures(&mut self) -> bool {
+        let can = self.project_composer() && !self.project().chat().archived;
+        if !can {
+            self.tell("Open a project chat to add a picture.");
+        }
+        can
+    }
+
+    pub fn add_pictures(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
+        cx.notify();
+        if !self.can_add_pictures() {
+            return;
+        }
+        let tray = &mut self.project_mut().chat_mut().pictures;
+        let Some(places) = tray.reserve(sources.len()) else {
+            return self.tell("One message can take up to 5 pictures. None was added.");
+        };
+        cx.spawn(async move |this, cx| {
+            for (place, source) in places.into_iter().zip(sources) {
+                let read = cx.background_executor().spawn(async move { source.read() });
+                let picture = read.await;
+                let _ = this.update(cx, |app, cx| {
+                    app.settle_picture(&place, picture);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    // The draft can have moved to another chat, or be gone.
+    fn settle_picture(&mut self, place: &Arc<()>, picture: Result<Picture, String>) {
+        let chats = self.projects.iter_mut().flat_map(|p| &mut p.work.chats);
+        let mut trays = chats.map(|chat: &mut Chat| &mut chat.pictures);
+        let Some((tray, at)) = trays.find_map(|t| t.holds(place).map(|at| (t, at))) else {
+            return;
+        };
+        match picture {
+            Err(why) => {
+                tray.settle(at, None);
+                self.fail(why);
+            }
+            Ok(picture) => {
+                let added = tray.settle(at, Some(picture));
+                self.tell(if !added {
+                    "That picture is already there."
+                } else if self.project().drafts.is_some() {
+                    "Picture added. Nothing sent. The draft's recovery copy leaves it out."
+                } else {
+                    "Picture added. Nothing sent."
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_paste_is_a_picture_unless_it_brings_text() {
+    use gpui::{ClipboardString, ExternalPaths, Image, ImageFormat};
+    let image = || ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, b"one".to_vec()));
+    let text = || ClipboardEntry::String(ClipboardString::new("words".into()));
+    let files = |names: &[&str]| {
+        ClipboardEntry::ExternalPaths(ExternalPaths(names.iter().map(Into::into).collect()))
+    };
+    let of = |entries| copied(&ClipboardItem { entries }).len();
+    assert_eq!(of(vec![image()]), 1);
+    assert_eq!(of(vec![image(), image()]), 1);
+    // A spreadsheet or a browser offers both.
+    assert_eq!(of(vec![text(), image()]), 0);
+    assert_eq!(of(vec![files(&["a/Tide.PNG", "b.heic"]), text()]), 2);
+    assert_eq!(of(vec![files(&["a.png", "notes.md"]), text()]), 0);
+    assert_eq!(of(vec![text()]) + of(Vec::new()), 0);
+}

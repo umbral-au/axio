@@ -7,6 +7,7 @@ fn about(mode: Mode) -> About {
     About {
         mode,
         prompt: "check\nthe build".into(),
+        shown: Vec::new(),
         project: "sample".into(),
         session: None,
         used: "Sample model".into(),
@@ -16,7 +17,7 @@ fn about(mode: Mode) -> About {
 }
 
 fn made(data: &Path) -> Run {
-    Run::create(data, &about(Mode::Review)).unwrap().0
+    Run::create(data, &about(Mode::Review), &[]).unwrap().0
 }
 
 fn turns(data: &Path) -> Vec<PathBuf> {
@@ -24,6 +25,30 @@ fn turns(data: &Path) -> Vec<PathBuf> {
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .collect()
+}
+
+#[test]
+fn a_turns_pictures_wait_in_its_folder_and_go_with_it() {
+    use crate::pictures::sample;
+    let data = fixture();
+    let pictures = [sample(8), sample(6)];
+    let mut run = Run::create(&data, &about(Mode::Review), &pictures)
+        .unwrap()
+        .0;
+    for (number, picture) in [(1, &pictures[0]), (2, &pictures[1])] {
+        let path = run.file(&format!("picture-{number}"));
+        assert_eq!(fs::read(&path).unwrap(), &*picture.bytes);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+        }
+    }
+    let (mut second, about, _) = Run::attach(run.dir()).unwrap();
+    assert_eq!(about.shown, [(8, 4), (6, 4)]);
+    run.remove();
+    second.remove();
+    assert!(turns(&data).is_empty());
 }
 
 #[test]
@@ -49,7 +74,7 @@ fn a_turns_folder_is_private_and_says_what_was_asked() {
         fs::set_permissions(run.dir(), fs::Permissions::from_mode(0o770)).unwrap();
         assert!(Run::attach(run.dir()).is_err());
         fs::set_permissions(data.join("runs"), fs::Permissions::from_mode(0o770)).unwrap();
-        assert!(Run::create(&data, &about).is_err());
+        assert!(Run::create(&data, &about, &[]).is_err());
     }
 }
 
@@ -60,7 +85,7 @@ fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
     let (place, data) = (fixture(), fixture());
     let link = place.join("linked");
     symlink(&*data, &link).unwrap();
-    let mut run = Run::create(&link, &about(Mode::Review)).unwrap().0;
+    let mut run = Run::create(&link, &about(Mode::Review), &[]).unwrap().0;
     let made = data.join("runs").join(run.id());
     assert!(made.join("about").exists());
     run.leave();
@@ -70,7 +95,7 @@ fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
     // The folder it leads to has to be the user's own.
     fs::set_permissions(&*data, fs::Permissions::from_mode(0o770)).unwrap();
     for refused in [
-        Run::create(&link, &about(Mode::Review)).err(),
+        Run::create(&link, &about(Mode::Review), &[]).err(),
         left(&link).err(),
     ] {
         assert!(refused.unwrap().to_string().contains("Other users"));
@@ -80,7 +105,7 @@ fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
     fs::rename(data.join("runs"), place.join("runs")).unwrap();
     symlink(place.join("runs"), data.join("runs")).unwrap();
     for refused in [
-        Run::create(&link, &about(Mode::Review)).err(),
+        Run::create(&link, &about(Mode::Review), &[]).err(),
         left(&link).err(),
     ] {
         let said = refused.unwrap().to_string();
@@ -188,7 +213,7 @@ fn a_window_that_closes_does_not_choose_for_one_that_stays() {
 fn sent(data: &Path, ago: Duration) -> Run {
     let mut about = about(Mode::Alone);
     about.started -= ago;
-    Run::create(data, &about).unwrap().0
+    Run::create(data, &about, &[]).unwrap().0
 }
 
 #[test]
@@ -514,7 +539,7 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
         (None, "Not run"),
     ] {
         let data = fixture();
-        let (run, mut record, _errors) = Run::create(&data, &about(Mode::Review)).unwrap();
+        let (run, mut record, _errors) = Run::create(&data, &about(Mode::Review), &[]).unwrap();
         let call = json!({"type":"tool_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make\"}"});
         for event in [
             json!({"type":"turn.started","session":"local-one","version":1}),

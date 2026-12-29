@@ -6,6 +6,7 @@ mod conversation;
 mod dictation;
 mod dock;
 mod picker;
+mod pictures;
 mod sidebar;
 mod terminal_click;
 mod terminal_panes;
@@ -130,6 +131,7 @@ struct Rows {
     replace: bool,
     tools: bool,
     queue: bool,
+    pictures: bool,
     problem: bool,
     notice: bool,
     // The height of a question shown whole, or none.
@@ -147,6 +149,7 @@ struct Fit {
     head: gpui::Pixels,
     row: gpui::Pixels,
     tools: gpui::Pixels,
+    pictures: gpui::Pixels,
     // Below the composer.
     margin: gpui::Pixels,
     // Above and below each message.
@@ -164,6 +167,7 @@ impl Fit {
         head: px(49.),
         row: px(42.),
         tools: px(43.),
+        pictures: px(60.),
         margin: px(14.),
         problem_pad: px(4.),
         notice_pad: px(10.),
@@ -188,6 +192,7 @@ impl Fit {
         // Buttons are 32 high. Spare padding goes before any message text.
         fit.row = px(34.);
         fit.tools = px(34.);
+        fit.pictures = px(34.);
         fit.problem_pad = px(0.);
         fit.notice_pad = px(1.);
         fit.margin = (fit.margin - short(&fit)).max(px(0.));
@@ -203,6 +208,11 @@ impl Fit {
             fit.problem = (fit.problem - short(&fit)).max(px(32.));
         }
         fit.head = (fit.head - short(&fit)).max(px(41.));
+        // With all else open in the smallest window, the count next to Add
+        // picture has to do.
+        if short(&fit) > px(0.) {
+            fit.pictures = px(0.);
+        }
         fit
     }
 
@@ -237,6 +247,8 @@ impl Fit {
             + when(rows.tools, self.tools)
             // A button and the composer's gap.
             + when(rows.queue, px(34.))
+            // And its gap.
+            + when(rows.pictures && self.pictures > px(0.), self.pictures + px(2.))
             + when(rows.problem, self.problem + self.problem_pad * 2. + px(2.))
             + when(rows.notice && !self.beside, self.notice)
             + rows.question
@@ -1341,6 +1353,9 @@ impl Render for Axio {
             replace: self.replacement.is_some(),
             tools: self.manage && self.index != 0,
             queue: self.index != 0 && !self.work().expanded && self.queue_row(),
+            pictures: self.index != 0
+                && !self.work().expanded
+                && !self.project().chat().pictures.is_empty(),
             problem: self.notice.problem.is_some(),
             notice: !self.notice.text.is_empty(),
             question: px(0.),
@@ -1550,7 +1565,7 @@ impl Render for Axio {
                     self.conversation(
                         editor_height,
                         size(chat_width, room),
-                        fit.margin,
+                        (fit.margin, fit.pictures),
                         (card.as_ref(), said.take_if(|_| near)),
                         window,
                         cx,
@@ -2612,6 +2627,13 @@ impl Axio {
                     "Insert file path, Control Shift M",
                 )),
             );
+            let (label, name) = match p.chat().pictures.len() {
+                0 => ("+".to_owned(), "Add picture".to_owned()),
+                n => (format!("+ {n}"), format!("Add picture, {n} added")),
+            };
+            controls = controls.child(
+                button("add-picture", label, None, Command::AddPicture, cx).aria_label(name),
+            );
         }
         #[cfg(feature = "voice-local")]
         if cfg!(feature = "voice-integrated") {
@@ -3034,7 +3056,7 @@ impl Axio {
             width,
             height: room,
         }: gpui::Size<gpui::Pixels>,
-        margin: gpui::Pixels,
+        (margin, pictures): (gpui::Pixels, gpui::Pixels),
         (card, said): (Option<&question::Card>, Option<Said>),
         window: &Window,
         cx: &mut Context<Self>,
@@ -3158,6 +3180,9 @@ impl Axio {
             .gap(px(2.))
             .flex_shrink_0()
             .w_full()
+            .when(!p.chat().pictures.is_empty() && pictures > px(0.), |s| {
+                s.child(pictures::row(&p.chat().pictures, pictures, cx))
+            })
             .child(prompt)
             .when(self.queue_row(), |s| {
                 let count = p.chat().follow_ups.len();
@@ -3432,7 +3457,7 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
         for scale in [0.85, 1., 1.5] {
             let line = px(20. * scale);
             for (panel, expanded) in [(false, false), (true, false), (true, true)] {
-                for (bits, question) in (0..64_u8).flat_map(|b| [(b, 0.), (b, 120.), (b, 320.)]) {
+                for (bits, question) in (0..128_u8).flat_map(|b| [(b, 0.), (b, 120.), (b, 320.)]) {
                     let on = |bit: u8| bits & (1 << bit) != 0;
                     let rows = Rows {
                         question: px(question * scale),
@@ -3444,6 +3469,7 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                         queue: on(3) && !expanded,
                         problem: on(4),
                         notice: on(5),
+                        pictures: on(6) && !expanded,
                     };
                     if question > 0. {
                         if expanded || !Fit::takes_question(px(height), panel, line, rows) {
@@ -3465,6 +3491,10 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                             fit.problem.max(px(32.)) + fit.problem_pad * 2. + px(1.),
                         ),
                         (rows.notice && !fit.beside, fit.notice),
+                        (
+                            rows.pictures && fit.pictures > px(0.),
+                            fit.pictures + px(2.),
+                        ),
                     ] {
                         if shown {
                             drawn += row;

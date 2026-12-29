@@ -3,6 +3,7 @@
 use super::branches::{CHECKOUT, Choice};
 use super::models::{Check, Purpose};
 use super::*;
+use crate::pictures::Message;
 use changes::worktrees::task;
 
 const KEPT: &str = "Nothing sent. Your prompt is still in this chat.";
@@ -14,7 +15,7 @@ const RULES_MISSING: &str =
 pub(super) struct Launch {
     // The chat and the model choice that the review speaks for.
     check: Check,
-    prompt: String,
+    prompt: Message,
     // Only a scripted run has no plan.
     plan: Option<choice::Plan>,
 }
@@ -93,11 +94,10 @@ impl Axio {
             self.tell(WAIT);
             return;
         }
-        let prompt = self.project().chat().note.clone();
-        if let Err(wrong) = work::sendable(&prompt) {
-            self.fail(wrong);
-            return;
-        }
+        let prompt = match self.project().chat().message() {
+            Ok(message) => message,
+            Err(wrong) => return self.fail(wrong),
+        };
         if work::scripted() {
             self.review_prompt(prompt, None, window, cx);
             return;
@@ -105,13 +105,14 @@ impl Axio {
         let purpose = Purpose::Worktree(prompt.clone());
         self.list_models(purpose, window, cx, move |app, list, window, cx| {
             app.capture_prompt();
-            if app.project().chat().note != prompt {
+            if !app.project().chat().still_says(&prompt) {
                 app.tell("Draft kept. It changed during the model check, so send it again.");
                 return;
             }
             let plan = list
                 .map_err(str::to_owned)
-                .and_then(|list| list.plan(&app.project().chat().agent.choice));
+                .and_then(|list| list.plan(&app.project().chat().agent.choice))
+                .and_then(|plan| plan.with(prompt.pictures.len()));
             match plan {
                 Ok(plan) => app.review_prompt(prompt, Some(plan), window, cx),
                 Err(e) => app.fail(format!("{e} {KEPT}")),
@@ -121,7 +122,7 @@ impl Axio {
 
     fn review_prompt(
         &mut self,
-        prompt: String,
+        prompt: Message,
         plan: Option<choice::Plan>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -140,14 +141,14 @@ impl Axio {
         self.capture_prompt();
         self.superseded(&launch.check, window).is_none()
             && self.can_move_draft()
-            && self.project().chat().note == launch.prompt
+            && self.project().chat().still_says(&launch.prompt)
     }
 
     // Names no chat, since its title can repeat the prompt.
     fn whereabouts(&self, launch: &Launch) -> String {
         let home = self.projects.iter().position(|p| {
             let mut chats = p.work.chats.iter();
-            chats.any(|c| launch.check.owns(c) && c.note == launch.prompt)
+            chats.any(|c| launch.check.owns(c) && c.still_says(&launch.prompt))
         });
         match home {
             Some(i) if i == self.index && launch.check.owns(self.project().chat()) => KEPT.into(),
@@ -178,7 +179,7 @@ impl Axio {
         let root = project.root.clone();
         let unsaved = project.buffers.values().any(project::Buffer::dirty);
         let recovery = project.drafts.is_some();
-        let prompt = launch.prompt.clone();
+        let prompt = launch.prompt.text.clone();
         let wanted = name.clone();
         let check = cx.background_executor().spawn(async move {
             let task = match &wanted {
@@ -365,7 +366,7 @@ impl Axio {
         let project = self.project_mut();
         let old = project.chat();
         if !old.draft_idle()
-            || !old.note.is_empty()
+            || old.has_draft()
             || !old.follow_ups.is_empty()
             || old.agent.session.is_some()
             || old.has_messages()
@@ -379,7 +380,13 @@ impl Axio {
         agent.consent = Some(provider.into());
         self.display(window, cx);
         if self.project().allows_turn(mode) {
-            self.start_turn(mode, launch.plan.as_ref(), &launch.prompt, window, cx);
+            self.start_turn(
+                mode,
+                launch.plan.as_ref(),
+                launch.prompt.clone(),
+                window,
+                cx,
+            );
         }
         if !self.project().chat().agent.running() {
             let why = self.notice.problem.take();

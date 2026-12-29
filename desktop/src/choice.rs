@@ -50,6 +50,8 @@ pub struct Row {
     aliases: Vec<String>,
     /// Absent when the levels are unknown, and empty when there are none.
     levels: Option<Vec<&'static str>>,
+    /// Whether it is known to read pictures.
+    pictures: bool,
     /// The variable of a missing key.
     pub needs: Option<String>,
     default: bool,
@@ -112,6 +114,7 @@ impl Catalogue {
                 .collect();
             rows.push(Row {
                 spec: spec.to_owned(),
+                pictures: v["pictures"] == true,
                 aliases,
                 levels,
                 needs,
@@ -245,6 +248,7 @@ impl Catalogue {
             requested: choice.reasoning.or(self.configured).unwrap_or("default"),
             label: label(spec, sent),
             detail: format!("Model: {spec} ({origin})\nReasoning: {reasoning}"),
+            pictures: row.is_some_and(|r| r.pictures),
         })
     }
 }
@@ -267,9 +271,27 @@ pub struct Plan {
     requested: &'static str,
     label: String,
     detail: String,
+    /// Whether the model is known to read pictures.
+    pictures: bool,
 }
 
 impl Plan {
+    /// Adds that many pictures to the turn, if the model reads them.
+    pub fn with(mut self, pictures: usize) -> Result<Self, String> {
+        if pictures > 0 && !self.pictures {
+            return Err(format!(
+                "Axio does not know whether {} reads pictures. Choose another model or remove the pictures.",
+                self.spec
+            ));
+        }
+        let to = provider(&self.spec);
+        match pictures {
+            0 => {}
+            1 => self.detail += &format!("\nPictures: 1 goes to {to} with your message"),
+            n => self.detail += &format!("\nPictures: {n} go to {to} with your message"),
+        }
+        Ok(self)
+    }
     pub fn model(&self) -> &str {
         &self.spec
     }

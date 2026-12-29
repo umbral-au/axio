@@ -1,6 +1,7 @@
 // The shipped Axio executable owns credentials, project policy, tools and
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
+use crate::pictures::{Message, Picture};
 use serde_json::Value;
 use std::{
     io,
@@ -299,6 +300,11 @@ pub struct Answer {
     // The visible step list is capped. Approvals beyond it still need a result.
     approved: std::collections::BTreeSet<String>,
     pub prompt: String,
+    /// The sizes of the pictures that went with it.
+    pub shown: Vec<(u32, u32)>,
+    /// The pictures themselves, while this is the latest turn and this
+    /// window sent it.
+    pub pictures: Vec<Picture>,
     pub text: String,
     pub status: &'static str,
     pub tools: Vec<Step>,
@@ -1253,20 +1259,18 @@ impl Agent {
         mut cmd: Command,
         mode: Mode,
         used: String,
-        prompt: &str,
+        message: impl Into<Message>,
     ) -> io::Result<()> {
-        if self.running()
-            || prompt.trim().is_empty()
-            || prompt.len() > 65536
-            || prompt.contains('\0')
-        {
+        let Message { text, pictures } = message.into();
+        if self.running() || text.trim().is_empty() || text.len() > 65536 || text.contains('\0') {
             return Err(io::Error::other(
                 "Use a non-empty prompt up to 64 KiB and wait for the current turn.",
             ));
         }
         let about = run::About {
             mode,
-            prompt: prompt.to_owned(),
+            prompt: text,
+            shown: pictures.iter().map(|p| (p.width, p.height)).collect(),
             project: cmd
                 .get_current_dir()
                 .map(Path::to_owned)
@@ -1276,7 +1280,7 @@ impl Agent {
             started: SystemTime::now(),
             known: true,
         };
-        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about)?;
+        let (mut run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
         cmd.args(["--desktop-run", run.id()]);
         if let Some(id) = &self.session {
             cmd.args(["--session", id]);
@@ -1289,7 +1293,13 @@ impl Agent {
             .stderr(errors)
             .spawn();
         match child {
-            Ok(child) => self.follow(run, Some(child), about, Some(0)),
+            Ok(child) => {
+                self.follow(run, Some(child), about, Some(0))?;
+                if let Some(answer) = self.history.last_mut() {
+                    answer.pictures = pictures;
+                }
+                Ok(())
+            }
             Err(e) => {
                 run.remove();
                 Err(e)
@@ -1365,12 +1375,16 @@ impl Agent {
                 .spawn(move || run::follow(lock, &dir, over, &tx))?;
         }
         self.forget_turn_files();
+        if let Some(answer) = self.history.last_mut() {
+            answer.pictures = Vec::new();
+        }
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
         self.last_update = 0;
         self.flight = Some(flight);
         self.history.push(Answer {
             prompt: about.prompt,
+            shown: about.shown,
             used: about.used,
             status: if about.known { "Starting" } else { UNREADABLE },
             root: about.project,

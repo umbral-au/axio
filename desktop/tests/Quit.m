@@ -1,6 +1,7 @@
 #import "../src/TextView.m"
 
 void axio_text_changed(void *context, bool edited) {}
+bool axio_names_picture(const char *path) { return strstr(path,".png")!=NULL; }
 
 @interface QuitTrial : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic) int requests;

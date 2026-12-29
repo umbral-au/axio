@@ -2,6 +2,7 @@
 //! choosing only changes the flags of this chat's next turn.
 use super::*;
 use crate::choice::{Catalogue, Choice, Pick};
+use crate::pictures::Message;
 
 /// Which of a chat's choices a list offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,9 +137,9 @@ const REPLACED: &str = "Checking the model… Your earlier send was cancelled. N
 
 #[derive(PartialEq)]
 pub(super) enum Purpose {
-    Send(String),
+    Send(Message),
     // Reviews this prompt for a new worktree.
-    Worktree(String),
+    Worktree(Message),
     Choose(List),
 }
 
@@ -271,11 +272,13 @@ impl Axio {
         if !self.can_confirm(window) {
             return;
         }
-        let note = self.project().chat().note.clone();
-        let purpose = Purpose::Send(note.clone());
+        let Ok(message) = self.project().chat().message() else {
+            return;
+        };
+        let purpose = Purpose::Send(message.clone());
         self.list_models(purpose, window, cx, move |app, list, window, cx| {
             app.capture();
-            if app.project().chat().note != note {
+            if !app.project().chat().still_says(&message) {
                 app.tell("Draft kept. It changed during the model check, so send it again.");
                 return;
             }
@@ -289,7 +292,7 @@ impl Axio {
             }
             let plan = list
                 .map_err(str::to_owned)
-                .and_then(|list| list.plan(choice));
+                .and_then(|list| list.plan(choice)?.with(message.pictures.len()));
             match plan {
                 Ok(plan) => app.confirm_turn(Some(plan), window, cx),
                 Err(e) => app.fail(e),

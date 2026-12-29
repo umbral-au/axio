@@ -10,6 +10,7 @@
 @end
 
 void axio_text_changed(void *context, bool edited) {}
+bool axio_names_picture(const char *path) { return strstr(path,".png")!=NULL; }
 
 static void load(void *view, const char *value, int mode, const char *key) {
     axio_text_set(view, value, strlen(value), mode, strlen(value), key);

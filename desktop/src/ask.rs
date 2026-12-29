@@ -68,6 +68,6 @@ mod tests {
                 assert!(!native.iter().any(|name| text.contains(name)), "{path:?}");
             }
         }
-        assert_eq!(found, calls.len() + 1);
+        assert_eq!(found, calls.len() + 2);
     }
 }

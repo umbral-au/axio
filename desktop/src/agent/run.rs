@@ -2,7 +2,7 @@
 // file is for. Everything the app learns about a turn comes from here, so a
 // turn reads the same whether or not this app started it.
 use super::{LIMIT, Mode};
-use crate::{disk, drafts};
+use crate::{disk, drafts, pictures::Picture};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File, TryLockError},
@@ -31,6 +31,8 @@ const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub struct About {
     pub mode: Mode,
     pub prompt: String,
+    /// The sizes of its pictures.
+    pub shown: Vec<(u32, u32)>,
     pub project: PathBuf,
     /// The chat it continues. The record names the chat of a first turn.
     pub session: Option<String>,
@@ -43,7 +45,7 @@ pub struct About {
 }
 
 impl About {
-    fn write(&self) -> Value {
+    fn write(&self, pictures: &[Picture]) -> Value {
         let started = self.started.duration_since(UNIX_EPOCH).unwrap_or_default();
         json!({
             "format": FORMAT,
@@ -53,6 +55,11 @@ impl About {
                 Mode::Alone => "alone",
             },
             "prompt": self.prompt,
+            "pictures": pictures.iter().map(|p| json!({
+                "sha256": p.digest,
+                "width": p.width,
+                "height": p.height,
+            })).collect::<Vec<_>>(),
             "project": self.project.to_string_lossy(),
             "session": self.session,
             "used": self.used,
@@ -77,6 +84,15 @@ impl About {
                 None if known => return Err(damaged()),
                 prompt => prompt.unwrap_or_default(),
             },
+            shown: v["pictures"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| {
+                    let side = |key: &str| u32::try_from(p[key].as_u64()?).ok();
+                    Some((side("width")?, side("height")?))
+                })
+                .collect(),
             project: text("project").ok_or_else(damaged)?.into(),
             session: text("session"),
             used: text("used").unwrap_or_default(),
@@ -187,8 +203,13 @@ pub struct Run {
 }
 
 impl Run {
-    /// Makes the folder and the files that take the engine's output.
-    pub fn create(data: &Path, about: &About) -> io::Result<(Self, File, File)> {
+    /// Makes the folder, with the prompt's `pictures` in it, and the files
+    /// that take the engine's output.
+    pub fn create(
+        data: &Path,
+        about: &About,
+        pictures: &[Picture],
+    ) -> io::Result<(Self, File, File)> {
         if !data.try_exists()? {
             let mut builder = fs::DirBuilder::new();
             #[cfg(unix)]
@@ -212,7 +233,11 @@ impl Run {
             present: None,
         };
         let fill = |run: &mut Self| {
-            write!(disk::create(&run.file("about"))?, "{}", about.write())?;
+            for (picture, number) in pictures.iter().zip(1..) {
+                disk::create(&run.file(&format!("picture-{number}")))?.write_all(&picture.bytes)?;
+            }
+            let written = about.write(pictures);
+            write!(disk::create(&run.file("about"))?, "{written}")?;
             let present = disk::create(&run.file("desktop"))?;
             present.lock_shared()?;
             run.present = Some(present);

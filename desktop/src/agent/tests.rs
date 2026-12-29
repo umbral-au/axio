@@ -35,13 +35,14 @@ pub(crate) fn left_behind(
     let about = run::About {
         mode: mode.unwrap_or(Mode::Review),
         prompt: "check the tide".into(),
+        shown: Vec::new(),
         project: data.to_owned(),
         session: session.map(str::to_owned),
         used: String::new(),
         started: SystemTime::now(),
         known: true,
     };
-    let (mut run, mut record, _errors) = run::Run::create(data, &about).unwrap();
+    let (mut run, mut record, _errors) = run::Run::create(data, &about, &[]).unwrap();
     for event in events {
         writeln!(record, "{event}").unwrap();
     }
@@ -590,7 +591,7 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
                     fixture_command(&folders[i], &data[i], &script),
                     Mode::ReadOnly,
                     String::new(),
-                    &question,
+                    question.as_str(),
                 )
                 .unwrap();
             assert_eq!(agent.pending_prompt(), Some(question.as_str()));
@@ -903,7 +904,7 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
                 fixture_command(&dir, &data, &script),
                 Mode::ReadOnly,
                 String::new(),
-                &format!("question {i}"),
+                format!("question {i}").as_str(),
             )
             .unwrap();
         ids.push(p.chat().agent.target().unwrap());
@@ -2748,4 +2749,53 @@ fn each_step_that_may_have_written_counts_once_it_ended() {
     let agent = turn(events, "", 1);
     assert!(agent.last().tools.iter().all(|s| s.id != 140));
     assert!(agent.writes() > 4);
+}
+
+/// Both sides check a picture on their own, so what one makes has to pass
+/// the other.
+#[test]
+#[ignore = "requires locally built engine"]
+fn the_engine_keeps_every_picture_that_desktop_prepares() {
+    use crate::pictures::{Message, heavy, line, sample};
+    let dir = fixture();
+    let data = fixture();
+    let script = data.join("script.json");
+    let reply = r#"{"replies":[[{"text":"a shore"}]]}"#;
+    std::fs::write(&script, reply).unwrap();
+    let message = Message {
+        text: "What is this?".into(),
+        pictures: vec![sample(8), heavy(), sample(1_568)],
+    };
+    let mut agent = Agent::default();
+    let command = || fixture_command(&dir, &data, &script);
+    agent
+        .start(command(), Mode::ReadOnly, String::new(), message.clone())
+        .unwrap();
+    finish(&mut agent);
+    assert!(agent.last().complete(), "{}", agent.last().diagnostic);
+    assert!(agent.last().pictures == message.pictures);
+    for picture in &message.pictures {
+        let kept = std::fs::read(data.join("blobs").join(&picture.digest)).unwrap();
+        assert_eq!(kept, *picture.bytes);
+    }
+
+    // The saved chat says the same as this window.
+    let session = agent.session.clone().unwrap();
+    let export = Command::new(std::env::var_os("AXIO_TEST_ENGINE").unwrap())
+        .args(["sessions", "export", &session])
+        .current_dir(&*dir)
+        .env("AXIO_DIR", &*data)
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(export.stdout).unwrap();
+    let said = format!("What is this?{}", line(&agent.last().shown));
+    assert!(shown.contains(&said), "{shown}");
+
+    // Only the latest turn holds on to its pictures.
+    std::fs::write(&script, reply).unwrap();
+    agent
+        .start(command(), Mode::ReadOnly, String::new(), "And now?")
+        .unwrap();
+    assert!(agent.history[0].pictures.is_empty() && agent.history[0].shown.len() == 3);
+    finish(&mut agent);
 }

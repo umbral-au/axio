@@ -2,6 +2,7 @@
 #import "../src/TextView.m"
 
 void axio_text_changed(void *context, bool edited) {}
+bool axio_names_picture(const char *path) { return strstr(path,".png")!=NULL; }
 
 static void load(void *view, const char *value, int mode) {
     axio_text_set(view, value, strlen(value), mode, 0, "");
@@ -191,6 +192,41 @@ int main(void) {
         memset(fill.mutableBytes,'x',fill.length);
         expect(axio_replace(file,"a",1,fill.bytes,fill.length,true,(AxioMatch){0})==-2,"limit in bytes");
         expect(axio_replace(file,"a",1,fill.bytes,fill.length,true,both)==1,"count only accepted hits");
+        // A clipboard of its own, so the user's stays as it is.
+        board=[NSPasteboard pasteboardWithUniqueName];
+        NSData *picture=[@"picture" dataUsingEncoding:NSUTF8StringEncoding];
+        BOOL (^pastes)(NSArray *)=^(NSArray *items) {
+            [board clearContents];
+            expect([board writeObjects:items],"fill the clipboard");
+            BOOL taken=[text pastePictures:board];
+            expect(axio_take_picture(file)==taken && !axio_take_picture(file),"one paste is taken once");
+            return taken;
+        };
+        NSPasteboardItem *(^item)(NSDictionary *)=^(NSDictionary *kinds) {
+            NSPasteboardItem *made=[[NSPasteboardItem alloc] init];
+            for (NSString *kind in kinds) {
+                if ([kinds[kind] isKindOfClass:NSData.class]) [made setData:kinds[kind] forType:kind];
+                else [made setString:kinds[kind] forType:kind];
+            }
+            return made;
+        };
+        NSString *url=NSPasteboardTypeFileURL, *words=NSPasteboardTypeString;
+        for (NSNumber *mode in @[@3,@0]) {
+            load(file,"draft",mode.intValue);
+            expect(pastes(@[item(@{NSPasteboardTypePNG:picture})]),"a picture");
+            expect(pastes(@[item(@{NSPasteboardTypeTIFF:picture})]),"a picture from an older app");
+            expect(!pastes(@[item(@{NSPasteboardTypePNG:picture,words:@"tide"})]),"text goes first");
+            expect(!pastes(@[item(@{words:@"tide"})]),"plain text");
+            expect(pastes(@[item(@{url:@"file:///tmp/low%20tide.png",words:@"low tide.png"})]),"a copied file");
+            expect(!pastes(@[item(@{url:@"file:///tmp/tide.png"}),item(@{url:@"file:///tmp/tide.txt"})]),
+                "a file that is no picture");
+            expect([text.string isEqualToString:@"draft"],"the draft must stay as it is");
+        }
+        for (NSNumber *mode in @[@1,@9,@12]) {
+            load(file,"file",mode.intValue);
+            expect(!pastes(@[item(@{NSPasteboardTypePNG:picture})]),"only a draft takes pictures");
+        }
+        [board releaseGlobally];
         axio_text_release(file);
         puts("TextViewReview passed");
     }

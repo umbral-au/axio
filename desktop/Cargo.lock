@@ -531,6 +531,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "icu_normalizer",
+ "image",
  "libc",
  "libloading",
  "pulldown-cmark",

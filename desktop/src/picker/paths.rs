@@ -115,6 +115,10 @@ impl Axio {
         if !self.can_drop_paths(window) {
             return;
         }
+        if pictures::all_named(&paths) {
+            let sources = paths.into_iter().map(pictures::Source::File);
+            return self.add_pictures(sources.collect(), cx);
+        }
         let Some(target) = self.path_destination() else {
             return;
         };

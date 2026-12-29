@@ -652,7 +652,7 @@ fn chat_states(chat: &project::Chat) -> Vec<(String, gpui::Rgba)> {
             states.push(state);
         }
     }
-    if !chat.note.is_empty() {
+    if chat.has_draft() {
         states.push(("Draft".into(), STATUS_INFO_FG));
     }
     if !chat.follow_ups.is_empty() {
