@@ -34,31 +34,67 @@ async fn sign_in(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path) {
     .await;
     let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
     assert!(!asked.contains("auth login"), "the command has run");
-    handle
-        .update(cx, |app, w, cx| {
+    // A project with a shell stays open, so this one ends before the project.
+    let shell = handle
+        .read_with(cx, |app, _| {
             assert_eq!(app.work().terminals.list().count(), 1);
-            app.toggle_terminal(w, cx);
+            app.work().terminals.current().unwrap()
         })
         .unwrap();
+    act(handle, cx, Command::CloseTerminal(shell));
+    answer(handle, cx, 1).await;
     draw(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.work().terminals.list().count(), 0);
+        })
+        .unwrap();
     std::fs::remove_file(bin.join("signed-out")).unwrap();
     press(handle, cx, "read-pull");
+}
+
+/// Waits until Changes has read the project. Before that it can't close.
+async fn compared(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    until(handle, cx, "the changes", |app| {
+        !app.project().comparing && !app.project().inspecting
+    })
+    .await;
+    draw(handle, cx);
+}
+
+/// The made-up gh that waits, once it has written its whole number.
+fn waiting(bin: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(bin.join("waits")).ok()?;
+    Some(text.strip_suffix('\n')?.to_owned())
+}
+
+fn lives(process: &str) -> bool {
+    let mut ask = std::process::Command::new("sh");
+    ask.args(["-c", "kill -0 \"$0\" 2>/dev/null", process]);
+    ask.status().unwrap().success()
 }
 
 /// A look goes on behind another project and ends with its own.
 async fn closes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path, root: &Path) {
     std::fs::write(bin.join("slow"), "").unwrap();
     act(handle, cx, Command::PullRequest(Action::Look));
-    let waits = bin.join("waits");
-    until(handle, cx, "gh to wait", |_| waits.exists()).await;
+    until(handle, cx, "gh to wait", |_| waiting(bin).is_some()).await;
+    let gh = waiting(bin).unwrap();
     act(handle, cx, Command::Project(0));
     let works = |app: &Axio| app.pulls.work(root).is_some();
     assert!(handle.read_with(cx, |app, _| works(app)).unwrap());
     act(handle, cx, Command::Project(1));
+    compared(handle, cx).await;
+    assert!(lives(&gh), "gh ended before its project");
     act(handle, cx, Command::CloseProject);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.confirming, "not closed: {:?}", app.notice.problem);
+        })
+        .unwrap();
     answer(handle, cx, 1).await;
-    let ended = bin.join("ended");
-    until(handle, cx, "gh to end", |_| ended.exists()).await;
+    assert!(!handle.read_with(cx, |app, _| works(app)).unwrap());
+    until(handle, cx, "gh to end", |_| !lives(&gh)).await;
     draw(handle, cx);
     handle
         .read_with(cx, |app, _| {
@@ -89,11 +125,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| app.project().root.clone())
         .unwrap();
     act(handle, cx, Command::Changes);
-    until(handle, cx, "the changes", |app| {
-        !app.project().comparing && !app.project().inspecting
-    })
-    .await;
-    draw(handle, cx);
+    compared(handle, cx).await;
     assert!(!bin.join("asked").exists(), "gh was asked before a click");
 
     sign_in(handle, cx, &bin).await;

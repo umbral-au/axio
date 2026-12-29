@@ -568,10 +568,8 @@ if os.name == "posix":
     (programs / "gh").write_text("""#!/bin/sh
 here="${0%/*}"
 printf '%s\\n' "$*" >> "$here/asked"
-if [ -e "$here/slow" ]; then
-  trap 'touch "$here/ended"; exit 1' TERM
-  touch "$here/waits"; sleep 10 & wait
-fi
+# Outlasts Axio's own limit for gh, so only Axio can end it.
+if [ -e "$here/slow" ]; then echo $$ > "$here/waits"; exec sleep 60; fi
 case "$*" in
   "auth status"*) if [ -e "$here/signed-out" ]; then exit 1; fi ;;
   *"--method GET"*) cat "$here/list.json" ;;

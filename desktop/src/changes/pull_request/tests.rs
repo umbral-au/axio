@@ -445,6 +445,45 @@ fn only_the_page_of_the_pull_request_itself_opens() {
 }
 
 #[test]
+fn a_stopped_look_ends_gh_and_what_it_started() {
+    let sea = Sea::new();
+    // Neither listens to a polite end, and the second holds the output open.
+    sea.does(
+        "status",
+        "trap '' TERM; sleep 60 & echo \"$$ $!\" > \"$here/waits\"; wait; sleep 60",
+    );
+    let (stop, waits) = (Stop::default(), sea.file("waits"));
+    let person = stop.clone();
+    let click = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(20);
+        let started = || fs::read_to_string(&waits).is_ok_and(|text| text.ends_with('\n'));
+        while !started() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        person.now();
+        Instant::now()
+    });
+    let looked = look(&sea.tools, &sea.work.0, None, &stop);
+    assert_eq!(looked.unwrap_err(), Trouble::Stopped);
+    assert!(click.join().unwrap().elapsed() < Duration::from_secs(10));
+    let text = fs::read_to_string(sea.file("waits")).unwrap();
+    let programs: Vec<i32> = text
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert_eq!(programs.len(), 2);
+    let end = Instant::now() + Duration::from_secs(5);
+    // SAFETY: signal 0 only asks whether the process is there.
+    while programs
+        .iter()
+        .any(|pid| unsafe { libc::kill(*pid, 0) } == 0)
+    {
+        assert!(Instant::now() < end, "gh or its helper goes on");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn gh_gets_neither_axios_own_variables_nor_a_terminal() {
     // The test's own environment stands for Axio's.
     let sea = Sea::new();
