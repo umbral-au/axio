@@ -93,8 +93,9 @@
 //!   a person, also when another step asks for the same under a new number or
 //!   for another reason, and so does every `desktop.question`.
 //! - In a read-only turn this process declines every request and shows none,
-//!   also one to leave the agent's planning mode. An agent whose read-only
-//!   mode is not enforced gets no such turn.
+//!   also one to leave the agent's planning mode. Codex gets no such turn,
+//!   as a command that a rule allows runs outside its sandbox there without
+//!   a request.
 //!
 //! # The end
 //!

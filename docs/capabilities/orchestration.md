@@ -533,8 +533,9 @@ ORC-029 is about coding agents that are not Axio's own.
      next step.
   3. Nothing is allowed because nobody answered, and an approval counts
      once, for exactly the text that was shown. A read-only turn declines
-     every request. One that works without asking ends when no window
-     follows it and the user had not let it work on.
+     every request, and an agent that could still run a command gets none.
+     One that works without asking ends when no window follows it and the
+     user had not let it work on.
   4. No `AXIO_*` variable reaches the agent, and no known credential in
      what it says reaches the record or the session log.
   5. However a turn ends, nothing that the agent was seen to start keeps
