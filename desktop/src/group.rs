@@ -113,9 +113,15 @@ pub fn branch(projects: &[Project], index: usize) -> Option<&str> {
     (home(projects, index) != index).then_some(linked.name.as_str())
 }
 
+// Something here would be lost or stopped if nobody found the way back.
+fn holds_work(p: &Project) -> bool {
+    p.dirty() || p.recoverable || p.queues_found || p.work.terminals.running()
+}
+
 /// The chats under one heading, in the order of the screen and the keyboard:
 /// pinned ones first, then the newest. `shown` is the chat on screen. Another
-/// one that was never used has no row when a worktree is open as well.
+/// one that was never used has no row when a worktree is open as well, unless
+/// it is the only way to a folder with work in it.
 pub fn rows(
     projects: &[Project],
     home: usize,
@@ -136,11 +142,17 @@ pub fn rows(
     }
     let chat = |(i, n): (usize, usize)| &projects[i].work.chats[n];
     if members.len() > 1 {
-        let first = rows.iter().copied().find(|&at| chat(at).untouched());
+        let mut spare = rows.clone();
         rows.retain(|&(i, n)| !unused(&projects[i], n, (i, n) == shown));
+        spare.sort_by_key(|&(i, n)| n != projects[i].selected);
+        for &i in members.iter().filter(|&&i| holds_work(&projects[i])) {
+            if rows.iter().all(|at| at.0 != i) {
+                rows.extend(spare.iter().find(|at| at.0 == i));
+            }
+        }
         // A heading without any row would look like a project without chats.
         if rows.is_empty() && query.is_empty() {
-            rows.extend(first);
+            rows.extend(spare.first());
         }
     }
     rows.sort_by_key(|&at| (!chat(at).pinned, std::cmp::Reverse(chat(at).added)));
@@ -574,6 +586,53 @@ pub(crate) mod tests {
         }
         projects[2].work.chats.push(chat("tide"));
         assert_eq!(rows(&projects, (0, 0)), [(2, 1), (2, 0)]);
+    }
+
+    #[test]
+    fn a_folder_with_work_in_it_stays_in_the_list_without_a_used_chat() {
+        let base = fixture();
+        fs::write(base.join("wave.txt"), "low").unwrap();
+        let mut projects = projects();
+        projects[2].work.chats.push(chat("tide"));
+        projects[4].new_chat();
+        projects[4].choose_chat(0);
+        let listed = |projects: &[Project]| rows(projects, 2, "", false, (2, 1));
+        assert_eq!(listed(&projects), [(2, 1)]);
+        let settle: [(&str, fn(&mut Project, bool)); 3] = [
+            ("copies to recover", |p, on| p.recoverable = on),
+            ("follow-ups to recover", |p, on| p.queues_found = on),
+            ("unsaved edits", |p, on| {
+                let buffer = p.buffers.get_mut("wave.txt").unwrap();
+                buffer.text = if on { "high" } else { "low" }.into();
+            }),
+        ];
+        let mut opened = Project::open(&base).unwrap();
+        opened.select("wave.txt").unwrap();
+        projects[4].buffers = std::mem::take(&mut opened.buffers);
+        for (what, set) in settle {
+            set(&mut projects[4], true);
+            // One row leads there, the chat that was last on screen.
+            assert_eq!(listed(&projects), [(2, 1), (4, 0)], "{what}");
+            assert!(rows(&projects, 2, "tide", false, (2, 1)).len() == 1);
+            projects[4].work.chats[1].title = "lamp".into();
+            assert_eq!(listed(&projects), [(4, 1), (2, 1)], "{what}");
+            projects[4].work.chats[1].title.clear();
+            // Its unused chat is no way to bring a permission back.
+            let _ = projects[4]
+                .chat_mut()
+                .agent
+                .agree(crate::agent::Mode::Alone);
+            drop_rights(&mut projects, (2, 1));
+            assert!(projects[4].chat().agent.access.is_none());
+            set(&mut projects[4], false);
+            assert_eq!(listed(&projects), [(2, 1)], "{what}");
+        }
+        #[cfg(unix)]
+        {
+            let shell = crate::terminal::Terminal::launch(&base, &base, 16, 78).unwrap();
+            projects[4].work.terminals.fixture(shell);
+            assert_eq!(listed(&projects), [(2, 1), (4, 0)], "an open terminal");
+        }
     }
 
     #[test]
