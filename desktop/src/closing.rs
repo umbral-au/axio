@@ -3,9 +3,12 @@
 use super::*;
 use project::Chat;
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 // A longer list would push the buttons off a small screen.
 const LISTED: usize = 8;
+// Reading a long turn takes far less. The window does not move meanwhile.
+const READING: Duration = Duration::from_secs(1);
 const TERMINALS: &str = "Open terminals will close and their running commands will stop.";
 
 /// An agent at work, as the question names it.
@@ -296,16 +299,18 @@ impl Axio {
 
     // Records the choice for every turn, or for none of them.
     fn keep_agents(&mut self) -> bool {
+        let end = Instant::now() + READING;
         // Axio still sees here which files have unsaved edits. The engine won't.
         for p in &mut self.projects {
             for chat in &mut p.work.chats {
-                chat.agent.pump();
+                chat.agent.catch_up(end);
                 chat.agent.approve_unasked(|path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
             }
         }
         for turn in &mut self.returned {
+            turn.chat.agent.catch_up(end);
             turn.pump();
         }
         let kept = self

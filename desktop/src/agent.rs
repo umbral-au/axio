@@ -1175,6 +1175,10 @@ struct Flight {
     // asking. Up to it, only they answer. Without a number Axio closed and
     // nobody chose, so every question waits for them.
     kept: Option<u64>,
+    // How many bytes of its record this window has taken in, and how many
+    // there were before it followed the turn.
+    read: u64,
+    earlier: u64,
     stopped: Option<Instant>,
     error: Option<&'static str>,
     hint: Option<&'static str>,
@@ -1451,6 +1455,7 @@ impl Agent {
         let (dir, over) = (run.dir().to_owned(), Arc::new(AtomicBool::new(false)));
         let age = about.started.elapsed().unwrap_or_default();
         let sent = child.is_none().then_some(about.started);
+        let earlier = run.recorded();
         let flight = Flight {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             started: Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
@@ -1463,6 +1468,8 @@ impl Agent {
             web: about.web_search,
             sent,
             kept,
+            read: 0,
+            earlier,
             stopped: None,
             error: (!about.known).then_some(UNREADABLE),
             hint: None,
@@ -1549,12 +1556,20 @@ impl Agent {
     }
 
     /// Records that the user lets the running turn work on without the app.
+    /// Fails until this window has read what was there before it, since an
+    /// earlier window may have left a question in it open.
     pub fn keep(&self) -> io::Result<()> {
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last()) else {
             return Ok(());
         };
-        // This window may close before it has read what an earlier one showed.
-        let seen = flight.kept.unwrap_or_default().max(answer.last_request);
+        if flight.error.is_none() && flight.read < flight.earlier {
+            return Err(io::Error::other("Axio is still reading the turn."));
+        }
+        let seen = match flight.error {
+            None => flight.kept.unwrap_or_default().max(answer.last_request),
+            // Nobody knows what it asked, so every question waits.
+            Some(_) => u64::MAX,
+        };
         flight.run.keep(seen)
     }
 
@@ -1797,6 +1812,19 @@ impl Agent {
             answer.stopped = true;
         }
     }
+    /// Reads all that the turn has written by now, but not past `end`.
+    pub fn catch_up(&mut self, end: Instant) {
+        let written = self.flight.as_ref().map_or(0, |f| f.run.recorded());
+        loop {
+            self.pump();
+            let behind = |f: &Flight| f.error.is_none() && f.read < written;
+            if !self.flight.as_ref().is_some_and(behind) || Instant::now() >= end {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     pub fn pump(&mut self) -> bool {
         let Some(f) = self.flight.as_mut() else {
             return false;
@@ -1816,6 +1844,7 @@ impl Agent {
                 // What follows an event that cannot be read is not reliable.
                 Ok(run::Output::Line(_)) if f.error.is_some() => {}
                 Ok(run::Output::Line(line)) => {
+                    f.read += line.len() as u64;
                     self.last_update = seconds;
                     answer.see_answer(&f.run);
                     if answer.event(&line).is_err()

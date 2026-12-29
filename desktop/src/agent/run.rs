@@ -289,6 +289,11 @@ impl Run {
         self.dir.join(name)
     }
 
+    /// How many bytes the engine has written to the record.
+    pub fn recorded(&self) -> u64 {
+        fs::metadata(self.file("record")).map_or(0, |record| record.len())
+    }
+
     pub fn dir(&self) -> &Path {
         &self.dir
     }
