@@ -192,7 +192,11 @@ impl Press {
     }
 
     fn down(&mut self, key: &str, at: Instant) {
-        let Some(key) = Self::key(key) else { return };
+        let Some(key) = Self::key(key) else {
+            // A key that is held repeats no more once another goes down.
+            self.last = None;
+            return;
+        };
         let follows = self.last.is_some_and(|last| at - last < TAP / 4);
         let again = self.held[key]
             .replace(at)
@@ -469,6 +473,13 @@ mod tests {
         assert!(!up(&mut keys, "space", 6810));
         down(&mut keys, "space", false, 7000);
         assert!(up(&mut keys, "space", 7100), "the next tap was lost");
+        // Another key ends the repeats of one that is held, so what follows it is
+        // a new press, however soon.
+        down(&mut keys, "enter", false, 7300);
+        assert!(up(&mut keys, "enter", 7320));
+        down(&mut keys, "tab", false, 7340);
+        down(&mut keys, "enter", false, 7360);
+        assert!(up(&mut keys, "enter", 7380), "a quick tap was lost");
         // A dialog of the system can take the release.
         down(&mut keys, "enter", false, 8000);
         down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
