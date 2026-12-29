@@ -290,6 +290,39 @@ fn a_turn_that_does_not_stop_is_not_said_to_have_stopped() {
 }
 
 #[test]
+fn a_turn_that_cannot_be_checked_is_listed_and_never_said_to_have_ended() {
+    let w = Workspace::new();
+    let dir = prepare(&w, "odd", &sent(&w, "review", minutes(3)));
+    // It may have ended since, so this is no question that waits.
+    put_private(
+        &dir.join("record"),
+        "{\"type\":\"desktop.review\",\"request\":1,\"tool\":\"shell\"}\n",
+    );
+    let lock = dir.join("lock");
+    fs::create_dir(&lock).unwrap();
+    let row = format!(
+        "odd  unknown 3 min  may still be working  {}\n",
+        w.work().display()
+    );
+    assert_eq!(listed(&w), row);
+    let output = runs(&w, &["stop", "odd"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.contains("cannot tell whether it has"), "{error}");
+    assert!(dir.join("stop").exists());
+    let rows = rows(&w);
+    assert_eq!(rows[0]["state"], "unknown");
+    for key in ["doing", "tool", "waiting_since"] {
+        assert_eq!(rows[0][key], Value::Null, "{key}");
+    }
+
+    fs::remove_dir(&lock).unwrap();
+    put_private(&lock, "held\n");
+    assert_eq!(listed(&w), "");
+}
+
+#[test]
 fn a_turn_whose_folder_desktop_deletes_as_it_ends_has_stopped() {
     let w = Workspace::new();
     let dir = prepare(&w, "young", &sent(&w, "read", Duration::from_secs(1)));
