@@ -1368,7 +1368,7 @@ impl Agent {
     fn last(&self) -> &Answer {
         self.history.last().unwrap()
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-trial"))]
     pub fn start(
         &mut self,
         cmd: Command,
