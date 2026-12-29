@@ -84,15 +84,16 @@ the capability specification and earns its place with evidence.
 
 ## Desktop voice trial
 
-The [offline voice experiment](../desktop/README.md#try-the-voice-demo-offline)
-supports dictation, local agent status, hands-free conversation and
-spoken replies in a separate development build. The trial starts with
-generated speech. Microphone use requires explicit opt-in. A user must
-still confirm an agent action manually.
+[Dictation](../desktop/README.md#dictate-into-a-prompt) is part of every
+desktop build. The [offline voice experiment](../desktop/README.md#local-voice-in-the-regular-app)
+adds local agent status, hands-free conversation and spoken replies in a
+separate development build. The trial starts with generated speech.
+Microphone use requires explicit opt-in. A user must still confirm an
+agent action manually.
 
 ## Deliberately later
 
-Desktop distribution, mobile, voice in release builds, hosted services,
+Desktop distribution, mobile, voice conversations in release builds, hosted services,
 a public extension catalogue and team features stay out of the first
 releases. The engine and protocol must
 not prevent them. Reconsider each when the terminal workflow is a reliable

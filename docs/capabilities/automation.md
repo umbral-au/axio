@@ -725,7 +725,10 @@ permission modes keep working names until the first terminal release.
 - **Behaviour.** Hold a key in the prompt to dictate, or choose dictation
   or a question with a button before speaking. Dictation
   edits only the focused draft. Words that arrive after the draft changed
-  are kept in memory to copy and are never inserted. The
+  are kept in memory to copy and are never inserted. Every desktop build
+  has dictation. It uses a speech model on the device, which Axio
+  downloads only after a click, checks against a fixed size and checksum
+  and removes on request. macOS can dictate without it. The
   [text rules](../../desktop/dictation/src/text.rs) drop fillers and
   spoken corrections, write marks by name, use the user's own words and
   Australian, British or American spelling, and fit the result to the
@@ -736,7 +739,13 @@ permission modes keep working names until the first terminal release.
   shortcut, [session tests](../../desktop/src/voice.rs) cover taps, late
   words and a changed draft, and the
   [key trial](../../desktop/tests/window/dictation.rs) holds it in a
-  hidden window without a microphone. A question can read status, show the
+  hidden window without a microphone.
+  [Recording tests](../../desktop/dictation/src/listen.rs) feed made-up
+  sound through release, cancellation, time limit and a microphone that
+  goes away. [Model tests](../../desktop/dictation/tests/model.rs) refuse
+  short and changed files, [download tests](../../desktop/src/speech_model.rs)
+  stop, fail, retry and remove, and [helper tests](../../src/speech_model.rs)
+  follow redirects from a local server. A question can read status, show the
   selected or sole running turn in a project, or ask to stop the selected
   turn. Free-form
   questions can start a local conversation with optional spoken replies.
@@ -758,9 +767,11 @@ permission modes keep working names until the first terminal release.
   and a time limit that finalizes dictation once without acting on a
   partial question. The [speech trial](../../desktop/tests/SpeechTrial.swift)
   exercises the interval between a physical release and the window event.
-- **Scope.** The optional [integrated build](../../desktop/README.md#local-voice-in-the-regular-app)
-  starts in agent mode. Showing the voice controls never starts capture.
-  Separate trials use fixed text or generated speech by default. Using a
+- **Scope.** [Dictation](../../desktop/README.md#dictate-into-a-prompt) is in
+  every desktop build. Questions, conversations and spoken replies need the
+  optional [integrated build](../../desktop/README.md#local-voice-in-the-regular-app),
+  which starts in agent mode. Showing the voice controls never starts capture.
+  Separate trials use generated speech by default. Using a
   microphone requires an explicit opt-in and a visible hold or an explicitly
   started foreground conversation. macOS asks for the microphone only
   after a click on the offer to do so. On Linux and Windows the OS controls device access.
@@ -818,8 +829,9 @@ permission modes keep working names until the first terminal release.
   cadence. [Speaker tests](../../desktop/src/conversation.rs) cover link
   labels, fenced code, Unicode and truncation.
   These cover 1–4 where installed assets allow. Check 5 separately with
-  an authorised microphone before release.
-- **Stage.** 14 · **Status.** In progress · **Docs.** [Offline demo](../../desktop/README.md#try-the-voice-demo-offline)
+  an authorised microphone before release. The speech model has recognised
+  generated speech on a Mac. It has not been run on Windows or Linux yet.
+- **Stage.** 14 · **Status.** In progress · **Docs.** [Dictate into a prompt](../../desktop/README.md#dictate-into-a-prompt)
 
 ## AUT-035 · Scoped worker command
 

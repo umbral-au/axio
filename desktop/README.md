@@ -7,7 +7,7 @@ It leaves installed commands alone. The alpha archives contain only the CLI.
 | To try | Start here |
 | --- | --- |
 | Edit files, review changes or ask an agent | [Build the regular app](#build-and-open). Choose whether an agent only reads, asks before each action or works without asking. |
-| Test dictation controls without audio | [Run the fixed-text demo](#try-the-voice-demo-offline). |
+| Speak instead of typing | [Hold a key to dictate](#hold-a-key-to-dictate). Every build can do it, on your device and without an account. |
 | Talk to a local model | [Build with voice](#local-voice-in-the-regular-app) or use a separate trial with generated speech on [macOS](#macos-local-voice-trial) or [Windows and Linux](#windows-and-linux-local-voice-trial). |
 
 ## Build and open
@@ -15,13 +15,16 @@ It leaves installed commands alone. The alpha archives contain only the CLI.
 Use Git, Bash, Python 3, rustup and the toolchains in
 [the CLI](../rust-toolchain.toml) and [desktop](rust-toolchain.toml).
 Install the desktop prerequisites for the platform you are building on.
+All of them need CMake 3.16 or later and a C++ compiler for the speech
+engine.
 
-- **macOS** needs Xcode command line tools. Only the optional Apple speech
-  build invokes Swift. The ordinary app uses AppKit text controls.
+- **macOS** needs Xcode with the macOS 26 SDK. The app uses AppKit text
+  controls and a little Swift for speech. It runs on macOS 14.2 or later.
 - **Linux** needs Bash, a C/C++ compiler, pkg-config, the X11, Wayland,
-  xkbcommon, XCB and fontconfig development packages, and a Vulkan driver
-  for the window. The [desktop CI job](../.github/workflows/ci.yml) lists
-  the Ubuntu packages. Both X11 and Wayland backends are enabled.
+  xkbcommon, XCB, fontconfig and ALSA development packages, and a Vulkan
+  driver for the window. The [desktop CI job](../.github/workflows/ci.yml)
+  lists the Ubuntu packages. Both X11 and Wayland backends are enabled.
+  The finished app needs `libasound.so.2`.
 - **Windows** needs the MSVC C++ build tools and Windows SDK, a Windows
   version with ConPTY, and Git Bash for these scripts. Changes uses
   Git for Windows installed under Program Files. The Windows SDK supplies
@@ -153,12 +156,14 @@ on macOS, **Axio.cmd** on Windows or **Axio** on Linux. On Linux keep
 the executable bits and use a system with compatible libraries. To remove
 the app, delete the extracted folder. Settings and projects stay separate.
 These are development builds. The Mac signature is local, Windows binaries
-are unsigned and the script publishes nothing.
+are unsigned and the script publishes nothing. `Speech licences.txt`
+holds the notices of the components that dictation uses.
 
-## Local voice in the regular app
+## Dictate into a prompt
 
-Use `./desktop/build.sh --with-voice`. The app opens in agent mode, where
-you can hold a key to dictate.
+Hold a key, speak and let go. Your device turns the speech into text,
+without an account or a service. It works offline. Only the
+[speech model](#get-the-speech-model) has to be downloaded once.
 
 ### Hold a key to dictate
 
@@ -177,10 +182,17 @@ keep it for new windows. macOS can use Ctrl+Space itself, often to switch
 the input source. Settings says so when it does. The key only works in
 the prompt, so the built-in terminal still receives Ctrl+Space.
 
-The first time on macOS, the row under the prompt offers **Allow
-microphone…**. macOS asks its own question only after you click that.
-Then hold the key again. If you said no, the same row opens System
-Settings.
+The first time, the row under the prompt offers what is still missing.
+Then hold the key again.
+
+- **macOS** needs your permission. Choose **Allow microphone…**. macOS
+  asks its own question only after you click that. If you said no, the
+  same row opens System Settings.
+- **Windows and Linux** need the speech model. Choose **Download**. If
+  Windows keeps the microphone off for desktop apps, Axio says so and
+  opens Windows Settings.
+
+While you hold the key, the row shows when Axio records.
 
 - **You press another key while holding.** Axio treats the key as part of
   a shortcut or a typed character and drops the recording. A short tap
@@ -192,6 +204,33 @@ Settings.
   dismiss them or close Axio.
 - **You leave the window while still holding.** The recording stops and
   nothing goes in.
+
+### Get the speech model
+
+Axio recognises English with a speech model by NVIDIA. It downloads the
+model once, only after you ask for it.
+
+| | |
+| --- | --- |
+| Download and disk | 475 MB |
+| Memory | About 1 GB while you dictate. Axio frees it after five minutes without dictation. |
+| Processor | One by Intel or AMD needs AVX2. Axio says so if it can't run the model. |
+| Source | One fixed address at `huggingface.co`. Axio checks the size and checksum before it uses the file. |
+| Kept in | `desktop/speech` in the Axio data folder |
+
+- **On Windows and Linux** your first hold offers the download. You can
+  keep working while it arrives. **Stop** ends it and keeps nothing, so
+  the next attempt starts again.
+- **On macOS** you can dictate without it. Axio then uses the speech
+  recognition of macOS on the Mac, which stops after 29 seconds. It needs
+  macOS 26 and installed English speech assets. If they are missing, the
+  row offers the model. With the model a recording can last five minutes.
+- **Settings → Speech model…** shows where the model stands, downloads it
+  or removes it.
+
+The model is [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2),
+licensed under CC BY 4.0 and converted to the GGUF format. It is not part
+of the app or its packages.
 
 ### How dictated words are written
 
@@ -223,11 +262,14 @@ The list holds up to 500 words in `desktop/dictionary` under the Axio data
 folder. On macOS and Linux it is a private, unencrypted file. On Windows it
 is encrypted for your account. Avoid secrets in it.
 
-Axio writes no audio to disk and no words to a log. Words in your draft
-are kept like text you type. On macOS the recognizer that comes with the
-system does the work on the Mac. On
-Windows and Linux dictation still needs the
-[local component settings](#windows-and-linux-local-voice-trial).
+Axio writes no audio to disk and no words to a log, and sends neither
+anywhere. Words in your draft are kept like text you type.
+
+## Local voice in the regular app
+
+Use `./desktop/build.sh --with-voice` to also talk to a local model. The
+app opens in agent mode, where you can [hold a key to dictate](#hold-a-key-to-dictate).
+On a Mac this build needs macOS 26.
 
 ### Talk and listen
 
@@ -242,14 +284,9 @@ This build uses the microphone for a deliberate hold or conversation by
 default. Use **Settings → Voice setup** to check prerequisites. On macOS
 you need macOS 26 or later and installed speech assets.
 On Windows and Linux use the [local component settings](#windows-and-linux-local-voice-trial).
+Dictation does not need them.
 For a dry run set `AXIO_VOICE_SOURCE=sample-conversation` before launch.
 The separate `--voice-local` trial below defaults to generated input.
-
-## Try the voice demo offline
-
-The default build omits voice. For a deterministic test without
-any audio, run `cargo run --locked --offline --features voice-demo -- path/to/project`
-from `desktop/`. The two hold buttons supply fixed text.
 
 ### Windows and Linux local voice trial
 
@@ -450,18 +487,17 @@ conversation and finish recording or playback before sending.
 
 Set `AXIO_VOICE_SOURCE=microphone` on the trial launch only if you want
 to use a microphone. Axio offers to ask macOS for it when you first hold
-a control, and asks only if you accept. It never downloads a model. A
-rebuilt app may have to ask again.
+a control, and asks only if you accept. A conversation never downloads a
+model. A rebuilt app may have to ask again.
 
 Choose **Start conversation** or hold a voice button with the pointer.
-For a hold, wait for
-**Recording**, speak, then release to finish. The dictation key works the
-same way. The other shortcuts cannot turn on
-the microphone. Escape or leaving the window cancels. At about 29 seconds,
-dictation stops recording and tries to insert what it heard as one
-undoable edit. A question still times out after 30 seconds without
-acting on partial words. Allow up to eight seconds after recording for
-on-device transcription on macOS. Audio stays in
+For a hold, wait for **Recording**, speak, then release to finish. The
+dictation key works the same way. The other shortcuts cannot turn on the
+microphone. Escape or leaving the window cancels. At its
+[time limit](#get-the-speech-model), dictation stops recording and tries
+to insert what it heard as one undoable edit. A question times out after
+30 seconds without acting on partial words. Allow up to eight seconds
+after recording for on-device transcription on macOS. Audio stays in
 memory during recognition. Axio saves no audio, has no cloud fallback
 and accepts only final text. Enabling the microphone leaves agent sends
 off. There is no background listening or screen capture.
@@ -2124,7 +2160,7 @@ jobs that ignore hangup may survive closing the window.
 
 Run `./desktop/check.sh` from the repository root after fetching dependencies.
 It uses a temporary target by default and runs formatting, Clippy, builds
-and tests including the offline voice demo. macOS also verifies the
+and tests, also with the voice controls. macOS also verifies the
 development signature and runs the portable text and voice tests. The
 tests use real local shells and a scripted provider with isolated settings.
 They need no sign-in or live call.
@@ -2240,6 +2276,10 @@ without a desktop,
 use `xvfb-run -a ./desktop/check.sh --window` with Xvfb, xauth, fonts and
 a Vulkan driver such as Mesa's software renderer. On macOS this command
 exercises the Rust views separately from the regular AppKit checks.
+
+Another trial dictates. It asks for the speech model, receives a made-up
+one of four bytes, holds the key with made-up sound and scripted words
+and removes the model again. It uses no microphone and no network.
 
 Run `./desktop/check.sh --voice-window` in a graphical session to test
 switching between the agent and local voice controls and saving voice

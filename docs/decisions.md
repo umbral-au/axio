@@ -42,6 +42,7 @@ evidence behind them.
 | 27 | [Pull request and release checks](#27--pull-request-and-release-checks) | Decided | CI and release rehearsal |
 | 28 | [Stage 07 acceptance and the unsigned alpha](#28--stage-07-acceptance-and-the-unsigned-alpha) | Decided | Stage 07 acceptance, `v0.1.0-alpha.1` |
 | 29 | [Markdown in Axio Desktop](#29--markdown-in-axio-desktop) | Decided | Rendered replies in Axio Desktop |
+| 30 | [Speech recognition in Axio Desktop](#30--speech-recognition-in-axio-desktop) | Decided | Dictation on every desktop system |
 
 ## 1 · Foundation dependencies and size budget
 
@@ -489,3 +490,29 @@ lists, quotes, links, tables and fenced code.
 
 **Changes.** [AUT-037](capabilities/automation.md#aut-037--native-desktop-application)
 lists the tests that cover rendering and links.
+
+## 30 · Speech recognition in Axio Desktop
+
+Recorded 29 December 2026.
+
+**Decision.** Axio Desktop recognises dictated speech on the device with
+`transcribe-cpp` and records with `cpal`. It needs no account, service or
+separately installed library.
+
+- **Pinned.** The `desktop` workspace pins `transcribe-cpp` to exactly
+  0.6.0 and `cpal` to exactly 0.18.2, with the packages they bring along.
+  The engine is built from the source in its package and linked into the
+  app, for the processor only. It downloads nothing during a build.
+- **CMake to build.** Machines that build Axio Desktop need CMake, and on
+  Linux the ALSA development package. The app itself needs neither.
+- **One model.** `parakeet-tdt-0.6b-v2-Q4_K_M.gguf` at a fixed revision,
+  475,491,840 bytes, with its SHA-256 checksum in the source. Axio
+  downloads it only after the user asks for it and checks it before use.
+  Axio credits NVIDIA in the app and in packages, as CC BY 4.0 asks.
+- **Scope.** The approval covers Axio Desktop. The CLI links neither
+  package. Another engine, version line or model is a new decision.
+
+**Changes.** Axio Desktop needs macOS 14.2 or later, because `cpal` uses
+sound functions that came with it.
+[AUT-034](capabilities/automation.md#aut-034--hands-free-voice-mode) lists
+the tests.

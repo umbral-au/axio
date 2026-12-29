@@ -121,7 +121,9 @@ for local speech changes. For Rust editor changes, also run
 [desktop checks](desktop/README.md#check-the-build) describe how to run
 that test on a virtual X server. The [Linux audio checks](desktop/README.md#windows-and-linux-local-voice-trial)
 use generated speech and a dummy output driver. Run the voice controls
-trial with `./desktop/check.sh --voice-window`. For packaging changes run
+trial with `./desktop/check.sh --voice-window`. The
+[dictation crate](desktop/dictation/src/lib.rs) has tests with made-up
+sound. No check downloads the speech model. For packaging changes run
 `python3 -B -m unittest discover -s desktop/tests` and
 `./desktop/package.sh --check-launch`. On desktop and CI workflow pull
 requests, Linux and Windows check local voice. The macOS job checks

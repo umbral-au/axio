@@ -48,7 +48,8 @@ before sending. After a failed turn, you can queue the current draft
 and bring the previous prompt back for editing in one step.
 Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
 in Settings.
-For [local dictation and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
+[Hold a key to dictate](desktop/README.md#dictate-into-a-prompt) a prompt on
+your device. For [local conversations and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
 build with `--with-voice`. You can [package a local build](desktop/README.md#local-development-packages)
 with its matching CLI. The published alpha archives contain only the CLI.
 

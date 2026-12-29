@@ -12,15 +12,24 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
 
 - Rename any custom endpoint called `chatgpt` and update its model
   references. Axio reserves this name for ChatGPT plan access.
+- Axio Desktop needs macOS 14.2 or later. [Building it](desktop/README.md#build-and-open)
+  needs CMake, on a Mac the macOS 26 SDK and on Linux the ALSA development
+  package.
+  ([#243](https://github.com/umbral-au/axio/pull/243))
 
 ### Added
 
 - [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
-  prompt in Desktop builds with voice. Hold right Option on a Mac, speak
-  and let go. If the draft changed before the words arrive, Axio keeps
-  them for you to copy. It offers to ask macOS for the microphone when you
-  first need it. Windows uses right Ctrl and Linux Ctrl+Space. Both still
-  need speech components that you install yourself.
+  prompt in Desktop. Hold right Option on a Mac, right Ctrl on Windows or
+  Ctrl+Space on Linux, speak and let go. Your device recognises the speech.
+  There is no account, no service and nothing to set up. If the draft
+  changed before the words arrive, Axio keeps them for you to copy. Not
+  tried with a microphone on Windows and Linux yet.
+  ([#243](https://github.com/umbral-au/axio/pull/243))
+- [Get the speech model](desktop/README.md#get-the-speech-model) with one
+  click. Axio downloads its 475 MB once, checks them and keeps them on your
+  device until you remove them in Settings. A Mac with macOS 26 can dictate
+  without it. The model is by NVIDIA and recognises English.
   ([#243](https://github.com/umbral-au/axio/pull/243))
 - [Dictated words fit your draft](desktop/README.md#how-dictated-words-are-written).
   Axio leaves out "um", adds spaces and capitals to match the text around
@@ -253,7 +262,7 @@ Changes in [#115](https://github.com/umbral-au/axio/pull/115).
   to reopen unsent prompts and unsaved edits after a restart. Restoring
   a copy leaves the file on disk untouched.
   ([#213](https://github.com/umbral-au/axio/pull/213))
-- Try [local voice](desktop/README.md#try-the-voice-demo-offline) in a
+- Try [local voice](desktop/README.md#local-voice-in-the-regular-app) in a
   separate desktop build. Dictate an editable draft, ask about running
   turns or start a hands-free conversation with spoken replies. With
   echo cancellation available, speak to interrupt a reply. Microphone

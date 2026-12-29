@@ -500,21 +500,47 @@ as the button or key comes up and waits up to 250 ms for the matching release
 event if the hardware state changed first.
 
 The [dictation key](../desktop/src/dictation_key.rs) belongs to the prompt
-and works without entering local voice. A modifier counts only when it
+and works in every build. A modifier counts only when it
 goes down alone, and any other key ends the hold without a message when
 it was brief. macOS and Windows report which of two modifiers was
 pressed. Linux does not, so it uses Control and Space. Axio asks macOS
 for the microphone only from the button that a refused hold shows.
 
-The [dictation crate](../desktop/dictation/src/lib.rs) turns what was
-heard into the text to insert. It has no dependencies, knows nothing
-about Axio and neither opens a window nor writes to disk, so another app
-can use it. It receives the text on both sides of the cursor and decides
-on capitals, spaces and the last full stop from that. It can't tell a name
-from the first word of a sentence by itself. In the middle of a sentence
-it keeps a capital for the user's own words, dates and words that the
-draft already writes that way, and lowers the others. Desktop keeps the
-[choices and the user's words](../desktop/src/drafts/dictionary.rs).
+The [dictation crate](../desktop/dictation/src/lib.rs) records, recognises
+speech and turns what was heard into the text to insert. It knows nothing
+about Axio, opens no window and uses no network, so another app can use it.
+
+- **[Recording](../desktop/dictation/src/listen.rs)** runs on its own thread
+  from the hold until the release, for at most five minutes. Sound and
+  words stay in memory. A cancelled recording is never recognised.
+- **[The engine](../desktop/dictation/src/engine.rs)** loads while the user
+  starts to speak and is freed after five idle minutes. It runs on the
+  processor alone. Long recordings are
+  [split at pauses](../desktop/dictation/src/sound.rs).
+- **[The text rules](../desktop/dictation/src/text.rs)** receive the text on
+  both sides of the cursor and decide on capitals, spaces and the last full
+  stop from that. They can't tell a name from the first word of a sentence
+  by themselves. In the middle of a sentence they keep a capital for the
+  user's own words, dates and words that the draft already writes that way,
+  and lower the others. Desktop keeps the
+  [choices and the user's words](../desktop/src/drafts/dictionary.rs).
+- **[The model](../desktop/dictation/src/model.rs)** is a constant with one
+  address, a size and a SHA-256 checksum. The crate installs the bytes it
+  is handed under a temporary name, syncs them and renames the file only if
+  both match.
+
+Desktop itself opens no connection for this. After the user asks for the
+model, the [store](../desktop/src/speech_model.rs) starts the bundled helper, which
+[fetches that one address](../src/speech_model.rs) over HTTPS and writes it
+to a pipe. A redirect can't leave HTTPS. Stopping the download or closing
+the window ends the helper and removes the part that arrived. One window at
+a time can work on the folder. An address in the helper that differs from
+the crate's fails a test.
+
+[Desktop](../desktop/src/dictate.rs) starts a recording only after the row
+under the prompt has been drawn, and asks the system whether the key is
+still down in case the release went to another window. On macOS the system's
+own recogniser takes over until the model is there.
 
 Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
@@ -528,8 +554,8 @@ the separate trial unless the launch settings enable the microphone.
 The `voice-integrated` build starts in agent mode. Entering local voice
 shows the controls. A foreground hold or a conversation gesture is still
 required to capture. The regular composer keeps manual send confirmation.
-Voice events have no send or approval operation. Default builds leave
-the speech adapters out.
+Voice events have no send or approval operation. The ordinary build has
+dictation alone, without questions, conversations or spoken replies.
 
 ## Data flow
 
