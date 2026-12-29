@@ -689,10 +689,7 @@ impl Provider {
     pub(crate) fn reads_pictures(&self) -> bool {
         match self {
             Provider::Script { .. } => true,
-            _ => self
-                .known()
-                .and_then(|known| known.input.as_ref())
-                .is_some_and(|kinds| kinds.iter().any(|kind| kind == "image")),
+            _ => self.known().is_some_and(Model::reads_pictures),
         }
     }
 

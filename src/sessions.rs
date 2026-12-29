@@ -543,7 +543,7 @@ fn export(store: &Store, workspace: &str, flags: Flags) -> u8 {
         let parts: Vec<_> = parts
             .into_iter()
             .map(|part| match part {
-                Part::Question(text) => json!({"kind":"question","text":text}),
+                Part::Question(text, _) => json!({"kind":"question","text":text}),
                 Part::Reply(text) => json!({"kind":"reply","text":text.trim_matches('\n')}),
                 Part::Interrupted => json!({"kind":"interrupted"}),
             })
@@ -599,7 +599,9 @@ fn save(path: &str, text: &str) -> u8 {
 }
 
 enum Part {
-    Question(String),
+    /// What the user sent, and how many of its bytes they typed. The rest
+    /// says which pictures came with it.
+    Question(String, usize),
     Reply(String),
     Interrupted,
 }
@@ -614,7 +616,8 @@ fn answer(parts: &mut Vec<Part>) -> &mut String {
     reply
 }
 
-/// Says after a question which pictures came with it.
+/// Says after a question which pictures came with it. Desktop says the same
+/// while the turn runs.
 fn shown(pictures: &[Picture]) -> String {
     if pictures.is_empty() {
         return String::new();
@@ -628,7 +631,7 @@ fn shown(pictures: &[Picture]) -> String {
     } else {
         "pictures"
     };
-    format!("\n\n_With {} {noun}: {}._", sizes.len(), sizes.join(", "))
+    format!("\n\n(With {} {noun}: {})", sizes.len(), sizes.join(", "))
 }
 
 /// A message as an export shows it.
@@ -666,11 +669,15 @@ fn export_parts(log: &Log, full: bool, redactor: &Redactor) -> (Vec<Part>, Vec<(
         match &record.body {
             Body::Prompt { text, pictures, .. } => {
                 messages.push((parts.len(), 0));
-                parts.push(Part::Question(clean(text, redactor) + &shown(pictures)));
+                let text = clean(text, redactor);
+                let typed = text.len();
+                parts.push(Part::Question(text + &shown(pictures), typed));
             }
             Body::Item(Item::Steer { text }, _) => {
                 messages.push((parts.len(), 0));
-                parts.push(Part::Question(clean(text, redactor)));
+                let text = clean(text, redactor);
+                let typed = text.len();
+                parts.push(Part::Question(text, typed));
             }
             Body::Item(Item::Message { text }, _) => {
                 let out = answer(&mut parts);
@@ -718,7 +725,7 @@ fn markdown(log: &Log, id: &str, parts: Vec<Part>) -> String {
     let mut answered = true;
     for part in parts {
         match part {
-            Part::Question(text) => {
+            Part::Question(text, _) => {
                 out.push_str(&format!("\n## You\n\n{text}\n"));
                 answered = false;
             }

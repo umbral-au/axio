@@ -199,6 +199,12 @@ impl Model {
         self.id == name || self.aliases.iter().any(|alias| alias == name)
     }
 
+    /// Whether the model is known to read pictures.
+    pub fn reads_pictures(&self) -> bool {
+        let kinds = self.input.iter().flatten();
+        kinds.into_iter().any(|kind| kind == "image")
+    }
+
     /// The estimated cost of one reply in picodollars, or `None` when a
     /// price it needs is unknown.
     pub fn cost(&self, usage: &Usage) -> Option<u64> {

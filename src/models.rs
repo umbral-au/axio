@@ -385,6 +385,7 @@ fn object(row: &Row, chosen: bool) -> Value {
         "reasoning": row.levels.as_ref().map(|levels| {
             levels.iter().map(|level| level.name()).collect::<Vec<_>>()
         }),
+        "pictures": row.pictures,
         "key_variable": row.key,
         "credentials": credentials,
         "default": chosen,

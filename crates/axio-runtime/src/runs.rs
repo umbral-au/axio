@@ -5,8 +5,8 @@
 //! which refuses a folder that others can open. It holds:
 //!
 //! - `about`: what to do, as JSON. [`FORMAT`] says how to read the folder.
-//! - `picture-N`: the prompt's pictures, from 1. `about` lists their
-//!   digests in the same order.
+//! - `picture-N`: the prompt's pictures, from 1. `about` lists the
+//!   digest and size of each in the same order.
 //! - `record` and `errors`: the engine's standard output and error, which
 //!   Desktop opens as files, so nothing is lost when nobody is reading.
 //! - `lock`: held by the engine while it lives. The system lets go of it
@@ -166,7 +166,7 @@ fn read(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 
-/// The pictures that `listed` names by their digests. Each has to be the
+/// The pictures that `listed` describes, by their digests. Each has to be the
 /// file Desktop listed and one that Axio sends, or the turn does not start.
 fn shown(dir: &Path, listed: &Value) -> io::Result<Vec<Picture>> {
     if listed.is_null() {
@@ -178,13 +178,13 @@ fn shown(dir: &Path, listed: &Value) -> io::Result<Vec<Picture>> {
         .ok_or_else(|| refuse("the turn's folder is not complete"))?;
     let changed = || refuse("a picture of this turn is missing or damaged");
     let mut found = Vec::with_capacity(listed.len());
-    for (index, digest) in listed.iter().enumerate() {
+    for (index, entry) in listed.iter().enumerate() {
         let path = dir.join(format!("picture-{}", index + 1));
         let bytes = read(&path, pictures::BYTES as u64)
             .map_err(|_| changed())?
             .ok_or_else(changed)?;
         let picture = pictures::read(&bytes).map_err(|_| changed())?;
-        if *digest != picture.key {
+        if entry["sha256"] != picture.key {
             return Err(changed());
         }
         found.push(picture);

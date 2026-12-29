@@ -45,8 +45,11 @@ fn put(dir: &Path, number: usize, bytes: &[u8]) {
 }
 
 fn sent(w: &Workspace, id: &str, prompt: &str, pictures: &[Vec<u8>]) -> PathBuf {
-    let sums: Vec<String> = pictures.iter().map(|bytes| sum(bytes)).collect();
-    let about = json!({"format":1,"mode":"read","prompt":prompt,"pictures":sums});
+    let listed: Vec<Value> = pictures
+        .iter()
+        .map(|bytes| json!({"sha256":sum(bytes),"width":640,"height":9}))
+        .collect();
+    let about = json!({"format":1,"mode":"read","prompt":prompt,"pictures":listed});
     let dir = prepare(w, id, &about);
     for (index, bytes) in pictures.iter().enumerate() {
         put(&dir, index + 1, bytes);
@@ -154,9 +157,16 @@ fn a_picture_reaches_the_model_and_goes_again_with_the_next_turn() {
         .unwrap();
     let shown = text(&output.stdout);
     assert!(
-        shown.contains("What is this?\n\n_With 1 picture: 640 × 9._\n"),
+        shown.contains("What is this?\n\n(With 1 picture: 640 × 9)\n"),
         "{shown}"
     );
+
+    // The next prompt can start from the same words, without that line.
+    let page = ["--json", "--page", "latest", "--with-recall"];
+    let page = [&["sessions", "export", "shown"][..], &page].concat();
+    let page = start(&mut axio_in(&w, &page)).wait_with_output().unwrap();
+    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    assert_eq!(page["recall"][0], "What is this?");
 }
 
 #[test]
@@ -199,8 +209,9 @@ fn a_picture_that_is_not_exactly_what_was_sent_stops_the_turn_before_it_starts()
     refused("six", &six, "the turn's folder is not complete");
     let incomplete = "the turn's folder is not complete";
     for (id, pictures, reason) in [
-        ("path", json!(["../../notes.txt"]), changed),
-        ("number", json!([7]), changed),
+        ("path", json!([{"sha256":"../../notes.txt"}]), changed),
+        ("number", json!([{"sha256":7}]), changed),
+        ("bare", json!([sum(&good)]), changed),
         ("text", json!("x"), incomplete),
     ] {
         let about = json!({"format":1,"mode":"read","prompt":"Look.","pictures":pictures});
