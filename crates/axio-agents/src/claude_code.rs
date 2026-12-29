@@ -1,21 +1,39 @@
 //! Claude Code's `stream-json` protocol: one JSON object per line, with
 //! requests for permission and interrupts as `control_request`s.
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
 use crate::{
-    Abilities, Access, Cause, Command, Context, Delivery, Driver, End, Event, Limit, Model, Output,
-    Picture, Prompt, Raw, Ready, Setup, Usage,
+    Abilities, Access, Answer, Approval, Cause, Choice, Command, Context, Delivery, Driver, End,
+    Event, File, Helper, Kind, Limit, Model, OPTION_LIMIT, Output, Picture, PlanStep, Prompt,
+    QUESTION_LIMIT, Question, Questions, Raw, Ready, Reply, Setup, State, Status, Step, Usage,
+    Work,
     agent::{permission_mode, version},
-    fields::{heading, list, number, some, text},
+    asks::{Ask, Asks, Wants},
+    fields::{heading, list, number, others, some, text},
     sent::Sent,
-    text::clean,
+    steps::Steps,
+    text::{clean, exact, exact_file, exact_line, outside, paths, places},
 };
 
 /// Modes that let more happen without a question than was agreed to.
 const LOOSER: [&str; 4] = ["acceptEdits", "auto", "dontAsk", "bypassPermissions"];
 
 const TOO_LONG: &str = "Claude Code sent the result of a step that is too long to show.";
+
+/// Fields of a tool with which a yes to one step would allow later ones too:
+/// commands that a plan asks for, and what a helper may do. Newer versions
+/// ignore both.
+const WIDER: [(&str, &str); 3] = [
+    ("ExitPlanMode", "allowedPrompts"),
+    ("Agent", "mode"),
+    ("Task", "mode"),
+];
+
+/// Tools that run commands, one for each system.
+const SHELLS: [&str; 2] = ["Bash", "PowerShell"];
 
 /// Tools that change something, by the start of their names.
 const WRITERS: [&str; 7] = [
@@ -29,6 +47,7 @@ const WRITERS: [&str; 7] = [
 ];
 
 pub(crate) struct ClaudeCode {
+    folder: String,
     resume: Option<String>,
     model: Option<String>,
     effort: Option<String>,
@@ -60,6 +79,12 @@ pub(crate) struct ClaudeCode {
     refused: Option<bool>,
     signed_out: bool,
     sent: Sent,
+    asks: Asks,
+    steps: Steps,
+    helpers: HashMap<String, Helper>,
+    /// The helper that each step sent, if it has an id of its own.
+    sent_by: HashMap<String, String>,
+    background: Vec<(String, Raw)>,
     usage: Usage,
     /// Input, cached and output tokens of this turn, and how many of them
     /// came before the message that is counted now.
@@ -77,6 +102,7 @@ pub(crate) struct ClaudeCode {
 impl ClaudeCode {
     pub fn new(setup: Setup) -> Self {
         Self {
+            folder: setup.folder,
             conversation: setup.resume.clone().unwrap_or(setup.fresh),
             resume: setup.resume,
             model: setup.model,
@@ -88,9 +114,9 @@ impl ClaudeCode {
                 // becomes of an addition.
                 steer: false,
                 pictures: true,
-                plan: false,
+                plan: true,
                 effort: true,
-                reasons: false,
+                reasons: true,
                 usage: true,
                 // Its planning mode and the tools it is started with are
                 // no sandbox.
@@ -112,6 +138,11 @@ impl ClaudeCode {
             refused: None,
             signed_out: false,
             sent: Sent::default(),
+            asks: Asks::default(),
+            steps: Steps::default(),
+            helpers: HashMap::new(),
+            sent_by: HashMap::new(),
+            background: Vec::new(),
             usage: Usage::default(),
             spent: [0; 3],
             before: [0; 3],
@@ -132,7 +163,9 @@ impl ClaudeCode {
         id
     }
 
-    fn say(id: &str, words: &str, pictures: &[Picture], out: &mut Output) {
+    /// Text that goes `as_written` opens no file and runs none of the
+    /// agent's own commands.
+    fn say(id: &str, words: &str, as_written: bool, pictures: &[Picture], out: &mut Output) {
         // Text alone goes as it is, so that its own commands still work.
         let content = if pictures.is_empty() {
             json!(words)
@@ -145,7 +178,7 @@ impl ClaudeCode {
             let words = (!words.is_empty()).then(|| json!({ "type": "text", "text": words }));
             pictures.chain(words).collect()
         };
-        out.messages.push(json!({
+        let mut message = json!({
             "type": "user",
             "message": { "role": "user", "content": content },
             "parent_tool_use_id": null,
@@ -153,7 +186,11 @@ impl ClaudeCode {
             "uuid": id,
             // Without it, it is not counted among those that wait.
             "origin": { "kind": "human" },
-        }));
+        });
+        if as_written {
+            message["client_composed"] = json!(true);
+        }
+        out.messages.push(message);
     }
 
     fn send(&mut self, prompt: Prompt, out: &mut Output) {
@@ -178,11 +215,13 @@ impl ClaudeCode {
             out.notice("Claude Code goes on with the effort it was started with.");
         }
         self.begin();
-        let words = match prompt.earlier.filter(|_| self.resume.is_none()) {
-            Some(earlier) => format!("{earlier}\n\n{}", prompt.text),
-            None => prompt.text,
+        let (words, as_written) = match prompt.earlier.filter(|_| self.resume.is_none()) {
+            // It also holds what an agent wrote, and an `@` in that must not
+            // open a file.
+            Some(earlier) => (format!("{earlier}\n\n{}", prompt.text), true),
+            None => (prompt.text, false),
         };
-        Self::say(&prompt.id, &words, &prompt.pictures, out);
+        Self::say(&prompt.id, &words, as_written, &prompt.pictures, out);
         self.sent.prompt(prompt.id);
     }
 
@@ -211,6 +250,7 @@ impl ClaudeCode {
     fn end_turn(&mut self, cause: Cause, said: Option<Raw>, out: &mut Output) {
         (self.held, self.stopping) = (None, None);
         self.unsure.clear();
+        self.asks.end_turn(out);
         // Without the conversation there was nothing to read it in.
         let state = match cause {
             Cause::ConversationLost => Delivery::Refused,
@@ -285,6 +325,7 @@ impl ClaudeCode {
     fn give_up(&mut self, cause: Cause, said: Raw, out: &mut Output) {
         if self.over.is_none() {
             let said = Some(said);
+            self.asks.end_all(out);
             self.end_turn(cause, said.clone(), out);
             self.over = Some(End { cause, said });
         }
@@ -380,10 +421,14 @@ impl ClaudeCode {
         let alone = list(&message["content"]).count() == 1;
         for (at, block) in list(&message["content"]).enumerate() {
             let item = self.part(&id, at, alone);
-            if block["type"] == "text" {
-                self.spoke = true;
-                let text = clean(&text(&block["text"]));
-                out.events.push(Event::TextDone { item, text });
+            match block["type"].as_str() {
+                Some("text") => {
+                    self.spoke = true;
+                    let text = clean(&text(&block["text"]));
+                    out.events.push(Event::TextDone { item, text });
+                }
+                Some("tool_use") => self.tool(block, None, out),
+                _ => {}
             }
         }
         self.used(&id, &message["usage"], out);
@@ -419,9 +464,134 @@ impl ClaudeCode {
         out.events.push(Event::Usage(self.usage));
     }
 
+    fn tool(&mut self, block: &Value, from: Option<Helper>, out: &mut Output) {
+        let (name, input) = (text(&block["name"]), &block["input"]);
+        if name == "TodoWrite" {
+            // A helper's plan is not the plan.
+            if from.is_none() {
+                let steps = list(&input["todos"]).map(|todo| PlanStep {
+                    text: Raw::line(&text(&todo["content"])),
+                    state: match todo["status"].as_str() {
+                        Some("completed") => State::Done,
+                        Some("in_progress") => State::Active,
+                        _ => State::Pending,
+                    },
+                });
+                out.events.push(Event::Plan(steps.collect()));
+            }
+            return;
+        }
+        let Some(id) = some(&block["id"]) else {
+            return;
+        };
+        let tool = Tool::read(&name, input);
+        let files = tool.paths.iter().filter(|_| tool.kind == Kind::Edit);
+        let files = files.map(|path| File {
+            path: Raw::line(path),
+            outside: outside(&self.folder, path),
+        });
+        let step = Step {
+            id,
+            kind: tool.kind,
+            files: files.collect(),
+            title: tool.title,
+            target: tool.target,
+            outside: places(&self.folder, &tool.paths),
+            status: Status::Running,
+            output: None,
+            omitted: 0,
+            from,
+        };
+        self.steps.begin(step, out);
+    }
+
+    fn results(&mut self, message: &Value, out: &mut Output) {
+        for block in list(&message["message"]["content"]) {
+            if block["type"] != "tool_result" {
+                continue;
+            }
+            let output = match &block["content"] {
+                Value::Array(parts) => {
+                    let parts = parts.iter().filter_map(|part| part["text"].as_str());
+                    parts.collect::<Vec<_>>().join("\n")
+                }
+                content => text(content),
+            };
+            let status = match block["is_error"].as_bool() {
+                Some(true) => Status::Failed,
+                _ => Status::Done,
+            };
+            let id = text(&block["tool_use_id"]);
+            self.steps.finish(&id, status, Some(&output), out);
+            self.returned(&id, &message["tool_use_result"], out);
+        }
+    }
+
+    /// The step that sent a helper is over, and so is the helper unless it
+    /// went on in the background.
+    fn returned(&mut self, step: &str, result: &Value, out: &mut Output) {
+        let goes_on = ["async_launched", "remote_launched"].map(Value::from);
+        let helper = self.sent_by.remove(step).unwrap_or_else(|| step.into());
+        let listed = self.background.iter().any(|(id, _)| *id == helper);
+        if !listed && !goes_on.contains(&result["status"]) {
+            self.asks.end_helper(&helper, out);
+        }
+    }
+
+    /// What a helper does. What it says stays with it.
+    fn beneath(&mut self, call: &str, message: &Value, out: &mut Output) {
+        let id = some(&message["agent_id"]).unwrap_or_else(|| call.into());
+        self.meet(&id, call, &message["task_description"]);
+        match message["type"].as_str() {
+            Some("assistant") => {
+                for block in list(&message["message"]["content"]) {
+                    if block["type"] == "tool_use" {
+                        self.tool(block, Some(self.helper(&id)), out);
+                    }
+                }
+            }
+            Some("user") => self.results(message, out),
+            _ => {}
+        }
+    }
+
+    /// Learns who a helper is from the step that sent it.
+    fn meet(&mut self, id: &str, call: &str, name: &Value) {
+        let parent = self.steps.helper(call).map(|it| it.id.clone());
+        let known = self.helper(id);
+        let helper = Helper {
+            parent: parent.or(known.parent),
+            name: some(name).map(|it| Raw::line(&it)).or(known.name),
+            ..known
+        };
+        self.helpers.insert(id.into(), helper);
+        if id != call {
+            self.sent_by.insert(call.into(), id.into());
+        }
+    }
+
+    fn helper(&self, id: &str) -> Helper {
+        let known = self.helpers.get(id).cloned();
+        known.unwrap_or_else(|| Helper {
+            id: id.into(),
+            parent: None,
+            name: None,
+        })
+    }
+
     fn system(&mut self, message: &Value, out: &mut Output) {
         match message["subtype"].as_str() {
             Some("init") => self.opened(message, out),
+            Some("task_started") => {
+                if let Some(id) = some(&message["task_id"]) {
+                    let call = text(&message["tool_use_id"]);
+                    self.meet(&id, &call, &message["description"]);
+                }
+            }
+            Some("task_notification") => self.asks.end_helper(&text(&message["task_id"]), out),
+            Some("background_tasks_changed") => self.background(&message["tasks"], out),
+            Some("hook_started") => self.hook(message, out),
+            Some("hook_response") => self.hook_ended(message, out),
             Some("compact_boundary") => {
                 // Unconfirmed: without it, the next reply says how full it is.
                 if let Some(used) = number(&message["compact_metadata"]["post_tokens"]) {
@@ -433,6 +603,26 @@ impl ClaudeCode {
             }
             _ => {}
         }
+    }
+
+    fn hook(&mut self, message: &Value, out: &mut Output) {
+        let id = format!("hook:{}", text(&message["hook_id"]));
+        let name = text(&message["hook_name"]);
+        self.steps.hook(&id, Kind::Run, &name, None, out);
+    }
+
+    fn hook_ended(&mut self, message: &Value, out: &mut Output) {
+        let id = format!("hook:{}", text(&message["hook_id"]));
+        // One that runs in the background tells only of its end.
+        if !self.steps.is_open(&id) {
+            self.hook(message, out);
+        }
+        let status = match message["outcome"] == "success" {
+            true => Status::Done,
+            false => Status::Failed,
+        };
+        let output = text(&message["output"]);
+        self.steps.finish(&id, status, Some(&output), out);
     }
 
     /// Checks that it works the way it was told to.
@@ -458,6 +648,28 @@ impl ClaudeCode {
             let words = "Claude Code did not take on what it may do in this turn.";
             self.give_up(Cause::Protocol, Raw::line(words), out);
         }
+    }
+
+    fn background(&mut self, tasks: &Value, out: &mut Output) {
+        let now: Vec<(String, Raw)> = list(tasks)
+            .map(|task| (text(&task["task_id"]), named(&task["description"])))
+            .collect();
+        let work = |(id, title): &(String, Raw), running| {
+            Event::Background(Work {
+                id: id.clone(),
+                title: title.clone(),
+                running,
+            })
+        };
+        let known = |list: &[(String, Raw)], id: &str| list.iter().any(|(it, _)| it == id);
+        for ended in self.background.iter().filter(|(id, _)| !known(&now, id)) {
+            // A helper has the same id here as in its requests.
+            self.asks.end_helper(&ended.0, out);
+            out.events.push(work(ended, false));
+        }
+        let began = now.iter().filter(|(id, _)| !known(&self.background, id));
+        out.events.extend(began.map(|it| work(it, true)));
+        self.background = now;
     }
 
     fn limits(&mut self, info: &Value, out: &mut Output) {
@@ -574,15 +786,11 @@ impl ClaudeCode {
 
     fn request(&mut self, message: &Value, out: &mut Output) {
         let (id, request) = (&message["request_id"], &message["request"]);
+        if self.asks.knows(id, request, out) {
+            return;
+        }
         match request["subtype"].as_str() {
-            Some("can_use_tool") => {
-                let words = "Axio cannot ask the person about this yet. Go on without it.";
-                respond(id, json!({ "behavior": "deny", "message": words }), out);
-                out.notice(
-                    "Claude Code asked for something that Axio does not show yet. \
-                     It was declined.",
-                );
-            }
+            Some("can_use_tool") => self.permission(id, request, out),
             Some("elicitation") => {
                 respond(id, json!({ "action": "decline" }), out);
                 out.notice(
@@ -596,6 +804,149 @@ impl ClaudeCode {
                     "error": "Axio does not support this request" },
             })),
         }
+    }
+
+    fn permission(&mut self, id: &Value, request: &Value, out: &mut Output) {
+        let from = some(&request["agent_id"]).map(|it| self.helper(&it));
+        let name = text(&request["tool_name"]);
+        if name == "AskUserQuestion" {
+            return self.questions(id, request, from, out);
+        }
+        if name == "Skill" {
+            return self.skill(id, request, out);
+        }
+        let input = &one_step(request);
+        let step = text(&request["tool_use_id"]);
+        let mut tool = Tool::read(&name, input);
+        // It can know of one that is not named.
+        tool.paths.extend(some(&request["blocked_path"]));
+        let (action, complete) = action(&name, input);
+        let ask = Ask {
+            theirs: id.clone(),
+            request: request.clone(),
+            step: step.clone(),
+            helper: from.as_ref().map(|it| it.id.clone()),
+            wants: Wants::Yes { complete },
+        };
+        let Some(own) = self.asks.open(ask, out) else {
+            return;
+        };
+        let words = some(&input["description"]).filter(|_| SHELLS.contains(&name.as_str()));
+        out.events.push(Event::Approval(Approval {
+            id: own,
+            step: Some(step).filter(|step| self.steps.is_open(step)),
+            kind: tool.kind,
+            title: tool.title,
+            action,
+            complete,
+            // It does not say which folder a command runs in.
+            repeat: false,
+            folder: None,
+            outside: places(&self.folder, &tool.paths),
+            why: words
+                .or_else(|| some(&request["decision_reason"]))
+                .map(|it| Raw::text(&it)),
+            from,
+            // It asks before it begins, and a new try is a new step.
+            tried: false,
+            reasons: true,
+            leaves_planning: name == "ExitPlanMode",
+        }));
+    }
+
+    /// Claude Code asks for a skill that allows tools for the rest of the
+    /// turn or brings hooks, and does not say which ones.
+    fn skill(&mut self, id: &Value, request: &Value, out: &mut Output) {
+        self.steps.decline(&text(&request["tool_use_id"]));
+        let words = "This skill can allow more than a single step, which Axio never does. \
+                     Go on without it.";
+        respond(id, json!({ "behavior": "deny", "message": words }), out);
+        let skill = match some(&request["input"]["skill"]) {
+            Some(name) => format!("the skill “{}”", Raw::line(&name).unfiltered()),
+            None => "a skill".into(),
+        };
+        let words = format!(
+            "Claude Code wanted {skill}, which could then use tools without asking. \
+             Axio declined it. Claude Code can do the same steps without it, one by one. \
+             The skill still works in Claude Code itself."
+        );
+        // Not as a line, which would be cut before its end.
+        out.events.push(Event::Notice(Raw::text(&words)));
+    }
+
+    fn questions(&mut self, id: &Value, request: &Value, from: Option<Helper>, out: &mut Output) {
+        let asked = &request["input"]["questions"];
+        let count = list(asked).count();
+        let fits = |it: &Value| {
+            list(&it["options"]).count() <= OPTION_LIMIT && some(&it["question"]).is_some()
+        };
+        if count == 0 || count > QUESTION_LIMIT || !list(asked).all(fits) {
+            let words = format!(
+                "Axio can ask at most {QUESTION_LIMIT} questions with {OPTION_LIMIT} options each."
+            );
+            return respond(id, json!({ "behavior": "deny", "message": words }), out);
+        }
+        let ask = Ask {
+            theirs: id.clone(),
+            request: request.clone(),
+            step: text(&request["tool_use_id"]),
+            helper: from.as_ref().map(|it| it.id.clone()),
+            wants: Wants::Words,
+        };
+        if let Some(own) = self.asks.open(ask, out) {
+            out.events.push(Event::Questions(Questions {
+                id: own,
+                questions: list(asked).map(question).collect(),
+                from,
+            }));
+        }
+    }
+
+    fn answer(&mut self, ask: &Ask, answer: Answer, out: &mut Output) {
+        let words = match answer {
+            Answer::Allow if ask.can_be_allowed(self.access) => {
+                // What was shown goes back, so that nothing else happens.
+                let input = one_step(&ask.request);
+                let response = json!({ "behavior": "allow", "updatedInput": input });
+                return respond(&ask.theirs, response, out);
+            }
+            Answer::Allow if self.access == Access::Read => "This turn may only read.".into(),
+            Answer::Allow => "Nobody can agree to what is not shown whole.".into(),
+            Answer::Decline { words: None } => "The person declined this.".into(),
+            Answer::Decline { words: Some(words) } => {
+                format!("The person declined this and says: {words}")
+            }
+        };
+        self.steps.decline(&ask.step);
+        let response = json!({ "behavior": "deny", "message": words });
+        respond(&ask.theirs, response, out);
+    }
+
+    fn reply(&mut self, ask: &Ask, replies: Option<Vec<Reply>>, out: &mut Output) {
+        if ask.wants != Wants::Words {
+            // A reply is no yes.
+            return self.answer(ask, Answer::Decline { words: None }, out);
+        }
+        let Some(replies) = replies else {
+            let words = "The person would rather not answer. Go on as you think best.";
+            let response = json!({ "behavior": "deny", "message": words });
+            return respond(&ask.theirs, response, out);
+        };
+        let questions = &ask.request["input"]["questions"];
+        let answers: serde_json::Map<String, Value> = list(questions)
+            .zip(replies)
+            .map(|(question, reply)| {
+                let options = reply.options.iter();
+                let labels = options.filter_map(|at| some(&question["options"][*at]["label"]));
+                let words: Vec<String> = labels.chain(reply.text).collect();
+                (text(&question["question"]), words.join(", ").into())
+            })
+            .collect();
+        // Nothing else of the input goes back. It can have notes that would
+        // read as if the person had written them.
+        let input = json!({ "questions": questions, "answers": answers });
+        let response = json!({ "behavior": "allow", "updatedInput": input });
+        respond(&ask.theirs, response, out);
     }
 
     fn response(&mut self, response: &Value, out: &mut Output) {
@@ -691,18 +1042,23 @@ impl Driver for ClaudeCode {
     }
 
     fn message(&mut self, message: &Value, out: &mut Output) {
-        // Helpers share the stream.
-        if self.over.is_some() || message["parent_tool_use_id"].is_string() {
+        if self.over.is_some() {
             return;
+        }
+        // Helpers share the stream.
+        if let Some(call) = message["parent_tool_use_id"].as_str() {
+            return self.beneath(call, message, out);
         }
         match message["type"].as_str() {
             Some("stream_event") => self.streamed(message, out),
             Some("assistant") => self.assistant(message, out),
+            Some("user") => self.results(message, out),
             Some("result") => self.result(message, out),
             Some("system") => self.system(message, out),
             Some("rate_limit_event") => self.limits(&message["rate_limit_info"], out),
             Some("command_lifecycle") => self.lifecycle(message, out),
             Some("control_request") => self.request(message, out),
+            Some("control_cancel_request") => self.asks.withdraw(&message["request_id"], out),
             Some("control_response") => self.response(&message["response"], out),
             _ => {}
         }
@@ -726,7 +1082,7 @@ impl Driver for ClaudeCode {
             Command::Send(prompt) => self.send(prompt, out),
             Command::Steer { id, text, pictures } => {
                 if self.running && self.abilities.steer && !self.interrupted {
-                    Self::say(&id, &text, &pictures, out);
+                    Self::say(&id, &text, false, &pictures, out);
                     self.sent.addition(id);
                 } else {
                     out.delivery(id, Delivery::Refused);
@@ -737,9 +1093,20 @@ impl Driver for ClaudeCode {
                     self.stop(out);
                 }
             }
-            // It has asked nothing that is still open.
-            Command::Approve { .. } | Command::Reply { .. } => {}
+            Command::Approve { id, answer } => {
+                if let Some(ask) = self.asks.take(&id) {
+                    self.answer(&ask, answer, out);
+                }
+            }
+            Command::Reply { id, replies } => {
+                if let Some(ask) = self.asks.take(&id) {
+                    self.reply(&ask, replies, out);
+                }
+            }
             Command::End => {
+                for ask in self.asks.take_all() {
+                    self.answer(&ask, Answer::Decline { words: None }, out);
+                }
                 self.command(Command::Interrupt, out);
                 out.close = true;
             }
@@ -756,6 +1123,7 @@ impl Driver for ClaudeCode {
         } else {
             Cause::Crashed
         };
+        self.background(&Value::Null, out);
         self.end_held(out);
         self.give_up(cause, Raw::output(errors.trim()).0, out);
     }
@@ -775,4 +1143,130 @@ fn model(value: &Value) -> Model {
         efforts: list(&value["supportedEffortLevels"]).map(text).collect(),
         default: value["value"] == "default",
     }
+}
+
+fn question(value: &Value) -> Question {
+    let choices = list(&value["options"]).map(|option| Choice {
+        label: Raw::line(&text(&option["label"])),
+        detail: Raw::text(&text(&option["description"])),
+    });
+    Question {
+        text: Raw::text(&text(&value["question"])),
+        options: choices.collect(),
+        many: value["multiSelect"] == true,
+        free: true,
+    }
+}
+
+fn named(value: &Value) -> Raw {
+    Raw::line(&some(value).unwrap_or_else(|| "Work without a name".into()))
+}
+
+/// What a tool does, for a list of steps.
+struct Tool {
+    kind: Kind,
+    title: Raw,
+    target: Option<Raw>,
+    /// Every path it names.
+    paths: Vec<String>,
+}
+
+impl Tool {
+    fn read(name: &str, input: &Value) -> Self {
+        let (kind, title, target) = match name {
+            "Bash" | "PowerShell" => (Kind::Run, "Run a command", "command"),
+            "Read" => (Kind::Read, "Read a file", "file_path"),
+            "Edit" | "MultiEdit" => (Kind::Edit, "Edit a file", "file_path"),
+            "Write" => (Kind::Edit, "Write a file", "file_path"),
+            "NotebookEdit" => (Kind::Edit, "Edit a notebook", "notebook_path"),
+            "Grep" => (Kind::Search, "Search in files", "pattern"),
+            "Glob" => (Kind::Search, "Find files", "pattern"),
+            "WebSearch" => (Kind::Web, "Search the web", "query"),
+            "WebFetch" => (Kind::Web, "Read a page", "url"),
+            "Agent" | "Task" => (Kind::Other, "Send a helper", "description"),
+            "AskUserQuestion" => (Kind::Other, "Ask a question", ""),
+            "ExitPlanMode" => (Kind::Other, "Start work on this plan", ""),
+            _ => (Kind::Other, "", ""),
+        };
+        // Those of tool servers are named `mcp__server__tool`.
+        let server = name
+            .strip_prefix("mcp__")
+            .and_then(|it| it.split_once("__"));
+        let title = match server {
+            Some((server, tool)) => Raw::line(&format!("Use {tool} from {server}")),
+            None if title.is_empty() => Raw::line(&format!("Use {name}")),
+            None => Raw::line(title),
+        };
+        let named = ["file_path", "notebook_path", "path"].iter();
+        let mut named: Vec<String> = named.filter_map(|field| some(&input[field])).collect();
+        if SHELLS.contains(&name) {
+            named.extend(paths(&text(&input["command"])));
+        }
+        Self {
+            kind,
+            title,
+            target: some(&input[target]).map(|it| Raw::line(&it)),
+            paths: named,
+        }
+    }
+}
+
+/// The input of the tool in a request, without what goes beyond the step.
+fn one_step(request: &Value) -> Value {
+    let name = text(&request["tool_name"]);
+    let mut input = request["input"].clone();
+    if let Some(fields) = input.as_object_mut() {
+        fields.retain(|field, _| !WIDER.contains(&(&name, field)));
+    }
+    input
+}
+
+/// Everything a yes would let happen, and whether that is all of it.
+fn action(name: &str, input: &Value) -> (Raw, bool) {
+    let field = |name: &str| text(&input[name]);
+    let in_file = |what: &str| {
+        let path = exact_line(&field("file_path"));
+        format!("{path}\n\n{}", exact_file(what))
+    };
+    // How it reads, and the fields without which it says too little.
+    let (action, needed): (String, &[&str]) = match name {
+        "Bash" | "PowerShell" => (exact(&field("command")), &["command"]),
+        "Write" => (in_file(&field("content")), &["file_path", "content"]),
+        "Edit" => (
+            in_file(&replaced(input)),
+            &["file_path", "old_string", "new_string"],
+        ),
+        "WebSearch" => (exact(&field("query")), &["query"]),
+        "WebFetch" => (exact(&field("url")), &["url"]),
+        "ExitPlanMode" => (exact_file(&field("plan")), &["plan"]),
+        _ => (String::new(), &[]),
+    };
+    let complete = needed.iter().all(|field| input[field].is_string())
+        && needed.first().is_none_or(|it| some(&input[it]).is_some());
+    if needed.is_empty() || !complete {
+        let input = serde_json::to_string_pretty(input).unwrap_or_default();
+        let action = format!("{}\n{}", exact_line(name), exact(&input));
+        return (Raw::written_out(action), complete && !name.is_empty());
+    }
+    let mut shown = needed.to_vec();
+    // It is shown as the reason.
+    shown.extend(SHELLS.contains(&name).then_some("description"));
+    let others = others(input, &shown);
+    let action = match others.is_empty() {
+        true => action,
+        false => format!("{action}\n{}", exact(&others)),
+    };
+    (Raw::written_out(action), true)
+}
+
+fn replaced(input: &Value) -> String {
+    let marked = |mark: char, field: &str| {
+        let text = text(&input[field]);
+        let lines = text.split('\n').filter(|_| !text.is_empty());
+        lines
+            .map(|line| format!("{mark} {line}"))
+            .collect::<Vec<_>>()
+    };
+    let lines = [marked('-', "old_string"), marked('+', "new_string")];
+    lines.concat().join("\n")
 }

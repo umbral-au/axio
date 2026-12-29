@@ -241,6 +241,9 @@ pub struct Approval {
     pub why: Option<Raw>,
     /// The helper that asks, if it is not the agent itself.
     pub from: Option<Helper>,
+    /// Whether the agent has tried it already and asks for a second time.
+    /// Some of it may have happened then, also after a no.
+    pub tried: bool,
     /// Whether words can go with a no.
     pub reasons: bool,
     /// A yes ends the agent's planning, after which it acts. `action` is

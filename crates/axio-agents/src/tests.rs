@@ -105,6 +105,19 @@ impl Script {
         std::mem::take(&mut self.sent)
     }
 
+    /// The one approval among the events, which are taken.
+    fn approval(&mut self) -> Approval {
+        let events = self.take();
+        let mut found = events.iter().filter_map(|event| match event {
+            Event::Approval(approval) => Some(approval.clone()),
+            _ => None,
+        });
+        match (found.next(), found.next()) {
+            (Some(approval), None) => approval,
+            _ => panic!("not one approval: {events:?}"),
+        }
+    }
+
     /// How the turn ended, with the events taken.
     fn end(&mut self) -> End {
         match self.take().pop() {
@@ -182,6 +195,10 @@ fn failed(cause: Cause, said: &str) -> End {
     }
 }
 
+fn no() -> Answer {
+    Answer::Decline { words: None }
+}
+
 /// The smallest driver there is: it says what it is told, and asks first.
 #[derive(Default)]
 struct Echo {
@@ -212,6 +229,7 @@ impl Driver for Echo {
                 outside: Vec::new(),
                 why: None,
                 from: None,
+                tried: false,
                 reasons: false,
                 leaves_planning: false,
             }));
