@@ -142,6 +142,12 @@ adds its entry under Unreleased.
   Where a file still cannot be staged or committed, such as one with a
   line too long to show whole, Changes says why and names the file
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [A queued follow-up](desktop/README.md#queue-follow-ups) stays in the queue
+  until its turn's own folder has it, so a crash in between no longer
+  loses it. If the engine doesn't start, the message goes back first. After
+  a crash at that moment it can show in Activity as a turn that could not
+  start. Axio never sends it again by itself
+  ([#246](https://github.com/umbral-au/axio/pull/246)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 

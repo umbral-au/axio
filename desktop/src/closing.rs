@@ -301,22 +301,28 @@ impl Axio {
     fn keep_agents(&mut self, window: &Window) -> std::io::Result<()> {
         let end = Instant::now() + READING;
         let front = self.shows_chat(window).then_some(self.index);
+        let mut kept = Ok(());
+        // Another window can close meanwhile and leave a question it had
+        // shown. So nothing comes between reading a turn and its choice.
+        let mut keep = |chat: &Chat| {
+            if kept.is_ok() && chat.agent.target().is_some() {
+                kept = chat.agent.keep();
+            }
+        };
         for (i, p) in self.projects.iter_mut().enumerate() {
             for (n, chat) in p.work.chats.iter_mut().enumerate() {
                 let writes = chat.agent.writes();
                 let ended = chat.catch_up(end, (Some(i), n) == (front, p.selected), |path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
+                keep(chat);
                 p.stale |= ended || chat.agent.writes() != writes;
             }
         }
         for turn in &mut self.returned {
             turn.catch_up(end);
+            keep(&turn.chat);
         }
-        let kept = self
-            .chats()
-            .filter(|c| c.agent.target().is_some())
-            .try_for_each(|c| c.agent.keep());
         if kept.is_err() {
             for chat in self.chats_mut() {
                 chat.agent.forget_choice();
