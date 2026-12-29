@@ -57,6 +57,9 @@ struct Step {
     actor: Option<Actor>,
     /// What it comes to if the turn ends before it does.
     otherwise: &'static str,
+    /// It had a yes, so some of it may have run, whatever is said about it
+    /// later.
+    tried: bool,
 }
 
 impl Step {
@@ -348,6 +351,7 @@ impl Turn {
                     places,
                     actor,
                     otherwise: "interrupted",
+                    tried: false,
                 };
                 self.tell(&record::item_started(number, &begun.item(None)));
                 self.items.steps.insert(step.id.clone(), begun);
@@ -374,6 +378,12 @@ impl Turn {
     }
 
     fn end_step(&mut self, step: &Step, status: &'static str, output: String, omitted: usize) {
+        // An agent can ask again for a step that it has begun with, and only
+        // the last question had the no.
+        let status = match status {
+            "declined" | "not_run" if step.tried => "interrupted",
+            status => status,
+        };
         let item = step.item(Some(record::End {
             status,
             output: &output,
@@ -479,8 +489,8 @@ impl Turn {
         let step = question.step.as_deref();
         match decision {
             Decision::Allow => {
-                match step.filter(|step| self.items.steps.contains_key(*step)) {
-                    Some(step) => self.items.expect(step, "interrupted"),
+                match step.and_then(|step| self.items.steps.get_mut(step)) {
+                    Some(step) => (step.otherwise, step.tried) = ("interrupted", true),
                     // The log has every action before the agent hears a yes.
                     None => self.loose(&question),
                 }

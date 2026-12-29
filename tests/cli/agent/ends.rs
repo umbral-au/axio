@@ -94,6 +94,52 @@ fn a_stop_while_a_question_is_open_allows_nothing() {
     assert_eq!(text["item"]["text"], "I tidy up, ");
 }
 
+/// Codex asks again about a step when its first try did not get through.
+#[test]
+fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
+    let line = "make tidy";
+    // What the agent does after its second question, and what is decided.
+    let stopped = json!({"await": "never"});
+    let ended = codex::command("c", line, "declined");
+    for (then, declined) in [(&stopped, false), (&stopped, true), (&ended, true)] {
+        let w = Workspace::new();
+        let folder = w.work().canonicalize().unwrap();
+        let ask = |request| codex::ask(request, "c", line, folder.to_str().unwrap());
+        let mut script = codex::open();
+        script.extend([
+            codex::command("c", line, "inProgress"),
+            ask(7),
+            codex::answer(7),
+            ask(8),
+        ]);
+        if declined {
+            script.extend([codex::answer(8), json!({"mark": "told"})]);
+        }
+        script.push(then.clone());
+        script.push(json!({"await": "never"}));
+        let mut turn = launch(&w, "codex", "review", &script);
+        turn.asked(1);
+        yes(&turn.dir, 1);
+        turn.asked(2);
+        if declined {
+            reply(&turn.dir, 2, &json!({"request": 2, "allow": false}));
+            marked(&w, "told");
+        }
+        if *then == ended {
+            event(&turn, &json!({"type": "item.completed"}));
+        }
+        let events = stop(&w, &mut turn);
+        let case = format!("{declined} {then}");
+        assert_eq!(last_step(&events)["status"], "interrupted", "{case}");
+        let results = records(&w).into_iter().filter(|it| it["kind"] == "item");
+        let results = results.map(|it| it["body"].clone());
+        let results: Vec<_> = results.filter(|it| it["type"] == "tool_result").collect();
+        assert!(!results.is_empty(), "{case}");
+        let unsure = |it: &Value| it["status"] == "interrupted";
+        assert!(results.iter().all(unsure), "{case}: {results:?}");
+    }
+}
+
 #[test]
 fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
     let w = Workspace::new();
