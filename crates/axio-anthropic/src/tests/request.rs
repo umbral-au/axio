@@ -13,6 +13,7 @@ fn options(system: Option<&str>) -> Options<'_> {
         system,
         max_tokens: 1024,
         reasoning: None,
+        searches: None,
     }
 }
 

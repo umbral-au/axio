@@ -21,8 +21,15 @@ ignores.
 | `calls.sse` | Text and two `read_file` calls |
 | `error.sse` | Text cut short by an `error` event |
 | `max-tokens.sse` | Text that stops at the output limit |
+| `search.sse` | Thinking, text, a web search with two pages, then an answer in three text blocks, one with citations |
+| `search-with-call.sse` | Thinking, a web search without its result and a `read_file` call |
+| `search-result-first.sse` | The reply after it: the search's result, thinking and a cited answer |
+| `search-paused.sse` | A web search whose reply pauses before the result |
+| `search-went-on.sse` | The rest of that reply: the search failed, and text says so |
 
 `read-call.sse`, `edit-call.sse` and `answer.sse` are the three replies
 of one task that reads `notes.txt`, changes `one` to `two` and answers.
-Input tokens in each reply add up as the API reports them: uncached
+The searches are in the shape of the
+[web search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool),
+with made-up pages. Input tokens in each reply add up as the API reports them: uncached
 input, cache writes and cache reads are separate counts.

@@ -7,7 +7,9 @@ use axio_core::{Item as Core, ItemId};
 use serde::Deserialize;
 
 use super::fields::{Empty, Object, Str, get, optional};
-use super::{Busy, Error, Reply, Stream, Thinking, Usage, valid_id, valid_name};
+use super::request::WEB_SEARCH;
+use super::search::Search;
+use super::{Busy, Error, Reply, Stream, Thinking, Usage, Waiting, valid_id, valid_name};
 
 /// Streamed output of one reply, counting text, call input, thinking,
 /// signatures and redacted thinking together.
@@ -15,6 +17,9 @@ const OUTPUT_LIMIT: usize = 256 * 1024;
 
 /// The most content blocks in one reply.
 const BLOCK_LIMIT: usize = 64;
+/// The same when the model may search the web, as each cited claim is a
+/// block of its own.
+const SEARCH_BLOCK_LIMIT: usize = 512;
 
 #[derive(Deserialize)]
 struct Event<'a> {
@@ -92,6 +97,13 @@ struct Tokens {
     output_tokens: Option<u64>,
     cache_creation_input_tokens: Option<u64>,
     cache_read_input_tokens: Option<u64>,
+    #[serde(default, deserialize_with = "optional")]
+    server_tool_use: Option<ServerTools>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct ServerTools {
+    web_search_requests: Option<u64>,
 }
 
 impl Tokens {
@@ -104,6 +116,7 @@ impl Tokens {
         self.cache_read_input_tokens = later
             .cache_read_input_tokens
             .or(self.cache_read_input_tokens);
+        self.server_tool_use = later.server_tool_use.or(self.server_tool_use);
     }
 
     /// Usage with every input token counted in the input, or `None` when
@@ -125,6 +138,9 @@ impl Tokens {
             total,
             cached: self.cache_read_input_tokens,
             cache_write: self.cache_creation_input_tokens,
+            searches: self
+                .server_tool_use
+                .and_then(|used| used.web_search_requests),
         }))
     }
 }
@@ -140,9 +156,22 @@ enum Phase {
 
 enum Body {
     Text,
-    Call { arguments: usize },
-    Thinking { text: String, signature: String },
-    Redacted { data: String },
+    Call {
+        arguments: usize,
+    },
+    Thinking {
+        text: String,
+        signature: String,
+    },
+    Redacted {
+        data: String,
+    },
+    /// A web search's input, which holds what it looks for.
+    Search {
+        input: String,
+    },
+    /// What a web search returned, which arrives whole.
+    Found,
 }
 
 /// The content block that is streaming. Blocks never overlap.
@@ -161,9 +190,18 @@ pub(super) struct State {
     output: usize,
     tokens: Tokens,
     thinking: Vec<Thinking>,
+    /// Present when the model may search the web.
+    search: Option<Search>,
 }
 
 impl State {
+    pub(super) fn searching(waiting: Vec<Waiting>) -> Self {
+        State {
+            search: Some(Search::new(waiting)),
+            ..State::default()
+        }
+    }
+
     pub(super) fn accept(
         &mut self,
         name: &str,
@@ -195,9 +233,17 @@ impl State {
                 self.phase = Streaming;
             }
             "content_block_start" if self.phase == Streaming && !open => {
+                if let Some(search) = &mut self.search {
+                    search.block(data)?;
+                }
                 self.start(event, stream)?
             }
-            "content_block_delta" => self.delta(event, stream)?,
+            "content_block_delta" => {
+                if let Some(search) = &mut self.search {
+                    search.delta(data)?;
+                }
+                self.delta(event, stream)?
+            }
             "content_block_stop" => {
                 let open = match self.open.take() {
                     Some(open) if event.index == Some(open.index) => open,
@@ -208,7 +254,16 @@ impl State {
                     Body::Call { arguments: 0 } => {
                         stream.delta(open.core, "{}").map_err(Error::Stopped)?
                     }
-                    Body::Call { .. } | Body::Text => {}
+                    Body::Search { input } => {
+                        let search = self.search.as_mut().ok_or(Error::Protocol)?;
+                        let query = search.asked(open.core, &input)?;
+                        show(&mut self.output, stream, open.core, Some(&query))?;
+                    }
+                    Body::Text if let Some(search) = &mut self.search => {
+                        let links = search.links();
+                        show(&mut self.output, stream, open.core, Some(&links))?;
+                    }
+                    Body::Call { .. } | Body::Text | Body::Found => {}
                     Body::Thinking { text, signature } => {
                         if signature.is_empty() {
                             return Err(Error::Protocol);
@@ -217,12 +272,19 @@ impl State {
                     }
                     Body::Redacted { data } => self.thinking.push(Thinking::Redacted { data }),
                 }
-                stream.complete(open.core).map_err(Error::Stopped)?;
+                // Later text goes on with an open message, and a search ends
+                // when its result comes.
+                let goes_on = (self.search.as_mut()).is_some_and(|search| search.finish(open.core));
+                if !goes_on {
+                    stream.complete(open.core).map_err(Error::Stopped)?;
+                }
             }
             "message_delta" if self.phase == Streaming && !open => {
                 let delta = event.delta.ok_or(Error::Protocol)?;
-                match (get(&delta.stop_reason), self.calls) {
+                let reason = get(&delta.stop_reason);
+                match (reason, self.calls) {
                     (Some("end_turn" | "stop_sequence"), false) | (Some("tool_use"), true) => {}
+                    (Some("pause_turn"), false) if self.search.is_some() => {}
                     (Some("max_tokens" | "model_context_window_exceeded" | "pause_turn"), _) => {
                         return Err(Error::Incomplete);
                     }
@@ -232,12 +294,16 @@ impl State {
                 if let Some(tokens) = event.usage {
                     self.tokens.update(tokens);
                 }
+                if let Some(search) = &mut self.search {
+                    search.end(reason, stream)?;
+                }
                 self.phase = Stopped;
             }
             "message_stop" if self.phase == Stopped => {
                 return Ok(Break(Reply {
                     usage: self.tokens.usage()?,
                     thinking: std::mem::take(&mut self.thinking),
+                    searched: self.search.take().map(Search::done),
                 }));
             }
             "message_start" | "content_block_start" | "message_delta" | "message_stop" => {
@@ -282,10 +348,43 @@ impl State {
         if event.index != Some(self.blocks) {
             return Err(Error::Protocol);
         }
-        if self.blocks == BLOCK_LIMIT {
+        let limit = match self.search {
+            Some(_) => SEARCH_BLOCK_LIMIT,
+            None => BLOCK_LIMIT,
+        };
+        if self.blocks == limit {
             return Err(Error::Limit);
         }
         let empty = |field: &Option<Str<'_>>| get(field).is_none_or(str::is_empty);
+        if let Some(search) = &mut self.search {
+            let core = match block.kind.as_ref() {
+                "text" if get(&block.text) == Some("") => {
+                    Some((Body::Text, search.message(stream)?))
+                }
+                "server_tool_use" => {
+                    let id = get(&block.id).filter(|id| valid_id(id));
+                    if id.is_none() || get(&block.name) != Some(WEB_SEARCH) {
+                        return Err(Error::Protocol);
+                    }
+                    let input = String::new();
+                    Some((
+                        Body::Search { input },
+                        search.start(Core::search(), stream)?,
+                    ))
+                }
+                "web_search_tool_result" => Some((Body::Found, search.found(stream)?)),
+                _ => None,
+            };
+            if let Some((body, core)) = core {
+                self.blocks += 1;
+                self.open = Some(Open {
+                    index: self.blocks - 1,
+                    core,
+                    body,
+                });
+                return Ok(());
+            }
+        }
         let (body, core) = match block.kind.as_ref() {
             "text" if get(&block.text) == Some("") => (Body::Text, Core::message()),
             "thinking" if get(&block.thinking) == Some("") && empty(&block.signature) => {
@@ -316,7 +415,10 @@ impl State {
             }
             _ => return Err(Error::Protocol),
         };
-        let core = stream.start(core).map_err(Error::Stopped)?;
+        let core = match &mut self.search {
+            Some(search) => search.start(core, stream)?,
+            None => stream.start(core).map_err(Error::Stopped)?,
+        };
         self.blocks += 1;
         self.open = Some(Open {
             index: self.blocks - 1,
@@ -341,6 +443,13 @@ impl State {
             (Some("input_json_delta"), Body::Call { arguments }) => {
                 *arguments += show(output, stream, core, get(&delta.partial_json))?.len();
             }
+            (Some("input_json_delta"), Body::Search { input }) => {
+                let piece = get(&delta.partial_json).ok_or(Error::Protocol)?;
+                admit(output, piece)?;
+                input.push_str(piece);
+            }
+            // The search kept what the text cites.
+            (Some("citations_delta"), Body::Text) if self.search.is_some() => {}
             // Thinking after its signature would not be what was signed.
             (Some("thinking_delta"), Body::Thinking { text, signature })
                 if signature.is_empty() =>

@@ -6,6 +6,7 @@ use axio_core::{Event, Item};
 use serde_json::{Value, json};
 
 mod request;
+mod search;
 
 const TEXT: &[u8] = include_bytes!("../tests/fixtures/text.sse");
 const THINKING: &[u8] = include_bytes!("../tests/fixtures/thinking.sse");
@@ -46,12 +47,20 @@ fn usage(input: u64, output: u64, cached: u64, written: u64) -> Usage {
         total: input + output,
         cached: Some(cached),
         cache_write: Some(written),
+        searches: None,
     }
 }
 
 /// Decodes the chunks into a turn and returns the result, every event the
 /// turn reported, as text, and each completed item in start order.
 fn run<'a>(
+    chunks: impl IntoIterator<Item = &'a [u8]>,
+) -> (Result<Reply, Error>, Vec<String>, Vec<Item>) {
+    run_with(Decoder::new(), chunks)
+}
+
+fn run_with<'a>(
+    mut decoder: Decoder,
     chunks: impl IntoIterator<Item = &'a [u8]>,
 ) -> (Result<Reply, Error>, Vec<String>, Vec<Item>) {
     let (turn, _) = axio_core::turn();
@@ -61,7 +70,15 @@ fn run<'a>(
     let _ = turn.run_events(
         "prompt",
         |_, stream| {
-            outcome = Some(decode(chunks, stream));
+            let mut chunks = chunks.into_iter();
+            outcome = Some(loop {
+                match chunks.next().map(|chunk| decoder.push(chunk, stream)) {
+                    None => break Err(Error::EarlyEof),
+                    Some(Ok(None)) => {}
+                    Some(Ok(Some(reply))) => break Ok(reply),
+                    Some(Err(error)) => break Err(error),
+                }
+            });
             Ok(())
         },
         |event| {
@@ -348,6 +365,7 @@ fn usage_adds_cache_reads_and_writes_to_the_input() {
             total: 9,
             cached: None,
             cache_write: None,
+            searches: None,
         }
     );
     events[0]["message"]
