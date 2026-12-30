@@ -7,16 +7,41 @@ terminal renderer and provider codecs under `crates/`. Desktop in
 [architecture](docs/architecture.md) for ownership and interruption
 limits. CLI tests are in `apps/cli/tests/cli.rs`.
 
+## Where things live
+
+| Path | What lives there | Read |
+| --- | --- | --- |
+| `apps/cli/src/` | CLI and interactive session | [CLI](docs/architecture/cli.md) |
+| `crates/` | Engine, runtime, terminal, providers and agent drivers | [Packages](docs/architecture.md#packages-in-this-checkout) |
+| `apps/desktop/src/` | Desktop window, projects and agent turns | [Desktop architecture](docs/architecture.md#desktop) |
+| `apps/desktop/dictation/` | Local speech recognition | [Dictation and voice](docs/architecture/desktop/voice.md) |
+| `apps/cli/tests/cli.rs`, `apps/cli/tests/cli/` | Command tests | [Verification](docs/architecture/operations.md#verification) |
+| `apps/desktop/tests/window/` | Window trials | [Check the build](apps/desktop/docs/building.md#check-the-build) |
+| `docs/architecture/`, `apps/desktop/docs/` | Internals and user guides | [Architecture](docs/architecture.md), [Desktop guide](apps/desktop/README.md#desktop-guide) |
+| `docs/capabilities/` | Behaviour, status and evidence | [Capabilities](docs/capabilities/README.md) |
+| `changelog.d/` | One file per user-visible change | [Changelog entries](CONTRIBUTING.md#changelog-entries) |
+| `scripts/`, `.github/ci/` | Development, release and CI checks | [Local checks](CONTRIBUTING.md#local-checks), [CI](CONTRIBUTING.md#verification) |
+
+## Where a new feature goes
+
+1. Write the failing test in the affected area, then change the code there.
+2. Put window trial steps and checks in `apps/desktop/tests/window/`.
+3. Update the topic guide and capability evidence. Give a new [Desktop capability](docs/capabilities/README.md#identifiers) its own file.
+4. For a user-visible change, add one file in `changelog.d/`.
+
+## Working on a change
+
 - Keep changes focused. Check Git status first and preserve unrelated work.
-- For fast feedback, run `just check` (`scripts/check.sh`). It runs CI's
-  formatting, lint and test commands for the whole workspace with the
-  pinned toolchain and names the commit it checks. It refuses a build
-  folder outside the checkout, since a shared one can test another
-  checkout's code, and fails if `HEAD` moves during the run. Run
+- For fast feedback, run `just check` (`scripts/check.sh`). Run
   `cargo clean` once a checkout's work is handed off. GitHub Actions
   remains authoritative for cross-platform verification and merging, so
   inspect its results for the exact commit. Keep benchmarks and release
   builds on hosted runners.
+- For Desktop, run `./apps/desktop/fetch.sh && ./apps/desktop/check.sh`.
+  For Rust editor changes, also run `./apps/desktop/check.sh --window`
+  in a graphical session.
+  See [local checks](CONTRIBUTING.md#local-checks) for voice and packaging.
+- Check CI scripts with `python3 -B -m unittest discover -s .github/ci`.
 - Use synthetic inputs and clean up resources on every exit path. Keep
   personal identifiers and machine paths out of files and commit metadata.
 - Get approval before adding runtime dependencies outside the
@@ -52,19 +77,8 @@ limits. CLI tests are in `apps/cli/tests/cli.rs`.
   A branch that conflicts with `main` gets no CI run.
 - Agents push their finished branch, which starts no CI, and do not
   open the PR. The lead or owner reviews the branch and opens it.
-- A PR runs only what it can break: the engine, Desktop or both, on
-  Linux and Windows. A Mac runs there only for sign-in, keys, processes,
-  the release, manifests and files with code for it, and Desktop's local
-  voice and voice trial only for voice code.
-  [The lists](.github/ci/changes.py) and the label `full` ask for them.
-  The job `gate` must be green. It does not wait for the Mac, whose
-  checks somebody reads before merging a change that needs them.
-  Everything runs after the merge: if it is red on `main`, fix that
-  before other work, so whoever merges reads that run. A red Mac or
-  Windows there stops merges of Desktop changes until it is repaired.
-  After several merges in a row nobody merges until the newest commit is
-  green on all three systems. Rehearsal and release need the engine and Desktop
-  on all three platforms. Performance reports run nightly and on demand.
+- Follow the [verification](CONTRIBUTING.md#verification) and
+  [merge checks](CONTRIBUTING.md#merging) before and after merging.
 - The orchestrator reviews and integrates related changes on one branch,
   runs `just check` on the combined result and owns the PR and final
   handoff. Share the PR link when open. Use one PR per outcome, even
