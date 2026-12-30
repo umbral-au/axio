@@ -27,7 +27,9 @@ if both came within about a tenth of a second, and on a busy computer the
 time could be longer. A chat that works without asking could also still
 start one more action as you stopped it. Axio then ended a command it had
 begun, but an edit stayed in your file. `0.1.0-alpha.2` has this fault. Now
-the stop wins, and the chat shows the action as skipped
+a stop that is there before Axio takes your yes, or goes on without asking,
+always wins, and the chat shows the action as skipped. An edit that Axio
+has already begun is still finished, and the chat shows it as done
 ([#302](https://github.com/umbral-au/axio/pull/302)).
 
 ### What is new
