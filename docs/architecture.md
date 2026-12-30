@@ -188,7 +188,7 @@ for confirmation, then checks the same run, request and input again.
 The model receives the instruction in the refused tool result. Session
 history and full exports can include it. The diagnostic, refusal event
 and final refusal summary give only the decision. Both sides
-[check the text](../apps/cli/src/ask/review_text.rs) for invisible formatting
+[check the text](../crates/axio-protocol/src/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
 The adapter checks the active run, open review and editor state. An
 approval counts only for a request that has been on screen for at least

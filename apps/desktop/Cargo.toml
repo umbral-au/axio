@@ -15,6 +15,7 @@ voice-integrated = ["voice-local"]
 voice-local = ["dep:libloading"]
 
 [dependencies]
+axio-protocol = { path = "../../crates/axio-protocol" }
 dictation = { path = "dictation" }
 libloading = { version = "0.8.9", optional = true }
 serde_json = "1"
