@@ -38,7 +38,8 @@ impl SendKey {
         send_key
     }
 
-    /// The window came to the front, whether or not it was drawn meanwhile.
+    /// The user has to see something first: the window that came to the front,
+    /// drawn meanwhile or not, or words that Axio put into the draft.
     pub fn came(&self) {
         self.since.set(Some(Instant::now()));
     }

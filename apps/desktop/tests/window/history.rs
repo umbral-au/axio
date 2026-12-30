@@ -759,6 +759,38 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     cx.background_executor().timer(settled).await;
 
+    // Nobody has read the name of a file that just came.
+    handle
+        .update(cx, |app, w, cx| {
+            let file = app.project().root.join("shell.txt");
+            std::fs::write(&file, "shell").unwrap();
+            app.drop_paths(vec![file], w, cx);
+            assert!(app.path_drop.is_some(), "the drop was refused");
+        })
+        .unwrap();
+    until(handle, cx, "the drop", |app| app.path_drop.is_none()).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(
+                app.editor.text().contains("shell.txt"),
+                "{:?}",
+                app.notice.text
+            );
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "a name that just came was sent");
+    handle
+        .update(cx, |app, _, cx| {
+            let field = (3, "Agent prompt");
+            app.editor
+                .set(&text, field, text.len(), "before the drop", cx);
+            app.capture();
+            assert_eq!(app.editor.text(), text);
+        })
+        .unwrap();
+    cx.background_executor().timer(settled).await;
+
     // The native text keeps these to itself.
     #[cfg(not(axio_appkit))]
     {

@@ -106,10 +106,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - Send with Return from the message box, or make a new line with it if the
   user chose that in Settings. Another key sends in both cases. Return
   never sends while a word is being composed or ends one, while it is held
-  down, from an open list, behind a question, or right after the keyboard
-  or another chat's draft came to the box, and does nothing in an empty
-  box. Pasted and dictated line breaks stay text. No key sends while a
-  dropped file or dictated words are on their way into the box.
+  down, from an open list, behind a question, or right after the keyboard,
+  another chat's draft, dictated words or the name of a dropped file came
+  to the box, and does nothing in an empty box. Pasted and dictated line
+  breaks stay text. No key sends or queues while a dropped file is looked
+  up, while Axio records or while words are written down. That goes on.
 - **Verification for Return.** [Unit
   tests](../../../apps/desktop/src/prompt/send_key.rs) cover each of these
   cases and the hint. [Key tests](../../../apps/desktop/src/keys/names.rs)

@@ -226,9 +226,28 @@ async fn send_while_speaking(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, cx| {
             let text = app.editor.text();
             assert!(text.starts_with("a draft") && text.contains("tide tables"));
+            cx.notify();
+        })
+        .unwrap();
+    // Nobody has read them yet.
+    let sent = |handle: WindowHandle<Axio>, cx: &mut AsyncApp| {
+        key(handle, cx, "enter", true);
+        key(handle, cx, "enter", false);
+        handle
+            .update(cx, |app, _, _| app.checking.take().is_some())
+            .unwrap()
+    };
+    assert!(!sent(handle, cx), "words that just came were sent");
+    cx.background_executor()
+        .timer(Duration::from_millis(800))
+        .await;
+    assert!(sent(handle, cx), "Return did not send the words");
+    handle
+        .update(cx, |app, _, cx| {
             app.editor
                 .set("a draft", (3, "Agent prompt"), 7, "hold", cx);
             app.voice_message = None;
+            app.notice.settle();
         })
         .unwrap();
     until(handle, cx, "release", |app| !app.space.down()).await;

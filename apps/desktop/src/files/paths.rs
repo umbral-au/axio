@@ -158,6 +158,7 @@ impl Axio {
                 let result = names.and_then(|names| app.insert_dropped(&target, &names));
                 match result {
                     Ok(()) => {
+                        app.send_key.came();
                         app.show_draft(w, cx);
                         app.tell("Inserted relative paths only. No file contents added.");
                     }

@@ -238,6 +238,7 @@ impl Axio {
                 match words {
                     Some(words) if words.is_empty() => NOTHING_LEFT.into(),
                     Some(words) if self.editor.insert(target, &words) => {
+                        self.send_key.came();
                         self.capture_prompt();
                         voice::insert_feedback(ended)
                     }
