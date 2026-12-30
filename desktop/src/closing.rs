@@ -120,11 +120,16 @@ impl Axio {
             return false;
         }
         if self.creating_worktree {
-            self.tell("Wait for Git to finish creating the worktree before closing.");
+            self.tell("Wait for Git to finish with the worktree before closing.");
             cx.notify();
             return false;
         }
         if self.decision_pending(window) {
+            return false;
+        }
+        if self.setting_up.as_ref().is_some_and(|s| s.running()) {
+            self.show_set_up(window, cx);
+            self.tell("Wait for the new worktree’s set-up before closing, or cancel it here.");
             return false;
         }
         self.capture();

@@ -10,7 +10,9 @@ pub mod models;
 mod outline;
 mod paths;
 mod quick;
+mod removal;
 pub mod search;
+pub mod setup;
 mod shortcuts;
 pub use outline::SymbolJump;
 mod transfer;
@@ -73,6 +75,8 @@ pub struct Picker {
     pub entries: Vec<Entry>,
     pub recent: bool,
     pub worktrees: bool,
+    /// The worktrees are listed to remove one.
+    pub removal: bool,
     pub branches: Option<branches::Purpose>,
     pub task: Option<Arc<branches::Choice>>,
     // The prompt that waits for this task's name.
@@ -95,6 +99,10 @@ pub struct Picker {
     pub activity: Option<Filter>,
     pub settings: bool,
     pub dictionary: Option<Vec<dictation::text::Entry>>,
+    /// What new worktrees get, to choose from.
+    pub setup: Option<setup::Chooser>,
+    /// The steps of the newest set-up are shown above the list.
+    pub setting_up: bool,
     pub shortcuts: bool,
     pub queue: bool,
     pub moving_draft: bool,
@@ -404,6 +412,16 @@ impl Picker {
                         keys::hint("⇧⌘X", "Ctrl+Shift+X"),
                         SwitchWorktree,
                     ),
+                    ("Remove worktree…", "", RemoveWorktree),
+                    (
+                        "Set up new worktrees…",
+                        if cfg!(unix) {
+                            "Files and a command"
+                        } else {
+                            "Files to copy"
+                        },
+                        SetUpWorktrees,
+                    ),
                     (
                         "New task worktree…",
                         "New branch",
@@ -536,6 +554,11 @@ impl Picker {
         if let Some(words) = self.dictionary.take() {
             self.search_dictionary(&words, query);
             self.dictionary = Some(words);
+            return;
+        }
+        if let Some(chooser) = self.setup.take() {
+            self.search_setup(&chooser, query);
+            self.setup = Some(chooser);
             return;
         }
         if let Some(id) = self.terminal_name {
@@ -721,7 +744,7 @@ impl Picker {
                         false,
                         0,
                     ))
-                } else if let Command::VisitWorktree(at) = &e.command {
+                } else if let Command::VisitWorktree(at) | Command::ReviewRemoval(at) = &e.command {
                     let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
                     search
                         .split_whitespace()
@@ -1268,8 +1291,10 @@ impl Axio {
             }
         } else if let Command::Branches(purpose) = kind {
             self.branch_picker(purpose, window, cx)
-        } else if matches!(kind, Command::SwitchWorktree) {
-            self.worktree_picker(window, cx)
+        } else if matches!(kind, Command::SwitchWorktree | Command::RemoveWorktree) {
+            self.worktree_picker(matches!(kind, Command::RemoveWorktree), window, cx)
+        } else if matches!(kind, Command::SetUpWorktrees) {
+            self.setup_picker(window, cx)
         } else if matches!(kind, Command::RecentProjects) {
             let mut picker = Picker {
                 recent: true,
@@ -1417,6 +1442,18 @@ impl Axio {
                     "Not inserted",
                     Command::KeptWords(true),
                 ));
+            }
+            if let Some(set_up) = &self.setting_up {
+                picker.entries.push(set_up.command());
+            }
+            // Git keeps a file here in a worktree and a folder in the main one.
+            if self.index != 0 && self.project().root.join(".git").is_file() {
+                let lost = changes::worktrees::lost::lost(&self.project().root);
+                let (label, command) = match lost {
+                    true => ("Get this worktree back…", Command::GetWorktreeBack),
+                    false => ("Remove this worktree…", Command::RemoveThisWorktree),
+                };
+                picker.entries.push(Entry::new(label.into(), "", command));
             }
             let chat = self.project().chat();
             if self.index != 0
@@ -1701,7 +1738,7 @@ impl Axio {
                 30
             } else if matches!(kind, Command::Branches(_)) {
                 26
-            } else if matches!(kind, Command::SwitchWorktree) {
+            } else if matches!(kind, Command::SwitchWorktree | Command::RemoveWorktree) {
                 24
             } else if outline {
                 23
@@ -1715,6 +1752,8 @@ impl Axio {
                 21
             } else if words {
                 31
+            } else if matches!(kind, Command::SetUpWorktrees) {
+                34
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
                 15
             } else if in_project {
@@ -2723,14 +2762,15 @@ mod tests {
         for active in [true, false] {
             let mut menu = Picker::commands(active);
             menu.search("worktree");
-            assert_eq!(menu.total, 2 * usize::from(active));
-            assert_eq!(
-                menu.matches
-                    .iter()
-                    .filter(|&&i| matches!(menu.entries[i].command, Command::SwitchWorktree))
-                    .count(),
-                usize::from(active)
-            );
+            assert_eq!(menu.total, 4 * usize::from(active));
+            let count = |wanted: fn(&Command) -> bool| {
+                let entries = menu.matches.iter().map(|&i| &menu.entries[i].command);
+                entries.filter(|command| wanted(command)).count()
+            };
+            let switch = count(|command| matches!(command, Command::SwitchWorktree));
+            let remove = count(|command| matches!(command, Command::RemoveWorktree));
+            let setup = count(|command| matches!(command, Command::SetUpWorktrees));
+            assert_eq!([switch, remove, setup], [usize::from(active); 3]);
         }
     }
 }

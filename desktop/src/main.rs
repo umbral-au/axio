@@ -202,6 +202,14 @@ enum Command {
     RecentProjects,
     SwitchWorktree,
     VisitWorktree(std::sync::Arc<picker::worktrees::Destination>),
+    RemoveWorktree,
+    ReviewRemoval(std::sync::Arc<picker::worktrees::Destination>),
+    RemoveThisWorktree,
+    GetWorktreeBack,
+    SetUpWorktrees,
+    ChangeSetUp(picker::setup::Change),
+    ShowSetUp,
+    SetUpAct(picker::setup::Act),
     Branches(picker::branches::Purpose),
     PickBase(std::sync::Arc<picker::branches::Choice>),
     IndexFile(std::sync::Arc<changes::review::IndexTarget>),
@@ -536,6 +544,7 @@ struct Axio {
     confirming: bool,
     restoring_files: bool,
     creating_worktree: bool,
+    setting_up: Option<picker::setup::SetUp>,
     file_offer: std::rc::Rc<std::cell::RefCell<Option<Vec<PathBuf>>>>,
     path_drop: Option<gpui::Task<()>>,
     git_check: Option<std::sync::Arc<()>>,
@@ -895,6 +904,7 @@ impl Axio {
             confirming: false,
             restoring_files: false,
             creating_worktree: false,
+            setting_up: None,
             file_offer: Default::default(),
             path_drop: None,
             git_check: None,
@@ -1186,6 +1196,9 @@ impl Axio {
                 let home = group::home(&self.projects, self.index);
                 self.projects[home].collapsed = false;
                 self.refresh_branch(self.index, cx);
+                if changes::worktrees::lost::lost(&self.project().root) {
+                    self.show_way_back(window, cx);
+                }
                 self.project_mut().review = false;
                 self.sidebar = true;
                 true
@@ -1825,6 +1838,10 @@ impl Axio {
             self.visit_worktree(row, window, cx);
             return;
         }
+        if let Command::ReviewRemoval(row) = cmd {
+            self.review_removal(row, window, cx);
+            return;
+        }
         if let Command::PickBase(at) = cmd {
             self.pick_base(at, window, cx);
             return;
@@ -1833,8 +1850,13 @@ impl Axio {
             self.review_task(at, name, window, cx);
             return;
         }
-        if matches!(cmd, Command::SwitchWorktree | Command::Branches(_))
-            && (self.index == 0 || self.decision_pending(window))
+        if matches!(
+            cmd,
+            Command::SwitchWorktree
+                | Command::RemoveWorktree
+                | Command::SetUpWorktrees
+                | Command::Branches(_)
+        ) && (self.index == 0 || self.decision_pending(window))
         {
             if self.index == 0 {
                 self.tell("Open a Git project to use branches and worktrees.");
@@ -2071,6 +2093,10 @@ impl Axio {
                     | Command::ProjectEdit(_)
                     | Command::RemoveFollowUp(_)
                     | Command::SwitchWorktree
+                    | Command::RemoveWorktree
+                    | Command::SetUpWorktrees
+                    | Command::ChangeSetUp(_)
+                    | Command::SetUpAct(_)
                     | Command::RenameTerminal(_)
                     | Command::CommitStaged
                     | Command::Branches(_)
@@ -2266,6 +2292,11 @@ impl Axio {
             Command::OpenHit(_) => self.open_result(0, window, cx),
             Command::ProjectEdit(action) => self.project_edit(action, window, cx),
             Command::SendInWorktree => self.send_in_worktree(window, cx),
+            Command::RemoveThisWorktree => self.check_removal(None, window, cx),
+            Command::GetWorktreeBack => self.show_way_back(window, cx),
+            Command::ChangeSetUp(change) => self.change_set_up(change, window, cx),
+            Command::ShowSetUp => self.show_set_up(window, cx),
+            Command::SetUpAct(act) => self.set_up_act(act, window, cx),
             Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
             Command::DropPaths(_) => unreachable!(),
             Command::AddPicture => self.choose_pictures(window, cx),
@@ -2274,6 +2305,7 @@ impl Axio {
             Command::NextResult => self.open_result(1, window, cx),
             Command::PreviousResult => self.open_result(-1, window, cx),
             Command::VisitWorktree(_)
+            | Command::ReviewRemoval(_)
             | Command::SendDecline(..)
             | Command::PickBase(_)
             | Command::ReviewCommit(_)
@@ -2283,6 +2315,8 @@ impl Axio {
             | Command::RenameTerminal(_)
             | Command::CommitStaged
             | Command::SwitchWorktree
+            | Command::RemoveWorktree
+            | Command::SetUpWorktrees
             | Command::Branches(_)
             | Command::QuickOpen
             | Command::MoveDraft

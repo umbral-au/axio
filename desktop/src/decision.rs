@@ -7,6 +7,7 @@ use gpui::{
     PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
     ScrollHandle, Window, div, prelude::*, px, rgba,
 };
+use std::time::{Duration, Instant};
 
 /// Whether every question shows in the window, not only those from `ask`.
 struct Everywhere;
@@ -96,6 +97,7 @@ pub fn prompt(
     #[cfg(feature = "window-trial")]
     cx.set_global(Title(title.to_owned()));
     let view = cx.new(|cx| Decision {
+        since: Instant::now(),
         title: title.to_owned(),
         detail: detail.unwrap_or_default().to_owned(),
         buttons: buttons
@@ -120,7 +122,14 @@ pub fn prompt(
     handle.with_view(view, window, cx)
 }
 
+/// Whether a click was meant for the question. It can come up under a pointer
+/// that still clicks what was there before, like the question before this one.
+fn meant(event: &ClickEvent, shown: Duration) -> bool {
+    event.is_keyboard() || (event.click_count() == 1 && shown >= question::READ)
+}
+
 struct Decision {
+    since: Instant,
     title: String,
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
@@ -208,7 +217,8 @@ impl Render for Decision {
                         // A key held since before the button had the keyboard
                         // was not meant for it.
                         let held = event.is_keyboard() && !question::tapped(cx);
-                        if index == view.cancel || !held {
+                        let meant = meant(event, view.since.elapsed());
+                        if index == view.cancel || (meant && !held) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -303,5 +313,31 @@ impl Render for Decision {
                 cx.stop_propagation();
                 cx.notify();
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{MouseClickEvent, MouseUpEvent};
+
+    #[test]
+    fn a_click_meant_for_the_question_before_does_not_answer() {
+        let click = |click_count| {
+            let up = MouseUpEvent {
+                click_count,
+                ..Default::default()
+            };
+            ClickEvent::Mouse(MouseClickEvent {
+                up,
+                ..Default::default()
+            })
+        };
+        let read = question::READ;
+        assert!(!meant(&click(2), read * 2), "a double click answered");
+        assert!(!meant(&click(1), read / 2), "it was not read yet");
+        assert!(meant(&click(1), read));
+        // The keyboard starts on the button that does nothing.
+        assert!(meant(&ClickEvent::default(), Duration::ZERO));
     }
 }

@@ -72,7 +72,7 @@ impl Axio {
     /// that is all the command does, because it would act on something the user
     /// could not see, or close a pane that only now is on screen again.
     pub fn uncover(&mut self, cmd: &Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.page.is_none() || self.keeps_page(cmd) {
+        if self.page.is_none() || keeps_page(cmd, self.index) {
             return false;
         }
         self.close_page(window, cx);
@@ -87,22 +87,38 @@ impl Axio {
         self.focus_region(pane, window, cx);
         true
     }
+}
 
-    // These change nothing in the main area, open a list above the page, or
-    // close the page themselves once they have something to show.
-    fn keeps_page(&self, cmd: &Command) -> bool {
-        use Command::*;
-        match cmd {
-            // Folds the project whose chat is under the page.
-            Project(i) => *i == self.index && *i != 0,
-            ActivityList | ActivityFilter(_) | Commands | Settings | Shortcuts | QuickOpen
-            | ProjectSearch | RecentProjects | DictationWords => true,
-            Sidebar | Narrower | Wider | Search | CancelField | SearchSaved | SearchMessages
-            | SavedPage(..) | LoadSaved | Archived | Step(_) | Region(_) => true,
-            Dismiss | ToggleAttention | Notify(_) | ChooseNotifications | SavePreferences
-            | ClearPreferences | Reveal | CloseWindow | Voice(_) => true,
-            Pick | Returned(_) | NextReview | NextUnread => true,
-            _ => cmd.changes_text_size(),
+// These change nothing in the main area, open a list above the page, or
+// close the page themselves once they have something to show.
+fn keeps_page(cmd: &Command, index: usize) -> bool {
+    use Command::*;
+    match cmd {
+        // Folds the project whose chat is under the page.
+        Project(i) => *i == index && *i != 0,
+        ActivityList | ActivityFilter(_) | Commands | Settings | Shortcuts | QuickOpen
+        | ProjectSearch | RecentProjects | DictationWords => true,
+        Sidebar | Narrower | Wider | Search | CancelField | SearchSaved | SearchMessages
+        | SavedPage(..) | LoadSaved | Archived | Step(_) | Region(_) => true,
+        Dismiss | ToggleAttention | Notify(_) | ChooseNotifications | SavePreferences
+        | ClearPreferences | Reveal | CloseWindow | Voice(_) => true,
+        Pick | Returned(_) | NextReview | NextUnread => true,
+        SetUpAct(act) => *act != picker::setup::Act::Start,
+        _ => cmd.changes_text_size(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use picker::setup::Act;
+
+    #[test]
+    fn the_steps_of_a_set_up_lie_above_a_page() {
+        for act in [Act::Hide, Act::Cancel, Act::Again, Act::Leave] {
+            assert!(keeps_page(&Command::SetUpAct(act), 1), "{act:?}");
         }
+        // This one shows the chat that the prompt goes to.
+        assert!(!keeps_page(&Command::SetUpAct(Act::Start), 1));
     }
 }

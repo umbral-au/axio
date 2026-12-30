@@ -5,8 +5,10 @@ This experimental source build includes the Axio CLI from the same checkout.
 It leaves installed commands alone. There is also a
 [Mac app to download](../README.md#axio-desktop-on-a-mac). Its version,
 `0.1.0-alpha.3`, has no [spoken replies, voice
-conversations](#local-voice-in-the-regular-app) or sample project. This
-guide describes the newest source, which can have more.
+conversations](#local-voice-in-the-regular-app) or sample project, and it
+can't [remove a worktree](#remove-a-worktree) or [set up new
+ones](#set-up-new-worktrees). This guide describes the newest source,
+which can have more.
 
 | To try | Start here |
 | --- | --- |
@@ -1099,9 +1101,41 @@ still points to the selected commit before opening it. Refresh the list
 if it changed.
 
 This uses Git with support for `worktree list --porcelain -z`. It skips
-missing or unusable entries and refuses network share paths. Switching
-doesn't create, remove or check out branches, run project setup or start
-an agent.
+unusable entries and refuses network share paths. A worktree whose folder
+is missing is listed as **Folder is gone**, and choosing it only offers
+to [remove Git's record](#remove-the-record-of-a-missing-worktree).
+Switching doesn't create, remove or check out branches, run project setup
+or start an agent.
+
+### Remove the record of a missing worktree
+
+Git keeps a record of each worktree in the repository, also after its
+folder is gone. In **Switch worktree** or **Remove worktree…**, choose the
+one that says **Folder is gone**. Axio reads the record, changes nothing
+yet and then asks.
+
+- **No work is only there.** One question removes the record.
+- **Some work isn't saved.** The record can hold commits that no branch,
+  tag or remote branch has, staged changes, an unfinished merge or rebase
+  and Git settings of this worktree alone. Axio lists them with counts and
+  the first names. **Show all names** lists up to 1,000 of a kind in full.
+  If there are more, the button is called **Show more names**. Removing
+  the record takes a second question and deletes that work for good.
+- **Axio can't tell**, for example on a network share. It says why, and
+  shows the command for a terminal.
+
+Return alone always keeps the record. The branch and stashes stay. Keep
+the record if you moved the folder, or if it is on a disk that isn't
+connected. Axio never removes the record of a worktree that is locked,
+that Git is changing or that holds the history of a submodule.
+
+After your answer Axio reads everything once more and keeps the record if
+anything changed or something is at the old place again. Otherwise it
+sets the record aside, compares every byte with what it has just read and
+only then deletes it. If Axio or the computer stops in between, the next
+list of worktrees puts the record back or finishes deleting it. No hook
+or filter of the repository runs. On Windows Axio doesn't remove records
+yet.
 
 ### One project with several worktrees
 
@@ -1167,9 +1201,10 @@ commit (`git check-attr --source`). Use a terminal instead if the project
 needs checkout filters, custom hooks, a partial clone or setup scripts.
 Axio checks for repository programs before writing. It uses local Git
 without system and global configuration, so line endings may differ.
-Submodule folders stay empty. Axio does not install dependencies,
-copy ignored files or start an agent. To start one with a prompt you
-have written, [send it in a new worktree](#send-a-prompt-in-a-new-worktree).
+Submodule folders stay empty. Axio copies an ignored file or runs an
+install only if you [asked for it](#set-up-new-worktrees). To start an
+agent with a prompt you have written,
+[send it in a new worktree](#send-a-prompt-in-a-new-worktree).
 
 Axio locks the new worktree until Git finishes checking out the files.
 If Git stops early, look for **Incomplete checkout** in **Switch worktree**
@@ -1198,7 +1233,9 @@ Axio checks the model and Git, then shows one review:
 
 Return alone cancels. Confirming creates the worktree, opens it and
 starts the turn there. The [limits above](#start-a-task-in-a-worktree)
-apply, so Axio still runs no setup scripts and installs nothing.
+apply. If you chose files or a command for
+[new worktrees](#set-up-new-worktrees), the review names them, and the
+agent starts only when all of that has worked.
 
 If the prompt came from this chat’s [queue](#queue-follow-ups), sending
 it this way pauses the messages behind it. Choose **Send next** to go on.
@@ -1216,6 +1253,147 @@ commit, stay behind. The review says so and always asks what the agent
 may do. Axio checks again once the folder exists, and sends nothing if
 its settings differ in a way the review did not state. If [draft recovery](#opt-in-to-project-recovery) is on for the
 project, the review says that it turns on for the new folder too.
+
+### Set up new worktrees
+
+A new worktree has only committed files. If your project needs more,
+choose **Set up new worktrees…** in Commands, once per project:
+
+- **Files.** Pick from the single files that Git ignores, or type the
+  path of another one, such as `config/dev.local`. Axio copies up to 64
+  of them, 64 MB together, from the main folder. It copies only ordinary
+  files that Git ignores in both folders, never follows a link and never
+  replaces a file. A copy gets its name only when it is complete. If Axio
+  crashes in that moment, a part can stay beside it, with a name that
+  starts with `.axio-copy-`.
+- **One command.** Type it, such as `npm install`. It runs in the new
+  folder through your login shell. It cannot ask you anything: a question
+  gets an empty answer. It has 15 minutes. What it leaves running ends
+  with it. If Axio itself crashes, the system tells the command and its
+  programs to stop, as when a terminal closes. A program that ignores
+  that, or left the command's session, goes on. Axio does not run
+  commands on Windows yet.
+
+Axio keeps the names and the command in its data folder. It never keeps
+what the files hold, refuses a command that seems to hold a password or
+a key, and never takes either from the repository.
+
+The review before **New worktree…** and **Send in a new worktree…** names
+every file and the command. Axio copies a file only if it still holds
+what it held then. A list then shows each step and the last
+lines of the command, with likely secrets hidden. You can close it and go
+on working. Commands opens it again under the name of the branch.
+Meanwhile Axio creates and removes no other worktree, and asks you to
+wait or cancel before it closes.
+
+If a step fails, the worktree and your prompt stay. Try again from that
+step, start the agent anyway or leave it. If you were in another chat
+when it finished, your prompt waits until you choose **Start the agent
+now**. Before each step, and before the prompt goes out, Axio makes sure
+that it is still the same folder on the same branch and commit, and that
+the project's own Axio settings are the same there and in the main
+folder. If not, it sends nothing. Open the folder and send your prompt
+there if you want it as it is. Your prompt leaves the draft only when the
+agent's turn has begun. While a set-up waits for your decision, Axio sets
+up no other worktree.
+
+If Axio closes before you decide, **Switch worktree** and **Remove
+worktree…** mark the worktree with **Set-up not finished**. Axio doesn't
+run the command again by itself. The mark goes when you open the
+worktree. Axio keeps no path for it, only numbers that tell one folder
+from another.
+
+After you cancel, the folder goes to the Trash only if it is still the
+one that Axio made, nothing was written into it, it is not open and no
+program of yours works in it. If the system can't say which programs do,
+it stays. On Windows it always stays. So does the branch, everywhere.
+
+## Remove a worktree
+
+Choose **Remove worktree…** in Commands or at the end of **Switch
+worktree**, then pick one. **Remove this worktree…** takes the one on
+screen. Axio moves the folder to the Trash and never deletes it.
+Afterwards it says how large the folder was. Emptying the Trash frees
+that space. On Windows Axio removes nothing yet, also not the record of a
+worktree whose folder is gone.
+
+Axio first reads the whole folder and changes nothing. Any other command
+cancels that check. It ends in one of three answers:
+
+- **No work is only here.** Every commit is on a branch, a tag or a
+  remote branch, and every ignored file is the same in the main folder.
+  One question moves the folder and names the ignored files that go.
+- **Some work isn’t saved.** Axio lists it with counts and the first
+  names: changed, deleted, staged and new files, ignored files, files
+  that Git was told to pass over, an unfinished merge or rebase, Git
+  settings that only this worktree has, separate repositories, and
+  commits that nothing else holds. **Show all names** lists every name in
+  full, up to 1,000 of a kind. If there are more, the button is called
+  **Show more names**. Moving the folder takes a second question.
+- **Axio can’t tell.** It says why, and shows the command for a terminal.
+  This happens on a network share, in a repository that uses filters such
+  as Git LFS, with more than 500,000 files or after a minute.
+
+Not all of it is in the folder. Git keeps a record of each worktree in
+the repository, and Axio removes that too. Commits that nothing else
+holds, staged changes, an unfinished operation and the worktree's own Git
+settings are only there. The second question lists them apart from the
+rest, because the Trash doesn't keep them.
+
+Return alone always keeps the worktree. The branch always stays, and so
+do stashes. A commit that you amended or reset on the branch stays in the
+branch's own history on this computer, so it does not count as lost. Two
+kinds of ignored folder need no second question, and Axio names them with
+their size: one that holds a valid `CACHEDIR.TAG`, as many build tools
+write, and `node_modules` beside a lock file. A build or an install may
+not bring back everything in them, such as your own changes. Those are in
+the Trash until you empty it.
+
+Axio never removes the main folder, or a worktree that is in use: while
+an agent works in it, a terminal runs in it, a file has unsaved edits or
+a message waits there. The same goes for a worktree that is locked, that
+holds another worktree or a submodule, or in which another program of
+yours runs. If the project is open in this window, it closes first. Its
+saved chats stay in Axio’s data folder, but a chat opens only in the
+folder it belongs to.
+
+After your answer Axio reads everything once more. If anything changed or
+a program works in the folder now, nothing is removed. The folder then
+moves in one step. What a program writes into it at that moment is in the
+Trash too. If another folder took its place just then, Axio puts that one
+back. On Linux Axio uses the Trash of your home folder if it is on the
+same disk, and otherwise the one at the top of that disk. It has to be an
+ordinary folder of your own. If the folder can't go to the Trash, it
+stays where it is and Axio says why. No hook or filter of the repository
+runs.
+
+Git's record goes last, as it does for [a worktree whose folder is
+gone](#remove-the-record-of-a-missing-worktree). Axio looks at it once
+more and keeps it if anything in it changed, if work is only there that
+you didn't agree to lose, or if it can't tell.
+
+If Axio or the computer stops halfway, the folder is either still there
+or in the Trash. If it is in the Trash, only Git's record is left, and
+you can remove that like any other missing worktree's.
+
+### Get a worktree back from the Trash
+
+Put the folder back and open it in Axio. All its files are there, but Git
+has no record of it any more, so it shows no changes and can't commit.
+Axio says so and shows one command that makes it a worktree again.
+**Copy command** puts it on the clipboard. Axio doesn't run it. The
+command changes none of your files. What was staged is not staged
+afterwards.
+
+The folder gets the branch and commit it had. If that branch is in use
+elsewhere, has other commits now or is gone, the command makes a new
+branch at the old commit instead and leaves the other one alone. Axio
+knows this from two lines that it keeps in the repository's
+`axio-worktrees` folder, next to Git's own records. For a folder whose
+record something else removed, it takes the branch that has the name of
+the folder. If there is none, it says so and shows no command. On Windows
+it never shows one. **Get this worktree back…** in Commands shows it all
+again.
 
 ## Work beside a chat
 
@@ -1685,7 +1863,9 @@ A question that gives an agent rights, sends something, or deletes a chat,
 a file, edits or saved copies opens inside the window. The keyboard starts
 on the button that does nothing, so Return, Space or a key you hold down
 gives, sends and deletes nothing. Tab moves to the other answers, and a
-short press of Space or Return chooses one.
+short press of Space or Return chooses one. A click on one of them counts
+once the question has been on screen for a moment. A double click chooses
+none, so it cannot answer two questions in a row.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -2677,7 +2857,19 @@ branch, and checks which committed files appear. It opens four terminals,
 checks naming, pane focus, marked input, independent scrolling and
 zoom, observes a background exit, restarts a tab and checks that old
 controls cannot act on its replacement. The portable window also checks confirm
-and cancel for opening a worktree and closing a running shell.
+and cancel for opening a worktree and closing a running shell. It
+removes Git's records of two worktrees whose folders are gone, one of
+them with staged work, and checks that Return and a folder that comes
+back each keep the record. It also removes a worktree with work of its
+own, and checks that Return, an unsent message, a late file and a project
+that cannot close each keep the folder. A folder of the trial stands in
+for the Trash. It puts a removed folder back and checks that Axio says
+how it becomes a worktree again. Where Axio removes nothing, as on
+Windows, it checks that Axio says so instead. It sets up new worktrees
+with a copied file and a command, and checks that a prompt waits for
+both, stays after a failure, a cancel, a switch of the branch and an
+agent that can't start, and never pulls you back from another chat. It
+also checks that the list marks a set-up that did not finish.
 In a disposable terminal, the trial exercises the shortcut and clicks
 the rendered buttons to add live and snapshot selections. It verifies
 focus and Undo, then checks refusals for unsafe and stale selections.

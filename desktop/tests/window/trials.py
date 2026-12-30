@@ -455,6 +455,82 @@ def launching():
         sys.exit("The worktree send trial did not finish.")
 
 
+# A repository has two worktrees, and one of them holds a file that is nowhere
+# else. Either both lost their folders, or both are there.
+def remove_worktrees(kind, done):
+    # The trial looks for "work" in the paths, so only one may have it.
+    home = root / f"lagoon-{kind}"
+    lagoon, state, trash = home / "lagoon", home / "data", home / "trash"
+    for folder in [home, lagoon, state, trash]:
+        folder.mkdir(mode=0o700)
+    (lagoon / "wave.txt").write_bytes(original)
+    clean = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+    for args in [["init", "-q", "--template=", "-b", "shore-main"], ["add", "."],
+                 ["commit", "-qm", "record coast"],
+                 ["worktree", "add", "-q", "-b", "saved", "../lagoon-saved"],
+                 ["worktree", "add", "-q", "-b", "work", "../lagoon-work"]]:
+        subprocess.run([*git, *args], cwd=lagoon, env=clean, check=True, timeout=15)
+    (home / "lagoon-work/new.txt").write_text("tide")
+    if kind == "removal":
+        subprocess.run([*git, "add", "."], cwd=home / "lagoon-work", env=clean, check=True, timeout=15)
+        for name in ["lagoon-saved", "lagoon-work"]:
+            (home / name).rename(home / f"{name}-away")
+    run = subprocess.run([bin_dir / app.name, "--window-trial", lagoon, f"--test-worktree-{kind}"], cwd=root,
+                         env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                                  AXIO_TRIAL_TRASH=str(trash)),
+                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    branches = subprocess.run([*git, "branch", "--format=%(refname:short)"], cwd=lagoon, env=clean,
+                              check=True, timeout=15, stdout=subprocess.PIPE).stdout.split()
+    if done not in run.stdout or branches != [b"saved", b"shore-main", b"work"]:
+        sys.exit(f"The worktree {kind} trial did not finish or lost a branch.")
+
+
+@trial("worktree-removal")
+def worktree_removal():
+    remove_worktrees("removal", b"Worktree record removal passed.")
+
+
+@trial("worktree-trash")
+def worktree_trash():
+    remove_worktrees("trash", b"Worktree removal passed.")
+
+
+# New worktrees get a file that Git ignores and run a command. One of them
+# goes again after a cancel, so it leaves a branch without a folder.
+@trial("worktree-setup", unix=True)
+def worktree_setup():
+    cove = root / "cove"
+    harbour, state, trash = cove / "main", root / "cove-data", root / "cove-trash"
+    for folder in [cove, harbour, state, trash]:
+        folder.mkdir(mode=0o700)
+    (harbour / "wave.txt").write_bytes(original)
+    (harbour / ".gitignore").write_text("*.local\nseen.txt\n")
+    clean = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    for args in [["init", "-q", "--template=", "-b", "shore-main"], ["add", "."],
+                 ["commit", "-qm", "record coast"]]:
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                       cwd=harbour, env=clean, check=True, timeout=15)
+    (harbour / ".env.local").write_text("TIDE=low\n")
+    turn = state / "turn.json"
+    turn.write_text(json.dumps({"replies":[
+        [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}}],
+        [{"text":"Finished."}]]}))
+    run = subprocess.run([bin_dir / app.name, "--window-trial", harbour, "--test-worktree-setup"], cwd=root,
+                         env=dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                                  AXIO_DEV_SCRIPT=str(turn), AXIO_TRIAL_TRASH=str(trash)),
+                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    verify(run)
+    left = sorted(p.name for p in cove.iterdir())
+    if b"Worktree set-up passed." not in run.stdout or left != [
+            "chart-the-cove", "count-the-gulls", "follow-the-pilot", "main", "mend-the-nets",
+            "watch-the-seals"]:
+        sys.exit("The worktree set-up trial did not finish or left the wrong folders.")
+
+
 # Made-up pictures go with a question that changes nothing.
 @trial("pictures")
 def pictures():

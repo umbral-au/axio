@@ -114,6 +114,18 @@ pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         Err(io::Error::last_os_error())
     }
 }
+/// Where an open file or folder is now, whatever happened to its path.
+#[cfg(target_os = "macos")]
+pub fn place(file: &File) -> Option<std::path::PathBuf> {
+    use std::{ffi::OsStr, os::fd::AsRawFd, os::unix::ffi::OsStrExt};
+    let mut path = [0_u8; libc::PATH_MAX as usize];
+    // SAFETY: the call writes at most PATH_MAX bytes and ends them with NUL.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } == -1 {
+        return None;
+    }
+    let end = path.iter().position(|b| *b == 0)?;
+    Some(OsStr::from_bytes(&path[..end]).into())
+}
 #[cfg(windows)]
 pub fn info(file: &File) -> io::Result<(u64, u64, u32)> {
     let mut out = BY_HANDLE_FILE_INFORMATION::default();

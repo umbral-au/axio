@@ -638,6 +638,29 @@ fn redaction_bounds_what_it_shows() {
     assert_eq!(redact("\n \n", None), "");
 }
 
+/// A program that runs has not said that its turn began.
+#[test]
+fn a_turn_begins_when_the_engine_says_so() {
+    let data = fixture();
+    let events = whole_turn("bay", "Low.");
+    for (said, wanted) in [(&events[..0], false), (&events[..1], true)] {
+        let (dir, engine) = left_behind(&data, Some(Mode::ReadOnly), None, said);
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        assert!(agent.running());
+        assert_eq!(agent.began(), None);
+        let end = Instant::now() + Duration::from_millis(if wanted { 5000 } else { 300 });
+        while agent.began().is_none() && Instant::now() < end {
+            agent.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(agent.began(), wanted.then_some(true));
+        engine.unlock().unwrap();
+        finish(&mut agent);
+        assert_eq!(agent.began(), Some(wanted), "{}", agent.last().status);
+    }
+}
+
 #[test]
 #[cfg(unix)]
 fn a_turn_that_cannot_start_says_why_and_keeps_only_redacted_output() {

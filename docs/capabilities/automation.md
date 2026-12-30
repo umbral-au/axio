@@ -1235,6 +1235,86 @@ permission modes keep working names until the first terminal release.
   opens one, pushes another commit, reads a failed check and closes the
   project during a look. Nothing has been tried against GitHub itself yet,
   and no push has been tried on Windows.
+  75. Remove a worktree without losing work. First account for every file
+      and commit in it, and say whether all of it is saved elsewhere, what
+      is only there, or that Axio cannot tell. Remove a saved one after one
+      question, one with work of its own after a second that lists it, and
+      never one that is in use, locked or unclear, or the main folder.
+      Move the folder to the system's Trash and never delete it. Name
+      apart what only Git's record of the worktree holds, since that goes
+      for good. Count an ignored file as work, unless the main folder has
+      the same one or its folder says that a tool makes it again. Show
+      whole names on request, and never call a shortened list complete.
+      Look again at the last moment and keep the folder if anything
+      changed. Set Git's record aside, compare it byte for byte with that
+      look and only then delete it. Keep the branch and run no program of
+      the repository. List a worktree whose folder is gone, and offer to
+      remove only its record while nothing is at its place. If a removed
+      folder comes back, say that Git no longer knows it and show the
+      command that makes it a worktree again, but don't run it. Windows is
+      not covered yet, and there Axio removes neither folder nor record.
+  76. Set up a new worktree as the user chose for the project: copy chosen
+      files that Git ignores and run one command. Take neither from the
+      repository, and keep names and the command but never what a file
+      holds. Name all of it in the review, copy only what the review
+      showed and show each step. Stop the command and its process group
+      when it ends, on a cancel and when Axio quits, and have the system
+      hang up on it if Axio crashes. Send the prompt only when all of it
+      worked or the user says so, and only while the folder, branch,
+      commit and project settings are the ones that were agreed to. Keep
+      the prompt until the engine says that the turn began, and keep prompt
+      and worktree after a failure. Let no new set-up replace one that
+      waits for a decision. After a cancel, move the folder to the Trash
+      only if Axio made it itself, nothing else was written into it and the
+      system says that no program of the user works in it. After a restart,
+      name a worktree whose set-up did not finish, and never run its
+      command again unasked.
+- **Verification for 76.** [Set-up tests](../../desktop/src/changes/worktrees/setup/tests.rs)
+  copy between real worktrees and refuse links, tracked, large and existing
+  files, and files that changed after the review. They run commands that
+  fail, flood their output, ignore being stopped, leave children behind
+  and ask on the terminal, one that was cancelled before or during its
+  start and one whose app is killed. A command starts in the folder that
+  was checked, also if another one has its name by then.
+  [Task tests](../../desktop/src/changes/worktrees/task.rs) keep a folder
+  that somebody else made a moment earlier.
+  [Record tests](../../desktop/src/changes/worktrees/made.rs) cover a
+  folder that was moved, replaced, switched, committed to or given other
+  settings, there or in the main folder, and accept only what Axio copied.
+  [Store tests](../../desktop/src/drafts/setup.rs) cover private storage,
+  two windows and secrets in a command. [Note
+  tests](../../desktop/src/drafts/unfinished.rs) tell a folder whose set-up
+  did not finish from a later one at its place.
+  [Picker tests](../../desktop/src/picker/setup.rs) cover the choices, the
+  steps and what each state offers. The
+  [window trial](../../desktop/tests/window/worktree_setup.rs) sends a
+  prompt after a set-up, after one that failed and from another chat, but
+  not into a folder on another branch or one that took its place, which it
+  doesn't open either. It keeps the prompt when the engine cannot start,
+  and cancels one set-up before and after it wrote a file. It finds the
+  mark of an unfinished one in the list.
+- **Verification for 75.** Tests for [folders](../../desktop/src/changes/worktrees/remove/tests/folder.rs)
+  and [records](../../desktop/src/changes/worktrees/remove/tests.rs) use
+  real repositories. They cover each kind of work that either can hold
+  alone, folders that must stay, links that lead out, and a file,
+  staged change, commit or other folder that appears at each step of the
+  removal. They also cover a move that fails, a record that is left or set
+  aside after a crash, and one whose commits, unfinished operation or
+  settings change between two looks. Two tests kill a second process of
+  Axio at each step and find every file and record whole. [Tests for a
+  folder that comes back](../../desktop/src/changes/worktrees/lost/tests.rs) run the shown
+  command with real Git, also when the branch is in use elsewhere, has
+  moved on or is gone, and compare every file. [Trash tests](../../desktop/src/changes/worktrees/trash.rs)
+  move folders into one that stands in for the Trash. One test calls the
+  real system and runs only in CI.
+  [Picker tests](../../desktop/src/picker/removal.rs) cover the questions
+  and what this window still does in a folder. One
+  [window trial](../../desktop/tests/window/worktree_trash.rs) removes a
+  worktree and the record of another, and keeps them after Return, an
+  unsent message, a late file and a project that cannot close. It also puts
+  a removed folder back. The [other](../../desktop/tests/window/worktree_removal.rs)
+  removes the records of two worktrees whose folders are gone. Both check
+  the refusal where Axio removes nothing.
   77. Show Activity as a page in place of the chat, as one list grouped by
       what each chat needs. Open and close it with the same button or key,
       or close it with Escape, and leave the chat, its draft, its panes

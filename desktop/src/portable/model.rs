@@ -226,7 +226,7 @@ impl Document {
         !matches!(self.mode, 2 | 9 | 13)
     }
     pub fn field(&self) -> bool {
-        matches!(self.mode,4..=8|10..=12|14..=30|32)
+        matches!(self.mode,4..=8|10..=12|14..=30|32|34|35)
     }
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
@@ -774,6 +774,19 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_title_and_a_search_are_one_line_and_longer_texts_are_not() {
+        let field = |mode| {
+            let mut d = Document::default();
+            d.load("a", mode, "", 0);
+            d.field()
+        };
+        // The title of a pull request and both lists of a set-up.
+        assert!([32, 34, 35].into_iter().all(field));
+        // A draft, a file, a prompt and the text of a pull request.
+        assert!(![0, 1, 3, 33].into_iter().any(field));
+    }
+
     #[test]
     fn unwrapped_tabs_remember_both_scroll_axes_only_for_unchanged_text() {
         let mut d = Document {

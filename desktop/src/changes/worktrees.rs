@@ -1,10 +1,17 @@
 //! Existing worktrees of the open repository. Listing reads only the
-//! repository's own records. Axio opens a listed folder only in `verify`,
-//! once it has been chosen. Only the separate task command writes to Git.
+//! repository's own records, after it has ended a removal that was cut short.
+//! Axio opens a listed folder only in `verify`, once it has been chosen. Only
+//! creating and removing one write to Git.
+mod aside;
+pub mod lost;
+pub mod made;
+pub mod remove;
+pub mod setup;
 pub mod task;
+pub mod trash;
 use super::{Run, TIME, git};
 use std::io::{ErrorKind, Read};
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::time::Instant;
 
 const SHOWN: usize = 128;
@@ -27,16 +34,22 @@ pub struct Worktree {
     pub head: String,
     pub locked: bool,
     pub incomplete: bool,
+    /// Nothing is at `path`, so only Git's own record of it is left.
+    pub gone: bool,
 }
 pub struct Listing {
     pub rows: Vec<Worktree>,
+    /// The folder that the others were added to. Git lists it first.
+    pub main: Option<PathBuf>,
     /// Records left out, including any past the display limit.
     pub skipped: usize,
 }
 
 pub fn list(root: &Path) -> Result<Listing, &'static str> {
     let deadline = Instant::now() + TIME;
-    let mut found = scan(&repository(root, deadline)?, deadline)?;
+    let project = repository(root, deadline)?;
+    aside::settle(&project.common);
+    let mut found = scan(&project, deadline)?;
     found.skipped += found.rows.len().saturating_sub(SHOWN);
     found.rows.truncate(SHOWN);
     Ok(found)
@@ -76,6 +89,75 @@ fn registered(root: &Path, selected: &Worktree) -> Result<PathBuf, &'static str>
     Ok(real)
 }
 
+/// Where Git keeps its record of a listed worktree whose folder is gone.
+fn record(common: &Path, selected: &Worktree) -> Result<PathBuf, &'static str> {
+    let store = Place {
+        top: common.to_owned(),
+        common: common.to_owned(),
+        admin: common.to_owned(),
+    };
+    let rows = scan(&store, Instant::now() + TIME)?.rows;
+    if !selected.gone || !rows.contains(selected) {
+        return Err(CHANGED);
+    }
+    let records = std::fs::read_dir(common.join("worktrees")).map_err(|_| FAILED)?;
+    let mut own = records
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .filter(|admin| made_for(admin).is_some_and(|folder| same(&folder, &selected.path)));
+    match (own.next(), own.next()) {
+        (Some(admin), None) => Ok(admin),
+        _ => Err(CHANGED),
+    }
+}
+
+/// The folder of a record as it is written there, whether it exists or not.
+fn made_for(admin: &Path) -> Option<PathBuf> {
+    let link = String::from_utf8(backlink(admin).ok()?).ok()?;
+    // It can be relative to the record.
+    let link = admin.join(link.trim_end_matches(['\r', '\n']));
+    if link.file_name()? != ".git" {
+        return None;
+    }
+    Some(plain(link.parent()?))
+}
+
+/// The path without `..`, for one that may lead nowhere.
+fn plain(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        if part == Component::ParentDir {
+            plain.pop();
+        } else {
+            plain.push(part);
+        }
+    }
+    plain
+}
+
+/// The folder that worktrees were added to, or a bare repository.
+fn main_of(common: &Path) -> &Path {
+    match common.file_name() {
+        Some(name) if name == ".git" => common.parent().unwrap_or(common),
+        _ => common,
+    }
+}
+
+/// A path as one word for the user's terminal.
+fn quoted(path: &Path) -> String {
+    match path.display().to_string() {
+        path if cfg!(windows) => format!("\"{path}\""),
+        path => format!("'{}'", path.replace('\'', r"'\''")),
+    }
+}
+
+/// Whether nothing is there. What cannot be ruled out counts as present.
+fn absent(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_err_and(|e| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
+}
+
 /// Whether two paths name the same place as written. On Windows a verbatim
 /// prefix, slash direction and ASCII case make no difference.
 pub fn same(a: &Path, b: &Path) -> bool {
@@ -84,6 +166,11 @@ pub fn same(a: &Path, b: &Path) -> bool {
         return a.eq_ignore_ascii_case(&b);
     }
     a == b
+}
+
+/// Whether `path` is `folder` or inside it, as `same` compares them.
+pub fn within(path: &Path, folder: &Path) -> bool {
+    key(path).starts_with(key(folder))
 }
 
 pub(crate) struct Place {
@@ -226,12 +313,9 @@ fn parse(out: &[u8], common: &Path) -> Listing {
     records.retain(|r| !r.is_empty());
     let cut = !out.is_empty() && !out.ends_with(b"\0\0");
     let whole = records.len().saturating_sub(usize::from(cut));
-    let mut paths: Vec<_> = records
-        .iter()
-        .filter_map(|r| r[0].strip_prefix(b"worktree "))
-        .filter_map(folder)
-        .map(|p| key(&p))
-        .collect();
+    let place = |r: &Vec<&[u8]>| r[0].strip_prefix(b"worktree ").and_then(folder);
+    let main = records.first().and_then(place);
+    let mut paths: Vec<_> = records.iter().filter_map(place).map(|p| key(&p)).collect();
     paths.sort();
     let rows: Vec<_> = records[..whole]
         .iter()
@@ -244,12 +328,16 @@ fn parse(out: &[u8], common: &Path) -> Listing {
         })
         .collect();
     let skipped = records.len() - rows.len();
-    Listing { rows, skipped }
+    Listing {
+        rows,
+        main,
+        skipped,
+    }
 }
 
 fn worktree(record: &[&[u8]]) -> Option<Worktree> {
     let (mut path, mut head, mut branch) = (None, None, None);
-    let (mut detached, mut locked) = (None, None);
+    let (mut detached, mut locked, mut prunable) = (None, None, None);
     for field in record {
         let end = field.iter().position(|b| *b == b' ').unwrap_or(field.len());
         let (name, value) = (&field[..end], field.get(end + 1..).unwrap_or_default());
@@ -259,7 +347,8 @@ fn worktree(record: &[&[u8]]) -> Option<Worktree> {
             b"branch" => &mut branch,
             b"detached" => &mut detached,
             b"locked" => &mut locked,
-            b"bare" | b"prunable" => return None,
+            b"prunable" => &mut prunable,
+            b"bare" => return None,
             _ => continue,
         };
         if slot.replace(value).is_some() {
@@ -279,12 +368,19 @@ fn worktree(record: &[&[u8]]) -> Option<Worktree> {
         (None, Some(_)) if !unborn => "",
         _ => return None,
     };
+    let path = folder(path?)?;
+    let gone = absent(&path);
+    // Something is there that Git does not take for the worktree.
+    if prunable.is_some() && !gone {
+        return None;
+    }
     Some(Worktree {
-        path: folder(path?)?,
+        path,
         branch: branch.to_owned(),
         head: if unborn { "" } else { head }.to_owned(),
         locked: locked.is_some(),
         incomplete: locked == Some(task::PREPARING.as_bytes()),
+        gone,
     })
 }
 
@@ -481,20 +577,33 @@ mod tests {
     }
 
     #[test]
-    fn leaves_out_missing_and_bare_worktrees() {
+    fn a_missing_folder_is_listed_and_cannot_be_opened() {
         let f = Fixture::new();
         f.add("gone");
         f.add("held");
+        f.add("torn");
         f.git("main", &["worktree", "lock", "../held"]);
         let gone = f.row("gone");
-        fs::remove_dir_all(f.0.join("gone")).unwrap();
-        fs::remove_dir_all(f.0.join("held")).unwrap();
+        assert!(!gone.gone);
+        for name in ["gone", "held"] {
+            fs::remove_dir_all(f.0.join(name)).unwrap();
+        }
+        // This folder is there, but Git does not take it for the worktree.
+        fs::remove_file(f.0.join("torn/.git")).unwrap();
         let found = list(&f.main()).unwrap();
-        assert_eq!((found.rows.len(), found.skipped), (2, 1));
+        assert_eq!((found.rows.len(), found.skipped), (3, 1));
+        for (name, locked) in [("gone", false), ("held", true)] {
+            let row = f.row(name);
+            assert_eq!((row.gone, row.locked), (true, locked), "{name}");
+            assert!(verify(&f.main(), &row).is_err(), "{name}");
+        }
         assert!(verify(&f.main(), &gone).is_err());
-        // Git never calls a locked worktree prunable, so choosing it must fail.
-        assert!(verify(&f.main(), &f.row("held")).is_err());
+    }
 
+    #[test]
+    fn leaves_out_bare_worktrees() {
+        let f = Fixture::new();
+        f.git("main", &["branch", "gone"]);
         f.git("", &["clone", "-q", "--bare", "main", "store.git"]);
         f.git("store.git", &["worktree", "add", "-q", "../linked", "gone"]);
         let found = list(&f.0.join("linked")).unwrap();
@@ -588,7 +697,7 @@ mod tests {
         let row = f.row("one");
         let (mut before, mut after) = (Vec::new(), Vec::new());
         files(&f.0, &mut before);
-        assert_eq!(list(&f.main()).unwrap().skipped, 1);
+        assert_eq!(list(&f.main()).unwrap().skipped, 0);
         verify(&f.main(), &row).unwrap();
         files(&f.0, &mut after);
         assert!(!before.is_empty() && before == after);
@@ -620,7 +729,6 @@ mod tests {
             record("a", "branch refs/heads/"),
             record("a", "locked"),
             record("a", "detached\0bare"),
-            record("a", "detached\0prunable gone"),
             record("a", &format!("detached\0HEAD {OID}")),
             record("a", "detached").replace(OID, &"0".repeat(40)),
             record("a", "detached").replace(OID, "1234"),

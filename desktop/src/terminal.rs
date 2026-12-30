@@ -530,6 +530,114 @@ fn dimensions(rows: u16, cols: u16) -> libc::winsize {
     }
 }
 
+/// Both ends of a new terminal: the one that Axio reads and writes, which
+/// never waits, and the one for a program. No other child gets them.
+#[cfg(unix)]
+fn ends(size: libc::winsize) -> io::Result<(File, File)> {
+    let mut master = -1;
+    let mut slave = -1;
+    #[cfg(target_os = "macos")]
+    let mut size = size;
+    // openpty supplies two owned descriptors and installs the initial size.
+    if unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            #[cfg(target_os = "macos")]
+            &mut size,
+            #[cfg(target_os = "linux")]
+            &size,
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let (master, slave) = unsafe { (File::from_raw_fd(master), File::from_raw_fd(slave)) };
+    for fd in [&master, &slave] {
+        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    if unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((master, slave))
+}
+
+/// The end of a terminal that a program without a window gets as its
+/// controlling terminal. The system hangs up on the program when Axio, which
+/// holds the other end, is gone.
+#[cfg(unix)]
+pub struct Line {
+    master: File,
+    // The system takes the terminal away once nothing holds this end.
+    _slave: File,
+    answers: u8,
+}
+
+#[cfg(unix)]
+impl Line {
+    /// How often one program is told that nobody answers. A program can have
+    /// the terminal repeat what Axio writes, which must not go on for ever.
+    const ANSWERS: u8 = 100;
+    const END: &[u8] = b"\x04";
+
+    /// For a program that already gets a session of its own.
+    pub fn hold(cmd: &mut Command) -> io::Result<Self> {
+        let (master, slave) = ends(dimensions(24, 80))?;
+        let fd = slave.as_raw_fd();
+        // SAFETY: all zeros is a valid value of this plain structure, which
+        // lives through both calls.
+        unsafe {
+            let mut how: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(fd, &mut how) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            how.c_lflag &= !libc::ECHO;
+            if libc::tcsetattr(fd, libc::TCSANOW, &how) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        // SAFETY: only async-signal-safe calls between fork and exec. The
+        // program keeps its end open, or it would lose the terminal.
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::ioctl(fd, libc::TIOCSCTTY as _, 0) < 0
+                    || libc::fcntl(fd, libc::F_SETFD, 0) < 0
+                    || libc::signal(libc::SIGHUP, libc::SIG_DFL) == libc::SIG_ERR
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut line = Self {
+            master,
+            _slave: slave,
+            answers: 0,
+        };
+        line.end();
+        Ok(line)
+    }
+
+    /// Takes what the program wrote to the terminal itself, which is mostly a
+    /// question, and tells it that no answer comes.
+    pub fn said(&mut self, bytes: &mut [u8]) -> usize {
+        let read = self.master.read(bytes).unwrap_or(0);
+        if read > 0 && self.answers < Self::ANSWERS {
+            self.end();
+        }
+        read
+    }
+
+    fn end(&mut self) {
+        self.answers += 1;
+        let _ = self.master.write(Self::END);
+    }
+}
+
 // The folder with the bundled `axio`.
 #[cfg(unix)]
 fn helper() -> Option<PathBuf> {
@@ -593,36 +701,8 @@ impl Terminal {
         &self.name
     }
     fn start(mut cmd: Command, name: String, rows: u16, cols: u16) -> io::Result<Self> {
-        let mut master = -1;
-        let mut slave = -1;
         let size = dimensions(rows, cols);
-        #[cfg(target_os = "macos")]
-        let mut size = size;
-        // openpty supplies two owned descriptors and installs the initial size.
-        if unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                #[cfg(target_os = "macos")]
-                &mut size,
-                #[cfg(target_os = "linux")]
-                &size,
-            )
-        } < 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        let (master, slave) = unsafe { (File::from_raw_fd(master), File::from_raw_fd(slave)) };
-        for fd in [&master, &slave] {
-            if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        if unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let (master, slave) = ends(size)?;
         cmd.stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));

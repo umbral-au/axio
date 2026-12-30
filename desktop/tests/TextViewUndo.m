@@ -174,6 +174,15 @@ int main(void) {
         load(field, "3:2", 17, "");
         expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"Line and optional column"],
                "go to line must identify the optional column");
+        load(field, "", 32, "");
+        expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"Pull request title"],
+               "the title of a pull request has its own accessible field");
+        load(field, "", 34, "");
+        expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"What new worktrees get"],
+               "the choices for new worktrees must not share the field of another list");
+        load(field, "", 35, "");
+        expect(textView(field).field && [textView(field).accessibilityLabel isEqual:@"Search choices for this set-up"],
+               "the steps of a set-up must not share the text of a pull request");
         load(field, "", 4, "");
 
         load(chat, "", 3, "recover");

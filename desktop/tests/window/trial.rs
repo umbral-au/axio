@@ -11,6 +11,9 @@ pub mod pictures;
 pub mod place;
 pub mod pull_requests;
 pub mod sign_in;
+pub mod worktree_removal;
+pub mod worktree_setup;
+pub mod worktree_trash;
 use crate::runner::{checked, list_key, prepare_viewport};
 // Dispatch only to the fixture window. No desktop input injection, clipboard
 // access, live provider or microphone is needed.
@@ -170,6 +173,12 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             sign_in::run(handle, cx).await;
         } else if option == "--test-pull-requests" {
             pull_requests::run(handle, cx).await;
+        } else if option == "--test-worktree-removal" {
+            worktree_removal::run(handle, cx).await;
+        } else if option == "--test-worktree-trash" {
+            worktree_trash::run(handle, cx).await;
+        } else if option == "--test-worktree-setup" {
+            worktree_setup::run(handle, cx).await;
         } else {
             workspace(handle, cx).await;
             if option == "--test-reopen" {

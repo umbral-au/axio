@@ -1,15 +1,17 @@
 //! Creates a worktree for a task once the user has confirmed its plan.
 //! `prepare` only reads. `create` prepares again and continues only if the
 //! plan is unchanged. Git can run hooks and filters here, so a repository that
-//! has them is refused, never created with them turned off. A failure is
-//! reported and nothing is removed.
+//! has them is refused, never created with them turned off. Axio makes the
+//! folder itself, so it is never one that somebody else made. A failure is
+//! reported, and only a folder that is still empty is removed.
+use super::made::{Made, mark};
 use super::{
-    BRANCH, FAILED, OUTPUT, Place, Worktree, folder, key, network, repository, same, scan, verify,
-    visible,
+    BRANCH, FAILED, OUTPUT, Place, Worktree, absent, folder, key, network, repository, same, scan,
+    verify, visible,
 };
-use crate::changes::{LISTING, Run, TIME, git, line};
+use crate::changes::{LISTING, TIME, git, line};
 use std::collections::BTreeSet;
-use std::io::ErrorKind;
+use std::fs::File;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -19,7 +21,7 @@ pub(super) const PREPARING: &str = "Axio checkout incomplete";
 const CHECKOUT: Duration = Duration::from_secs(120);
 const NAME: usize = 100;
 /// The project's own Axio settings: the shared file and the local one.
-const SETTINGS: [&str; 2] = [".axio/project-settings.json", ".axio/local-settings.json"];
+pub(super) const SETTINGS: [&str; 2] = [".axio/project-settings.json", ".axio/local-settings.json"];
 /// The most the engine reads from one of them.
 const SETTINGS_SIZE: usize = 256 * 1024;
 /// Hooks that adding a worktree or checking out its files can run.
@@ -59,6 +61,8 @@ pub struct Plan {
     /// Full ID of the commit the new branch starts from.
     pub head: String,
     pub path: PathBuf,
+    /// The project's own Axio settings, which the user answers under.
+    settings: OwnSettings,
     root: PathBuf,
     common: PathBuf,
     store: (u64, u64),
@@ -95,6 +99,7 @@ pub fn prepare(root: &Path, branch: &str, base: &str) -> Result<Plan, &'static s
         head,
         path,
         store: identity(&project.common).ok_or(FAILED)?,
+        settings: own_settings(&project.top),
         root: project.top,
         common: project.common,
     })
@@ -143,20 +148,26 @@ pub fn uncommitted(root: &Path) -> Result<bool, &'static str> {
 /// they are now. This compares the files, since Git can be told to pass over
 /// them in its status. Anything that cannot be compared counts.
 pub fn settings_stay(plan: &Plan) -> bool {
-    differ(plan, |name| committed(plan, name))
+    let there = SETTINGS.map(|name| committed(plan, name));
+    differ(&own_settings(&plan.root), &there)
 }
 
 /// Whether the worktree made from `plan` lacks those settings. A checkout can
 /// leave files out, and they can change after the review.
-pub fn settings_missing(plan: &Plan, made: &Path) -> bool {
-    differ(plan, |name| saved(&made.join(name)))
+pub fn settings_missing(plan: &Plan, made: &Made) -> bool {
+    differ(&own_settings(&plan.root), &made.settings)
 }
 
-fn differ(plan: &Plan, there: impl Fn(&str) -> Result<Option<String>, &'static str>) -> bool {
-    !SETTINGS.iter().all(|name| {
-        let here = saved(&plan.root.join(name));
-        here.is_ok() && here == there(name)
-    })
+/// The content of each of those settings files, or `None` for one that is not
+/// there.
+pub(super) type OwnSettings = [Result<Option<String>, &'static str>; 2];
+
+pub(super) fn own_settings(folder: &Path) -> OwnSettings {
+    SETTINGS.map(|name| saved(&folder.join(name)))
+}
+
+pub(super) fn differ(one: &OwnSettings, other: &OwnSettings) -> bool {
+    one != other || one.iter().any(Result::is_err)
 }
 
 fn saved(path: &Path) -> Result<Option<String>, &'static str> {
@@ -199,7 +210,7 @@ fn committed(plan: &Plan, name: &str) -> Result<Option<String>, &'static str> {
 }
 
 // Git may write other line endings, which never change what settings mean.
-fn text(bytes: Vec<u8>) -> Result<String, &'static str> {
+pub(super) fn text(bytes: Vec<u8>) -> Result<String, &'static str> {
     let text = String::from_utf8(bytes).map_err(|_| UNREAD)?;
     Ok(text.replace("\r\n", "\n"))
 }
@@ -245,13 +256,23 @@ fn words(line: &str) -> String {
     name
 }
 
-/// Creates the confirmed worktree and returns its canonical folder.
-pub fn create(plan: &Plan) -> Result<PathBuf, &'static str> {
+/// Creates the confirmed worktree.
+pub fn create(plan: &Plan) -> Result<Made, &'static str> {
     if prepare(&plan.root, &plan.branch, &plan.base)? != *plan {
         return Err(MOVED);
     }
+    make(plan)
+}
+
+fn make(plan: &Plan) -> Result<Made, &'static str> {
     let deadline = Instant::now() + CHECKOUT;
     let path = plan.path.to_str().ok_or(NO_PLACE)?;
+    // Git would also fill an empty folder that somebody else has just made.
+    std::fs::create_dir(&plan.path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => PATH_USED,
+        _ => NOTHING,
+    })?;
+    let own = mark(&plan.path).ok_or(UNFINISHED)?;
     // Keep unfinished checkouts recognisable across restarts, even when
     // the app stops between registration and population of the index.
     let add = [
@@ -265,11 +286,13 @@ pub fn create(plan: &Plan) -> Result<PathBuf, &'static str> {
         PREPARING,
     ];
     let add = [&add[..], &["-b", &plan.branch, "--", path, &plan.head]].concat();
-    match git(&plan.root, &add, None, OUTPUT, deadline) {
-        Ok(Run { ok: true, .. }) => {}
-        // Git has exited, so what it left behind can be checked.
-        Ok(_) if absent(&plan.path) && !exists(plan, deadline) => return Err(NOTHING),
-        _ => return Err(UNFINISHED),
+    let added = git(&plan.root, &add, None, OUTPUT, deadline);
+    if !added.as_ref().is_ok_and(|run| run.ok) {
+        // This only removes the folder while it is empty.
+        let _ = std::fs::remove_dir(&plan.path);
+        // If Git has exited, what it left behind can be checked.
+        let nothing = added.is_ok() && absent(&plan.path) && !exists(plan, deadline);
+        return Err(if nothing { NOTHING } else { UNFINISHED });
     }
     let mut row = Worktree {
         path: plan.path.clone(),
@@ -277,6 +300,7 @@ pub fn create(plan: &Plan) -> Result<PathBuf, &'static str> {
         head: plan.head.clone(),
         locked: true,
         incomplete: true,
+        gone: false,
     };
     // A separate checkout is one process that the time limit can stop. Without
     // --reset it never replaces a file that is already in the folder.
@@ -296,7 +320,10 @@ pub fn create(plan: &Plan) -> Result<PathBuf, &'static str> {
     finish(&plan.root, &["worktree", "unlock", "--", path])?;
     row.locked = false;
     row.incomplete = false;
-    verify(&plan.root, &row).map_err(|_| UNFINISHED)
+    let real = verify(&plan.root, &row).map_err(|_| UNFINISHED)?;
+    let project = (plan.root.clone(), plan.settings.clone());
+    let made = Made::find(&real, &row, project).map_err(|_| UNFINISHED)?;
+    made.stands_in(own).then_some(made).ok_or(UNFINISHED)
 }
 
 // The name is both a branch and a folder, on any system the project is used.
@@ -313,12 +340,6 @@ fn portable(name: &str) -> bool {
         && lower != "head"
         // Git would read this as a commit ID.
         && !(matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit()))
-}
-
-// Anything that cannot be ruled out counts as present.
-fn absent(path: &Path) -> bool {
-    path.symlink_metadata()
-        .is_err_and(|e| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
 }
 
 fn exists(plan: &Plan, deadline: Instant) -> bool {
@@ -379,8 +400,8 @@ fn unused(
     if !run.ok || !run.out.is_empty() {
         return Err(if run.ok { BRANCH_USED } else { FAILED });
     }
-    // The listing leaves out missing folders, which Git still keeps records
-    // of. It also refuses network records before Git looks for them.
+    // The listing leaves out some records that Git keeps. It also refuses
+    // network records before Git looks for them.
     scan(project, deadline)?;
     let args = ["worktree", "list", "--porcelain", "-z"];
     let run = git(&project.top, &args, None, OUTPUT, deadline)?;
@@ -433,17 +454,20 @@ fn filters(top: &Path, head: &str, deadline: Instant) -> Result<(), &'static str
 }
 
 // Tells a repository from another one put in its place.
-fn identity(folder: &Path) -> Option<(u64, u64)> {
-    let file = crate::disk::read(folder).ok()?;
+pub(super) fn identity(folder: &Path) -> Option<(u64, u64)> {
+    number(&crate::disk::read(folder).ok()?)
+}
+
+pub(super) fn number(file: &File) -> Option<(u64, u64)> {
     #[cfg(unix)]
     let found = file.metadata().map(|m| (m.dev(), m.ino()));
     #[cfg(windows)]
-    let found = crate::disk::info(&file).map(|(volume, index, _)| (volume, index));
+    let found = crate::disk::info(file).map(|(volume, index, _)| (volume, index));
     found.ok()
 }
 
 #[cfg(test)]
-pub(crate) use tests::fixture;
+pub(crate) use tests::{Fixture, fixture};
 
 #[cfg(test)]
 mod tests {
@@ -693,7 +717,7 @@ mod tests {
         f.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/.axio/"]);
         f.write(SHARED, "{}\n");
         let (plan, made) = make("sparse");
-        assert!(!made.join(SHARED).exists(), "not a test");
+        assert!(!made.folder.join(SHARED).exists(), "not a test");
         assert!(settings_missing(&plan, &made), "left out");
     }
 
@@ -751,7 +775,7 @@ mod tests {
         assert_eq!(plan.path.file_name().unwrap(), "fix-help");
         assert!(same(&plan.path, &f.beside("fix-help")));
 
-        let made = create(&plan).unwrap();
+        let made = create(&plan).unwrap().folder;
         assert_eq!(made, f.beside("fix-help").canonicalize().unwrap());
         let listed = super::super::list(&f.main())
             .unwrap()
@@ -803,7 +827,7 @@ mod tests {
         let plan = f.prepare("one", "topic/base").unwrap();
         assert_eq!(plan.base, "topic/base");
         assert_eq!(plan.head, f.git(&["rev-parse", "topic/base"]));
-        let one = create(&plan).unwrap();
+        let one = create(&plan).unwrap().folder;
         assert_eq!(fs::read(one.join("a file.txt")).unwrap(), b"topic\n");
         assert_eq!(fs::read_dir(one.join("nested")).unwrap().count(), 0);
         assert!(
@@ -811,7 +835,7 @@ mod tests {
                 .contains("branch.one")
         );
 
-        let two = create(&prepare(&one, "two", "").unwrap()).unwrap();
+        let two = create(&prepare(&one, "two", "").unwrap()).unwrap().folder;
         assert_eq!(two, f.beside("two").canonicalize().unwrap());
         assert_eq!(f.at(&two, &["rev-parse", "HEAD"]), plan.head);
     }
@@ -959,7 +983,13 @@ mod tests {
         f.git(&["branch", "-f", "base", "main"]);
         f.refuses_plan(&base, MOVED);
 
+        // The user agreed to what the agent may do under the rules of then.
         let plan = f.prepare("new", "").unwrap();
+        f.write(".git/info/exclude", ".axio/\n");
+        f.write(".axio/local-settings.json", "{}\n");
+        f.refuses_plan(&plan, MOVED);
+        fs::remove_dir_all(f.main().join(".axio")).unwrap();
+
         f.git(&["branch", "new"]);
         f.refuses_plan(&plan, BRANCH_USED);
         f.git(&["branch", "-D", "new"]);
@@ -997,7 +1027,7 @@ mod tests {
         }
         // A copied .git file leads to another worktree's records.
         let copy = f.beside("copy");
-        let made = create(&f.prepare("made", "").unwrap()).unwrap();
+        let made = create(&f.prepare("made", "").unwrap()).unwrap().folder;
         fs::create_dir(&copy).unwrap();
         fs::copy(made.join(".git"), copy.join(".git")).unwrap();
         assert!(prepare(&copy, "new", "").is_err());
@@ -1071,6 +1101,20 @@ mod tests {
         f.prepare("new", "plain").unwrap();
         f.write(".git/info/attributes", "*.txt filter=other\n");
         f.refuses("new", "plain", FILTERS);
+    }
+
+    /// Git would fill an empty folder that somebody else made a moment ago, and
+    /// a cancel would then take it away.
+    #[test]
+    fn a_folder_that_somebody_else_just_made_is_never_filled() {
+        let f = Fixture::new();
+        let plan = f.prepare("new", "").unwrap();
+        fs::create_dir(&plan.path).unwrap();
+        assert_eq!(make(&plan), Err(PATH_USED));
+        assert_eq!(fs::read_dir(&plan.path).unwrap().count(), 0);
+        assert_eq!(f.git(&["branch", "--list", "new"]), "");
+        fs::remove_dir(&plan.path).unwrap();
+        make(&plan).unwrap();
     }
 
     #[test]

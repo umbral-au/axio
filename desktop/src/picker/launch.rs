@@ -1,13 +1,16 @@
 //! Send the open prompt in a new worktree after one review. The prompt stays
-//! in its chat until the engine has started, so a failure never moves it.
+//! in its chat until the engine has started, so a failure never moves it. One
+//! that waited for a set-up stays until the engine says that its turn began.
 use super::branches::{CHECKOUT, Choice};
 use super::models::{Check, Purpose};
 use super::*;
 use crate::pictures::Message;
-use changes::worktrees::task;
+use changes::worktrees::{made::Made, setup, task};
 
 const KEPT: &str = "Nothing sent. Your prompt is still in this chat.";
-const WAIT: &str = "Wait for Git to finish creating the other worktree.";
+const WAIT: &str = "Wait for Git to finish with the other worktree.";
+const SETTING_UP: &str =
+    "Axio still sets up a new worktree. Wait for it, or cancel it from Commands.";
 const RULES_STAY: &str = "Some of this project's own Axio settings are not committed as they are now. They stay here, so any deny and ask rules in them do not apply in the new folder.";
 const RULES_MISSING: &str =
     "this project's own Axio settings are not all there, so its deny and ask rules may not apply.";
@@ -31,6 +34,15 @@ struct Facts {
     recovery: bool,
     /// This chat may search the web.
     searches: bool,
+    /// What the new worktree gets before the agent starts.
+    setup: setup::Plan,
+}
+
+/// A reviewed prompt that goes out once its worktree is set up.
+pub(super) struct Waiting {
+    launch: Arc<Launch>,
+    facts: Facts,
+    mode: agent::Mode,
 }
 
 /// A remembered choice was made with the project's own rules in force. If
@@ -51,6 +63,12 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
         task.head,
         task.path.display()
     )];
+    if let Some(review) = facts.setup.review() {
+        parts.push(review);
+    }
+    if !facts.setup.is_empty() {
+        parts.push("The agent starts when that has worked.".into());
+    }
     parts.push(match modes {
         [mode] => format!(
             "In the new folder the agent {}, as in this chat.",
@@ -87,6 +105,15 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
 }
 
 impl Axio {
+    /// Why no other worktree can be made, removed or left behind now.
+    pub fn worktree_busy(&self) -> Option<&'static str> {
+        if self.creating_worktree {
+            return Some(WAIT);
+        }
+        let running = self.setting_up.as_ref().is_some_and(|s| s.running());
+        running.then_some(SETTING_UP)
+    }
+
     pub fn send_in_worktree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.decision_pending(window) {
             return;
@@ -95,8 +122,8 @@ impl Axio {
             self.tell("Write a prompt in an idle project chat first.");
             return;
         }
-        if self.creating_worktree {
-            self.tell(WAIT);
+        if let Some(why) = self.worktree_busy() {
+            self.tell(why);
             return;
         }
         let prompt = match self.project().chat().message() {
@@ -149,13 +176,70 @@ impl Axio {
             && self.project().chat().still_says(&launch.prompt)
     }
 
+    /// The project and the chat that the prompt is still in.
+    pub(super) fn home(&self, waiting: &Waiting) -> Option<(usize, usize)> {
+        self.chat_of(&waiting.launch)
+    }
+
+    fn chat_of(&self, launch: &Launch) -> Option<(usize, usize)> {
+        let mut projects = self.projects.iter().enumerate();
+        projects.find_map(|(i, p)| {
+            let mut chats = p.work.chats.iter();
+            let chat = chats.position(|c| launch.check.owns(c) && c.still_says(&launch.prompt));
+            Some((i, chat?))
+        })
+    }
+
+    /// Where a prompt is that could not go out.
+    pub(super) fn still(&self, waiting: &Waiting) -> String {
+        self.whereabouts(&waiting.launch)
+    }
+
+    /// Whether the chat of the prompt is open and unchanged.
+    pub(super) fn waits_here(&mut self, waiting: &Waiting, window: &Window) -> bool {
+        self.holds(&waiting.launch, window)
+    }
+
+    /// Starts the agent in the worktree of a prompt and returns its turn. The
+    /// prompt stays in its chat as well.
+    pub(super) fn start_waiting(
+        &mut self,
+        waiting: &Waiting,
+        made: &Made,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<u64, String> {
+        let Waiting {
+            launch,
+            facts,
+            mode,
+        } = waiting;
+        self.start_launch(launch, facts, made, *mode, window, cx)
+    }
+
+    /// Takes a prompt out of its chat, once its turn has begun elsewhere.
+    pub(super) fn sent(&mut self, waiting: &Waiting, cx: &mut Context<Self>) {
+        self.capture_prompt();
+        // The user can have gone back to it.
+        let shown = self.home(waiting) == Some((self.index, self.project().selected));
+        self.release(&waiting.launch, &waiting.facts.task.branch);
+        if shown {
+            self.fill_chat(cx);
+        }
+    }
+
+    fn release(&mut self, launch: &Launch, name: &str) {
+        // One that the user changed in the meantime is another prompt.
+        if let Some((project, chat)) = self.chat_of(launch) {
+            self.projects[project].work.chats[chat].release_draft();
+            self.editor.forget(&format!("chat {project} {chat}"));
+        }
+        self.tell(format!("Sent in a new worktree on {name}."));
+    }
+
     // Names no chat, since its title can repeat the prompt.
     fn whereabouts(&self, launch: &Launch) -> String {
-        let home = self.projects.iter().position(|p| {
-            let mut chats = p.work.chats.iter();
-            chats.any(|c| launch.check.owns(c) && c.still_says(&launch.prompt))
-        });
-        match home {
+        match self.chat_of(launch).map(|(project, _)| project) {
             Some(i) if i == self.index && launch.check.owns(self.project().chat()) => KEPT.into(),
             Some(i) => format!(
                 "Nothing sent. Your prompt is still in its chat in {}.",
@@ -172,8 +256,8 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.creating_worktree {
-            self.tell(format!("{WAIT} {KEPT}"));
+        if let Some(why) = self.worktree_busy() {
+            self.tell(format!("{why} {KEPT}"));
             return;
         }
         self.tell("Checking the new worktree…");
@@ -195,6 +279,7 @@ impl Axio {
             Ok::<_, &'static str>(Facts {
                 changed: task::uncommitted(&root)? || unsaved,
                 rules_stay: task::settings_stay(&task),
+                setup: super::setup::plan(&root)?,
                 task,
                 recovery,
                 searches,
@@ -217,7 +302,12 @@ impl Axio {
                     return;
                 }
                 match (result, name) {
-                    (Ok(facts), _) => app.confirm_launch(launch, facts, w, cx),
+                    (Ok(facts), _) => {
+                        match super::setup::undecided(app.setting_up.as_ref(), &facts.setup) {
+                            Some(why) => app.tell(format!("{why} {KEPT}")),
+                            None => app.confirm_launch(launch, facts, w, cx),
+                        }
+                    }
                     (Err(message), Some(name)) => {
                         app.name_launch(launch, name, Some(message), w, cx)
                     }
@@ -301,8 +391,8 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.creating_worktree {
-            self.tell(format!("{WAIT} {KEPT}"));
+        if let Some(why) = self.worktree_busy() {
+            self.tell(format!("{why} {KEPT}"));
             return;
         }
         // Holds off quitting during Git's write, as for any new worktree.
@@ -314,9 +404,9 @@ impl Axio {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let path = task::create(&task)?;
-                    let same = told || !task::settings_missing(&task, &path);
-                    Ok::<_, &'static str>((path, same))
+                    let made = task::create(&task)?;
+                    let same = told || !task::settings_missing(&task, &made);
+                    Ok::<_, &'static str>((made, same))
                 })
                 .await;
             let _ = this.update_in(cx, move |app, w, cx| {
@@ -328,11 +418,29 @@ impl Axio {
                     Err(message) => app.fail(format!("{message} {}", app.whereabouts(&launch))),
                     // The answer was given for the rules in force here.
                     Ok((_, false)) => app.fail(format!(
-                        "Created {name}, but {RULES_MISSING} {} Use Switch worktree to open {name}.",
+                        "Created {name}, but {RULES_MISSING}{} {} Use Switch worktree to open {name}.",
+                        if facts.setup.is_empty() {
+                            ""
+                        } else {
+                            " It was not set up."
+                        },
                         app.whereabouts(&launch)
                     )),
-                    Ok((path, _)) if here => {
-                        app.start_launch(&launch, &facts, &path, mode, w, cx)
+                    Ok((made, _)) if !facts.setup.is_empty() => {
+                        let plan = facts.setup.clone();
+                        let waiting = Waiting {
+                            launch,
+                            facts,
+                            mode,
+                        };
+                        let set_up = super::setup::SetUp::new(made, plan, Some(waiting));
+                        app.begin_set_up(set_up, here, w, cx);
+                    }
+                    Ok((made, _)) if here => {
+                        match app.start_launch(&launch, &facts, &made, mode, w, cx) {
+                            Ok(_) => app.release(&launch, name),
+                            Err(why) => app.fail(why),
+                        }
                     }
                     Ok(_) => app.tell(format!(
                         "Created {name}. {} Use Switch worktree to open {name}.",
@@ -348,21 +456,24 @@ impl Axio {
         &mut self,
         launch: &Launch,
         facts: &Facts,
-        path: &Path,
+        made: &Made,
         mode: agent::Mode,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Result<u64, String> {
         let name = &facts.task.branch;
         let from = self.index;
-        let chat = self.project().selected;
         let choice = self.project().chat().agent.choice.clone();
+        // Another folder can have taken its place meanwhile. That one is not
+        // opened, and the user agreed to nothing in it.
+        if let Err(why) = made.open() {
+            return Err(format!("Created {name}, but it did not open. {why} {KEPT}"));
+        }
         self.prepare(&Command::Pick);
         self.end_composition();
-        if !self.open(path, window, cx) {
+        if !self.open(&made.folder, window, cx) {
             let why = self.notice.problem.take().unwrap_or_default();
-            self.fail(format!("Created {name}, but it did not open. {why} {KEPT}"));
-            return;
+            return Err(format!("Created {name}, but it did not open. {why} {KEPT}"));
         }
         // A project that was open at this path before may hold other work.
         let project = self.project_mut();
@@ -382,7 +493,9 @@ impl Axio {
         let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
         agent.consent = Some(provider.into());
         self.display(window, cx);
-        if self.project().allows_turn(mode) {
+        // The same once more, right before the prompt goes there.
+        let same = made.open();
+        if same.is_ok() && self.project().allows_turn(mode) {
             self.start_turn(
                 mode,
                 launch.plan.as_ref(),
@@ -392,14 +505,15 @@ impl Axio {
             );
         }
         if !self.project().chat().agent.running() {
-            let why = self.notice.problem.take();
+            self.project_mut().chat_mut().agent.forget_rights();
+            let why = same.err().map(str::to_owned);
+            let why = why.or_else(|| self.notice.problem.take());
             let why = why.unwrap_or_else(|| "Another turn is running there.".into());
             self.index = from;
             self.display(window, cx);
-            self.fail(format!(
+            return Err(format!(
                 "Created {name}, but the agent did not start. {why} {KEPT}"
             ));
-            return;
         }
         // Copy the running prompt before its first chat's copy goes.
         if facts.recovery
@@ -409,10 +523,8 @@ impl Axio {
             self.begin_recovery(&data, false, false, window, cx);
         }
         let _ = self.project().flush_recovery(false);
-        self.projects[from].chat_mut().release_draft();
-        self.editor.forget(&format!("chat {from} {chat}"));
-        self.tell(format!("Sent in a new worktree on {name}."));
         cx.notify();
+        Ok(self.project().chat().agent.latest_id)
     }
 }
 
@@ -441,6 +553,7 @@ mod tests {
             rules_stay,
             recovery,
             searches: recovery,
+            setup: setup::prepare(&main, &Default::default()).unwrap(),
         };
         let plain = facts(false, false, false);
         let text = detail(&plain, &[Mode::Alone], None);
@@ -457,6 +570,32 @@ mod tests {
         for part in ["uncommitted", RULES_STAY, "recovery", "Web search"] {
             assert!(!text.contains(part), "{part:?} in {text}");
         }
+        // Every file and the command, and nothing about them if none is chosen.
+        assert!(!text.contains("ignored file") && !text.contains("has worked"));
+        std::fs::write(main.join(".git/info/exclude"), "*.local\n").unwrap();
+        let files = ["a.local", "b c.local"].map(str::to_owned).to_vec();
+        for name in &files {
+            std::fs::write(main.join(name), "KEY=tide").unwrap();
+        }
+        let chosen = crate::drafts::setup::Setup {
+            files,
+            command: "npm ci".into(),
+        };
+        let ready = Facts {
+            setup: setup::prepare(&main, &chosen).unwrap(),
+            ..facts(false, false, false)
+        };
+        let text = detail(&ready, &[Mode::Alone], None);
+        for part in [
+            "Copies 2 ignored files",
+            "\na.local (8 bytes)\nb c.local (8 bytes)\n",
+            "Then runs this",
+            "\nnpm ci\n",
+            "The agent starts when that has worked.",
+        ] {
+            assert!(text.contains(part), "missing {part:?} in {text}");
+        }
+        assert!(!text.contains("KEY=tide"));
         let text = detail(&facts(true, true, true), &modes(None, true), None);
         for part in [
             "Choose what",

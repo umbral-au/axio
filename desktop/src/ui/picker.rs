@@ -1,4 +1,5 @@
 use super::*;
+use crate::picker::setup::{Act, Change, SetUp};
 use crate::state::{self, State};
 
 /// What a row of Activity or Commands says about its chat.
@@ -152,6 +153,7 @@ impl Axio {
             }
             .into(),
             _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
+            _ if picker.setup.is_some() && picker.loading.is_some() => "Reading choices…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
@@ -184,6 +186,12 @@ impl Axio {
                     "No match in the most recent 100 commits. Search by title, date or ID."
                 } else if picker.branches.is_some() && picker.entries.is_empty() {
                     "No local branches yet. Make a commit first."
+                } else if picker.setup.is_some() && self.field.text().trim().is_empty() {
+                    crate::picker::setup::NOTHING
+                } else if picker.setup.is_some() {
+                    "No ignored file with this name. Type its path in the main folder."
+                } else if picker.removal && picker.entries.is_empty() {
+                    "No worktree to remove. Axio never removes the main folder."
                 } else if picker.worktrees && picker.entries.is_empty() {
                     "No available worktrees for this repository."
                 } else if picker.symbols.is_some() && picker.entries.is_empty() {
@@ -239,7 +247,7 @@ impl Axio {
             let e = &picker.entries[*i];
             let (dir, title) = if let Command::OpenHit(hit) = &e.command {
                 (hit.at.path.as_str(), hit.preview.as_str())
-            } else if let Command::VisitWorktree(at) = &e.command {
+            } else if let Command::VisitWorktree(at) | Command::ReviewRemoval(at) = &e.command {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
             } else if let Command::Resume(entry) = &e.command
                 && picker.recent
@@ -294,17 +302,31 @@ impl Axio {
                 | Command::FocusFile => Icon::File,
                 Command::SwitchWorktree
                 | Command::VisitWorktree(_)
+                | Command::ReviewRemoval(_)
                 | Command::Branches(_)
                 | Command::PickBase(_)
+                | Command::SetUpWorktrees
+                | Command::ShowSetUp
                 | Command::ReviewTask(..) => Icon::Branch,
                 Command::RecentProjects
                 | Command::NewFolder
                 | Command::CreateFolder(..)
                 | Command::Files
                 | Command::Pick
+                | Command::GetWorktreeBack
                 | Command::Resume(_)
                 | Command::RememberProject(_) => Icon::Folder,
-                Command::ForgetRecent(_) | Command::DeleteFile => Icon::Close,
+                Command::ForgetRecent(_)
+                | Command::DeleteFile
+                | Command::RemoveWorktree
+                | Command::RemoveThisWorktree
+                | Command::ChangeSetUp(Change::Skip(_) | Change::RunNothing | Change::Forget)
+                | Command::SetUpAct(Act::Cancel) => Icon::Close,
+                Command::ChangeSetUp(Change::Copy(_)) => Icon::File,
+                Command::ChangeSetUp(Change::Run(_)) => Icon::Terminal,
+                Command::SetUpAct(Act::Again) => Icon::Reload,
+                Command::SetUpAct(Act::Start) => Icon::Chat,
+                Command::SetUpAct(_) => Icon::Check,
                 Command::Terminal => Icon::Terminal,
                 Command::WebSearch => Icon::Search,
                 Command::Choose(_) | Command::Access => Icon::Chat,
@@ -386,7 +408,11 @@ impl Axio {
                     }),
             );
         }
-        let title = if let Some(list) = picker.choosing {
+        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
+        let set_up_title = set_up.map(|s| s.title());
+        let title = if let Some(title) = &set_up_title {
+            title.as_str()
+        } else if let Some(list) = picker.choosing {
             list.title()
         } else if picker.go_to.is_some() {
             "Go to line and column"
@@ -411,6 +437,10 @@ impl Axio {
             "Commit staged changes"
         } else if picker.task.is_some() {
             "New branch name"
+        } else if picker.setup.is_some() {
+            "Set up new worktrees"
+        } else if picker.removal {
+            "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
         } else if picker.recent {
@@ -463,7 +493,7 @@ impl Axio {
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_size(type_size(16.))
-                                    .child(title),
+                                    .child(title.to_owned()),
                             )
                             .child(muted(count))
                             .child(div().flex_1())
@@ -557,6 +587,10 @@ impl Axio {
                         }))
                     })
                     .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
+                    .when(picker.setup.is_some(), |s| {
+                        s.child(muted(crate::picker::setup::NOTE))
+                    })
+                    .when_some(set_up, |s, set_up| s.child(set_up_steps(set_up)))
                     .when_some(
                         picker
                             .commit_error
@@ -635,7 +669,10 @@ impl Axio {
                                             "↵  Move draft"
                                         } else if picker.queue {
                                             "↵  Load draft"
-                                        } else if picker.choosing.is_some() {
+                                        } else if picker.choosing.is_some()
+                                            || picker.setup.is_some()
+                                            || picker.setting_up
+                                        {
                                             "↵  Choose"
                                         } else if let Some(naming) = &picker.naming {
                                             match naming {
@@ -677,6 +714,40 @@ impl Axio {
                     ),
             )
     }
+}
+
+/// How far the set-up of a worktree is, and what its command wrote last.
+fn set_up_steps(set_up: &SetUp) -> impl IntoElement {
+    let steps = set_up.steps().into_iter().enumerate();
+    column()
+        .id("set-up-steps")
+        .flex_shrink_0()
+        .max_h(px(260.))
+        .overflow_y_scroll()
+        .gap(px(4.))
+        .children(steps.map(|(n, (what, word))| {
+            row()
+                .id(("set-up-step", n))
+                .role(Role::Label)
+                .aria_label(format!("{what}. {word}"))
+                .items_start()
+                .gap(px(9.))
+                .child(div().flex_1().min_w_0().child(what))
+                .child(muted(word).flex_shrink_0())
+        }))
+        .when_some(set_up.problem().map(str::to_owned), |s, why| {
+            s.child(muted(why).text_color(STATUS_WARNING_FG))
+        })
+        .when(!set_up.output().is_empty(), |s| {
+            s.child(
+                column()
+                    .p(px(10.))
+                    .rounded(px(7.))
+                    .bg(SURFACE_INPUT)
+                    .font_family(mono_family())
+                    .children(set_up.output().lines().map(|line| muted(line.to_owned()))),
+            )
+        })
 }
 
 impl Axio {
