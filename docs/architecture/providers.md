@@ -323,11 +323,11 @@ describes.
   or server error the stream reported once the reply may have begun
   (`Failure::Broken`), a protocol break, a size limit or a body that
   ended early. An error status is
-  classified as authentication, rate limit, quota, context length,
-  invalid request, overload, server error or other, from the status and
-  the error's structured code, or its type when it has none, in the
-  first 16 KiB of the body. A 5xx whose code or type blames the request,
-  such as `invalid_request_error`, `not_found_error` or
+  classified as authentication, rate limit, quota, spending limit,
+  context length, invalid request, overload, server error or other, from
+  the status and the error's structured code, or its type when it has
+  none, in the first 16 KiB of the body. A 5xx whose code or type blames
+  the request, such as `invalid_request_error`, `not_found_error` or
   `request_too_large` in any of the three formats, is an invalid
   request. A `rate_limit_exceeded` error event before any output item is
   a rate limit, and a `server_error` one at any point broke the reply
@@ -347,11 +347,12 @@ describes.
   `Failure::is_context_length` covers both, and the
   [hosts](engine.md#instructions-and-compaction) recover from either.
 - **Retries.** A transient failure before any of the reply reached Core
-  sends the same request again: status 408, a 429 that is not a used-up
-  quota, 503 and 529, a server or gateway error with status 500, 502 or
-  504 that does not blame the request, a rate limit or overload the
-  stream reported before any output, and a connection that failed or
-  timed out before the response head. One [`Policy`](../../crates/axio-providers/src/provider/retry.rs),
+  sends the same request again: status 408, a 429 that is neither a
+  used-up quota nor a reached spending limit, 503 and 529, a server or
+  gateway error with status 500, 502 or 504 that does not blame the
+  request, a rate limit or overload the stream reported before any
+  output, and a connection that failed or timed out before the response
+  head. One [`Policy`](../../crates/axio-providers/src/provider/retry.rs),
   shared by every provider, decides from the failure, the server's
   hint, the attempts made and the time already waited. It is pure: the
   caller supplies the jitter and reads the hint against its own clock.
@@ -459,7 +460,11 @@ cancellation and failure handling.
   `x-api-key` header. The endpoint rule is the same.
 - **Failures.** The same kinds, sent again by the same rules. An error
   status is classified from the status and the error's `type`:
-  `billing_error` is a used-up quota, 529 an overload. An
+  `billing_error` is a used-up quota, 529 an overload. A 429 whose
+  `details.error_code` is `enforced_spend_limit_reached` is the
+  account's spending limit and is not sent again, since Anthropic
+  answers nothing until the limit is raised or the next month begins. Its
+  `type` is `rate_limit_error`, as for any other limit. An
   `overloaded_error` or `rate_limit_error` event before any content
   block is an overload or rate limit the stream reported. An
   `overloaded_error` event after one, or an `api_error` event at any

@@ -2190,6 +2190,10 @@ fn each_setup_problem_names_its_own_fix() {
             "The provider account has no quota left.",
         ),
         (
+            "The spending limit of your Anthropic account is reached (status 429). Axio will not try again by itself.",
+            "The spending limit of your Anthropic account is reached. Axio will not try again by itself.",
+        ),
+        (
             "The provider's rate limit was reached (status 429) after 4 attempts. Try again later.",
             "The provider limited the request rate.",
         ),

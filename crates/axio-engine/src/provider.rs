@@ -1129,6 +1129,10 @@ fn explain(failure: Failure, variable: Option<&str>, attempts: u32) -> String {
             format!("The provider's rate limit was reached {status}. Try again later.")
         }
         Class::Quota => format!("The provider account has no quota left {status}."),
+        Class::SpendLimit => format!(
+            "The spending limit of your Anthropic account is reached {status}. \
+             Axio will not try again by itself."
+        ),
         Class::ContextLength => format!("The conversation is too long for the model {status}."),
         Class::Invalid => {
             format!("The provider rejected the request {status}. Check that the model id is right.")

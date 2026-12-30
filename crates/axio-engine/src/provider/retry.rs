@@ -172,6 +172,15 @@ mod tests {
             explain(other, None, 2),
             "The provider answered with status 418 after 2 attempts."
         );
+        let spent = Failure::Status {
+            status: 429,
+            class: Class::SpendLimit,
+        };
+        assert_eq!(
+            explain(spent, Some("ANTHROPIC_API_KEY"), 1),
+            "The spending limit of your Anthropic account is reached (status 429). \
+             Axio will not try again by itself."
+        );
         let lost = Failure::Transport {
             kind: Kind::Network,
             phase: Some(Phase::Request),

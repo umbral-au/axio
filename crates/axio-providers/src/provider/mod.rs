@@ -169,6 +169,9 @@ pub enum Class {
     /// 429 with `insufficient_quota`, or a billing error: waiting will not
     /// help.
     Quota,
+    /// 429 with `enforced_spend_limit_reached`: the spending limit of the
+    /// Anthropic account is reached, and waiting will not help.
+    SpendLimit,
     /// The transcript is too long for the model.
     ContextLength,
     /// Another 4xx status, or a 5xx whose error blames the request: the
@@ -1130,11 +1133,14 @@ fn loopback(host: &str) -> bool {
 }
 
 /// What an error response says about itself: its structured `code` and
-/// `type`, and whether its message names an overflow of the context.
+/// `type`, the code in its `details`, and whether its message names an
+/// overflow of the context.
 #[derive(Debug, Default)]
 struct Fields {
     code: Option<String>,
     kind: Option<String>,
+    /// The Messages API names some limits in `details.error_code` alone.
+    detail: Option<String>,
     /// Whether the message says the request is too long for the model.
     /// The message itself is dropped once read.
     overflow: bool,
@@ -1157,6 +1163,7 @@ fn error_fields(response: &mut Response, bridge: &Bridge, prefix: &[u8]) -> Fiel
         #[serde(rename = "type")]
         kind: Option<serde_json::Value>,
         message: Option<serde_json::Value>,
+        details: Option<serde_json::Value>,
     }
 
     let mut body = prefix[..prefix.len().min(ERROR_LIMIT)].to_vec();
@@ -1183,9 +1190,11 @@ fn error_fields(response: &mut Response, bridge: &Bridge, prefix: &[u8]) -> Fiel
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
+    let code = |details: serde_json::Value| details.get("error_code").cloned();
     Fields {
         code: text(&detail.code),
         kind: text(&detail.kind),
+        detail: text(&detail.details.and_then(code)),
         overflow: text(&detail.message).is_some_and(|message| overflow_message(&message)),
     }
 }
@@ -1229,6 +1238,11 @@ const BLAMED: [&str; 6] = [
     "not_supported_error",
 ];
 
+/// The code of Anthropic's spending limit. Its `type` is that of any rate
+/// limit, but nothing is answered until the limit is raised or a new month
+/// begins.
+const SPEND_LIMIT: &str = "enforced_spend_limit_reached";
+
 /// The class of an error status, from the error's structured `code`, or
 /// its `type` when it has none. A server error whose code or type blames
 /// the request is an invalid request. Only a request refused with status
@@ -1250,6 +1264,7 @@ fn classify(status: u16, fields: &Fields) -> Class {
     match (status, named) {
         (401 | 403, _) => Class::Authentication,
         (429, Some("insufficient_quota")) | (_, Some("billing_error")) => Class::Quota,
+        (429, _) if fields.detail.as_deref() == Some(SPEND_LIMIT) => Class::SpendLimit,
         (429, _) => Class::RateLimit,
         (400..=599, _) if overflow => Class::ContextLength,
         (400 | 413, _) if code.is_none() && generic && fields.overflow => Class::ContextLength,
