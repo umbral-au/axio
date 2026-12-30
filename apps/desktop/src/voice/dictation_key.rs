@@ -216,10 +216,11 @@ impl Axio {
         if ALONE {
             add(
                 "Dictation key",
-                match (self.uses_space(), taken_by_system()) {
-                    (true, true) => "Ctrl+Space, used by macOS",
-                    (true, false) => "Ctrl+Space",
-                    (false, _) => keys::hint("Right Option", "Right Ctrl"),
+                // Settings asks on every draw, and macOS takes 2 ms to answer.
+                match self.uses_space() {
+                    true if taken_by_system() => "Ctrl+Space, used by macOS",
+                    true => "Ctrl+Space",
+                    false => keys::hint("Right Option", "Right Ctrl"),
                 },
                 Command::Voice(voice::Command::ToggleKey),
             );
