@@ -603,3 +603,10 @@ fn the_list_gives_the_programs_next_step_even_without_a_version() {
         assert_eq!(reason, next);
     }
 }
+
+#[test]
+fn the_question_tells_when_axio_asks_again_about_the_program() {
+    assert!(REMEMBERED.contains("if the program’s place changes"));
+    assert!(REMEMBERED.contains("kind of account or plan"));
+    assert!(REMEMBERED.contains("two accounts on the same plan"));
+}

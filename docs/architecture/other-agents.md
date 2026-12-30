@@ -189,8 +189,9 @@ In that trial the first message needs an answer for this chat. The
 [question](../../apps/desktop/src/models/agents/plan.rs) names the program
 and the folder, lists only the modes that program offers and explains
 which rules it follows. Desktop checks again after the answer and before
-each later message. A change in the program, its resolved path, its
-permissions, the kind of account or its plan ends that consent. Two
+each later message. A change in the path to the program, the target
+of a link, the available permissions, the kind of account or its plan
+ends that consent. An update in place leaves the path unchanged. Two
 accounts on the same plan can look the same to Axio. A new worktree
 gets its own check after set-up. If Codex finds project rules the
 question did not mention, the draft stays where it was.
