@@ -37,7 +37,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       reads, and say when more steps ran than are listed.
 - **Verification for 66.** [Agent tests](../../../apps/desktop/src/agent/tests.rs)
   cover the order during and after a turn, a reply sent again, code
-  block links, folding, output and steps past the limit. [Project tests](../../../apps/desktop/src/project.rs)
+  block links, folding, output and steps past the limit. [Chat tests](../../../apps/desktop/src/chats/chat.rs)
   count Find matches in that order. The [reading trial](../../../apps/desktop/tests/window/reading.rs)
   ends a read under a reader and opens long output in both renderers. The
   [native conversation test](../../../apps/desktop/tests/TranscriptView.m) checks
