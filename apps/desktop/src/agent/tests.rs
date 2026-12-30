@@ -134,6 +134,34 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
 }
 
 #[test]
+fn an_attached_stop_waits_for_the_grace_period_when_the_lock_is_unreadable() {
+    let data = fixture();
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &[]);
+    drop(engine);
+    let lock = dir.join("lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    let id = a.target().unwrap();
+    assert!(!a.stop_target(id + 1));
+    assert!(!dir.join("stop").exists());
+    assert!(a.stop_target(id));
+    assert!(!a.stop_target(id));
+    assert!(std::fs::read(dir.join("stop")).unwrap().is_empty());
+    assert!(!a.give_way());
+    assert!(a.running());
+    let f = a.flight.as_mut().unwrap();
+    assert!(f.unsure.is_some());
+    f.unsure = Some(Instant::now() - STOP_GRACE);
+    assert!(a.give_way());
+    assert!(!a.running());
+    assert_eq!(a.history.last().unwrap().status, UNCHECKED);
+    assert!(dir.join("about").is_file() && dir.join("stop").is_file());
+    assert!(!dir.join("keep").exists());
+}
+
+#[test]
 fn a_losing_follower_cannot_remember_its_answer() {
     use serde_json::json;
     let data = fixture();
