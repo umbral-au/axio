@@ -64,7 +64,7 @@ These acceptance points belong to [AUT-037](README.md).
   close a group whole or not at all, without stopping the worker that
   saves drafts, and [place tests](../../../apps/desktop/src/drafts/place/tests.rs)
   restore one from a list that says nothing about it and know when the
-  next window is full. [Picker tests](../../../apps/desktop/src/picker.rs) cover
+  next window is full. [Name tests](../../../apps/desktop/src/chats/names.rs) cover
   the names. The [window trial](../../../apps/desktop/tests/window/worktrees.rs)
   walks and folds the list, starts chats in both folders, checks that no
   permission comes back with an unused one and closes them.

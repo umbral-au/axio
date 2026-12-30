@@ -20,9 +20,9 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   start without a project, resume both kinds of shortcut, keep file focus
   during delayed history loading, reject forgotten entries and hold a
   follow-up through a scripted review. They also exercise shortcut lookup,
-  Settings focus and queue selection. [Picker tests](../../../apps/desktop/src/picker.rs)
-  check coverage of the active keymap and exclusion of unsent words from
-  Activity. [Transcript tests](../../../apps/desktop/src/transcript.rs) gate the
+  Settings focus and queue selection. [Shortcut tests](../../../apps/desktop/src/picker/shortcuts.rs)
+  check coverage of the active keymap and [Activity tests](../../../apps/desktop/src/activity/list.rs)
+  the exclusion of unsent words. [Transcript tests](../../../apps/desktop/src/transcript.rs) gate the
   comparison link on a successful write and the editor trial
   checks the resulting Git view. [Recovery tests](../../../apps/desktop/src/drafts/tests.rs)
   cover process loss, retention, queue exclusion and delayed writes after
@@ -72,7 +72,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   For 17, [adapter tests](../../../apps/desktop/src/agent/tests.rs)
   run two scripted engine processes, check separate sessions, reject
   overlap with reviews and interrupt only one child.
-  [Activity tests](../../../apps/desktop/src/picker.rs) keep the selection and
+  [Activity tests](../../../apps/desktop/src/activity/list.rs) keep the selection and
   query when the list changes. For 18, [navigation tests](../../../apps/desktop/src/changes.rs)
   cover stale and dirty files, Unicode line breaks and incomplete previews.
   For 15–18, the [window trial](../../../apps/desktop/tests/window/reopen.rs)
@@ -132,7 +132,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   indentation, rendering and undo. The [window trial](../../../apps/desktop/tests/window/reopen.rs)
   steps through results across tabs, checks stale clicks and deleted
   files, switches projects and exercises Quick Open during a scan.
-  [Picker tests](../../../apps/desktop/src/picker.rs) check late matches beyond
+  [Quick Open tests](../../../apps/desktop/src/files/open.rs) check late matches beyond
   the display limit. For 11, [recovery tests](../../../apps/desktop/src/drafts/tests.rs)
   cover reopening after process exit, conflicting edits, expiry, unsafe
   stores, late writes and project removal. For 12, run
@@ -153,8 +153,9 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   [Rust model tests](../../../apps/desktop/src/portable/model.rs) verify Unicode
   positions and out-of-range jumps. The scripted agent tests
   exercise repeated simultaneous turns and cancellation in two folders.
-  [Navigation tests](../../../apps/desktop/src/picker.rs) cover path matching,
-  exclusions and keyboard selection for 6. The editor tests cover prompt
+  [Navigation tests](../../../apps/desktop/src/picker.rs) cover path matching
+  and keyboard selection for 6, and [file list tests](../../../apps/desktop/src/files/quick.rs)
+  the exclusions. The editor tests cover prompt
   matching. The native tests cover line offsets and jumping to the end.
   The [native review test](../../../apps/desktop/tests/TextViewReview.m) checks
   review colours and, with the [native conversation test](../../../apps/desktop/tests/TranscriptView.m),
@@ -186,7 +187,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   credentials and home folder paths from engine output, and an engine
   that can still be interrupted when the app ignores interrupts.
   [Workspace tests](../../../apps/desktop/src/work.rs) cover what marks the
-  changes snapshot out of date and that the setup check is typed
-  without a line ending, and a PTY test that it waits for an idle
-  prompt. A [window test](../../../apps/desktop/src/main.rs) keeps errors until
+  changes snapshot out of date. A [panel test](../../../apps/desktop/src/terminal/panel.rs)
+  covers that the setup check is typed without a line ending, and a PTY
+  test that it waits for an idle prompt. A [window test](../../../apps/desktop/src/main.rs) keeps errors until
   dismissed while confirmations clear.

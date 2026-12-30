@@ -3,7 +3,7 @@
 For how a turn starts and ends, see [agent turns](agent-turns.md).
 
 Each open chat can hold eight follow-ups of up to 64 KiB each in memory.
-The [queue picker](../../../apps/desktop/src/picker.rs) searches only the open chat’s
+The [list of follow-ups](../../../apps/desktop/src/turns/queue.rs) searches only the open chat’s
 entries. Each mutation replaces a shared identity token. Loading or
 reordering checks that token and the visible result before changing the
 chat. Removal rechecks the selection after confirmation and rolls back
