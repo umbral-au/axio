@@ -925,19 +925,23 @@ async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         let moment = std::time::Duration::from_millis(100);
         cx.background_executor().timer(moment).await;
         assert!(!alone(cx), "a click to the front went on without asking");
-        let places = [None, Some("stop"), Some("stop-head")];
-        for place in places {
+        for place in [None, Some("stop"), Some("stop-head")] {
+            // The header has its own only while the chat is covered.
+            let covers = |cx: &mut AsyncApp, covered| {
+                handle
+                    .update(cx, |app, _, _| app.work_mut().expanded = covered)
+                    .unwrap();
+            };
+            covers(cx, place == Some("stop-head"));
             let at = match place {
                 None => link(cx, stop),
-                Some(id) => match drawn(handle, cx, &id.into()) {
-                    Some(at) => at.center(),
-                    None => continue,
-                },
+                Some(id) => drawn(handle, cx, &id.into()).expect(id).center(),
             };
             click_to_the_front(handle, cx, at, marked);
             let what = format!("the question before a stop, clicked at {place:?}");
             until(handle, cx, &what, |app| app.confirming).await;
             answer(handle, cx, 0).await;
+            covers(cx, false);
         }
     }
     let at = link(cx, go_on);
