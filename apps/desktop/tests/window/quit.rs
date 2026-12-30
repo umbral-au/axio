@@ -1,5 +1,5 @@
 use super::{AsyncApp, Axio, Command, Pixels, Size, WindowHandle, agents, interaction, notify};
-use crate::{files, prompt};
+use crate::{chats, files, prompt};
 
 pub(super) async fn interact(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) {
     interaction::decisions(handle, cx);
@@ -35,7 +35,7 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
                 assert!(app.editor.text().is_empty());
                 assert!(app.editor.append_context("first draft"));
                 assert!(app.project().chat().note.is_empty());
-                app.act(Command::NewChatHere, w, cx);
+                app.act(Command::Chats(chats::Command::NewHere), w, cx);
                 assert!(app.editor.text().is_empty(), "draft followed the new chat");
                 app.document.raw.borrow_mut().insert("last edit");
                 assert!(app.editor.append_context("last question"));
