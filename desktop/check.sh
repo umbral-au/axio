@@ -74,6 +74,14 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
     fi
     finish
 fi
+filtered() {
+    # Cargo succeeds even when a filter matches no tests.
+    "$@" | tee "$scratch/tests" || return $?
+    if ! grep -Eq '^test result: ok\. [1-9][0-9]* passed;' "$scratch/tests"; then
+        echo "No test passed. Check the filter in $*." >&2
+        return 1
+    fi
+}
 if [[ ${1:-} == --models ]]; then
     : "${AXIO_WHISPER_CLI:?Set the local recognition executable}"
     : "${AXIO_WHISPER_MODEL:?Set the local speech model file}"
@@ -84,10 +92,10 @@ if [[ ${1:-} == --models ]]; then
     if [[ $(uname -s) == MINGW* || $(uname -s) == MSYS* ]]; then
         export CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
     fi
-    AXIO_TEST_MODELS=1 cargo test --locked --offline --features audio-fixtures \
+    AXIO_TEST_MODELS=1 filtered cargo test --locked --offline --features audio-fixtures \
         conversation::model_trial:: -- --ignored --test-threads=1 --nocapture
     if [[ -n ${AXIO_SPEEXDSP:-} ]]; then
-        AXIO_TEST_MODELS=1 cargo test --locked --offline --features audio-fixtures \
+        AXIO_TEST_MODELS=1 filtered cargo test --locked --offline --features audio-fixtures \
             generated_speech_and_delayed_echo -- --nocapture
     fi
     exit 0
@@ -145,7 +153,7 @@ if [[ $(uname -s) != Darwin ]]; then
             : "${AXIO_SPEEXDSP:?Set an absolute SpeexDSP library path}"
             : "${AXIO_ESPEAK_NG:?Set an absolute eSpeak NG path}"
             : "${AXIO_SDL2:?Set an absolute SDL2 library path}"
-            SDL_AUDIODRIVER=dummy check cargo test --no-fail-fast --locked --offline --features audio-fixtures local::duplex::fixture -- --nocapture
+            SDL_AUDIODRIVER=dummy check filtered cargo test --no-fail-fast --locked --offline --features audio-fixtures local::duplex::fixture -- --nocapture
         fi
     fi
     finish

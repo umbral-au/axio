@@ -730,7 +730,7 @@ class MarkdownReadTests(unittest.TestCase):
 
     def test_only_the_always_checked_guide_tests_may_read_public_markdown(self):
         reader = 'Path("README.md").read_text()'
-        for name in ("test_public_docs.py", "test_install.py"):
+        for name in ("test_public_docs.py", "test_install.py", "test_references.py", "references.py"):
             self.assertEqual(changes.markdown_reads(f".github/ci/{name}", reader), [])
             self.assertTrue(changes.markdown_reads(f"scripts/{name}", reader))
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

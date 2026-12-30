@@ -1228,16 +1228,19 @@ mod tests {
         let repo = Repo::new();
         repo.write("notes.txt", "show");
         repo.write("state/history.txt", "private");
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "changes::tests::untracked_keeps_the_axio_data_folder_out_of_previews",
-            ])
+        let test = "changes::tests::untracked_keeps_the_axio_data_folder_out_of_previews";
+        let run = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test])
             .env(FIXTURE, &repo.0)
             .env("AXIO_DIR", repo.0.join("state"))
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success());
+        assert!(run.status.success(), "{run:?}");
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            stdout.contains("1 passed"),
+            "Check the test name {test}. {stdout}"
+        );
     }
 
     #[test]

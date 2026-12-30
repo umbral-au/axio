@@ -18,6 +18,12 @@ echo "$CARGO_TARGET_DIR" >> "$CALLS.folders"
 mkdir -p "$CARGO_TARGET_DIR"
 [[ -z ${AXIO_KEEP_GOING:-} ]] || echo "The setting reached Cargo." >> "$CALLS"
 if [[ -n ${FAIL:-} && $* == $FAIL ]]; then exit 7; fi
+if [[ $1 == test ]]; then
+    echo "test result: ok. 0 passed; 0 failed"
+    if [[ -z ${EMPTY:-} || $* != *"$EMPTY"* ]]; then
+        echo "test result: ok. 2 passed; 0 failed"
+    fi
+fi
 """
 BUILD = """#!/bin/bash
 echo "build $*" >> "$CALLS"
@@ -176,6 +182,30 @@ class CheckTests(unittest.TestCase):
                 calls = self.check(option, system=system)[1]
                 self.assertEqual(variants(calls), set())
                 self.assertIn("cargo build", " ".join(calls))
+
+    def test_filtered_runs_require_a_passing_test(self):
+        audio = dict(AXIO_SPEEXDSP="dummy", AXIO_ESPEAK_NG="dummy", AXIO_SDL2="dummy")
+        models = dict(audio, AXIO_WHISPER_CLI="dummy", AXIO_WHISPER_MODEL="dummy",
+                      AXIO_LLAMA_COMPLETION="dummy", AXIO_LOCAL_GGUF="dummy")
+        portable = dict(audio, AXIO_TEST_PORTABLE_AUDIO="1", AXIO_KEEP_GOING="1")
+        for option, env, name in (
+            ("--models", models, "conversation::model_trial::"),
+            ("--models", models, "generated_speech_and_delayed_echo"),
+            ("--voice-local", portable, "local::duplex::fixture"),
+        ):
+            with self.subTest(name=name):
+                run, _ = self.check(option, **env)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                run, _ = self.check(option, EMPTY=name, **env)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("No test passed", run.stderr)
+                self.assertIn(name, run.stderr)
+
+    def test_a_filtered_cargo_failure_reaches_the_caller(self):
+        run, _ = self.check("--voice-local", AXIO_TEST_PORTABLE_AUDIO="1",
+                            AXIO_SPEEXDSP="dummy", AXIO_ESPEAK_NG="dummy", AXIO_SDL2="dummy",
+                            FAIL="*local::duplex::fixture*")
+        self.assertEqual(run.returncode, 7)
 
     def test_each_window_check_drives_the_app_with_its_own_script(self):
         for option, name in (("--window", "trials.py"), ("--voice-window", "voice_trials.py")):
