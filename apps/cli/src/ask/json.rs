@@ -18,7 +18,7 @@ use crate::session::display_path;
 use crate::settings::Loaded;
 
 /// The stream's version, in its first event and in the result.
-pub(crate) const VERSION: u32 = 1;
+pub(crate) use axio_protocol::VERSION;
 
 /// One line of the stream. JSON escapes C0 controls but leaves DEL, C1
 /// controls and bidirectional controls as they are, and a terminal acts

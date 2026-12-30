@@ -27,7 +27,7 @@ use review_text::{DECLINED, INVISIBLE, NOTED, PREVIEW_LIMIT, TOO_LONG};
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
-const LIMIT: usize = 4 * 1024 * 1024;
+use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 // JSON can escape every byte of the longest change, beside a path and an id.
 const _: () = assert!(2 * PREVIEW_LIMIT + 64 * 1024 < LIMIT);
 /// The steps a turn lists. Later ones are only counted.
@@ -551,7 +551,7 @@ impl Answer {
         }
         match kind {
             "turn.started" => {
-                if v["version"] != 1 || self.session.is_some() {
+                if v["version"] != VERSION || self.session.is_some() {
                     return Err(());
                 }
                 self.session = Some(session(&v).ok_or(())?);
@@ -787,7 +787,7 @@ impl Answer {
                 }
             }
             "result" => {
-                if v["version"] != 1
+                if v["version"] != VERSION
                     || self.ended.is_none()
                     || self.ended.as_deref() != v["turn_outcome"].as_str()
                     || self.session.as_deref() != v["session"].as_str()
@@ -814,7 +814,7 @@ impl Answer {
                 } else if v["turn_outcome"] != "completed" || error.starts_with(UNRECORDED) {
                     "Turn failed"
                 } else if v["strict"] == true
-                    && v["exit_code"] == 1
+                    && v["exit_code"] == exit::FAILURE
                     && v["cleanup"] == "complete"
                     && self.tools.iter().any(|s| s.result == "Failed")
                 {
@@ -822,7 +822,7 @@ impl Answer {
                 } else if !refusals.is_empty() {
                     "Tool refused"
                 } else if v["outcome"] == "completed"
-                    && v["exit_code"] == 0
+                    && v["exit_code"] == exit::SUCCESS
                     && v["cleanup"] == "complete"
                 {
                     "Complete"

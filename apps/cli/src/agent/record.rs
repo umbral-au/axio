@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 
 use axio_agents::{Abilities, Cause, Kind, Limit, Model, State, Usage};
+use axio_protocol::{LINE_LIMIT as LINE, exit};
 use serde_json::{Value, json};
 
 use super::filter::Filter;
@@ -12,8 +13,6 @@ use crate::ask::json::{VERSION, line};
 /// The most a turn may write. An agent that never stops talking would
 /// fill the disk.
 const LIMIT: usize = 64 * 1024 * 1024;
-/// The longest line, which readers count on.
-const LINE: usize = 4 * 1024 * 1024;
 /// The most models, levels, steps of a plan and the like in one event.
 const MANY: usize = 200;
 
@@ -385,9 +384,11 @@ pub(super) fn delivery(parcel: &Parcel, state: &str) -> Value {
 /// why it stopped and the exit code.
 pub(super) fn outcome(cause: Cause) -> (&'static str, Option<&'static str>, u8) {
     match cause {
-        Cause::Completed => ("completed", None, 0),
-        Cause::Interrupted | Cause::Unattended => ("interrupted", Some("cancelled"), 130),
-        _ => ("failed", Some("provider"), 1),
+        Cause::Completed => ("completed", None, exit::SUCCESS),
+        Cause::Interrupted | Cause::Unattended => {
+            ("interrupted", Some("cancelled"), exit::INTERRUPTED)
+        }
+        _ => ("failed", Some("provider"), exit::FAILURE),
     }
 }
 

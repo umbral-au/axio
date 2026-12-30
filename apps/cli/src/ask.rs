@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdict};
 use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, StopToken, Turn};
+use axio_protocol::exit;
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
@@ -212,7 +213,7 @@ fn check_prompt(prompt: String) -> Result<String, (u8, &'static str)> {
 /// Rejects the turn before it starts. An interruption that came first wins.
 pub(crate) fn abandon(turn: Turn, code: u8, message: &str) -> u8 {
     if turn.reject() == Stop::Cancelled {
-        report(130, "Interrupted.")
+        report(exit::INTERRUPTED, "Interrupted.")
     } else {
         report(code, message)
     }
@@ -222,7 +223,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let options = match parse(args) {
         Ok(options) if options.help => return crate::print_help(crate::help::ASK),
         Ok(options) => options,
-        Err(message) => return report(2, &message),
+        Err(message) => return report(exit::USAGE, &message),
     };
     if options.desktop_run.is_some()
         && (!print_mode
@@ -232,32 +233,35 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             || io::stdout().is_terminal())
     {
         return report(
-            2,
+            exit::USAGE,
             "A Desktop run requires --print --json --strict, output to a file and no prompt.",
         );
     }
     let places = match Places::from_env() {
         Ok(places) => places,
-        Err(error) => return report(2, &format!("{error}.")),
+        Err(error) => return report(exit::USAGE, &format!("{error}.")),
     };
     let folder = match &options.desktop_run {
         None => None,
         Some(id) => match desktop::open(&places, id) {
             Ok(folder) => Some(folder),
             Err(error) => {
-                return report(2, &format!("Could not start the Desktop turn: {error}."));
+                return report(
+                    exit::USAGE,
+                    &format!("Could not start the Desktop turn: {error}."),
+                );
             }
         },
     };
     let mut files = match std::env::current_dir().and_then(Files::new) {
         Ok(files) => files,
-        Err(_) => return report(1, "Could not open the working directory."),
+        Err(_) => return report(exit::FAILURE, "Could not open the working directory."),
     };
     if let Some(folder) = &folder
         && let Err(message) =
             desktop::claim(&places, files.root(), folder.mode() != runs::Mode::Read)
     {
-        return report(2, &message);
+        return report(exit::USAGE, &message);
     }
     // Settings may name the model, so they are read first. A headless run
     // never asks about trust: without it a project's rules can narrow,
@@ -273,7 +277,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let applied = loaded.settings();
     let mut provider = match provider::choose(&applied) {
         Ok(provider) => provider,
-        Err(message) => return report(2, &message),
+        Err(message) => return report(exit::USAGE, &message),
     };
     if let Some(notice) = View::of(&provider).notice() {
         stdio::diagnostic(&notice);
@@ -282,7 +286,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     if !shown.is_empty() && !provider.reads_pictures() {
         let model = provider.spec().unwrap_or_default();
         return report(
-            2,
+            exit::USAGE,
             &format!(
                 "Axio does not know whether {model} reads pictures, so nothing was sent. Choose \
                  another model or remove the pictures."
@@ -293,28 +297,31 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let plan = provider.name() == axio_protocol::provider::CHATGPT;
     if searches && !provider.search_web() {
         let model = provider.spec().unwrap_or_default();
-        return report(2, &provider::cannot_search(&model));
+        return report(exit::USAGE, &provider::cannot_search(&model));
     }
     let store = match Store::locate() {
         Ok(store) => store,
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
-            return report(2, &format!("{error}."));
+            return report(exit::USAGE, &format!("{error}."));
         }
         Err(error) => {
-            return report(1, &format!("Could not use a folder for sessions: {error}."));
+            return report(
+                exit::FAILURE,
+                &format!("Could not use a folder for sessions: {error}."),
+            );
         }
     };
     let workspace = files.root().to_string_lossy().into_owned();
     let found = match session::find(&store, options.session, &workspace) {
         Ok(Found::NoLatest) => {
             return report(
-                2,
+                exit::USAGE,
                 "No session to continue in this folder. Start one without --continue.",
             );
         }
-        Ok(Found::Elsewhere(elsewhere)) => return report(2, &elsewhere.refusal()),
+        Ok(Found::Elsewhere(elsewhere)) => return report(exit::USAGE, &elsewhere.refusal()),
         Ok(found) => found,
-        Err(message) => return report(2, &message),
+        Err(message) => return report(exit::USAGE, &message),
     };
     let (turn, cancel) = match crate::start_turn() {
         Ok(started) => started,
@@ -739,33 +746,36 @@ impl Run {
         let lingering = self.runtime.shutdown(SHUTDOWN_GRACE).is_err();
 
         let (mut code, message) = match ended.outcome {
-            Ok(()) => (0, None),
+            Ok(()) => (exit::SUCCESS, None),
             Err(Stop::Cancelled) => (
-                130,
+                exit::INTERRUPTED,
                 Some(stopped(Stop::Cancelled, &self.provider, self.max_steps)),
             ),
-            Err(Stop::Output) if host.out.broken => (1, None),
-            Err(Stop::Output) if host.session_error.is_some() => (1, None),
-            Err(Stop::Provider) if overflow.is_some() => (1, overflow),
-            Err(stop) => (1, Some(stopped(stop, &self.provider, self.max_steps))),
+            Err(Stop::Output) if host.out.broken => (exit::FAILURE, None),
+            Err(Stop::Output) if host.session_error.is_some() => (exit::FAILURE, None),
+            Err(Stop::Provider) if overflow.is_some() => (exit::FAILURE, overflow),
+            Err(stop) => (
+                exit::FAILURE,
+                Some(stopped(stop, &self.provider, self.max_steps)),
+            ),
         };
         let mut error = message.clone();
         if let Some(problem) = &host.session_error {
             let message = format!("Could not record the session: {problem}.");
             stdio::diagnostic(&message);
             error.get_or_insert(message);
-            if code == 0 {
-                code = 1;
+            if code == exit::SUCCESS {
+                code = exit::FAILURE;
             }
         }
         if lingering {
             stdio::diagnostic("Some commands were still stopping when Axio exited.");
         }
         if output.strict
-            && code == 0
+            && code == exit::SUCCESS
             && let Some(problem) = strict_error(&host.calls, lingering)
         {
-            code = 1;
+            code = exit::FAILURE;
             stdio::diagnostic(&problem);
             error = Some(problem);
         }
@@ -804,9 +814,9 @@ impl Run {
             match stdio::finish(&bytes, FINISH_LIMIT) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
-                    code = code.max(1);
+                    code = code.max(exit::FAILURE);
                 }
-                Err(_) => code = report(code.max(1), "Could not write the result."),
+                Err(_) => code = report(code.max(exit::FAILURE), "Could not write the result."),
             }
         }
         code

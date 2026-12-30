@@ -119,3 +119,10 @@ fn the_turn_file_names_and_modes_are_stable() {
     assert_eq!([ANSWER_PREFIX, PICTURE_PREFIX], ["answer-", "picture-"]);
     assert_eq!([READ, REVIEW, ALONE], ["read", "review", "alone"]);
 }
+
+#[test]
+fn stream_version_line_length_and_exit_codes_are_stable() {
+    use super::{LINE_LIMIT, VERSION, exit::*};
+    assert_eq!((VERSION, LINE_LIMIT), (1, 4_194_304));
+    assert_eq!([SUCCESS, FAILURE, USAGE, INTERRUPTED], [0, 1, 2, 130]);
+}

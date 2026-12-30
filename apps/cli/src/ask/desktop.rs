@@ -70,7 +70,7 @@ pub(crate) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result
             }
             stop.request();
             thread::sleep(STOP_LIMIT);
-            process::exit(130);
+            process::exit(i32::from(exit::INTERRUPTED));
         })
         .map(drop)
 }
