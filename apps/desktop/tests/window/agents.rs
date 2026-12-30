@@ -483,14 +483,14 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(question(handle, cx), first, "{why}");
         }
     }
+    held_tab(handle, cx).await;
+    quick_tabs(handle, cx).await;
     ready(handle, cx).await;
     focus(cx);
     for key in ["enter", "space"] {
         hold(handle, cx, key, 5);
         assert_eq!(question(handle, cx), first, "a held {key} approved it");
     }
-
-    held_tab(handle, cx).await;
 
     // The next question takes the place of this one during a press.
     press_approve(handle, cx, true, 1);
@@ -570,6 +570,32 @@ async fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "tab");
     draw(handle, cx);
     assert!(counts(cx), "a Tab alone started the time again");
+}
+
+// Tab and Shift+Tab right after it end where they began. On X11 the second can
+// look like a repeat, and leaves the keyboard on the button that approves.
+async fn quick_tabs(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    if cx.update(|cx| cx.compositor_name()) != "X11" {
+        return;
+    }
+    let first = question(handle, cx);
+    ready(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            for _ in 0..3 {
+                w.focus_next(cx);
+            }
+        })
+        .unwrap();
+    draw(handle, cx);
+    let keys = [("tab", 0, 60), ("shift-tab", 80, 140), ("enter", 350, 410)];
+    crate::runner::timed(handle, cx, &keys, |_, cx| draw(handle, cx));
+    assert_eq!(
+        question(handle, cx),
+        first,
+        "it was approved after two Tabs"
+    );
 }
 
 // A long command and one that runs another open in full, and then ask again.
