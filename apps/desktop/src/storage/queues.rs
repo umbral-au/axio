@@ -5,7 +5,7 @@ use crate::project::{FollowUp, MAX_FOLLOW_UPS};
 
 pub(crate) const FILE: Location = Location("desktop/queues", "queues.json");
 // A previous window can remove queues.json without reading its version.
-const OTHER: Location = Location(FILE.0, "agent-queues.json");
+const OTHER: Location = Location("desktop/queues", "agent-queues.json");
 
 pub(crate) fn available(data: &Path, root: &Path) -> bool {
     FILE.available(data, root) || OTHER.available(data, root)
