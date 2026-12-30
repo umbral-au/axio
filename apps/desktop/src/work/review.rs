@@ -12,11 +12,10 @@ impl Axio {
             self.project().root.display(),
             self.project().chat().label()
         );
-        let decision = ask::choose(
-            PromptLevel::Warning,
+        let decision = decision::ask(
             "Stop this turn?",
             &detail,
-            vec![(None, "Cancel"), (Some(()), "Stop turn")],
+            vec![("Stop turn", ())],
             window,
             cx,
         );

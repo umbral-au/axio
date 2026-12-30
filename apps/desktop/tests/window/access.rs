@@ -4,7 +4,6 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::agent::Mode;
 use crate::choice::Catalogue;
-use crate::runner::shipped;
 use crate::work::queue::Flow;
 use crate::{chats, prompt, turns};
 #[cfg(unix)]
@@ -13,13 +12,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) -> bool {
-    let asked = shipped(handle, cx, |app, w, cx| {
-        app.focus_editor(w, cx);
-        app.editor.raw.borrow_mut().insert(prompt);
-        app.act(Command::Turns(turns::Command::Ask), w, cx);
-        assert_eq!(app.confirming, w.has_active_prompt());
-        app.confirming
-    });
+    let asked = handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert(prompt);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            assert_eq!(app.confirming, w.has_active_prompt());
+            app.confirming
+        })
+        .unwrap();
     draw(handle, cx);
     asked
 }
@@ -162,10 +163,12 @@ async fn web_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         command: Command,
         choice: usize,
     ) {
-        shipped(handle, cx, |app, w, cx| {
-            app.act(command, w, cx);
-            assert!(app.confirming && w.has_active_prompt());
-        });
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(command, w, cx);
+                assert!(app.confirming && w.has_active_prompt());
+            })
+            .unwrap();
         draw(handle, cx);
         answer(handle, cx, choice).await;
     }

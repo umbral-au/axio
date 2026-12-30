@@ -277,8 +277,7 @@ impl Axio {
             at.root.display()
         );
         let title = format!("Stop “{}”?", at.chat.label());
-        let offers = vec![(None, "Cancel"), (Some(()), "Stop it")];
-        let answer = ask::choose(PromptLevel::Warning, &title, &detail, offers, window, cx);
+        let answer = decision::ask(&title, &detail, vec![("Stop it", ())], window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let stop = answer.await.is_some();

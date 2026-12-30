@@ -66,8 +66,7 @@ use axio_files::disk;
 use editor::Editor;
 use gpui::{
     App, Bounds, Context, Focusable, KeyBinding, Menu, MenuItem, OsAction, PathPromptOptions,
-    PromptButton, PromptLevel, QuitMode, Window, WindowBounds, WindowOptions, actions, point,
-    prelude::*, px, size,
+    QuitMode, Window, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
 use models::choice;
 use project::{Dock, Project};
@@ -1050,7 +1049,6 @@ fn main() -> std::process::ExitCode {
             notify::launch(cx);
             cx.bind_keys(keys::bindings());
             question::follow_keys(cx);
-            ask::draw_questions(cx);
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),
