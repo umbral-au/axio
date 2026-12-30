@@ -87,13 +87,8 @@ fn decision(folder: &Folder, token: &StopToken, request: u64) -> Option<Reply> {
         if let Some(bytes) = folder.answer(request, ANSWER_LIMIT).ok()? {
             return reply(&bytes, request);
         }
-        if folder.decides(request) {
-            match folder.allow(request) {
-                Ok(()) => return Some(Reply::Alone),
-                // A window that opened just now answered first.
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(_) => return None,
-            }
+        if folder.allow(request).ok()? {
+            return Some(Reply::Alone);
         }
         thread::sleep(runs::POLL);
     }

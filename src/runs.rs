@@ -64,6 +64,10 @@ enum Doing {
     Retry,
     Compaction,
     Tool(Option<Tool>),
+    /// Another agent has yet to answer.
+    Start,
+    /// Another agent waits for work it left running.
+    Background,
     End,
 }
 
@@ -87,15 +91,39 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ("update_tasks", "updating its tasks", "asks to update tasks"),
 ];
 
+/// The kinds of steps that another agent takes.
+const KINDS: &[(&str, &str, &str)] = &[
+    ("run", "running a command", "asks to run a command"),
+    ("edit", "editing files", "asks to edit files"),
+    ("read", "reading files", "asks to read files"),
+    ("search", "searching files", "asks to search files"),
+    ("web", "using the web", "asks to use the web"),
+];
+
 fn tool(name: &Value) -> Option<Tool> {
     TOOLS.iter().find(|(known, ..)| name == known)
+}
+
+fn kind(name: &Value) -> Option<Tool> {
+    KINDS.iter().find(|(known, ..)| name == known)
+}
+
+/// A question without an answer in the record.
+struct Asked {
+    request: u64,
+    tool: Option<Tool>,
+    /// What it asks for if that is no known tool.
+    otherwise: &'static str,
+    /// Whether more was written since. Axio's own turns write nothing until
+    /// they have an answer.
+    more: bool,
 }
 
 #[derive(Default)]
 struct Read {
     doing: Doing,
-    /// The last question asked, and the tool it is about.
-    asked: Option<(u64, Option<Tool>)>,
+    /// The last question asked.
+    asked: Option<Asked>,
 }
 
 /// Reads the record of a turn as far as it is written. Text in it, such as a
@@ -110,6 +138,18 @@ fn read(record: impl BufRead) -> Read {
         };
         // The last line may still be on its way.
         let Ok(event) = event else { continue };
+        if let Some(asked) = &mut read.asked {
+            asked.more = true;
+        }
+        let ask = |tool: Option<Tool>, otherwise: &'static str| {
+            let request = event["request"].as_u64()?;
+            Some(Asked {
+                request,
+                tool,
+                otherwise,
+                more: false,
+            })
+        };
         let item = &event["item"];
         let call = || item["call_id"].as_str().unwrap_or_default().to_owned();
         match (event["type"].as_str(), item["type"].as_str()) {
@@ -122,13 +162,32 @@ fn read(record: impl BufRead) -> Read {
                 let call = call();
                 calls.retain(|other| *other != call);
             }
+            (Some("item.started"), Some("agent_step")) => {
+                let step = event["id"].to_string();
+                names.insert(step.clone(), kind(&item["kind"]));
+                calls.push(step);
+            }
+            (Some("item.completed"), Some("agent_step")) => {
+                let step = event["id"].to_string();
+                calls.retain(|other| *other != step);
+            }
             (Some("compaction.started"), _) => read.doing = Doing::Compaction,
             (Some("step.retrying"), _) => read.doing = Doing::Retry,
             (Some("turn.ended" | "result"), _) => read.doing = Doing::End,
             (Some("desktop.review"), _) => {
-                let request = event["request"].as_u64();
-                read.asked = request.map(|request| (request, tool(&event["tool"])));
+                let tool = match event["tool"].as_str() {
+                    Some("agent") => kind(&event["kind"]),
+                    _ => tool(&event["tool"]),
+                };
+                read.asked = ask(tool, "asks to use a tool");
             }
+            (Some("desktop.question"), _) => read.asked = ask(None, "asks you a question"),
+            (Some("request.withdrawn"), _) => {
+                let request = event["request"].as_u64();
+                read.asked.take_if(|asked| Some(asked.request) == request);
+            }
+            (Some("agent.starting"), _) => read.doing = Doing::Start,
+            (Some("agent.waiting"), _) => read.doing = Doing::Background,
             _ => read.doing = Doing::Model,
         }
     }
@@ -141,8 +200,11 @@ fn read(record: impl BufRead) -> Read {
 /// One turn as the list shows it.
 struct Row {
     id: String,
+    /// The other agent that runs the turn, if one does.
+    agent: Option<String>,
     state: &'static str,
-    /// When the state began, or the turn for one that works.
+    /// When the state began, or the turn for one that works. `None` if
+    /// nobody can tell.
     since: Option<SystemTime>,
     started: Option<SystemTime>,
     project: Option<String>,
@@ -156,7 +218,7 @@ fn row(turn: Seen) -> Option<Row> {
     let mut asked_at = None;
     let mut read = Read::default();
     if known && let Ok(record) = turn.record() {
-        // Nothing is written after a question until it has an answer.
+        // Counts only if a question is the last that was written.
         asked_at = record.metadata().and_then(|file| file.modified()).ok();
         read = self::read(BufReader::new(record));
     }
@@ -165,7 +227,7 @@ fn row(turn: Seen) -> Option<Row> {
     if state == State::Ended {
         return None;
     }
-    let question = read.asked.filter(|(request, _)| !turn.answered(*request));
+    let question = read.asked.filter(|asked| !turn.answered(asked.request));
     let started = turn.sent.as_ref().and_then(|sent| sent.at);
     let mut row = Row {
         state: "working",
@@ -178,18 +240,17 @@ fn row(turn: Seen) -> Option<Row> {
             None => "its folder is damaged",
         },
         project: None,
+        agent: None,
         id: String::new(),
     };
     if known {
         (row.doing, row.says) = match (&question, read.doing) {
-            (Some((_, tool)), _) => {
+            (Some(asked), _) => {
                 row.state = "waiting";
-                row.since = asked_at;
-                row.tool = *tool;
-                (
-                    Some("question"),
-                    tool.map_or("asks to use a tool", |tool| tool.2),
-                )
+                row.since = asked_at.filter(|_| !asked.more);
+                row.tool = asked.tool;
+                let says = asked.tool.map_or(asked.otherwise, |tool| tool.2);
+                (Some("question"), says)
             }
             (None, Doing::Tool(tool)) => {
                 row.tool = tool;
@@ -198,6 +259,10 @@ fn row(turn: Seen) -> Option<Row> {
             (None, Doing::Model) => (Some("model"), "thinking"),
             (None, Doing::Retry) => (Some("retry"), "waiting to try its request again"),
             (None, Doing::Compaction) => (Some("compaction"), "summarising older work"),
+            (None, Doing::Start) => (Some("start"), "starting"),
+            (None, Doing::Background) => {
+                (Some("background"), "waiting for its work in the background")
+            }
             (None, Doing::End) => (Some("end"), "saving its result"),
         };
     }
@@ -214,7 +279,9 @@ fn row(turn: Seen) -> Option<Row> {
         row.since = started;
         (row.doing, row.tool) = (None, None);
     }
-    row.project = turn.sent.and_then(|sent| sent.project);
+    if let Some(sent) = turn.sent {
+        (row.project, row.agent) = (sent.project, sent.agent);
+    }
     row.id = turn.id;
     Some(row)
 }
@@ -227,7 +294,7 @@ fn list(turns: Vec<Seen>, as_json: bool) -> u8 {
             .iter()
             .map(|row| {
                 let waiting = row.since.filter(|_| row.state == "waiting");
-                let object = json!({
+                let mut object = json!({
                     "doing": row.doing,
                     "id": row.id,
                     "project": row.project,
@@ -236,6 +303,9 @@ fn list(turns: Vec<Seen>, as_json: bool) -> u8 {
                     "tool": row.tool.map(|tool| tool.0),
                     "waiting_since": time(waiting),
                 });
+                if let Some(agent) = &row.agent {
+                    object["agent"] = agent.as_str().into();
+                }
                 String::from_utf8(crate::ask::json::line(&object)).unwrap_or_default()
             })
             .collect();
@@ -260,10 +330,14 @@ fn table(rows: &[Row]) -> String {
                 Some(age) => format!("{} {}", row.state, lasted(age)),
                 None => row.state.to_owned(),
             };
-            let project = row.project.as_deref().unwrap_or_default();
             // One turn stays on one line, whatever its folder is called.
-            let project = axio_term::sanitize(project).replace(['\n', '\t'], " ");
-            [row.id.clone(), state, row.says.to_owned(), project]
+            let one = |text: &str| axio_term::sanitize(text).replace(['\n', '\t'], " ");
+            let says = match &row.agent {
+                Some(agent) => format!("{}: {}", one(agent), row.says),
+                None => row.says.to_owned(),
+            };
+            let project = one(row.project.as_deref().unwrap_or_default());
+            [row.id.clone(), state, says, project]
         })
         .collect();
     let width = |n: usize| columns.iter().map(|row| row[n].len()).max().unwrap_or(0);

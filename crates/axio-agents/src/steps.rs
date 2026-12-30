@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::{Event, Helper, Kind, Output, Raw, Status, Step};
+use crate::{Event, Helper, Kind, OUTPUT_LIMIT, Output, Raw, Status, Step};
 
 /// Remembers what each step is, so that its end can say it again.
 #[derive(Debug, Default)]
@@ -11,6 +11,8 @@ pub(crate) struct Steps(HashMap<String, Open>);
 #[derive(Debug)]
 struct Open {
     step: Step,
+    /// How much output was passed on as it came, in bytes.
+    streamed: usize,
     declined: bool,
 }
 
@@ -48,10 +50,26 @@ impl Steps {
         };
         let open = Open {
             step,
+            streamed: 0,
             declined: false,
         };
         self.0.insert(open.step.id.clone(), open);
         out.events.push(Event::Step(shown));
+    }
+
+    /// Takes in what an open step turned out to be.
+    pub fn learn(&mut self, step: Step) {
+        if let Some(open) = self.0.get_mut(&step.id) {
+            let target = step.target.or(open.step.target.take());
+            open.step = Step { target, ..step };
+        }
+    }
+
+    /// Calls an open step something else from its next event on.
+    pub fn rename(&mut self, id: &str, title: &str) {
+        if let Some(open) = self.0.get_mut(id) {
+            open.step.title = Raw::line(title);
+        }
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -67,6 +85,20 @@ impl Steps {
     pub fn decline(&mut self, id: &str) {
         if let Some(open) = self.0.get_mut(id) {
             open.declined = true;
+        }
+    }
+
+    /// Passes output on until there is too much. The end has the rest.
+    pub fn output(&mut self, id: &str, delta: &str, out: &mut Output) {
+        let Some(open) = self.0.get_mut(id).filter(|_| !delta.is_empty()) else {
+            return;
+        };
+        // Full for good, so that nothing is missing in the middle.
+        open.streamed = (open.streamed + delta.len()).min(OUTPUT_LIMIT + 1);
+        if open.streamed <= OUTPUT_LIMIT {
+            let delta = Raw::text(delta);
+            let id = id.into();
+            out.events.push(Event::StepOutput { id, delta });
         }
     }
 

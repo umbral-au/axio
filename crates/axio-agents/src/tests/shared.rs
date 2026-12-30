@@ -1,7 +1,7 @@
 //! Lines and text, the same for every agent.
 
 #[cfg(unix)]
-use crate::text::{PLACE_LIMIT, outside, paths, places};
+use crate::text::{PLACE_LIMIT, outside, paths, places, stays_inside};
 use crate::{
     LINE_LIMIT, Line, Lines, OUTPUT_LIMIT, Raw, TITLE_LIMIT,
     text::{clean, exact, exact_file, exact_line, hidden},
@@ -182,6 +182,45 @@ fn paths_outside_the_folder_are_told_by_their_text() {
 
 #[cfg(unix)]
 #[test]
+fn a_command_stays_inside_only_if_its_text_shows_that() {
+    for command in [
+        "make test",
+        "cargo test --locked -p app 2>&1 | tail -5 > /dev/null",
+        "cat src/../a.rs './b c' /work/app/d",
+        "git diff HEAD~1 -- src",
+        "sed -i s/a/b/ x && ls -la",
+        "",
+    ] {
+        assert!(stays_inside("/work/app", command), "{command}");
+    }
+    for command in [
+        "cat /etc/hosts",
+        "cat /work/application/a",
+        "ls ..",
+        "cd src;cat ../../b",
+        "cat ~/.ssh/config",
+        "cat <~/a",
+        "cp a b&&rm /c",
+        "echo $HOME",
+        "echo `pwd`",
+        "cat \"$1\"",
+        "cat \".\"./b",
+        "cat '/etc'/hosts",
+        "cat \\.\\./b",
+        "tar -C/etc -x",
+        "git -C.. status",
+        "make DIR=/opt",
+        "curl -d @/etc/hosts a.example",
+        "curl https://a.example",
+        "cp {a,/b} c",
+        "ls\n/etc",
+    ] {
+        assert!(!stays_inside("/work/app", command), "{command}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn the_places_outside_that_a_command_names_are_found() {
     for (command, wanted) in [
         ("make test", &[][..]),
@@ -206,6 +245,8 @@ fn the_places_outside_that_a_command_names_are_found() {
         let found = places("/work/app", paths(command));
         let wanted: Vec<Raw> = wanted.iter().map(|it| Raw::line(it)).collect();
         assert_eq!(found, wanted, "{command}");
+        // Never remembered with a place outside.
+        assert!(found.is_empty() || !stays_inside("/work/app", command));
     }
     // Nor do two places look the same.
     let alike = places("/work/app", ["/etc/a", "/etc/\u{200b}a", "/etc/\\u{200b}a"]);

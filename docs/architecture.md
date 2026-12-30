@@ -25,7 +25,7 @@ the codecs through the runtime's providers. Core depends only on
 lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
-that a person has installed, which is Claude Code so far. It has
+that a person has installed, which are Claude Code and Codex so far. It has
 one module for each agent's protocol. A driver turns the agent's lines and
 the person's commands into messages for the agent and events in Axio's own
 words. It does no I/O and starts nothing: the caller owns the process and
@@ -37,7 +37,9 @@ not describe in full cannot be allowed by hand. Claude Code goes only by
 the person's own settings: hooks, rules, tool servers and skills that a
 repository brings stay off until a person can agree to them. The project's
 `CLAUDE.md` is not loaded either, nor what the person set for that folder
-alone. Its
+alone. A command that the person's own Codex rules allow, or the rules of a
+project they trust in Codex, runs without a question and outside the
+sandbox, in every mode, so Codex cannot promise to only read. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 
@@ -114,13 +116,16 @@ The time of a waiting turn is when its record last grew. `--json` writes
 one object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
 `retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
 `null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
-`null`). It prints no prompt, reply, command or file name, and escapes
-control and direction characters in `project`. A turn from another version
-or with a damaged `about` has no `doing`, and neither has an `unknown`
-one. `axio runs stop ID` writes `stop` and waits up to 10 seconds for the
-lock. It exits 1 if the turn still works then or cannot be checked, or had
-already ended, and 2 for an empty ID. The command cannot answer a question
-or write `keep`.
+`null`). A [turn of another agent](#turns-of-other-agents) also has
+`agent`, its name. Its `tool` is the kind of a step, its `doing` can be
+`start` or `background`, and its `waiting_since` is `null` once more was
+written after the question. The command prints no prompt, reply, command or
+file name, and escapes control and direction characters in `project` and
+`agent`. A turn from another version or with a damaged `about` has no
+`doing`, and neither has an `unknown` one. `axio runs stop ID` writes `stop`
+and waits up to 10 seconds for the lock. It exits 1 if the turn still works
+then or cannot be checked, or had already ended, and 2 for an empty ID. The
+command cannot answer a question or write `keep`.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -343,6 +348,14 @@ incomplete checkout, including after a restart. Axio checks the lock
 before unlocking a completed checkout. A late completion
 cannot switch a different project. The picker and comparison never
 create a checkout merely by selecting a branch.
+
+Each open worktree stays a project of its own in the window, with one
+folder, one writer and its own saved state. The
+[group module](../desktop/src/group.rs) only says which open projects a
+person sees as one. It reads Git's records without starting Git, follows
+them back to the folder they were made for and compares the main folder
+with those already open. The sidebar, the keyboard and the lists take
+their order and names from there. Nothing saved holds the relation.
 
 [Sending in a new worktree](../desktop/src/picker/launch.rs) joins the
 model check, task creation and the turn under one confirmation. The
@@ -626,10 +639,11 @@ Axio is being prepared to run turns of other coding agents. Each is a
 separate program that the user installed and signed in to, never a part of
 the engine. Nothing starts such a turn yet.
 
-The [log](#record-format) of a chat that another agent answers has `format`
-2. An Axio that knows only format 1 lists and shows such a chat but never
-goes on with it and never changes it. The chat belongs to the agent's `id`
-for good. `axio ask --session`, `--continue` and `/resume` refuse it and say
+The [folder](../crates/axio-runtime/src/runs.rs) of such a turn has `format`
+2 and so has the chat's [log](#record-format). An Axio that knows only format
+1 lists and shows such a chat but never goes on with it, answers none of its
+questions and changes neither file. The chat belongs to the agent's `id` for
+good. `axio ask --session`, `--continue` and `/resume` refuse it and say
 whose it is, while listing, search, export, renaming and deleting work as
 for any chat.
 
