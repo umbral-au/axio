@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{Loaded, Standing};
 
-pub(crate) const LAYERS: [Layer; 6] = [
+pub const LAYERS: [Layer; 6] = [
     Layer::Flag,
     Layer::Environment,
     Layer::Local,
@@ -16,7 +16,7 @@ pub(crate) const LAYERS: [Layer; 6] = [
     Layer::Default,
 ];
 
-pub(crate) fn layer_name(layer: Layer) -> &'static str {
+pub fn layer_name(layer: Layer) -> &'static str {
     match layer {
         Layer::Default => "default",
         Layer::User => "user",
@@ -27,7 +27,7 @@ pub(crate) fn layer_name(layer: Layer) -> &'static str {
     }
 }
 
-pub(crate) fn trust_name(loaded: &Loaded) -> &'static str {
+pub fn trust_name(loaded: &Loaded) -> &'static str {
     if loaded.found.waiting().next().is_none() {
         return "no project settings";
     }
@@ -43,7 +43,7 @@ pub(crate) fn trust_name(loaded: &Loaded) -> &'static str {
 
 /// One setting as it applies: a value with its origin, or for a list the
 /// number of entries and the layers they come from.
-pub(crate) fn setting(settings: &Settings, key: &str, shape: Shape) -> Value {
+pub fn setting(settings: &Settings, key: &str, shape: Shape) -> Value {
     let count = match shape {
         Shape::Value => None,
         // Endpoints count by name, as a later one replaces an earlier one.
@@ -75,7 +75,7 @@ pub(crate) fn setting(settings: &Settings, key: &str, shape: Shape) -> Value {
 }
 
 /// One plain line for a setting from [`setting`].
-pub(crate) fn line(setting: &Value, shape: Shape) -> String {
+pub fn line(setting: &Value, shape: Shape) -> String {
     let key = setting["key"].as_str().unwrap_or("");
     if let Some(count) = setting["count"].as_u64() {
         let noun = match (shape, count) {
@@ -108,7 +108,7 @@ pub(crate) fn line(setting: &Value, shape: Shape) -> String {
     }
 }
 
-pub(crate) fn effective(settings: &Settings) -> Vec<String> {
+pub fn effective(settings: &Settings) -> Vec<String> {
     let precedence: Vec<&str> = LAYERS.iter().map(|layer| layer_name(*layer)).collect();
     let mut lines = vec![format!(
         "Precedence, highest first: {}.",

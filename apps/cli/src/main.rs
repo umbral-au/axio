@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use axio_core::Turn;
 use axio_protocol::review_text;
+use axio_settings::{self as settings, launcher};
 
 mod agent;
 mod agents;
@@ -16,7 +17,6 @@ mod doctor;
 mod help;
 mod interactive;
 mod json;
-mod launcher;
 mod models;
 mod provider;
 mod reasoning;
@@ -25,7 +25,6 @@ mod runs;
 mod saved;
 mod session;
 mod sessions;
-mod settings;
 mod speech_model;
 mod stdio;
 mod turn;

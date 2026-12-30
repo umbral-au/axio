@@ -47,15 +47,13 @@ use axio_runtime::reasoning::{self, Applied, Level};
 use axio_runtime::settings::{self, Endpoint, Entry, Layer, MODEL_LIMIT, Settings};
 use axio_runtime::shell::Environment;
 use axio_runtime::usage::{Spent, Usage};
+use axio_settings::MODEL_VARIABLE;
 
 mod retry;
 mod script;
 
 pub(crate) use retry::retrying;
 
-/// Names the model over the settings files and below the flag. A working
-/// name.
-pub(crate) const MODEL_VARIABLE: &str = "AXIO_MODEL";
 /// Names a compatible Responses endpoint instead of the official one, for
 /// development. A working name.
 const ENDPOINT_VARIABLE: &str = "AXIO_DEV_OPENAI_ENDPOINT";

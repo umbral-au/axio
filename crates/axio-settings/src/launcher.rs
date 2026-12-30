@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::sync::OnceLock;
 
-pub(crate) fn name() -> &'static str {
+pub fn name() -> &'static str {
     static NAME: OnceLock<&str> = OnceLock::new();
     NAME.get_or_init(|| {
         std::env::args_os()
@@ -28,7 +28,7 @@ fn channel(file: &str) -> &'static str {
 }
 
 /// Only static help and diagnostics. A preceding space excludes configuration paths.
-pub(crate) fn hint(text: &'static str) -> Cow<'static, str> {
+pub fn hint(text: &'static str) -> Cow<'static, str> {
     match name() {
         "axio" => Cow::Borrowed(text),
         launcher => Cow::Owned(text.replace(" axio ", &format!(" {launcher} "))),

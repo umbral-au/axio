@@ -13,6 +13,7 @@ axio-agents = { path = "../../crates/axio-agents" }
 axio-core = { path = "../../crates/axio-core" }
 axio-protocol = { path = "../../crates/axio-protocol" }
 axio-runtime = { path = "../../crates/axio-runtime" }
+axio-settings = { path = "../../crates/axio-settings" }
 axio-term = { path = "../../crates/axio-term" }
 ctrlc = "=3.5.4"
 serde_json = "1"

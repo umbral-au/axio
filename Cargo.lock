@@ -22,6 +22,7 @@ dependencies = [
  "axio-core",
  "axio-protocol",
  "axio-runtime",
+ "axio-settings",
  "axio-term",
  "ctrlc",
  "libc",
@@ -133,6 +134,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-settings"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-runtime",
+ "serde_json",
 ]
 
 [[package]]

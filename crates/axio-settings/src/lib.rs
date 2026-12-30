@@ -4,20 +4,26 @@
 //! ask` never asks: it lists the settings that wait. The interactive
 //! session asks once per folder, and again when what the project's settings
 //! files would apply changes.
+//!
+//! What a provider, a session or a turn needs never comes in here, and neither
+//! does a question on a screen.
 
 use std::path::Path;
 
 use axio_runtime::places::Places;
 use axio_runtime::settings::{Entry, Found, Layer, Scope, Settings, Trust};
 
-use crate::provider::MODEL_VARIABLE;
+pub mod launcher;
+pub mod text;
 
-pub(crate) mod text;
+/// Names the model over the settings files and below the flag. A working
+/// name.
+pub const MODEL_VARIABLE: &str = "AXIO_MODEL";
 
 /// Where the project folder stands, read only when it has settings of its
 /// own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Standing {
+pub enum Standing {
     /// No decision is recorded.
     Undecided,
     /// The decision was made for other project settings.
@@ -32,7 +38,7 @@ pub(crate) enum Standing {
 
 impl Standing {
     /// How much of the project's files applies.
-    pub(crate) fn scope(self) -> Scope {
+    pub fn scope(self) -> Scope {
         match self {
             Standing::Trusted => Scope::All,
             Standing::Declined => Scope::Nothing,
@@ -44,22 +50,22 @@ impl Standing {
 }
 
 /// The settings files for the working directory, and its folder's trust.
-pub(crate) struct Loaded {
-    pub(crate) found: Found,
+pub struct Loaded {
+    pub found: Found,
     /// Where decisions are kept, when there is a data folder.
-    pub(crate) trust: Option<Trust>,
-    pub(crate) standing: Standing,
+    pub trust: Option<Trust>,
+    pub standing: Standing,
     /// The digest of the project settings, which a decision records.
-    pub(crate) digest: String,
+    pub digest: String,
     /// One line for each problem with the files or the trust record.
-    pub(crate) notices: Vec<String>,
+    pub notices: Vec<String>,
     /// Values from the environment and flags.
     more: Vec<Entry>,
 }
 
 /// Reads the settings for `workspace`, a canonical path, below `flags`
 /// from the command line.
-pub(crate) fn load(workspace: &Path, places: &Places, flags: Vec<Entry>) -> Loaded {
+pub fn load(workspace: &Path, places: &Places, flags: Vec<Entry>) -> Loaded {
     let found = Found::find(workspace, places);
     let mut notices = found.notices();
     let trust = places.data.as_deref().map(Trust::new);
@@ -116,19 +122,19 @@ pub(crate) fn load(workspace: &Path, places: &Places, flags: Vec<Entry>) -> Load
 }
 
 impl Loaded {
-    pub(crate) fn trusted(&self) -> bool {
+    pub fn trusted(&self) -> bool {
         self.standing == Standing::Trusted
     }
 
     /// The settings that apply, the project's as far as its standing lets
     /// them.
-    pub(crate) fn settings(&self) -> Settings {
+    pub fn settings(&self) -> Settings {
         self.found
             .settings(self.standing.scope(), self.more.iter().cloned())
     }
 
     /// The project settings that do not apply as things stand.
-    pub(crate) fn unapplied(&self) -> impl Iterator<Item = &Entry> {
+    pub fn unapplied(&self) -> impl Iterator<Item = &Entry> {
         let scope = self.standing.scope();
         self.found
             .waiting()
@@ -137,14 +143,14 @@ impl Loaded {
 
     /// Whether any project setting applies without the folder being
     /// trusted.
-    pub(crate) fn narrows(&self) -> bool {
+    pub fn narrows(&self) -> bool {
         let scope = self.standing.scope();
         !self.trusted() && self.found.waiting().any(|entry| scope.covers(entry))
     }
 
     /// Whether the folder has settings that wait for an answer: a first
     /// one, or one for settings that changed.
-    pub(crate) fn undecided(&self) -> bool {
+    pub fn undecided(&self) -> bool {
         matches!(
             self.standing,
             Standing::Undecided | Standing::Changed | Standing::Unknown
@@ -153,7 +159,7 @@ impl Loaded {
 
     /// One line naming the files whose rules apply although the folder is
     /// not trusted, when nothing in them waits for an answer.
-    pub(crate) fn only_rules(&self) -> Option<String> {
+    pub fn only_rules(&self) -> Option<String> {
         if !self.narrows() || self.unapplied().next().is_some() {
             return None;
         }
@@ -173,7 +179,7 @@ impl Loaded {
 
     /// One line naming the project settings that are not applied and why,
     /// when there are any.
-    pub(crate) fn untrusted(&self) -> Option<String> {
+    pub fn untrusted(&self) -> Option<String> {
         let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
         for entry in self.unapplied() {
             let file = entry.file.as_deref().unwrap_or("");

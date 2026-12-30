@@ -2475,7 +2475,7 @@ impl Session {
         Some(match (&entry.layer, &entry.file) {
             (Layer::Environment, _) => format!(
                 "{} is set, so it still chooses the model while it is.",
-                provider::MODEL_VARIABLE
+                crate::settings::MODEL_VARIABLE
             ),
             (_, Some(file)) => {
                 format!(
