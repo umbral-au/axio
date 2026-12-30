@@ -504,3 +504,29 @@ fn settings_warnings_are_quoted_once_without_configuration_details() {
         ]
     );
 }
+
+#[test]
+fn an_agent_that_ends_before_it_got_the_message_is_told_as_such() {
+    let greeted = vec![codex::call("initialize")];
+    let asked = vec![claude::prompt()];
+    let middle = "in the middle of the turn";
+    for (program, script, state, words) in [
+        (
+            "codex",
+            greeted,
+            "not_arrived",
+            "before it got your message",
+        ),
+        ("codex", codex::open(), "arrived", middle),
+        ("claude", asked, "unknown", middle),
+    ] {
+        let w = Workspace::new();
+        let script = [script, vec![json!({"die": true})]].concat();
+        let events = run(&w, program, "review", &script);
+        let end = result(&events);
+        let error = end["error"].as_str().unwrap();
+        assert_eq!(end["cause"], "crashed", "{end}");
+        assert_eq!(of(&events, "agent.delivery")[0]["state"], state, "{end}");
+        assert!(error.ends_with(&format!(" ended {words}.")), "{error}");
+    }
+}
