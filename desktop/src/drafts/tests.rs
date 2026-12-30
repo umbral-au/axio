@@ -1,3 +1,4 @@
+use super::controls::{Manage, close_together, closing_question, recovery_answers};
 use super::*;
 use crate::project::fixture;
 #[cfg(unix)]
@@ -337,6 +338,154 @@ fn closing_keeps_recovery_and_recent_projects_without_automatically_reopening_th
     assert!(reopened.chat().note.is_empty());
     assert_eq!(reopened.enable_recovery(&base, true, None).unwrap(), 1);
     assert_eq!(reopened.chat().note, "next idea");
+}
+
+#[test]
+fn a_close_that_fails_never_looks_like_one_to_the_worker_that_saves() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (base, roots) = (fixture(), [fixture(), fixture()]);
+    let mut projects = Vec::new();
+    for root in &roots {
+        let mut p = Project::open(root).unwrap();
+        p.enable_recovery(&base, false, None).unwrap();
+        projects.push(p);
+    }
+    // The second one has nothing to save, but its last record can't be
+    // written. Both have to stay open.
+    let of = |p: &Project| p.drafts.as_ref().unwrap().store.clone();
+    let taken = of(&projects[1])
+        .lock()
+        .unwrap()
+        .path
+        .with_file_name("pending");
+    fs::write(&taken, "").unwrap();
+    let store = of(&projects[0]);
+    let (done, closed) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                // The worker stops for good when it sees this once.
+                closed.fetch_or(store.lock().unwrap().closed, Ordering::Relaxed);
+                std::thread::yield_now();
+            }
+        });
+        for n in 0..20 {
+            projects[0].chat_mut().note = format!("idea {n}");
+            assert_eq!(close_together(&mut projects, &[0, 1]), Err(1));
+        }
+        done.store(true, Ordering::Relaxed);
+    });
+    assert!(
+        !closed.load(Ordering::Relaxed),
+        "the worker saw a closed store"
+    );
+    fs::remove_file(taken).unwrap();
+    assert_eq!(close_together(&mut projects, &[0, 1]), Ok(()));
+    assert!(projects.iter().all(|p| p.root.as_os_str().is_empty()));
+}
+
+#[test]
+fn a_project_closes_with_its_worktrees_or_none_of_them_does() {
+    let (base, roots) = (fixture(), [fixture(), fixture(), fixture()]);
+    let mut projects = vec![Project::default()];
+    for (i, root) in roots.iter().enumerate() {
+        let mut p = Project::open(root).unwrap();
+        p.enable_recovery(&base, false, None).unwrap();
+        p.chat_mut().note = format!("idea {i}");
+        projects.push(p);
+    }
+    let left = |projects: &[Project]| {
+        let left = (1..projects.len()).filter(|&i| !projects[i].root.as_os_str().is_empty());
+        left.collect::<Vec<_>>()
+    };
+    projects[3].git_writing = true;
+    assert_eq!(projects[3].in_the_way(), Some("Git is still writing"));
+    assert_eq!(close_together(&mut projects, &[1, 3]), Err(3));
+    assert_eq!(left(&projects), [1, 2, 3]);
+    projects[3].git_writing = false;
+    // A copy that another window ended must not close the ones before it.
+    projects[3].flush_recovery(true).unwrap();
+    assert_eq!(close_together(&mut projects, &[1, 3]), Err(3));
+    assert_eq!(left(&projects), [1, 2, 3]);
+    let store = projects[3].drafts.as_ref().unwrap().store.clone();
+    store.lock().unwrap().closed = false;
+    drop(store);
+    projects[1].flush_recovery(false).unwrap();
+    assert_eq!(close_together(&mut projects, &[1, 3]), Ok(()));
+    assert_eq!(left(&projects), [2]);
+    for (i, root) in roots.iter().enumerate().filter(|(i, _)| *i != 1) {
+        let mut p = Project::open(root).unwrap();
+        assert_eq!(p.enable_recovery(&base, true, None).unwrap(), 1);
+        assert_eq!(p.chat().note, format!("idea {i}"));
+    }
+}
+
+#[test]
+fn the_question_about_closing_names_each_folder_with_unsaved_work() {
+    let project = |root: &str, linked: Option<&str>| Project {
+        root: root.into(),
+        linked: linked.map(|name| crate::group::tests::linked("/work/reef", name)),
+        ..Default::default()
+    };
+    let mut projects = [
+        Project::default(),
+        project("/work/reef", None),
+        project("/trees/one", Some("fix-tide")),
+        project("/work/shore", None),
+    ];
+    let mut gone = std::collections::BTreeSet::new();
+    let asked = |projects: &[Project], i| {
+        closing_question(projects, &crate::group::members(projects, i), &gone)
+    };
+    let (title, detail) = asked(&projects, 3);
+    assert_eq!(title, "Close /work/shore?");
+    assert!(detail.starts_with("Recovery copies, recent projects"));
+    let (title, detail) = asked(&projects, 1);
+    assert_eq!(title, "Close /work/reef and its worktrees?");
+    assert!(detail.starts_with("1 worktree closes with it: fix-tide."));
+    assert!(detail.contains("Recovery copies, recent projects"));
+    projects[2].chat_mut().note = "a private draft".into();
+    let (_, detail) = asked(&projects, 1);
+    assert!(detail.contains("\n\nreef · fix-tide: Draft recovery is off."));
+    assert!(!detail.contains("private") && !detail.contains("Recovery copies, recent"));
+    // A worktree closes alone, and the question says that.
+    let (title, detail) = asked(&projects, 2);
+    assert_eq!(title, "Close the worktree reef · fix-tide?");
+    assert!(detail.contains("The project stays open.") && detail.contains("/trees/one"));
+    // The caller has looked at the disk already, so nothing looks again.
+    gone.insert(2);
+    let which = crate::group::members(&projects, 1);
+    let (_, detail) = closing_question(&projects, &which, &gone);
+    assert!(detail.contains("\n\nreef · fix-tide: An open file is unavailable on disk."));
+}
+
+#[test]
+fn every_button_about_recovery_does_what_it_says() {
+    let (drafts, both) = (
+        Manage::Keep { layout: false },
+        Manage::Keep { layout: true },
+    );
+    for (layout, switch) in [(true, "Switch to drafts only"), (false, "Include layout")] {
+        assert_eq!(
+            recovery_answers(true, layout, false),
+            [
+                (switch, Manage::SwitchLayout),
+                ("Turn off and delete", Manage::Forget)
+            ]
+        );
+    }
+    assert_eq!(
+        recovery_answers(false, false, false),
+        [("Drafts only", drafts), ("Drafts + layout", both)]
+    );
+    assert_eq!(
+        recovery_answers(false, false, true),
+        [
+            ("Recover drafts only", drafts),
+            ("Recover drafts + layout", both),
+            ("Delete copies", Manage::Forget)
+        ]
+    );
 }
 
 #[test]
@@ -880,6 +1029,7 @@ pub(super) fn history_row(name: &str) -> crate::saved::Saved {
         title: "private prompt".into(),
         turns: 1,
         state: "ready",
+        modified: String::new(),
     }
 }
 
@@ -1067,19 +1217,19 @@ fn remembered_chats_stay_visible_across_pages_without_duplicates_or_archives() {
     drop(p);
     let mut p = Project::open(&root).unwrap();
     p.open_organization(&base, 12).unwrap();
-    assert!(p.saved_rows("").is_empty());
+    assert!(p.visible_saved("", false).is_empty());
     p.organized = ["first", "old", "archived"].map(history_row).to_vec();
-    let rows = p.saved_rows("");
+    let rows = p.visible_saved("", false);
     assert_eq!(
         rows.iter().map(|s| p.saved_label(s)).collect::<Vec<_>>(),
         ["Lagoon first", "Lagoon old"]
     );
-    assert_eq!(p.saved_rows("lagoon old").len(), 1);
+    assert_eq!(p.visible_saved("lagoon old", false).len(), 1);
     let i = p.restore(history_row("first"), vec![]);
     p.choose_chat(i);
-    assert_eq!(p.saved_rows("").len(), 1);
+    assert_eq!(p.visible_saved("", false).len(), 1);
     p.forget_organization(&base).unwrap();
-    assert!(p.saved_rows("").is_empty());
+    assert!(p.visible_saved("", false).is_empty());
     assert!(p.chat().pinned);
 }
 
@@ -1315,6 +1465,7 @@ fn an_agents_change_while_the_project_was_closed_loses_neither_version() {
         }
         let mut away = Returned {
             root: root.to_path_buf(),
+            linked: None,
             chat: next,
         };
         let on_disk = || fs::read_to_string(root.join("README.md")).unwrap();

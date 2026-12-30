@@ -26,7 +26,7 @@ live is part of the open data-location decision under
 | CFG-015 | Guided first-run setup | ✓ | 07 | Partially implemented |
 | CFG-016 | Health checks | ✓ | 12 | Partially implemented |
 | CFG-017 | Declared project checks |  | 14 | Planned |
-| CFG-018 | One project identity across worktrees and links |  | 09 | Planned |
+| CFG-018 | One project identity across worktrees and links |  | 09 | Partially implemented |
 
 ## CFG-001 · Layered settings with clear precedence
 
@@ -547,4 +547,9 @@ live is part of the open data-location decision under
      decided per path.
   3. Paths in tool results and events are canonical.
 - **Verification.** Unit test
-- **Stage.** 09 · **Status.** Planned · **Docs.** [Permissions and containment](../target-architecture.md#permissions-and-containment)
+- **Stage.** 09 · **Status.** Partially implemented: in Axio Desktop, an
+  open linked worktree is listed under its repository while the main
+  folder is open too, and the settings and trust of each path are left as
+  they were ([group tests](../../desktop/src/group.rs)). The command line
+  does not list worktrees this way, and statements 1 and 3 are later
+  work. · **Docs.** [Permissions and containment](../target-architecture.md#permissions-and-containment)

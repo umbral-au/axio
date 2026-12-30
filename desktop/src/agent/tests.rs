@@ -1073,6 +1073,47 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
 
 #[test]
 #[ignore = "requires locally built engine"]
+fn a_project_and_its_worktree_are_written_at_the_same_time() {
+    let base = fixture();
+    let mut projects = Vec::new();
+    for name in ["reef", "one"] {
+        let folder = base.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        if name == "one" {
+            crate::group::tests::link(&base.join("reef"), &folder, "tide");
+        }
+        projects.push(crate::group::tests::opened(&folder));
+    }
+    assert_eq!(crate::group::branch(&projects, 1), Some("tide"));
+    let data = [fixture(), fixture()];
+    for (p, data) in projects.iter_mut().zip(&data) {
+        assert!(p.allows_turn(Mode::Alone));
+        let made = format!("in {}\n", p.root.file_name().unwrap().display());
+        p.chat_mut().agent = alone_turn(
+            &p.root,
+            data,
+            serde_json::json!([
+                {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":made}}}
+            ]),
+            &[],
+        );
+        p.new_chat();
+        assert!(!p.allows_turn(Mode::Alone), "one writer for each folder");
+    }
+    assert!(projects.iter().all(|p| p.work.running()));
+    for p in &mut projects {
+        finish_alone(&mut p.work.chats[0].agent, |_| false);
+        let made = std::fs::read_to_string(p.root.join("made.txt")).unwrap();
+        assert_eq!(
+            made,
+            format!("in {}\n", p.root.file_name().unwrap().display())
+        );
+        assert!(p.allows_turn(Mode::Alone));
+    }
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
 fn same_project_review_is_exclusive_through_cancellation() {
     let (dir, data) = (fixture(), fixture());
     let mut p = crate::Project::open(&dir).unwrap();
