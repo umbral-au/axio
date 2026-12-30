@@ -527,7 +527,11 @@ ORC-029 is about coding agents that are not Axio's own.
 - **Depends on.** AUT-037
 - **Acceptance.**
   1. Desktop can ask which agents can run here, and what is missing for one
-     that cannot. Listing them never starts a program from the project.
+     that cannot. Listing and sending skip the project, enclosing
+     repositories and their linked checkouts, including links through
+     them. Opening home itself still permits the person's own programs. Launchers inherit
+     the filtered search path. A dialogue starts only after a successful
+     version check.
   2. A turn's record holds the agent's replies, steps, plan, questions and
      limits, and ends with a result. Codex warnings appear as plain notices
      beside the answer. A failed turn names its cause and the next step.
@@ -535,7 +539,9 @@ ORC-029 is about coding agents that are not Axio's own.
      once, for exactly the text that was shown. Once the turn was asked to
      stop, no approval, answer or added word is passed on. A read-only turn
      declines every request, and an agent that could still run a command
-     gets none.
+     gets none. Claude Code is asked to omit project settings and disable
+     hooks. Managed policy can still run hooks. Read only also disables
+     shell commands in custom skills and omits built-in Git instructions.
      One that works without asking ends when no window follows it and the
      user had not let it work on.
   4. No `AXIO_*` variable reaches the agent, and no known credential in
@@ -555,14 +561,26 @@ ORC-029 is about coding agents that are not Axio's own.
   injection
 - **Stage.** 14 · **Status.** Partially implemented: statements 1 to 7.
   Evidence, in `apps/cli/tests/cli/agent/`: 1 `list.rs` and `listed.rs`,
-  including `nothing_that_the_project_brings_along_is_asked` and
-  `listing_agents_skips_relative_search_paths`; 2 `turn.rs` with the record
+  including `nothing_that_the_project_brings_along_is_asked`,
+  `listing_filters_the_path_for_both_version_and_sign_in`,
+  `a_worktree_also_skips_the_main_checkouts_programs`,
+  `nested_repositories_skip_the_outer_repositorys_programs_too`,
+  `main_and_linked_checkouts_skip_each_others_programs`,
+  `listing_at_home_finds_the_same_program_as_a_turn`,
+  `a_repository_at_home_does_not_hide_an_installed_agent`,
+  `a_version_comes_from_the_agents_own_line_on_standard_output`,
+  `a_version_on_standard_error_cannot_start_a_turn`,
+  `a_failed_version_command_cannot_start_a_dialogue` and
+  `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
-  `a_codex_warning_reaches_the_turn_as_a_notice_only` and
+  `a_codex_warning_reaches_the_turn_as_a_notice_only`,
+  `settings_warnings_are_quoted_once_without_configuration_details` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
+  `only_read_only_turns_override_the_git_instructions_setting`,
+  `a_turn_that_may_only_read_declines_every_request_unseen`,
   `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on` and
   `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
-  4 `turn.rs` and
+  4 `turn.rs`, `a_cut_warning_drops_the_entire_last_word_before_filtering` and
   `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
   `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
   `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
@@ -571,7 +589,9 @@ ORC-029 is about coding agents that are not Axio's own.
   one that it finds when it starts, and keeps the agent's plan above the
   message box while it works: `apps/desktop/src/agent/other/tests.rs`.
   See `a_codex_warning_is_plain_text_beside_the_answer` in
-  `apps/desktop/src/agent/other/tests/notices.rs` for notices.
+  `apps/desktop/src/agent/other/tests/notices.rs` for notices. The same file
+  checks that retries leave room for Axio's notices and that a read-only
+  Claude Code turn names managed hooks.
   It also shows what such an agent asks to do, and hands it a yes, a no or a
   note. The user can also answer questions with choices and their own
   words or decline to answer. See `apps/desktop/tests/window/other_agents.rs`

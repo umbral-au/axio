@@ -64,7 +64,7 @@ fn opened() -> Script {
 }
 
 /// In the middle of a turn, with all of the start taken.
-fn working(access: Access) -> Script {
+pub(super) fn working(access: Access) -> Script {
     let mut script = open(access);
     script.send("go", access);
     script.greets();

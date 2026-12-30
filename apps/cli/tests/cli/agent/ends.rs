@@ -376,6 +376,7 @@ fn a_stop_after_the_answer_ends_what_still_runs_and_names_it() {
     // The agent was done, which a later stop does not change.
     assert_eq!(result(&events)["outcome"], "completed");
     assert_eq!(notices(&events), ["Still running, and ended: make watch."]);
+    assert_eq!(of(&events, "agent.notice")[0]["axio"], true);
     gone(&w);
 }
 
@@ -613,10 +614,22 @@ fn a_stop_while_the_agent_tells_its_version_leaves_its_end_open() {
     install(&w, "claude", &claude::whole("Never."));
     keep_the_version(&w);
     let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
-    marked(&w, "processes");
+    marked(&w, "asked");
     // Nothing waits for that program once it is told to end.
     let events = stop_and_say(&w, &mut turn, "unknown");
     assert_eq!(delivered(&events), ["not_arrived"]);
+    assert!(!w.0.join("agent/processes").exists());
+}
+
+#[test]
+fn a_stop_after_launch_before_the_agent_reads_ends_its_children() {
+    let w = Workspace::new();
+    let script = hold_with_child(Vec::new());
+    let mut turn = launch(&w, "codex", "review", &script);
+    marked(&w, "up");
+    let events = stop(&w, &mut turn);
+    assert_eq!(delivered(&events), ["not_arrived"]);
+    assert!(heard(&w).is_empty());
 }
 
 #[test]
@@ -746,7 +759,32 @@ fn an_agent_that_is_too_old_gets_no_message() {
         assert_eq!(delivered(&events), ["not_arrived"]);
         assert!(heard(&w).is_empty());
         gone(&w);
+        assert!(!w.0.join("agent/processes").exists(), "{program}");
     }
+}
+
+#[test]
+fn a_failed_version_command_cannot_start_a_dialogue() {
+    let w = Workspace::new();
+    put_script(
+        &file(&w.0.join("bin"), "claude"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '9.8.7 (Claude Code)'; exit 1; fi
+echo ran > launched
+"#,
+        r#"@echo off
+if "%~1"=="--version" (
+    echo 9.8.7 ^(Claude Code^)
+    exit /b 1
+)
+echo ran > launched
+"#,
+    );
+    let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
+    let events = turn.end();
+    failed(&events, "protocol");
+    assert!(!w.work().join("launched").exists());
+    assert_eq!(delivered(&events), ["not_arrived"]);
 }
 
 /// The lowest version is what the driver's promises rest on.
@@ -770,6 +808,7 @@ fn an_agent_whose_version_nobody_can_read_gets_no_message() {
         assert_eq!(delivered(&events), ["not_arrived"]);
         assert!(heard(&w).is_empty());
         gone(&w);
+        assert!(!w.0.join("agent/processes").exists(), "{program}");
     }
 }
 
@@ -800,53 +839,114 @@ fn a_turn_of_another_agent_has_the_folder_alone_even_to_read() {
 /// folder is not taken for one at work, and nobody is told a result.
 #[test]
 fn a_crash_of_the_turn_leaves_nothing_running() {
-    let up = |mut script: Vec<Value>| {
-        script.extend([
-            json!({"child": "stubborn"}),
-            json!({"mark": "up"}),
-            json!({"await": "never"}),
-        ]);
-        script
-    };
     let mut background = claude::open("default");
     background.extend([claude::background(&["make watch"]), claude::done()]);
-    for (greeted, script) in [
-        (false, up(Vec::new())),
-        (true, up(claude::greet()[..1].to_vec())),
-        (true, up(claude::greet())),
-        (true, up(working())),
-        (true, up(asking())),
-        (true, up(background)),
+    for script in [
+        claude::greet()[..1].to_vec(),
+        claude::greet(),
+        working(),
+        asking(),
+        background,
     ] {
-        let w = Workspace::new();
-        install(&w, "claude", &script);
-        if !greeted {
-            // The agent is told nothing before its version is known.
-            keep_the_version(&w);
-        }
-        let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
-        marked(&w, "up");
-        if !greeted {
-            marked(&w, "asked");
-        }
-        turn.child.kill().unwrap();
-        let events = turn.end();
-        assert!(of(&events, "result").is_empty());
-        gone(&w);
-        // The folder is free again, and the chat goes on from what is
-        // known of it. An agent that was told nothing has no conversation.
-        let mut again = if greeted {
-            claude::reopen("default")
-        } else {
-            fs::remove_file(w.0.join("agent/silent")).unwrap();
-            claude::open("default")
-        };
-        again.extend([claude::text("m1", "Here again."), claude::done()]);
-        install(&w, "claude", &again);
-        let mut about = about(&w, "claude", "review");
-        about["session"] = events[0]["session"].clone();
-        let mut next = begin(&w, "turn-2", &about, &[]);
-        let events = next.end();
-        assert_eq!(result(&events)["outcome"], "completed", "{}", next.errors());
+        crash_and_resume(true, &hold_with_child(script));
     }
+}
+
+#[test]
+fn a_crash_during_the_version_check_leaves_no_dialogue_to_resume() {
+    crash_and_resume(false, &hold_with_child(Vec::new()));
+}
+
+#[test]
+fn a_crash_after_launch_before_the_first_read_still_frees_the_folder() {
+    let w = Workspace::new();
+    let mut turn = launch(&w, "codex", "review", &hold_with_child(Vec::new()));
+    marked(&w, "up");
+    turn.child.kill().unwrap();
+    let events = turn.end();
+    assert!(of(&events, "result").is_empty());
+    gone(&w);
+    assert!(heard(&w).is_empty());
+    // Codex has not answered the greeting, so there is no thread to resume.
+    let mut again = codex::open();
+    again.push(codex::done("completed"));
+    install(&w, "codex", &again);
+    let mut about = about(&w, "codex", "review");
+    about["session"] = events[0]["session"].clone();
+    let mut next = begin(&w, "turn-2", &about, &[]);
+    let events = next.end();
+    assert_eq!(result(&events)["outcome"], "completed", "{}", next.errors());
+}
+
+fn crash_and_resume(greeted: bool, script: &[Value]) {
+    let w = Workspace::new();
+    install(&w, "claude", script);
+    if !greeted {
+        keep_the_version(&w);
+    }
+    let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
+    if greeted {
+        marked(&w, "up");
+    } else {
+        marked(&w, "asked");
+    }
+    turn.child.kill().unwrap();
+    let events = turn.end();
+    assert!(of(&events, "result").is_empty());
+    gone(&w);
+    if !greeted {
+        assert!(!w.0.join("agent/processes").exists());
+    }
+    // The folder is free again, and the chat goes on from what is
+    // known of it. An agent that was told nothing has no conversation.
+    let mut again = if greeted {
+        claude::reopen("default")
+    } else {
+        fs::remove_file(w.0.join("agent/silent")).unwrap();
+        claude::open("default")
+    };
+    again.extend([claude::text("m1", "Here again."), claude::done()]);
+    install(&w, "claude", &again);
+    let mut about = about(&w, "claude", "review");
+    about["session"] = events[0]["session"].clone();
+    let mut next = begin(&w, "turn-2", &about, &[]);
+    let events = next.end();
+    assert_eq!(result(&events)["outcome"], "completed", "{}", next.errors());
+}
+
+#[test]
+fn a_version_on_standard_error_cannot_start_a_turn() {
+    let w = Workspace::new();
+    put_script(
+        &file(&w.0.join("bin"), "claude"),
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '9.8.7 (Claude Code)' >&2; exit 0; fi\necho ran > launched\n",
+        "@echo off\nif not \"%~1\"==\"--version\" goto launch\n1>&2 echo 9.8.7 (Claude Code)\nexit /b 0\n:launch\necho ran > launched\n",
+    );
+    let mut turn = begin(&w, "turn-1", &about(&w, "claude", "read"), &[]);
+    let events = turn.end();
+    assert!(!w.work().join("launched").exists());
+    failed(&events, "protocol");
+    assert_eq!(delivered(&events), ["not_arrived"]);
+}
+
+#[test]
+fn a_silent_version_check_cannot_suggest_an_update() {
+    let w = Workspace::new();
+    install(&w, "claude", &[]);
+    keep_the_version(&w);
+    let mut turn = begin(
+        &w,
+        "turn-1",
+        &about(&w, "claude", "read"),
+        &[("AXIO_DEV_AGENT_START_MS", "700")],
+    );
+    let events = turn.end();
+    let end = failed(&events, "start_timeout");
+    assert!(
+        end["error"].as_str().unwrap().contains("version in time"),
+        "{end}"
+    );
+    assert!(!end["next"].as_str().unwrap().contains("update"));
+    assert_eq!(delivered(&events), ["not_arrived"]);
+    gone(&w);
 }

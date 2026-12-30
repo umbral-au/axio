@@ -65,25 +65,37 @@ fn claude_code_gets_these_arguments_and_no_others() {
         "Read,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode",
         "--strict-mcp-config",
     ];
-    let settings = ["--settings", r#"{"disableAllHooks":true}"#];
     for (access, more) in [
         (Access::Read, &reads[..]),
         (Access::Review, &["default"]),
         (Access::Alone, &["default"]),
     ] {
+        let settings = [
+            "--settings",
+            if access == Access::Read {
+                r#"{"disableAllHooks":true,"disableSkillShellExecution":true}"#
+            } else {
+                r#"{"disableAllHooks":true}"#
+            },
+        ];
         let wanted = [&every[..], more, &settings, &["--session-id", FRESH]].concat();
         assert_eq!(arguments(&setup(access)), wanted, "{access:?}");
     }
 }
 
 #[test]
-fn claude_code_uses_only_user_settings_and_never_runs_hooks() {
+fn claude_code_requests_user_settings_and_disables_unmanaged_hooks() {
     for access in Agent::ClaudeCode.accesses() {
         let args = arguments(&setup(*access));
         assert_eq!(given(&args, "--setting-sources"), Some("user"));
+        let settings: serde_json::Value =
+            serde_json::from_str(given(&args, "--settings").unwrap()).unwrap();
+        assert_eq!(settings["disableAllHooks"], true);
         assert_eq!(
-            given(&args, "--settings"),
-            Some(r#"{"disableAllHooks":true}"#)
+            settings
+                .get("disableSkillShellExecution")
+                .and_then(serde_json::Value::as_bool),
+            (*access == Access::Read).then_some(true)
         );
     }
 }
@@ -110,7 +122,10 @@ fn claude_code_gets_nothing_to_write_with_when_it_may_only_read() {
     // What the person's settings bring could write as well.
     assert!(reads.iter().any(|it| it == "--strict-mcp-config"));
     let settings = given(&reads, "--settings").unwrap();
-    assert_eq!(settings, r#"{"disableAllHooks":true}"#);
+    assert_eq!(
+        settings,
+        r#"{"disableAllHooks":true,"disableSkillShellExecution":true}"#
+    );
 }
 
 #[test]
@@ -236,6 +251,29 @@ fn versions_are_read_from_what_programs_print() {
         assert_eq!(version(printed).as_deref(), wanted, "{printed}");
     }
     assert_eq!(version(&format!("1.{}", "0".repeat(100))), None);
+}
+
+#[test]
+fn a_launch_needs_one_version_line_from_the_chosen_agent() {
+    for (agent, printed) in [
+        (Agent::ClaudeCode, "2.1.314 (Claude Code)"),
+        (Agent::Codex, "codex-cli 0.180.0"),
+    ] {
+        let answer = format!("made with 22.4.1\r\n{printed}\r\n");
+        assert_eq!(
+            agent.read_version(&answer).as_deref(),
+            Some(agent.lowest_version())
+        );
+        assert!(agent.read_version(&format!("{answer}{printed}")).is_none());
+        for wrong in [
+            "22.4.1",
+            "built with 22.4.1",
+            "codex-cli 9.2",
+            "9.foo (Claude Code)",
+        ] {
+            assert!(agent.read_version(wrong).is_none(), "{wrong}");
+        }
+    }
 }
 
 #[test]

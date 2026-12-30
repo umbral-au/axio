@@ -13,10 +13,16 @@ use `axio-protocol`. Its docs list
 what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It answers a request
 with exactly what was shown, for one action. A request that the agent did
-not describe in full cannot be allowed by hand. Claude Code uses only the
-person's settings, with hooks off in every mode. It skips the project's
-`CLAUDE.md`, rules, tool servers and skills, and anything the person set
-for that folder alone. A command allowed by the person's Codex rules or
+not describe in full cannot be allowed by hand.
+
+Axio asks Claude Code for user settings only and disables hooks in every
+mode. An organisation's managed hooks can still run. In Read only, Axio
+also asks Claude Code to skip the Git status snapshot and its built-in
+Git instructions, and to disable shell commands embedded in custom
+skills. Bundled and managed skills are exempt from that setting. These
+requests do not sandbox the process.
+
+A command allowed by the person's Codex rules or
 by a project they trust in Codex runs without a question and outside the
 sandbox. Codex therefore offers only Review actions and Work without asking.
 The [driver tests](../../crates/axio-agents/src/tests.rs) run whole turns
@@ -43,14 +49,28 @@ The process takes the turn's lock, opens the log and writes `turn.started`
 before it looks for the agent. It then locks the project folder alone, finds
 the [program](../../apps/cli/src/agent/program.rs) on the search path, passing over one
 that the project brings along, and refuses it if it is not the one the user
-agreed to. A turn may use the person's own programs if the project contains
-their whole home folder. The user's consent holds for the path that was
+agreed to. Listing and sending use the same search. Both skip empty and
+relative entries. They skip the project, every enclosing repository up to
+but excluding one that contains the home folder, and the main and linked
+checkouts of those repositories. When the opened folder is the home
+folder itself, the person's own programs there are available. Axio
+checks each step of up to 16 links and skips broken links.
+
+Launchers inherit the filtered search path for version, sign-in status
+and turn. On Windows Axio also disables the default current directory
+lookup. Axio checks the agent and the search folders, not every program
+in them. For example, if the person's own `bin/node` links into the
+project, a launcher can still run it. The user's consent holds for the path that was
 found. Axio checks where a link leads at every start. Its target can
 change outside the project, since agents update that way. The agent
 gets the user's environment without any `AXIO_*` variable and without those
-its driver names, which would tie it to an outer conversation. It has 60
-seconds to answer. An agent whose version is missing, unreadable or too old
-gets no message. It might lack the options that enforce the user's choice.
+its driver names, which would tie it to an outer conversation. The 60
+seconds to answer include the version check, which has at most 10 seconds.
+The command must succeed and print one version line for the chosen
+agent on standard output, such as `codex-cli 0.180.0` or
+`2.1.314 (Claude Code)`. A number in a diagnostic cannot start the
+dialogue. An older agent might lack the options that enforce the user's
+choice.
 Model and effort ids can contain ASCII letters, digits and `._:/@-[]`.
 They cannot start with `-`. The same applies to a Claude Code conversation
 id, since Windows may pass these arguments to a batch file.
@@ -96,11 +116,16 @@ and [filtered](../../apps/cli/src/agent/filter.rs) for credentials before it is 
 A name that would not stay the same, such as that of a model, is left out,
 and a conversation whose id would not ends the turn.
 
-Codex can send a `warning` before it names the conversation. Helpers can
-repeat it. The driver keeps one copy of the first visible line as an
-`agent.notice`, up to 200 characters including the label. Desktop shows
-the notice as plain text beside the reply. It never becomes a request,
-part of the answer or a message in the chat log.
+Codex can send a `warning` or `configWarning` before it names the conversation.
+The driver quotes the first visible line of the message or settings
+summary once, even if a helper repeats it. The `agent.notice` has at
+most 200 characters including the label. It drops incomplete words so
+the filter never gets part of a credential. After five distinct
+warnings in a turn, one more line says if Codex sent others. Desktop shows
+each notice as plain text beside the reply. It never becomes a request,
+part of the answer or a message in the chat log. Axio marks its own
+notices with `axio: true` so a flood of retries cannot hide what it
+declined or stopped.
 
 Stop interrupts the agent. If it is still running after 2 seconds, Axio
 asks its process group to stop and gives it 1 second before using force
@@ -139,9 +164,8 @@ run only if none of it can have run.
 
 [`axio agents --json`](../../apps/cli/src/agents.rs) writes one line for each agent that
 Axio knows: whether it can run, its version, how the user is signed in but
-never as whom, and what to do next. It skips relative search paths, programs
-in the working folder and links supplied by that folder, even when listing
-from home. An agent found only there has the state `inside_project`, so that
+never as whom, and what to do next. It uses the same search as a turn, including
+the exception for the home folder itself. An agent found only there has the state `inside_project`, so that
 nobody is told to install it. It asks only the programs themselves, in the
 home folder and for at most 10 seconds each, and reads none of their files.
 

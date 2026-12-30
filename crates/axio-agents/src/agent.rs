@@ -20,9 +20,10 @@ pub struct Launch {
     /// To be found on the person's search path.
     pub program: &'static str,
     pub arguments: Vec<String>,
-    /// Variables that must not reach the agent. Everything else must, as a
-    /// person may sign in or choose a provider through a variable.
+    /// Variables that must not reach the agent.
     pub remove: &'static [Variable],
+    /// These values replace any inherited ones for this launch alone.
+    pub set: &'static [(&'static str, &'static str)],
 }
 
 /// An environment variable, and why the agent must not get it.
@@ -138,19 +139,22 @@ impl Agent {
         }
     }
 
-    /// Starts it for one conversation. Claude Code goes only by the person's
-    /// own settings, with all hooks off. It skips the folder's rules, tool
-    /// servers, skills, helpers and `CLAUDE.md`, as well as what the person
-    /// keeps for that folder alone.
+    /// Starts one conversation. Ask Claude Code for user settings only,
+    /// skipping the project's settings and disabling hooks. An organisation's
+    /// managed hooks can still run.
     pub fn launch(self, setup: &Setup) -> Result<Launch, Unfit> {
         let arguments = match self {
             Self::ClaudeCode => claude_code_arguments(setup)?,
             Self::Codex => vec!["app-server".into()],
         };
-        Ok(self.command(arguments))
+        let mut launch = self.command(arguments);
+        if self == Self::ClaudeCode && setup.access == Access::Read {
+            launch.set = &[("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")];
+        }
+        Ok(launch)
     }
 
-    /// Prints its version, for [`version`].
+    /// Prints its version, for [`Self::read_version`].
     pub fn version_command(self) -> Launch {
         self.command(vec!["--version".into()])
     }
@@ -170,6 +174,7 @@ impl Agent {
         Launch {
             program: self.program(),
             arguments,
+            set: &[],
             remove: match self {
                 Self::ClaudeCode => OUTER_CLAUDE_CODE,
                 Self::Codex => OUTER_CODEX,
@@ -190,6 +195,30 @@ impl Agent {
             Self::ClaudeCode => "claude auth login",
             Self::Codex => "codex login",
         }
+    }
+
+    /// A single version line from this program. A runtime or a launcher
+    /// may also print its own version number.
+    pub fn read_version(self, printed: &str) -> Option<String> {
+        let printed = clean(printed);
+        let mut lines = printed
+            .lines()
+            .map(str::trim)
+            .filter_map(|line| match self {
+                Self::ClaudeCode => line.strip_suffix(" (Claude Code)"),
+                Self::Codex => line.strip_prefix("codex-cli "),
+            });
+        let word = lines.next()?;
+        if lines.next().is_some() || word.contains(char::is_whitespace) {
+            return None;
+        }
+        let value = version(word)?;
+        let base = value.split(['-', '+']).next()?;
+        let mut numbers = base.split('.');
+        for _ in 0..3 {
+            numbers.next()?.parse::<u64>().ok()?;
+        }
+        numbers.next().is_none().then_some(value)
     }
 
     /// The oldest version that keeps what the driver promises.
@@ -216,7 +245,8 @@ impl Agent {
     }
 
     /// What a turn of it can be. Claude Code has no tool then that runs a
-    /// command or changes a file, no helper, no hook and no tool server.
+    /// command or changes a file, no helper and no tool server. Managed
+    /// hooks are outside these limits.
     /// Codex keeps its commands, and one that a rule allows runs outside the
     /// sandbox without a request, so it is not there to only read.
     pub fn accesses(self) -> &'static [Access] {
@@ -310,14 +340,11 @@ pub fn version(printed: &str) -> Option<String> {
 /// stays false.
 const READERS: &str = "Read,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode";
 
-/// Whose settings Claude Code goes by: the person's, and nothing of the
-/// folder, as `-p` asks nobody whether to trust it. The hooks of a folder
-/// would run, its servers start and its rules count. This is the one place
-/// to open once a person can agree to them.
+/// Exclude project and local settings because `-p` asks nobody whether
+/// to trust the folder. Managed policy still applies.
 const SETTING_SOURCES: &str = "user";
 
-/// The word Claude Code has for an access. The person is asked in every
-/// one but the first, which changes nothing.
+/// The permission mode to request from Claude Code.
 pub(crate) fn permission_mode(access: Access) -> &'static str {
     match access {
         Access::Read => "plan",
@@ -343,11 +370,14 @@ fn claude_code_arguments(setup: &Setup) -> Result<Vec<String>, Unfit> {
         "--permission-mode",
         permission_mode(setup.access),
     ];
-    if setup.access == Access::Read {
+    let settings = if setup.access == Access::Read {
         // Planning alone still allows commands and the person's tool servers.
         arguments.extend(["--tools", READERS, "--strict-mcp-config"]);
-    }
-    arguments.extend(["--settings", r#"{"disableAllHooks":true}"#]);
+        r#"{"disableAllHooks":true,"disableSkillShellExecution":true}"#
+    } else {
+        r#"{"disableAllHooks":true}"#
+    };
+    arguments.extend(["--settings", settings]);
     let conversation = match &setup.resume {
         Some(old) => ("--resume", "conversation", Some(old)),
         None => ("--session-id", "conversation", Some(&setup.fresh)),

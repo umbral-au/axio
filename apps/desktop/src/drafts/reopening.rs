@@ -3,7 +3,7 @@
 use super::place::{Found, erase_copies, full, probe, rows};
 use super::*;
 use crate::storage::place::LIMIT;
-use crate::{Axio, Context, Window, decision, saved, work};
+use crate::{Axio, Context, Window, decision};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -149,6 +149,7 @@ impl Axio {
         p.linked = linked;
         p.check_recovery();
         self.add_project(p, window, cx);
+        self.list_chats(slot, cx);
         // Never take the window from someone who has started something else.
         if row.shown
             && self.index == 0
@@ -193,7 +194,6 @@ impl Axio {
         if let Some(row) = &row {
             self.projects[slot].left.clone_from(&row.chats);
         }
-        self.find_chats(slot, cx);
         if self.place.is_none() {
             self.place_turns(slot, window, cx);
             return slot;
@@ -209,32 +209,6 @@ impl Axio {
             self.resume_chat(slot, key, window, cx);
         }
         slot
-    }
-
-    // Lists the pinned chats and those the last window had open. Only a click
-    // opens one.
-    fn find_chats(&self, index: usize, cx: &mut Context<Self>) {
-        let p = &self.projects[index];
-        let (asked, root) = (p.wanted_chats(), p.root.clone());
-        if asked.is_empty() {
-            return;
-        }
-        let (keys, folder) = (asked.clone(), root.clone());
-        let found = cx.background_executor().spawn(async move {
-            let exe = work::executable().ok()?;
-            saved::selected(&exe, &folder, &keys).ok()
-        });
-        cx.spawn(async move |this, cx| {
-            let Some(found) = found.await else { return };
-            let _ = this.update(cx, |app, cx| {
-                let p = &mut app.projects[index];
-                if p.root == root {
-                    p.found_chats(&asked, found);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     fn keep_copies(&mut self, i: usize, keep: Keep, window: &mut Window, cx: &mut Context<Self>) {

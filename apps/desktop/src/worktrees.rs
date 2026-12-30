@@ -143,6 +143,7 @@ impl Axio {
                     app.refresh_branch(index, cx);
                 }
                 if group::relate(&mut app.projects, index, found, app.index) {
+                    app.list_chats(index, cx);
                     cx.notify();
                 }
             });

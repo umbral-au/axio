@@ -3,26 +3,42 @@
 use super::{Codex, Event, Limit, Output, Raw, Value, number, some};
 
 /// How many different warnings a turn shows. More would hide the turn.
-const WARNINGS: usize = 20;
+const WARNINGS: usize = 5;
 
 impl Codex {
     /// Warnings can come before the conversation is known. Helpers often
     /// repeat the same warning, so keep one copy of each line shown.
-    pub(super) fn warned(&mut self, params: &Value, out: &mut Output) {
-        let Some(message) = params["message"].as_str() else {
+    pub(super) fn warned(&mut self, method: &str, params: &Value, out: &mut Output) {
+        let Some(shown) = &mut self.warnings else {
             return;
         };
-        if self.warnings.len() == WARNINGS {
+        // Settings warnings also carry configuration details and a path.
+        let field = if method == "configWarning" {
+            "summary"
+        } else {
+            "message"
+        };
+        let Some(notice) = params[field]
+            .as_str()
+            .and_then(|words| Raw::quoted("Codex warns:", words))
+        else {
+            return;
+        };
+        if shown.contains(&notice) {
             return;
         }
-        let line = Raw::line(message);
-        if !line.unfiltered().is_empty() {
-            let notice = Raw::line(&format!("Codex warns: {}", line.unfiltered()));
-            if self.warnings.insert(notice.unfiltered().to_owned()) {
-                out.events.push(Event::Notice(notice));
-            }
+        if shown.len() == WARNINGS {
+            self.warnings = None;
+            return out.notice("Codex sent more warnings.");
         }
+        shown.push(notice.clone());
+        out.events.push(Event::Notice(notice));
     }
+}
+
+pub(super) fn said(label: &str, words: &str, out: &mut Output) {
+    let notice = Raw::quoted(label, words).unwrap_or_else(|| Raw::line(label));
+    out.events.push(Event::Notice(notice));
 }
 
 /// The windows of an allowance.

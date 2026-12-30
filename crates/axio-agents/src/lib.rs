@@ -13,13 +13,12 @@
 //!
 //! 1. Give [`Setup::folder`] with its links resolved, since a driver
 //!    compares paths only by their text.
-//! 2. Send nothing if the [`version`] is missing or [`Agent::is_too_old`]
-//!    returns true. Start the program of [`Agent::launch`] in that
-//!    folder, with the environment of the person's login shell. Take out
-//!    every variable of Axio's own and those the launch names, and nothing
-//!    else, because a person may sign in through a variable. The program
-//!    leads a process group of its own, so that what it started can be
-//!    ended with it.
+//! 2. Start a dialogue only if the version command succeeds and returns
+//!    a [`version`] that meets [`Agent::lowest_version`]. Run [`Agent::launch`]
+//!    in that folder with the checked search path. Remove Axio's own
+//!    variables and those in [`Launch::remove`], apply [`Launch::set`] and
+//!    preserve the person's other variables for sign-in. The program leads
+//!    its own process group so its children can be ended with it.
 //! 3. Call [`Driver::start`]. Here and later, keep what the events of an
 //!    [`Output`] say first, so that a conversation is known before anything
 //!    is sent to it. Then write each of [`Output::messages`] to the agent
