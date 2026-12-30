@@ -11,13 +11,10 @@ use super::{Workspace, ask, fixture};
 #[cfg(unix)]
 #[path = "agent/list.rs"]
 mod list;
-#[cfg(unix)]
 #[path = "agent/program.rs"]
 mod program;
-#[cfg(unix)]
 #[path = "agent/scripts.rs"]
 mod scripts;
-#[cfg(unix)]
 #[path = "agent/turn.rs"]
 mod turn;
 
