@@ -17,6 +17,7 @@ struct AtWork {
     project: String,
     chat: String,
     stance: &'static str,
+    other: bool,
     alone: bool,
     asks: bool,
     queued: bool,
@@ -31,6 +32,7 @@ impl AtWork {
             project,
             chat: chat.label(),
             stance: agent.stance(),
+            other: agent.choice.agent.is_some(),
             alone,
             asks: agent.reviewing() && !alone || agent.asks().is_some(),
             queued: !chat.follow_ups.is_empty(),
@@ -60,7 +62,14 @@ fn question(agents: &[AtWork], terminals: bool) -> (String, String) {
         );
     }
     if agents.iter().any(|a| a.alone) {
-        detail.push_str(" An agent that works without asking goes on changing files and running commands. Your deny rules still apply.");
+        detail.push_str(
+            " An agent that works without asking goes on changing files and running commands.",
+        );
+        if agents.iter().any(|a| a.other) {
+            detail.push_str(" Axio’s deny rules apply only to its own agent.");
+        } else {
+            detail.push_str(" Your deny rules still apply.");
+        }
     }
     if agents.iter().any(|a| a.queued) {
         detail.push_str(" Queued messages are not sent.");
@@ -418,6 +427,7 @@ mod tests {
             project: project.into(),
             chat: "Check the tide table".into(),
             stance,
+            other: false,
             alone,
             asks,
             queued: false,
@@ -447,6 +457,51 @@ mod tests {
             "Open terminals will close",
         ] {
             assert!(detail.contains(present), "{present}: {detail}");
+        }
+    }
+
+    fn other(mode: agent::Mode) -> AtWork {
+        let data = project::fixture();
+        let (dir, engine) = agent::tests::left_by_other(&data, mode, None, &[]);
+        let mut chat = Chat::default();
+        chat.agent.attach(&dir).unwrap();
+        let row = AtWork::new("shore".into(), &chat).unwrap();
+        drop(engine);
+        row
+    }
+
+    #[test]
+    fn another_agent_can_act_without_asking_in_review() {
+        let row = other(agent::Mode::Review);
+        assert_eq!(row.stance, "asks before some actions");
+        assert!(row.asks && !row.alone);
+    }
+
+    #[test]
+    fn another_agent_keeps_to_read_only_itself() {
+        let row = other(agent::Mode::ReadOnly);
+        assert_eq!(row.stance, "keeps to Read only itself");
+        assert!(!row.asks && !row.alone);
+    }
+
+    #[test]
+    fn axios_deny_rules_apply_only_to_its_own_agent() {
+        let own = || agent("reef", "works without asking", true, false);
+        assert!(
+            question(&[own()], false)
+                .1
+                .contains("Your deny rules still apply.")
+        );
+        for rows in [
+            vec![other(agent::Mode::Alone)],
+            vec![own(), other(agent::Mode::Alone)],
+        ] {
+            let text = question(&rows, false).1;
+            assert!(!text.contains("Your deny rules still apply."), "{text}");
+            assert!(
+                text.contains("Axio’s deny rules apply only to its own agent."),
+                "{text}"
+            );
         }
     }
 

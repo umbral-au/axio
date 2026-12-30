@@ -186,6 +186,12 @@ impl Agent {
             "waits before its next change"
         } else if self.alone() {
             "works without asking"
+        } else if self.choice.agent.is_some() {
+            if self.reviewing() {
+                "asks before some actions"
+            } else {
+                "keeps to Read only itself"
+            }
         } else if self.reviewing() {
             "asks before each action"
         } else {
