@@ -51,7 +51,7 @@ pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";
 pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
 
 /// The most web searches one message from the user may lead to.
-pub const SEARCHES: u32 = 5;
+pub use axio_protocol::model::SEARCHES;
 
 /// The most bytes of an error response read to classify it.
 const ERROR_LIMIT: usize = 16 * 1024;

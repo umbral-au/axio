@@ -67,3 +67,14 @@ fn picture_limits_are_stable() {
     use super::picture::*;
     assert_eq!((EACH_PROMPT, SIDE, BYTES), (5, 1568, 1_500_000));
 }
+
+#[test]
+fn the_reasoning_scale_and_credential_states_are_stable() {
+    use super::model::*;
+    assert_eq!(
+        LEVELS,
+        ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    );
+    assert_eq!((SET, MISSING, NONE), ("set", "missing", "none"));
+    assert_eq!(SEARCHES, 5);
+}

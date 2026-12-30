@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{path::Path, sync::Arc};
 
 /// The engine's levels, in increasing order.
-const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+use axio_protocol::model::{self, LEVELS};
 /// The providers that accept an id their list lacks. ChatGPT and custom
 /// endpoints refuse one.
 use axio_protocol::provider::KEY_PROVIDERS as OPEN;
@@ -171,8 +171,10 @@ impl Catalogue {
                 _ => return Err(BAD),
             };
             let needs = match v["credentials"].as_str() {
-                Some("set" | "none") => None,
-                Some("missing") => Some(v["key_variable"].as_str().unwrap_or("Its key").into()),
+                Some(model::SET | model::NONE) => None,
+                Some(model::MISSING) => {
+                    Some(v["key_variable"].as_str().unwrap_or("Its key").into())
+                }
                 _ => return Err(BAD),
             };
             let aliases = v["aliases"]
@@ -398,7 +400,10 @@ impl Plan {
                 "{why} Choose another model or switch web search off."
             ));
         }
-        self.detail += "\nWeb search: on, at most 5 searches for this message";
+        self.detail += &format!(
+            "\nWeb search: on, at most {} searches for this message",
+            model::SEARCHES
+        );
         if plan {
             self.detail += ". They use up your ChatGPT plan";
         }

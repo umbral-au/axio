@@ -31,13 +31,13 @@ impl Level {
 
     pub fn name(self) -> &'static str {
         match self {
-            Level::Off => "off",
-            Level::Minimal => "minimal",
-            Level::Low => "low",
-            Level::Medium => "medium",
-            Level::High => "high",
-            Level::Xhigh => "xhigh",
-            Level::Max => "max",
+            Level::Off => axio_protocol::model::OFF,
+            Level::Minimal => axio_protocol::model::MINIMAL,
+            Level::Low => axio_protocol::model::LOW,
+            Level::Medium => axio_protocol::model::MEDIUM,
+            Level::High => axio_protocol::model::HIGH,
+            Level::Xhigh => axio_protocol::model::XHIGH,
+            Level::Max => axio_protocol::model::MAX,
         }
     }
 
