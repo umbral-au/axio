@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn a_turn_whose_project_is_not_open_leads_to_it() {
         let data = project::fixture();
-        let (chat, _engine) = at_work(&data, Some(Mode::Review), true);
+        let (chat, engine) = at_work(&data, Some(Mode::Review), true);
         let turn = chat.agent.latest_id;
         let away = [meanwhile::Returned {
             root: "/work/shore".into(),
@@ -407,5 +407,6 @@ mod tests {
         assert!(
             matches!(row.cmd, Command::Activity(crate::activity::Command::Returned(id)) if id == turn)
         );
+        engine.unlock().unwrap();
     }
 }

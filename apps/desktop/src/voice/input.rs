@@ -332,6 +332,7 @@ pub fn workspace_status(projects: &[Project], selected: usize) -> String {
 #[cfg(feature = "voice-local")]
 #[test]
 fn status_counts_only_this_window_and_reports_the_selected_turn() {
+    let data = project::fixture();
     let mut projects = [Project::default(), Project::default()];
     assert_eq!(
         workspace_status(&projects, 1),
@@ -360,12 +361,12 @@ fn status_counts_only_this_window_and_reports_the_selected_turn() {
         workspace_status(&projects, 1),
         "Window · 0 running · This chat · idle"
     );
-    let data = project::fixture();
-    let (chat, _engine) = state::tests::at_work(&data, None, false);
+    let (chat, engine) = state::tests::at_work(&data, None, false);
     assert!(chat.agent.running());
     *projects[1].chat_mut() = chat;
     assert_eq!(
         workspace_status(&projects, 1),
         "Window · 0 running · This chat · Can’t tell"
     );
+    engine.unlock().unwrap();
 }
