@@ -169,6 +169,13 @@ def hidden_dependencies(manifests):
 
 
 class PackageTests(unittest.TestCase):
+    def test_protocol_has_no_dependencies(self):
+        manifest = ROOT / "crates/axio-protocol/Cargo.toml"
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        for table in (data, data.get("workspace", {}), *data.get("target", {}).values()):
+            for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                self.assertFalse(table.get(kind), kind)
+
     def test_every_local_dependency_has_its_own_path(self):
         files, _ = repository()
         manifests = {posixpath.dirname(path): tomllib.loads(data) for path, data in files.items()
@@ -266,7 +273,7 @@ class AreaTests(unittest.TestCase):
 
     def test_risky_changes_need_a_mac(self):
         for path in (
-            "crates/axio-protocol/src/token.rs",
+            "crates/axio-protocol/src/token.rs", "crates/axio-protocol/src/tool.rs",
             "crates/axio-runtime/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
             "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",

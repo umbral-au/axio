@@ -102,7 +102,9 @@ impl Account {
         let mut found = Self::default();
         for line in list.lines() {
             let mut words = line.split_whitespace();
-            if words.next() != Some("chatgpt") || words.next() != Some("account") {
+            if words.next() != Some(axio_protocol::provider::CHATGPT)
+                || words.next() != Some("account")
+            {
                 continue;
             }
             let number = words.next().map(str::to_owned);
@@ -155,7 +157,7 @@ fn in_system_store() -> bool {
     if !cfg!(target_os = "macos") {
         return cfg!(windows);
     }
-    let kept = api_key::tool(&["auth", "storage", "chatgpt"])
+    let kept = api_key::tool(&["auth", "storage", axio_protocol::provider::CHATGPT])
         .and_then(|mut tool| tool.stdin(Stdio::null()).output());
     kept.is_ok_and(|out| out.stdout.starts_with(b"keychain"))
 }
@@ -222,7 +224,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut args = vec!["auth", "login", "chatgpt", "--app"];
+        let mut args = vec!["auth", "login", axio_protocol::provider::CHATGPT, "--app"];
         args.extend(account.as_deref());
         match login(&args).and_then(|mut tool| Attempt::start(&mut tool)) {
             Ok(attempt) => {
@@ -325,7 +327,7 @@ impl Axio {
     fn sign_out(&mut self, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.tell("Signing out of ChatGPT…");
         let work = cx.background_executor().spawn(async move {
-            let mut args = vec!["auth", "logout", "chatgpt"];
+            let mut args = vec!["auth", "logout", axio_protocol::provider::CHATGPT];
             args.extend(account.as_deref());
             let mut tool = api_key::tool(&args)?;
             tool.stdin(Stdio::null()).stderr(Stdio::piped()).output()
@@ -398,21 +400,28 @@ mod tests {
     #[test]
     fn a_failure_is_told_in_the_tools_words_unless_they_name_a_command() {
         let engine = include_str!("../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
-        for (said, shown) in [
+        for (said, shared, producer, shown) in [
             (
                 "ChatGPT plan access was not granted. Check your account and workspace permissions.",
+                axio_protocol::words::GRANT,
+                "Err(GRANT)",
                 "ChatGPT plan access was not granted. Check your account and workspace permissions.",
             ),
             (
                 "The ChatGPT account changed. Select the model again before sending.",
+                axio_protocol::words::CHANGED,
+                "Err(CHANGED)",
                 "The ChatGPT account changed, so nothing was saved. For a second account, choose “Use another account”.",
             ),
             (
                 "That ChatGPT account is unavailable. Check axio auth list.",
+                axio_protocol::words::MISSING,
+                "Err(MISSING)",
                 "ChatGPT sign-in did not finish. Nothing was changed. Try again.",
             ),
         ] {
-            assert!(engine.contains(said), "{said}");
+            assert_eq!(said, shared);
+            assert!(engine.contains(producer), "{said}");
             assert_eq!(reason(&format!("An earlier notice.\n{said}\n\n")), shown);
         }
         assert_eq!(reason(""), UNFINISHED);

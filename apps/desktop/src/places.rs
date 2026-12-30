@@ -7,32 +7,33 @@ pub fn reject() -> io::Error {
 }
 
 pub fn data_dir() -> io::Result<PathBuf> {
+    use axio_protocol::folder;
     let from_env = |s: &str| {
         std::env::var_os(s)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(path) = from_env("AXIO_DIR") {
+    if let Some(path) = from_env(folder::DIR_VARIABLE) {
         return path.is_absolute().then_some(path).ok_or_else(reject);
     }
     #[cfg(windows)]
     {
-        Ok(from_env("LOCALAPPDATA")
+        Ok(from_env(folder::LOCAL_APP_DATA)
             .filter(|v| v.is_absolute())
             .ok_or_else(reject)?
-            .join("axio"))
+            .join(folder::NAME))
     }
     #[cfg(unix)]
     {
-        Ok(from_env("XDG_DATA_HOME")
+        Ok(from_env(folder::XDG_DATA_HOME)
             .filter(|p| p.is_absolute())
             .or_else(|| {
                 from_env("HOME")
                     .filter(|p| p.is_absolute())
-                    .map(|p| p.join(".local/share"))
+                    .map(|p| p.join(folder::LOCAL_SHARE))
             })
             .ok_or_else(reject)?
-            .join("axio"))
+            .join(folder::NAME))
     }
 }
 

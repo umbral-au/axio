@@ -2,9 +2,9 @@ use super::super::tests::{left_behind, whole_turn};
 use super::super::{Agent, Mode};
 #[cfg(unix)]
 use super::left::WEEK;
-use super::lock::START;
 use super::*;
 use crate::project::fixture;
+use axio_protocol::folder::START;
 use serde_json::json;
 #[cfg(unix)]
 use std::process::Command;
@@ -1361,4 +1361,15 @@ mod whole_turns {
         // SAFETY: signal 0 only asks whether the process exists.
         unsafe { libc::kill(pid, 0) == -1 }
     }
+}
+
+#[test]
+fn answer_and_stop_use_the_shared_file_names() {
+    use axio_protocol::folder::{ANSWER_PREFIX, STOP};
+    let data = fixture();
+    let run = made(&data);
+    run.answer(7, &json!({"request":7,"allow":false})).unwrap();
+    assert!(run.file(&format!("{ANSWER_PREFIX}7")).is_file());
+    run.stop().unwrap();
+    assert!(run.file(STOP).is_file());
 }

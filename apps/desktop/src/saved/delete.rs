@@ -43,7 +43,7 @@ pub enum Outcome {
 
 /// Whether the file `sessions/ID.extension` is not there.
 fn missing(data: &Path, id: &str, extension: &str) -> bool {
-    let sessions = data.join("sessions");
+    let sessions = data.join(axio_protocol::folder::SESSIONS);
     let file = sessions.join(format!("{id}.{extension}"));
     let found = file.symlink_metadata();
     sessions.is_dir() && found.is_err_and(|e| e.kind() == ErrorKind::NotFound)
@@ -156,7 +156,7 @@ pub fn delete(exe: &Path, data: &Path, root: &Path, id: &str, contents: &Content
 /// Has the CLI remove what is left of deletions that were cut off, if there
 /// are any. It does that before every command on sessions.
 pub fn finish(exe: &Path, data: &Path) {
-    let left = std::fs::read_dir(data.join("sessions"));
+    let left = std::fs::read_dir(data.join(axio_protocol::folder::SESSIONS));
     let mut names = left.into_iter().flatten().flatten().map(|e| e.file_name());
     if names.any(|name| Path::new(&name).extension() == Some("deleting".as_ref())) {
         let _ = selected(exe, data, &[fingerprint(b"")]);

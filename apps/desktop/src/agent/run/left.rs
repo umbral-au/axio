@@ -1,7 +1,8 @@
 // The folders of turns that no window follows, and how long they stay.
-use super::lock::{Lock, START, State};
+use super::lock::{Lock, State};
 use super::{about, folder, free, runs};
 use crate::disk;
+use axio_protocol::folder::{PRESENCE, RECORD, RUNS, START};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -13,7 +14,7 @@ pub(super) const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// The folders of the turns that no window follows, oldest first.
 pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
-    if !data.join("runs").try_exists()? {
+    if !data.join(RUNS).try_exists()? {
         return Ok(Vec::new());
     }
     let runs = runs(data)?;
@@ -33,7 +34,7 @@ pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
     }
     dirs.sort();
     dirs.retain(|dir| {
-        let followed = disk::read(&dir.join("desktop")).is_ok_and(|file| !free(&file));
+        let followed = disk::read(&dir.join(PRESENCE)).is_ok_and(|file| !free(&file));
         !followed && !discard(dir)
     });
     Ok(dirs)
@@ -43,7 +44,7 @@ pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
 // sent, and a week later also one that this version cannot read.
 fn discard(dir: &Path) -> bool {
     let about = about(dir).ok();
-    let record = dir.join("record").try_exists().unwrap_or(true);
+    let record = dir.join(RECORD).try_exists().unwrap_or(true);
     let sent = record || about.as_ref().is_some_and(|a| !a.known);
     if sent && about.is_some_and(|a| a.known) {
         return false;

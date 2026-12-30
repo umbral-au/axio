@@ -3,6 +3,7 @@
 //! never input to the decision reader.
 use super::*;
 use crate::redact::Redactor;
+use axio_protocol::answer::NATIVE_LIMIT as ANSWER_LIMIT;
 use axio_runtime::folders;
 use std::path::Component;
 use std::{process, thread};
@@ -11,9 +12,6 @@ use std::{process, thread};
 /// It is longer than commands and the result may take together, since
 /// nothing else ends the engine once Desktop has gone.
 const STOP_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5000 });
-
-/// The longest answer. Escaping can double its note.
-const ANSWER_LIMIT: usize = 2 * NOTE_LIMIT + 128;
 
 /// Takes over the folder of the turn `id` and treats the end of the user's
 /// session as a request to stop.
@@ -29,8 +27,7 @@ pub(super) fn open(places: &Places, id: &str) -> io::Result<Arc<Folder>> {
 }
 
 /// What a turn says when another one has the folder.
-pub(crate) const BUSY: &str = "Another turn is working in this folder. Wait until it is done or stop it, then \
-                    try again.";
+pub(crate) use axio_protocol::words::BUSY;
 
 /// Takes the folder the turn works in, `alone` when the turn may change files
 /// there, until this process and its commands have ended.
@@ -71,7 +68,7 @@ pub(crate) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result
             }
             stop.request();
             thread::sleep(STOP_LIMIT);
-            process::exit(130);
+            process::exit(i32::from(exit::INTERRUPTED));
         })
         .map(drop)
 }
@@ -181,7 +178,7 @@ fn deny(reason: &str) -> Verdict {
 }
 
 pub(super) use crate::review_text::{DECLINED, NOTED};
-use crate::review_text::{INVISIBLE, NOTE_LIMIT, PREVIEW_LIMIT, TOO_LONG, note, visible};
+use crate::review_text::{INVISIBLE, PREVIEW_LIMIT, TOO_LONG, note, visible};
 
 pub(super) fn local(files: &Files, raw: &str) -> bool {
     let path = Path::new(raw);
@@ -302,7 +299,7 @@ pub(super) fn review(
         // Nobody can have answered a question that was not asked.
         return Err(Stop::Input);
     }
-    let mut event = json!({"type":"desktop.review", "request":request, "call_id":call_id,
+    let mut event = json!({"type":EventName::DesktopReview.name(), "request":request, "call_id":call_id,
         "tool":name,"path":target});
     match shorten(&text, PREVIEW_LIMIT) {
         (_, 0) => event["preview"] = text.into(),

@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+use axio_protocol::{model, provider::CHATGPT};
 use axio_runtime::places::Places;
 use axio_runtime::settings::Endpoint;
 use serde_json::{Value, json};
@@ -118,7 +119,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     {
         return report(
             2,
-            &crate::launcher::hint(if name == "chatgpt" {
+            &crate::launcher::hint(if name == CHATGPT {
                 "Run axio auth login chatgpt to load eligible models."
             } else {
                 "No provider has that name. Run axio providers to list them."
@@ -227,7 +228,7 @@ fn listing(provider_filter: Option<&str>) -> Result<Listing, u8> {
         &provider::is_set,
         &saved,
     );
-    if requested("chatgpt") {
+    if requested(CHATGPT) {
         models::add_plan(&mut rows);
     }
     let listed = rows.len();
@@ -277,12 +278,12 @@ pub(crate) fn providers_main(args: impl Iterator<Item = OsString>) -> u8 {
         Err(code) => return code,
     };
     let mut names = providers(&listing.endpoints);
-    if !names.contains(&"chatgpt")
+    if !names.contains(&CHATGPT)
         && listing.rows[..listing.listed]
             .iter()
-            .any(|row| row.provider == "chatgpt")
+            .any(|row| row.provider == CHATGPT)
     {
-        names.push("chatgpt");
+        names.push(CHATGPT);
     }
     let width = names
         .iter()
@@ -316,9 +317,9 @@ pub(crate) fn providers_main(args: impl Iterator<Item = OsString>) -> u8 {
             }
         };
         let availability = match (endpoint.is_some_and(|endpoint| endpoint.local), &variable) {
-            _ if name == "chatgpt" && endpoint.is_some() => "unavailable",
+            _ if name == CHATGPT && endpoint.is_some() => "unavailable",
             (true, _) if key_set => "local",
-            _ if name == "chatgpt" && endpoint.is_none() => "authenticated",
+            _ if name == CHATGPT && endpoint.is_none() => "authenticated",
             (_, None) => "no key",
             (_, Some(_)) if key_set => "authenticated",
             (_, Some(_)) => "needs key",
@@ -369,11 +370,11 @@ pub(crate) fn providers_main(args: impl Iterator<Item = OsString>) -> u8 {
 fn object(row: &Row, chosen: bool) -> Value {
     let per_million = |picodollars: u64| picodollars as f64 / 1e6;
     let credentials = match (&row.key, row.key_set) {
-        (None, true) if row.provider == "chatgpt" => "set",
-        (None, false) if row.provider == "chatgpt" => "missing",
-        (None, _) => "none",
-        (Some(_), true) => "set",
-        (Some(_), false) => "missing",
+        (None, true) if row.provider == CHATGPT => model::SET,
+        (None, false) if row.provider == CHATGPT => model::MISSING,
+        (None, _) => model::NONE,
+        (Some(_), true) => model::SET,
+        (Some(_), false) => model::MISSING,
     };
     json!({
         "spec": row.spec,

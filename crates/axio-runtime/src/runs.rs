@@ -86,15 +86,12 @@ use crate::places::Places;
 use crate::session::feature;
 use crate::storage::{self, Access};
 
-/// The layout of the folder of a turn that Axio's own agent runs.
-pub const FORMAT: u64 = 1;
-/// The layout of the folder of a turn that another agent runs.
-pub const AGENT_FORMAT: u64 = 2;
+use axio_protocol::folder::{self, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, RUNS, START};
+pub use axio_protocol::folder::{AGENT_FORMAT, FORMAT};
+
 /// How often a turn looks for an answer or a request to stop.
 pub const POLL: Duration = Duration::from_millis(100);
 
-/// Room for the longest prompt with every byte escaped.
-const ABOUT_LIMIT: u64 = 1024 * 1024;
 const ANOTHER_VERSION: &str =
     "a different version of Axio made this turn, so this one cannot run it";
 const KEEP_LIMIT: u64 = 64;
@@ -103,8 +100,6 @@ const NAME_LIMIT: usize = 100;
 /// The most parts of a command the user entered, and the longest part.
 const COMMAND_PARTS: usize = 64;
 const PART_LIMIT: usize = 4096;
-/// Far longer than an engine takes to start.
-const START: Duration = Duration::from_secs(60);
 
 /// Who decides about an action that would change something.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -117,9 +112,6 @@ pub enum Mode {
     /// gone, the turn itself, if the user chose that as they quit.
     Alone,
 }
-
-/// The name of the folder that holds every turn's own.
-const RUNS: &str = "runs";
 
 /// The folder that holds every turn's own, which file tools stay out of so
 /// that a model cannot read a turn's record or answer its questions.
@@ -347,7 +339,7 @@ fn shown(dir: &Path, listed: &Value) -> io::Result<Vec<Picture>> {
     let changed = || refuse("a picture of this turn is missing or damaged");
     let mut found = Vec::with_capacity(listed.len());
     for (index, entry) in listed.iter().enumerate() {
-        let path = dir.join(format!("picture-{}", index + 1));
+        let path = dir.join(format!("{PICTURE_PREFIX}{}", index + 1));
         let bytes = read(&path, pictures::BYTES as u64)
             .map_err(|_| changed())?
             .ok_or_else(changed)?;
@@ -416,16 +408,16 @@ impl Run {
         let dir = runs.join(id);
         folder(&runs)?;
         folder(&dir)?;
-        let about = read(&dir.join("about"), ABOUT_LIMIT)?.ok_or_else(incomplete)?;
+        let about = read(&dir.join(folder::ABOUT), ABOUT_LIMIT)?.ok_or_else(incomplete)?;
         let about = serde_json::from_slice(&about).map_err(|_| incomplete())?;
         Ok((dir, about))
     }
 
     fn take(dir: PathBuf, about: &Value) -> io::Result<Run> {
         let mode = match about["mode"].as_str() {
-            Some("read") => Mode::Read,
-            Some("review") => Mode::Review,
-            Some("alone") => Mode::Alone,
+            Some(folder::READ) => Mode::Read,
+            Some(folder::REVIEW) => Mode::Review,
+            Some(folder::ALONE) => Mode::Alone,
             _ => return Err(incomplete()),
         };
         let web_search = match &about["web_search"] {
@@ -441,7 +433,7 @@ impl Run {
         let prompt = about["prompt"].as_str().ok_or_else(incomplete)?.to_owned();
         // Before anything slow, or a window that attaches now could take
         // the turn for one that never started.
-        let lock = lock(&dir.join("lock"))?;
+        let lock = lock(&dir.join(folder::LOCK))?;
         Ok(Run {
             _lock: lock,
             pictures: shown(&dir, &about["pictures"])?,
@@ -495,13 +487,13 @@ impl Run {
         let gone = |path: &Path| {
             fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
         };
-        fs::symlink_metadata(self.dir.join("stop")).is_ok() || gone(&self.dir)
+        fs::symlink_metadata(self.dir.join(folder::STOP)).is_ok() || gone(&self.dir)
     }
 
     /// Whether a Desktop follows the turn. When that cannot be told, the
     /// answer is yes, so an action waits rather than runs.
     pub fn attended(&self) -> bool {
-        let file = match storage::open(&self.dir.join("desktop"), Access::Existing) {
+        let file = match storage::open(&self.dir.join(folder::PRESENCE), Access::Existing) {
             Ok(file) => file,
             Err(error) => return error.kind() != io::ErrorKind::NotFound,
         };
@@ -516,7 +508,7 @@ impl Run {
         // A Desktop that leaves says so before it lets go of its place, and one
         // that comes waits for the place before it removes `keep`. So this
         // holds it until the end.
-        let place = storage::open(&self.dir.join("desktop"), Access::Lock);
+        let place = storage::open(&self.dir.join(folder::PRESENCE), Access::Lock);
         if let Ok(place) = &place
             && matches!(place.try_lock(), Err(TryLockError::WouldBlock))
         {
@@ -542,7 +534,7 @@ impl Run {
     /// The last question Desktop had seen when the user let the turn work
     /// on. A choice that cannot be read is no choice.
     fn kept(&self) -> Option<u64> {
-        let bytes = read(&self.dir.join("keep"), KEEP_LIMIT).ok()??;
+        let bytes = read(&self.dir.join(folder::KEEP), KEEP_LIMIT).ok()??;
         let text = std::str::from_utf8(&bytes).ok()?;
         let seen = text.strip_prefix("{\"seen\":")?.strip_suffix("}\n")?;
         let seen: u64 = seen.parse().ok()?;
@@ -562,14 +554,14 @@ impl Run {
         if !self.chosen(request) {
             return Ok(false);
         }
-        let Ok(place) = storage::open(&self.dir.join("desktop"), Access::Lock) else {
+        let Ok(place) = storage::open(&self.dir.join(folder::PRESENCE), Access::Lock) else {
             return Ok(false);
         };
         // One may have come and gone since.
         if place.try_lock().is_err() || !self.chosen(request) || self.stopping() {
             return Ok(false);
         }
-        let path = self.dir.join(format!("answer-{request}"));
+        let path = self.dir.join(format!("{ANSWER_PREFIX}{request}"));
         let mut answer = match storage::open(&path, Access::New) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
             answer => answer?,
@@ -679,7 +671,7 @@ pub fn all(data: &Path) -> io::Result<Vec<Seen>> {
 }
 
 fn sent(dir: &Path) -> Option<Sent> {
-    let about = read(&dir.join("about"), ABOUT_LIMIT).ok()??;
+    let about = read(&dir.join(folder::ABOUT), ABOUT_LIMIT).ok()??;
     let about: Value = serde_json::from_slice(&about).ok()?;
     let at = about["started"].as_u64().map(Duration::from_millis);
     let understood = understood(&about);
@@ -735,7 +727,7 @@ impl Seen {
     }
 
     pub fn state(&self) -> State {
-        match storage::open(&self.dir.join("lock"), Access::Read) {
+        match storage::open(&self.dir.join(folder::LOCK), Access::Read) {
             Ok(file) => self.held(&file),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 // Desktop deletes the folder once it has read how a turn ended.
@@ -779,17 +771,17 @@ impl Seen {
 
     /// What the engine has printed so far.
     pub fn record(&self) -> io::Result<File> {
-        storage::open(&self.dir.join("record"), Access::Read)
+        storage::open(&self.dir.join(folder::RECORD), Access::Read)
     }
 
     /// Whether question `request` has an answer, of whatever kind.
     pub fn answered(&self, request: u64) -> bool {
-        fs::symlink_metadata(self.dir.join(format!("answer-{request}"))).is_ok()
+        fs::symlink_metadata(self.dir.join(format!("{ANSWER_PREFIX}{request}"))).is_ok()
     }
 
     /// Whether the turn was asked to stop.
     pub fn stopping(&self) -> bool {
-        fs::symlink_metadata(self.dir.join("stop")).is_ok()
+        fs::symlink_metadata(self.dir.join(folder::STOP)).is_ok()
     }
 
     /// Asks the turn to stop, as Desktop does. Its engine ends its commands,

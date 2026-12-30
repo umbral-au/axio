@@ -49,11 +49,10 @@ pub use undo::{
 pub use withheld::{Withheld, rule_path};
 
 /// The tool names, as the model calls them.
-pub const READ: &str = "read_file";
-pub const EDIT: &str = "edit_file";
-pub const WRITE: &str = "write_file";
-pub const FIND: &str = "find_files";
-pub const SEARCH: &str = "search_files";
+pub use axio_protocol::tool::{
+    EDIT_FILE as EDIT, FIND_FILES as FIND, READ_FILE as READ, SEARCH_FILES as SEARCH,
+    WRITE_FILE as WRITE,
+};
 
 /// The largest file the tools read or change, and the largest content a
 /// write accepts. Files are held whole while a tool runs.

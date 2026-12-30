@@ -1,6 +1,7 @@
 // Where a turn's folder is, who may open it, and how a file in it is made or
 // replaced.
 use crate::drafts;
+use axio_protocol::folder::{DIR_VARIABLE, RUNS};
 use std::{
     fs::{self, File},
     io,
@@ -11,7 +12,7 @@ use std::{
 
 /// The data folder `cmd` will use, where the engine looks for its turn.
 pub fn data(cmd: &Command) -> io::Result<PathBuf> {
-    match cmd.get_envs().find(|(name, _)| *name == "AXIO_DIR") {
+    match cmd.get_envs().find(|(name, _)| *name == DIR_VARIABLE) {
         Some((_, Some(dir))) => Ok(dir.into()),
         // A test must never reach the user's own folder.
         _ if cfg!(test) => Err(io::Error::other("Give this engine an AXIO_DIR.")),
@@ -38,7 +39,7 @@ pub(super) fn folder(path: &Path, mask: u32) -> io::Result<()> {
 pub(super) fn runs(data: &Path) -> io::Result<PathBuf> {
     let data = data.canonicalize()?;
     folder(&data, 0o022)?;
-    Ok(data.join("runs"))
+    Ok(data.join(RUNS))
 }
 
 pub(super) fn make(path: &Path) -> io::Result<()> {

@@ -74,12 +74,15 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
 # overwrite, start or end something and holds those that a Mac can check later.
 RISKY = {
     "sign-in and keys": (
+        "crates/axio-protocol/src/provider.rs",
+        "crates/axio-protocol/src/words.rs",
         "crates/axio-protocol/src/token.rs",
         "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
         "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",
         "apps/cli/src/saved.rs",
     ),
     "starting and stopping processes": (
+        "crates/axio-protocol/src/tool.rs",
         "crates/axio-runtime/src/background/", "crates/axio-io/src/cancel.rs",
         "crates/axio-io/src/process/", "crates/axio-runtime/src/shell/",
         "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",

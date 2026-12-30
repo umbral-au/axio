@@ -27,7 +27,7 @@ use crate::{Cancel, Runtime};
 use axio_io::Wake;
 
 /// The tool's name in declarations and calls.
-pub const NAME: &str = "shell";
+pub use axio_protocol::tool::SHELL as NAME;
 /// The timeout of a call that sets none.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
 /// The longest timeout a call may set.
@@ -42,7 +42,7 @@ pub const MARKER: &str = "AXIO";
 
 /// The variables Axio's provider credentials come from. Commands do not
 /// receive them unless the user allows one by name.
-const WITHHELD: [&str; 3] = crate::provider::CLOUD_KEYS;
+const WITHHELD: [&str; 3] = axio_protocol::provider::CLOUD_KEYS;
 
 /// The variables a command receives.
 #[derive(Clone, Debug)]

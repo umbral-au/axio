@@ -254,7 +254,7 @@ fn browser(url: &str, cancel: &Cancel) -> Result<(), &'static str> {
         cmd.arg("url.dll,FileProtocolHandler");
         cmd
     };
-    for key in axio_runtime::provider::CLOUD_KEYS {
+    for key in axio_protocol::provider::CLOUD_KEYS {
         command.env_remove(key);
     }
     let mut child = command

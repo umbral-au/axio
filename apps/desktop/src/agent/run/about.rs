@@ -1,16 +1,13 @@
 // What a turn's folder says about its turn.
 use super::super::Mode;
 use crate::{disk, pictures::Picture};
+use axio_protocol::folder::{self, ABOUT_LIMIT, FORMAT};
 use serde_json::{Value, json};
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-
-const FORMAT: u64 = 1;
-// Room for the longest prompt with every byte escaped.
-const ABOUT_LIMIT: u64 = 1024 * 1024;
 
 /// What the folder says about its turn.
 pub struct About {
@@ -37,9 +34,9 @@ impl About {
         json!({
             "format": FORMAT,
             "mode": match self.mode {
-                Mode::ReadOnly => "read",
-                Mode::Review => "review",
-                Mode::Alone => "alone",
+                Mode::ReadOnly => folder::READ,
+                Mode::Review => folder::REVIEW,
+                Mode::Alone => folder::ALONE,
             },
             "prompt": self.prompt,
             "pictures": pictures.iter().map(|p| json!({
@@ -62,9 +59,9 @@ impl About {
         let known = v["format"] == FORMAT;
         Ok(Self {
             mode: match v["mode"].as_str() {
-                Some("read") => Mode::ReadOnly,
-                Some("review") => Mode::Review,
-                Some("alone") => Mode::Alone,
+                Some(folder::READ) => Mode::ReadOnly,
+                Some(folder::REVIEW) => Mode::Review,
+                Some(folder::ALONE) => Mode::Alone,
                 _ if known => return Err(damaged()),
                 _ => Mode::Review,
             },
@@ -93,7 +90,7 @@ impl About {
 
 pub(super) fn about(dir: &Path) -> io::Result<About> {
     let mut bytes = Vec::new();
-    disk::read(&dir.join("about"))?
+    disk::read(&dir.join(folder::ABOUT))?
         .take(ABOUT_LIMIT)
         .read_to_end(&mut bytes)?;
     About::read(&bytes)
