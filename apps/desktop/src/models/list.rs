@@ -476,7 +476,7 @@ impl Axio {
         let choice = choice.clone();
         let label = choice.label();
         // The notice shows about 80 characters without scrolling.
-        let said = if agent.search_ends(&before) {
+        let said = if agent.chose_model(&before) {
             let ended = format!("Web search is off now: {label} pays for it in another way.");
             dropped.map_or(ended.clone(), |dropped| format!("{ended} {dropped}"))
         } else {

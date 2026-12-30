@@ -148,6 +148,7 @@ impl areas::Act for Command {
         .filter(|s| !s.is_empty());
         Some(Held {
             search,
+            voice_chat: app.voice_chat(),
             ..Held::default()
         })
     }
@@ -250,7 +251,7 @@ impl Axio {
             Command::New | Command::NewHere => {
                 let from = self.index;
                 let here = matches!(cmd, Command::NewHere);
-                self.index = group::start_chat(&mut self.projects, from, here);
+                self.index = group::start_chat(&mut self.projects, from, here, held.voice_chat);
                 if self.index != from {
                     self.display(window, cx);
                 }

@@ -30,6 +30,8 @@ pub struct Held {
     pub row: Option<(String, bool)>,
     /// The words in the search of the chats.
     pub search: Option<String>,
+    /// The recording's destination before switching chats stops the microphone.
+    pub voice_chat: Option<(usize, usize)>,
 }
 
 impl Command {
