@@ -2,13 +2,14 @@
 //! approves nothing, and nobody answers it for the user.
 use super::other::Helper;
 use super::*;
-use axio_protocol::answer::WORDS;
+use axio_protocol::{answer::WORDS, token};
 
 /// The most questions at once, and the most choices for one.
 const MOST: usize = 4;
 pub const CHOICES: usize = 8;
 // The turn's process cuts its texts at 16 KiB, and says so with a mark.
 const LONG: usize = 16 * 1024 + "…".len();
+const SHORT: usize = 500;
 
 #[derive(Debug, Hash)]
 pub struct Questions {
@@ -81,6 +82,22 @@ impl Asked {
         })
     }
 
+    // The turn's process applies the same checks to words in an answer.
+    fn secret(words: &str) -> bool {
+        let mut parts = words.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
+        parts.any(token::secret) || token::private_keys(words) != words
+    }
+
+    fn invalid(words: &str) -> Option<&'static str> {
+        if words.len() > WORDS {
+            return Some("Your answer is over 4,096 bytes. Shorten it.");
+        }
+        if !review_text::visible(words, true) {
+            return Some("Your answer has a character that does not show. Remove it.");
+        }
+        None
+    }
+
     fn said(&self) -> &str {
         self.words.trim()
     }
@@ -126,18 +143,40 @@ impl Asked {
         }
     }
 
-    // The same question with what `answer` says, if that is one to it.
-    fn with(&self, answer: &Value) -> Option<Self> {
-        let mut given = self.clone();
-        for option in &mut given.options {
-            option.chosen = false;
+    // How the answer reads, in the order of the choices on screen.
+    fn told(&self, answer: &Value) -> Option<String> {
+        let fields = answer.as_object()?;
+        if fields.keys().any(|it| it != "options" && it != "text") {
+            return None;
         }
-        for at in answer["options"].as_array()? {
-            given.choose(usize::try_from(at.as_u64()?).ok()?);
+        let options = answer["options"].as_array()?;
+        if options.len() > 1 && !self.many {
+            return None;
         }
-        let words = answer["text"].as_str().filter(|_| self.free);
-        given.words = words.unwrap_or_default().into();
-        (given.problem().is_none() && given.reply() == *answer).then_some(given)
+        let mut chosen = [false; CHOICES];
+        for option in options {
+            let at = usize::try_from(option.as_u64()?).ok()?;
+            if at >= self.options.len() || std::mem::replace(&mut chosen[at], true) {
+                return None;
+            }
+        }
+        let mut said = Vec::new();
+        for (choice, selected) in self.options.iter().zip(chosen) {
+            if selected {
+                said.push(one_line(&choice.label, SHORT));
+            }
+        }
+        match &answer["text"] {
+            Value::Null => {}
+            Value::String(words) if words.is_empty() => {}
+            Value::String(words)
+                if self.free && Self::invalid(words).is_none() && !Self::secret(words) =>
+            {
+                said.push(words.clone());
+            }
+            _ => return None,
+        }
+        (!said.is_empty()).then(|| said.join(", "))
     }
 
     fn reply(&self) -> Value {
@@ -183,10 +222,9 @@ impl Questions {
     /// Each question with what the user said to it, unless `reply` is no
     /// answer to these.
     pub(super) fn told(&self, reply: &Value) -> Option<String> {
-        const SHORT: usize = 500;
         let refused = serde_json::json!({"request": self.request, "allow": false});
-        let given: Vec<_> = if *reply == refused {
-            self.all.iter().map(|_| None).collect()
+        let answers = if *reply == refused {
+            None
         } else {
             let answers = reply["answers"].as_array()?;
             if answers.len() != self.all.len()
@@ -194,23 +232,17 @@ impl Questions {
             {
                 return None;
             }
-            let given = self.all.iter().zip(answers);
-            let given = given.map(|(asked, answer)| asked.with(answer).map(Some));
-            given.collect::<Option<_>>()?
+            Some(answers)
         };
-        let told = self.all.iter().zip(given).map(|(asked, given)| {
-            let said = given.map_or_else(
-                || "No answer".into(),
-                |given| {
-                    let chosen = given.options.iter().filter(|it| it.chosen);
-                    let mut said: Vec<_> = chosen.map(|it| one_line(&it.label, SHORT)).collect();
-                    said.extend((!given.said().is_empty()).then(|| given.said().into()));
-                    said.join(", ")
-                },
-            );
-            format!("{}\n{said}", one_line(&asked.text, SHORT))
-        });
-        Some(told.collect::<Vec<_>>().join("\n\n"))
+        let mut told = Vec::new();
+        for (at, asked) in self.all.iter().enumerate() {
+            let said = match answers {
+                Some(answers) => asked.told(&answers[at])?,
+                None => "No answer".into(),
+            };
+            told.push(format!("{}\n{said}", one_line(&asked.text, SHORT)));
+        }
+        Some(told.join("\n\n"))
     }
 
     /// Whether the one on screen is the last.
@@ -323,6 +355,27 @@ mod tests {
         assert_eq!(chosen(&many), [true, true]);
         many.choose(0);
         assert_eq!(chosen(&many), [false, true]);
+    }
+
+    #[test]
+    fn another_windows_answer_takes_the_same_text_as_the_process() {
+        let question = Questions::sample(1, true);
+        for text in [Value::Null, json!(""), json!(" two words ")] {
+            let answer = json!({"request":1, "answers":[{"options":[0], "text":text}]});
+            let shown = question.told(&answer).unwrap();
+            if let Some(words) = text.as_str() {
+                assert!(shown.ends_with(words));
+            }
+        }
+        for text in [
+            json!(" "),
+            json!(1),
+            json!("x".repeat(WORDS + 1)),
+            json!(format!("sk-{}", "a0".repeat(12))),
+        ] {
+            let answer = json!({"request":1, "answers":[{"options":[0], "text":text}]});
+            assert!(question.told(&answer).is_none());
+        }
     }
 
     #[test]

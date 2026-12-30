@@ -1728,6 +1728,19 @@ fn a_question_between_actions_cannot_undo_a_refusal() {
 }
 
 #[test]
+fn a_choice_in_another_order_is_the_same_answer() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let answer = json!({"request":1,"answers":[{"options":[1]},{"options":[1,0]}]});
+    std::fs::write(turn.dir.join("answer-1"), format!("{answer}\n")).unwrap();
+    turn.chat.agent.pump();
+    assert!(turn.chat.agent.questions().is_none());
+    assert!(turn.shown().contains("Tides, Boats"));
+    turn.says(asks(2, json!({})));
+    assert!(!turn.broken() && turn.chat.agent.pending_review().is_some());
+}
+
+#[test]
 fn a_reply_that_the_turns_process_refuses_is_no_answer() {
     let mut turn = Turn::new(Mode::Review);
     let good = |n: u64| json!({"request":n,"answers":[{"options":[1]},{"options":[0,1]}]});
