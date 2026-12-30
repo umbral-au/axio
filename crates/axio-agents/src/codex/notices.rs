@@ -2,6 +2,9 @@
 
 use super::{Codex, Event, Limit, Output, Raw, Value, number, some};
 
+/// How many different warnings a turn shows. More would hide the turn.
+const WARNINGS: usize = 20;
+
 impl Codex {
     /// Warnings can come before the conversation is known. Helpers often
     /// repeat the same warning, so keep one copy of each line shown.
@@ -9,6 +12,9 @@ impl Codex {
         let Some(message) = params["message"].as_str() else {
             return;
         };
+        if self.warnings.len() == WARNINGS {
+            return;
+        }
         let line = Raw::line(message);
         if !line.unfiltered().is_empty() {
             let notice = Raw::line(&format!("Codex warns: {}", line.unfiltered()));
