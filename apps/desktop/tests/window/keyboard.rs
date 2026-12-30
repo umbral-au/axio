@@ -268,8 +268,10 @@ async fn answers(
             until(handle, cx, "the change of cards", asked(then)).await;
             kept.harmless(handle, cx, "a card went away").await;
             if let Some(then) = then {
-                // Reading takes a while, so only where the kind of card changes.
-                if next != Some(asks) {
+                // Reading takes a while, so where the kind of card stays the same
+                // only once, for a command that takes the place of another.
+                let commands = !asks && next == Some(false);
+                if next != Some(asks) || commands && kept.file.is_none() {
                     ready(handle, cx).await;
                     kept.harmless(handle, cx, "another card could be answered")
                         .await;
