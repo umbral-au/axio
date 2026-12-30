@@ -727,7 +727,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         ));
         let mut actions = Vec::new();
         if !answer.text.is_empty() {
-            actions.push(Run::link("Copy", format!("axio:copy/{i}")));
+            actions.push(Run::link("Copy", format!("axio:copy/{}", answer.id)));
         }
         if i == last
             && let Some(href) = chat.agent.changes_link()
@@ -799,7 +799,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 Piece::Text(text) => {
                     // The links count the code blocks of the whole answer.
                     let first = codes;
-                    let blocks = reply(text, |n| format!("axio:code/{i}/{}", first + n));
+                    let blocks = reply(text, |n| format!("axio:code/{}/{}", answer.id, first + n));
                     codes += blocks.iter().filter(|b| b.kind == Kind::Code).count();
                     out.extend(blocks);
                 }

@@ -201,8 +201,9 @@ impl Axio {
                     }
                     return;
                 }
-                (Some("copy"), Some(i), None) => {
-                    return self.act(Command::Chats(chats::Command::CopyAnswer(i)), window, cx);
+                (Some("copy"), Some(turn), None) => {
+                    let command = chats::Command::CopyAnswer(turn as u64);
+                    return self.act(Command::Chats(command), window, cx);
                 }
                 (Some("doctor"), None, None) => {
                     return self.act(Command::Terminal(terminal::Command::Doctor), window, cx);
@@ -247,10 +248,11 @@ impl Axio {
                     cx.notify();
                     return;
                 }
-                (Some("code"), Some(i), Some(n)) => chat
+                (Some("code"), Some(turn), Some(n)) => chat
                     .agent
                     .history
-                    .get(i)
+                    .iter()
+                    .find(|answer| answer.id == turn as u64)
                     .and_then(|answer| transcript::code_in(answer, n)),
                 (Some("saved-code"), Some(i), Some(n)) => {
                     if chat.saved_code_link(i, n) != href {
@@ -266,7 +268,8 @@ impl Axio {
             if let Some(code) = code {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
                 self.tell("Code copied");
-                self.mark_copied(href.to_owned(), a.filter(|_| name == Some("code")));
+                let turn = a.filter(|_| name == Some("code")).map(|turn| turn as u64);
+                self.mark_copied(href.to_owned(), turn);
                 cx.notify();
             }
             return;

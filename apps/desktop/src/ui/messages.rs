@@ -5,26 +5,26 @@ use super::*;
 pub(crate) struct Copied {
     chat: (usize, usize),
     link: String,
-    // The reply by its number, and how long it was.
-    reply: Option<(usize, usize)>,
+    // The turn of the reply, and how long that was.
+    reply: Option<(u64, usize)>,
 }
 
 impl Copied {
     pub(crate) fn new(
         chat: (usize, usize),
         link: String,
-        reply: Option<usize>,
+        turn: Option<u64>,
         turns: &[agent::Answer],
     ) -> Self {
-        let reply = reply.and_then(|i| Some((i, turns.get(i)?.text.len())));
+        let turn = turn.and_then(|turn| turns.iter().find(|it| it.id == turn));
+        let reply = turn.map(|it| (it.id, it.text.len()));
         Self { chat, link, reply }
     }
 
     /// The link, while its chat is on screen and the reply hasn't grown.
     pub(crate) fn link(&self, chat: (usize, usize), turns: &[agent::Answer]) -> Option<&str> {
-        let grew =
-            |(i, length): (usize, usize)| turns.get(i).is_none_or(|it| it.text.len() != length);
-        (self.chat == chat && !self.reply.is_some_and(grew)).then_some(&self.link)
+        let same = |reply| turns.iter().any(|it| (it.id, it.text.len()) == reply);
+        (self.chat == chat && self.reply.is_none_or(same)).then_some(&self.link)
     }
 }
 
@@ -34,10 +34,10 @@ pub(super) struct Said {
 }
 
 impl Axio {
-    pub(crate) fn mark_copied(&mut self, link: String, reply: Option<usize>) {
+    pub(crate) fn mark_copied(&mut self, link: String, turn: Option<u64>) {
         let chat = (self.index, self.project().selected);
         let turns = &self.project().chat().agent.history;
-        self.notice.copied = Some(Copied::new(chat, link, reply, turns));
+        self.notice.copied = Some(Copied::new(chat, link, turn, turns));
     }
 
     pub(super) fn copied(&self) -> Option<&str> {

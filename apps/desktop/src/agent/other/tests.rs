@@ -2599,3 +2599,16 @@ fn the_seconds_of_a_slow_start_do_not_rebuild_the_conversation() {
     assert!(turn.shown().contains("Starting… 13 s"));
     assert_eq!(drawn(&turn), before);
 }
+
+#[test]
+fn a_copy_link_names_the_turn_and_not_its_place() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.item("started", 1, json!({"type":"message","text":""}));
+    turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"```\nebb\n```"}));
+    let id = turn.chat.agent.latest_id;
+    assert_ne!(id, 0);
+    assert_eq!(turn.links(), [format!("axio:copy/{id}")]);
+    let blocks = crate::transcript::blocks(&turn.chat, false);
+    let code = blocks.iter().find_map(|b| b.href.clone());
+    assert_eq!(code, Some(format!("axio:code/{id}/0")));
+}

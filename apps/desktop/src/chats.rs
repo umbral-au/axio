@@ -45,7 +45,7 @@ pub enum Command {
     Restore(usize, String),
     Refresh,
     Manage,
-    CopyAnswer(usize),
+    CopyAnswer(u64),
     CopySession,
     Project(usize),
     CloseProject,
@@ -292,11 +292,12 @@ impl Axio {
                 }
                 self.end_message_search();
             }
-            Command::CopyAnswer(i) => {
-                if let Some(a) = self.project().chat().agent.history.get(i) {
+            Command::CopyAnswer(turn) => {
+                let turns = &self.project().chat().agent.history;
+                if let Some(a) = turns.iter().find(|a| a.id == turn) {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(a.text.clone()));
                     self.tell("Reply copied");
-                    self.mark_copied(format!("axio:copy/{i}"), Some(i));
+                    self.mark_copied(format!("axio:copy/{turn}"), Some(turn));
                 }
             }
             Command::CopySession => {
