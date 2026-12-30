@@ -144,7 +144,7 @@ impl areas::Act for Command {
                     || !app
                         .picker
                         .as_ref()
-                        .is_some_and(|p| p.creating == Some(*owner))
+                        .is_some_and(|p| p.creating() == Some(*owner))
                     || app.field.text() != *path =>
             {
                 return None;
@@ -254,10 +254,10 @@ impl Axio {
             }
             Command::GoToLine => self.open_go_to(window, cx),
             Command::GoToSymbol => self.open_outline(window, cx),
-            Command::NewFolder => self.open_naming(crate::Command::Files(cmd), window, cx),
-            Command::QuickOpen | Command::New => {
-                self.open_picker(crate::Command::Files(cmd), window, cx)
+            Command::New | Command::NewFolder => {
+                self.open_naming(crate::Command::Files(cmd), window, cx)
             }
+            Command::QuickOpen => self.open_picker(crate::Command::Files(cmd), window, cx),
             Command::EditLines(action, target) => {
                 let text = self.document.text();
                 match project::lines::plan(&text, &target.path, target.selection, action) {

@@ -1097,7 +1097,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let enter_path = |cx: &mut AsyncApp, path: &str| {
         handle
             .update(cx, |app, w, cx| {
-                assert_eq!(app.picker.as_ref().unwrap().creating, Some(app.index));
+                assert_eq!(app.picker.as_ref().unwrap().creating(), Some(app.index));
                 app.field.set(
                     path,
                     (14, "New file path"),

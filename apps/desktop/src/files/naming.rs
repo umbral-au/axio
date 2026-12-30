@@ -6,6 +6,7 @@ use std::borrow::Cow;
 // What the open path field is for. Only this field can start its command.
 #[derive(Clone, PartialEq)]
 pub enum Naming {
+    File(usize),
     Folder(usize),
     Move(usize, Target),
 }
@@ -13,6 +14,7 @@ pub enum Naming {
 impl Naming {
     pub fn from_command(cmd: &crate::Command, project: usize) -> Option<Self> {
         match cmd {
+            crate::Command::Files(Command::New) => Some(Self::File(project)),
             crate::Command::Files(Command::NewFolder) => Some(Self::Folder(project)),
             crate::Command::Files(Command::MoveTo(owner, target, _)) => {
                 Some(Self::Move(*owner, target.clone()))
@@ -26,6 +28,11 @@ impl Naming {
             return None;
         }
         match self {
+            Self::File(owner) => Some((
+                format!("Create {path}"),
+                "Empty file",
+                crate::Command::Files(Command::Create(*owner, path.into())),
+            )),
             Self::Folder(owner) => Some((
                 format!("Create {path}"),
                 "Folder",
@@ -54,6 +61,7 @@ impl Naming {
 impl List for Naming {
     fn title(&self, _: &Axio) -> Cow<'static, str> {
         match self {
+            Self::File(_) => "New file",
             Self::Folder(_) => "New folder",
             Self::Move(..) => "Rename or move file",
         }
@@ -62,6 +70,7 @@ impl List for Naming {
 
     fn field(&self) -> (i32, &'static str) {
         match self {
+            Self::File(_) => (14, "New file path"),
             Self::Folder(_) => (20, "New folder path"),
             Self::Move(..) => (21, "New path for this file"),
         }
@@ -69,7 +78,7 @@ impl List for Naming {
 
     fn caret(&self, text: &str) -> Option<usize> {
         Some(match self {
-            Self::Folder(_) => text.encode_utf16().count(),
+            Self::File(_) | Self::Folder(_) => text.encode_utf16().count(),
             Self::Move(..) => Self::cursor(text),
         })
     }
@@ -80,6 +89,7 @@ impl List for Naming {
 
     fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
         match self {
+            Self::File(_) => "Enter a file name or a project path in an existing folder.",
             Self::Folder(_) => "Enter a folder name or a path inside an existing folder.",
             Self::Move(..) => "Enter a new name, or a project path in an existing folder.",
         }
@@ -87,6 +97,7 @@ impl List for Naming {
 
     fn returns(&self) -> Option<&'static str> {
         Some(match self {
+            Self::File(_) => "↵  Open",
             Self::Folder(_) => "↵  Create",
             Self::Move(..) => "↵  Review move",
         })
@@ -102,6 +113,13 @@ impl List for Naming {
 }
 
 impl Picker {
+    pub(crate) fn creating(&self) -> Option<usize> {
+        match self.shown::<Naming>()? {
+            (Naming::File(owner), _) => Some(*owner),
+            _ => None,
+        }
+    }
+
     pub(crate) fn fill_naming(&mut self, query: &str) {
         let Some((naming, rows)) = self.shown_mut::<Naming>() else {
             return;
@@ -117,7 +135,7 @@ impl Picker {
 }
 
 impl Axio {
-    pub(crate) fn new_path_prefix(&self, window: &Window, cx: &App) -> String {
+    fn new_path_prefix(&self, window: &Window, cx: &App) -> String {
         let focused = self.file_browser.focused_index(window, cx);
         let folder = self.project().new_file_folder(focused);
         if folder.as_os_str().is_empty() {
@@ -141,7 +159,7 @@ impl Axio {
         };
         let initial = match &naming {
             Naming::Move(_, target) => target.path.clone(),
-            Naming::Folder(_) => self.new_path_prefix(window, cx),
+            Naming::File(_) | Naming::Folder(_) => self.new_path_prefix(window, cx),
         };
         self.show_list(naming, &initial, back, window, cx);
     }
