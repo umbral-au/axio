@@ -59,7 +59,7 @@ impl Answer {
 
     pub(super) fn report(&mut self, context: Option<Fullness>) {
         self.context = context;
-        self.reported = true;
+        self.counted = true;
     }
 }
 
@@ -84,7 +84,7 @@ impl Agent {
         let next = self.choice.model.as_ref().or(self.default.as_ref())?;
         let same = |turn: &&Answer| turn.model() == Some(next.as_str());
         last = Some(last).filter(same)?;
-        if self.running() && !last.reported {
+        if self.running() && !last.counted {
             last = turns.next().filter(same)?;
         }
         last.context

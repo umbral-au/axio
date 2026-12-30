@@ -210,7 +210,7 @@ pub struct Answer {
     // How full the last report says that the model's window is.
     context: Option<Fullness>,
     // Whether this turn has sent a report, also one that says nothing.
-    reported: bool,
+    counted: bool,
     // The confirmed model and level, then those the engine reports.
     pub used: String,
     root: PathBuf,
