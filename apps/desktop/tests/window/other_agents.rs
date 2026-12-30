@@ -610,7 +610,10 @@ async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
             assert_eq!(outlives, cfg!(unix), "{shown}");
         })
         .unwrap();
-    // The app has removed the folder by now, and `run` does so too.
+    // The app has removed the folder by now. `run` still has to find one, with
+    // a lock that is held: Windows refuses to unlock a file twice.
     std::fs::create_dir_all(&turn.dir).unwrap();
+    turn.engine = crate::disk::create(&turn.dir.join("held")).unwrap();
+    turn.engine.lock().unwrap();
     eprintln!("What may still run passed.");
 }
