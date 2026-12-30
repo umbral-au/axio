@@ -135,6 +135,37 @@ pub struct CommentTarget {
     text: String,
 }
 
+#[cfg(test)]
+impl PatchTarget {
+    pub fn sample() -> Self {
+        Self {
+            owner: 1,
+            chat: 0,
+            scope: super::Scope::All,
+            reference: None,
+            path: "wave.txt".into(),
+            digest: String::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl CommentTarget {
+    pub fn sample() -> Self {
+        Self {
+            owner: 1,
+            chat: 0,
+            scope: super::Scope::All,
+            reference: None,
+            path: "wave.txt".into(),
+            row: 0,
+            line: 1,
+            added: true,
+            text: String::new(),
+        }
+    }
+}
+
 impl CommentTarget {
     pub fn label(&self) -> String {
         let side = if self.added { "added" } else { "removed" };

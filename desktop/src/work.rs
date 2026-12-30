@@ -29,6 +29,18 @@ pub struct OutputTarget {
     snapshot: Option<gpui::FocusHandle>,
 }
 
+#[cfg(test)]
+impl OutputTarget {
+    pub fn sample() -> Self {
+        Self {
+            project: 1,
+            chat: 0,
+            terminal: None,
+            snapshot: None,
+        }
+    }
+}
+
 pub struct Work {
     pub chats: Vec<Chat>,
     pub terminals: terminals::Terminals,

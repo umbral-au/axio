@@ -24,6 +24,21 @@ struct Version {
     modified: SystemTime,
 }
 
+#[cfg(test)]
+impl Target {
+    pub fn sample() -> Self {
+        Self {
+            path: "wave.txt".into(),
+            version: Version {
+                device: 0,
+                inode: 0,
+                size: 0,
+                modified: SystemTime::UNIX_EPOCH,
+            },
+        }
+    }
+}
+
 impl Version {
     fn read(path: &Path) -> io::Result<Self> {
         // The opened handle also refuses a second hard link to the file.

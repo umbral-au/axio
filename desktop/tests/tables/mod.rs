@@ -2,3 +2,4 @@
 //! the code that changes a line here changes what somebody sees or presses.
 mod compare;
 mod keys;
+mod labels;

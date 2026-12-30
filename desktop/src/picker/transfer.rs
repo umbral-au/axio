@@ -10,6 +10,20 @@ pub struct DraftTarget {
     choice: choice::Choice,
 }
 
+#[cfg(test)]
+impl DraftTarget {
+    pub fn sample() -> Self {
+        Self {
+            project: 1,
+            source: Arc::default(),
+            revision: 0,
+            target: 1,
+            owner: Arc::default(),
+            choice: choice::Choice::default(),
+        }
+    }
+}
+
 impl Picker {
     pub(super) fn draft_targets(index: usize, project: &Project, revision: u64) -> Self {
         let mut picker = Self {
