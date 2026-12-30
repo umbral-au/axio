@@ -13,7 +13,7 @@ const ERROR_LIMIT: usize = 16 * 1024;
 pub(super) struct Fields {
     pub(super) code: Option<String>,
     kind: Option<String>,
-    /// The Messages API names some limits in `details.error_code` alone.
+    /// The Messages API names some limits in `error.details.error_code` alone.
     detail: Option<String>,
     /// Whether the message says the request is too long for the model.
     /// The message itself is dropped once read.
@@ -54,21 +54,23 @@ pub(super) fn error_fields(response: &mut Response, bridge: &Bridge, prefix: &[u
     let Ok(body) = serde_json::from_slice::<Body>(&body) else {
         return Fields::default();
     };
-    let detail = match body.error {
-        Some(error) => error,
-        None => body.top,
-    };
     let text = |value: &Option<serde_json::Value>| {
         value
             .as_ref()
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
+    // Only the Messages format puts an `error` beside the type `error`.
+    let messages = body.error.is_some() && text(&body.top.kind).as_deref() == Some("error");
+    let detail = match body.error {
+        Some(error) => error,
+        None => body.top,
+    };
     let code = |details: serde_json::Value| details.get("error_code").cloned();
     Fields {
         code: text(&detail.code),
         kind: text(&detail.kind),
-        detail: text(&detail.details.and_then(code)),
+        detail: text(&detail.details.filter(|_| messages).and_then(code)),
         overflow: text(&detail.message).is_some_and(|message| overflow_message(&message)),
     }
 }

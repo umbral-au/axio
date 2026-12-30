@@ -461,9 +461,10 @@ cancellation and failure handling.
 - **Failures.** The same kinds, sent again by the same rules. An error
   status is classified from the status and the error's `type`:
   `billing_error` is a used-up quota, 529 an overload. A 429 whose
-  `details.error_code` is `enforced_spend_limit_reached` is the
-  account's spending limit and is not sent again, since Anthropic
-  answers nothing until the limit is raised or the next month begins. Its
+  `error.details.error_code` is `enforced_spend_limit_reached`, in the
+  form that only this API uses, is the account's spending limit and is
+  not sent again, since Anthropic answers nothing until the limit is
+  raised or the next month begins. Its
   `type` is `rate_limit_error`, as for any other limit. An
   `overloaded_error` or `rate_limit_error` event before any content
   block is an overload or rate limit the stream reported. An
