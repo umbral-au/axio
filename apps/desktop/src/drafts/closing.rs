@@ -1,7 +1,7 @@
 //! Closes projects and removes one: what is in the way, what would be lost, the question
 //! and the last save.
 use super::*;
-use crate::{Axio, Context, PromptLevel, Window, ask, group, ui};
+use crate::{Axio, Context, Window, decision, group, ui};
 use std::collections::BTreeSet;
 
 // More names would push a question's buttons off a small screen.
@@ -173,8 +173,8 @@ impl Axio {
         } else {
             "Close project"
         };
-        let offers = vec![(None, "Keep open"), (Some(()), close)];
-        let answer = ask::choose(PromptLevel::Warning, &title, &detail, offers, window, cx);
+        let answers = vec![(close, ())];
+        let answer = decision::ask_or("Keep open", &title, &detail, answers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let close = answer.await.is_some();
