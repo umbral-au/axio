@@ -43,6 +43,12 @@ impl Raw {
         Self(exact(text))
     }
 
+    /// Text that someone agrees to, of parts that were each written out by
+    /// [`exact`], [`exact_line`] or [`exact_file`].
+    pub(crate) fn written_out(parts: String) -> Self {
+        Self(parts)
+    }
+
     /// The start and the end of an output, together at most [`OUTPUT_LIMIT`]
     /// bytes, and how many were left out between them. Only whole lines are
     /// kept, because part of one can hold a secret without the name that
@@ -67,6 +73,20 @@ impl Raw {
 /// See [`Raw::exact`].
 pub(crate) fn exact(text: &str) -> String {
     write_out(text, |letter, _| letter == '\n')
+}
+
+/// The same for a path or a name, which is one line: a break has a code too.
+pub(crate) fn exact_line(text: &str) -> String {
+    write_out(text, |_, _| false)
+}
+
+/// The same for what is in a file, or for a list of its changes. The tabs
+/// that a line begins with stay. They can look like blanks, so a yes to such
+/// a text is never one to remember.
+pub(crate) fn exact_file(text: &str) -> String {
+    write_out(text, |letter, begins| {
+        letter == '\n' || letter == '\t' && begins
+    })
 }
 
 /// Writes a code for all that does not show as what it is, unless it stays.
@@ -153,4 +173,86 @@ pub(crate) fn hidden(c: char) -> bool {
             | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}'
             | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
             | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// What stands between the words of a command, beside spaces.
+const APART: &str = ";|&<>(){}=,";
+
+/// Whether a path leads out of a folder, judged by the text of both.
+pub(crate) fn outside(folder: &str, path: &str) -> bool {
+    use std::path::{Component, Path, PathBuf};
+    let resolved = |path: PathBuf| {
+        let mut resolved = PathBuf::new();
+        for part in path.components() {
+            match part {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    resolved.pop();
+                }
+                part => resolved.push(part),
+            }
+        }
+        resolved
+    };
+    // The agent's shell or tool may take it for the person's own folder.
+    path.starts_with('~')
+        || !resolved(Path::new(folder).join(path)).starts_with(resolved(folder.into()))
+}
+
+/// The places outside a folder among some paths, for a person to read. Two
+/// that differ are both told, also where a cut takes away the difference.
+pub(crate) fn places<P: AsRef<str>>(folder: &str, paths: impl IntoIterator<Item = P>) -> Vec<Raw> {
+    let mut places = Vec::new();
+    for path in paths {
+        let path = path.as_ref();
+        let place = exact_line(path);
+        if places.len() < PLACE_LIMIT && outside(folder, path) && !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    places.into_iter().map(|place| Raw(cut(place))).collect()
+}
+
+/// What can be a path in the text of a command. One that is made up as it
+/// runs, such as by a variable, is not among them.
+pub(crate) fn paths(command: &str) -> Vec<String> {
+    let words = command.replace(['\'', '"'], "");
+    let words = words.split(|it: char| it.is_whitespace() || APART.contains(it));
+    let mut paths = Vec::new();
+    for word in words {
+        let word = word.strip_prefix("file://").unwrap_or(word);
+        if word.contains("://") {
+            continue;
+        }
+        for part in word.split([':', '@']) {
+            // A path can stand right behind an option of one letter.
+            let path = match part.strip_prefix('-') {
+                Some(option) if option.starts_with('-') => None,
+                Some(option) => option.get(1..),
+                None => Some(part),
+            };
+            let path = path.filter(|it| !it.is_empty() && *it != "/dev/null");
+            paths.extend(path.map(str::to_string));
+        }
+    }
+    paths
+}
+
+/// Whether a command shows by its text that it names nothing outside of a
+/// folder. What can stand for a path without showing it, such as a
+/// variable, is a no.
+pub(crate) fn stays_inside(folder: &str, command: &str) -> bool {
+    // Quotes join what they stand between.
+    let words = command.replace(['\'', '"'], "");
+    let apart = |it: char| it.is_whitespace() || APART.contains(it) || [':', '@'].contains(&it);
+    let mut words = words.split(apart);
+    !command.contains(['$', '`', '\\'])
+        && words.all(|word| match word {
+            "/dev/null" => true,
+            // A path can stand right behind an option.
+            option if option.starts_with('-') => {
+                !option.contains(['/', '~']) && !option.contains("..")
+            }
+            path => !outside(folder, path),
+        })
 }

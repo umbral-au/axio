@@ -128,9 +128,11 @@ sound. No check downloads the speech model. For packaging changes run
 `check.sh` runs the remaining checks after one fails and still fails at
 the end. On GitHub the [Desktop workflow](.github/workflows/desktop.yml)
 runs the tests beside the window trials and packaging, in two jobs for
-each system. Linux and Windows check local voice, and macOS the AppKit
-text views. All three run the editor and voice window
-trials and open a development package. Linux uses Xvfb. Packages stay
+each system. An ordinary pull request tests the variant that ships, on
+Linux and Windows. [Voice code](#verification) and every run after a
+merge add local voice and the voice window trial there. Risky changes and
+every run after a merge add macOS with its AppKit text views. Each system
+runs the editor in a real window and opens a development package. Linux uses Xvfb. Packages stay
 on the runner and are never attached to the release.
 CLI builds on all platforms remain independent of GPUI.
 
@@ -224,23 +226,39 @@ name, the command and the failing result before the fix. The regression
 test stays in the final change. CI then runs once, on the finished
 change, so a PR needs no failing draft run.
 
-Linux checks repository privacy and the CI scripts on every PR. For
-code changes, Linux also checks formatting, and Linux and Windows run
-Clippy, workspace tests and offline script tests. The shared
-[verification script](.github/ci/verify.py) checks temporary files and
-goes on after a failed check, so one run shows every fault.
-
+Linux checks repository privacy and the CI scripts on every PR.
 [Classification](.github/ci/changes.py) decides what else a PR needs:
 
-| Change | Also runs |
+| Change | Runs |
 | --- | --- |
-| Desktop or its checks | Desktop on Linux and Windows |
-| Approvals and questions, deleting and overwriting, sign-in and keys, processes, workflows and release scripts, or code for the Mac | The engine on a Mac, and Desktop there if Desktop changed |
+| Documentation only | Nothing else |
+| The engine: anything outside `desktop/` | The engine's checks on Linux and Windows |
+| Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
+| An engine file that Desktop compiles or reads | Both |
+| Approvals and questions, deleting and overwriting, sign-in and keys, processes, workflows and release scripts, or code for the Mac | The same on a Mac too |
+| Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
-A [test](.github/ci/test_sources.py) fails when code that deletes,
-renames, starts or ends something is missing from the risky list. Add the
-file there, or to the test's exceptions with a reason.
+The engine's checks are formatting on Linux, Clippy, workspace tests and
+offline script tests. Their [script](.github/ci/verify.py) checks
+temporary files and goes on after a failed check, so one run shows every
+fault. If the engine did not change, `check (ubuntu-latest)` says so in
+its summary and `check (windows-latest)` is skipped, which GitHub counts
+as passed.
+
+The job `gate` reports on every PR. It is red unless each job on Linux
+and Windows that classification asked for ran and passed, and also if
+classification itself failed. Read `gate` first: it names every job at
+fault. It does not wait for a Mac. If the change needs one, a notice names
+the checks to read before the merge.
+
+Three tests keep the lists complete. [One](.github/ci/test_sources.py) fails
+when code that deletes, overwrites, renames, starts or ends something is
+missing from the risky list. Add the file there, or to the test's
+exceptions with a reason. [The other](.github/ci/test_changes.py) fails
+when Desktop reads an engine file that is not listed as shared, or a
+listed file is no longer read. A third in the same file fails when code
+for local voice is in a file that no list names.
 
 A label only adds checks. `full` starts the missing ones at once and
 counts for later pushes too.
@@ -258,12 +276,11 @@ settings are the same. If not, it builds them itself and takes longer.
 out Axio's own packages. Only the run after a merge saves them, and
 releases never use them.
 
-For documentation alone, classification
-compares the PR merge commit against its first parent. Only regular
-Markdown outside code, test, build and fixture folders qualifies.
-Instruction files (`AGENTS.md`) never count. Linux rechecks the
-diff and lists the files. Windows and macOS skip the build. Any doubt
-or empty diff runs everything. Update the [public sources](docs/public-docs.md)
+Classification compares the PR merge commit against its first parent.
+Only regular Markdown outside code, test, build and fixture folders
+counts as documentation, and instruction files (`AGENTS.md`) never do.
+When the engine did not change, Linux rechecks the diff and lists the
+files. Any doubt or empty diff runs everything. Update the [public sources](docs/public-docs.md)
 when supported behaviour changes.
 
 Everything can also be started by hand. [Performance reports](.github/workflows/resume.yml)
@@ -455,19 +472,20 @@ to authentication, data access, workflow permissions or publishing.
 
 1. Check the final diff and resolve blocking feedback. Confirm the branch
    still integrates with the current base.
-2. Verify Linux and Windows on the latest PR revision. For documentation
-   alone, verify the Linux summary and the intentional Windows skip.
-   Investigate failures on any platform. When classification asks for
-   a Mac, wait for it, or run the same checks on a Mac at the same commit
-   and say so in the pull request. The window trials on the Mac may come
-   after the merge. Rerun interrupted required jobs manually.
+2. Verify that `gate` passed on the latest PR revision. Investigate
+   failures on any platform. `gate` does not wait for a Mac. When it says
+   that the change needs one, read the engine's and the app's tests there
+   yourself, or the same checks run on another Mac at the same commit, and
+   say so in the pull request. The window trials on the Mac may come after
+   the merge. Rerun interrupted required jobs manually.
 3. Squash with the reviewed title. Confirm the resulting tree on
    `main` before removing the temporary branch.
 4. Read the run after the merge. If it is red, repair `main` or take the
    change back before merging more into that area.
 
 The `main` ruleset requires a pull request, Linux and Windows checks
-and squash merging. It refuses force pushes and deletion. Release
+and squash merging. `gate` joins them once hosted runs have proven it.
+The ruleset refuses force pushes and deletion. Release
 rehearsal requires the engine and Desktop on all three platforms on the
 candidate revision.
 Merging does not publish a release.

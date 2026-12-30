@@ -161,7 +161,7 @@ impl Terminals {
         self.active = slot;
     }
 
-    #[cfg(feature = "navigation-trial")]
+    #[cfg(any(all(test, unix), feature = "navigation-trial"))]
     pub fn fixture(&mut self, shell: Terminal) {
         assert!(self.current().is_none());
         self.install(0, shell);

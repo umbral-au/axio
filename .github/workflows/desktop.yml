@@ -13,6 +13,10 @@ on:
         description: Check macOS
         type: boolean
         required: true
+      variants:
+        description: On Linux and Windows, also check the variant with local voice and drive the voice controls. The Mac jobs always do
+        type: boolean
+        required: true
     outputs:
       verdict:
         description: The word passed, only when every requested job passed
@@ -92,6 +96,8 @@ jobs:
           }
       - name: Build and test native desktop and offline voice paths
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+        env:
+          VARIANTS: ${{ inputs.variants }}
         run: |
           if [[ $RUNNER_OS == Linux ]]; then
             export AXIO_TEST_PORTABLE_AUDIO=1 AXIO_ESPEAK_NG=/usr/bin/espeak-ng
@@ -99,7 +105,11 @@ jobs:
             AXIO_SDL2=$(dpkg-query -L libsdl2-2.0-0 | grep '/libSDL2-2\.0\.so\.0$')
             export AXIO_SPEEXDSP AXIO_SDL2
           fi
-          ./desktop/check.sh --voice-local
+          if [[ $VARIANTS == false ]]; then
+            ./desktop/check.sh
+          else
+            ./desktop/check.sh --voice-local
+          fi
       - name: Keep only the dependencies
         id: strip
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -156,7 +166,7 @@ jobs:
             ./desktop/check.sh --window
           fi
       - name: Drive the voice controls in a real window
-        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.variants && steps.fetch.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           if [[ $RUNNER_OS == Linux ]]; then

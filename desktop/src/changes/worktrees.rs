@@ -9,8 +9,8 @@ use std::time::Instant;
 
 const SHOWN: usize = 128;
 const OUTPUT: usize = 1024 * 1024;
-const PATH: usize = 4096;
-const BRANCH: usize = 1024;
+pub(crate) const PATH: usize = 4096;
+pub(crate) const BRANCH: usize = 1024;
 
 const TOP: &str = "Open the top folder of a Git working tree to see its worktrees.";
 const NETWORK: &str = "Worktrees on a network share are not supported.";
@@ -86,10 +86,10 @@ pub fn same(a: &Path, b: &Path) -> bool {
     a == b
 }
 
-struct Place {
-    top: PathBuf,
-    common: PathBuf,
-    admin: PathBuf,
+pub(crate) struct Place {
+    pub(crate) top: PathBuf,
+    pub(crate) common: PathBuf,
+    pub(crate) admin: PathBuf,
 }
 impl Place {
     fn find(folder: &Path, deadline: Instant) -> Result<Option<Place>, &'static str> {
@@ -116,11 +116,14 @@ impl Place {
     }
     // A copied or edited .git file can point at another worktree's records.
     // Follow those records back to the folder they were made for.
-    fn owner(&self) -> Option<PathBuf> {
+    pub(crate) fn owner(&self) -> Option<PathBuf> {
         let link = if self.admin == self.common {
             self.common.clone()
         } else if self.admin.parent()? == self.common.join("worktrees") {
             let link = String::from_utf8(backlink(&self.admin).ok()?).ok()?;
+            if network(&link) {
+                return None;
+            }
             self.admin.join(link.trim_end_matches(['\r', '\n']))
         } else {
             return None;
@@ -318,8 +321,10 @@ fn drive(path: &str) -> Option<String> {
     matches!(path.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic())
         .then(|| path.to_owned())
 }
-fn network(path: &str) -> bool {
-    path.starts_with(['/', '\\']) && path[1..].starts_with(['/', '\\']) && drive(path).is_none()
+pub(crate) fn network(path: &str) -> bool {
+    let slashed = path.replace('\\', "/");
+    // Windows opens a share by its device name as well.
+    (slashed.starts_with("//") || slashed.starts_with("/??/")) && drive(path).is_none()
 }
 
 fn visible(text: &str) -> bool {
@@ -411,6 +416,33 @@ mod tests {
         let found = parse(text.as_bytes(), Path::new("/elsewhere/.git"));
         let name = |r: &Worktree| r.path.file_name().unwrap().to_str().unwrap().to_owned();
         (found.rows.iter().map(name).collect(), found.skipped)
+    }
+
+    #[test]
+    fn a_network_place_is_known_in_every_spelling() {
+        for path in [
+            r"\\server\share\.git",
+            "//server/share/.git",
+            r"\/server\share",
+            r"\\?\UNC\server\share\.git",
+            "//?/UNC/server/share",
+            r"\\.\UNC\server\share",
+            r"\??\UNC\server\share",
+            r"/??/UNC/server/share",
+        ] {
+            assert!(network(path), "{path}");
+        }
+        for path in [
+            r"C:\work\.git",
+            "C:/work/.git",
+            r"\\?\C:\work\.git",
+            "/work/.git",
+            "../../work",
+            "/",
+            "",
+        ] {
+            assert!(!network(path), "{path}");
+        }
     }
 
     #[test]

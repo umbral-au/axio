@@ -7,11 +7,12 @@ mod dictation;
 mod dock;
 mod picker;
 mod pictures;
+mod pull_request;
 mod sidebar;
 mod terminal_click;
 mod terminal_panes;
 use super::*;
-pub(crate) use sidebar::chat_names;
+pub(crate) use sidebar::{chat_names, page_row};
 pub(super) use terminal_click::TerminalPress;
 use terminal_panes::split_width;
 pub(super) fn dock_width(
@@ -689,6 +690,7 @@ fn button_in(
                         | Command::CloseTerminal(_)
                         | Command::Restart(_)
                         | Command::Interrupt(_)
+                        | Command::PullRequest(_)
                 )
             {
                 return;
@@ -803,16 +805,19 @@ fn only_matching_filenames_need_their_distinguishing_parent_folders() {
     assert_eq!(tab_titles(&tabs), ["readme", "main.rs"]);
 }
 
-// Show enough of a checkout path to distinguish same-named projects.
+// Show enough of a checkout path to distinguish same-named projects. A
+// worktree listed under its project has that project's name and its branch.
 pub(super) fn project_label(projects: &[Project], index: usize) -> String {
+    if let Some(branch) = group::branch(projects, index) {
+        let home = project_label(projects, group::home(projects, index));
+        return format!("{home} · {}", group::short(branch, 60));
+    }
     let root = &projects[index].root;
     for parent in root.ancestors().skip(1) {
         let suffix = root.strip_prefix(parent).unwrap();
-        if !projects
-            .iter()
-            .enumerate()
-            .any(|(i, p)| i != index && p.root.ends_with(suffix))
-        {
+        if !projects.iter().enumerate().any(|(i, p)| {
+            i != index && p.root.ends_with(suffix) && group::branch(projects, i).is_none()
+        }) {
             return suffix.to_string_lossy().into_owned();
         }
     }
@@ -1334,6 +1339,9 @@ impl Render for Axio {
         if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
+        // From this frame on nobody sees them.
+        let shown = (self.index, self.project().selected);
+        group::drop_rights(&mut self.projects, shown);
         self.show_waiting(window, cx);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);
@@ -1799,18 +1807,19 @@ impl Render for Axio {
                     if query.trim().is_empty() {
                         return;
                     }
-                    let first = app.projects.iter().enumerate().skip(1).find_map(|(i, p)| {
-                        if p.root.as_os_str().is_empty() {
-                            return None;
-                        }
-                        p.matching(&query, app.archived).first().map(|&n| (i, n))
+                    let shown = (app.index, app.project().selected);
+                    let first = group::homes(&app.projects).find_map(|home| {
+                        let rows = group::rows(&app.projects, home, &query, false, shown);
+                        rows.first().copied()
                     });
                     if let Some((i, n)) = first {
                         app.act(Command::Chat(i, n), window, cx);
                     } else if app.index != 0 {
                         let query = query.trim().to_lowercase();
-                        if let Some(row) = app.project().saved_rows(&query).first() {
-                            app.act(Command::Restore(app.index, row.id.clone()), window, cx);
+                        let home = group::home(&app.projects, app.index);
+                        let saved = group::saved(&app.projects, home, &query, false, app.index);
+                        if let Some(&(i, row)) = saved.first() {
+                            app.act(Command::Restore(i, row.id.clone()), window, cx);
                         } else {
                             app.act(Command::SearchSaved, window, cx);
                         }
@@ -3163,21 +3172,28 @@ impl Axio {
                 .child(self.transcript.view.clone())
         };
         let label = project_label(&self.projects, self.index);
-        let location = match &p.snapshot {
-            Some(Ok(s)) if !p.stale && !s.branch.is_empty() => format!("{label} · {}", s.branch),
-            Some(Ok(s)) if !p.stale && !s.base.is_empty() => format!("{label} · {}", s.base),
-            _ => label,
+        let compared = match &p.snapshot {
+            Some(Ok(s)) if !p.stale && !s.branch.is_empty() => Some(&s.branch),
+            Some(Ok(s)) if !p.stale && !s.base.is_empty() => Some(&s.base),
+            _ => None,
+        };
+        let root = p.root.display();
+        // A chat that doesn't work in the project's own folder says where. The
+        // branch comes alone, as the end of a longer label may not fit.
+        let (location, glyph, place) = match (group::branch(&self.projects, self.index), compared) {
+            (Some(branch), _) => (branch.into(), Icon::Branch, format!("{label} · {root}")),
+            (None, Some(at)) => (format!("{label} · {at}"), Icon::Folder, root.to_string()),
+            (None, None) => (label, Icon::Folder, root.to_string()),
         };
         let context = row()
             .gap(px(7.))
             .h(px(33.))
             .flex_shrink_0()
             .child(
-                button("finder", location, Icon::Folder, Command::Reveal, cx)
+                button("finder", location, glyph, Command::Reveal, cx)
                     .aria_label(format!(
-                        "{} · {}",
-                        keys::hint("Show in Finder", "Show project folder"),
-                        p.root.display()
+                        "{} · {place}",
+                        keys::hint("Show in Finder", "Show project folder")
                     ))
                     .text_size(type_size(12.))
                     .min_w_0()
@@ -3395,6 +3411,43 @@ fn identical_folders_on_different_checkouts_get_distinct_labels() {
     assert_eq!(project_label(&roots, 0), "alpha/work/clock");
     assert_eq!(project_label(&roots, 1), "beta/work/clock");
     assert_eq!(project_label(&roots, 2), "docs");
+}
+
+#[test]
+fn a_worktree_is_named_by_its_project_and_branch_while_that_is_open() {
+    let open = |root: &str, linked| Project {
+        root: root.into(),
+        linked,
+        ..Default::default()
+    };
+    let linked = |name| Some(group::tests::linked("/alpha/clock", name));
+    let mut projects = [
+        Project::default(),
+        // The folder of a worktree often repeats the name of the project.
+        open("/trees/clock", linked("fix-tide")),
+        open("/alpha/clock", None),
+        open("/beta/clock", None),
+        open("/trees/loose", linked("loose (detached)")),
+    ];
+    let labels = |projects: &[Project]| {
+        (1..5)
+            .map(|i| project_label(projects, i))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        labels(&projects),
+        [
+            "alpha/clock · fix-tide",
+            "alpha/clock",
+            "beta/clock",
+            "alpha/clock · loose (detached)"
+        ]
+    );
+    projects[2] = Project::default();
+    assert_eq!(
+        labels(&projects),
+        ["trees/clock", "", "beta/clock", "loose"]
+    );
 }
 
 #[test]

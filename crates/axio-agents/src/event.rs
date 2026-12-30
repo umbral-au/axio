@@ -119,10 +119,11 @@ pub struct Abilities {
     pub reasons: bool,
     /// Says how many tokens it used.
     pub usage: bool,
-    /// Is kept from changing files by a sandbox in
-    /// [`Access::Read`](crate::Access::Read). Without it, that access is
-    /// only what the agent is told, and the turn counts as one that writes.
-    /// Hooks that the person set up for the agent run outside of it.
+    /// Is kept from changing files in [`Access::Read`](crate::Access::Read)
+    /// by a sandbox that nothing in the agent's own settings, such as a rule
+    /// or a hook, gets around. Without it, that access is only what the
+    /// agent is told, and the turn counts as one that writes. Neither Claude
+    /// Code nor Codex has such a sandbox.
     pub read_only: bool,
 }
 
@@ -240,6 +241,9 @@ pub struct Approval {
     pub why: Option<Raw>,
     /// The helper that asks, if it is not the agent itself.
     pub from: Option<Helper>,
+    /// Whether the agent has tried it already and asks for a second time.
+    /// Some of it may have happened then, also after a no.
+    pub tried: bool,
     /// Whether words can go with a no.
     pub reasons: bool,
     /// A yes ends the agent's planning, after which it acts. `action` is
@@ -362,4 +366,7 @@ pub enum Cause {
     TooLarge,
     /// It is not the program the person agreed to.
     ProgramChanged,
+    /// Nobody followed the turn any more, and nobody had chosen to let it
+    /// work on.
+    Unattended,
 }

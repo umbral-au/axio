@@ -7,6 +7,7 @@ pub mod history;
 mod lines;
 mod navigation;
 mod pages;
+pub mod pull_request;
 pub mod review;
 pub mod stage;
 pub mod worktrees;
@@ -940,7 +941,7 @@ struct Run {
     out: Vec<u8>,
     capped: bool,
 }
-fn git_command() -> Command {
+pub(crate) fn git_command() -> Command {
     #[cfg(unix)]
     let mut cmd = Command::new("/usr/bin/git");
     #[cfg(windows)]

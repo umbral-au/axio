@@ -105,7 +105,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            let rows = p.saved_rows("");
+            let rows = p.visible_saved("", false);
             assert_eq!(rows.len(), 50);
             assert_eq!(rows[0].id, "day-52");
             assert_eq!(rows[49].id, "day-03");
@@ -169,7 +169,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.field.text(), "island");
-            assert_eq!(app.project().saved_rows("island").len(), 3);
+            assert_eq!(app.project().visible_saved("island", false).len(), 3);
             assert_eq!(app.project().catalog.as_ref().unwrap().offset, 0);
         })
         .unwrap();
@@ -275,14 +275,14 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
         .read_with(cx, |app, _| {
             let p = app.project();
             assert!(p.saved_page("far tide").unwrap().rows.is_empty());
-            assert!(p.saved_rows("far tide").is_empty());
+            assert!(p.visible_saved("far tide", false).is_empty());
         })
         .unwrap();
     load(handle, cx, Command::SearchMessages).await;
     handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            let rows = p.saved_rows("far tide");
+            let rows = p.visible_saved("far tide", false);
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].id, "day-51");
             let shown = p.saved_match("day-51", "far tide").unwrap().summary();
@@ -588,9 +588,12 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let index = handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            assert!(p.catalog.is_none() && p.organized.is_empty());
+            assert!(p.catalog.is_none());
             assert!(p.chat().note.is_empty() && p.drafts.is_none());
-            assert_eq!(p.organized_keys().len(), 2);
+            let keys = p.organized_keys();
+            assert_eq!(keys.len(), 2);
+            // By itself it looks only for these, and may have found them already.
+            assert!(p.organized.iter().all(|row| keys.contains(&row.key)));
             app.index
         })
         .unwrap();
@@ -598,7 +601,7 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             let p = app.project();
-            let rows = p.saved_rows("");
+            let rows = p.visible_saved("", false);
             assert_eq!(rows.len(), 50);
             assert_eq!(rows[0].id, "day-00");
             assert_eq!(p.saved_label(rows[0]), "Lagoon 山");
@@ -610,7 +613,7 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     load(handle, cx, Command::SearchSaved).await;
     handle
         .read_with(cx, |app, _| {
-            assert_eq!(app.project().saved_rows("lagoon").len(), 1)
+            assert_eq!(app.project().visible_saved("lagoon", false).len(), 1)
         })
         .unwrap();
     load(handle, cx, Command::Restore(index, "day-00".into())).await;
