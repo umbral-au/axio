@@ -206,6 +206,10 @@ impl Pane {
             .find(|r| r.range.start <= i && i <= r.range.end)?;
         Some(row.origin + caret_point(&row.line, i - row.range.start, self.line_height))
     }
+    fn link(&self, i: usize) -> Option<String> {
+        let spans = self.state.spans.borrow();
+        spans.iter().find(|s| s.range.contains(&i))?.link.clone()
+    }
     fn mouse(&mut self, e: &MouseDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         w.focus(&self.focus, cx);
         let mut d = self.raw.borrow_mut();
@@ -226,7 +230,10 @@ impl Pane {
             anchor = word.start;
             end = word.end;
         } else {
-            self.drag = Some(i);
+            // The click that brings the window back never lifts a limit.
+            let lifts = self.link(i).is_some_and(|to| to.starts_with("axio:go-on/"));
+            let skips = lifts && crate::ui::brings_to_front(e, w);
+            self.drag = (!skips).then_some(i);
         }
         d.select(anchor, end);
         drop(d);
@@ -789,13 +796,7 @@ impl Render for Pane {
                     let i = this.hit(e.position);
                     if this.drag.take() == Some(i)
                         && this.raw.borrow().range().is_empty()
-                        && let Some(link) = this
-                            .state
-                            .spans
-                            .borrow()
-                            .iter()
-                            .find(|s| s.range.contains(&i))
-                            .and_then(|s| s.link.clone())
+                        && let Some(link) = this.link(i)
                     {
                         this.state.events.link(link);
                     }

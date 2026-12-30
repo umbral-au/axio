@@ -1,4 +1,4 @@
-- [Come back to an open list with a click](apps/desktop/docs/settings.md#navigate-from-the-keyboard)
-  in Desktop without running the row under the pointer. In Commands that
-  could queue a draft you were still writing. The click only shows the
-  window now, and the next one counts.
+- [Come back to Desktop with a click](apps/desktop/docs/chats.md#ask-about-a-project)
+  without sending or queueing the draft under the pointer, running a row of
+  Commands or letting a turn go on without asking. The click only shows the
+  window now, and the next one counts. **Stop** still takes the first click.

@@ -21,9 +21,12 @@ It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
 
 `brings_to_front` in [ui.rs](../../../apps/desktop/src/ui.rs) says whether a press
-only brings the window to the front. A list ignores such a press, and so does
-one of Axio’s own questions. Windows sends the press before it says that the
-window is in front, so both are checked.
+only brings the window to the front. A list ignores such a press, and so do
+Axio’s own questions, the buttons that send or queue a message and the link
+that lets a turn go on without asking. The Stop buttons take it. On macOS
+the text of a conversation never gets that press. Windows sends the press
+before it says that the window is in front, so both are checked. X11 marks
+nothing and can report the window first, and then the press counts.
 
 ## How a command runs
 

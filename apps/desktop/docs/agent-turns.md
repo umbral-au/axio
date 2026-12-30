@@ -112,7 +112,9 @@ If Axio crashes or is forced to quit, nobody has chosen what happens next.
 A turn that works without asking then finishes its reply and waits before
 its next change. The next launch says so. Choose **Go on without asking**
 or **Stop** in its chat. Going on counts from the next question. One that
-already waits comes to the front and still needs your answer.
+already waits comes to the front and still needs your answer. A click that
+only [brings Axio back from another app](chats.md#ask-about-a-project) does
+not let the turn go on.
 
 Logging out or restarting the computer ends every turn, including one
 you left working. If the system ends Axio without giving it time to ask,
