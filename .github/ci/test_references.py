@@ -6,7 +6,7 @@ import re
 import unittest
 from urllib.parse import unquote, urlsplit
 
-from references import FILES, PATHS, ROOT, SAVED, documents, missing_paths
+from references import DESKTOP, FILES, PATHS, ROOT, SAVED, documents, missing_paths
 
 RUST = {p: (ROOT / p).read_text(encoding="utf-8") for p in FILES if p.suffix == ".rs"}
 
@@ -71,7 +71,7 @@ class Documents(unittest.TestCase):
             for anchor in anchors:
                 self.check_link("A page outside this repository", Path(name), anchor)
         for path in FILES:
-            if path.parts[0] not in ("scripts", "desktop") or path.name.startswith("test_"):
+            if path.name.startswith("test_") or "tests" in path.parts:
                 continue
             if path.suffix not in (".py", ".sh", ".rs", ".swift", ".m"):
                 continue
@@ -162,28 +162,27 @@ class Programs(unittest.TestCase):
 
     def test_cargo_filters(self):
         for path in FILES:
-            if path != Path("desktop/check.sh") and path.parent != Path(".github/workflows"):
+            if path != DESKTOP / "check.sh" and path.parent != Path(".github/workflows"):
                 continue
             text = (ROOT / path).read_text(encoding="utf-8").replace("\\\n", " ")
             for args in re.findall(r"\bcargo test (.*)", text):
                 before, _, after = args.partition(" -- ")
                 package = re.search(r"-p (\S+)", before)
-                root = Path("crates", package[1], "src/lib.rs") if package else Path("desktop/src/main.rs")
+                root = Path("crates", package[1], "src/lib.rs") if package else DESKTOP / "src/main.rs"
                 before = re.sub(r"(?:--features|-p) \S+", "", before)
                 for name in before.split():
                     if not name.startswith("-"):
                         self.check_name(path, root, name, "--exact" in after)
                 for name in re.findall(r"--skip (\S+)", after):
-                    self.check_name(path, Path("desktop/dictation/tests/engine.rs"), name, True)
+                    self.check_name(path, DESKTOP / "dictation/tests/engine.rs", name, True)
 
     def test_saved_data_keeps_its_folders_and_files(self):
-        found = {pair for path, code in RUST.items() if path.parts[0] == "desktop"
-                 for pair in re.findall(r'\bLocation\(\s*"([^"]+)",\s*"([^"]+)"', code)}
+        found = {pair for code in RUST.values() for pair in re.findall(r'\bLocation\(\s*"([^"]+)",\s*"([^"]+)"', code)}
         self.assertEqual(found, {(f"desktop/{folder}", file) for folder, file in SAVED},
                          "Restore the original names so saved data stays accessible.")
 
     def test_window_options(self):
-        window = Path("desktop/tests/window")
+        window = DESKTOP / "tests/window"
         program = "\n".join(RUST[window / name] for name in ("runner.rs", "trial.rs"))
         trials = "\n".join((ROOT / p).read_text(encoding="utf-8") for p in FILES
                            if p.is_relative_to(window) and p.suffix == ".py")

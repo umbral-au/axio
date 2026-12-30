@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TRACKED = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True)
 FILES = {Path(p) for p in TRACKED.split("\0") if p and (ROOT / p).is_file()}
 PATHS = FILES | {parent for path in FILES for parent in path.parents}
+DESKTOP = Path("desktop")  # The app's sources. Its saved data below keeps its names wherever they go.
 # Where Desktop keeps what it saves. Installed versions look for exactly these names.
 SAVED = (("chats", "chats.json"), ("dictionary", "words.json"), ("drafts", "drafts.json"),
          ("model", "last.json"), ("notifications", "choice.json"), ("preferences", "settings.json"),
@@ -34,13 +35,13 @@ def missing_paths(path, text, paths):
     # Skip patterns, commands, line numbers and bare filenames. Desktop's
     # editor examples use src/ in the reader's project, and the target
     # architecture names proposed crates alongside the existing ones.
-    literal = re.compile(r"`(?:\./)?((?:src|crates|desktop|scripts|tests|docs|\.github)/[\w./-]*)`")
+    literal = re.compile(r"`(?:\./)?((?:src|crates|apps|desktop|scripts|tests|docs|\.github)/[\w./-]*)`")
     for number, line in enumerate(text.splitlines(), 1):
         for name in literal.findall(line):
             target = Path(name)
             if name.startswith("desktop/") and name.split("/")[1] in {"target", *dict(SAVED)}:
                 continue
-            if name.startswith("src/") and path.parts[0] == "desktop":
+            if name.startswith("src/") and path.is_relative_to(DESKTOP):
                 continue
             if path == Path("docs/target-architecture.md") and target.parent == Path("crates"):
                 continue
