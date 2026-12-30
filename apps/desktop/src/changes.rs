@@ -16,6 +16,7 @@ pub mod review;
 #[cfg(test)]
 #[path = "../../../crates/axio-git/src/changes/samples.rs"]
 mod samples;
+mod stale;
 #[path = "worktrees/repository/mod.rs"]
 pub mod worktrees;
 pub use axio_git::changes::{
@@ -38,6 +39,7 @@ pub use navigation::{CommentTarget, PatchTarget};
 #[cfg(test)]
 pub(crate) use place::long_snapshot;
 pub use place::{PageTarget, Place};
+pub use stale::{Activity, outdates};
 use std::path::Path;
 
 #[derive(Clone)]

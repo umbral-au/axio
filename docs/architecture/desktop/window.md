@@ -16,7 +16,7 @@ something the user could not see, such as sending, does no more than that.
 GPUI sends keys and menu commands along the path from the root to the
 focused element. If that element is no longer drawn, they stop at the
 root, above the app’s own handlers. `keep_keyboard` in
-[main.rs](../../../apps/desktop/src/main.rs) runs only when GPUI reports that loss.
+[keys.rs](../../../apps/desktop/src/keys.rs) runs only when GPUI reports that loss.
 It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
 

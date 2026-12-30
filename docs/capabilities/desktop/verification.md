@@ -186,7 +186,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   project files, the cause a failed turn gives, removal of synthetic
   credentials and home folder paths from engine output, and an engine
   that can still be interrupted when the app ignores interrupts.
-  [Workspace tests](../../../apps/desktop/src/work.rs) cover what marks the
+  A [snapshot test](../../../apps/desktop/src/changes/stale.rs) covers what marks the
   changes snapshot out of date. A [panel test](../../../apps/desktop/src/terminal/panel.rs)
   covers that the setup check is typed without a line ending, and a PTY
   test that it waits for an idle prompt. A [window test](../../../apps/desktop/src/main.rs) keeps errors until

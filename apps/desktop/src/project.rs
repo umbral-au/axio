@@ -206,7 +206,7 @@ impl Chat {
         if self.note.trim().is_empty() && !self.pictures.is_empty() {
             return Err("Write a few words to go with the picture first.");
         }
-        crate::work::sendable(&self.note)?;
+        crate::prompt::sendable(&self.note)?;
         Ok(Message {
             text: self.note.clone(),
             pictures: self.pictures.ready(),

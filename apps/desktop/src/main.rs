@@ -718,16 +718,6 @@ impl Axio {
         transcript::announce(&text);
         self.notice.failure(text);
     }
-    fn capture_prompt(&mut self) {
-        let cursor = self.editor.cursor();
-        let note = self.editor.text();
-        let chat = self.project_mut().chat_mut();
-        chat.note = note;
-        chat.cursor = cursor;
-        if chat.note.is_empty() {
-            chat.drop_draft();
-        }
-    }
     fn capture(&mut self) {
         self.capture_prompt();
         self.capture_layout();
@@ -736,28 +726,6 @@ impl Axio {
             let selection = self.document.location();
             self.capture_file();
             self.project_mut().remember_selection(selection);
-        }
-    }
-    fn capture_file(&mut self) {
-        let text = self.document.text();
-        self.project_mut().edit(text);
-        if let Some(base) = self.document.take_base() {
-            let p = self.project_mut();
-            let buffer = p.buffers.get_mut(p.active.as_ref().unwrap()).unwrap();
-            buffer.original = base;
-            buffer.recovered_base = None;
-            buffer.keep_history = true;
-            p.check_disk();
-        }
-    }
-    fn sync_saved_file(&self) {
-        let p = self.project();
-        if p.editing()
-            && !p.review
-            && p.current()
-                .is_some_and(|b| !b.dirty() && b.conflict.is_none())
-        {
-            self.document.mark_saved();
         }
     }
     fn fill_chat(&self, cx: &mut Context<Self>) {
@@ -778,10 +746,6 @@ impl Axio {
     fn display_chat(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.fill_chat(cx);
         self.focus_editor(window, cx);
-    }
-    fn file_key(&self) -> String {
-        let name = self.project().active.as_deref().unwrap_or_default();
-        format!("file {} {name}", self.index)
     }
     fn display(&self, window: &mut Window, cx: &mut Context<Self>) {
         let p = self.project();
@@ -827,95 +791,6 @@ impl Axio {
         });
         window.set_window_edited(self.projects.iter().any(Project::dirty));
         cx.notify();
-    }
-    fn focus_surface(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(open) = &self.page {
-            window.focus(&open.list.focus, cx);
-        } else if self.work().expanded {
-            window.focus(&self.terminal_focus, cx);
-        } else if self.project().editing() {
-            window.focus(&self.document.view.focus_handle(cx), cx);
-            self.document.focus_text();
-        } else {
-            // In a narrow window the side pane covers the prompt. Use a
-            // persistent target there, since the controls in the pane can be
-            // replaced on the next draw.
-            match self.project().dock.filter(|_| self.compact(window)) {
-                Some(Dock::Files) => window.focus(&self.file_browser.focus, cx),
-                Some(Dock::Changes) => window.focus(&self.dock_focus, cx),
-                _ => self.focus_editor(window, cx),
-            }
-        }
-    }
-    // A click focuses a control, and what it does can remove that control.
-    // Shortcuts and menus start from the focused element, so with nothing
-    // drawn there none of them would reach the app. GPUI calls this only then.
-    fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(picker) = &mut self.picker {
-            // A Return that still waits for its results counts only while the
-            // field keeps the keyboard.
-            picker.pending_open = None;
-            window.focus(&self.field.view.focus_handle(cx), cx);
-            self.field.focus_text();
-        } else {
-            self.focus_surface(window, cx);
-        }
-        if !self.focus.contains_focused(window, cx) {
-            window.focus(&self.focus, cx);
-        }
-    }
-    // The regions on screen, in reading order.
-    fn regions(&self, window: &Window) -> Vec<keys::Region> {
-        use keys::Region::*;
-        if self.page.is_some() {
-            // It takes the place of the chat and of the panes.
-            let sidebar = self.layout.sidebar.then_some(Sidebar);
-            return sidebar.into_iter().chain([Chat]).collect();
-        }
-        let expanded = self.work().expanded;
-        let dock = self.project().dock.is_some();
-        let mut shown = Vec::new();
-        if self.layout.sidebar {
-            shown.push(Sidebar);
-        }
-        if !expanded && (!dock || !self.compact(window)) {
-            shown.push(Chat);
-        }
-        if !expanded && dock {
-            shown.push(Dock);
-        }
-        if self.work().panel {
-            shown.push(Terminal);
-        }
-        shown
-    }
-    fn region(&self, window: &Window, cx: &App) -> keys::Region {
-        if self.terminal_focus.is_focused(window) {
-            keys::Region::Terminal
-        } else if self.sidebar_focus.contains_focused(window, cx) {
-            keys::Region::Sidebar
-        } else if self.dock_focus.contains_focused(window, cx) {
-            keys::Region::Dock
-        } else {
-            keys::Region::Chat
-        }
-    }
-    fn focus_region(&self, region: keys::Region, window: &mut Window, cx: &mut Context<Self>) {
-        let first_control = |handle: &gpui::FocusHandle, window: &mut Window, cx: &mut App| {
-            // A region's own handle comes just before its controls in tab order.
-            window.focus(handle, cx);
-            window.focus_next(cx);
-        };
-        match region {
-            keys::Region::Sidebar => first_control(&self.sidebar_focus, window, cx),
-            keys::Region::Chat => self.focus_editor(window, cx),
-            keys::Region::Dock if self.project().editing() => {
-                window.focus(&self.document.view.focus_handle(cx), cx);
-                self.document.focus_text();
-            }
-            keys::Region::Dock => first_control(&self.dock_focus, window, cx),
-            keys::Region::Terminal => window.focus(&self.terminal_focus, cx),
-        }
     }
     // This window came to the front or went behind another one.
     fn switched_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1021,122 +896,6 @@ impl Axio {
         })
         .detach();
     }
-    fn copy_to(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        let p = self.project();
-        let chat = p.selected;
-        let note = matches!(cmd, Command::Prompt(prompt::Command::SaveDraft)) || !p.editing();
-        let clear = note && matches!(cmd, Command::Files(files::Command::Save));
-        let text = if note {
-            p.chat().note.clone()
-        } else {
-            p.current().unwrap().text.clone()
-        };
-        if text.is_empty() && note {
-            self.fail("Write a draft first.");
-            return;
-        }
-        let root = if self.index != 0 {
-            p.root.clone()
-        } else {
-            std::env::home_dir().unwrap_or_default()
-        };
-        if !ask::allowed() {
-            return;
-        }
-        let path = cx.prompt_for_new_path(&root, Some(if !note { "copy.txt" } else { "Notes.md" }));
-        let target = self.index;
-
-        cx.spawn_in(window, async move |this, cx| {
-            let result = path.await;
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.capture();
-                if target != 0 && app.projects[target].root != root {
-                    return;
-                }
-                match result {
-                    Ok(Ok(Some(path))) => match project::save_copy(&path, &text) {
-                        Ok(()) => {
-                            if clear && app.projects[target].work.chats[chat].note == text {
-                                app.projects[target].work.chats[chat].clear_draft();
-                                if target == app.index && app.project().selected == chat {
-                                    app.display_chat(window, cx);
-                                }
-                            }
-                            if target != 0 {
-                                let _ = app.projects[target].browse(Path::new(""));
-                            }
-                            app.tell(if note {
-                                "Draft saved to a new file."
-                            } else {
-                                "Copy saved. Original buffer kept."
-                            });
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                            app.fail("That name already exists. Choose a new name.")
-                        }
-                        Err(e) => app.fail(e.to_string()),
-                    },
-                    Ok(Ok(None)) => {}
-                    _ => app.fail("Could not open the save panel."),
-                }
-                cx.notify()
-            });
-        })
-        .detach();
-    }
-    fn reload_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.project_mut().reload() {
-            Ok(()) => {
-                self.project_mut().review = false;
-                self.document.forget(&self.file_key());
-                self.display(window, cx);
-                self.tell("Reloaded from disk");
-            }
-            Err(e) => self.fail(format!("Could not reload. Edits kept. {e}")),
-        }
-        cx.notify();
-    }
-    fn confirm_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(buf) = self.project().current() else {
-            return;
-        };
-        if !buf.dirty() {
-            self.reload_file(window, cx);
-            return;
-        }
-        if self.decision_pending(window) {
-            return;
-        }
-        let index = self.index;
-        let active = self.project().active.clone();
-        let draft = buf.text.clone();
-        let answer = decision::ask_or(
-            "Keep edits",
-            "Discard edits and reload this file?",
-            "This replaces only the current file’s unsaved edits with the version on disk.",
-            vec![("Discard and reload", ())],
-            window,
-            cx,
-        );
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let discard = answer.await.is_some();
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
-                if !discard {
-                    return;
-                }
-                app.capture();
-                if app.index == index
-                    && app.project().active == active
-                    && app.project().current().is_some_and(|b| b.text == draft)
-                {
-                    app.reload_file(window, cx)
-                }
-            });
-        })
-        .detach();
-    }
 
     fn set_text_size(&mut self, size: theme::TextSize) {
         if self.text_size == size {
@@ -1198,18 +957,6 @@ impl Axio {
         }
     }
 
-    fn line_target(&self) -> Option<project::lines::Target> {
-        let p = self.project();
-        if !p.editing() || p.review || self.work().expanded {
-            return None;
-        }
-        Some(project::lines::Target {
-            project: self.index,
-            path: p.active.clone()?,
-            revision: self.document.revision(),
-            selection: self.document.location()?,
-        })
-    }
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         if self.restoring_files {
             self.tell("Wait for the file restore to finish.");
