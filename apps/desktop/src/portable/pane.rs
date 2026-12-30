@@ -488,10 +488,17 @@ impl Pane {
                     d.left = d.left.min(x).max(x - f32::from(self.width) + 3.);
                 }
                 let top = y + f32::from(point.y) as usize;
+                // Leave a keyboard target above Latest. The document still
+                // clamps to its full height, so reaching the end hides it.
+                let visible = if d.mode == 13 && !self.state.pressed.get() {
+                    height - crate::transcript::latest_strip(height as f32, scale)
+                } else {
+                    height
+                };
                 d.scroll = d
                     .scroll
                     .min(top)
-                    .max((top + f32::from(self.line_height) as usize).saturating_sub(height));
+                    .max((top + f32::from(self.line_height) as usize).saturating_sub(visible));
                 d.reveal = false;
             }
             max = (y + h).saturating_sub(height);
@@ -690,7 +697,10 @@ impl Render for Pane {
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                if this.drag.is_some() && e.dragging() {
+                if e.pressed_button.is_none() {
+                    this.drag = None;
+                    this.state.released();
+                } else if this.drag.is_some() && e.dragging() {
                     let i = this.hit(e.position);
                     let mut d = this.raw.borrow_mut();
                     let anchor = d.anchor;

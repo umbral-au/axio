@@ -2,7 +2,7 @@
 //! can be selected, copied and read by assistive technology.
 
 mod events;
-pub use events::Events;
+pub use events::{Events, latest_strip};
 mod reading;
 pub use reading::Reading;
 

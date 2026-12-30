@@ -50,7 +50,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   [Conversation events](../../../apps/desktop/src/transcript/events.rs)
   check that new words below the view belong to the current chat. The
   reading trial clicks Latest, checks the keyboard is in the message box
-  and checks that Find and the end of the reply hide the button.
+  and checks that Find and the end of the reply hide the button. Both
+  renderers check that Tab brings a link above the button. The native test
+  also resizes and zooms with a selection and with Find open.
   Its after-send check contrasts a new prompt with an incoming turn,
   fills the view with text and scrolls away. Native tests also check
   that another chat never inherits the space reserved for the reply.

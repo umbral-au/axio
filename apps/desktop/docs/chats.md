@@ -389,9 +389,10 @@ in memory while the project stays open. If the text changes, Desktop
 checks the words again and drops a selection it can no longer identify.
 
 Choose **Latest** or press ⇧⌘L (Ctrl+Shift+L on Windows and Linux) to
-return to the end and put the keyboard in the message box. **New below**
-means more words have arrived since you scrolled up. **Needs you**
-means a question is waiting. Find and open questions take priority. An action
+clear the selection, follow the reply again and put the keyboard in the
+message box. **New below** means more words have arrived since you
+scrolled up. **Needs you** means a question is waiting. Find and open
+questions take priority. An action
 review opens at its beginning and keeps its selection separate from chat.
 If you open Find while a saved chat loads, the chat opens in the
 background and Find stays with the conversation you were reading.
