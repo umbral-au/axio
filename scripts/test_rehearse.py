@@ -222,7 +222,7 @@ class Rehearsal(unittest.TestCase):
         run = subprocess.run
 
         def built(argv, **options):
-            return None if argv[0] == "./desktop/build.sh" else run(argv, **options)
+            return None if argv[0] == "./apps/desktop/build.sh" else run(argv, **options)
 
         with patch.dict(rehearse.os.environ, CARGO_TARGET_DIR=str(self.root)), \
                 patch.object(rehearse.subprocess, "run", built), patch.object(mac_app, "check"), \
@@ -466,14 +466,15 @@ class Rehearsal(unittest.TestCase):
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=rehearse.ROOT, check=True,
                               capture_output=True, text=True).stdout.strip()
         copy = self.root / "copy"
-        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "desktop/package.py"):
+        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "apps/desktop/package.py"):
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(rehearse.ROOT / name, copy / name)
-        cargo = (rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        cargo = (rehearse.ROOT / "apps/cli/Cargo.toml").read_text(encoding="utf-8")
+        (copy / "apps/cli").mkdir(parents=True)
         for version, sha, reason in (
                 ("0.1.0-alpha.1", head, "may package only 0.1.0-alpha.3, but Cargo says 0.1.0-alpha.1"),
                 (rehearse.CANDIDATE, "b" * 40, "not the dispatched commit")):
-            (copy / "Cargo.toml").write_text(
+            (copy / "apps/cli/Cargo.toml").write_text(
                 cargo.replace(rehearse.CANDIDATE, version), encoding="utf-8")
             for action in ("build", "desktop", "index"):
                 with self.subTest(version=version, action=action):
@@ -492,11 +493,14 @@ class Rehearsal(unittest.TestCase):
 
     def test_each_workspace_member_has_the_release_version(self):
         manifest = rehearse.tomllib.loads((rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-        for member in manifest["workspace"]["members"]:
+        members = [path for member in manifest["workspace"]["members"]
+                   for path in rehearse.ROOT.glob(f"{member}/Cargo.toml")]
+        self.assertGreater(len(members), 5)
+        for member in members:
             with self.subTest(member=member):
-                source = (rehearse.ROOT / member / "Cargo.toml").read_text(encoding="utf-8")
+                source = member.read_text(encoding="utf-8")
                 self.assertEqual(rehearse.tomllib.loads(source)["package"]["version"], rehearse.VERSION)
-        desktop = (rehearse.ROOT / "desktop/Cargo.toml").read_text(encoding="utf-8")
+        desktop = (rehearse.ROOT / "apps/desktop/Cargo.toml").read_text(encoding="utf-8")
         self.assertEqual(rehearse.tomllib.loads(desktop)["package"]["version"], rehearse.VERSION)
 
     def test_hosted_rehearsal_keeps_executables_on_the_build_host(self):

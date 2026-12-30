@@ -31,7 +31,7 @@ def main():
             AXIO_DIR=str(folder / "data"),
             HOME=scratch,
             USERPROFILE=scratch,
-            AXIO_DEV_SCRIPT=str(root / "tests" / "fixtures" / "terminal-demo.json"),
+            AXIO_DEV_SCRIPT=str(root / "apps/cli/tests/fixtures/terminal-demo.json"),
         )
         print("Offline demo · Try /appearance, then send a prompt. F3 inspects the result.", flush=True)
         return subprocess.run([binary], cwd=work, env=env, check=False).returncode

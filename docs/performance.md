@@ -135,7 +135,7 @@ pseudo-terminal and its own session, in a new private folder that holds
 its home, data, configuration, cache, temporary and working folders. The
 environment holds only those folders, `PATH=/usr/bin:/bin`,
 `TERM=xterm-256color` and `AXIO_DEV_SCRIPT` set to
-[an offline fixture](../tests/fixtures/ask/answer.json) or a generated
+[an offline fixture](../apps/cli/tests/fixtures/ask/answer.json) or a generated
 sequence of numbered lines for streaming. The scripted
 provider is chosen before any key lookup, so no keys, saved credentials,
 system secret store, user settings or network are read, in any build.
@@ -508,7 +508,7 @@ start it stay in the Git history.
   run also reads settings, records a session and starts the I/O thread,
   so it is not comparable with the demo rows above. The Stage 02.1
   comparison had no demo on the setup side.
-- **Internal timing.** The [release test fixture](../src/interrupt/performance.rs)
+- **Internal timing.** The [release test fixture](../apps/cli/src/interrupt/performance.rs)
   uses the real prompt reader, turn, signal handler and output writer.
   Its 30 pilot and 200 warm children measure registration through input
   validation, preparation through provider entry, formatting to first
@@ -543,7 +543,7 @@ start it stay in the Git history.
   The CLI runs one turn. Pages, allocator reuse, shared mappings
   and OS reclamation limit this proxy for retention.
 
-[Native counters](../src/interrupt/performance/system.rs) differ by platform.
+[Native counters](../apps/cli/src/interrupt/performance/system.rs) differ by platform.
 Compare only like images, architectures and builds.
 
 | Platform | CPU | Peak | Current |
