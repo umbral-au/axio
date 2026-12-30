@@ -1,15 +1,17 @@
 //! `axio agents --json`: tells Axio Desktop which other coding agents it can
 //! run here, one JSON object on each line. For each it finds the program on
 //! the search path and asks it, in the home folder and side by side, for its
-//! version and whether someone is signed in. It reads none of the agents'
-//! own files, starts no conversation and signs nobody in.
+//! version and whether someone is signed in. It skips the project, its
+//! enclosing repositories and linked checkouts, even along links. At home
+//! it can use the person’s own programs. It reads none of the
+//! agents' own files, starts no conversation and signs nobody in.
 //!
 //! | Field | What it holds |
 //! | --- | --- |
 //! | `id`, `kind`, `name` | As a turn's `about` wants them |
 //! | `program` | The absolute path of the program that would run |
 //! | `version`, `lowest` | Its version, and the lowest one Axio can use |
-//! | `state` | `ready`, `not_installed`, `too_old`, `not_signed_in`, or `unknown` when the program did not say |
+//! | `state` | `ready`, `not_installed`, `inside_project` when Axio found it only there and did not ask it, `too_old`, `not_signed_in`, or `unknown` when the program did not say |
 //! | `account` | `subscription`, `api_key` or `other`, never whose it is |
 //! | `plan` | The name of the plan, if the agent tells it |
 //! | `sign_in` | What a person types in a terminal to sign in |
@@ -21,7 +23,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::thread;
 
-use axio_agents::{Access, Account, Agent, Launch, Setup, SignIn};
+use axio_agents::{Access, Account, Agent, Setup, SignIn};
 use axio_runtime::{Cancel, Config, Runtime};
 use serde_json::{Value, json};
 
@@ -38,35 +40,54 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             "Axio Desktop uses this command to find other coding agents.",
         );
     }
+    let Ok(project) = std::env::current_dir().and_then(std::fs::canonicalize) else {
+        return report(1, "Could not read the working directory.");
+    };
     let Ok(runtime) = Runtime::start(Config::default()) else {
         return report(1, "Could not start the I/O thread.");
     };
     let lines = thread::scope(|scope| {
-        let runtime = &runtime;
-        let asked = Agent::ALL.map(|agent| scope.spawn(move || about(runtime, agent)));
+        let (runtime, project) = (&runtime, project.as_path());
+        let asked = Agent::ALL.map(|agent| scope.spawn(move || about(runtime, agent, project)));
         let told = asked.into_iter().filter_map(|it| it.join().ok());
         told.flat_map(|agent| line(&agent)).collect::<Vec<_>>()
     });
     crate::sessions::write_stdout(&String::from_utf8_lossy(&lines))
 }
 
-fn about(runtime: &Runtime, agent: Agent) -> Value {
+fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let command = agent.version_command().program;
     // Desktop names the program by its path in text.
-    let program = program::find(command, None).filter(|it| it.to_str().is_some());
+    let found = program::find(command, project);
+    let inside = matches!(found, Err(program::Missing::InsideProject));
+    let program = found.ok().filter(|it| it.path.to_str().is_some());
     let (version, sign_in) = match &program {
-        None => (None, SignIn::Unknown),
+        None => (Err(program::VersionError::Unreadable), SignIn::Unknown),
         Some(program) => ask(runtime, agent, program),
     };
     let filter = Filter::new();
-    let version = version.and_then(|it| filter.name(&it));
+    let timed_out = matches!(version, Err(program::VersionError::TimedOut));
+    let version = version.ok().and_then(|it| filter.name(&it));
     let lowest = agent.lowest_version();
     let old = version.as_deref().map(|it| agent.is_too_old(it));
     let (state, next) = match (&program, old, &sign_in) {
+        (None, ..) if inside => (
+            "inside_project",
+            Some(format!(
+                "Axio does not ask programs inside this project. Open a folder that does not hold `{command}`."
+            )),
+        ),
         (None, ..) => (
             "not_installed",
             Some(format!(
                 "Install {} so that `{command}` runs in a terminal.",
+                agent.name()
+            )),
+        ),
+        _ if timed_out => (
+            "unknown",
+            Some(format!(
+                "{} did not report its version in time. Try `{command} --version` in a terminal.",
                 agent.name()
             )),
         ),
@@ -112,7 +133,7 @@ fn about(runtime: &Runtime, agent: Agent) -> Value {
         "id": agent.kind(),
         "kind": agent.kind(),
         "name": agent.name(),
-        "program": program,
+        "program": program.map(|it| it.path),
         "version": version,
         "lowest": lowest,
         "state": state,
@@ -127,19 +148,22 @@ fn about(runtime: &Runtime, agent: Agent) -> Value {
 
 /// Asks both at once, as each may take its time. They run in the home
 /// folder, so that no project's settings have a part in it.
-fn ask(runtime: &Runtime, agent: Agent, program: &Path) -> (Option<String>, SignIn) {
+fn ask(
+    runtime: &Runtime,
+    agent: Agent,
+    program: &program::Program,
+) -> (Result<String, program::VersionError>, SignIn) {
     let home = std::env::home_dir().filter(|home| home.is_dir());
     let folder = home.unwrap_or_else(std::env::temp_dir);
-    let run = |launch: Launch| program::ask(runtime, program, &launch, &folder, &Cancel::new()).0;
     thread::scope(|scope| {
-        let version = scope.spawn(|| run(agent.version_command()));
-        let status = run(agent.sign_in_status_command());
-        let version = version.join().ok().flatten();
+        let version =
+            scope.spawn(|| program::version(runtime, program, agent, &folder, &Cancel::new()).0);
+        let status = program::status(runtime, program, agent, &folder);
         (
-            version.and_then(|(_, printed)| axio_agents::version(&printed)),
-            status.map_or(SignIn::Unknown, |(well, printed)| {
-                agent.sign_in(well, &printed)
-            }),
+            version
+                .join()
+                .unwrap_or(Err(program::VersionError::Unreadable)),
+            status,
         )
     })
 }

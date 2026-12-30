@@ -33,6 +33,21 @@ impl Raw {
         Self(cut(line.unwrap_or_default().replace('\t', " ")))
     }
 
+    /// Keep both quotes and only whole words. Cutting a credential in
+    /// half can make it unrecognisable to the caller's filter.
+    pub(crate) fn quoted(label: &str, words: &str) -> Option<Self> {
+        let text = clean(words);
+        let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+        let mut line = line.replace('\t', " ");
+        let room = TITLE_LIMIT - label.chars().count() - 3;
+        if let Some((at, _)) = line.char_indices().nth(room) {
+            let end = line[..at].rfind(char::is_whitespace).unwrap_or(0);
+            line.truncate(end);
+            line.push('…');
+        }
+        Some(Self(format!("{label} “{line}”")))
+    }
+
     /// Text that someone agrees to: whole, with a code such as `\u{200b}`
     /// for each character that would not show, and for each blank that only
     /// looks like the ordinary one. Line breaks stay. Backslashes that stand

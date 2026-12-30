@@ -2,6 +2,20 @@
 
 use std::collections::VecDeque;
 
+/// What a running child has written so far, as
+/// [`super::Runtime::watch_process`] reports it.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Progress<'a> {
+    /// Since the call started the child.
+    pub elapsed: std::time::Duration,
+    /// Every byte the child has written so far, kept or not.
+    pub written: u64,
+    /// The latest output kept, at most [`super::RECENT`] bytes. It may begin
+    /// inside a line or a character.
+    pub recent: &'a [u8],
+}
+
 /// Caps on the output kept from a child, each split evenly between the
 /// start and the end of the output. Memory stays within them however much
 /// the child writes.

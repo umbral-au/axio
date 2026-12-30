@@ -47,6 +47,11 @@ pub fn again(helper: &str) -> Command {
 /// its version and its account and leaves all else to [`made_up`].
 pub fn install(w: &Workspace, program: &str, script: &[Value]) {
     w.put("agent/script.json", &json!(script).to_string());
+    let version = match program {
+        "claude" => "9.8.7 (Claude Code)",
+        "codex" => "codex-cli 9.8.7",
+        _ => unreachable!(),
+    };
     let place = w.0.join("agent");
     let place = place.display();
     let exe = std::env::current_exe().unwrap();
@@ -63,7 +68,7 @@ case "$1" in
     export {CHILD}=silent
     exec '{exe}' agent::program::a_child {options}
   fi
-  /bin/cat '{place}/version' 2>/dev/null || echo '{program} 9.8.7';;
+  /bin/cat '{place}/version' 2>/dev/null || echo '{version}';;
 auth|login) /bin/cat '{place}/account';;
 *) exec '{exe}' agent::program::made_up {options} -- "$@";;
 esac
@@ -80,7 +85,7 @@ exit /b %errorlevel%
 :version
 if exist "{place}\silent" goto silent
 if exist "{place}\version" goto told
-echo {program} 9.8.7
+echo {version}
 exit /b 0
 :told
 type "{place}\version"

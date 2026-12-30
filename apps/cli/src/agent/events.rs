@@ -21,7 +21,7 @@ use crate::review_text::PREVIEW_LIMIT;
 
 /// The longest name, notice and reason, in bytes.
 const NAME: usize = 200;
-const NOTICE: usize = 500;
+const NOTICE: usize = 4 * axio_agents::TITLE_LIMIT;
 const REASON: usize = 4096;
 /// The most that is kept track of at once, in number and in bytes. An agent
 /// gone wild would fill the memory.
@@ -208,7 +208,7 @@ impl Turn {
             }
             Event::Notice(text) => {
                 let text = self.filter.short(&text, NOTICE);
-                self.notice(&text);
+                self.tell(&record::agent_notice(&text));
             }
             Event::Delivery { id, state } => self.delivered(&id, state),
             Event::TurnEnded(end) => {
