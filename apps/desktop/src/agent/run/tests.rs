@@ -1289,42 +1289,51 @@ mod closed_folder {
         use crate::closing::{Agents, End, stop_turns};
         use crate::project::Chat;
         use std::collections::BTreeSet;
-        let data = fixture();
-        let chat = || {
-            let (agent, dir, engine) = waiting(&data, Mode::Review);
-            let chat = Chat {
-                agent,
-                ..Default::default()
-            };
-            (chat, dir, engine)
-        };
-        let (mut first, dir, engine) = chat();
-        set(&dir, 0o500);
         let closes = |chats: &mut [&mut Chat], agents| stop_turns(chats, &agents).0;
-        assert_eq!(closes(&mut [&mut first], Agents::Stop), End::Open);
-        let (mut second, place, other) = chat();
-        let ends = closes(&mut [&mut first, &mut second], Agents::Stop);
-        assert_eq!(ends, End::Unheard);
-        let named = BTreeSet::from([first.agent.untold().unwrap()]);
-        assert_eq!(second.agent.untold(), None);
+        // The window may have noticed by itself that a stop got lost.
+        for noticed in [true, false] {
+            let data = fixture();
+            let chat = || {
+                let (agent, dir, engine) = waiting(&data, Mode::Review);
+                let chat = Chat {
+                    agent,
+                    ..Default::default()
+                };
+                (chat, dir, engine)
+            };
+            let (mut first, dir, engine) = chat();
+            set(&dir, 0o500);
+            assert_eq!(closes(&mut [&mut first], Agents::Stop), End::Open);
+            let (mut second, place, other) = chat();
+            let ends = closes(&mut [&mut first, &mut second], Agents::Stop);
+            assert_eq!(ends, End::Unheard);
+            let named = BTreeSet::from([first.agent.untold().unwrap()]);
+            assert_eq!(second.agent.untold(), None);
 
-        // The question is on screen while the second one loses its stop.
-        fs::remove_file(place.join("stop")).unwrap();
-        set(&place, 0o500);
-        late(&mut second.agent);
-        assert!(second.agent.pump());
-        let turn = second.agent.untold().unwrap();
-        let anyway = Agents::StopOrWork(named.clone());
-        let ends = closes(&mut [&mut first, &mut second], anyway);
-        assert_eq!(ends, End::Unheard, "it goes on without a word");
-        // The next question names both.
-        let anyway = Agents::StopOrWork(&named | &BTreeSet::from([turn]));
-        let ends = closes(&mut [&mut first, &mut second], anyway);
-        assert_eq!(ends, End::Closed);
-        for dir in [dir, place] {
+            // The question is on screen while the second one loses its stop.
+            fs::remove_file(place.join("stop")).unwrap();
+            set(&place, 0o500);
+            if noticed {
+                late(&mut second.agent);
+                assert!(second.agent.pump());
+            }
+            let anyway = || Agents::StopOrWork(named.clone());
+            let ends = closes(&mut [&mut first, &mut second], anyway());
+            assert_eq!(ends, End::Unheard, "it goes on without a word");
+            assert_ne!(second.agent.last().status, "Stopping");
+            // The next question names both.
+            let turn = second.agent.untold().unwrap();
+            let both = Agents::StopOrWork(&named | &BTreeSet::from([turn]));
+            let ends = closes(&mut [&mut first, &mut second], both);
+            assert_eq!(ends, End::Closed);
+            // One that can be told again needs no question.
+            set(&place, 0o700);
+            let ends = closes(&mut [&mut first, &mut second], anyway());
+            assert_eq!(ends, End::Closed);
+            assert!(place.join("stop").exists());
             set(&dir, 0o700);
+            end_engines([engine, other]);
         }
-        end_engines([engine, other]);
     }
 
     #[test]

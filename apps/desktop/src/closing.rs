@@ -79,6 +79,7 @@ pub(super) fn stop_turns(chats: &mut [&mut Chat], agents: &Agents) -> (End, BTre
     };
     let (mut stopped, mut unheard) = (BTreeSet::new(), false);
     for chat in &mut *chats {
+        chat.agent.check_stop();
         let Some(turn) = chat.agent.untold() else {
             continue;
         };

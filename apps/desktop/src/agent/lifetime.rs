@@ -233,6 +233,18 @@ impl Agent {
         self.flight.as_ref().filter(|f| !f.told).map(|f| f.id)
     }
 
+    /// Looks once more whether a turn that was told to stop can still know.
+    pub fn check_stop(&mut self) {
+        if let (Some(f), Some(answer)) = (&mut self.flight, self.history.last_mut())
+            && f.told
+            && f.child.is_none()
+            && !f.run.stopping()
+        {
+            f.told = false;
+            answer.status = UNCHECKED;
+        }
+    }
+
     /// Why the turn goes on, if the last try to reach it failed.
     pub fn unheard(&self) -> Option<&'static str> {
         Some(self.flight.as_ref()?.unheard?.0)
