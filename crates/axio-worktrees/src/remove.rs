@@ -375,7 +375,7 @@ impl Plan {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "trial"))]
     pub fn sample(verdict: Verdict) -> Self {
         Self {
             row: Worktree {

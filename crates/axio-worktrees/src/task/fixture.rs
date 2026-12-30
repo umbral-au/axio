@@ -26,7 +26,7 @@ impl Fixture {
         f.git(&["init", "-q", "-b", "main"]);
         f
     }
-    pub fn new() -> Fixture {
+    pub(crate) fn new() -> Fixture {
         let f = Fixture::empty();
         f.write("a file.txt", "one\n");
         f.write("folder/b.txt", "two\n");

@@ -412,7 +412,7 @@ fn filters(top: &Path, head: &str, deadline: Instant) -> Result<(), &'static str
     plain.then_some(()).ok_or(FILTERS)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "trial"))]
 pub mod fixture;
 
 #[cfg(test)]
