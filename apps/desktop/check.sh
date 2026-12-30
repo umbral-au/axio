@@ -126,8 +126,9 @@ check_native() {
     fi
     local source
     for source in "$@"; do
-        check native "$source"
+        native "$source" || failed+=("native $source")
     done
+    if [[ $keep_going != 1 && ${#failed[@]} -gt 0 ]]; then finish; fi
 }
 if [[ ${1:-} == --speech ]]; then
     if [[ $(uname -s) != Darwin ]]; then
@@ -204,6 +205,9 @@ fi
 # Explicit because this gate needs the macOS 26 SDK and installed English
 # voices. It never opens the input device or downloads an asset.
 if [[ ${1:-} == --voice-local ]]; then
+    # A Mac can lack what a speech trial needs, such as the on-device model.
+    # The checks after it work there too, so they run before this one fails.
+    keep_going=1
     check_native tests/*Trial.swift
     lint --features voice-local
     ./build.sh --voice-local

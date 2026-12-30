@@ -268,7 +268,9 @@ Use `./apps/desktop/check.sh --voice-local` to also build and check the trial,
 including portable input, cancellation and audio format checks. On macOS
 this also tests recognition of generated audio, a local follow-up, rejection
 of synthesized reply fragments, an interruption at speaking speed and
-synthesis into memory when installed assets allow it.
+synthesis into memory. These need English speech recognition, and the
+follow-up also needs the on-device model. A trial that lacks one prints
+`Skipped`, the other checks still run, and the command fails at the end.
 
 For just the Swift speech and conversation checks, run
 `./apps/desktop/check.sh --speech`. The overlap test plays a zero-volume
