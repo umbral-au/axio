@@ -1563,7 +1563,7 @@ fn an_answer_to_axios_own_turn_has_a_limit_of_its_own() {
         let data = fixture();
         let asked =
             json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
-        let (dir, _engine) = asking(&data, Mode::Review, &asked);
+        let (dir, engine) = asking(&data, Mode::Review, &asked);
         let mut agent = Agent::default();
         agent.attach(&dir).unwrap();
         for _ in 0..200 {
@@ -1578,6 +1578,7 @@ fn an_answer_to_axios_own_turn_has_a_limit_of_its_own() {
         fs::write(dir.join("answer-1"), answer).unwrap();
         agent.pump();
         assert_eq!(agent.pending_review().is_none(), counts, "{size} bytes");
+        engine.unlock().unwrap();
     }
 }
 

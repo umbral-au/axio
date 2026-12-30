@@ -1195,9 +1195,9 @@ mod tests {
 
         // The user had this question on screen when they let the turn work on.
         let ask = serde_json::json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
+        let mut chat = Chat::default();
         let (dir, _engine) = tests::left_behind(&data, Some(Mode::Alone), None, &[start, ask]);
         std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
-        let mut chat = Chat::default();
         chat.agent.attach(&dir).unwrap();
         while chat.agent.pending_review().is_none() {
             chat.agent.pump();
