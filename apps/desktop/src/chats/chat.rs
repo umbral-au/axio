@@ -89,6 +89,8 @@ pub const MAX_FOLLOW_UPS: usize = 8;
 pub struct FollowUp {
     pub text: Arc<str>,
     pub queued: u64,
+    // Missing on older copies, which were all written for Axio.
+    pub agent: Option<String>,
     // Likely to hold a secret. It stays in this window.
     pub private: bool,
 }
@@ -98,6 +100,7 @@ impl FollowUp {
         Self {
             text: text.into(),
             queued,
+            agent: None,
             private: crate::drafts::sensitive("", text),
         }
     }
@@ -206,10 +209,10 @@ impl Chat {
         if end == 0 && at.is_none() {
             self.flow = Default::default();
         }
-        self.follow_ups.insert(
-            at.map_or(end, |at| at.min(end)),
-            FollowUp::new(&note, crate::drafts::now()),
-        );
+        let mut item = FollowUp::new(&note, crate::drafts::now());
+        item.agent = self.agent.choice.agent.as_ref().map(|a| a.id.clone());
+        self.follow_ups
+            .insert(at.map_or(end, |at| at.min(end)), item);
         self.queue_version = Arc::default();
         self.cursor = 0;
         Ok(())

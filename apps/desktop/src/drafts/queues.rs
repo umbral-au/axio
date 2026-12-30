@@ -3,8 +3,10 @@
 // can load a message into the composer or send it.
 use super::*;
 use crate::project::{Chat, FollowUp, MAX_FOLLOW_UPS};
+#[cfg(test)]
+use crate::storage::queues::FILE;
 pub(super) use crate::storage::queues::Row;
-use crate::storage::queues::{FILE, expired, open, write};
+use crate::storage::queues::{Copies, available, expired, open, write};
 use crate::{Axio, Context, Window, decision};
 #[cfg(test)]
 mod tests;
@@ -15,7 +17,7 @@ const FAILED: &str = "Not saving";
 const STALE: &str = "Could not update the follow-up copies. Save important text separately.";
 
 pub struct Queues {
-    store: Store,
+    store: Copies,
     saved: Vec<Row>,
     // Recovered queues whose saved chat is not open in this window.
     waiting: Vec<Row>,
@@ -41,12 +43,7 @@ fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row
         });
     }
     // Out of space, copies the user already has stay ahead of new ones.
-    let fresh = |item: &FollowUp| {
-        !saved
-            .iter()
-            .flat_map(|r| &r.items)
-            .any(|old| old.queued == item.queued && old.text == item.text)
-    };
+    let fresh = |item: &FollowUp| !saved.iter().flat_map(|r| &r.items).any(|old| old == item);
     let mut order: Vec<_> = rows
         .iter()
         .enumerate()
@@ -155,8 +152,8 @@ pub(super) fn owns(chat: &Chat, key: &str) -> bool {
 impl Project {
     // Prunes expired copies and reports the rest. It never restores one.
     pub(super) fn check_queues(&mut self, data: &Path, now: u64) {
-        self.queues_found = FILE.available(data, &self.root)
-            && (open(data, &self.root, now).is_err() || FILE.available(data, &self.root));
+        self.queues_found = available(data, &self.root)
+            && (open(data, &self.root, now).is_err() || available(data, &self.root));
     }
 
     // Returns the follow-ups put in a queue and those waiting for their chat.
@@ -283,7 +280,7 @@ impl Project {
 
     /// How many follow-ups of a chat the user has not chosen to recover.
     pub(super) fn unrecovered(&self, data: &Path, key: &str, now: u64) -> io::Result<usize> {
-        if self.queues.is_some() || !FILE.available(data, &self.root) {
+        if self.queues.is_some() || !available(data, &self.root) {
             return Ok(0);
         }
         let (_, rows) = open(data, &self.root, now)?;
@@ -302,7 +299,7 @@ impl Project {
         if self.queues.is_some() {
             return self.save_queues(now).map(|_| None);
         }
-        if !FILE.available(data, &self.root) {
+        if !available(data, &self.root) {
             return Ok(None);
         }
         let (mut store, mut rows) = open(data, &self.root, now)?;
@@ -349,24 +346,24 @@ impl Project {
     pub fn close_queues(&mut self, now: u64) -> io::Result<usize> {
         let result = self.save_queues(now);
         if let Some(active) = &mut self.queues {
-            active.store.closed = true;
+            active.store.close();
         }
         result
     }
 
     // Finds out whether deletion can succeed before anything is deleted.
-    pub(super) fn preflight_queues(&self, data: &Path) -> io::Result<Option<Store>> {
-        if let Some(active) = &self.queues {
+    pub(super) fn preflight_queues(&mut self, data: &Path) -> io::Result<Option<Copies>> {
+        if let Some(active) = &mut self.queues {
             active.store.preflight_erase()?;
-        } else if FILE.available(data, &self.root) {
-            let store = Store::lock_at(data, &self.root, FILE)?;
+        } else if available(data, &self.root) {
+            let mut store = Copies::lock(data, &self.root)?;
             store.preflight_erase()?;
             return Ok(Some(store));
         }
         Ok(None)
     }
 
-    pub(super) fn erase_queues(&mut self, inactive: Option<Store>) -> io::Result<()> {
+    pub(super) fn erase_queues(&mut self, inactive: Option<Copies>) -> io::Result<()> {
         if let Some(active) = &mut self.queues {
             active.store.erase()?;
         } else if let Some(mut store) = inactive {
@@ -564,6 +561,9 @@ impl Axio {
                                 count(waiting)
                             ));
                         }
+                        if self.project().queues.as_ref().is_some_and(|q| q.store.unreadable) {
+                            done.push_str(" One follow-up file could not be read. Axio left it untouched.");
+                        }
                         self.tell_queue(&done);
                         self.watch_queues(window, cx);
                     }
@@ -587,7 +587,8 @@ impl Axio {
                     .await;
                 let live = this.update_in(cx, |app, _, cx| {
                     let p = &mut app.projects[i];
-                    if lease.strong_count() == 0 || p.queues.as_ref().is_none_or(|q| q.store.closed)
+                    if lease.strong_count() == 0
+                        || p.queues.as_ref().is_none_or(|q| q.store.closed())
                     {
                         return false;
                     }

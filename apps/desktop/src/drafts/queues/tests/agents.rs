@@ -1,0 +1,179 @@
+//! Recovery across windows that know different sets of agents.
+use super::*;
+use crate::storage::Location;
+
+const SECOND: Location = Location("desktop/queues", "agent-queues.json");
+
+fn other() -> crate::agents::Other {
+    crate::agents::Other {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+    }
+}
+
+fn project(root: &Path) -> Project {
+    let mut p = Project::open(root).unwrap();
+    p.chat_mut().agent.session = Some("chat".into());
+    p
+}
+
+// The preceding window locks the directory but only knows queues.json.
+// Exercise its save, restore, expiry and explicit removal here.
+fn preceding(data: &Path, root: &Path, at: u64, keep: bool) {
+    let mut file = Store::lock_at(data, root, FILE).unwrap();
+    let row = json!({"chat":fingerprint(b"chat"),"items":[
+        {"text":"same","queued":20},{"text":"earliest","queued":10}
+    ]});
+    let doc = json!({"version":1,"project":file.id(),"queues":[row]});
+    assert!(file.document(MAX_DISK).unwrap().is_none());
+    file.version = file.replace(&doc, MAX_DISK).unwrap();
+    let read = file.document(MAX_DISK).unwrap().unwrap();
+    assert_eq!(read, doc);
+    if keep {
+        return;
+    }
+    let expired = |v: &Value| at.saturating_sub(v["queued"].as_u64().unwrap()) >= TTL;
+    if read["queues"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(expired)
+    {
+        file.remove(FILE.1).unwrap();
+    } else {
+        file.preflight_erase().unwrap();
+        file.erase().unwrap();
+    }
+}
+
+fn save_both(data: &Path, root: &Path) {
+    let mut p = project(root);
+    p.enable_queues(data, false, 30).unwrap();
+    queue(&mut p, "same");
+    p.chat_mut().agent.choice.agent = Some(other());
+    queue(&mut p, "same");
+    queue(&mut p, "last");
+    for (item, time) in p.chat_mut().follow_ups.iter_mut().zip([20, 20, 30]) {
+        item.queued = time;
+    }
+    p.save_queues(30).unwrap();
+    assert!(!FILE.path(data, &p.root).exists());
+    assert!(SECOND.path(data, &p.root).exists());
+}
+
+#[test]
+fn an_older_window_leaves_another_agents_queue_untouched() {
+    let (root, data) = (fixture(), fixture());
+    save_both(&data, &root);
+    let p = project(&root);
+    let path = SECOND.path(&data, &p.root);
+    let bytes = fs::read(&path).unwrap();
+    for at in [30, TTL + 30] {
+        preceding(&data, &p.root, at, false);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn after_a_restart_both_files_restore_once_in_time_order_and_hold() {
+    let (root, data) = (fixture(), fixture());
+    save_both(&data, &root);
+    let mut p = project(&root);
+    preceding(&data, &p.root, 30, true);
+    p.check_queues(&data, 30);
+    assert!(p.queues_found);
+    assert_eq!(p.enable_queues(&data, true, 30).unwrap(), (4, 0));
+    let c = p.chat();
+    assert!(matches!(c.flow, crate::work::queue::Flow::Held));
+    assert_eq!(texts(c), ["earliest", "same", "same", "last"]);
+    let doc: Value = serde_json::from_str(&stored(&SECOND.path(&data, &p.root))).unwrap();
+    let items = doc["queues"][0]["items"].as_array().unwrap();
+    assert!(items[0].get("agent").is_none());
+    assert_eq!(
+        items[1..3]
+            .iter()
+            .filter(|v| v["agent"] == "claude")
+            .count(),
+        1
+    );
+    assert_eq!(items[3]["agent"], "claude");
+    assert!(!FILE.path(&data, &p.root).exists());
+}
+
+#[test]
+fn a_mixed_queue_returns_to_the_previous_file_only_after_the_last_other_message() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = project(&root);
+    p.enable_queues(&data, false, now()).unwrap();
+    queue(&mut p, "own");
+    p.save_queues(now()).unwrap();
+    let own = FILE.path(&data, &p.root);
+    let away = SECOND.path(&data, &p.root);
+    assert!(own.exists());
+    p.chat_mut().agent.choice.agent = Some(other());
+    queue(&mut p, "next");
+    queue(&mut p, "last");
+    p.save_queues(now()).unwrap();
+    assert!(!own.exists() && away.exists());
+    p.take_queued(p.selected, 1).unwrap();
+    assert!(!own.exists() && away.exists());
+    p.take_queued(p.selected, 1).unwrap();
+    assert!(own.exists() && !away.exists());
+    assert_eq!(copies(&own), [["own"]]);
+    let doc: Value = serde_json::from_str(&stored(&own)).unwrap();
+    assert_eq!(doc["version"], 1);
+}
+
+#[test]
+fn a_failed_change_of_file_leaves_the_previous_copy_whole() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = project(&root);
+    p.enable_queues(&data, false, now()).unwrap();
+    queue(&mut p, "own");
+    p.save_queues(now()).unwrap();
+    let own = FILE.path(&data, &p.root);
+    let before = fs::read(&own).unwrap();
+    p.chat_mut().agent.choice.agent = Some(other());
+    queue(&mut p, "more");
+    fs::create_dir(own.with_file_name("pending")).unwrap();
+    assert!(p.save_queues(now()).is_err());
+    assert_eq!(fs::read(&own).unwrap(), before);
+}
+
+#[test]
+fn an_unreadable_file_is_left_alone_when_the_other_is_recovered() {
+    for (bad, count) in [(FILE, 3), (SECOND, 2)] {
+        let (root, data) = (fixture(), fixture());
+        save_both(&data, &root);
+        let mut p = project(&root);
+        preceding(&data, &p.root, 30, true);
+        let path = bad.path(&data, &p.root);
+        let broken = store(&path, "unreadable");
+        p.check_queues(&data, 30);
+        assert_eq!(p.enable_queues(&data, true, 30).unwrap(), (count, 0));
+        assert!(p.chat().queue_paused());
+        p.save_queues(30).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), broken);
+    }
+}
+
+#[test]
+fn deleting_a_chat_and_expiry_both_reach_the_other_file() {
+    for delete in [true, false] {
+        let (root, data) = (fixture(), fixture());
+        save_both(&data, &root);
+        let mut p = project(&root);
+        if delete {
+            let removed = p
+                .drop_queue(&data, &fingerprint(b"chat"), 30)
+                .unwrap()
+                .unwrap();
+            assert_eq!(removed.items.len(), 3);
+        } else {
+            p.check_queues(&data, TTL + 29);
+            assert_eq!(copies(&SECOND.path(&data, &p.root)), [["last"]]);
+            p.check_queues(&data, TTL + 30);
+        }
+        assert!(!SECOND.path(&data, &p.root).exists() && !FILE.path(&data, &p.root).exists());
+    }
+}
