@@ -74,8 +74,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  desktop:
+    needs: preflight
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/desktop.yml
+    with:
+      portable: true
+      mac: true
+      variants: true
+
   release:
-    needs: build
+    needs: [build, desktop]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

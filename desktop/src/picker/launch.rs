@@ -271,7 +271,7 @@ impl Axio {
         };
         let sends = modes.iter().map(|&mode| (label(mode), Some(mode)));
         let answers = sends.chain([("Change name…", None)]).collect();
-        let text = detail(&facts, &modes, launch.plan.as_ref());
+        let text = self.note_limit(detail(&facts, &modes, launch.plan.as_ref()));
         let answer = decision::ask(&title, &text, answers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
