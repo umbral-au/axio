@@ -2,6 +2,7 @@
 pub(crate) mod activity;
 pub(crate) mod browse;
 pub(crate) use browse::Browser;
+mod buttons;
 mod changes_view;
 mod dock;
 mod icons;
@@ -12,7 +13,11 @@ mod turn;
 use super::*;
 pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
+pub(crate) use buttons::{button, button_in};
+use buttons::{face, row_action};
 pub(crate) use icons::{Icon, icon};
+use parts::diff_colors;
+pub(crate) use parts::{column, dot, drag, input, mark, mono_family, muted, name, row};
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
 use terminal::grid_size;
@@ -51,17 +56,6 @@ pub(super) fn terminal_height(viewport: gpui::Pixels, expanded: bool) -> gpui::P
 
 pub(super) fn clamp_height(height: gpui::Pixels, wanted: gpui::Pixels) -> gpui::Pixels {
     wanted.min(height - px(CHROME + CHAT_MINIMUM)).max(px(102.))
-}
-
-const CODE_SIZE: f32 = 12.;
-
-fn diff_colors(line: &str) -> (gpui::Rgba, gpui::Rgba) {
-    match line.as_bytes().first() {
-        Some(b'+') => (STATUS_SUCCESS_FG, DIFF_ADDED_BG),
-        Some(b'-') => (STATUS_DANGER_FG, DIFF_REMOVED_BG),
-        Some(b'@') => (STATUS_INFO_FG, DIFF_HUNK_BG),
-        _ => (TEXT_SECONDARY, DIFF_CONTEXT_BG),
-    }
 }
 
 // Nobody reads a question in a window behind another one.
@@ -281,178 +275,6 @@ pub(super) fn sidebar_width(wanted: gpui::Pixels, viewport: gpui::Pixels) -> gpu
     wanted.clamp(minimum, (viewport - px(510.)).clamp(minimum, px(420.)))
 }
 
-pub fn mono_family() -> &'static str {
-    if cfg!(target_os = "windows") {
-        "Consolas"
-    } else if cfg!(target_os = "macos") {
-        "Menlo"
-    } else {
-        "DejaVu Sans Mono"
-    }
-}
-
-pub(crate) fn row() -> Div {
-    div().flex().items_center()
-}
-pub(crate) fn column() -> Div {
-    div().flex().flex_col().min_h_0().min_w_0()
-}
-pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
-    div()
-        .text_size(type_size(12.))
-        .text_color(TEXT_MUTED)
-        .child(label.into())
-}
-pub(crate) fn dot(color: gpui::Rgba) -> Div {
-    div().size(px(7.)).flex_shrink_0().rounded_full().bg(color)
-}
-pub(crate) fn mark(d: f32) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let at = |x: f32, y: f32| bounds.origin + point(px(x * d / 48.), px(y * d / 48.));
-            // The product mark keeps its own colours on every surface.
-            for (color, pts) in [
-                (0xb7d3ff, [(0., 41.), (19., 7.), (29., 7.), (10., 41.)]),
-                (0x507df8, [(19., 7.), (29., 7.), (48., 41.), (38., 41.)]),
-                (0x81a9ff, [(14., 41.), (24., 23.), (34., 41.), (24., 38.)]),
-            ] {
-                let mut b = PathBuilder::fill();
-                b.move_to(at(pts[0].0, pts[0].1));
-                for (x, y) in &pts[1..] {
-                    b.line_to(at(*x, *y));
-                }
-                b.close();
-                if let Ok(path) = b.build() {
-                    window.paint_path(path, rgb(color))
-                }
-            }
-        },
-    )
-    .size(px(d))
-    .flex_shrink_0()
-}
-
-// A button as it looks and reads, before it does anything.
-fn face(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<String>,
-    glyph: impl Into<Option<Icon>>,
-    fill: Option<Fill>,
-) -> Stateful<Div> {
-    let label = label.into();
-    let id = id.into();
-    let control = row();
-    #[cfg(feature = "navigation-trial")]
-    let control = control.on_children_prepainted(runner::watch(id.clone()));
-    control
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .focusable()
-        .tab_stop(true)
-        .border_2()
-        .border_color(CLEAR)
-        .focus_visible(|s| s.border_color(FOCUS_RING))
-        .gap(px(8.))
-        .h(px(32.))
-        .px(px(7.))
-        .rounded(px(7.))
-        .flex_shrink_0()
-        .cursor_pointer()
-        .hover(move |s| s.bg(fill.map_or(SURFACE_HOVER, |fill| fill.hover)))
-        .active(move |s| s.bg(fill.map_or(SURFACE_ACTIVE, |fill| fill.press)))
-        .when_some(fill, |s, fill| {
-            s.bg(fill.rest)
-                .text_color(fill.text)
-                .font_weight(FontWeight::MEDIUM)
-        })
-        .when_some(glyph.into(), |s, glyph| s.child(icon(glyph)))
-        .when(!label.is_empty(), |d| {
-            d.child(div().min_w_0().truncate().child(label))
-        })
-}
-pub(crate) fn button(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<String>,
-    glyph: impl Into<Option<Icon>>,
-    cmd: Command,
-    cx: &mut Context<Axio>,
-) -> Stateful<Div> {
-    button_in(None, id, label, glyph, cmd, cx)
-}
-
-pub(crate) fn button_in(
-    fill: impl Into<Option<Fill>>,
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<String>,
-    glyph: impl Into<Option<Icon>>,
-    cmd: Command,
-    cx: &mut Context<Axio>,
-) -> Stateful<Div> {
-    face(id, label, glyph, fill.into()).on_click(cx.listener(
-        move |app, event: &gpui::ClickEvent, window, cx| {
-            // The same guard as on the button beside it, which allows less.
-            if matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)))
-                && event.is_keyboard()
-                && !question::tapped(cx)
-            {
-                return;
-            }
-            // Review and Apply occupy the same space after a repaint.
-            if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
-                return;
-            }
-            app.act(cmd.clone(), window, cx)
-        },
-    ))
-}
-// A small button inside a row that does something itself.
-fn row_action(
-    id: &'static str,
-    label: String,
-    glyph: Icon,
-    cmd: Command,
-    cx: &mut Context<Axio>,
-) -> Stateful<Div> {
-    row()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .h(px(24.))
-        .px(px(4.))
-        .flex_shrink_0()
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(|s| s.bg(SURFACE_ACTIVE))
-        .child(icon(glyph))
-        // Keep the press away from the row, which would open the file.
-        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
-        .on_click(cx.listener(move |app, _, window, cx| {
-            cx.stop_propagation();
-            app.act(cmd.clone(), window, cx);
-        }))
-}
-
-// The edge of a text input. The ring is a pixel wider than the resting edge
-// and the padding gives that pixel back, so nothing moves when focus arrives.
-fn input(padding: f32, focused: bool) -> Div {
-    let d = column().bg(SURFACE_INPUT);
-    if focused {
-        d.border_2().border_color(FOCUS_RING).p(px(padding - 1.))
-    } else {
-        d.border_1().border_color(BORDER_STRONG).p(px(padding))
-    }
-}
-pub(crate) fn name(p: &Path) -> String {
-    p.file_name()
-        .unwrap_or(p.as_os_str())
-        .to_string_lossy()
-        .into_owned()
-}
 #[cfg(test)]
 use crate::files::tab_titles;
 
@@ -484,14 +306,6 @@ fn only_matching_filenames_need_their_distinguishing_parent_folders() {
     );
     tabs.truncate(2);
     assert_eq!(tab_titles(&tabs), ["readme", "main.rs"]);
-}
-
-pub(crate) fn drag() -> Div {
-    row()
-        .min_w_0()
-        .flex_1()
-        .h_full()
-        .window_control_area(WindowControlArea::Drag)
 }
 
 impl Axio {
