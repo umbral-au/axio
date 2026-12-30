@@ -2402,7 +2402,9 @@ grace to 250 ms and waits for every cleanup. A missed deadline is
 reported in the outcome, and a child that does not exit after SIGKILL
 stays owned, so shutdown hands back the I/O thread in `Lingering`
 rather than detaching it. On Unix a descendant that starts a session or
-group of its own leaves the group and is not ended; containment will
+group of its own leaves the group and is not ended. A caller can
+[look for those](../crates/axio-runtime/src/process/strays.rs) while the
+command works, and end them, but none does so yet. Containment will
 close that gap.
 
 If Axio itself dies first, because it is killed, crashes or exits

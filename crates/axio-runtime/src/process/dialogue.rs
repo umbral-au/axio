@@ -57,6 +57,12 @@ pub enum Said {
 }
 
 impl Dialogue {
+    /// The child's process id, which may be another's once it has ended.
+    pub(super) fn id(&self) -> Option<i32> {
+        let id = self.0.handoff.slot.lock().unwrap().id?;
+        i32::try_from(id).ok()
+    }
+
     /// Takes what the child has said since the last call, waiting for it
     /// for at most `limit`.
     pub fn read(&self, limit: Duration) -> Said {
