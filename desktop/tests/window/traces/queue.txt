@@ -1,0 +1,264 @@
+Every engine call: HOME = AXIO_DIR = trial data, AXIO_DEV_SCRIPT unset, empty stdin.
+[wrong grant]
+save queues.json
+shore models --json
+shore config get reasoning --json
+showing B draft "B draft"
+A reef Read only web=false queue=["A message"] Paused turns=[] draft="" pictures=0
+B bay Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+A queued message in “New chat” was not sent. Load it and send it yourself, so Axio can ask what this chat may do with this provider.
+saved queue A: ['A message']
+folders left: 0
+[right grant]
+save queues.json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 1
+showing B draft "B draft"
+A bay Read only web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[another project]
+save queues.json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 1
+showing C draft "C draft"
+A bay Read only web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[change access]
+save queues.json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[change provider]
+save queues.json
+shore models --json
+shore config get reasoning --json
+showing A draft ""
+A bay Read only web=false queue=["A message"] Paused turns=[] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+A queued message in “New chat” was not sent. Load it and send it yourself, so Axio can ask what this chat may do with this provider.
+saved queue A: ['A message']
+folders left: 0
+[web]
+save queues.json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": true}
+remove turn 1
+showing A draft ""
+A bay Read only web=true queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[archive]
+save queues.json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 1
+showing A draft ""
+A bay Read only web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[close]
+save queues.json
+shore models --json
+shore config get reasoning --json
+showing C draft "C draft"
+- - - web=false queue=[] empty turns=[] draft="" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+saved queue A: ['A message']
+folders left: 0
+[pause]
+save queues.json
+shore models --json
+shore config get reasoning --json
+showing A draft ""
+A bay Read only web=false queue=["A message"] Paused turns=[] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+saved queue A: ['A message']
+folders left: 0
+[dialog]
+save queues.json
+shore models --json
+shore config get reasoning --json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 1
+showing A draft ""
+A bay Read only web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[failed start]
+save queues.json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+save queues.json
+remove turn 1
+showing A draft ""
+A bay Read only web=false queue=["A message"] Paused turns=[] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+A queued message in “New chat” was not sent
+saved queue A: ['A message']
+folders left: 0
+[recall]
+save queues.json
+save drafts.json
+remove queues.json
+showing A draft "A message"
+A bay Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+saved draft p:0: 'A message'
+saved draft p:1: 'B draft'
+folders left: 0
+[edit queued]
+save queues.json
+save drafts.json
+shore models --json
+save drafts.json
+remove queues.json
+shore config get reasoning --json
+save drafts.json
+showing A draft "A message revised"
+A bay Read only web=false queue=[] empty turns=[] draft="A message revised" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+saved draft p:0: 'A message revised'
+saved draft p:1: 'B draft'
+folders left: 0
+[direct switch]
+shore models --json
+shore config get reasoning --json
+showing B draft "B draft"
+A bay Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct edit]
+shore models --json
+shore config get reasoning --json
+showing A draft "A message revised"
+A bay Read only web=false queue=[] empty turns=[] draft="A message revised" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct cancel]
+shore models --json
+shore config get reasoning --json
+showing A draft "A message"
+A reef Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct undecided]
+shore models --json
+shore config get reasoning --json
+showing A draft "A message"
+A bay Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct picture]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors picture-1 record
+  {"format": 1, "mode": "read", "pictures": [{"height": 3, "sha256": "3e744e94f1a2b4bee0a7147d7093c562628835aa5b0c2557a9344bca5610b0ce", "width": 2}], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": true}
+remove turn 1
+showing A draft ""
+A bay Read only web=true queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct during]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+save queues.json
+remove turn 1
+shore models --json
+shore config get reasoning --json
+prepare turn 2
+remove queues.json
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 2 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A follow-up", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 2
+showing B draft "B draft"
+A bay Read only web=false queue=[] empty turns=[("A message", "Complete"), ("A follow-up", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct blocked]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+save queues.json
+remove turn 1
+shore models --json
+shore config get reasoning --json
+prepare turn 2
+remove queues.json
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 2 --session B
+  about desktop errors record
+  {"format": 1, "mode": "alone", "pictures": [], "prompt": "B draft", "session": "B", "used": "bay:green", "web_search": false}
+remove turn 2
+showing B draft ""
+A bay Read only web=false queue=[] empty turns=[("A message", "Turn failed")] draft="" pictures=0
+B bay Work without asking web=false queue=[] empty turns=[("B draft", "Complete")] draft="" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0

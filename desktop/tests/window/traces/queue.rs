@@ -70,6 +70,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                     app.act(Command::NextFollowUp, w, cx);
                     return;
                 }
+                if case == "edit queued" {
+                    // Save B before the worker and the catalogue can race each other.
+                    app.project().flush_recovery(false).unwrap();
+                }
                 app.act(Command::SendQueued, w, cx);
             }
         })
