@@ -17,8 +17,8 @@ ProjectSearch: list=empty, keyboard=Picker ProjectFind
 NextResult: list=empty, keyboard=Picker ProjectFind
 PreviousResult: list=empty, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Picker
-Settings: list=31 from “Keyboard shortcuts…”, keyboard=Picker
-Shortcuts: list=107 from “Activate link · Transcript”, keyboard=Picker
+Settings: page=Settings, keyboard=Page > SettingsSearch
+Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Picker
 RecentProjects: list=empty, keyboard=Picker
 SwitchWorktree: list=reading, keyboard=Picker
 RemoveWorktree: list=reading, keyboard=Picker
@@ -119,7 +119,7 @@ SaveAll: message=“All files are up to date”
 CloseOtherSaved: message=“Closed 1 saved tabs”
 ToggleWrap: message=“Line wrapping off”
 ToggleAttention: nothing
-ChooseNotifications: list=3 from “Tell me when an agent needs me”, keyboard=Picker
+ChooseNotifications: page=Settings, keyboard=Page
 ActivityList: page=open, keyboard=Page
 ActivityFilter.All: list=empty, keyboard=Picker
 ActivityFilter.Running: list=empty, keyboard=Picker
@@ -160,8 +160,8 @@ ProjectSearch: list=empty, keyboard=Picker ProjectFind
 NextResult: keeps=menu message dictation
 PreviousResult: keeps=menu message dictation
 Commands: nothing
-Settings: list=31 from “Keyboard shortcuts…”
-Shortcuts: list=107 from “Activate link · Transcript”
+Settings: list=none, page=Settings, keyboard=Page > SettingsSearch
+Shortcuts: list=109 from “Activate link · Transcript”
 RecentProjects: list=empty
 SwitchWorktree: keeps=menu message dictation
 RemoveWorktree: list=reading
@@ -262,7 +262,7 @@ SaveAll: list=none, message=“All files are up to date”, keyboard=FileEditor
 CloseOtherSaved: list=none, message=“Closed 1 saved tabs”, keyboard=FileEditor
 ToggleWrap: list=none, message=“Line wrapping off”, keyboard=FileEditor
 ToggleAttention: list=none, keyboard=FileEditor
-ChooseNotifications: list=3 from “Tell me when an agent needs me”
+ChooseNotifications: list=none, page=Settings, keyboard=Page
 ActivityList: list=none, page=open, keyboard=Page
 ActivityFilter.All: list=empty
 ActivityFilter.Running: list=empty
@@ -291,146 +291,146 @@ Reload: list=none, message=“Reloaded from disk”, keyboard=FileEditor
 ToggleStartup: list=none, message=“New terminals will skip your shell startup files.”, keyboard=FileEditor  @unix
 
 [Settings is open]
-before: list=31 from “Keyboard shortcuts…”, page=closed, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Picker
-SavePreferences: list=none, message=“Preferences saved for new windows.”, keyboard=FileEditor
-ClearPreferences: list=none, message=“Saved settings cleared. New windows will use defaults.”, keyboard=FileEditor
-RememberProject: list=none, question=“Remember this project?”, keyboard=elsewhere
-KeepPlace: list=none, question=“Open where you left off?”, keyboard=elsewhere
-Latest: list=none, keyboard=AgentComposer SpaceKey
-QuickOpen: list=2 from “chart.txt”
-InsertPath: list=2 from “chart.txt”, keyboard=Picker DraftPicker
-ProjectSearch: list=empty, keyboard=Picker ProjectFind
-NextResult: keeps=menu message dictation
-PreviousResult: keeps=menu message dictation
-Commands: list=80 from “Save All Files”
+before: list=none, page=Settings, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Page > SettingsSearch
+SavePreferences: message=“Preferences saved for new windows.”
+ClearPreferences: message=“Saved settings cleared. New windows will use defaults.”
+RememberProject: page=closed, question=“Remember this project?”, keyboard=elsewhere
+KeepPlace: page=closed, question=“Open where you left off?”, keyboard=elsewhere
+Latest: page=closed, keyboard=AgentComposer SpaceKey
+QuickOpen: list=2 from “chart.txt”, keyboard=Page > Picker
+InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicker
+ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
+NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
+PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
+Commands: list=80 from “Save All Files”, keyboard=Page > Picker
 Settings: nothing
-Shortcuts: list=107 from “Activate link · Transcript”
-RecentProjects: list=empty
-SwitchWorktree: keeps=menu message dictation
-RemoveWorktree: list=reading
-SetUpWorktrees: list=reading
+Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Page > Picker
+RecentProjects: list=empty, keyboard=Page > Picker
+SwitchWorktree: list=reading, page=closed, keyboard=Picker
+RemoveWorktree: list=reading, page=closed, keyboard=Picker
+SetUpWorktrees: list=reading, page=closed, keyboard=Picker
 SetUpAct.Hide: nothing
-Branches.NewTask: list=reading
-Branches.Compare: list=reading
-Branches.History: list=reading
-CommitStaged: list=none, message=“Open Staged in Changes and review the files first.”, keyboard=FileEditor
-NewFile: list=empty
-NewFolder: list=empty
-MoveFile: list=empty
-MoveRow: list=empty
-DeleteFile: list=none, question=“Delete this file?”, keyboard=elsewhere
-DeleteRow: list=none, question=“Delete this file?”, keyboard=elsewhere
-NextReview: list=none, message=“Nothing needs you.”, keyboard=FileEditor
-NextUnread: list=none, message=“No unread replies.”, keyboard=FileEditor
+Branches.NewTask: list=reading, page=closed, keyboard=Picker
+Branches.Compare: list=reading, page=closed, keyboard=Picker
+Branches.History: list=reading, page=closed, keyboard=Picker
+CommitStaged: page=closed, message=“Open Staged in Changes and review the files first.”, keyboard=FileEditor
+NewFile: list=empty, page=closed, keyboard=Picker
+NewFolder: list=empty, page=closed, keyboard=Picker
+MoveFile: list=empty, page=closed, keyboard=Picker
+MoveRow: list=empty, page=closed, keyboard=Picker
+DeleteFile: page=closed, question=“Delete this file?”, keyboard=elsewhere
+DeleteRow: page=closed, question=“Delete this file?”, keyboard=elsewhere
+NextReview: message=“Nothing needs you.”
+NextUnread: message=“No unread replies.”
 LargerText: keeps=menu message dictation, text=110%
 SmallerText: keeps=menu message dictation, text=90%
 DefaultText: keeps=menu message dictation
-ResetLayout: list=none, message=“Restored the default layout and text size.”, keyboard=FileEditor
-Voice: list=none, keeps=menu message, keyboard=FileEditor
-KeptWords: list=none, keyboard=AgentComposer SpaceKey
-SpeechModel: list=none, question=“Download the speech model?”, keyboard=elsewhere
+ResetLayout: page=closed, message=“Restored the default layout and text size.”, keyboard=FileEditor
+Voice: keeps=menu message dictation
+KeptWords: page=closed, keyboard=AgentComposer SpaceKey
+SpeechModel: page=closed, question=“Download the speech model?”, keyboard=elsewhere
 ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”
 NextSpelling: message=“Dictation uses British spelling.”
-DictationWords: list=empty
-FindOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-SelectOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=FileEditor
-ShowReplace: list=none, find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
-ReplaceOne: list=none, keeps=menu message, keyboard=FileEditor
-ReplaceAll: list=none, keeps=menu message, keyboard=FileEditor
-ShowFind: list=none, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
-MatchCase: keeps=menu message dictation
-WholeWord: keeps=menu message dictation
-FindSelection: list=none, message=“Select up to 4 KiB of text on one line to find it.”, keeps=menu, keyboard=FileEditor
-EditLines.Down: list=none, unsaved=true, keyboard=FileEditor
-EditLines.Duplicate: list=none, unsaved=true, keyboard=FileEditor
-FindNext: list=none, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
-FindPrevious: list=none, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
-CloseFind: list=none, keeps=menu message, keyboard=AgentComposer SpaceKey
-Terminal: list=none, terminal=open, keyboard=Terminal TerminalGrid
-TallerTerminal: list=none, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
-ShorterTerminal: list=none, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
-ResetTerminal: list=none, keyboard=FileEditor
-Expand: list=none, keyboard=elsewhere
-SelectTerminal: list=none, terminal=open, keyboard=Terminal TerminalGrid
-RenameTerminal: list=1 from “Restore terminal number”
-Ask: list=107 from “Activate link · Transcript”
-AddSelection: list=none, message=“Select the text to include in your draft first.”, keyboard=FileEditor
+DictationWords: list=empty, keyboard=Page > Picker
+FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FileEditor
+ShowReplace: page=closed, find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
+ReplaceOne: page=closed, keeps=menu message, keyboard=FileEditor
+ReplaceAll: page=closed, keeps=menu message, keyboard=FileEditor
+ShowFind: nothing
+MatchCase: page=closed, keeps=menu message dictation, keyboard=FileEditor
+WholeWord: page=closed, keeps=menu message dictation, keyboard=FileEditor
+FindSelection: page=closed, message=“Select up to 4 KiB of text on one line to find it.”, keeps=menu, keyboard=FileEditor
+EditLines.Down: page=closed, unsaved=true, keyboard=FileEditor
+EditLines.Duplicate: page=closed, unsaved=true, keyboard=FileEditor
+FindNext: page=closed, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
+FindPrevious: page=closed, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
+CloseFind: page=closed, keeps=menu message, keyboard=AgentComposer SpaceKey
+Terminal: page=closed, terminal=open, keyboard=Terminal TerminalGrid
+TallerTerminal: page=closed, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
+ShorterTerminal: page=closed, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
+ResetTerminal: page=closed, keyboard=FileEditor
+Expand: page=closed, keyboard=elsewhere
+SelectTerminal: page=closed, terminal=open, keyboard=Terminal TerminalGrid
+RenameTerminal: list=1 from “Restore terminal number”, page=closed, keyboard=Picker
+Ask: page=closed, keeps=menu message dictation, keyboard=FileEditor
+AddSelection: page=closed, message=“Select the text to include in your draft first.”, keyboard=FileEditor
 AddOutput: keeps=menu message dictation
 OpenOutput: keeps=menu message dictation
 OpenOutputAt: keeps=menu message dictation
-ForgetAllowed: list=none, message=“This chat asks before every command again.”, keyboard=FileEditor
+ForgetAllowed: page=closed, message=“This chat asks before every command again.”, keyboard=FileEditor
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
-Stop: list=none, message=“No turn is running.”, keyboard=FileEditor
-Access: list=none, question=“What may this chat do?”, keyboard=elsewhere
-NewChat: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
-NewChatHere: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
-Chat: list=none, keyboard=AgentComposer SpaceKey
-Pin: list=none, keeps=menu, keyboard=FileEditor
-ChatOrganization: list=none, message=“Axio keeps names, pins and archived chats here once you choose one.”, keyboard=FileEditor
-Archive: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
-Archived: list=none, archived=true, keyboard=FileEditor
-DeleteChat: list=none, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
-Rename: list=none, field=rename “When is low tide?”, keyboard=FileEditor
-ApplyTitle: list=none, keyboard=FileEditor
-Search: list=none, field=search “”, keyboard=FileEditor
-CancelField: list=none, keeps=menu message dictation, keyboard=FileEditor
-LoadSaved: list=none, keyboard=FileEditor
-SearchSaved: list=none, keyboard=FileEditor
-SearchMessages: list=none, keyboard=FileEditor
-SavedPage: list=none, keyboard=FileEditor
-Files: list=none, pane=files, keyboard=ProjectFiles
-Changes: list=none, pane=changes, keyboard=AgentComposer SpaceKey
-Compare: list=none, keyboard=FileEditor
-CompareScope.Staged: list=none, pane=changes, keyboard=AgentComposer SpaceKey
-ChangedLines: list=none, message=“Open Changes and select a comparison with added lines first.”, keyboard=FileEditor
-ReviewDraft: list=none, keyboard=FileEditor
-HideDock: list=none, pane=none, keyboard=AgentComposer SpaceKey
-Editor: list=none, keyboard=FileEditor
-Manage: list=none, keyboard=FileEditor
-QueueFollowUp: list=none, message=“Queued. It sends after this chat’s next turn, or when you choose Send next.”, draft=“”, queued=1, keyboard=AgentComposer SpaceKey
-NextFollowUp: list=none, message=“Open the current follow-up queue.”, keyboard=FileEditor
-SendQueued: list=none, message=“No follow-ups in this chat.”, keyboard=FileEditor
-FollowUps: list=empty, keyboard=Picker FollowUps
-FollowUpRecovery: list=none, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
-MoveDraft: list=empty, keyboard=Picker DraftPicker
-SendInWorktree: list=none, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: list=none, keyboard=FileEditor
-Project.Scratchpad: list=none, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
-Project: list=none, folded=true, keyboard=FileEditor
-File: list=none, file=chart.txt, keyboard=FileEditor
-FileAt: list=none, file=chart.txt, keyboard=FileEditor
-Folder: list=none, keyboard=FileEditor
-Save: list=none, message=“Saved to disk”, keyboard=FileEditor
-SaveAll: list=none, message=“All files are up to date”, keyboard=FileEditor
-CloseOtherSaved: list=none, message=“Closed 1 saved tabs”, keyboard=FileEditor
+Stop: page=closed, message=“No turn is running.”, keyboard=FileEditor
+Access: page=closed, question=“What may this chat do?”, keyboard=elsewhere
+NewChat: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
+NewChatHere: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
+Chat: page=closed, keyboard=AgentComposer SpaceKey
+Pin: page=closed, keeps=menu, keyboard=FileEditor
+ChatOrganization: page=closed, message=“Axio keeps names, pins and archived chats here once you choose one.”, keyboard=FileEditor
+Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
+Archived: archived=true
+DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
+Rename: page=closed, field=rename “When is low tide?”, keyboard=FileEditor
+ApplyTitle: page=closed, keyboard=FileEditor
+Search: field=search “”
+CancelField: keyboard=Page
+LoadSaved: nothing
+SearchSaved: nothing
+SearchMessages: nothing
+SavedPage: nothing
+Files: page=closed, pane=files, keyboard=ProjectFiles
+Changes: page=closed, pane=changes, keyboard=AgentComposer SpaceKey
+Compare: page=closed, keyboard=FileEditor
+CompareScope.Staged: page=closed, pane=changes, keyboard=AgentComposer SpaceKey
+ChangedLines: page=closed, message=“Open Changes and select a comparison with added lines first.”, keyboard=FileEditor
+ReviewDraft: page=closed, keyboard=FileEditor
+HideDock: page=closed, pane=none, keyboard=AgentComposer SpaceKey
+Editor: page=closed, keyboard=FileEditor
+Manage: page=closed, keyboard=FileEditor
+QueueFollowUp: page=closed, message=“Queued. It sends after this chat’s next turn, or when you choose Send next.”, draft=“”, queued=1, keyboard=AgentComposer SpaceKey
+NextFollowUp: page=closed, message=“Open the current follow-up queue.”, keyboard=FileEditor
+SendQueued: page=closed, message=“No follow-ups in this chat.”, keyboard=FileEditor
+FollowUps: list=empty, page=closed, keyboard=Picker FollowUps
+FollowUpRecovery: page=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
+MoveDraft: list=empty, page=closed, keyboard=Picker DraftPicker
+SendInWorktree: page=closed, message=“Checking the new worktree…”, keyboard=FileEditor
+Dismiss: keyboard=Page
+Project.Scratchpad: page=closed, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
+Project: folded=true
+File: page=closed, file=chart.txt, keyboard=FileEditor
+FileAt: page=closed, file=chart.txt, keyboard=FileEditor
+Folder: page=closed, keyboard=FileEditor
+Save: page=closed, message=“Saved to disk”, keyboard=FileEditor
+SaveAll: page=closed, message=“All files are up to date”, keyboard=FileEditor
+CloseOtherSaved: page=closed, message=“Closed 1 saved tabs”, keyboard=FileEditor
 ToggleWrap: message=“Line wrapping off”
 ToggleAttention: nothing
-ChooseNotifications: list=3 from “Tell me when an agent needs me”
-ActivityList: list=none, page=open, keyboard=Page
-ActivityFilter.All: list=empty
-ActivityFilter.Running: list=empty
-DraftRecovery: list=none, question=“Keep recovery copies on this device?”, keyboard=elsewhere
-GoToLine: keeps=menu message dictation
-GoToSymbol: keeps=menu message dictation
-LocationBack: keeps=menu message dictation
-LocationForward: keeps=menu message dictation
-NextFile: list=none, file=chart.txt, keyboard=FileEditor
-PreviousFile: list=none, file=chart.txt, keyboard=FileEditor
-CloseFile: list=none, file=chart.txt, keyboard=FileEditor
-ReopenFile: list=none, message=“No recently closed files.”, keyboard=FileEditor
-Review: list=none, review=true, keyboard=FileReview
-Draft: list=none, keyboard=AgentComposer SpaceKey
-Sidebar: list=none, sidebar=closed, keyboard=FileEditor
-Narrower: list=none, keyboard=FileEditor
-Wider: list=none, keyboard=FileEditor
-Close: list=none, keeps=menu message dictation, keyboard=FileEditor
-FocusFile: list=none, keyboard=FileEditor
-Step: keeps=menu message dictation
-Step: keeps=menu message dictation
-Region: list=none, keyboard=FileEditor
-Region: list=none, keyboard=elsewhere
-Refresh: list=none, keyboard=FileEditor
-Reload: list=none, message=“Reloaded from disk”, keyboard=FileEditor
+ChooseNotifications: keyboard=Page
+ActivityList: page=open, keyboard=Page
+ActivityFilter.All: list=empty, keyboard=Page > Picker
+ActivityFilter.Running: list=empty, keyboard=Page > Picker
+DraftRecovery: page=closed, question=“Keep recovery copies on this device?”, keyboard=elsewhere
+GoToLine: list=1 from “Line 1, column 1”, page=closed, keyboard=Picker
+GoToSymbol: list=2 from “high”, page=closed, keyboard=Picker
+LocationBack: page=closed, file=chart.txt, keyboard=FileEditor
+LocationForward: page=closed, message=“No later editor location.”, keeps=menu dictation, keyboard=FileEditor
+NextFile: page=closed, file=chart.txt, keyboard=FileEditor
+PreviousFile: page=closed, file=chart.txt, keyboard=FileEditor
+CloseFile: page=closed, keeps=menu message dictation, keyboard=FileEditor
+ReopenFile: page=closed, message=“No recently closed files.”, keyboard=FileEditor
+Review: page=closed, review=true, keyboard=FileReview
+Draft: page=closed, keyboard=AgentComposer SpaceKey
+Sidebar: sidebar=closed
+Narrower: nothing
+Wider: nothing
+Close: page=closed, keeps=menu message dictation, keyboard=FileEditor
+FocusFile: page=closed, keyboard=FileEditor
+Step: keyboard=Page
+Step: keyboard=elsewhere
+Region: keyboard=elsewhere
+Region: keyboard=elsewhere
+Refresh: page=closed, keyboard=FileEditor
+Reload: page=closed, message=“Reloaded from disk”, keyboard=FileEditor
 ToggleStartup: message=“New terminals will skip your shell startup files.”  @unix
 
 [Activity is open, over a terminal]
@@ -446,8 +446,8 @@ ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
 NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Page > Picker
-Settings: list=33 from “Keyboard shortcuts…”, keyboard=Page > Picker
-Shortcuts: list=107 from “Activate link · Transcript”, keyboard=Page > Picker
+Settings: page=Settings, keyboard=Page > SettingsSearch
+Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
 SwitchWorktree: list=reading, page=closed, keyboard=Picker
 RemoveWorktree: list=reading, page=closed, keyboard=Picker
@@ -548,7 +548,7 @@ SaveAll: page=closed, message=“All files are up to date”, keyboard=Terminal 
 CloseOtherSaved: page=closed, message=“Closed 1 saved tabs”, keyboard=Terminal TerminalGrid
 ToggleWrap: page=closed, message=“Line wrapping off”, keyboard=Terminal TerminalGrid
 ToggleAttention: nothing
-ChooseNotifications: list=3 from “Tell me when an agent needs me”, keyboard=Page > Picker
+ChooseNotifications: page=Settings
 ActivityList: page=closed, keyboard=Terminal TerminalGrid
 ActivityFilter.All: list=empty, keyboard=Page > Picker
 ActivityFilter.Running: list=empty, keyboard=Page > Picker
@@ -576,147 +576,147 @@ Refresh: page=closed, keyboard=Terminal TerminalGrid
 Reload: page=closed, message=“Reloaded from disk”, keyboard=FileEditor
 ToggleStartup: page=closed, message=“New terminals will skip your shell startup files.”, keyboard=Terminal TerminalGrid  @unix
 
-[Settings is open above Activity, over Files]
-before: list=31 from “Keyboard shortcuts…”, page=open, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=files, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Page > Picker
-SavePreferences: list=none, message=“Preferences saved for new windows.”, keyboard=Page
-ClearPreferences: list=none, message=“Saved settings cleared. New windows will use defaults.”, keyboard=Page
-RememberProject: list=none, page=closed, question=“Remember this project?”, keyboard=elsewhere
-KeepPlace: list=none, page=closed, question=“Open where you left off?”, keyboard=elsewhere
-Latest: list=none, page=closed, keyboard=AgentComposer SpaceKey
-QuickOpen: list=2 from “chart.txt”
+[Settings replaced Activity over Files]
+before: list=none, page=Settings, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=files, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Page > SettingsSearch
+SavePreferences: message=“Preferences saved for new windows.”
+ClearPreferences: message=“Saved settings cleared. New windows will use defaults.”
+RememberProject: page=closed, question=“Remember this project?”, keyboard=elsewhere
+KeepPlace: page=closed, question=“Open where you left off?”, keyboard=elsewhere
+Latest: page=closed, keyboard=AgentComposer SpaceKey
+QuickOpen: list=2 from “chart.txt”, keyboard=Page > Picker
 InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicker
 ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
-NextResult: keeps=menu message dictation
-PreviousResult: keeps=menu message dictation
-Commands: list=80 from “Save All Files”
+NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
+PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
+Commands: list=80 from “Save All Files”, keyboard=Page > Picker
 Settings: nothing
-Shortcuts: list=107 from “Activate link · Transcript”
-RecentProjects: list=empty
-SwitchWorktree: keeps=menu message dictation
+Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Page > Picker
+RecentProjects: list=empty, keyboard=Page > Picker
+SwitchWorktree: list=reading, page=closed, keyboard=Picker
 RemoveWorktree: list=reading, page=closed, keyboard=Picker
 SetUpWorktrees: list=reading, page=closed, keyboard=Picker
 SetUpAct.Hide: nothing
 Branches.NewTask: list=reading, page=closed, keyboard=Picker
 Branches.Compare: list=reading, page=closed, keyboard=Picker
 Branches.History: list=reading, page=closed, keyboard=Picker
-CommitStaged: list=none, page=closed, message=“Open Staged in Changes and review the files first.”, keyboard=AgentComposer SpaceKey
+CommitStaged: page=closed, message=“Open Staged in Changes and review the files first.”, keyboard=AgentComposer SpaceKey
 NewFile: list=empty, page=closed, keyboard=Picker
 NewFolder: list=empty, page=closed, keyboard=Picker
 MoveFile: list=empty, page=closed, keyboard=Picker
 MoveRow: list=empty, page=closed, keyboard=Picker
-DeleteFile: list=none, page=closed, question=“Delete this file?”, keyboard=elsewhere
-DeleteRow: list=none, page=closed, question=“Delete this file?”, keyboard=elsewhere
-NextReview: list=none, message=“Nothing needs you.”, keyboard=Page
-NextUnread: list=none, message=“No unread replies.”, keyboard=Page
+DeleteFile: page=closed, question=“Delete this file?”, keyboard=elsewhere
+DeleteRow: page=closed, question=“Delete this file?”, keyboard=elsewhere
+NextReview: message=“Nothing needs you.”
+NextUnread: message=“No unread replies.”
 LargerText: keeps=menu message dictation, text=110%
 SmallerText: keeps=menu message dictation, text=90%
 DefaultText: keeps=menu message dictation
-ResetLayout: list=none, page=closed, message=“Restored the default layout and text size.”, keyboard=ProjectFiles
-Voice: list=none, keeps=menu message dictation, keyboard=Page
-KeptWords: list=none, page=closed, keyboard=AgentComposer SpaceKey
-SpeechModel: list=none, page=closed, question=“Download the speech model?”, keyboard=elsewhere
+ResetLayout: page=closed, message=“Restored the default layout and text size.”, keyboard=ProjectFiles
+Voice: keeps=menu message dictation
+KeptWords: page=closed, keyboard=AgentComposer SpaceKey
+SpeechModel: page=closed, question=“Download the speech model?”, keyboard=elsewhere
 ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”
 NextSpelling: message=“Dictation uses British spelling.”
-DictationWords: list=empty
-FindOutput: list=none, page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-SelectOutput: list=none, page=closed, find=terminal, reader=open, keeps=menu message, keyboard=AgentComposer SpaceKey
-ShowReplace: list=none, page=closed, message=“Open a file in the editor to replace text.”, keeps=menu, keyboard=ProjectFiles
-ReplaceOne: list=none, page=closed, keeps=menu message, keyboard=ProjectFiles
-ReplaceAll: list=none, page=closed, keeps=menu message, keyboard=ProjectFiles
-ShowFind: list=none, page=closed, message=“Open a file or a conversation to search.”, keeps=menu, keyboard=ProjectFiles
-MatchCase: page=closed, keeps=menu message dictation, keyboard=Picker
-WholeWord: page=closed, keeps=menu message dictation, keyboard=Picker
-FindSelection: list=none, page=closed, message=“Select text in the file or its review first.”, keeps=menu, keyboard=ProjectFiles
+DictationWords: list=empty, keyboard=Page > Picker
+FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=AgentComposer SpaceKey
+ShowReplace: page=closed, message=“Open a file in the editor to replace text.”, keeps=menu, keyboard=ProjectFiles
+ReplaceOne: page=closed, keeps=menu message, keyboard=ProjectFiles
+ReplaceAll: page=closed, keeps=menu message, keyboard=ProjectFiles
+ShowFind: nothing
+MatchCase: page=closed, keeps=menu message dictation, keyboard=ProjectFiles
+WholeWord: page=closed, keeps=menu message dictation, keyboard=ProjectFiles
+FindSelection: page=closed, message=“Select text in the file or its review first.”, keeps=menu, keyboard=ProjectFiles
 EditLines.Down: keeps=menu message dictation
 EditLines.Duplicate: keeps=menu message dictation
-FindNext: list=none, page=closed, message=“Open a file or a conversation to search.”, keeps=menu, keyboard=ProjectFiles
-FindPrevious: list=none, page=closed, message=“Open a file or a conversation to search.”, keeps=menu, keyboard=ProjectFiles
-CloseFind: list=none, page=closed, keeps=menu message, keyboard=AgentComposer SpaceKey
-Terminal: list=none, page=closed, terminal=open, keyboard=Terminal TerminalGrid
-TallerTerminal: list=none, page=closed, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=ProjectFiles
-ShorterTerminal: list=none, page=closed, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=ProjectFiles
-ResetTerminal: list=none, page=closed, keyboard=ProjectFiles
-Expand: list=none, page=closed, keyboard=elsewhere
-SelectTerminal: list=none, page=closed, terminal=open, keyboard=Terminal TerminalGrid
+FindNext: page=closed, message=“Open a file or a conversation to search.”, keeps=menu, keyboard=ProjectFiles
+FindPrevious: page=closed, message=“Open a file or a conversation to search.”, keeps=menu, keyboard=ProjectFiles
+CloseFind: page=closed, keeps=menu message, keyboard=AgentComposer SpaceKey
+Terminal: page=closed, terminal=open, keyboard=Terminal TerminalGrid
+TallerTerminal: page=closed, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=ProjectFiles
+ShorterTerminal: page=closed, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=ProjectFiles
+ResetTerminal: page=closed, keyboard=ProjectFiles
+Expand: page=closed, keyboard=elsewhere
+SelectTerminal: page=closed, terminal=open, keyboard=Terminal TerminalGrid
 RenameTerminal: list=1 from “Restore terminal number”, page=closed, keyboard=Picker
-Ask: list=107 from “Activate link · Transcript”
-AddSelection: list=none, page=closed, message=“Open a project file to add a selection.”, keyboard=ProjectFiles
+Ask: page=closed, keeps=menu message dictation, keyboard=ProjectFiles
+AddSelection: page=closed, message=“Open a project file to add a selection.”, keyboard=ProjectFiles
 AddOutput: keeps=menu message dictation
 OpenOutput: keeps=menu message dictation
 OpenOutputAt: keeps=menu message dictation
-ForgetAllowed: list=none, page=closed, message=“This chat asks before every command again.”, keyboard=ProjectFiles
+ForgetAllowed: page=closed, message=“This chat asks before every command again.”, keyboard=ProjectFiles
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
-Stop: list=none, page=closed, message=“No turn is running.”, keyboard=ProjectFiles
-Access: list=none, page=closed, question=“What may this chat do?”, keyboard=elsewhere
-NewChat: list=none, page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
-NewChatHere: list=none, page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
-Chat: list=none, page=closed, keyboard=AgentComposer SpaceKey
-Pin: list=none, page=closed, keeps=menu, keyboard=ProjectFiles
-ChatOrganization: list=none, page=closed, message=“Axio keeps names, pins and archived chats here once you choose one.”, keyboard=ProjectFiles
-Archive: list=none, page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
-Archived: list=none, archived=true, keyboard=Page
-DeleteChat: list=none, page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=ProjectFiles
-Rename: list=none, page=closed, field=rename “When is low tide?”, keyboard=ProjectFiles
-ApplyTitle: list=none, page=closed, keyboard=ProjectFiles
-Search: list=none, field=search “”, keyboard=Page
-CancelField: list=none, keeps=menu message dictation, keyboard=Page
-LoadSaved: list=none, keyboard=Page
-SearchSaved: list=none, keyboard=Page
-SearchMessages: list=none, keyboard=Page
-SavedPage: list=none, keyboard=Page
-Files: list=none, page=closed, keeps=menu message dictation, keyboard=elsewhere
-Changes: list=none, page=closed, pane=changes, keyboard=AgentComposer SpaceKey
-Compare: list=none, page=closed, keyboard=ProjectFiles
-CompareScope.Staged: list=none, page=closed, pane=changes, keyboard=AgentComposer SpaceKey
-ChangedLines: list=none, page=closed, message=“Open Changes and select a comparison with added lines first.”, keyboard=ProjectFiles
-ReviewDraft: list=none, page=closed, keyboard=ProjectFiles
-HideDock: list=none, page=closed, pane=none, keyboard=AgentComposer SpaceKey
-Editor: list=none, page=closed, pane=editor, keyboard=FileEditor
-Manage: list=none, page=closed, keyboard=ProjectFiles
-QueueFollowUp: list=none, page=closed, message=“Queued. It sends after this chat’s next turn, or when you choose Send next.”, draft=“”, queued=1, keyboard=AgentComposer SpaceKey
-NextFollowUp: list=none, page=closed, message=“Open the current follow-up queue.”, keyboard=ProjectFiles
-SendQueued: list=none, page=closed, message=“No follow-ups in this chat.”, keyboard=ProjectFiles
+Stop: page=closed, message=“No turn is running.”, keyboard=ProjectFiles
+Access: page=closed, question=“What may this chat do?”, keyboard=elsewhere
+NewChat: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
+NewChatHere: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
+Chat: page=closed, keyboard=AgentComposer SpaceKey
+Pin: page=closed, keeps=menu, keyboard=ProjectFiles
+ChatOrganization: page=closed, message=“Axio keeps names, pins and archived chats here once you choose one.”, keyboard=ProjectFiles
+Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey
+Archived: archived=true
+DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=ProjectFiles
+Rename: page=closed, field=rename “When is low tide?”, keyboard=ProjectFiles
+ApplyTitle: page=closed, keyboard=ProjectFiles
+Search: field=search “”
+CancelField: keyboard=Page
+LoadSaved: nothing
+SearchSaved: nothing
+SearchMessages: nothing
+SavedPage: nothing
+Files: page=closed, keeps=menu message dictation, keyboard=elsewhere
+Changes: page=closed, pane=changes, keyboard=AgentComposer SpaceKey
+Compare: page=closed, keyboard=ProjectFiles
+CompareScope.Staged: page=closed, pane=changes, keyboard=AgentComposer SpaceKey
+ChangedLines: page=closed, message=“Open Changes and select a comparison with added lines first.”, keyboard=ProjectFiles
+ReviewDraft: page=closed, keyboard=ProjectFiles
+HideDock: page=closed, pane=none, keyboard=AgentComposer SpaceKey
+Editor: page=closed, pane=editor, keyboard=FileEditor
+Manage: page=closed, keyboard=ProjectFiles
+QueueFollowUp: page=closed, message=“Queued. It sends after this chat’s next turn, or when you choose Send next.”, draft=“”, queued=1, keyboard=AgentComposer SpaceKey
+NextFollowUp: page=closed, message=“Open the current follow-up queue.”, keyboard=ProjectFiles
+SendQueued: page=closed, message=“No follow-ups in this chat.”, keyboard=ProjectFiles
 FollowUps: list=empty, page=closed, keyboard=Picker FollowUps
-FollowUpRecovery: list=none, page=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
+FollowUpRecovery: page=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, page=closed, keyboard=Picker DraftPicker
-SendInWorktree: list=none, page=closed, message=“Checking the new worktree…”, keyboard=ProjectFiles
-Dismiss: list=none, keyboard=Page
-Project.Scratchpad: list=none, page=closed, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
-Project: list=none, folded=true, keyboard=Page
-File: list=none, page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
-FileAt: list=none, page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
-Folder: list=none, page=closed, keyboard=ProjectFiles
-Save: list=none, page=closed, keyboard=ProjectFiles
-SaveAll: list=none, page=closed, message=“All files are up to date”, keyboard=ProjectFiles
-CloseOtherSaved: list=none, page=closed, message=“Closed 1 saved tabs”, keyboard=ProjectFiles
+SendInWorktree: page=closed, message=“Checking the new worktree…”, keyboard=ProjectFiles
+Dismiss: keyboard=Page
+Project.Scratchpad: page=closed, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
+Project: folded=true
+File: page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
+FileAt: page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
+Folder: page=closed, keyboard=ProjectFiles
+Save: page=closed, keyboard=ProjectFiles
+SaveAll: page=closed, message=“All files are up to date”, keyboard=ProjectFiles
+CloseOtherSaved: page=closed, message=“Closed 1 saved tabs”, keyboard=ProjectFiles
 ToggleWrap: message=“Line wrapping off”
 ToggleAttention: nothing
-ChooseNotifications: list=3 from “Tell me when an agent needs me”
-ActivityList: list=none, keyboard=Page
-ActivityFilter.All: list=empty
-ActivityFilter.Running: list=empty
-DraftRecovery: list=none, page=closed, question=“Keep recovery copies on this device?”, keyboard=elsewhere
-GoToLine: keeps=menu message dictation
-GoToSymbol: keeps=menu message dictation
-LocationBack: keeps=menu message dictation
-LocationForward: keeps=menu message dictation
-NextFile: list=none, page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
-PreviousFile: list=none, page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
-CloseFile: list=none, page=closed, keeps=menu message dictation, keyboard=ProjectFiles
-ReopenFile: list=none, page=closed, message=“No recently closed files.”, keyboard=ProjectFiles
-Review: list=none, page=closed, pane=editor, review=true, keyboard=FileReview
-Draft: list=none, page=closed, keyboard=AgentComposer SpaceKey
-Sidebar: list=none, sidebar=closed, keyboard=Page
-Narrower: list=none, keyboard=Page
-Wider: list=none, keyboard=Page
-Close: list=none, keeps=menu message dictation, keyboard=Page
-FocusFile: list=none, page=closed, pane=editor, keyboard=FileEditor
-Step: keeps=menu message dictation
-Step: keeps=menu message dictation
-Region: list=none, keyboard=elsewhere
-Region: list=none, keyboard=elsewhere
-Refresh: list=none, page=closed, keyboard=ProjectFiles
-Reload: list=none, page=closed, keyboard=ProjectFiles
+ChooseNotifications: keyboard=Page
+ActivityList: page=open, keyboard=Page
+ActivityFilter.All: list=empty, keyboard=Page > Picker
+ActivityFilter.Running: list=empty, keyboard=Page > Picker
+DraftRecovery: page=closed, question=“Keep recovery copies on this device?”, keyboard=elsewhere
+GoToLine: page=closed, message=“Open a file in the editor to go to a line.”, keyboard=ProjectFiles
+GoToSymbol: message=“Open a file and finish composing text to go to a symbol.”, keeps=menu dictation
+LocationBack: page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
+LocationForward: page=closed, message=“No later editor location.”, keeps=menu dictation, keyboard=ProjectFiles
+NextFile: page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
+PreviousFile: page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
+CloseFile: page=closed, keeps=menu message dictation, keyboard=ProjectFiles
+ReopenFile: page=closed, message=“No recently closed files.”, keyboard=ProjectFiles
+Review: page=closed, pane=editor, review=true, keyboard=FileReview
+Draft: page=closed, keyboard=AgentComposer SpaceKey
+Sidebar: sidebar=closed
+Narrower: nothing
+Wider: nothing
+Close: page=closed, keeps=menu message dictation, keyboard=ProjectFiles
+FocusFile: page=closed, pane=editor, keyboard=FileEditor
+Step: keyboard=Page
+Step: keyboard=elsewhere
+Region: keyboard=elsewhere
+Region: keyboard=elsewhere
+Refresh: page=closed, keyboard=ProjectFiles
+Reload: page=closed, keyboard=ProjectFiles
 ToggleStartup: message=“New terminals will skip your shell startup files.”  @unix
 
 [Find is open in the file]
@@ -732,8 +732,8 @@ ProjectSearch: list=empty, find=none, keyboard=Picker ProjectFind
 NextResult: list=empty, find=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, find=none, keyboard=Picker
-Settings: list=31 from “Keyboard shortcuts…”, find=none, keyboard=Picker
-Shortcuts: list=107 from “Activate link · Transcript”, find=none, keyboard=Picker
+Settings: page=Settings, find=none, keyboard=Page > SettingsSearch
+Shortcuts: list=109 from “Activate link · Transcript”, find=none, keyboard=Picker
 RecentProjects: list=empty, find=none, keyboard=Picker
 SwitchWorktree: list=reading, find=none, keyboard=Picker
 RemoveWorktree: list=reading, find=none, keyboard=Picker
@@ -834,7 +834,7 @@ SaveAll: message=“All files are up to date”
 CloseOtherSaved: find=none, message=“Closed 1 saved tabs”, keyboard=FileEditor
 ToggleWrap: find=none, message=“Line wrapping off”, keyboard=FileEditor
 ToggleAttention: find=none, keyboard=FileEditor
-ChooseNotifications: list=3 from “Tell me when an agent needs me”, find=none, keyboard=Picker
+ChooseNotifications: page=Settings, find=none, keyboard=Page
 ActivityList: page=open, find=none, keyboard=Page
 ActivityFilter.All: list=empty, find=none, keyboard=Picker
 ActivityFilter.Running: list=empty, find=none, keyboard=Picker
@@ -875,8 +875,8 @@ ProjectSearch: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 NextResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, find=none, reader=closed, keyboard=Picker
-Settings: list=33 from “Keyboard shortcuts…”, find=none, reader=closed, keyboard=Picker
-Shortcuts: list=107 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
+Settings: page=Settings, find=none, reader=closed, keyboard=Page > SettingsSearch
+Shortcuts: list=109 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
 RecentProjects: list=empty, find=none, reader=closed, keyboard=Picker
 SwitchWorktree: list=reading, find=none, reader=closed, keyboard=Picker
 RemoveWorktree: list=reading, find=none, reader=closed, keyboard=Picker
@@ -977,7 +977,7 @@ SaveAll: message=“All files are up to date”
 CloseOtherSaved: find=none, reader=closed, message=“Closed 1 saved tabs”, keyboard=FileEditor
 ToggleWrap: find=none, reader=closed, message=“Line wrapping off”, keyboard=FileEditor
 ToggleAttention: find=none, reader=closed, keyboard=FileEditor
-ChooseNotifications: list=3 from “Tell me when an agent needs me”, find=none, reader=closed, keyboard=Picker
+ChooseNotifications: page=Settings, find=none, reader=closed, keyboard=Page
 ActivityList: page=open, find=none, reader=closed, keyboard=Page
 ActivityFilter.All: list=empty, find=none, reader=closed, keyboard=Picker
 ActivityFilter.Running: list=empty, find=none, reader=closed, keyboard=Picker
@@ -1018,8 +1018,8 @@ ProjectSearch: list=empty, field=none, keyboard=Picker ProjectFind
 NextResult: list=empty, field=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, field=none, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, field=none, keyboard=Picker
-Settings: list=31 from “Keyboard shortcuts…”, field=none, keyboard=Picker
-Shortcuts: list=107 from “Activate link · Transcript”, field=none, keyboard=Picker
+Settings: page=Settings, field=none, keyboard=Page > SettingsSearch
+Shortcuts: list=109 from “Activate link · Transcript”, field=none, keyboard=Picker
 RecentProjects: list=empty, field=none, keyboard=Picker
 SwitchWorktree: list=reading, field=none, keyboard=Picker
 RemoveWorktree: list=reading, field=none, keyboard=Picker
@@ -1120,7 +1120,7 @@ SaveAll: field=none, message=“All files are up to date”, keyboard=FileEditor
 CloseOtherSaved: field=none, message=“Closed 1 saved tabs”, keyboard=FileEditor
 ToggleWrap: field=none, message=“Line wrapping off”, keyboard=FileEditor
 ToggleAttention: field=none, keyboard=FileEditor
-ChooseNotifications: list=3 from “Tell me when an agent needs me”, field=none, keyboard=Picker
+ChooseNotifications: page=Settings, field=none, keyboard=Page
 ActivityList: page=open, field=none, keyboard=Page
 ActivityFilter.All: list=empty, field=none, keyboard=Picker
 ActivityFilter.Running: list=empty, field=none, keyboard=Picker
