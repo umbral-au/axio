@@ -2,6 +2,7 @@
 import ast
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -64,6 +65,19 @@ class TrialsTests(unittest.TestCase):
             self.assertEqual(name in names, os.name == "posix")
         self.assertIn("tables", names)
         self.assertEqual("traces" in names, sys.platform == "linux")
+
+    def test_no_file_hides_its_trial(self):
+        # The runner leaves out some names and folders, and what a flag says.
+        trials = SCRIPT.with_suffix("")
+        flags = {}
+        for path in trials.rglob("*.py"):
+            name = path.relative_to(trials).as_posix()
+            if name != "__init__.py":
+                self.assertRegex(name, r"\A[a-z]+(_[a-z]+)*\.py\Z")
+            for flag in re.findall(r"\b[A-Z]+_ONLY\b", path.read_text(encoding="utf-8")):
+                flags.setdefault(flag, set()).add(name)
+        self.assertEqual(flags, {"UNIX_ONLY": {"pull_requests.py", "sign_in.py", "worktree_setup.py"},
+                                 "LINUX_ONLY": {"traces.py"}})
 
     def test_every_trial_the_app_knows_belongs_to_a_name(self):
         # No option should start the app at import time or outside a named trial.
