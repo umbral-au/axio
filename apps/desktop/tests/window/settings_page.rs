@@ -277,9 +277,10 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.settings_page().unwrap().section, "Look");
+            // The heading of the section is above the first row.
             assert_eq!(
                 app.page.as_ref().unwrap().list.focused_index(w, cx),
-                Some(0)
+                Some(1)
             );
             assert_eq!(app.unwrapped, before, "the same Return toggled wrapping");
         })
