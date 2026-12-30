@@ -3,6 +3,7 @@
 //! ask for anything, in a text that is all there is to go by.
 use super::other::{Helper, list, places};
 use super::*;
+use axio_files::names::without_prefix;
 
 /// The longest reason that shows, in characters.
 const REASON: usize = 2000;
@@ -157,6 +158,15 @@ impl From<&str> for Allowed {
     }
 }
 
+// The canonical path of a folder that is named by it, as the turn's process
+// writes that: without the prefix it has on Windows. A name through a link is
+// none, and neither is one that Windows reads as another without the prefix.
+fn real(folder: &str) -> Option<PathBuf> {
+    let real = Path::new(folder).canonicalize().ok()?;
+    let name = without_prefix(real.to_str()?);
+    (Path::new(&name) == Path::new(folder)).then_some(real)
+}
+
 // The turn's process tells by the same fields what it has asked before.
 fn what(v: &Value) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -291,10 +301,7 @@ impl Review {
                     .folder
                     .as_ref()
                     .filter(|_| asks.repeat && asks.places.is_empty())?;
-                let real = Path::new(folder).canonicalize().ok()?;
-                if real != Path::new(folder) {
-                    return None;
-                }
+                real(folder)?;
                 let helper = asks.helper.as_ref().map(|helper| helper.id.clone());
                 Some((folder.clone(), asks.id.clone(), helper))
             }
@@ -375,9 +382,7 @@ impl Review {
         let folder = v["folder"].as_str().map(str::to_owned);
         let here = |folder: &str| {
             Path::new(folder) == root
-                || root
-                    .canonicalize()
-                    .is_ok_and(|real| real == Path::new(folder))
+                || real(folder).is_some_and(|it| root.canonicalize().is_ok_and(|root| root == it))
         };
         let elsewhere = folder.as_deref().filter(|folder| !here(folder));
         let outside = list(&v["places"]);
@@ -427,4 +432,19 @@ impl Review {
             }),
         })
     }
+}
+
+// Only the long name can say the dot at the end, so the short one leads to the
+// other folder.
+#[cfg(windows)]
+#[test]
+fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
+    let data = crate::project::fixture();
+    let root = data.canonicalize().unwrap();
+    for name in ["reef", "reef."] {
+        std::fs::create_dir(root.join(name)).unwrap();
+        let folder = without_prefix(root.join(name).to_str().unwrap());
+        assert_eq!(real(&folder).is_some(), name == "reef", "{folder}");
+    }
+    std::fs::remove_dir(root.join("reef.")).unwrap();
 }
