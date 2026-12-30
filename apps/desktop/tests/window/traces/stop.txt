@@ -141,3 +141,44 @@ showing - draft ""
 B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
 No such file or directory (os error 2)
 folders left: 0
+[stop after last word]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+save queues.json
+last word on screen
+cancel: no stop
+stop: empty file
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=["A follow-up"] Paused turns=[("A message", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+saved queue A: ['A follow-up']
+folders left: 0
+[two returned turns]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+shore models --json
+shore config get reasoning --json
+prepare turn 2
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 2 --session B
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "B draft", "session": "B", "used": "bay:green", "web_search": false}
+chosen B: A no stop, B stop
+stop: empty file
+remove turn 2
+finish without stop
+remove turn 1
+returned A Complete, B Stopped
+showing - draft ""
+- - - web=false queue=[] empty turns=[] draft="" pictures=0
+- - - web=false queue=[] empty turns=[] draft="" pictures=0
+No such file or directory (os error 2)
+folders left: 0
