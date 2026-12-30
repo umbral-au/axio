@@ -5,7 +5,6 @@ pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
 pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
-mod decline;
 #[path = "worktrees/launch.rs"]
 pub(crate) mod launch;
 pub mod list;
@@ -78,7 +77,6 @@ pub struct Picker {
     // The prompt that waits for this task's name.
     launch: Option<Arc<launch::Launch>>,
     pub task_error: Option<(String, &'static str)>,
-    pub decline: Option<(u64, u64)>,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
     active_file: Option<String>,
@@ -111,11 +109,7 @@ impl Picker {
 
     /// The field, if its text is something a person writes.
     fn written(&self) -> Option<(i32, &'static str)> {
-        if self.decline.is_some() {
-            Some((25, "Note for the agent"))
-        } else {
-            self.list().filter(|list| list.writes()).map(List::field)
-        }
+        self.list().filter(|list| list.writes()).map(List::field)
     }
 }
 
@@ -483,9 +477,6 @@ impl Picker {
             self.matches = (0..self.total).collect();
             return;
         }
-        if self.decline.is_some() {
-            return;
-        }
         if let Some(owner) = self.creating {
             self.selected = 0;
             self.entries.clear();
@@ -645,12 +636,7 @@ impl Axio {
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
         let creating = matches!(kind, Command::Files(files::Command::New));
-        let mut picker = if let Command::Turns(turns::Command::DeclineNote(run, request)) = kind {
-            Picker {
-                decline: Some((run, request)),
-                ..Default::default()
-            }
-        } else if creating {
+        let mut picker = if creating {
             Picker {
                 creating: Some(self.index),
                 ..Default::default()
@@ -961,8 +947,6 @@ impl Axio {
             &initial,
             if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
                 (4, "Search chats")
-            } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
-                (25, "Note for the agent")
             } else if matches!(
                 kind,
                 Command::Worktrees(crate::worktrees::Command::Switch)
@@ -1033,14 +1017,6 @@ impl Axio {
     }
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((run, request)) = self.picker.as_ref().and_then(|p| p.decline) {
-            self.act(
-                Command::Turns(turns::Command::SendDecline(run, request)),
-                window,
-                cx,
-            );
-            return;
-        }
         self.update_picker(0, window, cx);
         if let Some(cmd) = self
             .picker

@@ -789,8 +789,10 @@ fn the_last_click_waits_until_the_window_is_free() {
         crate::changes::CommitMessage::default(),
         picker::Rows::default(),
     );
-    let mut decline = picker::Picker::default();
-    decline.decline = Some((1, 1));
+    let decline = picker::Picker::with(
+        crate::turns::Decline { run: 1, request: 1 },
+        picker::Rows::default(),
+    );
     assert_eq!(typing(commit), (true, true));
     assert_eq!(typing(decline), (true, true));
 }
