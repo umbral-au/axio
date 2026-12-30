@@ -254,6 +254,10 @@ fn a_session_yes_remembers_the_command_and_leaves_a_deny_in_force() {
             run("first", first),
             run("again", first),
             run("blocked", "cd ./inlet && sh count.sh closed"),
+            run(
+                "mixed",
+                "cd ./inlet && sh count.sh blue && sh count.sh closed",
+            ),
             run("changed", "cd ./inlet && sh count.sh green"),
             say("Finished."),
         ],
@@ -276,10 +280,12 @@ fn a_session_yes_remembers_the_command_and_leaves_a_deny_in_force() {
     terminal.send(b"\x04");
     assert!(terminal.exit().success());
     let history = session_log(&w);
-    assert_eq!(
-        recorded_output(&history, "blocked"),
-        "Refused: the rule deny shell:sh count.sh closed forbids it. Do not try the same call again."
-    );
+    for id in ["blocked", "mixed"] {
+        assert_eq!(
+            recorded_output(&history, id),
+            "Refused: the rule deny shell:sh count.sh closed forbids it. Do not try the same call again."
+        );
+    }
     assert_eq!(
         recorded_output(&history, "changed"),
         "Declined: the user said no to this call, so nothing ran. Do not try the same call again unless the user asks for it."

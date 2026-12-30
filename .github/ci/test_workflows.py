@@ -757,7 +757,7 @@ class WorkflowTests(unittest.TestCase):
         packages = (WORKFLOWS.parent / "ci/linux_packages.sh").read_text(encoding="utf-8")
         self.assertIn("mesa-vulkan-drivers", packages)
         self.assertIn("xvfb-run -a ./apps/desktop/check.sh --window", job)
-        trials = desktop("tests/window/trials.py")
+        trials = desktop("tests/window/trials/reopen.py")
         self.assertIn("--window-trial", trials)
         self.assertIn("Window trial passed.", trials)
 

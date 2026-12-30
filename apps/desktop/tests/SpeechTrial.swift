@@ -89,6 +89,7 @@ import Foundation
       print("Generated speech", words, start.duration(to: .now))
       guard letters(words) == letters(phrase) else { throw LocalSpeech.Failure.unrecognized }
     }
+    print("SpeechTrial passed.")
   }
 }
 
