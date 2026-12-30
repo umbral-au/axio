@@ -255,6 +255,9 @@ impl Axio {
                     {
                         redraw = true;
                     }
+                    for &(i, n, _) in &replies {
+                        app.give_back(i, n, cx);
+                    }
                     let waits = app.send_due(window, cx);
                     for (i, n, before) in replies {
                         let away = !visible || (i, n) != (app.index, app.project().selected);

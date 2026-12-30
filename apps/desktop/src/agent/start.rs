@@ -275,6 +275,7 @@ impl Agent {
         if let Some(answer) = self.history.last_mut() {
             answer.pictures = Vec::new();
         }
+        self.undelivered = false;
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
         self.last_update = 0;

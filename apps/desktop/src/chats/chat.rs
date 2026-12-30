@@ -11,6 +11,8 @@ pub struct Chat {
     // Kept in this window only, not in the draft's recovery copy.
     pub pictures: Tray,
     pub queue_version: Arc<()>,
+    /// The turn whose undelivered message is already in this draft.
+    pub returned_turn: Option<u64>,
     pub flow: crate::work::queue::Flow,
     pub data: ChatData,
 }
@@ -124,6 +126,24 @@ impl Chat {
             && self.agent.pending_prompt().is_none()
             && self.agent.asks().is_none()
     }
+
+    /// What of the draft another chat would get, in words.
+    pub fn draft_words(&self) -> &'static str {
+        match (self.note.is_empty(), self.pictures.len()) {
+            (true, 0) => "",
+            (false, 0) => "your draft",
+            (true, 1) => "your picture",
+            (true, _) => "your pictures",
+            (false, 1) => "your draft and its picture",
+            (false, _) => "your draft and its pictures",
+        }
+    }
+
+    /// Whether the agent here is fixed, because it has got a message.
+    pub fn keeps_agent(&self) -> bool {
+        self.agent.session.is_some() || self.transcript.is_some() || !self.agent.history.is_empty()
+    }
+
     pub fn has_draft(&self) -> bool {
         !self.note.is_empty() || !self.pictures.is_empty()
     }
@@ -172,6 +192,24 @@ impl Chat {
             && !self.agent.running()
     }
 
+    /// Returns an unsent message once, without replacing a later draft.
+    pub fn take_back(&mut self) -> Option<bool> {
+        if !std::mem::take(&mut self.agent.undelivered) {
+            return None;
+        }
+        if self.has_draft() || self.archived || self.deleted {
+            return Some(false);
+        }
+        let answer = self.agent.history.last()?;
+        let (text, pictures) = (answer.prompt.clone(), answer.pictures.clone());
+        self.returned_turn = Some(self.agent.latest_id);
+        self.note = text;
+        self.cursor = self.note.encode_utf16().count();
+        self.pictures.put(pictures);
+        self.recalled = (!self.follow_ups.is_empty()).then_some(0);
+        Some(true)
+    }
+
     pub fn retry_target(&self, run: u64) -> Option<&crate::agent::Answer> {
         self.agent.history.last().filter(|a| {
             run != 0 && self.agent.latest_id == run && !self.agent.running() && !a.complete()
@@ -182,6 +220,9 @@ impl Chat {
         let answer = self
             .retry_target(run)
             .ok_or("This turn is no longer available to retry.")?;
+        if self.returned_turn == Some(run) {
+            return Err("This message is in the message box already.");
+        }
         let (prompt, pictures) = (answer.prompt.clone(), answer.pictures.clone());
         self.queue()?;
         self.cursor = prompt.encode_utf16().count();
@@ -205,6 +246,7 @@ impl Chat {
         let note = std::mem::take(&mut self.note);
         let end = self.follow_ups.len();
         // An edited message keeps its turn.
+        self.returned_turn = None;
         let at = self.recalled.take();
         if end == 0 && at.is_none() {
             self.flow = Default::default();

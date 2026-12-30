@@ -529,6 +529,7 @@ fn a_turn_that_only_read_says_what_that_kept_from_happening() {
 fn an_end_that_left_something_running_says_so() {
     for (cleanup, more) in [("incomplete", 0), ("unknown", 0), ("unknown", 30)] {
         let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
         turn.says(json!({"type":"agent.notice","text":"Still running, and ended: make watch."}));
         for n in 0..more {
             turn.says(json!({"type":"agent.notice","text":format!("Notice {n}")}));
@@ -547,6 +548,7 @@ fn an_end_that_left_something_running_says_so() {
         assert!(shown.contains("can’t tell whether everything that Harbour started"));
     }
     let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
     turn.end("interrupted", json!({}));
     assert_eq!(
         (turn.answer().status, &*turn.answer().cause),
@@ -1253,6 +1255,7 @@ fn a_question_out_of_order_or_out_of_place_ends_the_view_of_a_turn() {
 #[test]
 fn a_no_from_the_user_is_why_a_turn_did_less() {
     let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
     turn.step(1, json!({}));
     turn.says(asks(1, json!({"id":1})));
     let run = turn.chat.agent.target().unwrap();
@@ -1357,6 +1360,7 @@ fn an_end_that_nobody_asked_for_gives_its_reason_and_is_no_failure() {
     let said = "Nobody followed this turn, so it ended. Changes made so far stay.";
     for (cleanup, label) in [("complete", "Stopped"), ("unknown", "Unknown")] {
         let mut turn = Turn::new(Mode::Alone);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
         turn.step(1, json!({"status":"done"}));
         turn.end(
             "interrupted",
@@ -1602,6 +1606,7 @@ fn a_second_request_never_looks_like_a_first_one() {
 fn a_no_to_a_second_request_does_not_say_that_nothing_ran() {
     // The turn goes on after the no.
     let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
     turn.step(1, json!({}));
     turn.says(asks(1, json!({"id":1,"tried":true})));
     let run = turn.chat.agent.target().unwrap();
@@ -1615,6 +1620,7 @@ fn a_no_to_a_second_request_does_not_say_that_nothing_ran() {
     // Its process goes away, with a no, without an answer and without a step.
     for (step, says_no) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
         let mut more = json!({"tried":true});
         if step {
             turn.step(1, json!({}));

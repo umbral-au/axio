@@ -66,6 +66,16 @@ impl Chat {
         if self.earlier == project::Earlier::Failed {
             self.earlier = project::Earlier::Waits;
         }
+        if let Some(other) = self
+            .agent
+            .history
+            .last()
+            .and_then(|answer| answer.other.as_ref())
+            && other.message != Some(agent::Delivery::Arrived)
+        {
+            self.flow = Flow::Held;
+            return;
+        }
         let finished = self
             .agent
             .history
@@ -110,6 +120,7 @@ impl Chat {
     }
 
     pub fn turn_started(&mut self) {
+        self.returned_turn = None;
         self.unread = false;
         if !matches!(self.flow, Flow::Held) {
             self.flow = Flow::Follows;
@@ -128,6 +139,7 @@ impl Chat {
     /// Call when the draft is emptied or moves away. A message the user took
     /// out and dropped must not make the one behind it leave at once.
     pub fn drop_draft(&mut self) {
+        self.returned_turn = None;
         if self.recalled.take().is_some() {
             self.pause_queue();
         }

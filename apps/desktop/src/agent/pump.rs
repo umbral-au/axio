@@ -146,8 +146,20 @@ impl Agent {
                         "Tool refused" | "Turn failed" => answer.why,
                         _ => None,
                     };
-                    answer.cause = match &answer.other {
-                        Some(other) => other.cause(answer.status, hint).into(),
+                    // The engine records turn.started before starting an agent.
+                    // An unreadable stream is not proof of non-delivery.
+                    answer.cause = match &mut answer.other {
+                        Some(other) => {
+                            if f.error.is_some()
+                                || other.message.is_none() && answer.session.is_some()
+                            {
+                                other.message = Some(Delivery::Unknown);
+                            }
+                            self.undelivered = f.sent.is_none()
+                                && (other.message == Some(Delivery::NotArrived)
+                                    || answer.session.is_none() && other.message.is_none());
+                            other.cause(answer.status, hint).into()
+                        }
                         None => cause(answer.status, answer.stop, hint).into(),
                     };
                     answer.settle();

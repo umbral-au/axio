@@ -305,6 +305,8 @@ pub struct Agent {
     elapsed_seconds: u64,
     last_update: u64,
     pub history: Vec<Answer>,
+    /// Only this window can return a message that it took from its draft.
+    pub undelivered: bool,
     pub session: Option<String>,
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.

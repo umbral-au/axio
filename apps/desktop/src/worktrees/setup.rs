@@ -1,6 +1,7 @@
 //! What a new worktree gets: choosing it once for a project, and showing how
 //! far it is while Axio does it. A prompt goes out only when all of it worked,
 //! or when the user says so.
+mod delivery;
 use super::launch::Waiting;
 use super::removal;
 use super::steps::Steps;
@@ -282,6 +283,7 @@ pub struct SetUp {
     /// Axio looks at the worktree once more and starts the agent. This ends
     /// when the engine says that the turn began.
     starting: bool,
+    turn: Option<u64>,
     // The prompt that goes out afterwards.
     waiting: Option<Arc<Waiting>>,
 }
@@ -301,8 +303,13 @@ impl SetUp {
             state: State::Doing,
             output: String::new(),
             starting: false,
+            turn: None,
             waiting: waiting.map(Arc::new),
         }
+    }
+
+    pub(crate) fn awaits(&self, turn: u64) -> bool {
+        self.turn == Some(turn)
     }
 
     fn name(&self) -> &str {
@@ -864,82 +871,6 @@ impl Axio {
         }
     }
 
-    /// Waits for the engine to say that the turn began. It can still fail, and
-    /// the prompt must not be gone then.
-    fn await_turn(
-        &mut self,
-        waiting: Arc<Waiting>,
-        turn: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(set_up) = &mut self.setting_up else {
-            return;
-        };
-        set_up.starting = true;
-        let mine = set_up.run.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(POLL).await;
-                let waits = this.update_in(cx, |app, w, cx| {
-                    let current = app.setting_up.as_ref();
-                    if !current.is_some_and(|s| Arc::ptr_eq(&s.run, &mine)) {
-                        return false;
-                    }
-                    let began = app.began(turn);
-                    if let Some(began) = began {
-                        app.end_waiting(&waiting, began, w, cx);
-                    }
-                    began.is_none()
-                });
-                if !waits.unwrap_or(false) {
-                    return;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// Whether a turn began, wherever its chat is now. `None` means not yet.
-    fn began(&self, turn: u64) -> Option<bool> {
-        let here = self.projects.iter().flat_map(|p| &p.work.chats);
-        let mut all = here.chain(self.returned.iter().map(|away| &away.chat));
-        let chat = all.find(|chat| chat.agent.latest_id == turn);
-        chat.map_or(Some(false), |chat| chat.agent.began())
-    }
-
-    fn end_waiting(
-        &mut self,
-        waiting: &Waiting,
-        began: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        cx.notify();
-        if began {
-            self.setting_up = None;
-            if self
-                .picker
-                .as_ref()
-                .is_some_and(|p| p.shown::<Steps>().is_some())
-            {
-                self.dismiss_picker(window, cx);
-            }
-            self.sent(waiting, cx);
-            return;
-        }
-        let Some(set_up) = &mut self.setting_up else {
-            return;
-        };
-        set_up.starting = false;
-        let (name, title) = (set_up.name().to_owned(), set_up.title());
-        let still = self.still(waiting);
-        self.fail(format!(
-            "The agent did not start on {name}. {still} Choose {title}… in Commands to try again."
-        ));
-        self.refresh_set_up();
-    }
-
     pub fn set_up_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let busy = self.worktree_busy();
@@ -1388,6 +1319,10 @@ mod tests {
         let mut one = set_up(&[], "npm ci");
         one.state = State::Ready;
         one.starting = true;
+        one.turn = Some(7);
+        assert!(one.awaits(7) && !one.awaits(8));
+        one.turn = None;
+        assert!(!one.awaits(7));
         assert!(one.running());
         assert_eq!(acts(&one), [Act::Hide]);
         one.starting = false;
