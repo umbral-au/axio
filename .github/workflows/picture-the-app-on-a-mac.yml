@@ -1,6 +1,6 @@
 name: Picture the app on a Mac
 
-# Pictures of the app as macOS shows it. It runs for a push to this one
+# Presses Return in the real window and takes pictures of the app. It runs for a push to this one
 # branch, which is never merged. To picture another commit, merge that commit
 # into the branch and push it again. The pictures are kept for three days.
 on:
@@ -40,8 +40,8 @@ jobs:
         run: cargo build --locked --offline --features navigation-trial
       - name: Build the engine
         run: cargo build --locked --offline --target-dir "$CARGO_TARGET_DIR/engine" -p axio
-      - name: Take the pictures
-        timeout-minutes: 9
+      - name: Press Return and take the pictures
+        timeout-minutes: 10
         run: |
           python3 -B apps/desktop/tests/window/six_views.py \
             "$CARGO_TARGET_DIR/debug/axio-desktop" \

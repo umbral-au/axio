@@ -15,7 +15,11 @@ void axio_keys_watch(void) {
     watching = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
         handler:^NSEvent *(NSEvent *event) {
             arrived++;
-            receiver = NSApp.keyWindow.firstResponder.className;
+            // The box and the field of a list are of one class, but not of one name.
+            NSResponder *first = NSApp.keyWindow.firstResponder;
+            NSString *name = [first isKindOfClass:NSView.class]
+                ? ((NSView *)first).accessibilityLabel : nil;
+            receiver = [NSString stringWithFormat:@"%@ “%@”", first.className, name ?: @""];
             return event;
         }];
 }

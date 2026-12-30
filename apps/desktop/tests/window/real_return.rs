@@ -297,6 +297,8 @@ impl Keys<'_> {
             self.trial.wait(5).await;
         }
         let came = Instant::now();
+        // As fast as a hasty second key.
+        self.trial.wait(60).await;
         self.post(RETURN, true, false);
         while self.arrived() < self.posted && came.elapsed() < Duration::from_secs(2) {
             self.trial.wait(5).await;
@@ -315,6 +317,17 @@ impl Keys<'_> {
         self.ends(name, 0, "Too soon").await;
         self.press(RETURN).await;
         self.ends("again after that", 1, "").await;
+
+        // While the app is busy, both keys wait and come at once.
+        self.start("Both at once").await;
+        self.trial.act("open the commands", Command::Commands);
+        self.trial.wait(600).await;
+        for key in [ESCAPE, RETURN] {
+            self.post(key, true, false);
+            self.post(key, false, false);
+        }
+        let name = "waiting right behind Escape";
+        self.ends(name, 0, "Both at once").await;
     }
 
     async fn composed(&mut self) {

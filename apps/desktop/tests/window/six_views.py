@@ -2,11 +2,14 @@
 
     python3 -B six_views.py APP ENGINE PICTURES
 
-Makes a project, starts APP on it with scripted replies and saves
+Makes a project and starts APP on it with scripted replies, twice. The first
+start presses Return in the message box in many ways and writes a line for
+each to `return.txt`. The second one saves
 `1-project`, `2-answer`, `3-changes`, `4-file`, `5-picker`, `6-approval`,
 `7-question-file`, `8-question-terminal` and `9-latest`.
 APP is built with the feature `navigation-trial`: the feature `window-trial`
-swaps the native text views of macOS for the portable ones.
+swaps the native text views of macOS for the portable ones. Ends with an
+error if a press of Return did anything wrong or a picture is missing.
 """
 import os
 from pathlib import Path
@@ -19,7 +22,9 @@ import time
 
 VIEWS = ["1-project", "2-answer", "3-changes", "4-file", "5-picker", "6-approval",
          "7-question-file", "8-question-terminal", "9-latest"]
-LIMIT = 400
+# For each start, by its option: its log, its last line, and its time in seconds.
+RETURN, PICTURES = "--test-real-return", "--test-six-views"
+STARTS = {RETURN: ("return.txt", b"Return finished", 150), PICTURES: ("log.txt", b"Views finished", 330)}
 
 TIDE = """//! Works out when a boat can cross the bar.
 
@@ -90,9 +95,9 @@ def harbour(project):
         "# Opening times\n\nThe office opens at seven in summer.\n", encoding="utf-8")
 
 
-def follow(app, log):
+def follow(app, log, last, limit):
     """Shows and keeps what the app says, until it ends or its time is up."""
-    deadline = time.monotonic() + LIMIT
+    deadline = time.monotonic() + limit
     ready = selectors.DefaultSelector()
     ready.register(app.stdout, selectors.EVENT_READ)
     while (left := deadline - time.monotonic()) > 0:
@@ -108,16 +113,14 @@ def follow(app, log):
         log.flush()
         sys.stdout.buffer.write(said)
         sys.stdout.flush()
-        if b"Views finished." in said:
+        if last in said:
             deadline = min(deadline, time.monotonic() + 15)
     step("the app is still open, so it is closed now")
 
 
-def main(app, engine, pictures):
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        sys.exit("This opens a window and takes the front. Run it on a hosted runner only.")
-    pictures = Path(pictures).resolve()
-    (pictures / "parts").mkdir(parents=True, exist_ok=True)
+def start(option, app, engine, pictures):
+    """Runs the app once, with a project and data of its own."""
+    name, last, limit = STARTS[option]
     root = Path(tempfile.mkdtemp(prefix="six-views-")).resolve()
     project, data = root / "Harbour", root / "data"
     data.mkdir(mode=0o700)
@@ -134,31 +137,49 @@ def main(app, engine, pictures):
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "TMPDIR", "LANG", "LC_ALL")}
     env.update(HOME=str(data), AXIO_DIR=str(data), AXIO_DEV_SCRIPT=str(script),
                AXIO_SIX_VIEWS=str(pictures), RUST_BACKTRACE="1")
+    step(f"start the app with {option}")
+    started = subprocess.Popen(
+        [bundle / "MacOS" / Path(app).name, "--window-trial", project, option],
+        cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT)
+    try:
+        with open(pictures / name, "wb") as log:
+            follow(started, log, last, limit)
+    finally:
+        started.kill()
+        started.wait(15)
+        shutil.rmtree(root, ignore_errors=True)
+    return (pictures / name).read_bytes()
+
+
+def main(app, engine, pictures):
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        sys.exit("This opens a window and takes the front. Run it on a hosted runner only.")
+    pictures = Path(pictures).resolve()
+    (pictures / "parts").mkdir(parents=True, exist_ok=True)
 
     # A Mac with a trackpad shows its scroll bars only while scrolling.
     subprocess.run(["defaults", "write", "-g", "AppleShowScrollBars", "-string", "WhenScrolling"],
                    check=False, timeout=30)
-    awake = subprocess.Popen(["caffeinate", "-d", "-u", "-t", str(LIMIT + 60)])
-    step("start the app")
-    started = subprocess.Popen(
-        [bundle / "MacOS" / Path(app).name, "--window-trial", project, "--test-six-views"],
-        cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT)
+    awake = subprocess.Popen(["caffeinate", "-d", "-u", "-t", "600"])
+    wrong = []
     try:
-        with open(pictures / "log.txt", "wb") as log:
-            follow(started, log)
+        # Without its last line, no case counts.
+        if b"Return finished: ok" not in start(RETURN, app, engine, pictures):
+            wrong.append("Return did something wrong or was not tried to the end")
+        start(PICTURES, app, engine, pictures)
     finally:
-        for process in (started, awake):
-            process.kill()
-            process.wait(15)
-        shutil.rmtree(root, ignore_errors=True)
+        awake.kill()
+        awake.wait(15)
 
-    missing = [view for view in VIEWS if not (pictures / f"{view}.png").is_file()]
     for path in sorted(pictures.rglob("*.png")):
         step(f"{path.relative_to(pictures)}: {path.stat().st_size} bytes")
+    missing = [view for view in VIEWS if not (pictures / f"{view}.png").is_file()]
     if missing:
-        sys.exit(f"Missing pictures: {', '.join(missing)}")
-    step("all pictures are there")
+        wrong.append(f"missing pictures: {', '.join(missing)}")
+    if wrong:
+        sys.exit("WRONG: " + "; ".join(wrong))
+    step("Return is right and all pictures are there")
 
 
 if __name__ == "__main__":
