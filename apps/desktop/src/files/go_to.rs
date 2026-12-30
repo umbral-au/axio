@@ -76,18 +76,27 @@ impl Picker {
 }
 
 impl Axio {
-    pub(super) fn open_go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut back) = self.leave_list(window, cx) else {
-            return;
-        };
+    pub(super) fn leave_for_jump(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<picker::Back> {
+        let mut back = self.leave_list(window, cx)?;
         if !self.project().editing() || self.project().review || self.work().expanded {
             self.tell("Open a file in the editor to go to a line.");
             if let Some(handle) = back.restore {
                 window.focus(&handle, cx);
             }
-            return;
+            return None;
         }
         back.restore = Some(self.document.view.focus_handle(cx));
+        Some(back)
+    }
+
+    pub(super) fn open_go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(back) = self.leave_for_jump(window, cx) else {
+            return;
+        };
         let target = GoTo {
             owner: self.index,
             path: self.project().active.clone().unwrap(),
