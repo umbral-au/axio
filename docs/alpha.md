@@ -131,6 +131,27 @@ partial folder alone and succeeds in a fresh folder. These checks cover
 same-version recovery only. They do not exercise a system installer,
 cross-version rollback, a real earlier executable or shell aliases.
 
+### Older Linux systems
+
+The Linux file must start on Ubuntu 22.04 (glibc 2.35) and Debian 12
+(glibc 2.36), although GitHub builds it on a newer system. Packaging reads
+which versions of glibc, OpenSSL and libgcc the packed file asks for, and
+stops if one is newer than `NEWEST` in `scripts/rehearse.py` allows. A test
+compares the glibc version there with
+[the install guide](../README.md#install-the-alpha).
+
+Rust's standard library names two functions that came with glibc 2.39. It
+uses them only where they exist, but naming them is enough for an older
+system to refuse the file. `scripts/older-linux.ld` tells the linker that
+they are missing. Axio never needs them. If packaging stops after an update
+of Rust or of GitHub's machine, look up the function behind the version that
+it names:
+
+- If the program uses it only where it exists, as Rust does with `weak!`,
+  add it to that file.
+- Otherwise the program needs it. Never add it, since a call would crash.
+  Build on an older system, or raise the version in both places.
+
 ### Licences
 
 `THIRD-PARTY-NOTICES.txt` lists the open-source software inside each

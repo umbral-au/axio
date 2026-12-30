@@ -28,6 +28,12 @@ class PublicDocs(unittest.TestCase):
                     target = (path.parent / link).resolve().relative_to(ROOT).as_posix()
                     self.assertIn(target, PUBLIC.values())
 
+    def test_the_guide_names_the_glibc_that_packaging_allows(self):
+        source = (ROOT / "scripts/rehearse.py").read_text(encoding="utf-8")
+        newest = ".".join(re.search(r'(?m)^NEWEST = .*"GLIBC": \((\d+), (\d+)\)', source).groups())
+        guide = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn(f"the file needs glibc {newest} or later", guide)
+
     def test_candidate_version(self):
         cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
         version = re.search(r'^version = "([^"]+)"', cargo, re.M)[1]

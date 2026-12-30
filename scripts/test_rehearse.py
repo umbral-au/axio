@@ -70,6 +70,63 @@ class Rehearsal(unittest.TestCase):
                 self.package(target)
             self.assertFalse((self.out / f"{target}.json").exists())
 
+    def test_a_linux_file_for_newer_systems_only_is_refused(self):
+        """These lines are what readelf says about 0.1.0-alpha.2, and more."""
+        def says(*names):
+            lines = "".join(f"  0x0{i}0:   Name: {name}  Flags: none  Version: {i}\n"
+                            for i, name in enumerate(names))
+            answer = subprocess.CompletedProcess([], 0, stdout=(
+                "Version symbols section '.gnu.version' contains 2 entries:\n"
+                "  000:   0 (*local*)       3 (GLIBC_2.99)\n"
+                "Version needs section '.gnu.version_r' contains 1 entry:\n"
+                f"  000000: Version: 1  File: libc.so.6  Cnt: {len(names)}\n{lines}"))
+            return patch.object(rehearse.subprocess, "run", return_value=answer)
+
+        for names in (["GLIBC_2.2.5", "GLIBC_2.34"], ["GLIBC_2.35", "OPENSSL_3.0.0", "GCC_4.2.0"]):
+            with self.subTest(names=names), says(*names):
+                rehearse.check_linux(self.file)
+        for name in ("GLIBC_2.36", "GLIBC_2.39", "GLIBC_2.100", "GLIBC_3.0", "GLIBC_ABI_DT_RELR",
+                     "OPENSSL_3.2.0", "GCC_14.0.0", "OTHER_1.0"):
+            with self.subTest(name=name), says("GLIBC_2.34", name), \
+                    self.assertRaisesRegex(ValueError, f"too new for .*{name}"):
+                rehearse.check_linux(self.file)
+        with says(), self.assertRaisesRegex(ValueError, "readelf named no versions"):
+            rehearse.check_linux(self.file)
+
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("readelf"), "needs readelf on Linux")
+    def test_the_real_readelf_names_what_a_program_needs(self):
+        with patch.dict(rehearse.NEWEST, GLIBC=(2, 0)), \
+                self.assertRaisesRegex(ValueError, r"too new for .*GLIBC_2\."):
+            rehearse.check_linux(Path(sys.executable).resolve())
+
+    def test_only_a_packed_linux_command_is_checked_for_older_systems(self):
+        for target in rehearse.TARGETS:
+            with self.subTest(target=target), patch.object(notices, "check"), \
+                    patch.object(notices, "collect", return_value="written for this build"), \
+                    patch.object(rehearse, "check_linux", side_effect=ValueError("too new")) as check, \
+                    patch.object(rehearse, "smoke") as smoke:
+                if target == rehearse.LINUX:
+                    with self.assertRaisesRegex(ValueError, "too new"):
+                        rehearse.command(self.file, self.out, target, self.sha, self.run_id)
+                    smoke.assert_not_called()
+                else:
+                    rehearse.command(self.file, self.out, target, self.sha, self.run_id)
+                    check.assert_not_called()
+
+    def test_only_the_linux_command_is_linked_for_older_systems(self):
+        base = ["cargo", "rustc", "--locked", "--profile", "ship", "--bin", "axio"]
+        for target in rehearse.TARGETS:
+            with self.subTest(target=target):
+                extra = rehearse.build(target)[len(base):]
+                self.assertEqual(rehearse.build(target)[:len(base)], base)
+                if target != rehearse.LINUX:
+                    self.assertEqual(extra, [])
+                    continue
+                self.assertEqual(extra[:2], ["--", "-C"])
+                script = Path(extra[2].removeprefix("link-arg="))
+                self.assertTrue(script.is_file())
+                self.assertEqual(len(extra), 3)
+
     def test_an_archive_with_other_files_is_refused(self):
         for target in rehearse.TARGETS:
             archive = self.package(target)

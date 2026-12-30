@@ -90,8 +90,10 @@ curl -fLO "$url/$name" &&
   mv "axio-$version/axio" ~/.local/bin/axio-alpha
 ```
 
-On Linux, the file needs glibc 2.39 or later. It runs on Ubuntu 24.04 and
-Debian 13, but not on Ubuntu 22.04 or Debian 12:
+On Linux, from `0.1.0-alpha.3` the file needs glibc 2.35 or later and
+OpenSSL 3. It runs on Ubuntu 22.04 and 24.04 and on Debian 12 and 13.
+`0.1.0-alpha.2` needs glibc 2.39, so it runs on Ubuntu 24.04 and Debian 13,
+but not on Ubuntu 22.04 or Debian 12:
 
 ```sh
 version=0.1.0-alpha.2
