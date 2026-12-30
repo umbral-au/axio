@@ -12,8 +12,8 @@ use std::{process, thread};
 /// A stuck turn must end even when Desktop has gone. Only a turn already
 /// ending its agent gets time for the last checks, the log and the result.
 /// Both limits run from the same Stop.
-const STOP_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5000 });
-const RESULT_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 1500 } else { 6500 });
+const STOP_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 1000 } else { 5000 });
+const RESULT_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 3000 } else { 6500 });
 
 /// Takes over the folder of the turn `id` and treats the end of the user's
 /// session as a request to stop.
@@ -428,9 +428,9 @@ mod tests {
                 watch.finishing();
             }
             // Measure from the moment the watcher requests cancellation.
-            // Only a finishing turn lives past 200 ms and up to 1500 ms.
+            // Only a finishing turn should reach the midpoint between the limits.
             wait.recv_timeout(Duration::from_secs(10)).unwrap();
-            thread::sleep(Duration::from_millis(800));
+            thread::sleep(Duration::from_secs(2));
             fs::write(Path::new(&data).join("still-running"), "").unwrap();
             // A turn that never notices Stop, or one that cannot write.
             thread::sleep(Duration::from_secs(20));

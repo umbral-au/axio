@@ -53,8 +53,8 @@ fn slow_result(mut child: std::process::Command, running: bool) {
         impl Write for Slow {
             fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
                 if serde_json::from_slice::<Value>(bytes).unwrap()["type"] == "result" {
-                    // Longer than the stop watchdog's 200 ms in unit tests.
-                    thread::sleep(Duration::from_millis(400));
+                    // A slow write needs the longer of the two Stop limits.
+                    thread::sleep(Duration::from_millis(1500));
                 }
                 self.0.write_all(bytes)?;
                 Ok(bytes.len())
@@ -87,7 +87,7 @@ fn slow_result(mut child: std::process::Command, running: bool) {
         // Start the slow write only after the watchdog has seen Stop.
         wait.recv_timeout(Duration::from_secs(10)).unwrap();
         // The agent has already had its two seconds to leave. The
-        // watchdog in this test allows only 200 ms to begin cleanup.
+        // watchdog in this test allows only one second to begin cleanup.
         task.stopping = Some(Instant::now() - INTERRUPT);
         let code = task.finish(Over::new(Cause::Interrupted), watch);
         std::process::exit(code.into());
