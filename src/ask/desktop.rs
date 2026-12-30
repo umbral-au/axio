@@ -29,7 +29,7 @@ pub(super) fn open(places: &Places, id: &str) -> io::Result<Arc<Folder>> {
 }
 
 /// What a turn says when another one has the folder.
-const BUSY: &str = "Another turn is working in this folder. Wait until it is done or stop it, then \
+pub(crate) const BUSY: &str = "Another turn is working in this folder. Wait until it is done or stop it, then \
                     try again.";
 
 /// Takes the folder the turn works in, `alone` when the turn may change files
@@ -47,7 +47,7 @@ pub(super) fn claim(places: &Places, root: &Path, alone: bool) -> Result<(), Str
 }
 
 /// Stops the turn once its folder asks for that.
-pub(super) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result<()> {
+pub(crate) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result<()> {
     let folder = folder.clone();
     thread::Builder::new()
         .name("axio-stop".into())
@@ -115,24 +115,43 @@ fn exact(value: &Value, bytes: &[u8]) -> bool {
     size == value.to_string().len()
 }
 
-/// Reads the answer to `request`: an approval, or a decline as the reason
-/// for it. Anything else, such as a note with an approval, is no answer.
-fn reply(bytes: &[u8], request: u64) -> Option<Reply> {
-    let reply: Value = serde_json::from_slice(bytes).ok()?;
-    if !bytes.ends_with(b"\n") || !exact(&reply, bytes) {
-        return None;
-    }
+/// The one line of JSON that `bytes` hold, if it says nothing twice.
+pub(crate) fn line(bytes: &[u8]) -> Option<Value> {
+    let line = serde_json::from_slice(bytes).ok()?;
+    (bytes.ends_with(b"\n") && exact(&line, bytes)).then_some(line)
+}
+
+/// A yes to an action, or a no with the user's words if they gave any.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Said {
+    Yes,
+    No(Option<String>),
+}
+
+/// Reads the answer to `request`. Anything that is not exactly one, such as
+/// a note with an approval, is no answer.
+pub(crate) fn said(bytes: &[u8], request: u64) -> Option<Said> {
+    let reply = line(bytes)?;
     if reply == json!({"request":request,"allow":true}) {
-        return Some(Reply::Approved);
+        return Some(Said::Yes);
     }
     if reply == json!({"request":request,"allow":false}) {
-        return Some(Reply::Declined(DECLINED.into()));
+        return Some(Said::No(None));
     }
     let text = reply["note"].as_str()?;
     (reply == json!({"request":request,"allow":false,"note":text})
         && note(text)
         && Redactor::new(None).redact(text) == text)
-        .then(|| Reply::Declined(format!("{NOTED}{}", reply["note"])))
+        .then(|| Said::No(Some(text.into())))
+}
+
+/// The same as the model hears it, with the reason for a decline.
+fn reply(bytes: &[u8], request: u64) -> Option<Reply> {
+    Some(match said(bytes, request)? {
+        Said::Yes => Reply::Approved,
+        Said::No(None) => Reply::Declined(DECLINED.into()),
+        Said::No(Some(note)) => Reply::Declined(format!("{NOTED}{}", Value::from(note))),
+    })
 }
 
 fn deny(reason: &str) -> Verdict {

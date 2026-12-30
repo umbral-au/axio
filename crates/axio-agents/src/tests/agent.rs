@@ -120,6 +120,13 @@ fn no_agent_promises_to_only_read() {
 }
 
 #[test]
+fn codex_is_not_there_to_only_read() {
+    use Access::{Alone, Read, Review};
+    assert_eq!(Agent::ClaudeCode.accesses(), [Read, Review, Alone]);
+    assert_eq!(Agent::Codex.accesses(), [Review, Alone]);
+}
+
+#[test]
 fn every_agent_acts_without_a_request_when_it_works_alone() {
     for agent in Agent::ALL {
         assert!(agent.acts_unasked(Access::Alone));

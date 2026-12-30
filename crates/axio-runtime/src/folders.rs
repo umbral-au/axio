@@ -1,9 +1,10 @@
 //! One turn at a time changes a folder.
 //!
-//! Each turn that Axio Desktop starts takes a lock on the folder it works
-//! in before it sends anything. One that may change files holds it alone.
-//! Turns that cannot change any share it. The command line in a terminal
-//! does not take it.
+//! Each turn that Axio Desktop starts, of Axio's own agent or of another,
+//! takes a lock on the folder it works in before it sends anything. One
+//! that may change files holds it alone, and so does every turn of another
+//! agent, which only promises not to. Axio's own turns that cannot change
+//! any share it. The command line in a terminal does not take it.
 //!
 //! The locks are files in `folders` in the data folder, each named by the
 //! digest of a folder's real path, so every way to a folder finds the same
