@@ -37,7 +37,7 @@ impl Log {
             Error::OtherAgent(Some(name)) => crate::session::belongs(&name),
             error => format!("Could not open the chat: {error}."),
         };
-        let store = Store::locate().map_err(|error| failed(error.into()))?;
+        let store = crate::chats().map_err(|error| failed(error.into()))?;
         let project = project.to_string_lossy();
         let owner = session::Agent {
             id: agent.id.clone(),

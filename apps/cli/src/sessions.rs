@@ -74,7 +74,7 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
         }
         Err(message) => return report(2, &message),
     };
-    let store = match Store::locate() {
+    let store = match crate::chats() {
         Ok(store) => store,
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
             return report(2, &format!("{error}."));
