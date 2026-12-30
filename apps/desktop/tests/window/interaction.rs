@@ -173,6 +173,23 @@ fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(first.is_none(), "the click to the front answered");
     list_key(handle, cx, "enter");
     assert!(answered(&mut answer).is_none(), "it took the keyboard");
+    // A press can come in before the window is told that it is in front, or stay
+    // down while the window goes behind another one and comes back.
+    for behind in [true, false] {
+        read();
+        FRONT.set(!behind);
+        mouse(handle, cx, discard, true, 1);
+        if !behind {
+            FRONT.set(false);
+            draw(handle, cx);
+        }
+        FRONT.set(true);
+        draw(handle, cx);
+        read();
+        mouse(handle, cx, discard, false, 1);
+        let why = format!("a press from another app answered, behind {behind}");
+        assert!(answered(&mut answer).is_none(), "{why}");
+    }
     // Its time starts again when the window is back.
     read();
     FRONT.set(false);
@@ -218,15 +235,31 @@ fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, "enter");
         assert_eq!(answered(&mut answer), Some(None), "the keyboard moved");
     }
-    let (mut answer, discard) = ask(cx);
-    mouse(handle, cx, discard, true, 1);
-    read();
-    mouse(handle, cx, discard, false, 1);
-    draw(handle, cx);
-    let early = answered(&mut answer);
-    assert!(early.is_none(), "a press from before its time answered");
-    click(handle, cx, discard, 1);
-    assert_eq!(answered(&mut answer), Some(Some(1)));
+    // However long the mouse stays down, and whatever is pressed meanwhile.
+    for key in [None, Some("enter"), Some("space")] {
+        let (mut answer, discard) = ask(cx);
+        mouse(handle, cx, discard, true, 1);
+        if let Some(key) = key {
+            list_key(handle, cx, key);
+            // Nothing is under the pointer after a key until it moves.
+            let moved = PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                position: discard + point(px(1.), px(0.)),
+                pressed_button: Some(gpui::MouseButton::Left),
+                ..Default::default()
+            });
+            AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| w.dispatch_event(moved, cx))
+                .unwrap();
+            draw(handle, cx);
+        }
+        read();
+        mouse(handle, cx, discard, false, 1);
+        draw(handle, cx);
+        let early = answered(&mut answer);
+        assert!(early.is_none(), "an early press answered after {key:?}");
+        click(handle, cx, discard, 1);
+        assert_eq!(answered(&mut answer), Some(Some(1)));
+    }
     // The button that does nothing need not wait.
     let (mut answer, _) = ask(cx);
     draw(handle, cx);
@@ -260,7 +293,16 @@ fn typing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         w.bindings_for_action(&crate::Paste).len()
     };
     assert_ne!(handle.update(cx, bound).unwrap(), 0);
-    for key in ["x", "cmd-v", "ctrl-v", "backspace", "shift-enter"] {
+    // Left and Right look as if they went back to the other button.
+    for key in [
+        "x",
+        "cmd-v",
+        "ctrl-v",
+        "backspace",
+        "shift-enter",
+        "left",
+        "right",
+    ] {
         let answers = vec![("Save from clipboard", 1)];
         let mut answer = question(handle, cx, "Cancel", title, detail, answers);
         draw(handle, cx);

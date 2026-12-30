@@ -102,8 +102,7 @@ fn prompt(
     #[cfg(axio_appkit)]
     let words = format!("{title} {}", detail.unwrap_or_default());
     view.update(cx, |_, cx| {
-        // Nobody read it behind another window.
-        cx.observe_window_activation(window, |view, _, _| view.since = Instant::now())
+        cx.observe_window_activation(window, |view, _, _| view.start_again())
             .detach();
         cx.on_next_frame(window, move |_, _, cx| {
             // VoiceOver may name only the button that has the keyboard, and it
@@ -120,9 +119,10 @@ fn prompt(
 /// Whether a click was meant for the question. It can come up under a pointer
 /// that still clicks what was there before, like the question before this one.
 /// The click that brings the window to the front was meant for the window.
-fn meant(event: &ClickEvent, shown: Duration) -> bool {
+fn meant(event: &ClickEvent, shown: Option<Duration>) -> bool {
     let first = event.first_focus();
-    event.is_keyboard() || (event.click_count() == 1 && !first && shown >= question::READ)
+    let read = shown.is_some_and(|shown| shown >= question::READ);
+    event.is_keyboard() || (event.click_count() == 1 && !first && read)
 }
 
 /// Whether a key belongs to somebody who still writes elsewhere. Those that
@@ -132,8 +132,9 @@ fn writes(key: &Keystroke) -> bool {
     let shift = Modifiers::shift();
     match key.key.as_str() {
         "tab" => key.modifiers != shift && key.modifiers.modified(),
-        "enter" | "space" | "escape" | "up" | "down" | "left" | "right" | "pageup" | "pagedown"
-        | "home" | "end" => key.modifiers.modified(),
+        "enter" | "space" | "escape" | "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
+            key.modifiers.modified()
+        }
         _ => true,
     }
 }
@@ -144,8 +145,9 @@ struct Decision {
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
     cancel: usize,
-    /// How long the question had been there when the mouse last went down on an
-    /// answer.
+    /// How long the question had been there when the mouse went down on an
+    /// answer. A press that does not count leaves nothing here, however long it
+    /// is held.
     pressed: Option<Duration>,
     /// When a key or a press last came in that was not meant for the question.
     astray: Option<Instant>,
@@ -166,14 +168,23 @@ impl Decision {
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.prevent_default();
         let shown = self.since.elapsed();
-        let left = event.button == MouseButton::Left;
-        if left {
-            self.pressed = Some(shown);
-        }
-        let stray = event.first_mouse || event.click_count > 1 || shown < question::READ;
-        if !left || stray {
+        // Windows sends the press before it says that the window is in front.
+        let counts = event.button == MouseButton::Left
+            && event.click_count == 1
+            && !event.first_mouse
+            && super::ui::in_front(window)
+            && shown >= question::READ;
+        self.pressed = counts.then_some(shown);
+        if !counts {
             self.go_astray(window, cx);
         }
+    }
+
+    // Nobody read it behind another window, and a press from there was not made
+    // on it either.
+    fn start_again(&mut self) {
+        self.since = Instant::now();
+        self.pressed = None;
     }
 
     // The keyboard goes back to the button that does nothing, and keys that come
@@ -241,7 +252,7 @@ fn keys_reach_both_ends_of_a_list_and_no_further() {
 impl Render for Decision {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !super::ui::in_front(window) {
-            self.since = Instant::now();
+            self.start_again();
         }
         // A completed load behind the dialog may have moved keyboard focus.
         if !self
@@ -301,13 +312,15 @@ impl Render for Decision {
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
                         // A key held since before the button had the keyboard
                         // was not meant for it.
-                        let held = event.is_keyboard() && !question::tapped(cx);
-                        // A press counts from when it went down.
-                        let shown = view.pressed.take();
-                        let meant = meant(event, shown.unwrap_or_else(|| view.since.elapsed()));
+                        let keyboard = event.is_keyboard();
+                        let held = keyboard && !question::tapped(cx);
+                        // A press counts from when it went down. A key leaves it
+                        // alone, because the mouse can still be down.
+                        let pressed = if keyboard { None } else { view.pressed.take() };
+                        let meant = meant(event, pressed);
                         // The space between two words is no answer either.
-                        let astray = event.is_keyboard()
-                            && view.astray.is_some_and(|at| at.elapsed() < question::READ);
+                        let astray =
+                            keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
                         if !astray && (index == view.cancel || (meant && !held)) {
                             cx.emit(PromptResponse(index));
                         }
@@ -480,6 +493,8 @@ mod tests {
             "cmd-enter",
             "ctrl-tab",
             "f5",
+            "left",
+            "right",
         ] {
             assert!(writes(key), "{key}");
         }
@@ -491,8 +506,6 @@ mod tests {
             "escape",
             "up",
             "down",
-            "left",
-            "right",
             "pageup",
             "pagedown",
             "home",
@@ -515,14 +528,18 @@ mod tests {
             })
         };
         let read = question::READ;
-        assert!(!meant(&click(2), read * 2), "a double click answered");
-        assert!(!meant(&click(1), read / 2), "it was not read yet");
-        assert!(meant(&click(1), read));
+        assert!(!meant(&click(2), Some(read * 2)), "a double click answered");
+        assert!(!meant(&click(1), Some(read / 2)), "it was not read yet");
+        assert!(!meant(&click(1), None), "a click without a press answered");
+        assert!(meant(&click(1), Some(read)));
         let mut first = MouseClickEvent::default();
         (first.down.first_mouse, first.up.click_count) = (true, 1);
         let first = ClickEvent::Mouse(first);
-        assert!(!meant(&first, read * 2), "the click to the front answered");
+        assert!(
+            !meant(&first, Some(read * 2)),
+            "the click to the front answered"
+        );
         // The keyboard starts on the button that does nothing.
-        assert!(meant(&ClickEvent::default(), Duration::ZERO));
+        assert!(meant(&ClickEvent::default(), None));
     }
 }
