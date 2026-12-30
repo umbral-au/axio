@@ -1,4 +1,5 @@
-"""Check a release dispatch and write its notes. Never tags, signs or publishes."""
+"""Join a release's changelog, check its dispatch and write its notes. Never tags,
+signs or publishes."""
 import argparse
 import os
 from pathlib import Path
@@ -48,17 +49,24 @@ def check_readme(text, version):
         raise ValueError(f"README.md does not install {version}. Update every install step.")
 
 
+def split(changelog, version):
+    """The changelog's sections and the index of the version's own."""
+    sections = re.split(r"(?m)^(?=## )", changelog)
+    found = [index for index, section in enumerate(sections)
+             if re.match(rf"## {re.escape(version)}(?: |\n|$)", section)]
+    if not found:
+        raise ValueError(f"CHANGELOG.md has no section for {version}. Add one first.")
+    if len(found) > 1:
+        raise ValueError(f"CHANGELOG.md has more than one section for {version}.")
+    return sections, found[0]
+
+
 def notes(changelog, version, base, ready=False):
     """The version's changelog section, with repository links pinned to
     `base`, and how to verify downloads. Only a `ready` release says that
     its Mac files are signed. Any other says that it must not be published."""
-    sections = [section for section in re.split(r"(?m)^## ", changelog)[1:]
-                if re.match(rf"{re.escape(version)}(?: |\n|$)", section)]
-    if not sections:
-        raise ValueError(f"CHANGELOG.md has no section for {version}. Add one first.")
-    if len(sections) > 1:
-        raise ValueError(f"CHANGELOG.md has more than one section for {version}.")
-    heading, _, body = sections[0].partition("\n")
+    sections, own = split(changelog, version)
+    heading, _, body = sections[own].partition("\n")
     if "unreleased" in heading.lower():
         raise ValueError(f"CHANGELOG.md still marks {version} as unreleased: {heading!r}.")
     body = body.strip()
@@ -98,6 +106,77 @@ def waiting(folder):
     return entries
 
 
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, check=True, stdout=subprocess.PIPE,
+                          text=True, encoding="utf-8").stdout.strip()
+
+
+def link(root, path):
+    """The pull request whose squash commit added this file."""
+    subject = git(root, "log", "-1", "--diff-filter=A", "--no-renames", "--format=%s", "--",
+                  f"{WAITING}/{path.name}")
+    number = re.search(r"\(#(\d+)\)$", subject)
+    if not number:
+        raise ValueError(f"{WAITING}/{path.name} has no pull request. The commit that added it "
+                         f"must end in its number, like (#123), but says {subject!r}.")
+    return int(number[1])
+
+
+def add(section, part, text):
+    """The section with `text` at the end of a part. A new part goes in the order of
+    PARTS, and all but Breaking go below the release page if there is one."""
+    pieces = re.split(r"(?m)^(?=####? )", section.rstrip() + "\n\n")
+    names = [piece.partition("\n")[0].lstrip("# ") for piece in pieces]
+    page = part != "Breaking" and DETAILS in section
+    if part not in names:
+        before = PARTS[:PARTS.index(part)] + ["Every change"] * page
+        at = max((index for index, name in enumerate(names) if name in before), default=0) + 1
+        pieces.insert(at, f"###{'#' * page} {part}\n")
+        names.insert(at, part)
+        text = "\n" + text
+    at = names.index(part)
+    pieces[at] = f"{pieces[at].rstrip()}\n{text}\n\n"
+    return "".join(pieces)
+
+
+def join(root):
+    """Move every waiting entry, and what is under Unreleased, into the version's section."""
+    changelog = root / "CHANGELOG.md"
+    sections, own = split(changelog.read_text(encoding="utf-8"), VERSION)
+    if "unreleased" not in sections[own].partition("\n")[0].lower():
+        raise ValueError(f"CHANGELOG.md's section for {VERSION} has a date. If it is not "
+                         "published yet, mark it as unreleased again first.")
+    if git(root, "status", "--porcelain", "--", WAITING):
+        raise ValueError(f"Commit or remove your changes in {WAITING} first.")
+    if git(root, "rev-parse", "--is-shallow-repository") == "true":
+        raise ValueError("Finding the pull requests needs the whole history. "
+                         "Run `git fetch --unshallow` first.")
+    entries = waiting(root / WAITING)
+    numbers = {path: link(root, path) for path in entries}
+    for index, section in enumerate(sections):
+        if section.startswith("## Unreleased\n"):
+            head, *pieces = re.split(r"(?m)^### ", section)
+            parts = [piece.partition("\n")[::2] for piece in pieces]
+            if head.strip() != "## Unreleased" or not {part for part, _ in parts} <= set(PARTS):
+                raise ValueError("CHANGELOG.md has more than entries under Unreleased. "
+                                 "Move the rest by hand.")
+            for part, text in parts:
+                if text.strip():
+                    sections[own] = add(sections[own], part, text.strip())
+            sections[index] = ""
+    for path in sorted(entries, key=lambda path: (numbers[path], path.name)):
+        part, text = entries[path]
+        url = f"https://github.com/{REPOSITORY}/pull/{numbers[path]}"
+        sections[own] = add(sections[own], part,
+                            f"{text.removesuffix('.')}\n  ([#{numbers[path]}]({url})).")
+    changelog.write_text("".join(sections).rstrip() + "\n", encoding="utf-8", newline="\n")
+    for path in entries:
+        path.unlink()
+    if entries:
+        (root / WAITING).rmdir()
+    return len(entries)
+
+
 def gh_api(*args):
     return subprocess.run(["gh", "api", *args], check=True, stdout=subprocess.PIPE,
                           text=True).stdout.split()
@@ -126,6 +205,10 @@ def check(env, changelog, readme, out=None):
         raise ValueError("The checkout is not the dispatched commit.")
     tag = env["TAG"]
     check_tag(tag)
+    folder = changelog.parent / WAITING
+    if left := sorted(path.name for path in folder.iterdir()) if folder.exists() else []:
+        raise ValueError(f"{WAITING} still holds {', '.join(left)}. "
+                         "Run `scripts/release.py join` and merge the result.")
     repository = env["GITHUB_REPOSITORY"]
     server = env.get("GITHUB_SERVER_URL", "https://github.com")
     text = notes(changelog.read_text(encoding="utf-8"), VERSION,
@@ -138,11 +221,15 @@ def check(env, changelog, readme, out=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check"])
+    parser.add_argument("action", choices=["join", "check"])
     parser.add_argument("--notes", type=Path, help="write the release notes to this file")
     args = parser.parse_args()
     try:
-        check(os.environ, ROOT / "CHANGELOG.md", ROOT / "README.md", args.notes)
+        if args.action == "join":
+            print(f"Joined {join(ROOT)} files into the section for {VERSION}. Read it.")
+        else:
+            check(os.environ, ROOT / "CHANGELOG.md", ROOT / "README.md", args.notes)
+            print(f"Ready to release v{VERSION} from {os.environ['GITHUB_SHA']}.")
     except ValueError as error:
-        raise SystemExit(f"Release refused. {error}")
-    print(f"Ready to release v{VERSION} from {os.environ['GITHUB_SHA']}.")
+        refused = "Nothing changed" if args.action == "join" else "Release refused"
+        raise SystemExit(f"{refused}. {error}")
