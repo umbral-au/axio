@@ -58,6 +58,16 @@ fn dispatch(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput)
         .unwrap();
 }
 
+fn right_down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: gpui::Point<gpui::Pixels>) {
+    let right = gpui::MouseDownEvent {
+        button: MouseButton::Right,
+        position: at,
+        click_count: 1,
+        ..Default::default()
+    };
+    dispatch(handle, cx, PlatformInput::MouseDown(right));
+}
+
 /// The shortcut goes down or comes up, and the next frame shows what it did.
 fn shortcut(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: Option<bool>) {
     let key = crate::keys::hint("cmd-.", "ctrl-.");
@@ -650,13 +660,7 @@ async fn wrong_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     wait(cx, 750).await;
     // Another button of the mouse presses nothing and takes no keyboard.
     to_box(handle, cx);
-    let right = gpui::MouseDownEvent {
-        button: MouseButton::Right,
-        position: at,
-        click_count: 1,
-        ..Default::default()
-    };
-    dispatch(handle, cx, PlatformInput::MouseDown(right));
+    right_down(handle, cx, at);
     let up = gpui::MouseUpEvent {
         button: MouseButton::Right,
         position: at,
@@ -679,6 +683,54 @@ async fn wrong_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     click(handle, cx, at, 1);
     assert!(!is(handle, cx, works), "the click did not stop it");
     told(handle, cx, "Stopping this turn. What it has done stays.");
+    clean(handle, cx, Some(turn)).await;
+}
+
+// A request comes up where Stop was for somebody who clicked there too early and
+// goes on clicking. The right button makes the system count anew when the left one
+// comes up.
+async fn clicks_on_a_card(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let mut turn = begins(handle, cx).await;
+    let run = is(handle, cx, target).unwrap();
+    for (number, asks) in [(1, false), (2, true)] {
+        let at = drawn(handle, cx, &"stop".into()).unwrap().center();
+        click(handle, cx, at, 1);
+        told(handle, cx, "Click Stop again to stop this turn.");
+        turn.says(if asks {
+            question(number)
+        } else {
+            command(number)
+        });
+        until(handle, cx, "the request", asked(Some(number))).await;
+        let button = if asks {
+            handle
+                .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
+                .unwrap();
+            list_key(handle, cx, "2");
+            gpui::ElementId::Name(format!("send-answers-{run}-{number}-0").into())
+        } else {
+            named("approve", run, number)
+        };
+        ready(handle, cx).await;
+        let button = drawn(handle, cx, &button).expect("no button to answer with");
+        assert!(button.contains(&at), "{button:?} is not at {at:?}");
+        for count in [2, 3] {
+            click(handle, cx, at, count);
+        }
+        mouse(handle, cx, at, true, 4);
+        right_down(handle, cx, at);
+        mouse(handle, cx, at, false, 1);
+        wait(cx, 30).await;
+        let waits = is(handle, cx, asked(Some(number)));
+        assert!(
+            waits && turn.answer(number).is_none(),
+            "a click for Stop answered request {number}"
+        );
+        // The next one is for the button.
+        click(handle, cx, at, 1);
+        until(handle, cx, "the answer", asked(None)).await;
+        assert!(turn.answer(number).is_some(), "the click did not answer");
+    }
     clean(handle, cx, Some(turn)).await;
 }
 
@@ -774,13 +826,7 @@ async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf)
         still(cx, "a click");
     }
     mouse(handle, cx, at, true, 6);
-    let right = gpui::MouseDownEvent {
-        button: MouseButton::Right,
-        position: at,
-        click_count: 1,
-        ..Default::default()
-    };
-    dispatch(handle, cx, PlatformInput::MouseDown(right));
+    right_down(handle, cx, at);
     mouse(handle, cx, at, false, 1);
     still(cx, "the left button of two");
     // A screen reader presses Send for its own sake.
@@ -900,6 +946,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     took("a held key, and what asks");
     keyboard(handle, cx).await;
     wrong_clicks(handle, cx).await;
+    clicks_on_a_card(handle, cx).await;
     took("clicks on a turn that is made up");
     let script = PathBuf::from(std::env::var_os("AXIO_DEV_SCRIPT").unwrap());
     act(handle, cx, Command::Chats(chats::Command::New));

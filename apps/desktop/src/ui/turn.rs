@@ -470,6 +470,9 @@ impl Axio {
             if ready {
                 question::for_readers(face.on_click(cx.listener(
                     move |app, event: &gpui::ClickEvent, window, cx| {
+                        if turns::stop::goes_on(event, cx) {
+                            return;
+                        }
                         let held = event.is_keyboard() && !question::tapped(cx);
                         if event.click_count() == 1 && !held {
                             let yes = turns::Command::DecideAction(run, request, true);
