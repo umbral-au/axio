@@ -6,8 +6,21 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       text, undo history and search queries. Resize the shell grid and
       recover the size when restoring a saved layout.
 
-- **27.** Show a searchable, read-only list of keyboard shortcuts from this
-      build. Preserve Settings focus and filtering when switching wrapping.
+- **27.** Show settings by section, with the scope and current values.
+      Search all sections and reach each setting by name from Commands.
+      Keep the search and keyboard on a switch as its value changes.
+      Escape restores the chat, draft, scroll position and keyboard.
+      Show a searchable, read-only list of this build’s keyboard shortcuts.
+- **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
+  check chat values, provider dialogs, permissions, zoom limits and the
+  distinction between saving and clearing. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
+  matches each row to search and Commands and checks its spoken label.
+  The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
+  focus, settings values, returning to the chat and the file selected before
+  Settings opened. [Agent questions and approvals](../../../apps/desktop/tests/window/other_agents.rs)
+  wait behind the page. [Notification](../../../apps/desktop/tests/window/notify.rs)
+  and [voice](../../../apps/desktop/tests/window/voice_settings.rs) trials
+  use made-up inputs.
 
 - **31.** Choose the model and reasoning per chat. Distinguish retry output,
       declines, blocks, errors and stops. Show reported usage and cost.

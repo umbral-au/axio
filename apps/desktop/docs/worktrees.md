@@ -175,7 +175,7 @@ project, the review says that it turns on for the new folder too.
 ### Set up new worktrees
 
 A new worktree has only committed files. If your project needs more,
-choose **Set up new worktrees…** in Commands, once per project:
+choose **Settings → Projects → Set up new worktrees…** once per project.
 
 - **Files.** Pick from the single files that Git ignores, or type the
   path of another one, such as `config/dev.local`. Axio copies up to 64

@@ -89,8 +89,8 @@ documents that the model of that name reads them.
 
 ### Let a chat search the web
 
-**Web search off** under the prompt, or **Search the web in this chat…** in
-Commands, lets the model use its provider's own web search. Axio first says
+Choose **Web search off** under the prompt or **Search the web in this chat…**
+in **Settings → Chat** to let the model use its provider's web search. Axio first says
 what that means. The button then shows **Web search on** until you switch
 it off or close the project. A new chat starts without it.
 
@@ -446,7 +446,7 @@ and says so, but cannot detect all of them.
 They don't expire. Once a folder has 1,024, the next one replaces the
 oldest choice for a chat that Axio can no longer find, or else for one that
 is only archived. Names and pins of the other chats are never replaced. To
-delete all of them for a project, choose **Settings → Names and pins…** and
+delete all of them for a project, choose **Settings → Projects → Names and pins…** and
 **Delete**. Open chats keep theirs until you close the window.
 
 Pinned chats are listed as soon as you open their folder. Choose **Load
