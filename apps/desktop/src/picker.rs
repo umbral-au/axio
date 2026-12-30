@@ -92,7 +92,6 @@ pub struct Picker {
     /// The steps of the newest set-up are shown above the list.
     pub setting_up: bool,
     pub shortcuts: bool,
-    pub queue: bool,
     pub moving_draft: bool,
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,
@@ -134,30 +133,6 @@ impl Picker {
 }
 
 impl Picker {
-    fn follow_ups(chat: &project::Chat) -> Self {
-        let mut picker = Self {
-            queue: true,
-            ..Default::default()
-        };
-        for (index, item) in chat.follow_ups.iter().enumerate() {
-            let words = item.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let preview: String = words
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(160)
-                .collect();
-            let mut entry = Entry::new(
-                format!("{}. {preview}", index + 1),
-                if index == 0 { "Next" } else { "" },
-                Command::Prompt(prompt::Command::LoadFollowUp(chat.queued(index))),
-            );
-            entry.searchable = words.to_lowercase();
-            picker.entries.push(entry);
-        }
-        picker.search("");
-        picker
-    }
-
     fn commands(project: bool) -> Self {
         let mut choices = vec![
             ("Keyboard shortcuts…", "", Command::Shortcuts),
@@ -674,10 +649,6 @@ impl Picker {
                         .split_whitespace()
                         .all(|word| e.searchable.contains(word))
                         .then_some(quick::Score::default())
-                } else if self.queue {
-                    e.searchable
-                        .contains(search)
-                        .then_some(quick::Score::default())
                 } else if self.files {
                     quick::score(&e.label, &e.searchable, search)
                 } else {
@@ -715,28 +686,6 @@ impl Picker {
                 transcript::announce(&entry.label);
             }
         }
-    }
-
-    pub fn shows_queued(&self, index: usize, query: &str) -> bool {
-        self.queue
-            && self.matches.contains(&index)
-            && self
-                .query
-                .as_ref()
-                .is_some_and(|q| *q == query.trim().to_lowercase())
-    }
-
-    pub fn selected_follow_up(&self) -> Option<project::Queued> {
-        match self.choice()? {
-            Command::Prompt(prompt::Command::LoadFollowUp(item)) if self.queue => Some(item),
-            _ => None,
-        }
-    }
-
-    pub fn prioritize(&self) -> Option<Command> {
-        self.selected_follow_up()
-            .filter(|item| item.index > 0)
-            .map(|it| Command::Prompt(prompt::Command::MakeNext(it)))
     }
 
     pub(crate) fn choice(&self) -> Option<Command> {
@@ -846,8 +795,6 @@ impl Axio {
         } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
             restore = Some(self.editor.view.focus_handle(cx));
             Picker::draft_targets(self.index, self.project(), self.editor.revision())
-        } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
-            Picker::follow_ups(self.project().chat())
         } else if matches!(kind, Command::Shortcuts) {
             Picker::shortcuts()
         } else if matches!(kind, Command::Settings(settings::Command::Open)) {
@@ -1161,8 +1108,6 @@ impl Axio {
             &initial,
             if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
                 (4, "Search chats")
-            } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
-                (19, "Search queued follow-ups")
             } else if matches!(kind, Command::Shortcuts) {
                 (18, "Search keyboard shortcuts")
             } else if jumping {
@@ -1331,78 +1276,6 @@ impl Axio {
         self.act(command, window, cx);
     }
 
-    fn removal_current(&self, item: &project::Queued) -> bool {
-        self.project().chat().contains_queued(item)
-            && self.picker.as_ref().is_some_and(|picker| {
-                picker.shows_queued(item.index, &self.field.text())
-                    && picker.matches.get(picker.selected) == Some(&item.index)
-            })
-    }
-
-    pub fn confirm_removal(
-        &mut self,
-        item: project::Queued,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.decision_pending(window) || !self.removal_current(&item) {
-            return;
-        }
-        let detail = if self.project().queues.is_some() {
-            "This removes the selected message and any queue recovery copy. Your current draft stays as it is."
-        } else {
-            "This removes the selected message from this window. Your current draft stays as it is."
-        };
-        let title = format!("Remove follow-up {} from this chat?", item.index + 1);
-        let answer = decision::ask(&title, detail, vec![("Remove", ())], window, cx);
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let accepted = answer.await.is_some();
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
-                app.finish_removal(&item, accepted, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn finish_removal(
-        &mut self,
-        item: &project::Queued,
-        accepted: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.removal_current(item) {
-            if accepted {
-                self.tell("The queue or selection changed. Nothing removed.");
-            }
-            return;
-        }
-        if accepted {
-            if let Err(reason) = self.project_mut().remove_follow_up(item) {
-                self.dismiss_picker(window, cx);
-                self.fail(reason);
-                return;
-            }
-            self.tell("Follow-up removed. Draft unchanged.");
-            let mut next = Picker::follow_ups(self.project().chat());
-            next.search(&self.field.text());
-            if next.matches.is_empty() {
-                self.dismiss_picker(window, cx);
-                return;
-            }
-            let old = self.picker.take().unwrap();
-            next.restore = old.restore;
-            next.selected = old.rows.selected.min(next.matches.len() - 1);
-            next.scroll.scroll_to_item(next.selected);
-            self.picker = Some(next);
-        }
-        window.focus(&self.field.view.focus_handle(cx), cx);
-        self.field.focus_text();
-    }
-
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
         let picker = self.picker.take()?;
         if let Some(list) = picker.list() {
@@ -1512,14 +1385,15 @@ mod tests {
         list.search_activity("");
         list.filter_activity(Filter::Queued, &projects, &[]);
         assert_eq!(list.total, 1);
-        let mut queue = Picker::follow_ups(projects[1].chat());
-        queue.search("queue text");
+        use crate::turns::queue::FollowUps;
+        let mut queue = Picker::with(FollowUps, FollowUps::rows(projects[1].chat()));
+        FollowUps::search(&mut queue, "queue text");
         assert_eq!(queue.total, 1);
         assert!(matches!(
             queue.choice(),
             Some(Command::Prompt(prompt::Command::LoadFollowUp(_)))
         ));
-        queue.search("composer");
+        FollowUps::search(&mut queue, "composer");
         assert_eq!(queue.total, 0);
     }
 
