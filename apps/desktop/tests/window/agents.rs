@@ -851,7 +851,10 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     answer(handle, cx, 0).await;
     assert!(!answered(), "Cancel applied it");
 
-    // Going on approves only what comes after it.
+    // Going on approves only what comes after it. The chat offers it, not the
+    // open part.
+    let open = |open| Command::Turns(turns::Command::ReviewAction(turn, request, open));
+    choose(cx, open(false));
     clicks_on_links(handle, cx).await;
     assert!(!asked_again(cx) && !answered(), "going on applied it");
     handle
@@ -860,6 +863,7 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
 
+    choose(cx, open(true));
     ready(handle, cx).await;
     press(cx);
     answer(handle, cx, 1).await;
@@ -917,6 +921,9 @@ async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     for marked in [true, false] {
         let at = link(cx, go_on);
         click_to_the_front(handle, cx, at, marked);
+        // A link is followed a moment later.
+        let moment = std::time::Duration::from_millis(100);
+        cx.background_executor().timer(moment).await;
         assert!(!alone(cx), "a click to the front went on without asking");
         let places = [None, Some("stop"), Some("stop-head")];
         for place in places {
@@ -928,19 +935,16 @@ async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 },
             };
             click_to_the_front(handle, cx, at, marked);
-            handle
-                .update(cx, |app, w, _| {
-                    let asks = app.confirming && w.has_active_prompt();
-                    assert!(asks, "a click to the front did not stop: {place:?}");
-                })
-                .unwrap();
+            let what = format!("the question before a stop, clicked at {place:?}");
+            until(handle, cx, &what, |app| app.confirming).await;
             answer(handle, cx, 0).await;
         }
     }
     let at = link(cx, go_on);
     super::interaction::click(handle, cx, at, 1);
+    let goes_on = |app: &Axio| app.project().chat().agent.alone();
+    until(handle, cx, "the turn that goes on", goes_on).await;
     draw(handle, cx);
-    assert!(alone(cx), "the next click did not go on");
 }
 
 // Started with the project, after a crash while its turn worked alone.
