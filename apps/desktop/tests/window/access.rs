@@ -342,6 +342,7 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .update(cx, |app, w, cx| {
                 app.focus_editor(w, cx);
                 app.editor.raw.borrow_mut().insert(text);
+                app.capture();
             })
             .unwrap();
         draw(handle, cx);
