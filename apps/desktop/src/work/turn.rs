@@ -1,0 +1,344 @@
+use super::*;
+
+impl Project {
+    // A review may modify this working tree. Keep it exclusive until its
+    // child has exited, including the interval after Stop closes the pipe.
+    pub fn allows_turn(&self, mode: agent::Mode) -> bool {
+        self.allows_turn_in(self.selected, mode)
+    }
+
+    pub(super) fn allows_turn_in(&self, chat: usize, mode: agent::Mode) -> bool {
+        let chat = &self.work.chats[chat];
+        let selected = &chat.agent;
+        if self.git_writing
+            || self.root.as_os_str().is_empty()
+            || selected.running()
+            || chat.archived
+        {
+            return false;
+        }
+        let mut running = self
+            .work
+            .chats
+            .iter()
+            .map(|c| &c.agent)
+            .filter(|a| a.running());
+        let Some(other) = running.next() else {
+            return true;
+        };
+        mode == agent::Mode::ReadOnly
+            && running.next().is_none()
+            && !other.reviewing()
+            && other.target().is_some()
+            && (selected.session.is_none() || selected.session != other.session)
+    }
+}
+
+impl Axio {
+    /// Says so if the chat on screen is only there until its saved one loads.
+    pub fn still_loading(&mut self) -> bool {
+        let p = self.project();
+        let waits = p.awaiting == Some(p.selected);
+        if waits {
+            self.tell("Draft kept. The chat is still loading.");
+        }
+        waits
+    }
+
+    pub fn can_confirm(&mut self, window: &Window) -> bool {
+        if self.index == 0 || self.work().expanded || self.decision_pending(window) {
+            return false;
+        }
+        if self.still_loading() {
+            return false;
+        }
+        if !self.project().allows_turn(agent::Mode::ReadOnly) {
+            self.tell("Draft kept. Wait for the active turn or open Activity.");
+            return false;
+        }
+        if let Err(wrong) = self.project().chat().message() {
+            self.fail(wrong);
+            return false;
+        }
+        true
+    }
+
+    // Only a scripted run has no plan.
+    pub fn confirm_turn(
+        &mut self,
+        plan: Option<choice::Plan>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_confirm(window) {
+            return;
+        }
+        let Ok(message) = self.project().chat().message() else {
+            return;
+        };
+        let choice = self.project().chat().agent.choice.clone();
+        let index = self.index;
+        let selected = self.project().selected;
+        let session = self.project().chat().agent.session.clone();
+        let provider = plan.as_ref().map_or("", choice::Plan::provider).to_owned();
+        let agreed = self.project().chat().agent.agreed(&provider);
+        if let Some(mode) = agreed.filter(|&mode| self.project().allows_turn(mode)) {
+            self.start_turn(mode, plan.as_ref(), message, window, cx);
+            return;
+        }
+        let can_review = self.project().allows_turn(agent::Mode::Review);
+        let (title, mut detail) = match &plan {
+            None => (
+                "Run the offline fixture?".to_owned(),
+                "The local scripted provider will run through the bundled engine.".to_owned(),
+            ),
+            Some(plan) => (
+                plan.title(),
+                format!(
+                    "{}\n\n{}",
+                    plan.detail(),
+                    consent_detail(&self.project().root)
+                ),
+            ),
+        };
+        let choices = if can_review { &MODES[..] } else { &MODES[..1] };
+        if can_review {
+            detail.push_str(&format!("\n\n{REMEMBERED}"));
+            if self.project().chat().agent.web_search() {
+                detail.push_str(&format!("\n\n{UNSEARCHES}"));
+            }
+        } else {
+            detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
+        }
+        let decision = decision::ask(&title, &detail, choices.to_vec(), window, cx);
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let mode = decision.await;
+            let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                let Some(mode) = mode else { return };
+                if app.index != index
+                    || app.project().selected != selected
+                    || app.project().chat().agent.session != session
+                    || !app.project().allows_turn(mode)
+                {
+                    return;
+                }
+                app.capture();
+                if !app.project().chat().still_says(&message)
+                    || app.project().chat().agent.choice != choice
+                {
+                    return;
+                }
+                // Read only was the one choice while another chat runs, so it
+                // says nothing about the turns after this one.
+                let mut unsearched = false;
+                if can_review {
+                    let agent = &mut app.project_mut().chat_mut().agent;
+                    unsearched = agent.agree(mode);
+                    agent.consent = Some(provider);
+                }
+                app.start_turn(mode, plan.as_ref(), message, window, cx);
+                if unsearched && app.project().chat().agent.running() {
+                    app.tell(UNSEARCHED);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn start_turn(
+        &mut self,
+        mode: agent::Mode,
+        plan: Option<&choice::Plan>,
+        message: Message,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = self.project().selected;
+        match self.launch_turn(self.index, selected, mode, plan, message) {
+            Ok(()) => {
+                let chat = self.project_mut().chat_mut();
+                chat.note.clear();
+                chat.pictures = Default::default();
+                chat.recalled = None;
+                self.follow_reply();
+                self.display_chat(window, cx);
+                self.watch_work(window, cx);
+            }
+            Err(e) => {
+                self.fail(format!("Could not start the bundled Axio engine. {e}"));
+                cx.notify()
+            }
+        }
+    }
+
+    // Leaves the draft and the view alone, since the chat can be off screen.
+    fn launch_turn(
+        &mut self,
+        project: usize,
+        chat: usize,
+        mode: agent::Mode,
+        plan: Option<&choice::Plan>,
+        message: Message,
+    ) -> std::io::Result<()> {
+        let turn = self.prepare_turn(project, chat, mode, plan, message)?;
+        let chat = &mut self.projects[project].work.chats[chat];
+        chat.launch(turn).map_err(agent::Prepared::discarded)
+    }
+
+    pub(super) fn prepare_turn(
+        &self,
+        project: usize,
+        chat: usize,
+        mode: agent::Mode,
+        plan: Option<&choice::Plan>,
+        message: Message,
+    ) -> std::io::Result<agent::Prepared> {
+        let path = executable()?;
+        let project = &self.projects[project];
+        let model = plan.map(choice::Plan::model);
+        let mut cmd = agent::command(&path, &project.root, model, mode);
+        if let Some(plan) = plan {
+            cmd.args(["--reasoning", plan.reasoning()]);
+        }
+        // The engine passes this on to the commands it runs.
+        #[cfg(unix)]
+        if let Some(path) = crate::shell::path() {
+            cmd.env("PATH", path);
+        }
+        let used = plan.map(choice::Plan::label).unwrap_or_default();
+        project.work.chats[chat]
+            .agent
+            .prepare(cmd, mode, used, message)
+    }
+
+    /// Changes what this chat's next turns may do. It sends nothing.
+    pub fn choose_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.project().chat().agent.running() || self.decision_pending(window)
+        {
+            return;
+        }
+        let (index, selected) = (self.index, self.project().selected);
+        let agent = &self.project().chat().agent;
+        let now = agent
+            .access
+            .map_or("Asks when you send", agent::Mode::label);
+        let allowed = agent.allowed().map_or(String::new(), |allowed| {
+            format!(", {allowed}. Any choice here takes that back.")
+        });
+        let search = if agent.web_search() {
+            format!("\n\n{UNSEARCHES}")
+        } else {
+            String::new()
+        };
+        let access = access(&self.project().root);
+        let detail = format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
+        let decision = decision::ask(
+            "What may this chat do?",
+            &detail,
+            MODES.to_vec(),
+            window,
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let mode = decision.await;
+            let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                let Some(mode) = mode else { return };
+                if app.index != index || app.project().selected != selected {
+                    return;
+                }
+                app.focus_editor(window, cx);
+                let agent = &mut app.project_mut().chat_mut().agent;
+                if agent.running() {
+                    return;
+                }
+                let unsearched = agent.agree(mode);
+                let mut said = format!("This chat: {}. Nothing sent.", mode.label());
+                if unsearched {
+                    said = format!("{said} {UNSEARCHED}");
+                }
+                app.tell(said);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Switches web search on for this chat, once the user knows what that
+    /// means, or off. It sends nothing.
+    pub fn choose_web_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == 0 || self.decision_pending(window) {
+            return;
+        }
+        let agent = &mut self.project_mut().chat_mut().agent;
+        if !agent.offers_web_search() {
+            return;
+        }
+        if agent.web_search() {
+            agent.set_web_search(false);
+            self.tell("Web search is off for this chat. Nothing sent.");
+            return cx.notify();
+        }
+        let detail = searching(agent.choice.model.as_deref());
+        let (index, selected) = (self.index, self.project().selected);
+        let decision = decision::ask(
+            "Let this chat search the web?",
+            &detail,
+            vec![("Switch on", ())],
+            window,
+            cx,
+        );
+        self.confirming = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let on = decision.await.is_some();
+            let _ = this.update_in(cx, move |app, window, cx| {
+                app.confirming = false;
+                if !on || app.index != index || app.project().selected != selected {
+                    return;
+                }
+                app.focus_editor(window, cx);
+                let agent = &mut app.project_mut().chat_mut().agent;
+                if !agent.offers_web_search() {
+                    return;
+                }
+                agent.set_web_search(true);
+                app.tell("Web search is on for this chat. Nothing sent.");
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+/// What switching web search on means with `model`, or with either kind of
+/// model while the chat follows the CLI's settings.
+pub(super) fn searching(model: Option<&str>) -> String {
+    let costs = match model.map(choice::on_plan) {
+        Some(true) => WITH_A_PLAN.into(),
+        Some(false) => WITH_A_KEY.into(),
+        None => format!("{WITH_A_KEY}\n\n{WITH_A_PLAN}"),
+    };
+    format!(
+        "The model decides when to search and writes the words itself. They go to your model's provider and its search. They can contain something from this chat or your project, and Axio shows them after each search.\n\n{costs}\n\nA web page can try to make the model do something. So a chat that works without asking cannot search the web, and while search is on Axio asks before every command, also one you allowed in this chat.\n\nIt stays on for this chat until you switch it off or close the project. This sends nothing."
+    )
+}
+
+pub(super) fn consent_detail(root: &std::path::Path) -> String {
+    format!(
+        "Project on this device\n{}\n\n{PROVIDER}\n\n{}",
+        root.display(),
+        access(root)
+    )
+}
+
+// What the agent may do in a folder, and what is missing there.
+pub(super) fn access(root: &std::path::Path) -> String {
+    if crate::project::in_git(root) {
+        ACCESS.into()
+    } else {
+        format!("{ACCESS}\n\n{NO_GIT}")
+    }
+}
