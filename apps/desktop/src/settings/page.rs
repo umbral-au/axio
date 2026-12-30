@@ -130,9 +130,6 @@ impl Axio {
             .is_some_and(|at| at.elapsed() < question::READ)
     }
 
-    // Rows now read their values on each draw. No picker snapshot to rebuild.
-    pub fn refresh_settings(&mut self) {}
-
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.confirming {
             return;
