@@ -2949,6 +2949,19 @@ fn an_allowed_command_never_passes_a_deny_rule() {
 }
 
 #[test]
+fn a_command_allowed_or_taken_back_changes_what_a_chat_may_do() {
+    let mut agent = Agent::default();
+    let _ = agent.agree(Mode::Review);
+    let before = agent.rights();
+    agent.allowed.push("cargo test".into());
+    let more = agent.rights();
+    assert!(before != more);
+    // Choosing the same again takes it back.
+    let _ = agent.agree(Mode::Review);
+    assert!(agent.rights() == before && agent.rights() != more);
+}
+
+#[test]
 fn an_allowed_command_stays_in_its_chat() {
     let mut p = crate::Project::default();
     let agent = &mut p.chat_mut().agent;
