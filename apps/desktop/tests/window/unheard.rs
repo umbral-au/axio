@@ -61,12 +61,12 @@ fn writes(dir: &Path, events: &[Value]) {
 }
 
 // The turn ends by itself.
-fn ends(dir: &Path, engine: &File) {
+fn ends(dir: &Path, n: usize, engine: &File) {
     let events = [
-        json!({"type":"item.completed","id":1,"item":{"type":"message","text":"High."}}),
         json!({"type":"turn.ended","outcome":"completed"}),
-        json!({"type":"result","version":1,"turn_outcome":"completed","outcome":"completed",
-            "exit_code":0,"cleanup":"complete"}),
+        json!({"type":"result","version":1,"session":format!("local-{n}"),
+            "turn_outcome":"completed","outcome":"completed","exit_code":0,
+            "cleanup":"complete"}),
     ];
     writes(dir, &events);
     engine.unlock().unwrap();
@@ -316,9 +316,15 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
     chat(handle, cx, chats::Command::Show(project, n));
     says(handle, cx, "Axio could not pass on your stop").await;
     set(&second, 0o700);
-    ends(&second, &other);
+    ends(&second, 2, &other);
     until(handle, cx, "no line", |app| app.notice.problem.is_none()).await;
-    ends(&first, &engine);
+    handle
+        .read_with(cx, |app, _| {
+            let agent = &app.project().chat().agent;
+            assert_eq!(agent.history.last().unwrap().status, "Complete");
+        })
+        .unwrap();
+    ends(&first, 1, &engine);
     until(handle, cx, "both ends", |app| !app.work().running()).await;
 
     // A turn with a message behind it ends while Axio asks whether to stop it.
@@ -344,7 +350,7 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
         .unwrap();
     close(handle, cx);
     continues(handle, cx, 1).await;
-    ends(&dir, &engine);
+    ends(&dir, 4, &engine);
     until(handle, cx, "the end of the turn", |app| {
         let chat = app.project().chat();
         !chat.agent.running() && !chat.queue_paused()
