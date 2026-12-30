@@ -11,6 +11,7 @@ pub mod pictures;
 pub mod place;
 pub mod pull_requests;
 pub mod sign_in;
+pub mod traces;
 pub mod worktree_removal;
 pub mod worktree_setup;
 pub mod worktree_trash;
@@ -27,7 +28,11 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
     checked(async {
         prepare_viewport(handle.into(), target, cx).await;
         let option = std::env::args_os().nth(3).unwrap();
-        include!("traces.rs");
+        if option == "--test-traces" {
+            traces::run(handle, cx).await;
+            eprintln!("Window script completed.");
+            return;
+        }
         if option == "--test-interaction" {
             interaction::decisions(handle, cx);
             interaction::close_tab(handle, cx).await;
