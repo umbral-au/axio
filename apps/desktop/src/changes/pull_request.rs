@@ -1030,7 +1030,6 @@ fn follow(plan: &Plan) {
     };
     if now.is_empty() || now == "." || now == plan.place.remote {
         let name = format!("refs/heads/{}", plan.branch);
-        let own = own();
         let set =
             |key: &str, value: &str| write::run(&plan.root, &["config", key, value], None, &own);
         // The push is done, and Git says itself when a branch has no upstream.
