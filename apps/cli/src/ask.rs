@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdict};
+use axio_core::permission::{Decision, Rules, Verdict};
 use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, StopToken, Turn};
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
@@ -27,10 +27,13 @@ use axio_runtime::{Cancel, Config, Runtime};
 use axio_term::Sanitizer;
 use serde_json::{Value, json};
 
-use crate::compaction::{Automatic, Context, Hooks, Progress};
+use crate::compaction::{Automatic, Hooks, Progress};
+use crate::context::Context;
 use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
+use crate::turn::end::{SHUTDOWN_GRACE, stopped};
+use crate::turn::gate::{gate, refusal};
 use crate::turn::wording::{self, Call};
 use crate::{context, report, stdio};
 
@@ -38,17 +41,9 @@ pub(crate) mod desktop;
 pub(crate) mod json;
 pub(crate) mod turn_files;
 
-const SYNTAX: Syntax = if cfg!(windows) {
-    Syntax::Cmd
-} else {
-    Syntax::Posix
-};
-
 /// How long the result line, and events held back once the turn stopped,
 /// may take to write.
 const FINISH_LIMIT: Duration = Duration::from_secs(1);
-/// How long commands may take to stop once the run is over.
-pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 struct Options {
     desktop_run: Option<String>,
@@ -813,42 +808,6 @@ impl Run {
     }
 }
 
-/// Why a turn stopped, for the user. `max_steps` is the turn's step limit.
-pub(crate) fn stopped(stop: Stop, provider: &Provider, max_steps: u32) -> String {
-    match stop {
-        Stop::Cancelled => "Interrupted.".into(),
-        Stop::Output => "Could not write the response.".into(),
-        Stop::Provider => provider
-            .failure()
-            .unwrap_or_else(|| "Provider failed.".into()),
-        Stop::StepLimit => format!(
-            "Reached the step limit of {max_steps} requests; the last reply still called tools."
-        ),
-        Stop::Tool => "A tool could not run.".into(),
-        Stop::Input => "Could not read the answer from Desktop.".into(),
-    }
-}
-
-/// What the user and the model are told about a call the rules refused.
-/// A call that needs approval is refused only where no one can answer.
-pub(crate) fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, String) {
-    let reason = &verdict.reason;
-    if verdict.decision == Decision::Deny {
-        (
-            format!("Refused {tool} ({call_id}): {reason}."),
-            format!("Refused: {reason}. {}", desktop::advice(reason)),
-        )
-    } else {
-        (
-            format!("Refused {tool} ({call_id}): {reason}, and a headless run cannot ask."),
-            format!(
-                "Refused: {reason}, and this run cannot ask the user. Do not try the same \
-                 call again; continue without it, or say which approval the task needs."
-            ),
-        )
-    }
-}
-
 /// Lines of a failed command's result shown below its row on stderr, as
 /// below its row in the interactive session.
 const RESULT_TAIL: usize = 5;
@@ -998,114 +957,6 @@ fn answer(
         }
     }
     Ok(())
-}
-
-/// Decides one call. A file call whose path cannot be resolved returns
-/// the failure the tool would report.
-pub(crate) fn gate(
-    rules: &Rules,
-    files: &Files,
-    name: &str,
-    arguments: &str,
-) -> Result<Verdict, String> {
-    let arguments: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
-    let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-    let verdict = match name {
-        shell::NAME => match text("command") {
-            Some(line) => rules.check_with(
-                name,
-                Action::Command {
-                    line,
-                    syntax: SYNTAX,
-                },
-                &|folder| inside(files.root(), folder),
-            ),
-            None => rules.check(name, Action::Other),
-        },
-        files::READ | files::EDIT | files::WRITE => {
-            let Some(path) = text("path") else {
-                return Ok(rules.check(name, Action::Other));
-            };
-            let resolved = files.locate(path).map_err(|failure| failure.to_string())?;
-            let absolute = files::rule_path(&resolved);
-            let relative = resolved
-                .strip_prefix(files.root())
-                .ok()
-                .map(files::rule_path);
-            let target = Target {
-                absolute: &absolute,
-                relative: relative.as_deref(),
-            };
-            if name == files::READ {
-                rules.check(name, Action::Read(target))
-            } else {
-                rules.check(name, Action::Change(target))
-            }
-        }
-        // A search reads names, or lines, below one folder or of one file,
-        // so rules judge it as a read of that path; no path searches the
-        // working directory.
-        files::FIND | files::SEARCH => {
-            let path = text("path").unwrap_or("");
-            let folder = match name {
-                files::FIND => files.folder(path),
-                _ => files.searched(path),
-            }
-            .map_err(|failure| failure.to_string())?;
-            let absolute = files::rule_path(&folder);
-            let relative = folder.strip_prefix(files.root()).ok().map(files::rule_path);
-            rules.check(
-                name,
-                Action::Read(Target {
-                    absolute: &absolute,
-                    relative: relative.as_deref(),
-                }),
-            )
-        }
-        axio_runtime::tasks::NAME => rules.check(name, Action::Tasks),
-        outputs::NAME => rules.check(name, Action::SavedOutput),
-        // Input can make a command do anything, so it needs approval.
-        background::NAME if text("action") == Some("write") => rules.check(name, Action::Other),
-        background::NAME => rules.check(name, Action::OwnProcess),
-        _ => rules.check(name, Action::Other),
-    };
-    Ok(verdict)
-}
-
-/// The exact rules that would let a shell call run without asking, as
-/// [`Rules::exact_rules`] finds them, or `None` for any other call.
-pub(crate) fn exact_rules(
-    rules: &Rules,
-    files: &Files,
-    name: &str,
-    arguments: &str,
-) -> Option<Vec<Rule>> {
-    if name != shell::NAME {
-        return None;
-    }
-    let arguments: Value = serde_json::from_str(arguments).ok()?;
-    let line = arguments.get("command")?.as_str()?;
-    let action = Action::Command {
-        line,
-        syntax: SYNTAX,
-    };
-    rules.exact_rules(name, action, &|folder| inside(files.root(), folder))
-}
-
-/// Whether a `cd` to `folder` at the start of a command line stays inside
-/// `root`, the canonical workspace where every command starts: the folder
-/// exists and, through any links, is `root` or inside it. A relative
-/// folder that the shell would look for in `CDPATH` first, which commands
-/// inherit, does not count. The answer can go stale if the file system
-/// changes before the command runs.
-fn inside(root: &Path, folder: &str) -> bool {
-    let searched = !Path::new(folder).is_absolute()
-        && folder != "."
-        && !folder.starts_with("./")
-        && std::env::var_os("CDPATH").is_some_and(|path| !path.is_empty());
-    !searched
-        && std::fs::canonicalize(root.join(folder))
-            .is_ok_and(|resolved| resolved.is_dir() && resolved.starts_with(root))
 }
 
 impl Host<'_> {
