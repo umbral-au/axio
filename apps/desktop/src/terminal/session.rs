@@ -975,7 +975,7 @@ pub fn paste_bytes(
 }
 // Read each retained row once, even when the user is partway up the grid.
 // Moving the live screen's viewport would disrupt scrolling as new data arrives.
-pub fn output(screen: &vt100::Screen) -> String {
+pub fn retained_text(screen: &vt100::Screen) -> String {
     let mut copy = screen.clone();
     let (rows, cols) = copy.size();
     let mut offset = copy.scrollback_len();
