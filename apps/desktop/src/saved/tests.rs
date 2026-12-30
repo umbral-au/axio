@@ -259,7 +259,7 @@ fn bundled_engine_reads_a_chat_beyond_the_old_pipe_limit() {
         isolated(),
         "lagoon",
         &view.cursor,
-        "🦀 Tail",
+        ("🦀 Tail", Vec::new()),
         Default::default(),
     )
     .unwrap();
@@ -363,4 +363,71 @@ fn bundled_engine_lists_and_exports_a_scripted_chat() {
     };
     assert!(listing(&elsewhere, None, 0).unwrap().rows.is_empty());
     assert!(transcript_by(&elsewhere, &saved[0].id, None, 0).is_err());
+}
+
+#[test]
+fn a_page_names_the_turn_of_each_part_it_can() {
+    let read = |parts: serde_json::Value| {
+        let page = serde_json::json!({"version":1,"id":"a","damaged":false,"page":1,"pages":1,
+            "snapshot":format!("4-{}", "a".repeat(64)),"recall":[],"parts":parts});
+        decode_page(&page.to_string(), "a", None, None)
+            .unwrap()
+            .turns
+    };
+    let part =
+        |turn: serde_json::Value| serde_json::json!({"kind":"reply","text":"Low.","turn":turn});
+    let run = "0193f1c2a7b4-9f3c5d7e1a2b4c6d";
+    assert_eq!(
+        read(serde_json::json!([
+            part(run.into()),
+            {"kind":"interrupted","turn":run},
+            part(serde_json::Value::Null),
+        ])),
+        [Some(run.to_owned()), Some(run.to_owned()), None]
+    );
+    // Whatever else stands there is no name, and the page still shows.
+    for wrong in [
+        serde_json::json!(""),
+        serde_json::json!("../notes"),
+        serde_json::json!("a b"),
+        serde_json::json!("a".repeat(65)),
+        serde_json::json!(7),
+        serde_json::json!([run]),
+    ] {
+        assert_eq!(
+            read(serde_json::json!([part(run.into()), part(wrong)])),
+            [Some(run.to_owned()), None]
+        );
+    }
+    // A chat from before has none at all.
+    let before = serde_json::json!([{"kind":"question","text":"Go on."}]);
+    assert_eq!(read(before), [] as [Option<String>; 0]);
+}
+
+#[test]
+fn find_does_not_count_a_turn_that_stands_below_every_page() {
+    let c = Cursor {
+        page: 2,
+        pages: 2,
+        snapshot: format!("4-{}", "a".repeat(64)),
+    };
+    let frame = |page: usize, parts: serde_json::Value| {
+        let frame = serde_json::json!({"id":"test","snapshot":c.snapshot,"page":page,"pages":2,
+            "version":1,"damaged":false,"parts":parts});
+        format!("{frame}\n")
+    };
+    let part = |turn: Option<&str>, text: &str| serde_json::json!({"kind":"question","text":text,"turn":turn});
+    let both = frame(
+        1,
+        serde_json::json!([part(None, "tide"), part(Some("ours"), "tide, tide")]),
+    ) + &frame(
+        2,
+        serde_json::json!([part(Some("ours"), "tide"), part(Some("theirs"), "tide")]),
+    );
+    let count = |below: &[String]| {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        scan_pages(both.as_bytes(), "test", &c, ("tide", below), &cancel)
+    };
+    assert_eq!(count(&[]), Ok(vec![3, 2]));
+    assert_eq!(count(&["ours".into()]), Ok(vec![1, 1]));
 }

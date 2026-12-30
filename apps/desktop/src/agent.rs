@@ -153,6 +153,9 @@ pub struct Answer {
     // The visible step list is capped. Approvals beyond it still need a result.
     // Actions that may have run and have no result yet.
     approved: BTreeSet<String>,
+    /// The name of the folder the turn ran in, which its prompt in the saved
+    /// chat has as well.
+    pub run: String,
     pub prompt: String,
     /// The sizes of the pictures that went with it.
     pub shown: Vec<(u32, u32)>,

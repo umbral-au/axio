@@ -118,6 +118,18 @@ pub(crate) fn recorded(prompt: &str) -> Answer {
     }
 }
 
+/// One from the folder `run` that this window shows whole, of Axio's `own` or
+/// of another agent.
+pub(crate) fn whole(own: bool, run: &str, prompt: &str) -> Answer {
+    Answer {
+        run: run.into(),
+        outcome: Some("Complete"),
+        text: format!("Reply of {run}."),
+        other: (!own).then(|| Other::new(&harbour())),
+        ..recorded(prompt)
+    }
+}
+
 /// What an engine writes for a turn that ends by itself.
 pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
     use serde_json::json;
@@ -3574,4 +3586,53 @@ fn known_stop_causes_keep_their_meaning() {
     for cause in [CANCELLED, "future"] {
         assert_eq!(stop(&Value::from(cause)), None);
     }
+}
+
+#[test]
+fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
+    use serde_json::json;
+    let came_back = |mode: Option<Mode>, events: &[Value]| {
+        let data = fixture();
+        let (dir, engine) = left_behind(&data, mode, None, events);
+        engine.unlock().unwrap();
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while agent.running() {
+            agent.catch_up(end);
+            assert!(Instant::now() < end, "it did not end");
+        }
+        let run = dir.file_name().unwrap().to_str().unwrap();
+        assert_eq!(agent.last().run, run);
+        agent.history.remove(0)
+    };
+    let mut events = whole_turn("bay", "Low.");
+    assert!(came_back(Some(Mode::Review), &events).whole());
+    // Another version wrote it.
+    assert!(!came_back(None, &events).whole());
+
+    let result = events.pop().unwrap();
+    let cut_off = came_back(Some(Mode::Review), &events);
+    assert!(cut_off.recorded() && !cut_off.whole());
+
+    let steps = |last: usize| {
+        let mut events = events.clone();
+        let step = |id| {
+            let call = format!("call-{id}");
+            let item =
+                json!({"type":"tool_call","call_id":call,"name":"read_file","arguments":"{}"});
+            let done = json!({"type":"tool_result","call_id":call,"status":"done","output":""});
+            [
+                json!({"type":"item.started","id":id,"item":item}),
+                json!({"type":"item.completed","id":id,"item":item}),
+                json!({"type":"item.completed","id":id + 1000,"item":done}),
+            ]
+        };
+        events.splice(1..1, (2..last + 2).flat_map(step));
+        events.push(result.clone());
+        came_back(Some(Mode::Review), &events)
+    };
+    assert!(steps(STEPS).whole());
+    let long = steps(STEPS + 1);
+    assert!(long.complete() && !long.whole());
 }

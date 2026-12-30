@@ -207,11 +207,21 @@ fn find_reads_complete_ordered_pages_of_visible_messages_only() {
     );
     let last = frame(2, "Café Tide, CAFÉ TIDE.");
     let both = first.clone() + &last;
-    let read = |s: &str, q: &str| scan_pages(s.as_bytes(), "test", &c, q, &AtomicBool::new(false));
+    let read =
+        |s: &str, q: &str| scan_pages(s.as_bytes(), "test", &c, (q, &[]), &AtomicBool::new(false));
     assert_eq!(read(&both, "Cafe\u{301} tide"), Ok(vec![2, 3]));
     assert_eq!(read(&both, "invisible"), Ok(vec![0, 0]));
     assert_eq!(read(&both, "🏝"), Ok(vec![0, 0]));
-    assert!(scan_pages(both.as_bytes(), "test", &c, "land", &AtomicBool::new(true)).is_err());
+    assert!(
+        scan_pages(
+            both.as_bytes(),
+            "test",
+            &c,
+            ("land", &[]),
+            &AtomicBool::new(true)
+        )
+        .is_err()
+    );
     for bad in [
         first.clone(),
         last.clone() + &first,

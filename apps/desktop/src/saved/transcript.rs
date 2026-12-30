@@ -1,5 +1,5 @@
 use super::command::read_output;
-use super::decode::{BAD, CHANGED, decode_cursor, decode_page, decode_parts};
+use super::decode::{BAD, CHANGED, decode_cursor, decode_page, decode_parts, decode_turns};
 use super::pages::{listing, selection};
 use super::{Hit, Saved, Scope, Search, base, run, selected, valid};
 use crate::drafts::fingerprint;
@@ -92,10 +92,27 @@ impl Cursor {
 #[derive(Debug, PartialEq)]
 pub struct Transcript {
     pub parts: Vec<Part>,
+    /// The turn that each part is from, by the name of its folder, where the
+    /// page tells. Empty for a chat whose prompts name none, as all did once.
+    pub turns: Vec<Option<String>>,
     pub cursor: Cursor,
     pub recall: Vec<String>,
     // Only a search of replies that found its message has one.
     pub hit: Option<Hit>,
+}
+
+#[cfg(test)]
+impl Transcript {
+    /// A page of a chat whose prompts name no turn.
+    pub fn unnamed(parts: Vec<Part>, cursor: Cursor) -> Self {
+        Self {
+            parts,
+            turns: Vec::new(),
+            cursor,
+            recall: Vec::new(),
+            hit: None,
+        }
+    }
 }
 
 pub fn turn_page(
@@ -159,22 +176,24 @@ pub enum Part {
     Interrupted,
 }
 
+/// How often each page shows `query`, without the turns `below`, which stand
+/// under every page.
 pub fn find_counts(
     exe: &Path,
     root: &Path,
     id: &str,
     cursor: &Cursor,
-    query: &str,
+    (query, below): (&str, Vec<String>),
     cancel: Arc<AtomicBool>,
 ) -> Result<Vec<usize>, &'static str> {
-    scan(base(exe, root), id, cursor, query, cancel)
+    scan(base(exe, root), id, cursor, (query, below), cancel)
 }
 
 pub(super) fn scan(
     cmd: Command,
     id: &str,
     cursor: &Cursor,
-    query: &str,
+    (query, below): (&str, Vec<String>),
     cancel: Arc<AtomicBool>,
 ) -> Result<Vec<usize>, &'static str> {
     if !valid(id) || query.is_empty() || query.len() > 4096 || query.contains(['\n', '\r']) {
@@ -197,7 +216,7 @@ pub(super) fn scan(
         cancel.clone(),
     );
     read_output(cmd, &args, None, Some(&cancel), move |out| {
-        scan_pages(BufReader::new(out), &key, &expected, &text, &flag)
+        scan_pages(BufReader::new(out), &key, &expected, (&text, &below), &flag)
     })
     .map_err(|e| e.unwrap_or(CHANGED))
 }
@@ -208,7 +227,7 @@ pub(super) fn scan_pages(
     mut input: impl BufRead,
     id: &str,
     cursor: &Cursor,
-    query: &str,
+    (query, below): (&str, &[String]),
     cancel: &AtomicBool,
 ) -> Result<Vec<usize>, &'static str> {
     let mut counts = Vec::new();
@@ -231,7 +250,12 @@ pub(super) fn scan_pages(
         expected.page = page;
         decode_cursor(&data, Some(&expected), false)?;
         let parts = decode_parts(&data, id)?;
-        counts.push(parts.iter().map(|part| part.hits(query)).sum());
+        let turns = decode_turns(&data);
+        let shown = parts.iter().enumerate().filter(|(at, _)| {
+            let turn = turns.get(*at).and_then(Option::as_ref);
+            !turn.is_some_and(|turn| below.contains(turn))
+        });
+        counts.push(shown.map(|(_, part)| part.hits(query)).sum());
     }
     if !input.fill_buf().map_err(|_| BAD)?.is_empty() {
         return Err(BAD);

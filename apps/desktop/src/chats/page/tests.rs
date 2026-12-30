@@ -1,0 +1,356 @@
+//! Which turn stands above and which below, matched by the folder of each.
+use super::*;
+use crate::agent::tests::{left_behind, left_by_other, whole as turn, whole_turn};
+use crate::agent::{Answer, HISTORY_LIMIT, Mode};
+use crate::project::{Project, fixture};
+use crate::saved::{Cursor, Hit};
+use std::time::{Duration, Instant};
+
+const OURS: &str = "0193f1c2a7b4-9f3c5d7e1a2b4c6d";
+const THEIRS: &str = "0193f1c2a7c9-02b4d6f8a0c1e3f5";
+
+fn ask(text: &str) -> Part {
+    Part::Question(text.into())
+}
+
+fn say(text: &str) -> Part {
+    Part::Reply(text.into())
+}
+
+/// The whole of a saved chat, or one of several pages of it. Each part comes
+/// with the turn it is from.
+fn page(at: (usize, usize), parts: Vec<(Option<&str>, Part)>) -> Transcript {
+    let (turns, parts) = parts
+        .into_iter()
+        .map(|(turn, part)| (turn.map(str::to_owned), part))
+        .unzip();
+    let cursor = Cursor {
+        page: at.0,
+        pages: at.1,
+        snapshot: "s".into(),
+    };
+    Transcript {
+        turns,
+        ..Transcript::unnamed(parts, cursor)
+    }
+}
+
+/// A chat whose turns all came back from their folders.
+fn chat(turns: Vec<Answer>) -> Chat {
+    let mut chat = Chat::default();
+    chat.agent.session = Some("bay".into());
+    chat.repeats = turns.len();
+    chat.agent.history = turns;
+    chat
+}
+
+/// What stands above the turns of this window.
+fn above(chat: &Chat) -> Vec<&Part> {
+    chat.saved_parts().map(|(_, part)| part).collect()
+}
+
+/// The conversation as a person sees it.
+fn shown(chat: &Chat) -> String {
+    let blocks = crate::transcript::blocks(chat, true);
+    let lines: Vec<_> = blocks.iter().map(|block| block.text()).collect();
+    lines.join("\n")
+}
+
+#[test]
+fn a_turn_that_came_back_stands_once_with_all_before_it() {
+    for own in [true, false] {
+        let data = fixture();
+        let events = whole_turn("bay", "Low.");
+        let (dir, engine) = if own {
+            left_behind(&data, Some(Mode::Review), None, &events)
+        } else {
+            left_by_other(&data, Mode::Review, None, &events)
+        };
+        engine.unlock().unwrap();
+        let mut chat = Chat::default();
+        chat.agent.attach(&dir).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while chat.agent.running() {
+            chat.agent.catch_up(end);
+            assert!(Instant::now() < end, "it did not end");
+        }
+        chat.repeats = 1;
+        let run = dir.file_name().unwrap().to_str().unwrap();
+        chat.show_saved(page(
+            (1, 1),
+            vec![
+                (None, ask("check the tide")),
+                (None, say("High.")),
+                (Some(run), ask("check the tide")),
+                (Some(run), say("Low.")),
+            ],
+        ));
+        assert_eq!(above(&chat), [&ask("check the tide"), &say("High.")]);
+        let shown = shown(&chat);
+        assert_eq!(shown.matches("check the tide").count(), 2, "{shown}");
+        assert_eq!(shown.matches("High.").count(), 1, "{shown}");
+        assert_eq!(shown.matches("Low.").count(), 1, "{shown}");
+    }
+}
+
+#[test]
+fn the_same_question_from_another_window_stays_with_its_own_reply() {
+    for own in [true, false] {
+        let mut chat = chat(vec![turn(own, OURS, "go on")]);
+        chat.show_saved(page(
+            (1, 1),
+            vec![
+                (Some(OURS), ask("go on")),
+                (Some(OURS), say("Reply of ours.")),
+                (Some(THEIRS), ask("go on")),
+                (Some(THEIRS), say("Another reply.")),
+            ],
+        ));
+        assert_eq!(above(&chat), [&ask("go on"), &say("Another reply.")]);
+        let shown = shown(&chat);
+        assert_eq!(shown.matches("Another reply.").count(), 1, "{shown}");
+        assert_eq!(shown.matches("Reply of ours.").count(), 0, "{shown}");
+        assert_eq!(shown.matches(&format!("Reply of {OURS}.")).count(), 1);
+    }
+}
+
+#[test]
+fn a_stopped_turn_does_not_hide_a_later_one_that_finished() {
+    for own in [true, false] {
+        let mut stopped = turn(own, OURS, "go on");
+        stopped.status = "Stopped";
+        let mut chat = chat(vec![stopped]);
+        chat.show_saved(page(
+            (1, 1),
+            vec![
+                (Some(OURS), ask("go on")),
+                (Some(OURS), say("Half")),
+                (Some(OURS), Part::Interrupted),
+                (Some(THEIRS), ask("go on")),
+                (Some(THEIRS), say("All of it.")),
+            ],
+        ));
+        assert_eq!(above(&chat), [&ask("go on"), &say("All of it.")]);
+        // Only one of the two was stopped.
+        assert!(!shown(&chat).contains("Stopped before finishing"));
+    }
+}
+
+#[test]
+fn a_message_that_spans_pages_stays_unless_it_is_shown_below() {
+    let long = |question, continued| Part::Fragment {
+        question,
+        text: "tide ".into(),
+        continued,
+        continues: !continued,
+    };
+    for own in [true, false] {
+        let mut chat = chat(vec![turn(own, OURS, "go on")]);
+        // The long question of another window begins on the page before.
+        chat.show_saved(page(
+            (2, 2),
+            vec![
+                (Some(THEIRS), long(true, true)),
+                (Some(THEIRS), say("Theirs.")),
+                (Some(OURS), ask("go on")),
+                (Some(OURS), say("Ours.")),
+            ],
+        ));
+        assert_eq!(above(&chat), [&long(true, true), &say("Theirs.")]);
+        // The reply of our turn does, and each of its pages leaves it out.
+        chat.show_saved(page(
+            (1, 2),
+            vec![
+                (Some(THEIRS), say("Theirs.")),
+                (Some(OURS), ask("go on")),
+                (Some(OURS), long(false, false)),
+            ],
+        ));
+        assert_eq!(above(&chat), [&say("Theirs.")]);
+        chat.put_page(page((2, 2), vec![(Some(OURS), long(false, true))]));
+        assert_eq!(above(&chat), [] as [&Part; 0]);
+    }
+}
+
+#[test]
+fn a_turn_with_pictures_stands_once() {
+    for own in [true, false] {
+        let mut chat = chat(vec![turn(own, OURS, "look")]);
+        chat.show_saved(page(
+            (1, 1),
+            vec![
+                (Some(OURS), ask("look\n\n(With 1 picture: 640 × 9)")),
+                (Some(OURS), say("A shore.")),
+            ],
+        ));
+        assert_eq!(above(&chat), [] as [&Part; 0]);
+        assert_eq!(shown(&chat).matches("look").count(), 1);
+    }
+}
+
+#[test]
+fn a_turn_that_never_left_hides_nothing() {
+    for own in [true, false] {
+        // It ended before the chat had its question.
+        let mut chat = chat(vec![turn(own, OURS, "go on")]);
+        let saved = || {
+            vec![
+                (Some(THEIRS), ask("go on")),
+                (Some(THEIRS), say("From before.")),
+            ]
+        };
+        chat.show_saved(page((1, 1), saved()));
+        assert_eq!(above(&chat), [&ask("go on"), &say("From before.")]);
+        assert_eq!(shown(&chat).matches("go on").count(), 2);
+    }
+}
+
+#[test]
+fn a_message_that_was_sent_again_is_another_turn() {
+    for own in [true, false] {
+        let saved = || {
+            vec![
+                (Some(OURS), ask("go on")),
+                (Some(THEIRS), ask("go on")),
+                (Some(THEIRS), say("At last.")),
+            ]
+        };
+        // Only the second try came back, then both.
+        let mut one = chat(vec![turn(own, THEIRS, "go on")]);
+        one.show_saved(page((1, 1), saved()));
+        assert_eq!(above(&one), [&ask("go on")]);
+        let both = [OURS, THEIRS].map(|run| turn(own, run, "go on"));
+        let mut both = chat(both.into());
+        both.show_saved(page((1, 1), saved()));
+        assert_eq!(above(&both), [] as [&Part; 0]);
+        for chat in [&one, &both] {
+            assert_eq!(shown(chat).matches("go on").count(), 2);
+        }
+    }
+}
+
+#[test]
+fn a_part_without_a_name_stays_whatever_it_says() {
+    for own in [true, false] {
+        // The last question has the words of our turn, but it could be from
+        // a terminal, and nothing says that it isn't.
+        let mut chat = chat(vec![turn(own, OURS, "go on")]);
+        chat.show_saved(page(
+            (1, 1),
+            vec![
+                (None, ask("go on")),
+                (None, say("From before.")),
+                (Some(OURS), ask("go on")),
+                (Some(OURS), say("Ours.")),
+                (None, ask("go on")),
+                (None, say("From a terminal.")),
+            ],
+        ));
+        assert_eq!(
+            above(&chat),
+            [
+                &ask("go on"),
+                &say("From before."),
+                &ask("go on"),
+                &say("From a terminal."),
+            ]
+        );
+        // The turn has a name, and the page doesn't have it.
+        chat.show_saved(page((1, 1), vec![(None, ask("go on")), (None, say("A"))]));
+        assert_eq!(above(&chat), [&ask("go on"), &say("A")]);
+    }
+}
+
+#[test]
+fn a_name_that_two_turns_here_have_hides_nothing() {
+    for own in [true, false] {
+        let mut chat = chat(vec![turn(own, OURS, "go on"), turn(own, OURS, "go on")]);
+        let saved = vec![(Some(OURS), ask("go on")), (Some(OURS), say("One."))];
+        chat.show_saved(page((1, 1), saved));
+        assert_eq!(above(&chat), [&ask("go on"), &say("One.")]);
+    }
+}
+
+#[test]
+fn a_turn_stays_on_the_page_until_it_stands_whole_below_and_after_it_left() {
+    let data = fixture();
+    let mut chat = chat(vec![turn(false, OURS, "go on")]);
+    chat.show_saved(page(
+        (1, 1),
+        vec![(Some(OURS), ask("go on")), (Some(OURS), say("Ours."))],
+    ));
+    assert_eq!(above(&chat), [] as [&Part; 0]);
+    // A window keeps so many turns, and then the first one leaves it.
+    let more = (1..HISTORY_LIMIT).map(|n| turn(false, &format!("later-{n}"), "more"));
+    chat.agent.history.extend(more);
+    assert_eq!(above(&chat), [] as [&Part; 0]);
+    let (dir, engine) = left_by_other(&data, Mode::Review, Some("bay"), &[]);
+    chat.agent.attach(&dir).unwrap();
+    assert_eq!(chat.agent.history.len(), HISTORY_LIMIT);
+    assert_eq!(above(&chat), [&ask("go on"), &say("Ours.")]);
+    // The new one has yet to say anything, so its copy would stay as well.
+    let run = dir.file_name().unwrap().to_str().unwrap().to_owned();
+    assert_eq!(chat.agent.history.last().unwrap().run, run);
+    let saved = vec![(Some(&*run), ask("check the tide"))];
+    chat.put_page(page((1, 1), saved));
+    assert_eq!(above(&chat), [&ask("check the tide")]);
+    drop(engine);
+}
+
+#[test]
+fn a_turn_that_joins_an_open_chat_leaves_its_page() {
+    let row = crate::saved::Saved {
+        id: "bay".into(),
+        key: crate::drafts::fingerprint(b"bay"),
+        title: String::new(),
+        turns: 2,
+        state: "ready",
+        modified: String::new(),
+        agent: Some("Harbour".into()),
+    };
+    let mut p = Project::default();
+    let at = p.restore(row, Vec::new());
+    p.work.chats[at].put_page(page(
+        (1, 1),
+        vec![
+            (Some(THEIRS), ask("go on")),
+            (Some(THEIRS), say("Theirs.")),
+            (Some(OURS), ask("go on")),
+            (Some(OURS), say("Ours.")),
+        ],
+    ));
+    assert_eq!(above(&p.work.chats[at]).len(), 4);
+    let back = chat(vec![turn(false, OURS, "go on")]);
+    assert_eq!(p.place_turn(back), at);
+    let chat = &p.work.chats[at];
+    assert_eq!(above(chat), [&ask("go on"), &say("Theirs.")]);
+    assert_eq!(shown(chat).matches("go on").count(), 2);
+}
+
+#[test]
+fn a_search_finds_each_message_where_it_stands() {
+    let mut chat = chat(vec![turn(false, OURS, "low tide")]);
+    chat.show_saved(page(
+        (1, 1),
+        vec![
+            (Some(THEIRS), say("tide, tide")),
+            (Some(OURS), ask("low tide")),
+            (Some(OURS), say("The tide is low.")),
+            (None, ask("which tide?")),
+        ],
+    ));
+    let hit = |part, start| Hit {
+        part,
+        start,
+        end: start + 4,
+        continues: false,
+    };
+    // Find counts what is on screen: two, then this one, then our turn's.
+    assert_eq!(chat.reveal_message("tide", Some(hit(0, 6))), Ok(2));
+    assert_eq!(chat.reveal_message("tide", Some(hit(3, 6))), Ok(3));
+    assert_eq!(chat.reveal_message("tide", None), Ok(4));
+    // The saved copy that the search names stands below.
+    assert_eq!(chat.reveal_message("tide", Some(hit(1, 4))), Ok(4));
+    // Each question counts once, in the order of the conversation.
+    assert_eq!(chat.prompts(), ["which tide?", "low tide"]);
+}

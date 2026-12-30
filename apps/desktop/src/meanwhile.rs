@@ -355,8 +355,7 @@ impl Axio {
         };
         chat.earlier = Earlier::Shown;
         chat.repeats = turns;
-        chat.saved_recall = read.recall;
-        chat.show_saved(read.parts, read.cursor);
+        chat.show_saved(read);
         if shown {
             self.editor
                 .set_prompts(&self.projects[i].work.chats[n].recall());
@@ -539,7 +538,7 @@ mod tests {
 
     #[test]
     fn a_turn_with_a_task_list_comes_back_once() {
-        use saved::{Cursor, Part};
+        use saved::{Cursor, Part, Transcript};
         let call = json!({"type":"tool_call","call_id":"c","name":"update_tasks","arguments":"{}"});
         let result = json!({"type":"tool_result","call_id":"c","status":"done","output":""});
         let mut events = whole_turn("bay", "High.");
@@ -566,7 +565,7 @@ mod tests {
         };
         let row = "- `update_tasks` · done\n\nHigh.".into();
         let saved = vec![ask("is it low?"), ask("check the tide"), Part::Reply(row)];
-        chat.show_saved(saved, last);
+        chat.show_saved(Transcript::unnamed(saved, last));
         assert_eq!(chat.data.transcript.unwrap()[..], [ask("is it low?")]);
     }
 

@@ -12,6 +12,23 @@ impl Answer {
         self.session.is_some() && !matches!(self.status, UNREADABLE | UNCHECKED)
     }
 
+    /// Whether nothing of the turn is missing here, so that its copy in the
+    /// saved chat can be left out. Only the result, the last line of a record,
+    /// proves that all of it was read: the chat's log can have more than the
+    /// record of a turn that was cut off. The question is not in the record,
+    /// and a window keeps only so many steps and so much text.
+    pub fn whole(&self) -> bool {
+        let short = |other: &Other| {
+            let unread = |word: &other::Word| word.text.is_empty();
+            other.cut || other.words.iter().any(unread)
+        };
+        self.recorded()
+            && self.outcome.is_some()
+            && !self.prompt.trim().is_empty()
+            && self.unlisted.is_empty()
+            && !self.other.as_ref().is_some_and(short)
+    }
+
     /// Whether the agent got to the end with nothing left for the user to
     /// settle. A tool that failed on the way is the agent's own business.
     pub fn finished(&self) -> bool {

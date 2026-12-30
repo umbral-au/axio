@@ -35,6 +35,8 @@ pub struct ChatData {
     // commands and work under way name a chat by its place.
     pub deleted: bool,
     pub transcript: Option<Vec<crate::saved::Part>>,
+    // The turn that each part of it is from, as `saved::Transcript` has it.
+    pub saved_turns: Vec<Option<String>>,
     pub earlier_parts: usize,
     pub earlier: Earlier,
     // How many turns, from the first one here, the saved page has as well.
@@ -259,43 +261,6 @@ impl Chat {
         link
     }
 
-    /// Shows a page of saved messages above the turns of this window. The
-    /// page can end with turns that are shown there too, which it leaves out.
-    pub fn show_saved(&mut self, mut parts: Vec<crate::saved::Part>, page: crate::saved::Cursor) {
-        if page.page == page.pages
-            && let Some(at) = self.repeated(&parts)
-        {
-            parts.truncate(at);
-        }
-        self.transcript = Some(parts);
-        self.saved_cursor = Some(page);
-        self.earlier_parts = 0;
-    }
-
-    // Leaves nothing out unless the page ends with exactly those questions.
-    fn repeated(&self, parts: &[crate::saved::Part]) -> Option<usize> {
-        let turns = self.agent.history.get(..self.repeats)?;
-        // The page does not say which turn a message of another agent is from,
-        // and the same words can be from another turn.
-        if turns.iter().any(|turn| turn.other.is_some()) {
-            return None;
-        }
-        let asked: Vec<_> = parts
-            .iter()
-            .enumerate()
-            .filter_map(|(at, part)| match part {
-                crate::saved::Part::Question(text) => Some((at, text.trim())),
-                _ => None,
-            })
-            .collect();
-        let last = asked.get(asked.len().checked_sub(turns.len())?..)?;
-        let same = turns
-            .iter()
-            .zip(last)
-            .all(|(turn, (_, text))| turn.recorded() && turn.prompt.trim() == *text);
-        last.first().filter(|_| same).map(|(at, _)| *at)
-    }
-
     /// Who the saved messages are from. A chat stays with one agent.
     pub fn answers(&self) -> &str {
         let known = self.saved_agent.as_deref();
@@ -346,12 +311,19 @@ impl Chat {
     ) -> Result<usize, &'static str> {
         if let Some(hit) = hit {
             self.reveal_part(hit.part);
-            let parts = self.transcript.as_deref().unwrap_or_default();
-            return hit.ordinal(parts, self.saved_start(), query);
         }
-        let parts = self.transcript.as_deref().unwrap_or_default();
-        let shown = &parts[self.saved_start()..];
-        let prior: usize = shown.iter().map(|part| part.hits(query)).sum();
+        let start = self.saved_start();
+        let below = self.below();
+        // One that the page leaves out is found in its turn below.
+        if let Some(hit) = hit.filter(|hit| !self.stands_below(hit.part, &below)) {
+            let parts = self.transcript.as_deref().unwrap_or_default();
+            let number = hit.ordinal(parts, start, query)?;
+            let left_out = (start..hit.part).filter(|at| self.stands_below(*at, &below));
+            let hidden: usize = left_out.map(|at| parts[at].hits(query)).sum();
+            return Ok(number - hidden);
+        }
+        let shown = self.saved_parts().filter(|(at, _)| *at >= start);
+        let prior: usize = shown.map(|(_, part)| part.hits(query)).sum();
         self.live_match(query).map(|position| prior + position)
     }
 
@@ -435,8 +407,8 @@ impl Chat {
         let mut questions = Vec::new();
         if recall && self.saved_cursor.is_some() {
             questions.extend(self.saved_recall.iter().map(String::as_str));
-        } else if let Some(parts) = &self.transcript {
-            for part in parts {
+        } else {
+            for (_, part) in self.saved_parts() {
                 match part {
                     Part::Question(text) => questions.push(text.as_str()),
                     Part::Fragment {
@@ -571,7 +543,7 @@ mod tests {
 
     #[test]
     fn saved_messages_leave_out_only_turns_that_are_shown_below_them() {
-        use crate::saved::{Cursor, Part};
+        use crate::saved::{Cursor, Part, Transcript};
         let ask = |text: &str| Part::Question(text.into());
         let say = |text: &str| Part::Reply(text.into());
         let page = |page| Cursor {
@@ -599,15 +571,15 @@ mod tests {
             chat
         };
         let mut chat = recorded(&["go on"]);
-        chat.show_saved(saved(), page(2));
+        chat.show_saved(Transcript::unnamed(saved(), page(2)));
         assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..2]);
         // A turn of this window came later, so no saved page has it.
         let live = crate::agent::tests::recorded("and then?");
         chat.agent.history.push(live);
-        chat.show_saved(saved(), page(2));
+        chat.show_saved(Transcript::unnamed(saved(), page(2)));
         assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..2]);
         // Another page has nothing of this turn.
-        chat.show_saved(saved(), page(1));
+        chat.show_saved(Transcript::unnamed(saved(), page(1)));
         assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..]);
         for mut chat in [
             recorded(&[]),
@@ -617,7 +589,7 @@ mod tests {
             turn(Some("bay"), "go on"),
         ] {
             chat.repeats = chat.repeats.max(usize::from(chat.agent.session.is_some()));
-            chat.show_saved(saved(), page(2));
+            chat.show_saved(Transcript::unnamed(saved(), page(2)));
             assert_eq!(chat.data.transcript.unwrap()[..], saved()[..]);
         }
     }
