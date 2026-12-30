@@ -2,6 +2,7 @@
 //! Its private parts start and end programs, so nothing else is written there.
 mod click;
 mod commands;
+mod list;
 mod output;
 mod panel;
 mod panes;
@@ -11,6 +12,7 @@ mod view;
 use super::*;
 pub(crate) use click::{Frame, TerminalPress};
 pub use commands::Here;
+pub use list::TOGGLE;
 pub use output::OutputTarget;
 #[cfg(all(unix, any(test, feature = "window-trial")))]
 pub use panel::doctor;

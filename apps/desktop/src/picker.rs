@@ -89,7 +89,6 @@ pub struct Picker {
     pub task: Option<Arc<branches::Choice>>,
     // The prompt that waits for this task's name.
     launch: Option<Arc<launch::Launch>>,
-    pub terminal_name: Option<u64>,
     pub commit: bool,
     pub commit_error: Option<(u64, String)>,
     pub task_error: Option<(String, &'static str)>,
@@ -259,11 +258,7 @@ impl Picker {
                 keys::hint("⌘B", "Ctrl+B"),
                 Command::Sidebar,
             ),
-            (
-                "Toggle terminal",
-                keys::hint("⌘J", "Ctrl+J"),
-                Command::Terminal(terminal::Command::Toggle),
-            ),
+            terminal::TOGGLE,
             (
                 "Focus prompt",
                 keys::hint("⌘L", "Ctrl+L"),
@@ -528,25 +523,6 @@ impl Picker {
         if let Some(chooser) = self.setup.take() {
             self.search_setup(&chooser, query);
             self.setup = Some(chooser);
-            return;
-        }
-        if let Some(id) = self.terminal_name {
-            self.entries.clear();
-            if let Some(name) = terminal::terminal_label(query) {
-                let title = if name.is_empty() {
-                    "Restore terminal number"
-                } else {
-                    "Rename terminal"
-                };
-                self.entries.push(Entry::new(
-                    title.to_owned(),
-                    "This tab only",
-                    Command::Terminal(terminal::Command::SetName(id, query.to_owned())),
-                ));
-            }
-            self.selected = 0;
-            self.total = self.entries.len();
-            self.matches = (0..self.total).collect();
             return;
         }
         if self.commit {
@@ -863,12 +839,7 @@ impl Axio {
             .as_ref()
             .and_then(|s| s.as_ref().ok())
             .filter(|s| !self.project().comparing && s.files.iter().any(|f| f.added > 0));
-        let mut picker = if let Command::Terminal(terminal::Command::Rename(id)) = kind {
-            Picker {
-                terminal_name: Some(id),
-                ..Default::default()
-            }
-        } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
+        let mut picker = if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
             if !self.project().can_commit() {
                 let reason = self.project().commit_refusal();
                 self.tell(reason.unwrap_or_else(|| {
@@ -1129,71 +1100,7 @@ impl Axio {
                     Command::Turns(turns::Command::ForgetAllowed),
                 ));
             }
-            let tabs = &self.work().terminals;
-            if self.index != 0 && !tabs.full() {
-                picker.entries.push(Entry::new(
-                    "New terminal".into(),
-                    "",
-                    Command::Terminal(terminal::Command::New(self.index, tabs.current())),
-                ));
-            }
-            if let Some(current) = tabs.current() {
-                picker.entries.push(Entry::new(
-                    "Rename terminal…".into(),
-                    "",
-                    Command::Terminal(terminal::Command::Rename(current)),
-                ));
-                if let Some(partner) = tabs.partner() {
-                    picker.entries.push(Entry::new(
-                        "Unsplit terminal".into(),
-                        "Keep both tabs",
-                        Command::Terminal(terminal::Command::Single(current, partner)),
-                    ));
-                    picker.entries.push(Entry::new(
-                        "Focus other terminal pane".into(),
-                        "",
-                        Command::Terminal(terminal::Command::Select(partner)),
-                    ));
-                } else if !tabs.full() {
-                    picker.entries.push(Entry::new(
-                        "Split terminal".into(),
-                        "Start another shell",
-                        Command::Terminal(terminal::Command::Split(current, None)),
-                    ));
-                }
-            }
-            for (n, id, running) in tabs.list() {
-                let name = tabs
-                    .label(id)
-                    .map_or_else(|| n.to_string(), |label| format!("{n} · {label}"));
-                if let Some(current) = tabs.current()
-                    && current != id
-                    && tabs.pair().is_none()
-                {
-                    picker.entries.push(Entry::new(
-                        format!("Show terminal {name} beside current"),
-                        "Split view",
-                        Command::Terminal(terminal::Command::Split(current, Some(id))),
-                    ));
-                }
-                let hint = if running {
-                    tabs.shell_name(id)
-                } else {
-                    "Exited"
-                };
-                picker.entries.push(Entry::new(
-                    format!("Switch to terminal {name}"),
-                    hint,
-                    Command::Terminal(terminal::Command::Select(id)),
-                ));
-                if tabs.current() == Some(id) {
-                    picker.entries.push(Entry::new(
-                        format!("Close terminal {name}…"),
-                        hint,
-                        Command::Terminal(terminal::Command::Close(id)),
-                    ));
-                }
-            }
+            picker.entries.extend(self.terminal_rows());
             if let Some(batch) = &self.project().undo_replace {
                 picker.entries.push(Entry::new(
                     "Undo project replacement".into(),
@@ -1330,14 +1237,6 @@ impl Axio {
             .as_ref()
             .map(|at| at.initial(&self.editor.text()))
             .unwrap_or_default();
-        if let Some(id) = picker.terminal_name {
-            initial = self
-                .work()
-                .terminals
-                .label(id)
-                .unwrap_or_default()
-                .to_owned();
-        }
         let words = picker.is_dictionary();
         self.picker = Some(picker);
         if jumping {
@@ -1365,8 +1264,6 @@ impl Axio {
                 (17, "Line and optional column")
             } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
                 (25, "Note for the agent")
-            } else if matches!(kind, Command::Terminal(terminal::Command::Rename(_))) {
-                (29, "Terminal name")
             } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
                 (28, "Commit message")
             } else if matches!(
@@ -1421,7 +1318,7 @@ impl Axio {
         {
             self.git_error(reason);
         }
-        if jumping || inserting || matches!(kind, Command::Terminal(terminal::Command::Rename(_))) {
+        if jumping || inserting {
             self.update_picker(0, window, cx);
             if !inserting && !initial.is_empty() {
                 self.field.select_all();

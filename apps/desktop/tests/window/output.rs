@@ -956,7 +956,7 @@ async fn exercise_pair(
             app.field
                 .set("Rename terminal", (8, "Search commands"), 15, "", cx);
             app.choose(w, cx);
-            assert_eq!(app.picker.as_ref().unwrap().terminal_name, Some(second));
+            assert!(app.names_terminal(second));
             app.field.set(
                 "overly long name for a terminal",
                 (29, "Terminal name"),

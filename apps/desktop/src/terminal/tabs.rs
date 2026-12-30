@@ -258,10 +258,7 @@ impl Axio {
             }
             terminal::Command::SetName(id, text) => {
                 tabs.current() == Some(*id)
-                    && self
-                        .picker
-                        .as_ref()
-                        .is_some_and(|p| p.terminal_name == Some(*id))
+                    && self.names_terminal(*id)
                     && self.field.text() == *text
                     && terminal_label(text).is_some()
             }
