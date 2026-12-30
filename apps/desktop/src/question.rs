@@ -325,6 +325,9 @@ impl Press {
 /// may still be down when the question has the keyboard.
 pub fn follow_keys(cx: &mut App) {
     cx.intercept_keystrokes(|event, _, cx| {
+        if event.keystroke.key == "enter" {
+            crate::page::send_pressed(cx);
+        }
         // AppKit keeps the release to itself while Command is down.
         if cfg!(target_os = "macos") && event.keystroke.modifiers.platform {
             return;
