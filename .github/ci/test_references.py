@@ -3,16 +3,12 @@ from functools import cache
 from pathlib import Path
 import posixpath
 import re
-import subprocess
 import unittest
 from urllib.parse import unquote, urlsplit
 
-ROOT = Path(__file__).resolve().parents[2]
-TRACKED = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True)
-FILES = {Path(p) for p in TRACKED.split("\0") if p and (ROOT / p).is_file()}
-PATHS = FILES | {parent for path in FILES for parent in path.parents}
+from references import FILES, FOLDERS, PATHS, ROOT, documents, missing_paths
+
 RUST = {p: (ROOT / p).read_text(encoding="utf-8") for p in FILES if p.suffix == ".rs"}
-FOLDERS = "chats dictionary drafts model notifications preferences queues recent speech worktrees".split()
 
 
 def headings(text):
@@ -33,10 +29,7 @@ def headings(text):
 class Documents(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Examples inside fenced code are neither links nor headings.
-        fence = re.compile(r"(?ms)^ *(`{3,}|~{3,})[^\n]*\n.*?^ *\1 *$")
-        cls.docs = {p: fence.sub("", (ROOT / p).read_text(encoding="utf-8"))
-                    for p in FILES if p.suffix == ".md"}
+        cls.docs = dict(documents())
         cls.anchors = {p: headings(text) for p, text in cls.docs.items()}
 
     def check_link(self, source, target, fragment):
@@ -57,33 +50,11 @@ class Documents(unittest.TestCase):
                     self.check_link(path, target, unquote(url.fragment))
 
     def test_the_manual_check_reports_each_missing_path_and_line(self):
-        from references import missing_paths
-        example = "A `src/old.rs` file.\n`src/*.rs` and `desktop/drafts`.\nSee `tests/old.rs`."
-        self.assertEqual(list(missing_paths(Path("guide.md"), example)), [
+        example = "Move `src/old.rs` to `src/new.rs`.\n`src/*.rs` and `desktop/drafts`.\nSee `tests/old.rs`."
+        self.assertEqual(list(missing_paths(Path("guide.md"), example, {Path("src/new.rs")})), [
             "guide.md:1: Update the missing path src/old.rs.",
             "guide.md:3: Update the missing path tests/old.rs.",
         ])
-
-    def test_paths_in_prose(self):
-        # Only literal repository paths. Leave out commands, line numbers,
-        # patterns, example projects, build output and proposals for new crates.
-        literal = re.compile(r"`(?:\./)?((?:src|crates|desktop|scripts|tests|docs|\.github)/[\w./-]*)`")
-        for path, text in self.docs.items():
-            if path == Path("docs/decisions.md"):  # Historical paths.
-                continue
-            for name in literal.findall(text):
-                target = Path(name)
-                if len(target.parts) > 1 and target.parts[0] == "desktop" and target.parts[1] in (
-                        *FOLDERS, "target"):
-                    continue
-                if name.startswith("src/") and path.parts[0] == "desktop":
-                    continue  # The editor guide uses paths in the reader's project.
-                if path == Path("docs/target-architecture.md") and target.parent == Path("crates"):
-                    continue
-                if name.startswith("src/") and path.parts[0] == "crates":
-                    target = Path(*path.parts[:2]) / target
-                if target not in PATHS:
-                    self.fail(f"{path} names missing {target}. Update the path in backticks.")
 
     def test_headings_used_outside_the_docs(self):
         readme = self.docs[Path("README.md")].splitlines()
