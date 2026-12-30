@@ -1,7 +1,6 @@
 //! A tab owns the PTY, its input and the refresh timer for submitted commands.
 //! Slot numbers are for display. Commands target the lifetime of one shell.
 use super::*;
-use crate::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
