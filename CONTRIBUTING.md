@@ -24,20 +24,14 @@ Use a Conventional Commit title such as `fix(cli): explain unsupported arguments
 Keep it within 72 characters and use a lowercase imperative subject
 without a trailing period. The title becomes the squash commit subject.
 
-If users can notice the change, add an entry under Unreleased in
-[CHANGELOG.md](CHANGELOG.md), with breaking changes in their own
-section.
+If users can notice the change, add a [changelog entry](#changelog-entries).
 
 Every push to an open PR runs again what the PR
 [can break](#verification), and a runner can take minutes to start. Finish the work before the PR opens, so CI runs
 once per PR:
 
-- Write the CHANGELOG entry and make the other follow-up edits you can
+- Write the changelog entry and make the other follow-up edits you can
   predict, such as links and documentation, before opening the PR.
-- Issues and PRs share one sequence of numbers, so the new PR's number
-  is the latest issue or PR number plus 1. Use it for the CHANGELOG
-  link, and check it again just before the final commit:
-  `gh api 'repos/umbral-au/axio/issues?state=all&per_page=1' --jq '.[0].number'`.
 - Before handing back or opening, merge current `origin/main` into the
   branch if it is behind, then run `just check` again. Check with
   `git merge-base --is-ancestor origin/main HEAD`, since
@@ -56,6 +50,26 @@ changed and why. Give a reviewer a way to reproduce the result. List the
 checks you ran, their results and any gaps. Flag compatibility risks or
 required migration steps. Request review when the diff is ready and
 local checks pass.
+
+### Changelog entries
+
+Write each entry in a new file in `changelog.d`, not in
+[CHANGELOG.md](CHANGELOG.md). Start its name with `breaking-`, `added-`,
+`changed-`, `removed-` or `fixed-`, then say what changed in lowercase
+words, such as `changelog.d/added-find-a-chat.md`:
+
+```markdown
+- [Find a chat](desktop/README.md#find-a-chat) by any word in it, also in
+  chats you archived.
+```
+
+That is the entry as it will stand in the changelog, so links start at
+the root of the repository. One file holds one entry, without a heading
+or a link to its pull request. The [release](docs/alpha.md#release-a-draft)
+adds that link from Git and removes the file. To change an entry that is
+still waiting, edit its file and keep its name. CI checks the files on
+every pull request:
+`python3 -B -m unittest discover -s .github/ci -p test_public_docs.py`.
 
 ## Development setup
 
@@ -283,6 +297,15 @@ Desktop on Linux, Windows and macOS. A run that has started finishes. A
 newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.
+
+On Linux and Windows a Desktop pull request starts from the outside
+packages that such a run built, if the machine's compilers and system
+libraries, the lockfiles and the build settings are the same. If not, it
+builds them itself, takes longer and says in its log what changed. A new
+machine image with the same compilers and libraries changes nothing.
+[dependencies.py](.github/ci/dependencies.py) names what counts and takes
+out Axio's own packages. Only the run after a merge saves them, once for
+each name, and releases never use them.
 
 Classification compares the PR merge commit against its first parent.
 Only regular Markdown outside code, test, build and fixture folders

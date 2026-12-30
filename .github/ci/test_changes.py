@@ -33,6 +33,14 @@ class RuleTests(unittest.TestCase):
             change("docs/capabilities/operations.md", "A"), change("docs/old.md", "D"),
         ]))
 
+    def test_a_changelog_entry_alone_starts_no_build(self):
+        for part in ("breaking", "added", "changed", "removed", "fixed"):
+            for status in "AMD":
+                entry = [change(f"changelog.d/{part}-find-it.md", status)]
+                with self.subTest(part=part, status=status):
+                    self.assertIsNone(changes.needs_full_ci(entry))
+                    self.assertEqual(set(changes.areas(entry, set(), ()).values()), {None})
+
     def test_no_change_runs_full_ci(self):
         self.assertEqual(changes.needs_full_ci([]), "No files changed.")
 
@@ -235,6 +243,10 @@ class AreaTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas(path))
                 self.assertNotIn("variants", self.areas(path))
+
+    def test_the_built_dependencies_are_tried_before_the_merge(self):
+        self.assertEqual(self.areas(".github/ci/dependencies.py"),
+                         {"engine", "desktop", "variants"} | self.areas(".github/ci/verdict.py"))
 
     def test_a_new_window_trial_needs_desktop_alone(self):
         # Its code, its place among the others and the script that starts it.
