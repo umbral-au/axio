@@ -510,7 +510,7 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     assert!(a.target().is_none());
 }
 
-fn finish(a: &mut Agent) {
+pub(super) fn finish(a: &mut Agent) {
     let end = Instant::now() + Duration::from_secs(6);
     while a.running() {
         assert!(Instant::now() < end, "turn did not exit");
@@ -1514,7 +1514,7 @@ fn retrying(attempt: u64, discarded: &[u64], fields: Value) -> Value {
 }
 
 /// The end of a turn: `turn.ended`, then the result with `fields` over it.
-fn ended(turn: &str, stop: Value, fields: Value) -> [Value; 2] {
+pub(super) fn ended(turn: &str, stop: Value, fields: Value) -> [Value; 2] {
     let mut result = serde_json::json!({
         "type":"result","version":1,"session":"local-one","turn_outcome":turn,"outcome":turn,
         "stop":stop,"strict":true,"cleanup":"complete","error":null,"refusals":[],

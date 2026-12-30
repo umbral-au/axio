@@ -42,6 +42,18 @@ and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
 output are not attached automatically.
 
+### How full is this chat?
+
+**Context 34%** under the message box means the latest request used
+about a third of the space the model can work with at once. A tilde
+as in **Context ~34%** marks an estimate. At 80% the label adds **High**.
+A screen reader gives both counts, for example “68,400 of 200,000 tokens”.
+
+The label makes way for the controls in a narrow chat. A new chat or a
+different model needs its own report. If the model’s window size is
+unknown, Axio leaves the percentage out. After you reopen a chat, the
+number appears when Axio reads a turn that includes those counts.
+
 ### Add unsaved text to your question
 
 To include an unsaved excerpt, select text in a file and choose

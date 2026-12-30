@@ -37,6 +37,7 @@ mod questions;
 mod report;
 mod run;
 mod start;
+mod usage;
 pub use asks::{Asks, Review};
 pub use decisions::valid_decline_note;
 use events::{session, stop};
@@ -186,6 +187,12 @@ pub struct Answer {
     pub notice: String,
     // The tokens and estimated cost the engine reported for the turn.
     pub usage: String,
+    turn_usage: usage::Totals,
+    session_usage: usage::Totals,
+    session_cost: Option<f64>,
+    context: Option<usage::Fullness>,
+    // A model selected after this turn has a different context window.
+    context_model: Option<String>,
     // The confirmed model and level, then those the engine reports.
     pub used: String,
     root: PathBuf,

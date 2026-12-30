@@ -497,7 +497,7 @@ impl Answer {
                     .take(FEW_LINES)
                     .collect();
             }
-            EventName::AgentUsage => self.usage = self.other_mut().usage(v),
+            EventName::AgentUsage => self.agent_usage(v),
             EventName::AgentLimit => {
                 let limit = Limit {
                     name: line(&v["name"]),
@@ -929,41 +929,6 @@ impl Answer {
             step.open = !helper.open;
         }
         true
-    }
-}
-
-impl Other {
-    // The tokens and the cost as the agent tells them, never added up.
-    fn usage(&self, v: &Value) -> String {
-        let usage = serde_json::json!({
-            "input_tokens": v["input"],
-            "output_tokens": v["output"],
-            "cached_tokens": v["cached"],
-        });
-        let mut said = spent(&usage, &Value::Null);
-        let mut add = |more: String| {
-            if !said.is_empty() {
-                said.push_str(" · ");
-            }
-            said.push_str(&more);
-        };
-        let context = &v["context"];
-        if let (Some(used), Some(window)) = (context["used"].as_u64(), context["window"].as_u64())
-            && (1..=window).contains(&used)
-        {
-            let percent = (used as f64 / window as f64 * 100.).ceil();
-            add(format!("{percent}% of its context used"));
-        }
-        if v["cost"]["source"] == "agent"
-            && let Some(usd) = money(&v["cost"]["usd"])
-        {
-            add(format!(
-                "{} says {}",
-                self.name,
-                usd.trim_start_matches('~')
-            ));
-        }
-        said
     }
 }
 
