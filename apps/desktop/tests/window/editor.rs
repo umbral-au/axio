@@ -544,6 +544,22 @@ async fn turn_restore(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std:
                         cx,
                     );
                     assert!(!app.work().expanded, "the terminal still hides the preview");
+                } else if attempt == 1 {
+                    app.act(
+                        Command::Files(files::Command::Open("note-42.txt".into())),
+                        w,
+                        cx,
+                    );
+                    let sidebar = (app.layout.sidebar, app.layout.sidebar_width);
+                    (app.layout.sidebar, app.layout.sidebar_width) = (true, px(420.));
+                    assert!(app.compact(w) && app.project().editing());
+                    app.document.raw.borrow_mut().insert("pending");
+                    assert!(app.project().current().unwrap().text.is_empty());
+                    app.follow(&format!("axio:turn-files/{run}"), w, cx);
+                    assert!(app.project().dock.is_none());
+                    assert_eq!(app.project().current().unwrap().text, "pending");
+                    (app.layout.sidebar, app.layout.sidebar_width) = sidebar;
+                    app.project_mut().edit(String::new());
                 } else {
                     app.follow(&format!("axio:turn-files/{run}"), w, cx);
                 }
