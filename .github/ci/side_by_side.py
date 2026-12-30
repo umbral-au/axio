@@ -23,7 +23,8 @@ def tests(suite):
 
 def run(folder, module, name):
     start = time.monotonic()
-    done = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", folder,
+    # Unbuffered, or what a test printed lands inside or after its failure.
+    done = subprocess.run([sys.executable, "-B", "-u", "-m", "unittest", "discover", "-s", folder,
                            "-p", f"{module}.py", "-k", f"{module}.{name}.*"],
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     ran = re.findall(rb"^Ran (\d+) tests? in ", done.stdout, re.M)
