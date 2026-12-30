@@ -200,10 +200,15 @@ impl Agent {
                 && !text.contains(char::is_control);
             fits.then(|| text.to_owned())
         };
-        // Left out means the agent's own.
+        // Left out means the agent's own. Another agent's program can be a
+        // batch file, so these keep to what an id is made of.
         let chosen = |value: &Value| match value {
             Value::Null => Some(None),
-            value => text(value).map(Some),
+            value => {
+                let fits = |c: char| c.is_ascii_alphanumeric() || "._:/@-[]".contains(c);
+                let id = text(value).filter(|id| id.chars().all(fits));
+                id.map(Some)
+            }
         };
         let (id, kind) = (value["id"].as_str()?, value["kind"].as_str()?);
         let known = |name: &str| matches!(name, "claude" | "codex");

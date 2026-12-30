@@ -139,8 +139,8 @@ impl Agent {
     }
 
     /// Starts it for one conversation. Claude Code goes only by the person's
-    /// own settings then. What a folder brings stays off: hooks, rules, tool
-    /// servers, skills, helpers and `CLAUDE.md`. So does what the person
+    /// own settings, with all hooks off. It skips the folder's rules, tool
+    /// servers, skills, helpers and `CLAUDE.md`, as well as what the person
     /// keeps for that folder alone.
     pub fn launch(self, setup: &Setup) -> Result<Launch, Unfit> {
         let arguments = match self {
@@ -229,9 +229,9 @@ impl Agent {
     /// Whether the agent can change something when nobody answers it, so that
     /// a turn nobody follows has to end. Every agent can when it works alone:
     /// Codex writes inside its sandbox without a request, and with Claude
-    /// Code the tool servers, hooks and commands that the person's settings
-    /// allow run without one. For an agent of which nobody can tell, it is
-    /// true as well.
+    /// Code the tool servers and commands that the person's settings allow
+    /// run without one. For an agent of which nobody can tell, it is true
+    /// as well.
     pub fn acts_unasked(self, access: Access) -> bool {
         match self {
             Self::ClaudeCode | Self::Codex => access == Access::Alone,
@@ -304,10 +304,11 @@ pub fn version(printed: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// What Claude Code can use when it may only read. It has no command, no
-/// edit and no helper among them. This lowers the risk and is no sandbox,
-/// so [`Abilities::read_only`](crate::Abilities::read_only) stays false.
-const READERS: &str = "Read,Glob,Grep,WebFetch,WebSearch,TodoWrite,AskUserQuestion,ExitPlanMode";
+/// Claude Code gets no command, edit or helper when it may only read.
+/// A web address could carry away what it read, so it gets no web tools
+/// either. This is no sandbox, so [`Abilities::read_only`](crate::Abilities::read_only)
+/// stays false.
+const READERS: &str = "Read,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode";
 
 /// Whose settings Claude Code goes by: the person's, and nothing of the
 /// folder, as `-p` asks nobody whether to trust it. The hooks of a folder
@@ -343,16 +344,10 @@ fn claude_code_arguments(setup: &Setup) -> Result<Vec<String>, Unfit> {
         permission_mode(setup.access),
     ];
     if setup.access == Access::Read {
-        // Planning alone leaves running what the person's settings allow:
-        // single commands, tool servers and hooks.
-        arguments.extend([
-            "--tools",
-            READERS,
-            "--strict-mcp-config",
-            "--settings",
-            r#"{"disableAllHooks":true}"#,
-        ]);
+        // Planning alone still allows commands and the person's tool servers.
+        arguments.extend(["--tools", READERS, "--strict-mcp-config"]);
     }
+    arguments.extend(["--settings", r#"{"disableAllHooks":true}"#]);
     let conversation = match &setup.resume {
         Some(old) => ("--resume", "conversation", Some(old)),
         None => ("--session-id", "conversation", Some(&setup.fresh)),
@@ -363,13 +358,20 @@ fn claude_code_arguments(setup: &Setup) -> Result<Vec<String>, Unfit> {
         conversation,
     ] {
         if let Some(value) = value {
-            if value.is_empty() || value.starts_with('-') || value.contains(char::is_control) {
+            if !can_name(value) {
                 return Err(Unfit(what));
             }
             arguments.extend([flag, value]);
         }
     }
     Ok(arguments.into_iter().map(str::to_string).collect())
+}
+
+/// Whether `value` can stand in an argument as a model, an effort or a
+/// conversation, also of a batch file on Windows.
+fn can_name(value: &str) -> bool {
+    let fits = |c: char| c.is_ascii_alphanumeric() || "._:/@-[]".contains(c);
+    !value.is_empty() && !value.starts_with('-') && value.chars().all(fits)
 }
 
 fn claude_code_sign_in(printed: &str) -> SignIn {

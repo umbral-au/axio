@@ -62,18 +62,29 @@ fn claude_code_gets_these_arguments_and_no_others() {
     let reads = [
         "plan",
         "--tools",
-        "Read,Glob,Grep,WebFetch,WebSearch,TodoWrite,AskUserQuestion,ExitPlanMode",
+        "Read,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode",
         "--strict-mcp-config",
-        "--settings",
-        r#"{"disableAllHooks":true}"#,
     ];
+    let settings = ["--settings", r#"{"disableAllHooks":true}"#];
     for (access, more) in [
         (Access::Read, &reads[..]),
         (Access::Review, &["default"]),
         (Access::Alone, &["default"]),
     ] {
-        let wanted = [&every[..], more, &["--session-id", FRESH]].concat();
+        let wanted = [&every[..], more, &settings, &["--session-id", FRESH]].concat();
         assert_eq!(arguments(&setup(access)), wanted, "{access:?}");
+    }
+}
+
+#[test]
+fn claude_code_uses_only_user_settings_and_never_runs_hooks() {
+    for access in Agent::ClaudeCode.accesses() {
+        let args = arguments(&setup(*access));
+        assert_eq!(given(&args, "--setting-sources"), Some("user"));
+        assert_eq!(
+            given(&args, "--settings"),
+            Some(r#"{"disableAllHooks":true}"#)
+        );
     }
 }
 
@@ -83,8 +94,18 @@ fn claude_code_gets_nothing_to_write_with_when_it_may_only_read() {
     assert_eq!(given(&reads, "--permission-mode"), Some("plan"));
     let tools: Vec<&str> = given(&reads, "--tools").unwrap().split(',').collect();
     assert!(tools.contains(&"Read") && tools.contains(&"Grep"));
-    for writer in ["Bash", "Edit", "Write", "NotebookEdit", "Agent", "Task"] {
-        assert!(!tools.contains(&writer), "{writer}");
+    // An address can carry what was read just before.
+    for other in [
+        "Bash",
+        "Edit",
+        "Write",
+        "NotebookEdit",
+        "Agent",
+        "Task",
+        "WebFetch",
+        "WebSearch",
+    ] {
+        assert!(!tools.contains(&other), "{other}");
     }
     // What the person's settings bring could write as well.
     assert!(reads.iter().any(|it| it == "--strict-mcp-config"));
@@ -94,7 +115,18 @@ fn claude_code_gets_nothing_to_write_with_when_it_may_only_read() {
 
 #[test]
 fn a_value_cannot_become_an_option() {
-    for value in ["--allowedTools=Bash", "-p", "", "a\nb"] {
+    for value in [
+        "--allowedTools=Bash",
+        "-p",
+        "",
+        "a\nb",
+        "a b",
+        "%PATH%",
+        "a&b",
+        "a\"b",
+        "a^b",
+        "größe",
+    ] {
         let mut model = setup(Access::Review);
         model.model = Some(value.into());
         assert_eq!(Agent::ClaudeCode.launch(&model), Err(Unfit("model")));
@@ -109,6 +141,22 @@ fn a_value_cannot_become_an_option() {
             let refused = Err(Unfit("conversation"));
             assert_eq!(Agent::ClaudeCode.launch(&conversation), refused);
         }
+    }
+}
+
+#[test]
+fn the_ids_of_models_go_along_as_they_are() {
+    for value in [
+        "fable",
+        "claude-opus-5.6",
+        "opus[1m]",
+        "vendor/model:free",
+        "a@b_c",
+        "arn:1/x",
+    ] {
+        let mut chosen = setup(Access::Review);
+        chosen.model = Some(value.into());
+        assert_eq!(given(&arguments(&chosen), "--model"), Some(value));
     }
 }
 

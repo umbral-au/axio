@@ -749,6 +749,30 @@ fn an_agent_that_is_too_old_gets_no_message() {
     }
 }
 
+/// The lowest version is what the driver's promises rest on.
+#[test]
+fn an_agent_whose_version_nobody_can_read_gets_no_message() {
+    for program in ["claude", "codex"] {
+        let w = Workspace::new();
+        w.put("agent/version", "tide");
+        let script = if program == "claude" {
+            claude::whole("Never.")
+        } else {
+            let mut steps = codex::open();
+            steps.push(codex::done("completed"));
+            steps
+        };
+        let events = run(&w, program, "review", &script);
+        let end = failed(&events, "protocol");
+        let error = end["error"].as_str().unwrap();
+        assert!(error.contains("could not read the version"), "{end}");
+        assert!(error.contains(" or later."), "{end}");
+        assert_eq!(delivered(&events), ["not_arrived"]);
+        assert!(heard(&w).is_empty());
+        gone(&w);
+    }
+}
+
 #[test]
 fn a_turn_of_another_agent_has_the_folder_alone_even_to_read() {
     let w = Workspace::new();

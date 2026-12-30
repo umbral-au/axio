@@ -120,3 +120,108 @@ fn a_question_in_words_and_work_in_the_background_are_listed_as_such() {
     turn.end();
     gone(&w);
 }
+
+/// A program whose first act, even for its version, is to leave a mark.
+fn marked_program(w: &Workspace, dir: &Path, name: &str) {
+    let mark = w.0.join("asked");
+    let mark = mark.display();
+    put_script(
+        &file(dir, name),
+        &format!("#!/bin/sh\necho asked > '{mark}'\n"),
+        &format!("@echo asked > \"{mark}\"\n"),
+    );
+}
+
+fn none_asked(w: &Workspace, path: &Path, home: &Path) {
+    let output = quiet(w, &["agents", "--json"])
+        .env("PATH", path)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .output()
+        .unwrap();
+    let shown = ok(&output);
+    assert!(!w.0.join("asked").exists(), "{shown}");
+    assert_eq!(shown.lines().count(), 2);
+    for line in shown.lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(row["state"], "not_installed", "{row}");
+        assert_eq!(row["program"], Value::Null);
+    }
+}
+
+#[test]
+fn nothing_that_the_project_brings_along_is_asked() {
+    let w = Workspace::new();
+    let own = w.work().join("bin");
+    for name in ["claude", "codex"] {
+        marked_program(&w, &own, name);
+    }
+    none_asked(&w, &own, &w.0);
+}
+
+#[test]
+fn listing_agents_skips_project_programs_even_at_home() {
+    let w = Workspace::new();
+    let own = w.work().join("bin");
+    marked_program(&w, &own, "claude");
+    none_asked(&w, &own, &w.work());
+}
+
+#[test]
+fn listing_agents_skips_relative_search_paths() {
+    let w = Workspace::new();
+    marked_program(&w, &w.work().join("bin"), "codex");
+    marked_program(&w, &w.0.join("bin"), "claude");
+    none_asked(&w, Path::new("bin"), &w.0);
+    none_asked(&w, &Path::new("..").join("bin"), &w.0);
+}
+
+#[cfg(unix)]
+#[test]
+fn listing_agents_skips_links_into_the_project() {
+    let w = Workspace::new();
+    marked_program(&w, &w.work(), "claude");
+    let bin = w.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    std::os::unix::fs::symlink(w.work().join("claude"), bin.join("claude")).unwrap();
+    none_asked(&w, &bin, &w.0);
+}
+
+#[cfg(unix)]
+#[test]
+fn listing_agents_skips_a_link_the_project_supplies() {
+    let w = Workspace::new();
+    marked_program(&w, &w.0, "codex");
+    std::os::unix::fs::symlink(w.0.join("codex"), w.work().join("codex")).unwrap();
+    none_asked(&w, &w.work(), &w.0);
+}
+
+#[cfg(unix)]
+#[test]
+fn listing_agents_skips_a_search_folder_linked_by_the_project() {
+    let w = Workspace::new();
+    marked_program(&w, &w.0.join("bin"), "codex");
+    let link = w.work().join("bin");
+    std::os::unix::fs::symlink(w.0.join("bin"), &link).unwrap();
+    none_asked(&w, &link, &w.0);
+}
+
+#[test]
+fn listing_continues_past_the_projects_program() {
+    let w = Workspace::new();
+    let own = w.work().join("bin");
+    let known = w.0.join("bin");
+    marked_program(&w, &own, "claude");
+    install(&w, "claude", &[]);
+    w.put("agent/account", r#"{"loggedIn":true}"#);
+    let path = std::env::join_paths([&own, &known]).unwrap();
+    let output = quiet(&w, &["agents", "--json"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    let shown = ok(&output);
+    assert!(!w.0.join("asked").exists(), "{shown}");
+    let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    assert_eq!(row["program"], json!(file(&known, "claude")));
+    assert_eq!(row["version"], "9.8.7");
+}

@@ -13,15 +13,14 @@ use `axio-protocol`. Its docs list
 what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It answers a request
 with exactly what was shown, for one action. A request that the agent did
-not describe in full cannot be allowed by hand. Claude Code goes only by
-the person's own settings: hooks, rules, tool servers and skills that a
-repository brings stay off until a person can agree to them. The project's
-`CLAUDE.md` is not loaded either, nor what the person set for that folder
-alone. A command that the person's own Codex rules allow, or the rules of a
-project they trust in Codex, runs without a question and outside the
-sandbox, in every mode, so Codex cannot promise to only read. Its
-[tests](../../crates/axio-agents/src/tests.rs) run whole turns from made-up
-lines and start no agent.
+not describe in full cannot be allowed by hand. Claude Code uses only the
+person's settings, with hooks off in every mode. It skips the project's
+`CLAUDE.md`, rules, tool servers and skills, and anything the person set
+for that folder alone. A command allowed by the person's Codex rules or
+by a project they trust in Codex runs without a question and outside the
+sandbox. Codex therefore offers only Review actions and Work without asking.
+The [driver tests](../../crates/axio-agents/src/tests.rs) run whole turns
+from made-up lines and start no agent.
 
 ## Turns of other agents
 
@@ -44,13 +43,17 @@ The process takes the turn's lock, opens the log and writes `turn.started`
 before it looks for the agent. It then locks the project folder alone, finds
 the [program](../../apps/cli/src/agent/program.rs) on the search path, passing over one
 that the project brings along, and refuses it if it is not the one the user
-agreed to. The user's consent holds for the path that was found. Where a
-link there leads is checked against the project at every start and may
-change otherwise, since the agents update themselves that way. The agent
+agreed to. A turn may use the person's own programs if the project contains
+their whole home folder. The user's consent holds for the path that was
+found. Axio checks where a link leads at every start. Its target can
+change outside the project, since agents update that way. The agent
 gets the user's environment without any `AXIO_*` variable and without those
 its driver names, which would tie it to an outer conversation. It has 60
-seconds to answer, and one that is older than its driver needs gets no
-message.
+seconds to answer. An agent whose version is missing, unreadable or too old
+gets no message. It might lack the options that enforce the user's choice.
+Model and effort ids can contain ASCII letters, digits and `._:/@-[]`.
+They cannot start with `-`. The same applies to a Claude Code conversation
+id, since Windows may pass these arguments to a batch file.
 
 The [log](../../apps/cli/src/agent/log.rs) has every message as `sending` on disk before
 its first byte leaves, also one that the user adds while the agent works. It
@@ -83,14 +86,21 @@ waits for a person, and so does what a person declined, also when another
 step asks for the same under a new number or for another reason. The turn
 goes on after a no, and only a stop ends it. In a read-only turn the process
 declines every request itself. Codex gets none, as a command that a rule
-allows runs outside its sandbox. Claude Code has no tool then that runs a
-command or changes a file. That limits what the agent is given and is no
-sandbox, which is why such a turn holds the folder alone too.
+allows runs outside its sandbox. In Read only, Claude Code gets no commands,
+edits, helpers or external tool servers. It also loses web search and fetch
+because a web address could carry away what it read. Claude Code enforces
+these limits itself, so even this turn holds the folder alone.
 
 Everything the agent says is cut to a limit, stripped of control characters
 and [filtered](../../apps/cli/src/agent/filter.rs) for credentials before it is written.
 A name that would not stay the same, such as that of a model, is left out,
 and a conversation whose id would not ends the turn.
+
+Codex can send a `warning` before it names the conversation. Helpers can
+repeat it. The driver keeps one copy of the first visible line as an
+`agent.notice`, up to 200 characters including the label. Desktop shows
+the notice as plain text beside the reply. It never becomes a request,
+part of the answer or a message in the chat log.
 
 Stop interrupts the agent. If it is still running after 2 seconds, Axio
 asks its process group to stop and gives it 1 second before using force
@@ -129,9 +139,10 @@ run only if none of it can have run.
 
 [`axio agents --json`](../../apps/cli/src/agents.rs) writes one line for each agent that
 Axio knows: whether it can run, its version, how the user is signed in but
-never as whom, and what to do next. It asks only the programs themselves, in
-the home folder and for at most 10 seconds each, and reads none of their
-files.
+never as whom, and what to do next. It skips relative search paths, programs
+in the working folder and links supplied by that folder, even when listing
+from home. It asks only the programs themselves, in the home folder and for
+at most 10 seconds each, and reads none of their files.
 
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a

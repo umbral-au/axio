@@ -333,9 +333,13 @@ fn a_turn_that_may_only_read_declines_every_request_unseen() {
             .iter()
             .any(|it| it["type"] == "item.completed" && it["item"] == plan)
     );
+    // On Windows a script hands them on, and each has to arrive as it was.
+    let arguments = w.get("agent/arguments");
     assert!(
-        w.get("agent/arguments")
-            .contains("--permission-mode\nplan\n")
+        arguments.contains(
+            "--permission-mode\nplan\n--tools\nRead,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode\n--strict-mcp-config\n--settings\n{\"disableAllHooks\":true}\n--session-id\n"
+        ),
+        "{arguments}"
     );
 }
 

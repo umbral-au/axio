@@ -13,8 +13,8 @@
 //!
 //! 1. Give [`Setup::folder`] with its links resolved, since a driver
 //!    compares paths only by their text.
-//! 2. Ask for the version first, and do not go on with one that
-//!    [`Agent::is_too_old`]. Start the program of [`Agent::launch`] in that
+//! 2. Send nothing if the [`version`] is missing or [`Agent::is_too_old`]
+//!    returns true. Start the program of [`Agent::launch`] in that
 //!    folder, with the environment of the person's login shell. Take out
 //!    every variable of Axio's own and those the launch names, and nothing
 //!    else, because a person may sign in through a variable. The program

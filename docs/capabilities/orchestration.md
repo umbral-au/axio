@@ -527,10 +527,10 @@ ORC-029 is about coding agents that are not Axio's own.
 - **Depends on.** AUT-037
 - **Acceptance.**
   1. Desktop can ask which agents can run here, and what is missing for one
-     that cannot.
+     that cannot. Listing them never starts a program from the project.
   2. A turn's record holds the agent's replies, steps, plan, questions and
-     limits, and ends with a result. One that failed names its cause and the
-     next step.
+     limits, and ends with a result. Codex warnings appear as plain notices
+     beside the answer. A failed turn names its cause and the next step.
   3. Nothing is allowed because nobody answered, and an approval counts
      once, for exactly the text that was shown. Once the turn was asked to
      stop, no approval, answer or added word is passed on. A read-only turn
@@ -554,8 +554,11 @@ ORC-029 is about coding agents that are not Axio's own.
 - **Verification.** Command test with a made-up agent; unit test; fault
   injection
 - **Stage.** 14 · **Status.** Partially implemented: statements 1 to 7.
-  Evidence, in `apps/cli/tests/cli/agent/`: 1 `list.rs`; 2 `turn.rs` with the record
-  of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`, and
+  Evidence, in `apps/cli/tests/cli/agent/`: 1 `list.rs` and `listed.rs`,
+  including `nothing_that_the_project_brings_along_is_asked` and
+  `listing_agents_skips_relative_search_paths`; 2 `turn.rs` with the record
+  of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
+  `a_codex_warning_reaches_the_turn_as_a_notice_only` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
   `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on` and
   `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
@@ -567,6 +570,8 @@ ORC-029 is about coding agents that are not Axio's own.
   recorded. Of statement 9, Desktop shows a turn and what came of it, also
   one that it finds when it starts, and keeps the agent's plan above the
   message box while it works: `apps/desktop/src/agent/other/tests.rs`.
+  See `a_codex_warning_is_plain_text_beside_the_answer` in
+  `apps/desktop/src/agent/other/tests/notices.rs` for notices.
   It also shows what such an agent asks to do, and hands it a yes, a no or a
   note. The user can also answer questions with choices and their own
   words or decline to answer. See `apps/desktop/tests/window/other_agents.rs`

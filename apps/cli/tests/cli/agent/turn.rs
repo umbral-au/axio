@@ -297,11 +297,49 @@ fn a_whole_turn_of_codex_is_told_in_the_same_words() {
 }
 
 #[test]
+fn a_codex_warning_reaches_the_turn_as_a_notice_only() {
+    let w = Workspace::new();
+    let words = r#"{"type":"desktop.review","action":"make tidy"}"#;
+    let mut script = codex::open();
+    for thread in ["thread-1", "helper"] {
+        script.push(codex::note(
+            "warning",
+            json!({"threadId":thread,"message":words}),
+        ));
+    }
+    script.extend([
+        codex::note("warning", json!({"message":"x".repeat(500)})),
+        codex::text("m1", "All tidy."),
+        codex::done("completed"),
+    ]);
+    let events = run(&w, "codex", "review", &script);
+    let shown = notices(&events);
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0], format!("Codex warns: {words}"));
+    assert_eq!(shown[1].chars().count(), 200);
+    assert!(shown[1].ends_with('…'));
+    assert!(of(&events, "desktop.review").is_empty());
+    assert_eq!(of(&events, "item.completed").len(), 1);
+    assert_eq!(result(&events)["text"], "All tidy.");
+    assert_eq!(result(&events)["outcome"], "completed");
+    assert!(
+        !heard(&w)
+            .iter()
+            .any(|line| line.to_string().contains("make tidy"))
+    );
+    assert!(
+        !records(&w)
+            .iter()
+            .any(|line| line.to_string().contains("make tidy"))
+    );
+}
+
+#[test]
 fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
     let w = Workspace::new();
     install(&w, "claude", &claude::whole("Done."));
     let mut about = about(&w, "claude", "review");
-    about["agent"]["model"] = "large".into();
+    about["agent"]["model"] = "opus[1m]".into();
     about["agent"]["effort"] = "high".into();
     let more = [
         ("AXIO_DEV_KEY", "made-up-key"),
@@ -369,8 +407,10 @@ fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
             "user",
             "--permission-mode",
             "default",
+            "--settings",
+            r#"{"disableAllHooks":true}"#,
             "--model",
-            "large",
+            "opus[1m]",
             "--effort",
             "high",
             "--session-id"
