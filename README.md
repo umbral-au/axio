@@ -622,9 +622,11 @@ OpenAI Responses and Chat Completions, and Anthropic Messages.
 
 GitHub Actions runs the [checks](.github/workflows/ci.yml) on Linux,
 macOS and Windows with the [pinned Rust toolchain](rust-toolchain.toml).
-Code changes require Linux and Windows to pass. The macOS check is
-advisory for merges. Documentation-only changes get a shorter Linux
-check. [Release rehearsal and the alpha release](docs/alpha.md) require
+A pull request checks what it changes, the command, Axio Desktop or
+both, on Linux and Windows. Risky changes and code for the Mac are also
+checked on macOS before the merge, and everything is checked on all
+three after it. Documentation-only changes get a shorter Linux check. [Release rehearsal and the alpha
+release](docs/alpha.md) require the command and Axio Desktop to pass on
 all three platforms.
 The [development setup](CONTRIBUTING.md#development-setup) covers
 prerequisites, the optional `just` helpers, local checks, worktrees and

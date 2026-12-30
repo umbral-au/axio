@@ -39,7 +39,7 @@ limits. CLI tests are in `tests/cli.rs`.
 - Each agent hands back its branch and commit or pending diff, check
   results, blockers and next step. Keep worktrees available until the
   handoff is complete and the work is recoverable.
-- CI runs on every push to an open PR, and macOS runners can queue for
+- CI runs on every push to an open PR, and runners can queue for
   minutes. Finish the CHANGELOG entry and other predictable follow-up
   edits before the PR opens, so CI runs once per PR. Link the entry to
   the latest issue or PR number plus 1, checked just before the final
@@ -52,8 +52,13 @@ limits. CLI tests are in `tests/cli.rs`.
   A branch that conflicts with `main` gets no CI run.
 - Agents push their finished branch, which starts no CI, and do not
   open the PR. The lead or owner reviews the branch and opens it.
-- Linux and Windows are required for code changes. Investigate macOS
-  failures even while that PR check is advisory. Release rehearsal needs
+- A PR runs only what it can break: the engine, Desktop or both, on
+  Linux and Windows. A Mac, and Desktop's local voice and voice trial, run
+  there only when [the lists](.github/ci/changes.py) or the label `full`
+  ask for them. The job `gate` must be green. It does not wait for the
+  Mac, whose checks somebody reads before merging a change that needs
+  them. Everything runs after the merge: if it is red on `main`, fix that
+  before other work. Rehearsal and release need the engine and Desktop on
   all three platforms. Performance reports run nightly and on demand.
 - The orchestrator reviews and integrates related changes on one branch,
   runs `just check` on the combined result and owns the PR and final

@@ -3,7 +3,7 @@
 // can load a message into the composer or send it.
 use super::*;
 use crate::project::{Chat, FollowUp, MAX_FOLLOW_UPS};
-use crate::{Axio, Context, PromptButton, PromptLevel, Window};
+use crate::{Axio, Context, Window, decision};
 #[cfg(test)]
 mod tests;
 
@@ -514,7 +514,6 @@ fn count(n: usize) -> String {
 
 #[derive(Clone, Copy)]
 enum Choice {
-    Cancel,
     Enable,
     Separate,
     Forget,
@@ -563,24 +562,21 @@ impl Axio {
              follow-ups stays paused until you start it. Other queued follow-ups still send \
              in order after a turn finishes."
         );
-        let (title, detail, choices) = match held {
+        let (title, detail, answers) = match held {
             Some(n) => {
-                let mut choices = vec![
-                    (Choice::Cancel, "Cancel"),
-                    (Choice::Forget, "Turn off and delete"),
-                ];
+                let mut answers = vec![("Turn off and delete", Choice::Forget)];
                 let mut detail =
                     "Turning this off deletes the saved copies. Follow-ups in open chats stay in this window."
                         .to_owned();
                 if n > 0 {
-                    choices.push((Choice::Separate, "Open in new chats"));
+                    answers.push(("Open in new chats", Choice::Separate));
                     detail.push_str(&format!(
                         "\n\nWaiting for a saved chat to open: {}. Turning this off deletes that text too. \
                          Open it in new chats if a saved chat is gone.",
                         count(n)
                     ));
                 }
-                ("Manage follow-up recovery", detail, choices)
+                ("Manage follow-up recovery", detail, answers)
             }
             None if found => (
                 "Recover queued follow-ups?",
@@ -589,40 +585,29 @@ impl Axio {
                      Queues from unsaved chats open in new chats. Your current drafts stay as they are.\n\n{consent}"
                 ),
                 vec![
-                    (Choice::Cancel, "Cancel"),
-                    (Choice::Enable, "Recover follow-ups"),
-                    (Choice::Forget, "Delete copies"),
+                    ("Recover follow-ups", Choice::Enable),
+                    ("Delete copies", Choice::Forget),
                 ],
             ),
             None => (
                 "Keep queued follow-ups on this device?",
                 consent,
-                vec![
-                    (Choice::Cancel, "Cancel"),
-                    (Choice::Enable, "Keep follow-ups"),
-                ],
+                vec![("Keep follow-ups", Choice::Enable)],
             ),
         };
         let message = format!("{}\n\n{detail}", root.display());
-        let buttons: Vec<_> = choices
-            .iter()
-            .map(|(choice, label)| match choice {
-                Choice::Cancel => PromptButton::cancel(*label),
-                _ => PromptButton::new(*label),
-            })
-            .collect();
-        let decision = window.prompt(PromptLevel::Warning, title, Some(&message), &buttons, cx);
+        let decision = decision::ask(title, &message, answers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let picked = decision.await.unwrap_or(0);
+            let choice = decision.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
+                let Some(choice) = choice else { return };
                 let p = app.project();
                 if app.index != i || p.root != root || p.queues_found != found || waiting(p) != held
                 {
                     return;
                 }
-                let choice = choices.get(picked).map_or(Choice::Cancel, |c| c.0);
                 app.apply_queue_choice(choice, window, cx);
                 window.set_window_edited(app.projects.iter().any(Project::dirty));
                 cx.notify();
@@ -637,7 +622,6 @@ impl Axio {
             return;
         };
         match choice {
-            Choice::Cancel => {}
             Choice::Separate => {
                 let n = self.project_mut().separate_queues(now());
                 self.tell_queue(&format!("Opened {} in new chats.", count(n)));

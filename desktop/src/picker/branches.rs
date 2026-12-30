@@ -264,7 +264,7 @@ impl Axio {
         let answer = window.prompt(
             PromptLevel::Warning,
             "Create and open this worktree?",
-            Some(&detail),
+            Some(&self.note_limit(detail)),
             &[
                 PromptButton::cancel("Cancel"),
                 PromptButton::new("Create worktree"),

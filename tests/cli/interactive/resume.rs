@@ -3,6 +3,7 @@
 //! in a newer format.
 
 use std::fs;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
@@ -738,8 +739,8 @@ fn the_picker_keeps_to_narrow_windows_and_lists_the_newest_hundred() {
             HOUR + Duration::from_secs(60 * u64::from(n)),
         );
     }
-    // Listing and choosing open no connection: the server waits its
-    // whole bound for one.
+    // Listing and choosing open no connection, so the server still waits for
+    // one at the end.
     let server = Server::start(vec![Reply::silent()]);
     let mut session = Session::responses(&workspace, &server, &[]);
     session.resize(40, 30);
@@ -763,6 +764,7 @@ fn the_picker_keeps_to_narrow_windows_and_lists_the_newest_hundred() {
     session.send(b"\x04");
     assert!(session.exit().success());
     assert_eq!(exit_line(&mut session), "s099");
+    server.over.store(true, Ordering::Relaxed);
     let events = server.finish();
     assert!(
         matches!(&events[..], [super::super::server::Event::Failed(_)]),

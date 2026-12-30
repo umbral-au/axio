@@ -8,6 +8,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import changes
+import gate
+
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 
 
@@ -26,10 +29,24 @@ def step(job, name):
     return re.split(r"(?m)^      - ", job.split(f"      - name: {name}\n", 1)[1], maxsplit=1)[0]
 
 
+def uses(job, name):
+    """The switches a job hands to a workflow of this repository, or None."""
+    if f"    uses: ./.github/workflows/{name}\n" not in job:
+        return None
+    return dict(re.findall(r"(?m)^      (\w+): (.+)$", job.split("    with:\n", 1)[1]))
+
+
+def condition(job, **values):
+    """Whether the `if` of a job or step holds. `!cancelled()` is true and unset names are empty."""
+    text = re.search(r"(?m)^(?:    )+if: (?:\$\{\{ )?(.+?)(?: \}\})?$", job)[1]
+    text = text.replace("!cancelled()", "'yes'").replace("always()", "'yes'")
+    return bool(evaluate(text, **values))
+
+
 def evaluate(expression, **values):
-    """A `${{ }}` expression of names, strings, `==`, `&&` and `||`. Unset names are empty."""
-    python = re.sub(r"'[^']*'|[\w.]+",
-                    lambda m: m[0] if m[0][0] == "'" else repr(values.get(m[0].replace(".", "_"), "")),
+    """A `${{ }}` expression of names, strings, `==`, `!=`, `&&` and `||`. Unset names are empty."""
+    python = re.sub(r"'[^']*'|[\w.-]+",
+                    lambda m: m[0] if m[0][0] == "'" else repr(values.get(re.sub(r"[.-]", "_", m[0]), "")),
                     expression)
     return eval(python.replace("&&", "and").replace("||", "or"), {"__builtins__": {}})
 
@@ -37,7 +54,8 @@ def evaluate(expression, **values):
 class WorkflowTests(unittest.TestCase):
     def test_workflows_are_pinned_uncached_and_only_the_release_job_writes(self):
         self.assertEqual({p.name for p in WORKFLOWS.iterdir()},
-                         {"ci.yml", "resume.yml", "rehearse.yml", "release.yml"})
+                         {"ci.yml", "desktop.yml", "full.yml", "resume.yml", "rehearse.yml",
+                          "release.yml"})
         for path in WORKFLOWS.iterdir():
             text = workflow(path.name)
             self.assertIn("\npermissions:\n  contents: read\n", text)
@@ -47,7 +65,10 @@ class WorkflowTests(unittest.TestCase):
             for name in writers:
                 self.assertIn("    permissions:\n      contents: write\n", jobs(text)[name])
             for action in re.findall(r"uses: (\S+)", text):
-                self.assertRegex(action, r"@[0-9a-f]{40}$")
+                # A file of this repository comes from the commit being checked.
+                if action != "./.github/workflows/desktop.yml":
+                    self.assertRegex(action, r"@[0-9a-f]{40}$")
+            self.assertNotIn("secrets", text)
             self.assertEqual(text.count("actions/checkout@"), text.count("persist-credentials: false"))
             self.assertNotIn("actions/cache", text)
             self.assertNotRegex(text, r"(?m)^\s+cache:")
@@ -57,7 +78,7 @@ class WorkflowTests(unittest.TestCase):
         ci = workflow("ci.yml")
         self.assertIn("  pull_request:", ci)
         self.assertIn("  schedule:", ci)
-        self.assertNotIn("  push:", ci)
+        self.assertIn("  push:\n    branches: [main]\n", ci)
         self.assertNotIn("labeled", ci)
         self.assertNotIn("continue-on-error", ci)
         self.assertNotIn("size.py", ci)
@@ -68,63 +89,312 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn(f"runs-on: {os}-latest", job)
             self.assertIn("python -B .github/ci/verify.py", job)
             self.assertIn("!cancelled()", job)
-            self.assertIn("needs.classify.outputs.docs != 'true'", job)
+            self.assertIn("needs.classify.outputs.engine != 'false'", job)
         self.assertEqual(ci.count("changes.py report"), 1)
         self.assertEqual(ci.count("privacy.py"), 1)
 
-    def test_only_our_own_pull_requests_can_use_another_mac(self):
-        mac = jobs(workflow("ci.yml"))["macos"]
-        runner = re.search(r"(?m)^    runs-on: \$\{\{ (.+) \}\}$", mac)
-        self.assertIsNotNone(runner, "The Mac job has a fixed machine.")
+    def test_the_required_checks_run_on_every_pull_request(self):
+        ci = jobs(workflow("ci.yml"))
+        # Without a change to the engine, Windows is skipped, which GitHub counts
+        # as passed, and Linux says why it built nothing.
+        report = step(ci["linux"], "Report a change that leaves the engine alone")
+        verify = step(ci["linux"], "Verify workspace")
+        for result, engine, builds in (("success", "false", False), ("success", "true", True),
+                                       ("success", "", True), ("failure", "false", True),
+                                       ("skipped", "", True)):
+            known = dict(needs_classify_result=result, needs_classify_outputs_engine=engine)
+            with self.subTest(result=result, engine=engine):
+                self.assertTrue(condition(ci["linux"], **known))
+                self.assertEqual(condition(ci["windows"], **known), builds)
+                self.assertEqual(condition(verify, **known), builds)
+                self.assertEqual(condition(report, **known), not builds)
+        self.assertIn("run: python3 -B .github/ci/changes.py report\n", report)
+        for job in ("linux", "windows"):
+            for text in ("vars.", "head.repo", "labels", "event_name"):
+                self.assertNotIn(text, ci[job].split("    steps:")[0].replace(
+                    "group: ${{ github.event_name }}", ""))
 
-        def machine(head, variable):
-            return evaluate(runner[1], github_repository="example/axio", vars_MAC_RUNNER=variable,
-                            github_event_pull_request_head_repo_full_name=head)
+    def test_a_pull_request_runs_what_it_can_break_and_any_doubt_runs_everything(self):
+        ci = jobs(workflow("ci.yml"))
+        switches = uses(ci["desktop"], "desktop.yml")
+        variants = re.fullmatch(r"\$\{\{ (.+) \}\}", switches.pop("variants"))[1]
+        self.assertEqual(switches, dict(portable="true", mac="false"))
+        self.assertEqual(uses(ci["desktop-mac"], "desktop.yml"),
+                         dict(portable="false", mac="true", variants="true"))
 
-        self.assertEqual(machine("example/axio", "other-mac"), "other-mac")
-        for head, variable, why in (
-            ("example/axio", "", "the variable is empty"),
-            ("fork/axio", "other-mac", "a fork"),
-            ("", "other-mac", "a deleted fork, the schedule or a run by hand"),
+        every_job = {*gate.JOBS, "macos", "desktop-mac"}
+
+        def started(result, **answers):
+            known = dict(needs_classify_result=result)
+            known |= {f"needs_classify_outputs_{name}": answer for name, answer in answers.items()}
+            found = {name for name in every_job if condition(ci[name], **known)}
+            if "desktop" in found and evaluate(variants, **known):
+                found.add("variants")
+            return found
+
+        everything = {*every_job, "variants"}
+        for asked, ran in (
+            ("", {"linux"}),
+            ("engine", {"linux", "windows"}),
+            ("engine mac", {"linux", "windows", "macos"}),
+            ("desktop", {"linux", "desktop"}),
+            ("desktop variants", {"linux", "desktop", "variants"}),
+            ("desktop mac", {"linux", "desktop", "desktop-mac"}),
+            ("engine desktop", {"linux", "windows", "desktop"}),
+            ("engine desktop variants mac", everything),
         ):
-            with self.subTest(why):
-                self.assertEqual(machine(head, variable), "macos-latest")
-        # Nothing else about the pull request, such as its branch, plays a part.
-        self.assertEqual(set(re.findall(r"[a-z_]+(?:\.\w+)+", runner[1])),
-                         {"github.event.pull_request.head.repo.full_name", "github.repository",
-                          "vars.MAC_RUNNER"})
+            answers = {name: "true" if name in asked.split() else "false"
+                       for name in changes.ANSWERS}
+            with self.subTest(asked=asked):
+                self.assertEqual(started("success", **answers), ran)
+                # The gate expects exactly the jobs that start, except on a Mac.
+                needs = dict(classify=dict(result="success", outputs=answers))
+                needs |= {name: dict(result="success" if name in ran else "skipped",
+                                     outputs=dict(verdict="passed")) for name in gate.JOBS}
+                self.assertEqual(gate.faults(needs, "pull_request"), [])
+                for name in ran & set(gate.JOBS):
+                    skipped = {**needs, name: dict(result="skipped", outputs={})}
+                    self.assertEqual(gate.faults(skipped, "pull_request"), [f"{name}: skipped"])
+        # An answer that is missing, and main, the daily run and runs by hand,
+        # where nothing is classified.
+        self.assertEqual(started("success"), everything)
+        for result in ("failure", "cancelled", "skipped"):
+            self.assertEqual(started(result, **dict.fromkeys(changes.ANSWERS, "false")),
+                             everything)
+        self.assertIn("    if: github.event_name == 'pull_request'\n", ci["classify"])
+        for name in changes.ANSWERS:
+            self.assertIn(f"      {name}: ${{{{ steps.classify.outputs.{name} }}}}\n",
+                          ci["classify"])
+
+    def test_the_gate_reports_on_every_pull_request_and_needs_every_job(self):
+        ci = jobs(workflow("ci.yml"))
+        job = ci["gate"]
+        for event in ("pull_request", "schedule", "workflow_dispatch"):
+            self.assertTrue(condition(job, github_event_name=event))
+        # A newer commit on main replaces a waiting job. That is no fault.
+        self.assertFalse(condition(job, github_event_name="push"))
+        self.assertIn("    if: ${{ always() && github.event_name != 'push' }}\n", job)
+        # The rule on main knows the job by this name, and no other job may have it.
+        self.assertNotRegex(job, r"(?m)^    name:")
+        self.assertEqual([path.name for path in WORKFLOWS.iterdir()
+                          if re.search(r"(?m)^  gate:$|^    name: gate$", workflow(path.name))],
+                         ["ci.yml"])
+        needs = re.search(r"(?m)^    needs: \[(.+)\]$", job)[1].split(", ")
+        self.assertEqual(needs, ["classify", *gate.JOBS])
+        # A new job must join the gate. Only the Mac's may be left out, since a
+        # Mac can be hard to get, and the gate names those by their checks.
+        self.assertEqual(set(ci) - set(needs), {"gate", "baseline", "macos", "desktop-mac"})
+        self.assertIn(f"    name: {gate.MACS['engine']}\n", ci["macos"])
+        call, inner = gate.MACS["desktop"].split(" / ")
+        self.assertEqual(call, "desktop-mac")
+        self.assertIn(f"    name: {inner}\n", jobs(workflow("desktop.yml"))["mac-tests"])
+        self.assertIn("          NEEDS: ${{ toJSON(needs) }}\n"
+                      "        run: python3 -B .github/ci/gate.py\n", job)
+        # Forks get neither variables nor a token that can write.
+        self.assertIn("    runs-on: ubuntu-latest\n", job)
+        for text in ("vars.", "head.repo", "token", "concurrency", "continue-on-error"):
+            self.assertNotIn(text, job)
+
+    def test_main_never_cancels_a_run_and_a_missing_mac_holds_nothing_up(self):
+        text = workflow("ci.yml")
+        whole = re.search(r"(?m)^concurrency:\n  group: ci-\$\{\{ (.+) \}\}\n"
+                          r"  cancel-in-progress: \$\{\{ (.+) \}\}$", text)
+        pull = dict(github_event_name="pull_request", github_ref="refs/pull/7/merge",
+                    github_run_id="1")
+        self.assertEqual(evaluate(whole[1], **pull), "refs/pull/7/merge")
+        self.assertTrue(evaluate(whole[2], **pull))
+        for event in ("push", "schedule", "workflow_dispatch"):
+            # Each run is alone, so only the queues of its jobs count.
+            run = dict(pull, github_event_name=event, github_ref="refs/heads/main")
+            self.assertEqual(evaluate(whole[1], **run), "1")
+            self.assertFalse(evaluate(whole[2], **run))
+        queues = []
+        for name in ("linux", "windows", "desktop", "macos", "desktop-mac"):
+            queue = re.search(r"(?m)^    concurrency:\n      group: (.+)\n"
+                              r"      cancel-in-progress: false$", jobs(text)[name])
+            self.assertIsNotNone(queue, name)
+            self.assertIn("${{ github.event_name }}-${{ github.ref }}", queue[1])
+            queues.append(queue[1])
+        # Two jobs of one run in one queue would replace each other.
+        self.assertEqual(len(set(queues)), 5)
+        self.assertNotIn("concurrency", workflow("desktop.yml"))
+
+    def test_only_our_own_pull_requests_can_use_another_mac(self):
+        macs = [("ci.yml", "macos"), ("full.yml", "macos"), ("desktop.yml", "mac-tests"),
+                ("desktop.yml", "mac-window")]
+        for file, name in macs:
+            mac = jobs(workflow(file))[name]
+            runner = re.search(r"(?m)^    runs-on: \$\{\{ (.+) \}\}$", mac)
+            self.assertIsNotNone(runner, "The Mac job has a fixed machine.")
+
+            def machine(head, variable):
+                return evaluate(runner[1], github_repository="example/axio",
+                                vars_MAC_RUNNER=variable,
+                                github_event_pull_request_head_repo_full_name=head)
+
+            self.assertEqual(machine("example/axio", "other-mac"), "other-mac")
+            for head, variable, why in (
+                ("example/axio", "", "the variable is empty"),
+                ("fork/axio", "other-mac", "a fork"),
+                ("", "other-mac", "a deleted fork, main, the schedule, a release or a run by hand"),
+            ):
+                with self.subTest(why, file=file, job=name):
+                    self.assertEqual(machine(head, variable), "macos-latest")
+            # Nothing else about the pull request, such as its branch, plays a part.
+            self.assertEqual(set(re.findall(r"[a-z_]+(?:\.\w+)+", runner[1])),
+                             {"github.event.pull_request.head.repo.full_name", "github.repository",
+                              "vars.MAC_RUNNER"})
 
     def test_no_other_job_can_leave_the_hosted_machines(self):
         hosted = {"ubuntu-latest", "windows-latest", "macos-latest"}
+        macs = {"ci.yml": ["macos"], "full.yml": ["macos"],
+                "desktop.yml": ["mac-tests", "mac-window"]}
         for path in WORKFLOWS.iterdir():
             text = workflow(path.name)
             for name, job in jobs(text).items():
                 with self.subTest(workflow=path.name, job=name):
+                    if uses(job, "desktop.yml"):
+                        # The jobs of that file are checked here too.
+                        self.assertNotIn("runs-on:", job)
+                        continue
                     runner = re.search(r"(?m)^    runs-on: (.+)$", job)[1]
                     if runner == "${{ matrix.os }}":
                         listed = re.findall(r"\bos: (.+)", job)
                         self.assertLessEqual(set(re.findall(r"[\w-]+", " ".join(listed))), hosted)
                         self.assertTrue(listed)
-                    elif (path.name, name) == ("ci.yml", "macos"):
-                        self.assertEqual(text.count("vars."), 1)
+                    elif name in macs.get(path.name, []):
                         self.assertIn("vars.MAC_RUNNER", runner)
                     else:
                         self.assertIn(runner, hosted)
-            if path.name != "ci.yml":
-                self.assertNotIn("vars.", text)
+            self.assertEqual(text.count("vars."), len(macs.get(path.name, [])))
+
+    def test_the_full_label_only_adds_checks_beside_the_required_ones(self):
+        text = workflow("full.yml")
+        trigger = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
+        self.assertEqual(trigger.strip(), "pull_request:\n    types: [labeled]")
+        full = jobs(text)
+        self.assertEqual(list(full), ["macos", "desktop"])
+        for job in full.values():
+            self.assertTrue(condition(job, github_event_label_name="full"))
+            self.assertFalse(condition(job, github_event_label_name="bug"))
+        self.assertIn("python -B .github/ci/verify.py", full["macos"])
+        self.assertEqual(uses(full["desktop"], "desktop.yml"),
+                         dict(portable="true", mac="true", variants="true"))
+        # A later check with the same name hides an earlier one, even if skipped.
+        def names(file):
+            return {(re.search(r"(?m)^    name: (.+)$", job) or [0, name])[1]
+                    for name, job in jobs(workflow(file)).items()}
+
+        self.assertEqual(names("full.yml") & names("ci.yml"), set())
+        # Another label must not cancel the run that this one started.
+        self.assertIn("  group: full-${{ github.event.label.name }}-${{ github.ref }}\n", text)
+        self.assertIn("types: [opened, synchronize, reopened]", workflow("ci.yml"))
+
+    def test_the_desktop_workflow_judges_every_job_it_has(self):
+        text = workflow("desktop.yml")
+        parts = jobs(text)
+        self.assertEqual(list(parts), ["tests", "window", "mac-tests", "mac-window", "verdict"])
+        verdict = parts["verdict"]
+        self.assertIn("    if: always()\n", verdict)
+        self.assertIn(f"    needs: [{', '.join(list(parts)[:-1])}]\n", verdict)
+        self.assertIn("          NEEDS: ${{ toJSON(needs) }}\n", verdict)
+        self.assertIn("run: python3 -B .github/ci/verdict.py\n", verdict)
+        self.assertIn("      verdict: ${{ steps.verdict.outputs.verdict }}\n", verdict)
+        self.assertIn("        value: ${{ jobs.verdict.outputs.verdict }}\n", text)
+        # What each switch asks for is what the verdict expects.
+        expected = re.findall(r"\$\{\{ (.+?) \}\}",
+                              re.search(r"(?m)^          EXPECTED: (.+)$", verdict)[1])
+        for portable in (True, False):
+            for mac in (True, False):
+                switches = dict(inputs_portable=portable, inputs_mac=mac)
+                asked = " ".join(evaluate(part, **switches) for part in expected).split()
+                started = [name for name in list(parts)[:-1] if condition(parts[name], **switches)]
+                self.assertEqual(asked, started)
+        for name in list(parts)[:-1]:
+            # Without a status function GitHub would skip these with the caller's needs.
+            self.assertRegex(parts[name], r"(?m)^    if: \$\{\{ !cancelled\(\) && inputs\.\w+ \}\}$")
+        inputs = text.split("    inputs:\n", 1)[1].split("    outputs:\n", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["portable", "mac", "variants"])
+        self.assertEqual(inputs.count("        required: true\n"), 3)
+        self.assertNotIn("continue-on-error", text)
+
+    def test_a_failed_step_does_not_hide_the_next(self):
+        for name, job in jobs(workflow("desktop.yml")).items():
+            for part in re.split(r"(?m)^      - ", job)[1:]:
+                if "./desktop/check.sh" in part or "./desktop/package.sh" in part:
+                    # Only an ordinary pull request leaves out the voice trial.
+                    voice = "inputs.variants && " if name == "window" and "--voice-" in part else ""
+                    self.assertIn(f"        if: ${{{{ !cancelled() && {voice}"
+                                  "steps.fetch.outcome == 'success' }}\n", part, name)
+        self.assertIn("\n  AXIO_KEEP_GOING: 1\n", workflow("desktop.yml"))
+        verify = step(jobs(workflow("ci.yml"))["linux"], "Verify workspace")
+        self.assertIn("if: ${{ !cancelled() && ", verify)
+
+    def test_an_ordinary_pull_request_tests_only_the_variant_that_ships(self):
+        tests = step(jobs(workflow("desktop.yml"))["tests"],
+                     "Build and test native desktop and offline voice paths")
+        self.assertIn("          VARIANTS: ${{ inputs.variants }}\n", tests)
+        # Anything but a clear no tests both variants.
+        choice = re.search(r"if \[\[ \$VARIANTS == false \]\]; then\n +(.+)\n +else\n +(.+)\n",
+                           tests)
+        self.assertEqual(choice.groups(),
+                         ("./desktop/check.sh", "./desktop/check.sh --voice-local"))
+        # What ships is built without a feature.
+        package = step(jobs(workflow("desktop.yml"))["window"],
+                       "Package the development app and open it")
+        self.assertNotIn("--with-voice", package)
+
+    def test_desktop_builds_with_four_jobs_on_hosted_machines_only(self):
+        self.assertIn("\nenv:\n  # ", workflow("desktop.yml"))
+        self.assertIn("\n  CARGO_BUILD_JOBS: 4\n", workflow("desktop.yml"))
+        # The hosted Mac has fewer cores and less memory, so its number stands apart,
+        # in one place for both of its jobs.
+        parts = jobs(workflow("desktop.yml"))
+        self.assertRegex(parts["mac-tests"],
+                         r"(?m)^    env: &mac\n(      #.*\n)*      CARGO_BUILD_JOBS: [1-4]$")
+        self.assertIn("\n    env: *mac\n", parts["mac-window"])
+        self.assertEqual(workflow("desktop.yml").count("CARGO_BUILD_JOBS"), 2)
+        for script in ("check.sh", "build.sh"):
+            text = (WORKFLOWS.parents[1] / "desktop" / script).read_text(encoding="utf-8")
+            self.assertIn('export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"\n', text)
+
+    def test_rehearsal_and_release_check_desktop_on_all_three_systems(self):
+        both = dict(portable="true", mac="true", variants="true")
+        rehearsal = jobs(workflow("rehearse.yml"))
+        self.assertEqual(uses(rehearsal["desktop"], "desktop.yml"), both)
+        self.assertIn("    if: github.ref == 'refs/heads/main'\n", rehearsal["desktop"])
+        release = jobs(workflow("release.yml"))
+        self.assertEqual(uses(release["desktop"], "desktop.yml"), both)
+        # A checkout without a ref takes the commit that the run started on.
+        for path in WORKFLOWS.iterdir():
+            self.assertNotRegex(workflow(path.name), r"(?m)^          ref:")
 
     def test_desktop_has_separate_native_linux_and_windows_checks(self):
-        job = jobs(workflow("ci.yml"))["desktop"]
-        self.assertIn("os: [ubuntu-latest, windows-latest]", job)
-        self.assertIn("shell: bash", job)
-        self.assertIn("./desktop/check.sh --voice-local", job)
-        self.assertIn("./desktop/fetch.sh", job)
-        # Recording needs these headers to build on Linux.
-        self.assertIn("libasound2-dev", job)
+        text = workflow("desktop.yml")
+        self.assertIn("defaults:\n  run:\n    shell: bash\n", text)
+        for name in ("tests", "window"):
+            job = jobs(text)[name]
+            self.assertIn("os: [ubuntu-latest, windows-latest]", job)
+            self.assertIn("fail-fast: false", job)
+            self.assertIn("run: .github/ci/linux_packages.sh\n", job)
+            self.assertIn("./desktop/fetch.sh", job)
+        self.assertIn("./desktop/check.sh --voice-local", jobs(text)["tests"])
+
+    def test_tests_and_window_trials_run_side_by_side(self):
+        parts = jobs(workflow("desktop.yml"))
+        for name in ("tests", "window", "mac-tests", "mac-window"):
+            self.assertNotIn("    needs:", parts[name])
+        for tests, window in (("tests", "window"), ("mac-tests", "mac-window")):
+            self.assertNotRegex(parts[tests], r"check\.sh --(voice-)?window|package\.sh")
+            self.assertNotRegex(parts[window], r"check\.sh( --voice-local)?\n")
+            # The tests also lint what only the window trials build.
+            self.assertEqual(*(re.search(r"(?m)^    if: .+$", parts[name])[0]
+                               for name in (tests, window)))
 
     def test_linux_window_check_requires_a_real_rendered_editor(self):
-        job = jobs(workflow("ci.yml"))["desktop"]
-        self.assertIn("mesa-vulkan-drivers", job)
+        job = jobs(workflow("desktop.yml"))["window"]
+        packages = (WORKFLOWS.parent / "ci/linux_packages.sh").read_text(encoding="utf-8")
+        self.assertIn("mesa-vulkan-drivers", packages)
         self.assertIn("xvfb-run -a ./desktop/check.sh --window", job)
         gate = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
         self.assertIn("--features window-trial", gate)
@@ -132,59 +402,54 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("Window trial passed.", gate)
 
     def test_every_desktop_host_drives_a_real_window_or_fails(self):
-        ci = jobs(workflow("ci.yml"))
-        windows = step(ci["desktop"], "Drive the app in a real window")
+        parts = jobs(workflow("desktop.yml"))
+        windows = step(parts["window"], "Drive the app in a real window")
         self.assertEqual(windows.count("./desktop/check.sh --window"), 2)
         self.assertIn("Win32_VideoController", windows)
-        macos = step(ci["macos"], "Drive the app in a real window")
+        macos = step(parts["mac-window"], "Drive the app in a real window")
         self.assertIn("./desktop/check.sh --window", macos)
         for text in (windows, macos):
             # A host without graphics must fail, never pass by skipping.
-            self.assertIn("steps.desktop.outputs.changed == 'true'", text)
             self.assertRegex(text, r"\n        timeout-minutes: \d+\n")
             self.assertNotRegex(text, r"check\.sh --window *(\|\||&&|;)")
             self.assertNotIn("exit 0", text)
 
     def test_integrated_voice_controls_run_in_the_window_without_a_mic(self):
-        ci = jobs(workflow("ci.yml"))
+        parts = jobs(workflow("desktop.yml"))
         trial = "./desktop/check.sh --voice-window"
-        for name, count in (("macos", 1), ("desktop", 2)):
-            window = step(ci[name], "Drive the app in a real window")
+        for name, count in (("mac-window", 1), ("window", 2)):
+            window = step(parts[name], "Drive the voice controls in a real window")
             self.assertEqual(window.count(trial), count)
             self.assertNotIn("AXIO_VOICE_SOURCE=microphone", window)
-        self.assertIn("xvfb-run -a " + trial, ci["desktop"])
+        self.assertIn("xvfb-run -a " + trial, parts["window"])
         script = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
         self.assertIn("--features window-trial,voice-integrated", script)
         self.assertIn('AXIO_VOICE_SOURCE="sample-conversation"', script)
 
     def test_desktop_packages_are_checked_on_every_host_and_never_uploaded(self):
-        text = workflow("ci.yml")
-        ci = jobs(text)
-        for name in ("desktop", "macos"):
-            job = ci[name]
-            tests = "python3 -B -m unittest discover -s desktop/tests"
-            self.assertLess(job.index(tests), job.index("./desktop/fetch.sh"))
+        text = workflow("desktop.yml")
+        parts = jobs(text)
+        for name in ("tests", "mac-tests"):
+            self.assertIn("run: python3 -B -m unittest discover -s desktop/tests\n", parts[name])
+        for name in ("window", "mac-window"):
+            job = parts[name]
             check = step(job, "Package the development app and open it")
             self.assertIn("./desktop/package.sh --check-launch", check)
             self.assertLess(job.index("./desktop/check.sh --window"),
                             job.index("./desktop/package.sh"))
-        self.assertIn("xvfb-run -a ./desktop/package.sh --check-launch", ci["desktop"])
-        self.assertNotIn("upload-artifact", text)
-        self.assertNotIn("--release", text)
-
-    def test_unclear_desktop_changes_still_run_the_checks(self):
-        ci = jobs(workflow("ci.yml"))
-        for name in ("desktop", "macos"):
-            scope = step(ci[name], "Look for desktop changes")
-            # `git diff` fails when it cannot compare, which must count as changed.
-            self.assertIn("if ! git diff --quiet HEAD^1 HEAD -- "
-                          "desktop/ .github/workflows/ci.yml; then", scope)
-            self.assertIn("changed=true", scope)
+        self.assertIn("xvfb-run -a ./desktop/package.sh --check-launch", parts["window"])
+        for file in ("ci.yml", "desktop.yml", "full.yml"):
+            self.assertNotIn("upload-artifact", workflow(file))
+            self.assertNotIn("--release", workflow(file))
 
     def test_linux_audio_checks_use_generated_speech_without_a_microphone(self):
-        job = jobs(workflow("ci.yml"))["desktop"]
-        for arg in ["libspeexdsp1", "espeak-ng", "AXIO_SPEEXDSP", "AXIO_ESPEAK_NG", "libsdl2-2.0-0", "AXIO_SDL2"]:
-            self.assertIn(arg, job)
+        job = jobs(workflow("desktop.yml"))["tests"]
+        packages = (WORKFLOWS.parent / "ci/linux_packages.sh").read_text(encoding="utf-8")
+        # Recording needs libasound2-dev to build on Linux.
+        for package in ("libspeexdsp1", "espeak-ng", "libsdl2-2.0-0", "libasound2-dev"):
+            self.assertIn(package, packages)
+        for name in ("AXIO_TEST_PORTABLE_AUDIO=1", "AXIO_SPEEXDSP", "AXIO_ESPEAK_NG", "AXIO_SDL2"):
+            self.assertIn(name, job)
         self.assertNotIn("AXIO_VOICE_SOURCE=microphone", job)
         gate = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
         self.assertIn("--features audio-fixtures", gate)
@@ -192,15 +457,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("local::duplex::fixture", gate)
 
     def test_desktop_is_verified_on_macos_without_changing_cli_builds(self):
-        ci = jobs(workflow("ci.yml"))
-        self.assertIn("fetch-depth: 2", ci["macos"])
-        self.assertIn("git diff --quiet HEAD^1 HEAD -- desktop/", ci["macos"])
-        self.assertIn("./desktop/fetch.sh", ci["macos"])
-        self.assertIn("./desktop/check.sh", ci["macos"])
-        self.assertLess(ci["macos"].index("./desktop/fetch.sh"),
-                        ci["macos"].index("./desktop/check.sh"))
-        for other in ("linux", "windows"):
-            self.assertNotIn("desktop/check.sh", ci[other])
+        job = jobs(workflow("desktop.yml"))["mac-tests"]
+        self.assertIn("run: ./desktop/check.sh\n", job)
+        self.assertLess(job.index("./desktop/fetch.sh"), job.index("./desktop/check.sh"))
+        for name, other in jobs(workflow("ci.yml")).items():
+            self.assertNotIn("desktop/check.sh", other, name)
 
     @unittest.skipUnless(os.name == "posix", "requires Unix shell scripts")
     def test_desktop_fetch_prepares_apple_shader_metadata(self):
@@ -257,11 +518,12 @@ fi
         self.assertEqual(re.findall(r"(?m)^  (\S+):", trigger), ["workflow_dispatch"])
         self.assertRegex(trigger, r"\n      tag:\n(        .+\n)*        required: true\n")
         parts = jobs(text)
-        self.assertEqual(list(parts), ["preflight", "build", "release"])
+        self.assertEqual(list(parts), ["preflight", "build", "desktop", "release"])
         # The first job runs from any ref so that a wrong one fails loudly.
         self.assertNotRegex(parts["preflight"], r"(?m)^    if:")
         self.assertIn("run: python3 -B scripts/release.py check\n", parts["preflight"])
-        for name, before in (("build", "preflight"), ("release", "build")):
+        for name, before in (("build", "preflight"), ("desktop", "preflight"),
+                             ("release", "[build, desktop]")):
             self.assertIn(f"    needs: {before}\n    if: github.ref == 'refs/heads/main'\n",
                           parts[name])
         self.assertNotRegex(text, r"always\(\)|cancelled\(\)|continue-on-error")
@@ -344,8 +606,17 @@ fi
                 patch("sys.platform", "linux"), patch("subprocess.run") as run:
             run.return_value.returncode = 0
             runpy.run_path(str(script))
+            run.return_value.returncode = 1
+            passing, run.call_args_list = run.call_args_list, type(run.call_args_list)()
+            with self.assertRaises(SystemExit), patch("pathlib.Path.exists", return_value=True):
+                runpy.run_path(str(script))
+            # One run shows every fault.
+            self.assertEqual([call.args[0] for call in run.call_args_list],
+                             [call.args[0] for call in passing])
+            run.call_args_list = passing
         commands = [call.args[0] for call in run.call_args_list]
         rust = [" ".join(args) for args in commands if args[0] == "cargo"]
         self.assertEqual(rust, re.findall(r"^step .*? (cargo .+)$", local, re.M))
         self.assertEqual([cmd.split()[1] for cmd in rust], ["fmt", "clippy", "test"])
+        self.assertIn("--no-fail-fast", rust[2])
         self.assertEqual(commands[-1][-3:], ["discover", "-s", "scripts"])

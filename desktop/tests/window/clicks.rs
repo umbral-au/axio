@@ -32,7 +32,11 @@ pub fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-fn drawn(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: &ElementId) -> Option<Bounds<Pixels>> {
+pub fn drawn(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    id: &ElementId,
+) -> Option<Bounds<Pixels>> {
     BUTTONS.take();
     draw(handle, cx);
     BUTTONS.with_borrow(|all| all.iter().find(|(i, _)| i == id).map(|(_, at)| *at))

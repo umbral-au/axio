@@ -69,6 +69,9 @@ pub struct Project {
     pub root: PathBuf,
     /// Git kept its records at the top of this folder when it was opened.
     pub git: bool,
+    /// Whose linked worktree this folder is, from Git's own records.
+    pub linked: Option<crate::group::Linked>,
+    pub linking: crate::group::Reads,
     pub files: tree::Tree,
     pub file_scan: Option<gpui::Task<()>>,
     pub editor_scan: Option<gpui::Task<()>>,
@@ -116,6 +119,7 @@ pub enum Dock {
 
 #[derive(Default)]
 pub struct Chat {
+    pub added: Added,
     pub reading: Option<crate::transcript::Reading>,
     #[cfg(feature = "voice-local")]
     pub dialogue: crate::conversation::Dialogue,
@@ -145,6 +149,17 @@ pub struct Chat {
     pub repeats: usize,
     pub saved_cursor: Option<crate::saved::Cursor>,
     pub saved_recall: Vec<String>,
+}
+
+/// When a chat came to this window, counted up. Chats of one folder keep that
+/// order by their places, and this orders those of several folders.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Added(u64);
+impl Default for Added {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
 }
 
 /// The messages from before a turn that an earlier window started. Its chat
@@ -575,6 +590,18 @@ impl Chat {
         })
     }
 
+    /// Nothing was asked, written or arranged here yet.
+    pub fn untouched(&self) -> bool {
+        self.draft_idle()
+            && !self.has_draft()
+            && !self.has_messages()
+            && self.agent.session.is_none()
+            && self.follow_ups.is_empty()
+            && self.title.is_empty()
+            && self.custom_title.is_empty()
+            && !self.pinned
+    }
+
     pub fn has_messages(&self) -> bool {
         #[cfg(feature = "voice-local")]
         if !self.dialogue.turns.is_empty() {
@@ -812,6 +839,7 @@ impl Project {
             turn.archived = false;
         }
         turn.agent.choice = self.chat().agent.choice.clone();
+        turn.added = Added::default();
         self.work.chats.push(turn);
         self.work.chats.len() - 1
     }
@@ -830,13 +858,27 @@ impl Project {
     }
 
     pub fn new_chat(&mut self) {
-        let mut next = Chat::default();
-        let agent = &self.chat().agent;
-        next.agent.choice = agent.choice.clone();
-        next.agent.access = agent.access;
-        next.agent.consent = agent.consent.clone();
-        self.work.chats.push(next);
-        self.choose_chat(self.work.chats.len() - 1);
+        self.start_chat(false, self.chat().agent.next(true));
+    }
+    /// A new chat, or one that was never used. An unused one of a group has no
+    /// row in the list, so without this there would soon be many of them.
+    pub fn start_chat(&mut self, grouped: bool, agent: crate::agent::Agent) {
+        // The chat of the last window is still being read into this one.
+        let loads =
+            |n| self.awaiting == Some(n) || self.returning.as_ref().is_some_and(|r| r.0 == n);
+        let mut chats = self.work.chats.iter().enumerate();
+        let unused = chats.find(|&(n, chat)| grouped && chat.untouched() && !loads(n));
+        let n = unused.map_or(self.work.chats.len(), |(n, _)| n);
+        let next = Chat {
+            agent,
+            ..Default::default()
+        };
+        if n == self.work.chats.len() {
+            self.work.chats.push(next);
+        } else {
+            self.work.chats[n] = next;
+        }
+        self.choose_chat(n);
     }
     pub fn archive_chat(&mut self) {
         if self.chat().agent.running() || !self.chat().follow_ups.is_empty() {
@@ -2061,6 +2103,7 @@ fn reopening_a_saved_chat_leaves_a_draft_in_its_original_chat() {
         title: "Night shift".into(),
         state: "ready",
         turns: 2,
+        modified: String::new(),
     };
     let i = p.restore(
         row.clone(),
@@ -2183,7 +2226,7 @@ fn replies_match_only_in_results_of_a_search_that_asked_for_them() {
         p.message_match(p.chat(), "low tide").unwrap().summary(),
         "Reply: low tide"
     );
-    let rows = p.saved_rows("low tide");
+    let rows = p.visible_saved("low tide", false);
     assert_eq!(rows.len(), 1);
     assert_eq!(
         p.saved_match(&rows[0].id, "low tide").unwrap().summary(),
@@ -2683,6 +2726,7 @@ fn every_new_chat_of_a_project_starts_with_the_model_chosen_there() {
         title: String::new(),
         turns: 1,
         state: "ready",
+        modified: String::new(),
     };
     p.restore(row("saved"), Vec::new());
     p.place_turn(Chat::default());
