@@ -20,38 +20,50 @@ pub(super) fn start_limit() -> Duration {
     Duration::from_secs(60)
 }
 
+/// Keep the accepted search path with the program. A launcher may in turn
+/// use PATH to find its interpreter.
+pub(crate) struct Program {
+    pub path: PathBuf,
+    search: OsString,
+}
+
 /// An agreed turn can use the person's own programs when the project
 /// holds their whole home folder. Listing agents has no such agreement.
-pub(super) fn for_turn(name: &str, project: &Path) -> Option<PathBuf> {
+pub(super) fn for_turn(name: &str, project: &Path) -> Option<Program> {
     let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
     let exclude = home.is_none_or(|home| !home.starts_with(project));
     find(name, exclude.then_some(project))
 }
 
 /// The first executable on an absolute search path outside `project`.
-pub(crate) fn find(name: &str, project: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn find(name: &str, project: Option<&Path>) -> Option<Program> {
     let ends: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd"]
     } else {
         &[""]
     };
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .filter(|entry| entry.is_absolute())
+    let outside = |path: &Path| {
+        path.ancestors()
+            .take_while(|p| p.is_absolute())
+            .all(|part| {
+                part.canonicalize()
+                    .is_ok_and(|real| project.is_none_or(|p| !real.starts_with(p)))
+            })
+    };
+    let entries: Vec<_> = std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|entry| entry.is_absolute() && entry.is_dir() && outside(entry))
+        .collect();
+    let path = entries
+        .iter()
         .flat_map(|entry| {
             ends.iter()
                 .map(move |end| entry.join(format!("{name}{end}")))
         })
-        .find(|program| {
-            // Check the target and the folders on the way. A project can
-            // supply a link to a program or a search folder outside it.
-            let outside = |real: PathBuf| project.is_none_or(|it| !real.starts_with(it));
-            executable(program)
-                && program
-                    .ancestors()
-                    .take_while(|path| path.is_absolute())
-                    .all(|path| path.canonicalize().is_ok_and(outside))
-        })
+        .find(|program| executable(program) && outside(program))?;
+    Some(Program {
+        path,
+        search: std::env::join_paths(entries).ok()?,
+    })
 }
 
 #[cfg(unix)]
@@ -69,8 +81,12 @@ fn executable(path: &Path) -> bool {
 /// Starts `program` in `folder` as the agent's driver says, with this
 /// process's own environment except for what is Axio's and what the
 /// driver keeps from it.
-pub(crate) fn spec(program: &Path, launch: &Launch, folder: &Path) -> Spec {
-    let spec = Spec::new(program, folder).envs(environment(std::env::vars_os(), launch.remove));
+pub(crate) fn spec(program: &Program, launch: &Launch, folder: &Path) -> Spec {
+    let spec = Spec::new(&program.path, folder).envs(environment(
+        std::env::vars_os(),
+        launch.remove,
+        &program.search,
+    ));
     launch.arguments.iter().fold(spec, Spec::arg)
 }
 
@@ -79,7 +95,7 @@ pub(crate) fn spec(program: &Path, launch: &Launch, folder: &Path) -> Spec {
 /// it. It has as long as an agent has to start, but at most 10 seconds.
 pub(crate) fn ask(
     runtime: &Runtime,
-    program: &Path,
+    program: &Program,
     launch: &Launch,
     folder: &Path,
     stop: &Cancel,
@@ -98,6 +114,7 @@ pub(crate) fn ask(
 fn environment(
     all: impl Iterator<Item = (OsString, OsString)>,
     remove: &[Variable],
+    search: &OsStr,
 ) -> Vec<(OsString, OsString)> {
     let is = |name: &OsStr, other: &str| match cfg!(windows) {
         true => name.eq_ignore_ascii_case(other),
@@ -107,8 +124,18 @@ fn environment(
         let start = name.as_encoded_bytes().get(..5);
         start.is_some_and(|start| start.eq_ignore_ascii_case(b"AXIO_"))
     };
-    all.filter(|(name, _)| !own(name) && !remove.iter().any(|it| is(name, it.name)))
-        .collect()
+    let mut vars: Vec<_> = all
+        .filter(|(name, _)| {
+            !own(name)
+                && !is(name, "PATH")
+                && !(cfg!(windows) && is(name, "NoDefaultCurrentDirectoryInExePath"))
+                && !remove.iter().any(|it| is(name, it.name))
+        })
+        .collect();
+    vars.push(("PATH".into(), search.into()));
+    #[cfg(windows)]
+    vars.push(("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
+    vars
 }
 
 #[cfg(test)]
@@ -131,11 +158,15 @@ mod tests {
             name: "OUTER",
             why: "a test",
         }];
-        let left = environment(all.into_iter(), &remove);
+        let left = environment(all.into_iter(), &remove, OsStr::new("/outside"));
         let names: Vec<_> = left
             .iter()
             .map(|(name, _)| name.to_str().unwrap())
             .collect();
-        assert_eq!(names, ["PATH", "AXIOM", "PROVIDER_API_KEY"]);
+        let expected = ["AXIOM", "PROVIDER_API_KEY", "PATH"];
+        #[cfg(windows)]
+        let expected = [expected.as_slice(), &["NoDefaultCurrentDirectoryInExePath"]].concat();
+        assert_eq!(names, expected);
+        assert_eq!(left[2].1, "/outside");
     }
 }

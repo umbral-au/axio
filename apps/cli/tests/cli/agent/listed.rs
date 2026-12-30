@@ -234,3 +234,67 @@ fn listing_continues_past_the_projects_program() {
     assert_eq!(row["program"], json!(file(&known, "claude")));
     assert_eq!(row["version"], "9.8.7");
 }
+
+/// Like an npm launcher, this agent finds its interpreter on the search path.
+fn through_node(w: &Workspace, relative: bool) -> String {
+    let mut script = claude::open("plan");
+    script.extend([claude::text("m", "Done."), claude::done()]);
+    install(w, "claude", &script);
+    w.put("agent/account", r#"{"loggedIn":true}"#);
+    let bin = w.0.join("bin");
+    let agent = file(&bin, "claude");
+    let run = file(&bin, "run");
+    fs::rename(&agent, &run).unwrap();
+    put_script(&agent, "#!/usr/bin/env node\n", "@node.cmd %*\n");
+    let run = run.display();
+    let expected = bin.display();
+    put_script(
+        &file(&bin, "node"),
+        &format!("#!/bin/sh\n[ \"$PATH\" = '{expected}' ] || exit 1\nshift\nexec '{run}' \"$@\"\n"),
+        &format!(
+            "@echo off\nif not \"%PATH%\"==\"{expected}\" exit /b 1\nif not \"%NoDefaultCurrentDirectoryInExePath%\"==\"1\" exit /b 1\n\"{run}\" %*\n"
+        ),
+    );
+    let entry = Path::new(".").join("node_modules").join(".bin");
+    let own = w.work().join(&entry);
+    marked_program(w, &own, "node");
+    #[cfg(windows)]
+    marked_program(w, &w.work(), "node");
+    std::env::join_paths([if relative { entry } else { own }, bin])
+        .unwrap()
+        .into_string()
+        .unwrap()
+}
+
+#[test]
+fn listing_filters_the_path_for_both_version_and_sign_in() {
+    for relative in [false, true] {
+        let w = Workspace::new();
+        let path = through_node(&w, relative);
+        let output = quiet(&w, &["agents", "--json"])
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        let shown = ok(&output);
+        assert!(!w.0.join("asked").exists(), "{shown}");
+        let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+        assert_eq!(row["state"], "ready", "{row}");
+    }
+}
+
+#[test]
+fn a_read_only_turn_filters_the_path_for_version_and_dialogue() {
+    for relative in [false, true] {
+        let w = Workspace::new();
+        let path = through_node(&w, relative);
+        let mut turn = begin(
+            &w,
+            "turn-1",
+            &about(&w, "claude", "read"),
+            &[("PATH", &path)],
+        );
+        let events = turn.end();
+        assert!(!w.0.join("asked").exists(), "{events:?}");
+        assert_eq!(result(&events)["outcome"], "completed", "{events:?}");
+    }
+}

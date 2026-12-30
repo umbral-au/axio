@@ -381,6 +381,8 @@ fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
     names.retain(|name| !added.contains(name));
     let mut given: Vec<&str> = w.home().iter().map(|(name, _)| *name).collect();
     given.extend(["LANG", "MADE_UP_API_KEY", "PATH", "TMPDIR"]);
+    #[cfg(windows)]
+    given.push("NoDefaultCurrentDirectoryInExePath");
     given.extend(SYSTEM);
     given.sort_unstable();
     assert_eq!(names, given);

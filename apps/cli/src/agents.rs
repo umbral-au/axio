@@ -59,7 +59,7 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     // Desktop names the program by its path in text.
     let found = program::find(command, Some(project));
     let inside = found.is_none() && program::find(command, None).is_some();
-    let program = found.filter(|it| it.to_str().is_some());
+    let program = found.filter(|it| it.path.to_str().is_some());
     let (version, sign_in) = match &program {
         None => (None, SignIn::Unknown),
         Some(program) => ask(runtime, agent, program),
@@ -124,7 +124,7 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
         "id": agent.kind(),
         "kind": agent.kind(),
         "name": agent.name(),
-        "program": program,
+        "program": program.map(|it| it.path),
         "version": version,
         "lowest": lowest,
         "state": state,
@@ -139,7 +139,7 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
 
 /// Asks both at once, as each may take its time. They run in the home
 /// folder, so that no project's settings have a part in it.
-fn ask(runtime: &Runtime, agent: Agent, program: &Path) -> (Option<String>, SignIn) {
+fn ask(runtime: &Runtime, agent: Agent, program: &program::Program) -> (Option<String>, SignIn) {
     let home = std::env::home_dir().filter(|home| home.is_dir());
     let folder = home.unwrap_or_else(std::env::temp_dir);
     let run = |launch: Launch| program::ask(runtime, program, &launch, &folder, &Cancel::new()).0;
