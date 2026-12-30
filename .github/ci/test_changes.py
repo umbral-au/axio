@@ -132,7 +132,7 @@ EVERYTHING = {"engine", "desktop", "variants", "mac", "windows"}
 MOSTLY_BOTH = {f"apps/desktop/{name}.rs" for name in (
     "src/changes/commands", "src/chats", "src/files/paths", "src/keys", "src/main",
     "src/models/list", "src/project", "src/prompt", "src/rules", "src/settings/list",
-    "src/storage/preferences", "src/terminal/commands", "src/transcript", "src/turns", "src/ui",
+    "src/storage/preferences", "src/terminal/commands", "src/transcript", "src/turns", "src/ui", "src/ui/icons",
     "src/work", "src/work/queue", "src/workspace", "tests/tables/compare", "tests/tables/keys",
     "tests/tables/labels", "tests/window/trial")}
 
