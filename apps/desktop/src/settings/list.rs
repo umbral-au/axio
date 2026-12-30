@@ -141,18 +141,7 @@ impl Axio {
                 }
             }
             if !work::scripted() && !p.chat().agent.running() {
-                let choice = &p.chat().agent.choice;
-                let model = choice.model.as_deref().unwrap_or("Default");
-                add(
-                    &format!("Chat model: {model}…"),
-                    "",
-                    Command::Models(crate::models::Command::Open),
-                );
-                add(
-                    "Chat reasoning…",
-                    choice.reasoning.unwrap_or("Default"),
-                    Command::Models(crate::models::Command::Choose(choice::Pick::Levels)),
-                );
+                model_settings(&p.chat().agent.choice, &mut add);
             }
         }
         #[cfg(feature = "voice-local")]
@@ -342,4 +331,48 @@ impl Axio {
         let picker = self.picker.as_ref();
         picker.is_some_and(|p| p.shown::<Settings>().is_some())
     }
+}
+
+fn model_settings(choice: &choice::Choice, add: &mut impl FnMut(&str, &str, Command)) {
+    let agent = choice.agent.as_ref().filter(|_| agents::offered());
+    let model = agent
+        .map(|a| a.name.as_str())
+        .or(choice.model.as_deref())
+        .unwrap_or("Default");
+    add(
+        &format!("Chat model: {model}…"),
+        "",
+        Command::Models(crate::models::Command::Open),
+    );
+    if agent.is_some() {
+        return;
+    }
+    add(
+        "Chat reasoning…",
+        choice.reasoning.unwrap_or("Default"),
+        Command::Models(crate::models::Command::Choose(choice::Pick::Levels)),
+    );
+}
+
+#[test]
+fn settings_name_the_selected_agent_without_offering_axios_reasoning() {
+    agents::tests::OFFERED.set(true);
+    let rows = |choice: &choice::Choice| {
+        let mut labels = Vec::new();
+        model_settings(choice, &mut |label, _, _| labels.push(label.to_owned()));
+        labels
+    };
+    let mut choice = choice::Choice {
+        model: Some("openai:reef".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        rows(&choice),
+        ["Chat model: openai:reef…", "Chat reasoning…"]
+    );
+    choice.agent = Some(agents::Other {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+    });
+    assert_eq!(rows(&choice), ["Chat model: Claude Code…"]);
 }

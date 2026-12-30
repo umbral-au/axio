@@ -243,7 +243,7 @@ fn a_late_answer_and_an_old_sign_in_row_cannot_follow_a_project_switch() {
     agents.finish(&first, &a, Ok(vec![old.clone()]));
     let slow = agents.begin(&a).unwrap();
     assert!(agents.begin(&a).is_none());
-    assert_eq!(agents.found, [old.clone()]);
+    assert_eq!(agents.found, std::slice::from_ref(&old));
     let next = agents
         .begin(&b)
         .expect("look in B while A is still checking");
