@@ -8,7 +8,7 @@
 //! search the web, that is every block of the reply.
 
 use axio_core::{ItemId, Stop, Stream};
-use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse, valid_id, valid_name};
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, feed, sse, valid_id, valid_name};
 use serde_json::Value;
 
 mod events;
@@ -55,6 +55,7 @@ impl From<axio_wire::Error> for Error {
         match error {
             axio_wire::Error::Limit => Self::Limit,
             axio_wire::Error::Protocol => Self::Protocol,
+            axio_wire::Error::Stopped(stop) => Self::Stopped(stop),
         }
     }
 }
@@ -193,25 +194,14 @@ impl Decoder {
     /// still open after an error are Core's to complete. Discard usage if
     /// Core rejects the turn.
     pub fn push(&mut self, chunk: &[u8], stream: &mut Stream<'_>) -> Result<Option<Reply>, Error> {
-        // Even a large comment-only chunk must yield to a pending stop.
-        for block in chunk.chunks(8192) {
-            stream.check().map_err(Error::Stopped)?;
-            for &byte in block {
-                if self.remaining == 0 {
-                    return Err(Error::Limit);
-                }
-                self.remaining -= 1;
-                if let Some((name, data)) = self.frame.push(byte)? {
-                    stream.check().map_err(Error::Stopped)?;
-                    if let std::ops::ControlFlow::Break(reply) =
-                        self.state.accept(name, data, stream)?
-                    {
-                        return Ok(Some(reply));
-                    }
-                }
-            }
-        }
-        Ok(None)
+        let state = &mut self.state;
+        feed(
+            &mut self.frame,
+            &mut self.remaining,
+            chunk,
+            stream,
+            |name, data, stream| state.accept(name, data, stream),
+        )
     }
 }
 

@@ -101,6 +101,7 @@ dependencies = [
 name = "axio-wire"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-core",
  "serde",
 ]
 

@@ -7,10 +7,8 @@
 //! function call, and returns what Core has no place for: usage and the
 //! opaque reasoning needed to send reasoning back in the next request.
 
-use std::ops::ControlFlow;
-
 use axio_core::{Stop, Stream};
-use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse, valid_id};
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, feed, sse, valid_id};
 use serde_json::Value;
 
 pub mod chat;
@@ -69,6 +67,7 @@ impl From<axio_wire::Error> for Error {
         match error {
             axio_wire::Error::Limit => Self::Limit,
             axio_wire::Error::Protocol => Self::Protocol,
+            axio_wire::Error::Stopped(stop) => Self::Stopped(stop),
         }
     }
 }
@@ -227,35 +226,6 @@ impl Decoder {
             |name, data, stream| state.accept(name, data, stream),
         )
     }
-}
-
-/// Frames one chunk of a body and hands each event to `accept`, within the
-/// body limit, until `accept` returns the reply. It checks for a stop
-/// during long chunks and before each event.
-fn feed<R>(
-    frame: &mut sse::Frame,
-    remaining: &mut usize,
-    chunk: &[u8],
-    stream: &mut Stream<'_>,
-    mut accept: impl FnMut(&str, &str, &mut Stream<'_>) -> Result<ControlFlow<R>, Error>,
-) -> Result<Option<R>, Error> {
-    // Even a large comment-only chunk must yield to a pending stop.
-    for block in chunk.chunks(8192) {
-        stream.check().map_err(Error::Stopped)?;
-        for &byte in block {
-            if *remaining == 0 {
-                return Err(Error::Limit);
-            }
-            *remaining -= 1;
-            if let Some((name, data)) = frame.push(byte)? {
-                stream.check().map_err(Error::Stopped)?;
-                if let ControlFlow::Break(reply) = accept(name, data, stream)? {
-                    return Ok(Some(reply));
-                }
-            }
-        }
-    }
-    Ok(None)
 }
 
 /// Encode a single bounded text request. Model approval belongs to the caller.

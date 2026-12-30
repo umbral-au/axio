@@ -1,6 +1,10 @@
 //! Shared stream framing and bounds for provider codecs.
 //! Provider formats and network I/O stay outside this crate.
 
+use std::ops::ControlFlow;
+
+use axio_core::{Stop, Stream};
+
 pub mod fields;
 pub mod request;
 pub mod sse;
@@ -9,6 +13,7 @@ pub mod sse;
 pub enum Error {
     Limit,
     Protocol,
+    Stopped(Stop),
 }
 
 /// Why the provider could not take the request for now.
@@ -37,4 +42,33 @@ pub fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Frames one chunk of a body and hands each event to `accept`, within the
+/// body limit, until `accept` returns the reply. It checks for a stop
+/// during long chunks and before each event.
+pub fn feed<R, E: From<Error>>(
+    frame: &mut sse::Frame,
+    remaining: &mut usize,
+    chunk: &[u8],
+    stream: &mut Stream<'_>,
+    mut accept: impl FnMut(&str, &str, &mut Stream<'_>) -> Result<ControlFlow<R>, E>,
+) -> Result<Option<R>, E> {
+    // Even a large comment-only chunk must yield to a pending stop.
+    for block in chunk.chunks(8192) {
+        stream.check().map_err(Error::Stopped)?;
+        for &byte in block {
+            if *remaining == 0 {
+                return Err(Error::Limit.into());
+            }
+            *remaining -= 1;
+            if let Some((name, data)) = frame.push(byte)? {
+                stream.check().map_err(Error::Stopped)?;
+                if let ControlFlow::Break(reply) = accept(name, data, stream)? {
+                    return Ok(Some(reply));
+                }
+            }
+        }
+    }
+    Ok(None)
 }

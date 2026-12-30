@@ -11,7 +11,8 @@ compaction. The separate
 [axio-anthropic](../crates/axio-anthropic/src/lib.rs) packages own
 offline wire encoding and decoding: OpenAI Responses and Chat
 Completions, and Anthropic Messages. Both use
-[axio-wire](../crates/axio-wire/src/lib.rs) to frame server-sent events.
+[axio-wire](../crates/axio-wire/src/lib.rs) to read server-sent events,
+check fields and identifiers, and bound request and response sizes.
 [axio-runtime](../crates/axio-runtime/src/lib.rs) owns the I/O thread,
 the HTTPS transport, the Responses, Messages and Chat Completions
 providers, the built-in
