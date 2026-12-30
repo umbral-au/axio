@@ -61,7 +61,9 @@ limits. CLI tests are in `tests/cli.rs`.
   checks somebody reads before merging a change that needs them.
   Everything runs after the merge: if it is red on `main`, fix that
   before other work, so whoever merges reads that run. A red Mac or
-  Windows there stops merges of Desktop changes until it is repaired. Rehearsal and release need the engine and Desktop
+  Windows there stops merges of Desktop changes until it is repaired.
+  After several merges in a row nobody merges until the newest commit is
+  green on all three systems. Rehearsal and release need the engine and Desktop
   on all three platforms. Performance reports run nightly and on demand.
 - The orchestrator reviews and integrates related changes on one branch,
   runs `just check` on the combined result and owns the PR and final

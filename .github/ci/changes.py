@@ -58,7 +58,9 @@ SHARED = ("crates/axio-runtime/src/provider/chatgpt/mod.rs", "scripts/notices.py
 # Desktop has a second variant with local voice, and a voice trial. Ordinary
 # changes wait for the merge to see them. Voice code and what builds or runs
 # the variant do not, and neither do unknown paths such as desktop/check.sh.
-# test_changes.py finds voice code that is missing.
+# test_changes.py finds voice code that is missing. On a Mac the variant is a
+# second round of the tests with the interface of the other systems. The voice
+# trial runs there whenever a Mac does.
 VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             ".github/workflows/desktop.yml",
             "desktop/dictation/", "desktop/src/Conversation.swift",

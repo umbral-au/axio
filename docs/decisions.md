@@ -695,6 +695,14 @@ required, a skipped one counts as passed, and `gate` has been required with them
   ships. The second one, with local voice, and the voice trial run for
   voice code, for what builds it, for any path on no list and after the
   merge. A test finds voice code that is missing from the list.
+- **One round on the Mac.** Changed 30 December 2026. The Mac ran all
+  Desktop tests twice, the second time with the interface of Linux and
+  Windows, which test it themselves. That took 2.8 of 10.9 minutes. The
+  second round follows the rule for the second variant: it runs after a
+  merge, daily, with the label `full`, in the rehearsal and the release,
+  and in a pull request that needs a Mac and changes voice code. By hand
+  `./desktop/check.sh` still runs both rounds. The window trials, the
+  voice trial and the launch check run whenever a Mac does.
 - **One gate.** The job `gate` reports on every pull request. GitHub counts
   a skipped job as passed, so the gate compares each job with what
   classification asked for. It is red if a job on Linux or Windows failed,
