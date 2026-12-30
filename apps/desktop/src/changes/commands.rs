@@ -80,7 +80,7 @@ impl Axio {
             Command::ReviewCommit(_) => unreachable!(),
             Command::IndexFile(target) => self.review_file((*target).clone(), window, cx),
             Command::Lines => self.open_changed_lines(window, cx),
-            Command::CommitStaged => self.open_picker(crate::Command::Changes(cmd), window, cx),
+            Command::CommitStaged => self.open_commit_message(window, cx),
             Command::AddPatch(target) => {
                 if !self.confirming && !self.work().expanded && self.index != 0 {
                     let block = self.project().patch_context(self.index, &target);

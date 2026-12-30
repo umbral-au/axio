@@ -1,5 +1,54 @@
 //! Move a prompt between open chats without sending or changing their sessions.
-use super::*;
+use crate::*;
+use gpui::Div;
+use picker::{Entry, List, Rows, list::Place};
+use std::{borrow::Cow, sync::Arc};
+
+/// The chats of this project that can take the draft on screen.
+pub(crate) struct MoveDraft;
+
+impl List for MoveDraft {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Move draft to another chat".into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (4, "Search chats")
+    }
+
+    fn keys(&self) -> &'static str {
+        "Picker DraftPicker"
+    }
+
+    fn nothing(&self, rows: &Rows, _: &Axio) -> &'static str {
+        if rows.entries.is_empty() {
+            "Open another idle chat with an empty prompt in this project."
+        } else {
+            "Try a shorter search or clear the field."
+        }
+    }
+
+    // Held Return from Commands must not move a draft.
+    fn choice(&self, rows: &Rows) -> Option<Command> {
+        rows.command().filter(|_| !rows.untouched())
+    }
+
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Move draft")
+    }
+
+    fn leads_on(&self) -> bool {
+        false
+    }
+
+    fn add(&self, place: Place, to: Div, app: &Axio, _: &mut Context<Axio>) -> Div {
+        let empty = app.picker.as_ref().is_none_or(|p| p.entries.is_empty());
+        if place != Place::Note || empty {
+            return to;
+        }
+        to.child(ui::muted("Empty prompts in this project · Type or select a chat").truncate())
+    }
+}
 
 pub struct DraftTarget {
     project: usize,
@@ -24,38 +73,41 @@ impl DraftTarget {
     }
 }
 
-impl Picker {
-    pub(super) fn draft_targets(index: usize, project: &Project, revision: u64) -> Self {
-        let mut picker = Self {
-            moving_draft: true,
-            ..Default::default()
-        };
-        let chats = &project.work.chats;
-        for (target, label) in ui::chat_names(chats).into_iter().enumerate() {
-            let chat = &chats[target];
-            if target == project.selected || !chat.draft_idle() || chat.has_draft() {
-                continue;
-            }
-            let row = DraftTarget {
-                project: index,
-                source: project.chat().queue_version.clone(),
-                revision,
-                target,
-                owner: chat.queue_version.clone(),
-                choice: chat.agent.choice.clone(),
-            };
-            picker.entries.push(Entry::new(
-                label,
-                &chat.agent.choice.label(),
-                Command::Prompt(prompt::Command::MoveDraftTo(Arc::new(row))),
-            ));
+fn targets(index: usize, project: &Project, revision: u64) -> Rows {
+    let mut rows = Rows::default();
+    let chats = &project.work.chats;
+    for (target, label) in ui::chat_names(chats).into_iter().enumerate() {
+        let chat = &chats[target];
+        if target == project.selected || !chat.draft_idle() || chat.has_draft() {
+            continue;
         }
-        picker.search("");
-        picker
+        let row = DraftTarget {
+            project: index,
+            source: project.chat().queue_version.clone(),
+            revision,
+            target,
+            owner: chat.queue_version.clone(),
+            choice: chat.agent.choice.clone(),
+        };
+        rows.entries.push(Entry::new(
+            label,
+            &chat.agent.choice.label(),
+            Command::Prompt(prompt::Command::MoveDraftTo(Arc::new(row))),
+        ));
     }
+    rows
 }
 
 impl Axio {
+    pub fn choose_draft_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut back) = self.leave_list(window, cx) else {
+            return;
+        };
+        back.restore = Some(self.editor.view.focus_handle(cx));
+        let rows = targets(self.index, self.project(), self.editor.revision());
+        self.show_rows(MoveDraft, rows, "", back, window, cx);
+    }
+
     pub fn can_move_draft(&self) -> bool {
         let p = self.project();
         self.project_composer()
@@ -66,11 +118,11 @@ impl Axio {
     }
 
     pub fn current_transfer(&self, row: &Arc<DraftTarget>) -> bool {
-        self.picker.as_ref().is_some_and(|picker| {
-            picker.moving_draft
-                && picker.query.as_ref() == Some(&self.field.text().trim().to_lowercase())
-                && picker.matches.iter().any(|&i| {
-                    matches!(&picker.entries[i].command,
+        let shown = self.picker.as_ref().and_then(|p| p.shown::<MoveDraft>());
+        shown.is_some_and(|(_, rows)| {
+            rows.query.as_ref() == Some(&self.field.text().trim().to_lowercase())
+                && rows.matches.iter().any(|&i| {
+                    matches!(&rows.entries[i].command,
                     Command::Prompt(prompt::Command::MoveDraftTo(item)) if Arc::ptr_eq(item, row))
                 })
         })
@@ -118,7 +170,8 @@ fn move_draft_filters_unavailable_chats_and_keeps_sidebar_names() {
     p.new_chat();
     p.chat_mut().title = "Lagoon".into();
     p.choose_chat(0);
-    let mut list = Picker::draft_targets(1, &p, 12);
+    let mut list = picker::Picker::with(MoveDraft, targets(1, &p, 12));
+    list.search("");
     assert_eq!(
         list.entries
             .iter()

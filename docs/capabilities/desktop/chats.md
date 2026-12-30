@@ -62,7 +62,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       an empty prompt. Preserve the cursor and undo history. Keep each
       chat's settings and follow-ups in place. Refuse stale choices,
       keep recovery age and priority, and never send during the move.
-- **Verification for 43.** [Picker tests](../../../apps/desktop/src/picker/transfer.rs)
+- **Verification for 43.** [Picker tests](../../../apps/desktop/src/chats/move_draft.rs)
   cover duplicate names, eligibility and deliberate selection.
   [Project tests](../../../apps/desktop/src/project.rs) check whitespace, titles
   and queued messages. [Recovery tests](../../../apps/desktop/src/drafts/tests.rs)

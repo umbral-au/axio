@@ -90,7 +90,7 @@ impl Name {
     }
 }
 
-#[cfg(feature = "window-trial")]
+#[cfg(feature = "navigation-trial")]
 impl Picker {
     pub(crate) fn task_error(&self) -> Option<&(String, &'static str)> {
         let (list, _) = self.shown::<Name>()?;
