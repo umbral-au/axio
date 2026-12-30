@@ -541,9 +541,14 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(second.is_some() && second != first);
     press_approve(handle, cx, false, 1);
     assert_eq!(question(handle, cx), second, "an old press approved it");
-    // The button that had the keyboard is gone, so the prompt has it now.
+    // The button that had the keyboard is gone, so the prompt has it now. An
+    // empty one has nothing to send, and Shift+Enter makes a new line there.
+    let text = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.editor.text()).unwrap();
     hold(handle, cx, "enter", 0);
     assert_eq!(question(handle, cx), second, "the button kept the keyboard");
+    assert_eq!(text(cx), "", "Enter made a new line");
+    hold(handle, cx, "shift-enter", 0);
+    assert_eq!(question(handle, cx), second, "Shift+Enter approved it");
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.editor.text(), "\n");
