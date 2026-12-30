@@ -176,3 +176,44 @@ fn the_speech_model_address_is_stable() {
         "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf"
     );
 }
+
+#[test]
+fn event_names_round_trip_including_words_from_a_newer_sender() {
+    use super::event::EventName;
+    use super::event::EventName::*;
+    for (word, expected) in [
+        ("turn.started", TurnStarted),
+        ("step.started", StepStarted),
+        ("item.started", ItemStarted),
+        ("item.updated", ItemUpdated),
+        ("item.delta", ItemDelta),
+        ("item.completed", ItemCompleted),
+        ("step.usage", StepUsage),
+        ("step.retrying", StepRetrying),
+        ("turn.ended", TurnEnded),
+        ("result", Result),
+        ("settings", Settings),
+        ("instructions", Instructions),
+        ("resume.files", ResumeFiles),
+        ("compaction.started", CompactionStarted),
+        ("compaction.completed", CompactionCompleted),
+        ("tool.refused", ToolRefused),
+        ("desktop.review", DesktopReview),
+        ("desktop.question", DesktopQuestion),
+        ("request.withdrawn", RequestWithdrawn),
+        ("agent.starting", AgentStarting),
+        ("agent.ready", AgentReady),
+        ("agent.can", AgentCan),
+        ("agent.plan", AgentPlan),
+        ("agent.waiting", AgentWaiting),
+        ("agent.usage", AgentUsage),
+        ("agent.limit", AgentLimit),
+        ("agent.notice", AgentNotice),
+        ("agent.delivery", AgentDelivery),
+        ("future.event", Unknown("future.event")),
+        ("", Unknown("")),
+    ] {
+        assert_eq!(EventName::parse(word), expected);
+        assert_eq!(expected.name(), word);
+    }
+}

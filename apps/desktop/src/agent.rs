@@ -2,6 +2,7 @@
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
 use crate::pictures::{Message, Picture};
+use axio_protocol::event::EventName;
 use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
@@ -538,10 +539,10 @@ impl Answer {
     }
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
-        let kind = v["type"].as_str().ok_or(())?;
+        let kind = EventName::parse(v["type"].as_str().ok_or(())?);
         // Nothing follows an open question but its answer or the end of the
         // turn, which another program can stop.
-        if self.outcome.is_some() || (self.review.is_some() && kind != "turn.ended") {
+        if self.outcome.is_some() || (self.review.is_some() && kind != EventName::TurnEnded) {
             return Err(());
         }
         // Whatever comes next, the wait the notice describes is over.
@@ -550,14 +551,14 @@ impl Answer {
             self.status = "Thinking";
         }
         match kind {
-            "turn.started" => {
+            EventName::TurnStarted => {
                 if v["version"] != VERSION || self.session.is_some() {
                     return Err(());
                 }
                 self.session = Some(session(&v).ok_or(())?);
                 self.status = "Thinking";
             }
-            "item.delta" if v["kind"] == "message" => {
+            EventName::ItemDelta if v["kind"] == "message" => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -578,7 +579,7 @@ impl Answer {
                 }
                 self.status = "Responding";
             }
-            "item.completed" if v["item"]["type"] == "message" => {
+            EventName::ItemCompleted if v["item"]["type"] == "message" => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -593,7 +594,7 @@ impl Answer {
                     self.join();
                 }
             }
-            "item.started" if v["item"]["type"] == "tool_call" => {
+            EventName::ItemStarted if v["item"]["type"] == "tool_call" => {
                 let name = match v["item"]["name"].as_str() {
                     Some("read_file") => "Read file",
                     Some("find_files") => "Find files",
@@ -614,7 +615,7 @@ impl Answer {
                     self.unlisted.push(id);
                 }
             }
-            "item.started" if v["item"]["type"] == "web_search" => {
+            EventName::ItemStarted if v["item"]["type"] == "web_search" => {
                 self.status = "Searching the web";
                 let id = v["id"].as_u64().ok_or(())?;
                 if self.tools.len() < STEPS {
@@ -627,7 +628,7 @@ impl Answer {
                     self.unlisted.push(id);
                 }
             }
-            "item.completed" if v["item"]["type"] == "web_search" => {
+            EventName::ItemCompleted if v["item"]["type"] == "web_search" => {
                 let (id, item) = (v["id"].as_u64().ok_or(())?, &v["item"]);
                 // It runs in the next reply, which has a step for it.
                 if item["status"] == "later" {
@@ -655,7 +656,7 @@ impl Answer {
                 self.status = "Thinking";
             }
             // The arguments are complete only once the call is.
-            "item.completed" if v["item"]["type"] == "tool_call" => {
+            EventName::ItemCompleted if v["item"]["type"] == "tool_call" => {
                 let id = v["id"].as_u64().ok_or(())?;
                 let name = v["item"]["name"].as_str().unwrap_or_default();
                 let arguments: Value =
@@ -682,7 +683,7 @@ impl Answer {
                     };
                 }
             }
-            "desktop.review" => {
+            EventName::DesktopReview => {
                 if self.session.is_none() || self.ended.is_some() {
                     return Err(());
                 }
@@ -696,7 +697,7 @@ impl Answer {
                 self.last_request = next;
                 self.status = "Needs you";
             }
-            "item.completed" if v["item"]["type"] == "tool_result" => {
+            EventName::ItemCompleted if v["item"]["type"] == "tool_result" => {
                 let item = &v["item"];
                 let call = item["call_id"].as_str().ok_or(())?;
                 if matches!(
@@ -747,7 +748,7 @@ impl Answer {
                 self.status = "Thinking";
             }
             // It comes just before the call's result.
-            "tool.refused" => {
+            EventName::ToolRefused => {
                 let call = v["call_id"].as_str().ok_or(())?;
                 if let Some(step) = self
                     .tools
@@ -761,7 +762,7 @@ impl Answer {
             }
             // A reply that is sent again voids its text and the calls it
             // had started, which never ran. Earlier replies stand.
-            "step.retrying" => {
+            EventName::StepRetrying => {
                 let void = v["discarded"].as_array().ok_or(())?;
                 let gone = |id: u64| void.iter().any(|v| v.as_u64() == Some(id));
                 self.tools.retain(|s| !gone(s.id));
@@ -771,11 +772,11 @@ impl Answer {
                 self.status = retrying(v["attempt"].as_u64());
                 self.notice = wait(&v, !void.is_empty());
             }
-            "compaction.started" => {
+            EventName::CompactionStarted => {
                 self.status = "Compacting";
                 self.notice = "Summarizing earlier messages to free up context.".into();
             }
-            "turn.ended" => {
+            EventName::TurnEnded => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -786,7 +787,7 @@ impl Answer {
                     self.status = "Thinking";
                 }
             }
-            "result" => {
+            EventName::Result => {
                 if v["version"] != VERSION
                     || self.ended.is_none()
                     || self.ended.as_deref() != v["turn_outcome"].as_str()

@@ -9,6 +9,7 @@ use std::io::{self, BufRead, BufReader};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use axio_protocol::event::EventName;
 use axio_runtime::places::Places;
 use axio_runtime::runs::{self, Seen, State};
 use serde_json::{Value, json};
@@ -152,42 +153,45 @@ fn read(record: impl BufRead) -> Read {
         };
         let item = &event["item"];
         let call = || item["call_id"].as_str().unwrap_or_default().to_owned();
-        match (event["type"].as_str(), item["type"].as_str()) {
-            (Some("item.started" | "item.completed"), Some("tool_call")) => {
+        match (
+            event["type"].as_str().map(EventName::parse),
+            item["type"].as_str(),
+        ) {
+            (Some(EventName::ItemStarted | EventName::ItemCompleted), Some("tool_call")) => {
                 names.insert(call(), tool(&item["name"]));
                 read.doing = Doing::Model;
             }
-            (Some("item.started"), Some("tool_result")) => calls.push(call()),
-            (Some("item.completed"), Some("tool_result")) => {
+            (Some(EventName::ItemStarted), Some("tool_result")) => calls.push(call()),
+            (Some(EventName::ItemCompleted), Some("tool_result")) => {
                 let call = call();
                 calls.retain(|other| *other != call);
             }
-            (Some("item.started"), Some("agent_step")) => {
+            (Some(EventName::ItemStarted), Some("agent_step")) => {
                 let step = event["id"].to_string();
                 names.insert(step.clone(), kind(&item["kind"]));
                 calls.push(step);
             }
-            (Some("item.completed"), Some("agent_step")) => {
+            (Some(EventName::ItemCompleted), Some("agent_step")) => {
                 let step = event["id"].to_string();
                 calls.retain(|other| *other != step);
             }
-            (Some("compaction.started"), _) => read.doing = Doing::Compaction,
-            (Some("step.retrying"), _) => read.doing = Doing::Retry,
-            (Some("turn.ended" | "result"), _) => read.doing = Doing::End,
-            (Some("desktop.review"), _) => {
+            (Some(EventName::CompactionStarted), _) => read.doing = Doing::Compaction,
+            (Some(EventName::StepRetrying), _) => read.doing = Doing::Retry,
+            (Some(EventName::TurnEnded | EventName::Result), _) => read.doing = Doing::End,
+            (Some(EventName::DesktopReview), _) => {
                 let tool = match event["tool"].as_str() {
                     Some("agent") => kind(&event["kind"]),
                     _ => tool(&event["tool"]),
                 };
                 read.asked = ask(tool, "asks to use a tool");
             }
-            (Some("desktop.question"), _) => read.asked = ask(None, "asks you a question"),
-            (Some("request.withdrawn"), _) => {
+            (Some(EventName::DesktopQuestion), _) => read.asked = ask(None, "asks you a question"),
+            (Some(EventName::RequestWithdrawn), _) => {
                 let request = event["request"].as_u64();
                 read.asked.take_if(|asked| Some(asked.request) == request);
             }
-            (Some("agent.starting"), _) => read.doing = Doing::Start,
-            (Some("agent.waiting"), _) => read.doing = Doing::Background,
+            (Some(EventName::AgentStarting), _) => read.doing = Doing::Start,
+            (Some(EventName::AgentWaiting), _) => read.doing = Doing::Background,
             _ => read.doing = Doing::Model,
         }
     }

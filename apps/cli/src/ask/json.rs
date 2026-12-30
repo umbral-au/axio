@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use axio_core::{Event, Item, Kind, Reason, Status, Stop};
+use axio_protocol::event::EventName;
 use axio_runtime::files::ResumeSummary;
 use axio_runtime::instructions::Instructions;
 use axio_runtime::provider::{self, Retry};
@@ -60,7 +61,7 @@ pub(super) fn settings(notices: &[String], loaded: &Loaded) -> Value {
         .map(|entry| json!({ "file": entry.file, "key": entry.key, "value": entry.value }))
         .collect();
     json!({
-        "type": "settings",
+        "type": EventName::Settings.name(),
         "notices": notices,
         "trusted": project.then_some(loaded.trusted()),
         "not_applied": not_applied,
@@ -93,7 +94,7 @@ pub(super) fn instructions(found: &Instructions) -> Value {
             })
         })
         .collect();
-    json!({"type": "instructions", "files": files, "skipped": skipped})
+    json!({"type": EventName::Instructions.name(), "files": files, "skipped": skipped})
 }
 
 /// Token counts, or null when no reply reported any. A count no reply
@@ -119,7 +120,7 @@ pub(super) fn resume_files(root: &Path, summary: &ResumeSummary) -> Value {
         paths.iter().map(|path| display_path(root, path)).collect()
     };
     json!({
-        "type": "resume.files",
+        "type": EventName::ResumeFiles.name(),
         "intact": map(&summary.intact),
         "changed_outside": map(&summary.changed_outside),
         "removed_outside": map(&summary.removed_outside),
@@ -131,7 +132,7 @@ pub(super) fn resume_files(root: &Path, summary: &ResumeSummary) -> Value {
 /// One reply's usage and cost, after the items of its step.
 pub(super) fn step_usage(step: u32, spent: &Spent) -> Value {
     json!({
-        "type": "step.usage",
+        "type": EventName::StepUsage.name(),
         "step": step,
         "purpose": spent.purpose,
         "usage": usage(spent.usage),
@@ -149,7 +150,7 @@ pub(super) fn step_usage(step: u32, spent: &Spent) -> Value {
 /// them is superseded.
 pub(super) fn step_retrying(step: u32, purpose: &str, retry: &Retry, discarded: &[u32]) -> Value {
     json!({
-        "type": "step.retrying",
+        "type": EventName::StepRetrying.name(),
         "step": step,
         "purpose": purpose,
         "attempt": retry.attempt,
@@ -187,7 +188,7 @@ pub(super) fn compaction(report: &Report) -> Value {
         (Err(Uncompacted::Stopped), None) => ("interrupted", None, None),
     };
     json!({
-        "type": "compaction.completed",
+        "type": EventName::CompactionCompleted.name(),
         "step": report.step,
         "automatic": true,
         "trigger": report.trigger.name(),
@@ -298,19 +299,21 @@ pub(super) fn shorten(event: &mut Value) {
 pub(super) fn event(event: Event<'_>, session: &str) -> Option<Value> {
     Some(match event {
         Event::TurnStarted => json!({
-            "type": "turn.started",
+            "type": EventName::TurnStarted.name(),
             "version": VERSION,
             "experimental": true,
             "session": session,
         }),
-        Event::StepStarted { step } => json!({ "type": "step.started", "step": step }),
+        Event::StepStarted { step } => {
+            json!({ "type": EventName::StepStarted.name(), "step": step })
+        }
         Event::ItemStarted { id, item: started } => json!({
-            "type": "item.started",
+            "type": EventName::ItemStarted.name(),
             "id": id.get(),
             "item": item(started),
         }),
         Event::ItemDelta { id, kind, delta } => json!({
-            "type": "item.delta",
+            "type": EventName::ItemDelta.name(),
             "id": id.get(),
             "kind": kind_name(kind),
             "delta": delta,
@@ -320,13 +323,13 @@ pub(super) fn event(event: Event<'_>, session: &str) -> Option<Value> {
             item: completed,
             stop,
         } => json!({
-            "type": "item.completed",
+            "type": EventName::ItemCompleted.name(),
             "id": id.get(),
             "item": item(completed),
             "stop": stop.map(stop_name),
         }),
         Event::TurnEnded { outcome } => json!({
-            "type": "turn.ended",
+            "type": EventName::TurnEnded.name(),
             "outcome": outcome_name(outcome),
             "stop": outcome.err().map(stop_name),
         }),

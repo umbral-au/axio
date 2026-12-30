@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdict};
 use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, StopToken, Turn};
+use axio_protocol::event::EventName;
 use axio_protocol::exit;
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
@@ -1145,7 +1146,7 @@ impl Host<'_> {
                 if self.json {
                     let _ = self.replied();
                     let _ = self.out.line(&json!({
-                        "type": "compaction.started",
+                        "type": EventName::CompactionStarted.name(),
                         "step": step,
                         "automatic": true,
                         "trigger": trigger.name(),
@@ -1329,7 +1330,7 @@ impl Host<'_> {
         if self.json {
             let _ = self.replied();
             let _ = self.out.line(&json!({
-                "type": "tool.refused",
+                "type": EventName::ToolRefused.name(),
                 "call_id": call_id,
                 "tool": tool,
                 "decision": verdict.decision.as_str(),
@@ -1389,7 +1390,7 @@ impl Host<'_> {
             (outcome, _) => json::outcome_name(outcome),
         };
         json!({
-            "type": "result",
+            "type": EventName::Result.name(),
             "version": json::VERSION,
             "outcome": name,
             "stop": outcome.err().map(json::stop_name),

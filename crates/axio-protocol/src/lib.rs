@@ -2,6 +2,7 @@
 //! decisions, file access and handling of unknown or malformed input.
 
 pub mod answer;
+pub mod event;
 pub mod folder;
 pub mod model;
 pub mod picture;
