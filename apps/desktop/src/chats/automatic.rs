@@ -100,9 +100,9 @@ impl Listing {
 }
 
 impl Found {
-    fn apply(self, p: &mut Project) {
+    fn apply(self, p: &mut Project) -> bool {
         if self.job.cancel.load(Ordering::Relaxed) || p.root != self.job.root {
-            return;
+            return false;
         }
         p.history.listing = None;
         p.history.retry = self.page.is_none() || self.organized.is_none();
@@ -112,6 +112,7 @@ impl Found {
         if let Some(page) = self.page {
             p.history.catalog = Some(page);
         }
+        true
     }
 }
 
@@ -128,8 +129,10 @@ impl Axio {
             cx.spawn(async move |this, cx| {
                 let found = task.await;
                 let _ = this.update(cx, |app, cx| {
-                    if let Some(p) = app.projects.get_mut(i) {
-                        found.apply(p);
+                    if app.projects.get_mut(i).is_some_and(|p| found.apply(p)) {
+                        if app.layout.sidebar {
+                            app.chat_browser.keep_place();
+                        }
                         cx.notify();
                     }
                 });

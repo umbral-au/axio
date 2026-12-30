@@ -89,7 +89,59 @@ pub async fn resume_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.recent.len(), 1);
         })
         .unwrap();
+    keep_place(handle, cx).await;
     eprintln!("Resume all passed.");
+}
+
+// Let the first project answer again while reading further down the second.
+async fn keep_place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::draw;
+    handle
+        .update(cx, |app, _, _| {
+            app.projects[1].history.catalog = None;
+            app.projects[2]
+                .work
+                .chats
+                .extend((0..60).map(|_| crate::project::Chat::default()));
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            w.focus(&app.chat_browser.focus, cx);
+            w.focus_next(cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, _, _| {
+            app.chat_browser.scroll.scroll_to_top_of_item(12)
+        })
+        .unwrap();
+    draw(handle, cx);
+    let (focus, top, rows) = handle
+        .update(cx, |app, w, cx| {
+            let scroll = &app.chat_browser.scroll;
+            let here = (
+                w.focused(cx).unwrap(),
+                scroll.top_item(),
+                scroll.children_count(),
+            );
+            assert_eq!(here.1, 12);
+            app.list_chats(1, cx);
+            here
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, _| {
+            let scroll = &app.chat_browser.scroll;
+            assert!(scroll.children_count() > rows);
+            assert_eq!(scroll.top_item(), top + (scroll.children_count() - rows));
+            assert!(focus.is_focused(w));
+            assert_eq!(app.editor.text(), "still typing");
+        })
+        .unwrap();
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -104,6 +156,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.index
         })
         .unwrap();
+    super::interaction::draw(handle, cx);
     let focus = handle
         .update(cx, |app, w, cx| {
             w.focus(&app.chat_browser.focus, cx);
