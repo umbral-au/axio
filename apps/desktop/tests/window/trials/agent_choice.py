@@ -1,7 +1,6 @@
 import shlex
-import subprocess
 import sys
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 20
 UNIX_ONLY = True
@@ -32,9 +31,9 @@ case "$1" in
 esac
 """)
         program.chmod(0o700)
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", cove, "--test-agent-choice"], cwd=ctx.root,
-                         env=dict(ctx.env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_AGENTS=str(programs)),
-                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", cove, "--test-agent-choice"], cwd=ctx.root,
+                    env=dict(ctx.env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_AGENTS=str(programs)),
+                    timeout=90)
     verify(run)
     if b"Agent choice passed." not in run.stdout:
         sys.exit("The trial of choosing an agent did not finish.")
