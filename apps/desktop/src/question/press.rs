@@ -1,5 +1,5 @@
 //! When a press of a key or the mouse began, and whether it is a new one.
-use gpui::{App, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
+use gpui::{App, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent, MouseButton};
 use std::time::{Duration, Instant};
 
 mod mouse;
@@ -162,6 +162,7 @@ impl Press {
     }
 
     fn down(&mut self, name: &str, at: Instant) {
+        let mouse = self.mouse.meets_key();
         let just_now = |last: Option<Instant>| last.is_some_and(|last| at - last < TAP / 4);
         if name == "tab" {
             let before = self.tab.replace(at);
@@ -210,7 +211,7 @@ impl Press {
         self.began = Some(Began {
             key,
             at,
-            answers: !again && !waits && !close,
+            answers: !again && !waits && !close && !mouse,
             sends: down == Down::New,
         });
     }
@@ -228,6 +229,7 @@ impl Press {
             self.tab_back = false;
         }
         let Some(key) = Self::key(name) else { return };
+        self.mouse.meets_key();
         if key == Self::RETURN {
             self.long.up(at);
         }
@@ -248,6 +250,7 @@ impl Press {
         self.back = [Some(at); 2];
         self.ended = [false; 2];
         self.began = None;
+        self.mouse = Default::default();
         self.tab_back = self.x11;
         // Another app can get the release, so nothing is known to be down.
         self.long = Long {
@@ -287,8 +290,8 @@ pub fn follow_keys(cx: &mut App) {
 pub fn followed<E: InteractiveElement>(view: E) -> E {
     view.capture_key_down(|event: &KeyDownEvent, _, cx| {
         let press = cx.default_global::<Press>();
-        // A key that comes into a click ends it.
-        press.mouse = Default::default();
+        // `follow_keys` does not see the shortcuts with Command.
+        press.mouse.meets_key();
         if event.is_held {
             press.repeated();
         }
@@ -303,6 +306,9 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
         press.clicked = false;
         press.mouse.down(event, to_front, Instant::now());
     })
+    .capture_any_mouse_up(mouse::came_up)
+    // After a key, GPUI says that the pointer is over nothing.
+    .on_mouse_up_out(MouseButton::Left, mouse::came_up)
     .on_modifiers_changed(|event, _, cx| {
         // So this has to do for the Return that was down with it.
         if cfg!(target_os = "macos") && !event.modifiers.platform {

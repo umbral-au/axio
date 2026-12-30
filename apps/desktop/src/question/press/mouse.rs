@@ -1,6 +1,6 @@
 //! The press of the mouse behind a click, and what may answer a question.
 use super::Press;
-use gpui::{App, ClickEvent, ElementId, MouseButton, MouseDownEvent};
+use gpui::{App, ClickEvent, ElementId, MouseButton, MouseDownEvent, MouseUpEvent, Window};
 use std::time::Instant;
 
 /// The mouse button that went down last.
@@ -8,8 +8,10 @@ use std::time::Instant;
 pub(super) struct Mouse {
     // When it went down, if that press can be an answer.
     at: Option<Instant>,
-    // The control it went down on.
+    // The answer it went down on.
     on: Option<ElementId>,
+    // Whether the left one is down still.
+    down: bool,
 }
 
 impl Mouse {
@@ -20,17 +22,35 @@ impl Mouse {
         *self = Self {
             at: (single && !to_front).then_some(at),
             on: None,
+            down: event.button == MouseButton::Left,
         };
     }
 
-    // The press that is down now went down on this control.
-    fn down_on(&mut self, control: &ElementId) -> Option<Instant> {
-        self.on = Some(control.clone());
-        self.at
+    pub(super) fn up(&mut self, event: &MouseUpEvent) {
+        self.down &= event.button != MouseButton::Left;
+    }
+
+    // A key went down or came up. Nobody can tell which of two presses at once
+    // was meant, so that of the mouse is no answer any more. Says whether it is
+    // down on one, and then the key is none either.
+    pub(super) fn meets_key(&mut self) -> bool {
+        self.at = None;
+        self.down && self.on.is_some()
     }
 }
 
 impl Press {
+    // The press that is down now went down on this control, and a key that is
+    // down too is no answer any more. A click that is over before the key comes
+    // up is one: that key can belong to something else.
+    fn down_on(&mut self, control: &ElementId) -> Option<Instant> {
+        if let Some(began) = &mut self.began {
+            began.answers = false;
+        }
+        self.mouse.on = Some(control.clone());
+        self.mouse.at
+    }
+
     // When the press behind a click on this control began, if that can be an
     // answer. It is one only once.
     fn start(&mut self, event: &ClickEvent, control: &ElementId) -> Option<Instant> {
@@ -40,7 +60,7 @@ impl Press {
             // the click comes when a newer one ends there. Letting go of any
             // button ends in a click if the left one is down.
             ClickEvent::Mouse(_) => {
-                let Mouse { at, on } = std::mem::take(&mut self.mouse);
+                let Mouse { at, on, .. } = std::mem::take(&mut self.mouse);
                 let single = event.standard_click() && event.click_count() == 1;
                 let here = on.is_some_and(|on| on == *control);
                 at.filter(|_| single && here && !event.first_focus())
@@ -59,16 +79,21 @@ pub fn began(event: &ClickEvent, control: &ElementId, cx: &mut App) -> Option<In
     cx.default_global::<Press>().start(event, control)
 }
 
+/// The mouse came up, wherever that was.
+pub(super) fn came_up(event: &MouseUpEvent, _: &mut Window, cx: &mut App) {
+    cx.default_global::<Press>().mouse.up(event);
+}
+
 /// The mouse went down on `control`. Says when, if that can be an answer.
 pub fn mouse_went_down(control: &ElementId, cx: &mut App) -> Option<Instant> {
-    cx.default_global::<Press>().mouse.down_on(control)
+    cx.default_global::<Press>().down_on(control)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::question::counts;
-    use gpui::{KeyboardClickEvent, MouseClickEvent, MouseUpEvent, TouchClickEvent};
+    use gpui::{KeyboardClickEvent, MouseClickEvent, TouchClickEvent};
     use std::time::Duration;
 
     #[test]
@@ -100,14 +125,14 @@ mod tests {
         let mut press = Press::default();
         assert_eq!(press.start(&single, &run), None, "no press at all");
         press.mouse.down(&down(1), false, at(5));
-        assert_eq!(press.mouse.down_on(&run), Some(at(5)));
+        assert_eq!(press.down_on(&run), Some(at(5)));
         let began = press.start(&single, &run);
         assert_eq!(began, Some(at(5)), "when it came up");
         let again = press.start(&single, &run);
         assert_eq!(again, None, "one press answered twice");
         let mut ends = |event: MouseDownEvent, to_front, click: &ClickEvent| {
             press.mouse.down(&event, to_front, at(1000));
-            press.mouse.down_on(&run);
+            press.down_on(&run);
             press.start(click, &run)
         };
         assert_eq!(ends(down(1), false, &single), Some(at(1000)));
@@ -129,10 +154,10 @@ mod tests {
         // the button or on another one, and ends on the first.
         for elsewhere in [None, Some(&discard)] {
             press.mouse.down(&down(1), false, at(1100));
-            press.mouse.down_on(&run);
+            press.down_on(&run);
             press.mouse.down(&down(1), false, at(2000));
             if let Some(other) = elsewhere {
-                press.mouse.down_on(other);
+                press.down_on(other);
             }
             let began = press.start(&single, &run);
             assert_eq!(began, None, "it began elsewhere: {elsewhere:?}");
@@ -144,6 +169,48 @@ mod tests {
         press.down("enter", at(2000));
         press.up("enter", at(2090));
         assert_eq!(press.start(&key, &run), Some(at(2000)));
+
+        // Both at once. The one that comes into the other ends it.
+        let comes_up = |press: &mut Press| {
+            press.mouse.up(&MouseUpEvent::default());
+            press.start(&single, &run)
+        };
+        for (n, held) in [450, 90].into_iter().enumerate() {
+            let from = 10_000 * (n as u64 + 1);
+            press.down("space", at(from));
+            press.mouse.down(&down(1), false, at(from + held - 10));
+            press.down_on(&run);
+            press.up("space", at(from + held));
+            assert_eq!(press.start(&key, &run), None, "{held}: the key");
+            assert_eq!(comes_up(&mut press), None, "{held}: the mouse");
+        }
+        press.mouse.down(&down(1), false, at(30_000));
+        press.down_on(&run);
+        for from in [30_200, 30_600] {
+            press.down("space", at(from));
+            press.up("space", at(from + 90));
+            assert_eq!(press.start(&key, &run), None, "the mouse is still down");
+        }
+        assert_eq!(comes_up(&mut press), None, "keys came into it");
+        // Not where the mouse is down on nothing, or came up beside the button.
+        for beside in [true, false] {
+            let from = if beside { 40_000 } else { 50_000 };
+            press.mouse.down(&down(1), false, at(from));
+            if !beside {
+                press.down_on(&run);
+                press.mouse.up(&MouseUpEvent::default());
+            }
+            press.down("space", at(from + 200));
+            press.up("space", at(from + 290));
+            assert_eq!(press.start(&key, &run), Some(at(from + 200)), "{beside}");
+        }
+        // A whole click while a key is down, which is no answer after it.
+        press.down("space", at(60_000));
+        press.mouse.down(&down(1), false, at(60_100));
+        press.down_on(&run);
+        assert_eq!(comes_up(&mut press), Some(at(60_100)));
+        press.up("space", at(60_200));
+        assert_eq!(press.start(&key, &run), None, "the key after a click");
 
         // Nothing says when a finger came down. It can be before the question
         // was there long enough.
