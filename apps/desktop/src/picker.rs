@@ -1082,7 +1082,9 @@ impl Axio {
                 picker.entries.push(Entry::new(
                     "Undo project replacement".into(),
                     "Unsaved edits",
-                    Command::ProjectEdit(search::replace::Action::Undo(batch.clone())),
+                    Command::ProjectSearch(search::Command::Edit(search::replace::Action::Undo(
+                        batch.clone(),
+                    ))),
                 ));
             }
             if let Some(target) = self.line_target() {

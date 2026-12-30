@@ -3,7 +3,7 @@
 //! what each command does differently.
 use crate::keys::Region;
 use crate::project::Dock;
-use crate::{Axio, Command, search};
+use crate::{Axio, Command};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -111,7 +111,7 @@ impl Command {
         Rules {
             list: match self {
                 Command::CancelField | Command::Close => OnList::Ends,
-                Command::Commands | Command::Shortcuts | Command::ProjectEdit(_) => OnList::Stays,
+                Command::Commands | Command::Shortcuts => OnList::Stays,
                 _ => OnList::Closes,
             },
             page: match self {
@@ -136,10 +136,6 @@ impl Command {
                 Command::CancelField => OnField::Stays,
                 _ => OnField::Clears,
             },
-            once: matches!(
-                self,
-                Command::ProjectEdit(search::replace::Action::Apply(_))
-            ),
             ..Rules::default()
         }
     }

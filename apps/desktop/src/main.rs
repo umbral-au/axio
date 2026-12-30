@@ -180,7 +180,6 @@ enum Command {
     Prompt(prompt::Command),
     ProjectSearch(search::Command),
     Commits(commits::Command),
-    ProjectEdit(search::replace::Action),
     Commands,
     Shortcuts,
     Worktrees(worktrees::Command),
@@ -1514,14 +1513,7 @@ impl Axio {
         self.git_check = None;
         self.file_offer.take();
         self.path_drop = None;
-        if matches!(cmd, Command::CancelField)
-            && self
-                .picker
-                .as_ref()
-                .and_then(|p| p.preview.as_ref())
-                .is_some_and(|panel| panel.confirming())
-        {
-            self.cancel_project_review(window, cx);
+        if self.leave_review(&cmd, window, cx) {
             return;
         }
         let own = cmd.of().map(|own| own.ready(self, window, cx));
@@ -1590,7 +1582,6 @@ impl Axio {
             Command::ProjectSearch(cmd) => self.run_search(cmd, window, cx),
             // Picking one ends before this.
             Command::Commits(_) => self.open_commits(window, cx),
-            Command::ProjectEdit(action) => self.project_edit(action, window, cx),
             Command::Commands | Command::Shortcuts => self.open_picker(cmd, window, cx),
             Command::CancelField => self.cancel_field(window, cx),
             Command::HideDock => {

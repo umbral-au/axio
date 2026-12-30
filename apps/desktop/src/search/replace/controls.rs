@@ -47,15 +47,15 @@ impl Panel {
         self.ready.is_some()
     }
     pub fn back(&self) -> Command {
-        Command::ProjectEdit(Action::Back(self.token.clone()))
+        Command::ProjectSearch(search::Command::Edit(Action::Back(self.token.clone())))
     }
     pub fn review(&self) -> Command {
-        Command::ProjectEdit(Action::Review(self.token.clone()))
+        Command::ProjectSearch(search::Command::Edit(Action::Review(self.token.clone())))
     }
     pub fn apply(&self) -> Option<Command> {
-        self.ready
-            .as_ref()
-            .map(|_| Command::ProjectEdit(Action::Apply(self.token.clone())))
+        self.ready.as_ref().map(|_| {
+            Command::ProjectSearch(search::Command::Edit(Action::Apply(self.token.clone())))
+        })
     }
     pub fn warning(&self, partial: bool) -> Option<String> {
         if let Some(first) = self.preview.skipped.first() {
@@ -79,7 +79,7 @@ impl Panel {
             } else {
                 "Select all"
             },
-            Command::ProjectEdit(Action::All(self.token.clone())),
+            Command::ProjectSearch(search::Command::Edit(Action::All(self.token.clone()))),
         )
     }
 }
@@ -119,7 +119,9 @@ impl Picker {
         else {
             return None;
         };
-        Some(Command::ProjectEdit(Action::Start(hit.at.clone())))
+        Some(Command::ProjectSearch(search::Command::Edit(
+            Action::Start(hit.at.clone()),
+        )))
     }
 
     pub fn update_preview(&mut self, value: &str, revision: u64) {
@@ -167,7 +169,10 @@ impl Picker {
                 self.rows.entries.push(Entry::new(
                     format!("{state} {path}. From {before} to {after}"),
                     "",
-                    Command::ProjectEdit(Action::Toggle(panel.token.clone(), panel.rows.len())),
+                    Command::ProjectSearch(search::Command::Edit(Action::Toggle(
+                        panel.token.clone(),
+                        panel.rows.len(),
+                    ))),
                 ));
                 panel.rows.push(Line {
                     path,
@@ -201,7 +206,26 @@ impl Axio {
         }
     }
 
-    pub fn cancel_project_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whether `cmd` only took back the question before the edits.
+    pub fn leave_review(
+        &mut self,
+        cmd: &Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let asked = matches!(cmd, Command::CancelField)
+            && self
+                .picker
+                .as_ref()
+                .and_then(|p| p.preview.as_ref())
+                .is_some_and(|panel| panel.confirming());
+        if asked {
+            self.cancel_project_review(window, cx);
+        }
+        asked
+    }
+
+    fn cancel_project_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = self.picker.as_mut().and_then(|p| p.preview.as_mut()) {
             panel.rows.clear();
             self.update_picker(0, window, cx);
