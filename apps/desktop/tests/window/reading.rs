@@ -68,23 +68,37 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 (app.transcript.view.clone(), at)
             })
             .unwrap();
-        gpui::AnyWindowHandle::from(handle)
-            .update(cx, |_, w, cx| {
-                let position = reader.update(cx, |pane, cx| {
-                    pane.bounds_for_range(at..at, Bounds::default(), w, cx)
-                        .unwrap()
-                        .center()
-                });
-                w.dispatch_event(
-                    PlatformInput::Scroll(ScrollEvent {
-                        position,
-                        delta: ScrollDelta::Pixels(point(px(0.), px(245.))),
-                        ..Default::default()
-                    }),
-                    cx,
-                );
-            })
-            .unwrap();
+        let scroll = |cx: &mut AsyncApp, delta| {
+            gpui::AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| {
+                    let position = reader.update(cx, |pane, cx| {
+                        pane.bounds_for_range(at..at, Bounds::default(), w, cx)
+                            .unwrap()
+                            .center()
+                    });
+                    w.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position,
+                            delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+        };
+        for _ in 0..3 {
+            for (delta, expected, button) in [(4., tail - 4., true), (-4., tail, false)] {
+                scroll(cx, delta);
+                assert_eq!(draw(cx).0, expected);
+                for _ in 0..2 {
+                    let seen = super::clicks::drawn(handle, cx, &"latest-reply".into());
+                    assert_eq!(seen.is_some(), button);
+                    assert_eq!(draw(cx).0, expected, "Latest moved the scroll limit");
+                }
+            }
+        }
+        scroll(cx, 245.);
         handle
             .update(cx, |app, _, cx| {
                 assert!(reading(app, false).0 < tail);
@@ -300,6 +314,19 @@ fn keeps_the_end(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     let mut end = draw(cx).0;
+    let original = handle.read_with(cx, |app, _| app.text_size).unwrap();
+    for scale in [crate::theme::TextSize::read(150).unwrap(), original] {
+        handle
+            .update(cx, |app, _, cx| {
+                app.set_text_size(scale);
+                cx.notify();
+            })
+            .unwrap();
+        let (now, following) = draw(cx);
+        assert!(following, "text scale moved the end out of view");
+        assert_eq!(now > end, scale != original);
+        end = now;
+    }
     for room in [Room::PaneOpens, Room::PromptGrows, Room::Back] {
         handle
             .update(cx, |app, w, cx| {

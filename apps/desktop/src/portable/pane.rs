@@ -96,7 +96,7 @@ impl Pane {
             cx.on_blur(&focus, window, |this, _, cx| {
                 this.state.focused.set(false);
                 this.drag = None;
-                this.state.pressed.set(false);
+                this.state.released();
                 let mut d = this.raw.borrow_mut();
                 d.end_run();
                 d.stamp += 1;
@@ -209,7 +209,7 @@ impl Pane {
         if !d.text.is_char_boundary(i) {
             return;
         }
-        self.state.pressed.set(true);
+        self.state.pressed.set(d.mode == 13);
         let mut anchor = if e.modifiers.shift { d.anchor } else { i };
         let mut end = i;
         if e.click_count >= 3 {
@@ -681,13 +681,13 @@ impl Render for Pane {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
                     this.drag = None;
-                    this.state.pressed.set(false);
+                    this.state.released();
                 }),
             )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, _| {
-                    this.state.pressed.set(false);
+                    this.state.released();
                     let i = this.hit(e.position);
                     if this.drag.take() == Some(i)
                         && this.raw.borrow().range().is_empty()

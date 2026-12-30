@@ -140,9 +140,36 @@ int main(void) {
         [text scrollPoint:NSMakePoint(0, NSHeight(text.frame))];
         CGFloat end = top(view);
         expect(!aboveEnd, "Latest stayed after scrolling to the end");
+        for (int i = 0; i < 3; ++i) {
+            [text scrollPoint:NSMakePoint(0, end-4)];
+            expect(aboveEnd && ![text following] && top(view)==end-4, "four pixels up");
+            [text scrollPoint:NSMakePoint(0, end)];
+            expect(!aboveEnd && [text following] && top(view)==end, "four pixels down");
+        }
+        text.pressed=YES;
+        [text scrollPoint:NSMakePoint(0, end-4)];
+        expect(!aboveEnd, "Latest appeared during a drag");
+        text.pressed=NO;
+        expect(aboveEnd, "Latest did not appear on release");
+        text.pressed=YES;
+        [text scrollPoint:NSMakePoint(0, end)];
+        expect(aboveEnd, "Latest went away during a drag");
+        text.pressed=NO;
+        expect(!aboveEnd, "Latest did not go away on release");
         [many addObject:block(@"p", @[run(@"And more.", 0, nil)], nil)];
         show(view, "chat 1 1", many);
         expect(top(view) > end, "the view did not follow new text at the end");
+
+        NSSize full=scroll.frame.size;
+        axio_transcript_scale(view,1.5);
+        expect([text following] && !aboveEnd, "zoom stopped following");
+        [scroll setFrameSize:NSMakeSize(full.width-200,full.height)];
+        expect([text following] && !aboveEnd, "a wider side panel stopped following");
+        [scroll setFrameSize:NSMakeSize(full.width-200,full.height-100)];
+        expect([text following] && !aboveEnd, "a longer prompt stopped following");
+        [scroll setFrameSize:full];
+        axio_transcript_scale(view,1);
+        expect([text following] && !aboveEnd, "returning to the original size stopped following");
 
         // Reading inside the block that is still growing holds the view too.
         NSMutableString *paragraph = [NSMutableString string];

@@ -75,7 +75,11 @@ static const CGFloat kPad=12;
 - (void)mouseDown:(NSEvent *)event {
     _pressed=YES;
     @try { [super mouseDown:event]; }
-    @finally { _pressed=NO; }
+    @finally { self.pressed=NO; }
+}
+- (void)setPressed:(BOOL)pressed {
+    _pressed=pressed;
+    if (!pressed) [self positionChanged:nil];
 }
 - (BOOL)selecting {
     return _pressed || self.selectedRange.length;
@@ -236,7 +240,7 @@ static const CGFloat kPad=12;
     return NSMaxY(clip.bounds)>=NSHeight(self.frame)-0.5;
 }
 - (void)positionChanged:(NSNotification *)note {
-    if (_context) axio_transcript_position(_context, ![self atEnd]);
+    if (_context && !_pressed) axio_transcript_position(_context, ![self atEnd]);
 }
 - (BOOL)following {
     BOOL pausedHere=_resume && _pausedTop==NSMinY(self.enclosingScrollView.contentView.bounds);
