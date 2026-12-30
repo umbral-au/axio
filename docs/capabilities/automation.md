@@ -1448,7 +1448,7 @@ permission modes keep working names until the first terminal release.
   [window trial](../../apps/desktop/tests/window/access.rs) runs a turn that
   needs a tool from a startup file. The [package check](../../apps/desktop/package.py)
   starts the Mac app with Finder's PATH.
-- **Verification for 61.** [Comparison tests](../../apps/desktop/src/changes/lines.rs)
+- **Verification for 61.** [Comparison tests](../../crates/axio-git/src/lines.rs)
   apply the shown change of thousands of made-up pairs to the old text,
   compare the counts of files of up to 20,000 lines with Git's and bound
   the steps for texts of 100,000 lines that are hard to compare.
@@ -1655,7 +1655,7 @@ permission modes keep working names until the first terminal release.
   settings. [Storage tests](../../apps/desktop/src/drafts/tests.rs) cover
   isolation, a full list, an incomplete answer from the engine, a clock that
   moves back, conflicts, deletion and sensitive names.
-  For 22, [line comparison tests](../../apps/desktop/src/changes/lines.rs)
+  For 22, [line comparison tests](../../crates/axio-git/src/lines.rs)
   reconstruct both versions after distant edits. The
   [native review test](../../apps/desktop/tests/TextViewReview.m) checks
   source text, margin marks, line endings, search and private pasteboard

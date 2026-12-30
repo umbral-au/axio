@@ -528,6 +528,7 @@ name = "axio-desktop"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-files",
+ "axio-git",
  "dictation",
  "gpui",
  "gpui_platform",
@@ -549,6 +550,10 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "sha2",
 ]
+
+[[package]]
+name = "axio-git"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "backtrace"

@@ -4,7 +4,9 @@
 pub mod branches;
 pub mod commit;
 pub mod history;
-mod lines;
+#[cfg(test)]
+#[path = "../../../crates/axio-git/src/lines/made.rs"]
+mod made;
 mod navigation;
 mod pages;
 pub mod pull_request;
@@ -16,8 +18,8 @@ pub mod stage;
 mod starter;
 pub mod worktrees;
 mod write;
-use lines::diff;
-pub(crate) use lines::line_edits;
+use axio_git::lines::diff;
+pub(crate) use axio_git::lines::line_edits;
 #[cfg(test)]
 use navigation::numbered;
 pub use navigation::{CommentTarget, Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget};
@@ -1060,7 +1062,7 @@ fn git(
 
 #[cfg(test)]
 mod tests {
-    use super::lines::made::{Dice, edited, source};
+    use super::made::{Dice, edited, source};
     use super::*;
     use std::fs;
     #[cfg(unix)]

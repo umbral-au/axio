@@ -60,6 +60,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "axio-git"
+version = "0.1.0-alpha.3"
+
+[[package]]
 name = "axio-openai"
 version = "0.1.0-alpha.3"
 dependencies = [

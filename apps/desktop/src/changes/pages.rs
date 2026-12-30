@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn every_view_of_a_long_changed_file_agrees() {
-        use crate::changes::{history, lines::made};
+        use crate::changes::{history, made};
         let repo = Repo::new();
         let mut dice = made::Dice(0x7368_6f72);
         let old = made::source(&mut dice, 3000);

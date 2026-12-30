@@ -23,7 +23,7 @@ const CONTEXT: usize = 3;
 type Part = (Range<usize>, Range<usize>);
 
 /// Every line of both texts in order, marked ' ', '-' or '+'.
-pub(crate) fn line_edits<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(u8, &'a str)> {
+pub fn line_edits<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(u8, &'a str)> {
     compare(a, b).0
 }
 
@@ -339,7 +339,8 @@ impl Search {
     }
 }
 
-pub(super) fn diff(old: &str, new: &str) -> (usize, usize, String) {
+/// How many lines are new and gone, and the patch that says which.
+pub fn diff(old: &str, new: &str) -> (usize, usize, String) {
     let a: Vec<&str> = old.split_inclusive('\n').collect();
     let b: Vec<&str> = new.split_inclusive('\n').collect();
     let ops = line_edits(&a, &b);
@@ -390,7 +391,7 @@ pub(super) fn diff(old: &str, new: &str) -> (usize, usize, String) {
 }
 
 #[cfg(test)]
-pub(super) mod made;
+mod made;
 #[cfg(test)]
 mod tests {
     use super::made::{Dice, edited, source};
