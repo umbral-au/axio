@@ -39,8 +39,8 @@ Click **Send** or press **Return** (Enter on Windows and Linux). The first
 time in a chat, review the project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
 A click that brings Axio back from another app only shows the window. Click
 once more to send. **New worktree…**, **Queue**, **Send next** and **Resume**
-work the same way. **Stop** takes the first click. On Linux with X11 the
-first click can count everywhere.
+work the same way. The **Stop** button takes the first click. On Linux with
+X11 the first click can count everywhere.
 The provider may receive the prompt, previous conversation, instructions
 and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
