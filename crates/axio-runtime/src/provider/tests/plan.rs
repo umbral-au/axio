@@ -90,6 +90,14 @@ fn chatgpt_login_refresh_once_and_sign_out_are_bound_to_one_registration() {
     let store = chatgpt::Store::fixture(folder.path(), &server.base());
     let runtime = Runtime::start(Config::default()).unwrap();
     let cancel = Cancel::new();
+    assert_eq!(
+        store.session("example").unwrap_err(),
+        "Sign in with axio auth login chatgpt before using a chatgpt: model."
+    );
+    assert_eq!(
+        store.login(&runtime, &cancel, Some(1), |_| panic!()),
+        Err("That ChatGPT account is unavailable. Check axio auth list.")
+    );
     let number = store.login(&runtime, &cancel, None, browser).unwrap();
     assert_eq!(number, 1);
     let restored = chatgpt::Store::fixture(folder.path(), &server.base());
@@ -97,7 +105,10 @@ fn chatgpt_login_refresh_once_and_sign_out_are_bound_to_one_registration() {
         restored.models().unwrap(),
         [("example".into(), "Example".into())]
     );
-    assert!(restored.session("other").is_err());
+    assert_eq!(
+        restored.session("other").unwrap_err(),
+        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list."
+    );
     let session = restored.session("example").unwrap();
     assert!(Responses::chatgpt(session).endpoint(&server.url()).is_err());
     let mut provider = Responses::chatgpt(restored.session("example").unwrap());
@@ -335,11 +346,15 @@ fn chatgpt_refuses_unsigned_or_ungranted_sign_in_without_replacing_a_session() {
         store
             .login(&runtime, &Cancel::new(), None, browser)
             .unwrap();
-        assert!(
-            store
-                .login(&runtime, &Cancel::new(), Some(0), browser)
-                .is_err()
-        );
+        let error = store
+            .login(&runtime, &Cancel::new(), Some(0), browser)
+            .unwrap_err();
+        if change == "scope" {
+            assert_eq!(
+                error,
+                "ChatGPT plan access was not granted. Check your account and workspace permissions."
+            );
+        }
         assert!(store.session("example").is_ok());
         assert_eq!(store.accounts().unwrap().len(), 1);
         released(runtime);
@@ -565,7 +580,10 @@ fn chatgpt_sign_out_wins_over_a_browser_that_has_not_returned() {
         assert!(!store.logout(&runtime, &cancel, None).unwrap());
         callback(url)
     });
-    assert!(late.is_err());
+    assert_eq!(
+        late,
+        Err("The ChatGPT account changed. Select the model again before sending.")
+    );
     assert!(!store.accounts().unwrap()[0].signed_in);
     released(runtime);
 }
