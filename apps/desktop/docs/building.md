@@ -213,8 +213,8 @@ confirmation can proceed once the warning covers the missing file.
 A made-up agent asks to run a command and asks a question with choices.
 The trial presses the buttons too early, right after they moved, with
 a press from before the window was away and with one that began beside
-them, and expects no answer. On macOS it does so with AppKit text views
-too.
+them, and expects no answer. On macOS it also moves them beside AppKit
+text views.
 It also checks terminal selection during small trackpad movements and measures the
 controls in a 470-pixel-high window at three text sizes.
 The native macOS Quit test uses a disposable

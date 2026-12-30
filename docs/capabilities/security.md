@@ -89,7 +89,7 @@ in the target architecture. The user-facing behaviour is in
   does (tests in
   `apps/desktop/src/question.rs`, `decide` and `commands` in
   `apps/desktop/tests/window/agents.rs`, and
-  `apps/desktop/tests/window/presses.rs`). A question that gives a chat rights,
+  `apps/desktop/tests/window/question_presses.rs`). A question that gives a chat rights,
   or deletes a chat, a file, edits or saved copies, starts on the button
   that does nothing on every system, so a stray key does neither
   (`apps/desktop/tests/window/rights.rs`). It goes back there when the user

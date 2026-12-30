@@ -2,7 +2,7 @@
 mod dictation;
 pub mod front;
 mod navigation;
-mod presses;
+mod question_presses;
 pub mod stand_in;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
@@ -85,10 +85,20 @@ async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Async
     }
     if std::env::args_os()
         .nth(3)
-        .is_some_and(|option| option == "--test-presses")
+        .is_some_and(|option| option == "--test-question-moves")
     {
         return checked(async {
-            presses::run(handle, target, cx).await;
+            question_presses::moves(handle, target, cx).await;
+            eprintln!("Window script completed.");
+        })
+        .await;
+    }
+    if std::env::args_os()
+        .nth(3)
+        .is_some_and(|option| option == "--test-question-presses")
+    {
+        return checked(async {
+            question_presses::presses(handle, target, cx).await;
             eprintln!("Window script completed.");
         })
         .await;
