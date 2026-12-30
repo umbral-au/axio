@@ -7,8 +7,8 @@ use super::link::{PATH, backlink, network};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub(super) const NETWORK: &str = "Worktrees on a network share are not supported.";
-pub(super) const FOREIGN: &str = "This folder is no longer a worktree of the project.";
+pub const NETWORK: &str = "Worktrees on a network share are not supported.";
+pub const FOREIGN: &str = "This folder is no longer a worktree of the project.";
 
 /// Whether two paths name the same place as written. On Windows a verbatim
 /// prefix, slash direction and ASCII case make no difference.
@@ -25,14 +25,14 @@ pub fn within(path: &Path, folder: &Path) -> bool {
     key(path).starts_with(key(folder))
 }
 
-pub(crate) struct Place {
-    pub(crate) top: PathBuf,
-    pub(crate) common: PathBuf,
-    pub(crate) admin: PathBuf,
+pub struct Place {
+    pub top: PathBuf,
+    pub common: PathBuf,
+    pub admin: PathBuf,
 }
 
 impl Place {
-    pub(super) fn find(folder: &Path, deadline: Instant) -> Result<Option<Place>, &'static str> {
+    pub fn find(folder: &Path, deadline: Instant) -> Result<Option<Place>, &'static str> {
         let args = [
             "rev-parse",
             "--show-toplevel",
@@ -56,7 +56,7 @@ impl Place {
     }
     // A copied or edited .git file can point at another worktree's records.
     // Follow those records back to the folder they were made for.
-    pub(crate) fn owner(&self) -> Option<PathBuf> {
+    pub fn owner(&self) -> Option<PathBuf> {
         let link = if self.admin == self.common {
             self.common.clone()
         } else if self.admin.parent()? == self.common.join("worktrees") {
@@ -93,7 +93,7 @@ pub(super) fn owned_storage(
     Ok((place.admin, place.common))
 }
 
-pub(super) fn key(path: &Path) -> PathBuf {
+pub fn key(path: &Path) -> PathBuf {
     #[cfg(windows)]
     if let Some(path) = path.to_str().and_then(drive) {
         return path.to_ascii_lowercase().into();
