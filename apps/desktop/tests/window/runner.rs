@@ -1,6 +1,8 @@
 //! Dispatch only to hidden, disposable application windows.
 mod dictation;
 mod navigation;
+#[cfg(axio_appkit)]
+mod six_views;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
 pub use navigation::clicks::watch;
@@ -79,6 +81,13 @@ async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Async
             eprintln!("Window script completed.");
         })
         .await;
+    }
+    #[cfg(axio_appkit)]
+    if std::env::args_os()
+        .nth(3)
+        .is_some_and(|option| option == "--test-six-views")
+    {
+        return six_views::run(handle, target, cx).await;
     }
     #[cfg(feature = "window-trial")]
     return crate::window_trial::run(handle, target, cx).await;

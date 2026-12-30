@@ -25,6 +25,7 @@ fn main() {
     if env::var_os("CARGO_FEATURE_NAVIGATION_TRIAL").is_some() {
         println!("cargo:rerun-if-changed=tests/window/FileDrag.h");
         compile_view("TextInput", "tests/window/TextInput.m");
+        compile_view("Picture", "tests/window/Picture.m");
     }
     println!("cargo:rustc-cfg=axio_appkit");
     println!("cargo:rustc-cfg=axio_apple_voice");

@@ -1,0 +1,57 @@
+name: Picture the app on a Mac
+
+# Six pictures of the app as macOS shows it. It runs for a push to this one
+# branch, which is never merged. To picture another commit, merge that commit
+# into the branch and push it again. The pictures are kept for three days.
+on:
+  push:
+    branches: [picture-the-app-on-a-mac]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: picture-the-app-on-a-mac
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      # GitHub's Mac has 3 cores and 7 GB. Nobody debugs these programs.
+      CARGO_BUILD_JOBS: 4
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_DEV_INCREMENTAL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Say which system and display this is
+        run: |
+          sw_vers
+          system_profiler SPDisplaysDataType || echo "No display report"
+      - name: Fetch the dependencies
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
+          ./apps/desktop/fetch.sh
+      - name: Build the app with its native text views
+        working-directory: apps/desktop
+        run: cargo build --locked --offline --features navigation-trial
+      - name: Build the engine
+        run: cargo build --locked --offline --target-dir "$CARGO_TARGET_DIR/engine" -p axio
+      - name: Take the six pictures
+        timeout-minutes: 7
+        run: |
+          python3 -B apps/desktop/tests/window/six_views.py \
+            "$CARGO_TARGET_DIR/debug/axio-desktop" \
+            "$CARGO_TARGET_DIR/engine/debug/axio" \
+            "$RUNNER_TEMP/six-views"
+      - name: Keep the pictures for three days
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: six-views
+          path: ${{ runner.temp }}/six-views/
+          if-no-files-found: warn
+          retention-days: 3
