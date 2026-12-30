@@ -97,7 +97,8 @@ def build(target):
     """The build of the finished command. On Linux it leaves out what only newer
     systems have."""
     link = ["--", "-C", f"link-arg={ROOT / 'scripts/older-linux.ld'}"] if target == LINUX else []
-    return ["cargo", "rustc", "--locked", "--profile", "ship", "--bin", "axio", *link]
+    # `cargo rustc` needs a package. Unlike `cargo build` it has no default at the root.
+    return ["cargo", "rustc", "--locked", "--profile", "ship", "-p", "axio", "--bin", "axio", *link]
 
 
 def check_linux(binary):
