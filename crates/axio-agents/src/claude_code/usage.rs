@@ -12,7 +12,6 @@ impl ClaudeCode {
         };
         (self.spent, self.before) = ([0; 3], [0; 3]);
         self.counted.clear();
-        self.by = None;
     }
 
     /// Takes in what one message used, which is said several times and only
@@ -45,7 +44,8 @@ impl ClaudeCode {
             input: Some(input),
             cached: Some(cached),
             output: Some(output),
-            context: Some(Context {
+            // Without an id nobody knows where one ends and the next begins.
+            context: (!message.is_empty()).then(|| Context {
                 used: (input - self.before[0]).saturating_add(output - self.before[2]),
                 window: window.filter(|_| same),
             }),

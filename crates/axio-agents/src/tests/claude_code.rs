@@ -388,35 +388,39 @@ fn the_window_is_that_of_the_model_whose_tokens_are_counted() {
 }
 
 #[test]
-fn a_message_without_a_name_never_counts_with_the_model_before_it() {
-    let mut end = ends();
-    end["modelUsage"] = json!({ "large": { "contextWindow": 1_000_000 },
-        "small": { "contextWindow": 200_000 } });
+fn a_message_without_an_id_leaves_open_how_full_it_is() {
     let begins = |id: Option<&str>, model: Option<&str>, tokens: u64| {
         let mut begun = uses_tokens("", json!({ "input_tokens": tokens }));
         begun["event"]["message"]["id"] = json!(id);
         begun["event"]["message"]["model"] = json!(model);
         begun
     };
-    let told = |script: &mut Script| {
+    let small = json!({ "small": { "contextWindow": 200_000 } });
+    let mut two = small.clone();
+    two["large"] = json!({ "contextWindow": 1_000_000 });
+    let ended = |script: &mut Script, windows: &Value| {
+        let mut end = ends();
+        end["modelUsage"] = windows.clone();
+        script.hear(end);
         let events = script.take();
         let mut read = events.iter().rev().filter_map(|event| match event {
-            Event::Usage(usage) => usage.context.map(|it| (it.used, it.window)),
+            Event::Usage(usage) => Some(usage.context.map(|it| (it.used, it.window))),
             _ => None,
         });
-        read.next()
+        read.next().unwrap()
     };
-    // The model can also be named only after the tokens.
-    for (id, model, window) in [
-        (None, Some("large"), Some(1_000_000)),
-        (Some("m2"), Some("large"), Some(1_000_000)),
+    // The model can also be named only after the tokens. The one of the turn
+    // before is never meant.
+    for (id, model, context) in [
+        (None, Some("large"), None),
         (None, None, None),
-        (Some("m2"), None, None),
+        (Some("m2"), Some("large"), Some((160_000, Some(1_000_000)))),
+        (Some("m2"), None, Some((160_000, None))),
     ] {
         let mut script = resuming("old");
         script.send("go", Access::Review);
         script.hear(begins(Some("m1"), Some("small"), 5));
-        script.hear(end.clone());
+        assert_eq!(ended(&mut script, &two), Some((5, Some(200_000))));
         script.send("go on", Access::Review);
         script.hear(begins(id, None, 160_000));
         let mut whole = says("", json!({ "type": "text", "text": "Done." }));
@@ -424,20 +428,21 @@ fn a_message_without_a_name_never_counts_with_the_model_before_it() {
         whole["message"]["usage"] = json!({ "input_tokens": 160_000 });
         whole["message"]["model"] = json!(model);
         script.hear(whole);
-        script.hear(end.clone());
-        assert_eq!(
-            told(&mut script),
-            Some((160_000, window)),
-            "{id:?} {model:?}"
-        );
+        assert_eq!(ended(&mut script, &two), context, "{id:?} {model:?}");
     }
 
-    let mut script = resuming("old");
-    script.send("go", Access::Review);
-    script.hear(begins(None, Some("small"), 5));
-    script.hear(begins(None, None, 160_000));
-    script.hear(end);
-    assert_eq!(told(&mut script), Some((160_000, None)), "in the same turn");
+    // Nobody knows where one ends and the next begins, until one has an id.
+    for windows in [&two, &small] {
+        let mut script = resuming("old");
+        script.send("go", Access::Review);
+        script.hear(begins(None, Some("large"), 160_000));
+        script.hear(begins(None, Some("small"), 10_000));
+        assert_eq!(ended(&mut script, windows), None);
+        script.send("go on", Access::Review);
+        script.hear(begins(None, Some("large"), 160_000));
+        script.hear(begins(Some("m3"), Some("small"), 20_000));
+        assert_eq!(ended(&mut script, windows), Some((20_000, Some(200_000))));
+    }
 }
 
 #[test]

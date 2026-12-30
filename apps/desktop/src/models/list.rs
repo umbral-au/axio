@@ -302,10 +302,14 @@ fn end_send(checking: &mut Option<Arc<Check>>) -> bool {
 }
 
 /// Tells a project's chats what a look at its models found. After a failed one
-/// nobody knows the default, since the settings can have changed.
-pub(crate) fn note_default(chats: &mut [crate::project::Chat], list: &Listed) {
+/// nobody knows the default, since the settings can have changed. An earlier
+/// look can end after a later one, and then says nothing.
+pub(crate) fn note_default(projects: &mut [Project], look: &Arc<()>, list: &Listed) {
     let default = list.as_ref().ok().and_then(Catalogue::default_model);
-    for chat in chats {
+    let latest = projects
+        .iter_mut()
+        .filter(|p| Arc::ptr_eq(&p.work.look, look));
+    for chat in latest.flat_map(|p| &mut p.work.chats) {
         chat.agent.default_is(default);
     }
 }
@@ -335,7 +339,8 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
-        let looked = root.clone();
+        let look = Arc::new(());
+        self.project_mut().work.look = look.clone();
         let sends = check.sends();
         let task = cx
             .background_executor()
@@ -343,6 +348,9 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let list = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
+                // This stays true when the user has moved on meanwhile.
+                note_default(&mut app.projects, &look, &list);
+                cx.notify();
                 let newest = app.checking.as_ref();
                 // The check that replaced this one has already said so.
                 if !newest.is_some_and(|c| Arc::ptr_eq(c, &check)) {
@@ -351,11 +359,6 @@ impl Axio {
                 app.checking = None;
                 if app.notice.text.starts_with(CHECKING) {
                     app.notice.settle();
-                }
-                cx.notify();
-                // This stays true when the user has moved on meanwhile.
-                if let Some(p) = app.projects.iter_mut().find(|p| p.root == looked) {
-                    note_default(&mut p.work.chats, &list);
                 }
                 if let Some(reason) = app.superseded(&check, window) {
                     if check.sends() {

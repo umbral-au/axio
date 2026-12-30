@@ -114,29 +114,47 @@ fn the_default_counts_only_as_the_model_it_stands_for() {
 }
 
 #[test]
-fn a_failed_look_at_the_models_forgets_the_default() {
+fn only_the_latest_look_at_the_models_says_what_the_default_is() {
     use crate::models::{choice::Catalogue, list::note_default};
-    let mut chats = [None, Some(TIDE)].map(|model| {
-        let mut agent = choosing(model);
-        let mut answer = by(TIDE, begun());
-        step(&mut answer, measured(), "turn");
-        agent.history.push(answer);
-        crate::project::Chat {
-            agent,
-            ..Default::default()
-        }
-    });
-    let shown = |chats: &[crate::project::Chat; 2]| {
-        let [default, chosen] = chats;
-        [default, chosen].map(|chat| chat.agent.fullness().is_some())
+    use std::sync::Arc;
+    let mut projects = [crate::project::Project::default()];
+    projects[0].work.chats = [None, Some(TIDE)]
+        .map(|model| {
+            let mut agent = choosing(model);
+            let mut answer = by(TIDE, begun());
+            step(&mut answer, measured(), "turn");
+            agent.history.push(answer);
+            crate::project::Chat {
+                agent,
+                ..Default::default()
+            }
+        })
+        .into();
+    let found = |spec: &str| {
+        let row = json!({"spec":spec,"default":true,"credentials":"none"}).to_string();
+        Catalogue::parse(&row, r#"{"key":"reasoning","value":null}"#)
     };
-    let row = json!({"spec":TIDE,"default":true,"credentials":"none"}).to_string();
-    let found = Catalogue::parse(&row, r#"{"key":"reasoning","value":null}"#);
-    note_default(&mut chats, &found);
-    assert_eq!(shown(&chats), [true, true]);
-    // The settings can name another model since then.
-    note_default(&mut chats, &Err("Axio could not list its models."));
-    assert_eq!(shown(&chats), [false, true]);
+    let failed = || Err("Axio could not list its models.");
+    // Each look begins, and those that ended before it or end after it count or not.
+    let [first, second, third] = std::array::from_fn(|_| Arc::new(()));
+    for (begins, ends, list, default) in [
+        (Some(&first), &first, found(TIDE), true),
+        // The settings can name another model since then.
+        (Some(&second), &first, found(TIDE), true),
+        (None, &second, found("local:reef"), false),
+        (None, &first, found(TIDE), false),
+        (Some(&third), &third, found(TIDE), true),
+        (None, &second, failed(), true),
+        (None, &third, failed(), false),
+    ] {
+        if let Some(look) = begins {
+            projects[0].work.look = look.clone();
+        }
+        note_default(&mut projects, ends, &list);
+        let chats = projects[0].work.chats.iter();
+        let shown: Vec<_> = chats.map(|chat| chat.agent.fullness().is_some()).collect();
+        assert_eq!(shown, [default, true]);
+    }
 }
 
 #[cfg(unix)]

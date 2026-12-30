@@ -376,7 +376,6 @@ impl ClaudeCode {
                 self.message = some(&event["message"]["id"]);
                 self.part = 0;
                 let message = text(&event["message"]["id"]);
-                self.by = None;
                 self.used(&message, &event["message"], out);
             }
             Some("message_delta") => {
