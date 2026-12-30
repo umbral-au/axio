@@ -243,3 +243,16 @@ Stop. If the other agent has exited or was never started, or if its group
 has been told to stop, the engine has up to 6.5 seconds from the same
 Stop to finish cleanup and write the result. On macOS and Linux a
 log-out interrupts the turn too.
+
+A chat says **Stopping** or **Stopped** only if `stop` is in the folder or
+Desktop has ended the engine itself. If the file cannot be written, Desktop
+ends an engine that it started. It can do nothing to one from an earlier
+window. The question and Stop then stay as they were, a line says that the
+turn still runs, and the queue sends nothing after it. The same line comes
+back if the file is gone and cannot be written again when the turn takes too
+long to stop. An answer that cannot be written stops the turn, and if that
+fails too, only the user answers again. If nobody can tell whether the
+engine still runs, the chat says that it may still be working. Closing the
+window stays open the first time a stop cannot be passed on. After that it
+[offers to close anyway](../../../apps/desktop/src/closing.rs) and leaves that
+turn at work. A log-out never waits for this.

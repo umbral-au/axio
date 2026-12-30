@@ -123,5 +123,17 @@ def run(ctx):
         agents_trial("-", "--back")
         if list((state / "runs").iterdir()):
             sys.exit("Turns that were listed left folders behind.")
+    # A folder that takes no new file, which Windows has no such rights for.
+    if os.name != "nt":
+        state = ctx.root / "unheard-data"
+        state.mkdir(mode=0o700)
+        found.update(HOME=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(state / "turn.json"))
+        try:
+            agents_trial("-", "--unheard")
+        finally:
+            for turn in (state / "runs").iterdir():
+                turn.chmod(0o700)
+        if runs("stop") or len(runs("record")) != 1:
+            sys.exit("Closing anyway lost the turn that Axio could not stop.")
     if held:
         sys.exit(f"An agent held the output of the app that started it: {held}")

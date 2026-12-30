@@ -2,7 +2,7 @@
 //! finishes, whether or not the chat is on screen. What the chat may do and
 //! which provider it uses were agreed before. Nothing here widens either.
 use super::*;
-use std::sync::Arc;
+use std::{io, sync::Arc};
 
 /// What starts the first follow-up of a chat.
 #[derive(Default)]
@@ -60,15 +60,15 @@ impl Chat {
 
     /// Stops the turn the user confirmed. If it ended first, what they meant
     /// to stop is the queue.
-    pub fn stop_turn(&mut self, id: u64) -> Option<&'static str> {
-        if self.agent.stop_target(id) {
-            return None;
+    pub fn stop_turn(&mut self, id: u64) -> io::Result<Option<&'static str>> {
+        if self.agent.stop_target(id)? {
+            return Ok(None);
         }
-        Some(if self.pause_queue() {
+        Ok(Some(if self.pause_queue() {
             "That turn has already ended. Its queue is paused."
         } else {
             "That turn has already ended."
-        })
+        }))
     }
 
     pub fn launch(&mut self, turn: agent::Prepared) -> Result<(), agent::NotStarted> {

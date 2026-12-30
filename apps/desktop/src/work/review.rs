@@ -24,16 +24,29 @@ impl Axio {
             let accepted = decision.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
-                if accepted
-                    && (app.index, app.project().selected) == (project, chat)
-                    && let Some(late) = app.project_mut().chat_mut().stop_turn(id)
-                {
-                    app.tell(late);
+                if accepted && (app.index, app.project().selected) == (project, chat) {
+                    app.stop_turn(id);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    // Stops the turn on screen and says so if that did not work.
+    fn stop_turn(&mut self, id: u64) {
+        match self.project_mut().chat_mut().stop_turn(id) {
+            Ok(late) => {
+                self.heard();
+                late.into_iter().for_each(|late| self.tell(late));
+            }
+            Err(e) => self.fail(agent::unstopped(&e)),
+        }
+    }
+
+    /// Something got through to a turn, so a line that it could not is old.
+    pub fn heard(&mut self) {
+        self.notice.problem.take_if(|it| agent::unheard(it));
     }
 
     pub fn review_action(
@@ -48,10 +61,10 @@ impl Axio {
             return;
         }
         if !allow {
-            self.project_mut()
-                .chat_mut()
-                .agent
-                .decide(id, request, false);
+            let agent = &mut self.project_mut().chat_mut().agent;
+            if agent.decide(id, request, false) {
+                self.heard();
+            }
             return;
         }
         if !self.has_read(id, request) {
@@ -185,10 +198,12 @@ impl Axio {
             agent.decide(id, request, true)
         };
         if approved {
+            self.heard();
             self.follow_reply();
             self.project_mut().changes.stale = true;
         } else {
-            self.fail("The request changed. Nothing was approved.");
+            let unheard = agent.unheard.take();
+            self.fail(unheard.unwrap_or("The request changed. Nothing was approved."));
         }
     }
 }

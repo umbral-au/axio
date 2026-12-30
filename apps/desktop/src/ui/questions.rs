@@ -428,6 +428,7 @@ impl Axio {
         }
         match result {
             Ok(()) => {
+                self.heard();
                 self.follow_reply();
                 self.focus_editor(window, cx);
             }

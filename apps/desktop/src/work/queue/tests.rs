@@ -55,15 +55,16 @@ fn only_a_turn_that_finished_lets_the_next_message_go() {
 fn a_stop_that_comes_too_late_stops_the_queue_instead() {
     let mut chat = Chat::default();
     let ended_late = "That turn has already ended.";
-    assert_eq!(chat.stop_turn(7), Some(ended_late));
+    assert_eq!(chat.stop_turn(7).unwrap(), Some(ended_late));
     queue(&mut chat, "next");
     assert!(ended(&mut chat, "Complete"));
-    assert!(chat.stop_turn(7).unwrap().contains("queue is paused"));
+    let paused = chat.stop_turn(7).unwrap().unwrap();
+    assert!(paused.contains("queue is paused"));
     assert!(chat.queue_paused());
     // Nothing is left to pause once the last message is gone.
     assert!(ended(&mut chat, "Complete"));
     chat.follow_ups.clear();
-    assert_eq!(chat.stop_turn(7), Some(ended_late));
+    assert_eq!(chat.stop_turn(7).unwrap(), Some(ended_late));
 }
 
 #[test]
@@ -217,7 +218,7 @@ fn a_folder_has_one_turn_that_writes_or_two_that_only_read() {
     p.work.chats[1].agent = Default::default();
     // Until it is gone, a turn that was told to stop may still do something.
     let id = p.work.chats[0].agent.target().unwrap();
-    assert!(p.work.chats[0].agent.stop_target(id));
+    assert!(p.work.chats[0].agent.stop_target(id).unwrap());
     assert!(p.work.chats[0].agent.running() && !p.allows_turn(read));
     p.work.chats[0].agent = busy(&root);
     assert!(!p.allows_turn(read) && !p.allows_turn(write));

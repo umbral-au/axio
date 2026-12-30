@@ -284,8 +284,11 @@ impl Axio {
             let _ = this.update(cx, |app, cx| {
                 app.confirming = false;
                 if stop {
-                    for returned in &mut app.returned {
-                        returned.chat.agent.stop_target(turn);
+                    let agents = app.returned.iter_mut().map(|it| &mut it.chat.agent);
+                    if let Some(Err(e)) =
+                        agents.map(|it| it.stop_target(turn)).find(|it| it.is_err())
+                    {
+                        app.fail(agent::unstopped(&e));
                     }
                 }
                 cx.notify();
@@ -616,7 +619,7 @@ mod tests {
             let agent = &mut p.work.chats[at].agent;
             assert!(agent.running() && agent.asks().is_some());
             let run = agent.target().unwrap();
-            assert!(agent.stop_target(run) && dir.join("stop").exists());
+            assert!(agent.stop_target(run).unwrap() && dir.join("stop").exists());
             drop(engine);
             let end = Instant::now() + Duration::from_secs(5);
             while agent.running() {

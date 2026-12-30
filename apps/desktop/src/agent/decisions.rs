@@ -87,14 +87,24 @@ impl Answer {
     pub(super) fn see_answer(&mut self, run: &run::Run) -> bool {
         if let Some(asked) = &self.questions {
             let reply = run.reply(asked.request, self.longest()).ok().flatten();
-            return reply.is_some_and(|reply| self.keep_reply(&reply, !run.may_be_stopping()));
+            let kept = reply.is_some_and(|it| self.keep_reply(&it, !run.may_be_stopping()));
+            self.see_stop(run);
+            return kept;
         }
         let request = self.review.as_ref().map(|review| review.request);
         let Some(Ok(Some(allow))) = request.map(|n| run.answered(n, self.longest())) else {
             return false;
         };
         self.given(allow, !run.may_be_stopping());
+        self.see_stop(run);
         true
+    }
+
+    // An answer that may have come after a stop does not say that there is one.
+    pub(super) fn see_stop(&mut self, run: &run::Run) {
+        if self.status == "Stopping" && !run.stopping() {
+            self.status = UNCHECKED;
+        }
     }
 
     // The same once the engine is gone. An answer that this window cannot read
@@ -312,6 +322,9 @@ impl Agent {
             return false;
         };
         let request = review.request;
+        if self.flight.as_ref().is_some_and(|f| f.unsent == request) {
+            return false;
+        }
         let alone = self.alone();
         let agreed = if alone {
             !self.waits(request) && !review.again() && !(review.changes() && unsaved(review))
@@ -400,6 +413,7 @@ impl Agent {
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
                 answer.given(allow, counts);
+                answer.see_stop(&flight.run);
                 self.take_back();
                 counts
             }
@@ -410,9 +424,19 @@ impl Agent {
                 false
             }
             Err(_) => {
-                self.stop();
+                if let Err(e) = self.stop() {
+                    self.not_sent(request, &e);
+                }
                 false
             }
+        }
+    }
+
+    // Neither the answer nor a stop got through, so the question still waits.
+    fn not_sent(&mut self, request: u64, e: &io::Error) {
+        self.unheard = Some(lifetime::reason(e, lifetime::UNSENT));
+        if let Some(flight) = &mut self.flight {
+            flight.unsent = request;
         }
     }
 

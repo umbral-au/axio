@@ -40,6 +40,7 @@ mod start;
 pub use asks::{Asks, Review};
 pub use decisions::valid_decline_note;
 use events::{session, stop};
+pub use lifetime::{UNCLOSED, reason, unheard, unstopped};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use questions::{CHOICES, Choice, Questions};
 pub use report::named;
@@ -178,6 +179,8 @@ pub struct Answer {
     refused: bool,
     // Somebody asked for a stop, even if the turn completed first.
     stopped: bool,
+    // The user tried to stop it, and it goes on. The queue does not.
+    unstopped: bool,
     // Why a turn that did not complete ended, in one plain line.
     pub cause: Cow<'static, str>,
     // The engine's error output after `redact`.
@@ -254,6 +257,13 @@ struct Flight {
     // It lasts until this window has read that far.
     goes_on: Option<u64>,
     stopped: Option<Instant>,
+    // The turn's folder says so, or this app ended the engine. Otherwise nobody
+    // could tell whether the turn still runs.
+    told: bool,
+    // The question whose answer could not be written. Only the user tries again.
+    unsent: u64,
+    // Closing the window could not stop the turn.
+    unclosed: bool,
     // How long it may take to stop.
     grace: Duration,
     // Since when nobody could tell whether the engine of a stopped turn lives.
@@ -315,6 +325,8 @@ pub struct Agent {
     // since. They may not have seen its end when they answer.
     asked: bool,
     ended: Option<Flight>,
+    /// What the user has yet to read about a stop that could not be passed on.
+    pub unheard: Option<&'static str>,
 }
 
 impl Agent {

@@ -164,6 +164,7 @@ impl Axio {
                     let mut signal = false;
                     let mut replies = Vec::new();
                     let mut moved = Vec::new();
+                    let mut unheard = None;
                     for (i, p) in app.projects.iter_mut().enumerate() {
                         let mut ended = false;
                         let mut assigned = Vec::new();
@@ -175,6 +176,10 @@ impl Axio {
                             let waiting = chat.agent.asks().is_some();
                             let writes = chat.agent.writes();
                             let changed = chat.agent.pump();
+                            if let Some(text) = chat.agent.unheard.take() {
+                                let shown = (i, n) == (app.index, p.selected);
+                                unheard = Some((text, (!shown).then(|| chat.label())));
+                            }
                             if chat.agent.writes() != writes {
                                 p.changes.stale |= outdates(Activity::Wrote);
                                 refresh |= i == app.index && p.dock == Some(Dock::Changes);
@@ -242,6 +247,14 @@ impl Axio {
                         let before = turn.chat.waiting();
                         redraw |= turn.pump();
                         signal |= attention::needed(active, before, turn.chat.waiting());
+                        if let Some(text) = turn.chat.agent.unheard.take() {
+                            unheard = Some((text, Some(turn.chat.label())));
+                        }
+                    }
+                    if let Some((text, chat)) = unheard {
+                        // It can be about a chat that is not on screen.
+                        app.fail(chat.map_or(text.into(), |chat| format!("{chat}: {text}")));
+                        redraw = true;
                     }
                     redraw |= app
                         .asked

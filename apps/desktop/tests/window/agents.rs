@@ -3,6 +3,7 @@
 use super::access::{answer, choose, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::closing::{Agents, End};
 use crate::project::Earlier;
 use crate::runner::{answers, press};
 use crate::{activity, chats, settings, turns};
@@ -28,6 +29,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--ends" => ends(handle, cx).await,
         "--quit" => quit(handle, cx).await,
         "--back" => back(handle, cx).await,
+        #[cfg(unix)]
+        "--unheard" => super::unheard::run(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -160,8 +163,10 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // An answer covers only the turns that the question named.
     handle
         .update(cx, |app, w, _| {
-            for keep in [false, true] {
-                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w));
+            for agents in [Agents::Stop, Agents::StopOrWork, Agents::Work] {
+                let none = Default::default();
+                let end = app.finish_closing(&none, &Default::default(), agents, w);
+                assert_eq!(end, End::Open);
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
         })

@@ -297,8 +297,11 @@ impl Agent {
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
                 answer.keep_reply(&reply, counts);
+                answer.see_stop(&flight.run);
                 if counts {
                     Ok(())
+                } else if !flight.run.stopping() {
+                    Err("Axio can’t tell whether your answer arrived.")
                 } else {
                     Err("The turn is stopping. Axio can’t tell whether your answer arrived.")
                 }
@@ -308,11 +311,16 @@ impl Agent {
                 Err(GONE)
             }
             Err(e) => {
-                self.stop();
-                if e.kind() == io::ErrorKind::Interrupted {
-                    return Err("This turn has to stop. Nothing was sent.");
+                if let Err(e) = self.stop() {
+                    return Err(lifetime::reason(&e, lifetime::UNSENT));
                 }
-                Err("Axio could not send your answer, so it stopped the turn.")
+                Err(if !self.flight.as_ref().is_some_and(|f| f.told) {
+                    "Axio could not send your answer."
+                } else if e.kind() == io::ErrorKind::Interrupted {
+                    "This turn has to stop. Nothing was sent."
+                } else {
+                    "Axio could not send your answer, so it stopped the turn."
+                })
             }
         }
     }

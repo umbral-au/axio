@@ -1,6 +1,39 @@
 //! Who follows a turn, when it may continue and when to stop or let go.
 use super::*;
 
+/// Why nothing was passed on, for a disk that may be full and for a folder that
+/// Axio may not change.
+type Reasons = [&'static str; 2];
+
+const UNSTOPPED: Reasons = [
+    "Axio could not pass on your stop, so this turn is still running. Check that your disk isn’t full, then press Stop again.",
+    "Axio could not pass on your stop, so this turn is still running. Check that you may change Axio’s data folder, then press Stop again.",
+];
+pub(super) const UNSENT: Reasons = [
+    "Axio could pass on neither your answer nor a stop, so this turn is still running. Check that your disk isn’t full, then try again.",
+    "Axio could pass on neither your answer nor a stop, so this turn is still running. Check that you may change Axio’s data folder, then try again.",
+];
+pub const UNCLOSED: Reasons = [
+    "Axio could not pass on your stop, so an agent is still running and Axio stays open. Check that your disk isn’t full, then close Axio again.",
+    "Axio could not pass on your stop, so an agent is still running and Axio stays open. Check that you may change Axio’s data folder, then close Axio again.",
+];
+
+pub fn reason(e: &io::Error, reasons: Reasons) -> &'static str {
+    use io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    reasons[usize::from(matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem))]
+}
+
+/// What the user reads when `stop_target` failed.
+pub fn unstopped(e: &io::Error) -> &'static str {
+    reason(e, UNSTOPPED)
+}
+
+/// Whether `problem` says that a turn still runs, maybe after a chat's name.
+pub fn unheard(problem: &str) -> bool {
+    let mut all = [UNSTOPPED, UNSENT, UNCLOSED].into_iter().flatten();
+    all.any(|said| problem.ends_with(said))
+}
+
 impl Flight {
     // Whether the record has more that decides which questions the user knows.
     fn behind(&self) -> bool {
@@ -22,15 +55,12 @@ impl Flight {
         }
     }
     // Ends an engine that did not stop in time. One that another app started
-    // ends by itself soon after it is asked to.
-    pub(super) fn kill(&mut self) {
+    // ends by itself soon after it is asked to, if it still is.
+    pub(super) fn kill(&mut self) -> io::Result<()> {
         match &mut self.child {
-            Some(child) => {
-                let _ = child.kill();
-            }
-            None => {
-                let _ = self.run.stop();
-            }
+            Some(child) => child.kill(),
+            None if self.run.may_be_stopping() => Ok(()),
+            None => self.run.stop(),
         }
     }
     // Ends an engine that cannot be understood. One that this app did not
@@ -38,7 +68,7 @@ impl Flight {
     pub(super) fn give_up(&mut self, error: &'static str, answer: &mut Answer) {
         if self.child.is_some() {
             self.error = Some(error);
-            self.kill();
+            let _ = self.kill();
             // It can read no answer from here on.
             answer.see_last_answer(&self.run);
             answer.unask();
@@ -52,9 +82,10 @@ impl Flight {
             answer.status = UNREADABLE;
         }
     }
-    fn stop(&mut self) {
-        if self.run.stop().is_err() {
-            self.kill();
+    fn stop(&mut self) -> io::Result<()> {
+        match (self.run.stop(), &mut self.child) {
+            (Err(_), Some(child)) => child.kill(),
+            (told, _) => told,
         }
     }
     /// Stops following the turn and lets it work on.
@@ -71,14 +102,14 @@ impl Drop for Flight {
             return;
         }
         if self.alive() {
-            self.stop();
+            let _ = self.stop();
             // Several can have been asked at once, and share that time.
             let deadline = self.stopped.unwrap_or_else(Instant::now) + self.grace;
             while self.alive() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(8));
             }
             if self.alive() {
-                self.kill();
+                let _ = self.kill();
             }
             if let Some(child) = &mut self.child {
                 let _ = child.wait();
@@ -182,40 +213,92 @@ impl Agent {
         self.leave_ended();
     }
 
+    /// Notes that closing could not stop the turn. True if that was so before.
+    pub fn stays_unclosed(&mut self) -> bool {
+        let flight = self.flight.as_mut();
+        flight.is_none_or(|f| std::mem::replace(&mut f.unclosed, true))
+    }
+
     /// Asks the running turn to stop and does not wait for it. Its folder
     /// stays for the next launch to read.
     pub fn quit(&mut self) {
         if let Some(flight) = &mut self.flight
             && flight.stopped.is_none()
         {
-            flight.stop();
+            let _ = flight.stop();
         }
         self.leave();
     }
 
-    pub fn stop_target(&mut self, id: u64) -> bool {
+    /// Stops the turn, or says that it is over. Fails if it goes on because
+    /// nobody could tell it to stop.
+    pub fn stop_target(&mut self, id: u64) -> io::Result<bool> {
         if self.target() != Some(id) {
-            return false;
+            return Ok(false);
         }
-        self.stop();
-        true
+        self.stop()?;
+        Ok(self.target() != Some(id))
     }
 
-    pub(super) fn stop(&mut self) {
+    pub(super) fn stop(&mut self) -> io::Result<()> {
         if let Some(f) = &mut self.flight
             && f.stopped.is_none()
         {
-            // Lets the engine end its commands and save the chat first.
-            f.stop();
-            f.stopped = Some(Instant::now());
             let answer = self.history.last_mut().unwrap();
+            // Lets the engine end its commands and save the chat first.
+            let told = f.stop();
+            f.told = told.is_ok();
+            if let Err(e) = told {
+                match f.lock.state() {
+                    // Nobody can tell whether it runs, so let go of it in time.
+                    run::State::Unknown => {}
+                    run::State::Ended if f.child.is_none() => {
+                        answer.stopped = true;
+                        return Ok(());
+                    }
+                    _ => {
+                        answer.unstopped = true;
+                        return Err(e);
+                    }
+                }
+            }
+            f.stopped = Some(Instant::now());
             answer.see_refusal(&f.run);
             answer.put_aside();
             answer.notice.clear();
-            answer.status = "Stopping";
+            answer.status = if f.told { "Stopping" } else { UNCHECKED };
             answer.stopped = true;
             self.take_back();
         }
+        Ok(())
+    }
+
+    // Looks after a turn that takes longer to stop than it may. If it can no
+    // longer be told, it goes on as before. True if that changed anything.
+    pub(super) fn insist(&mut self) -> bool {
+        let late = |f: &&mut Flight| f.stopped.is_some_and(|at| at.elapsed() >= f.grace);
+        let Some(f) = self.flight.as_mut().filter(late) else {
+            return false;
+        };
+        let answer = self.history.last_mut().unwrap();
+        let Err(e) = f.kill() else {
+            if f.told || !f.run.stopping() {
+                return false;
+            }
+            f.told = true;
+            answer.status = "Stopping";
+            return true;
+        };
+        (f.stopped, f.told, f.unsure) = (None, false, None);
+        (answer.stopped, answer.unstopped) = (false, true);
+        answer.take_up();
+        answer.status = if answer.waits() {
+            "Needs you"
+        } else {
+            "Thinking"
+        };
+        self.unheard = Some(unstopped(&e));
+        true
     }
 
     // Lets go of a turn that the user stopped, once nobody could tell for as

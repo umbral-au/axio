@@ -82,6 +82,12 @@ what your agents have written so far. If that takes longer than about a
 second, it stays open and your agents go on as before. Try again in a
 moment.
 
+If Axio cannot pass on your stop, for example because the disk is full, it
+says so and stays open. The agent is still running then, and its question
+still waits for you. Make room and stop it again. If that fails once more
+when you close Axio, you can choose **Close anyway**. The agent may then keep
+working.
+
 While Axio is closed:
 
 - **Read only** turns run to the end.

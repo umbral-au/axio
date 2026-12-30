@@ -634,7 +634,7 @@ fn a_record_that_cannot_be_right_is_not_shown_as_if_it_were() {
         assert_eq!(turn.answer().label(), "Unknown");
         // The user can still end it.
         let run = turn.chat.agent.target().unwrap();
-        assert!(turn.chat.agent.stop_target(run) && turn.dir.join("stop").exists());
+        assert!(turn.chat.agent.stop_target(run).unwrap() && turn.dir.join("stop").exists());
     }
 }
 
@@ -808,7 +808,7 @@ printf '%s\\n' '{}' '{}'",
     while agent.running() {
         agent.pump();
         if agent.session.is_some() && agent.last().session.is_some() {
-            agent.stop_target(agent.latest_id);
+            agent.stop_target(agent.latest_id).unwrap();
         }
         assert!(Instant::now() < end);
         std::thread::sleep(Duration::from_millis(5));
@@ -1436,6 +1436,33 @@ fn not_answering_is_an_answer_of_its_own_and_blocks_nothing() {
     assert_eq!(turn.answer().status, "Complete");
 }
 
+#[cfg(unix)]
+#[test]
+fn what_the_user_wrote_stays_if_it_cannot_be_sent() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let agent = &mut turn.chat.agent;
+    let (run, _) = agent.questions().unwrap();
+    let asked = agent.questions_mut(run, 1).unwrap();
+    asked.all[0].write("the blue one".into());
+    asked.go(true).unwrap();
+    asked.choose(0);
+    let set = |mode| {
+        std::fs::set_permissions(&turn.dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o500);
+    for send in [true, false] {
+        let said = agent.reply(run, 1, send).unwrap_err();
+        assert!(said.contains("neither your answer nor a stop"), "{said}");
+        assert!(agent.questions().is_some() && agent.last().status == "Needs you");
+    }
+    set(0o700);
+    agent.reply(run, 1, true).unwrap();
+    let sent = &replied(&turn, 1).unwrap()["answers"];
+    assert_eq!(sent[0]["text"], "the blue one");
+}
+
 #[test]
 fn a_question_goes_with_its_number_its_answer_or_its_turn() {
     let mut turn = Turn::new(Mode::Review);
@@ -1462,7 +1489,7 @@ fn a_question_goes_with_its_number_its_answer_or_its_turn() {
 
     turn.says(wants(3, tables()));
     let (run, _) = turn.chat.agent.questions().unwrap();
-    assert!(turn.chat.agent.stop_target(run));
+    assert!(turn.chat.agent.stop_target(run).unwrap());
     assert!(turn.chat.agent.asks().is_none());
 
     let mut turn = Turn::new(Mode::Review);
@@ -1883,7 +1910,7 @@ fn an_answer_that_came_too_late_says_so_also_after_a_stop() {
         turn.chat.agent.reply(run, 1, false).unwrap();
         assert!(!turn.shown().contains(late));
         if stops {
-            assert!(turn.chat.agent.stop_target(run));
+            assert!(turn.chat.agent.stop_target(run).unwrap());
         }
         turn.says(json!({"type":"request.withdrawn","request":1}));
         let shown = turn.shown();
@@ -2035,7 +2062,7 @@ fn an_action_that_the_stop_kept_from_running_is_told_as_skipped() {
         turn.says(asks(1, step.clone()));
         assert!(allow(&mut turn, false));
         let run = turn.chat.agent.target().unwrap();
-        assert!(turn.chat.agent.stop_target(run));
+        assert!(turn.chat.agent.stop_target(run).unwrap());
         // The turn's process found the stop first and passed no yes on.
         turn.says(json!({"type":"request.withdrawn","request":1}));
         turn.step(1, json!({"status":"not_run"}));
@@ -2141,7 +2168,8 @@ fn a_yes_does_not_count_when_nobody_can_tell_about_a_stop() {
     let yes = json!({"request":1,"allow":true});
     std::fs::write(turn.dir.join("answer-1"), format!("{yes}\n")).unwrap();
     turn.chat.agent.pump();
-    assert_eq!(turn.answer().status, "Stopping");
+    // It does not say that the action runs, nor that the turn stops.
+    assert_eq!(turn.answer().status, UNCHECKED);
 }
 
 #[test]
@@ -2391,7 +2419,7 @@ fn a_no_takes_back_that_the_command_is_allowed_in_the_chat() {
         .unwrap();
         if stop {
             let run = turn.chat.agent.target().unwrap();
-            assert!(turn.chat.agent.stop_target(run));
+            assert!(turn.chat.agent.stop_target(run).unwrap());
             assert_eq!(turn.chat.agent.allowed(), None);
         }
         turn.chat.agent.pump();

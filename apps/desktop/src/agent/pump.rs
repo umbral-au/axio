@@ -27,17 +27,15 @@ impl Answer {
 
 impl Agent {
     pub fn pump(&mut self) -> bool {
+        let mut changed = self.insist();
         let Some(f) = self.flight.as_mut() else {
             return false;
         };
-        if f.stopped.is_some_and(|at| at.elapsed() >= f.grace) {
-            f.kill();
-        }
         if f.child.is_some() && !f.alive() {
             f.over.store(true, Ordering::Release);
         }
         let seconds = f.started.elapsed().as_secs();
-        let mut changed = seconds != self.elapsed_seconds;
+        changed |= seconds != self.elapsed_seconds;
         self.elapsed_seconds = seconds;
         let answer = self.history.last_mut().unwrap();
         for _ in 0..128 {
@@ -77,7 +75,7 @@ impl Agent {
                     }
                     if f.stopped.is_some() {
                         answer.notice.clear();
-                        answer.status = "Stopping";
+                        answer.status = if f.told { "Stopping" } else { UNCHECKED };
                     }
                     if self.session.is_none() {
                         self.session.clone_from(&answer.session)
@@ -127,7 +125,7 @@ impl Agent {
                     if f.error.is_some() || f.mode == Mode::ReadOnly {
                         answer.receipt = None;
                     }
-                    answer.status = if f.stopped.is_some() && !finished {
+                    answer.status = if f.told && !finished {
                         "Stopped"
                     } else if let Some(e) = f.error {
                         e
