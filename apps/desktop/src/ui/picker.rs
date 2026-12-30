@@ -37,14 +37,10 @@ impl Axio {
                 files::Naming::Folder(_) => "New folder",
                 files::Naming::Move(..) => "Rename or move file",
             }
-        } else if let Some(purpose) = picker.branches {
-            purpose.title()
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
             "New branch name"
-        } else if picker.setup.is_some() {
-            "Set up new worktrees"
         } else if picker.removal {
             "Remove Git worktree"
         } else if picker.worktrees {
@@ -59,8 +55,6 @@ impl Axio {
             "Keyboard shortcuts"
         } else if picker.settings {
             "Settings"
-        } else if picker.activity.is_some() {
-            "Agent activity"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -89,9 +83,6 @@ impl Axio {
             }
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.branches.is_some() && picker.loading.is_some() => {
-                "Reading branches…".into()
-            }
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
             } else if self.git_check.is_some() {
@@ -111,7 +102,6 @@ impl Axio {
             }
             .into(),
             _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
-            _ if picker.setup.is_some() && picker.loading.is_some() => "Reading choices…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
@@ -132,12 +122,6 @@ impl Axio {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
             "Name the new branch. Git will use the same name for a folder beside this project."
-        } else if picker.branches.is_some() && picker.entries.is_empty() {
-            "No local branches yet. Make a commit first."
-        } else if picker.setup.is_some() && self.field.text().trim().is_empty() {
-            crate::picker::setup::NOTHING
-        } else if picker.setup.is_some() {
-            "No ignored file with this name. Type its path in the main folder."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
@@ -159,20 +143,6 @@ impl Axio {
             "Open another idle chat with an empty prompt in this project."
         } else if picker.queue && picker.entries.is_empty() {
             "No queued follow-ups in this chat."
-        } else if picker.activity.is_some() && picker.entries.is_empty() {
-            "No agent turns in this window yet."
-        } else if let Some(filter) = picker.activity
-            && self.field.text().trim().is_empty()
-        {
-            use crate::picker::Filter;
-            match filter {
-                Filter::Queued => "No chats with queued follow-ups.",
-                Filter::All => "No agent turns in this window yet.",
-                Filter::Unread => "All replies have been read.",
-                Filter::Failed => "No failed or blocked turns.",
-                Filter::Running => "No agents are running.",
-                Filter::Review => "Nothing needs you.",
-            }
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -199,7 +169,7 @@ impl Axio {
             Some("↵  Move draft")
         } else if picker.queue {
             Some("↵  Load draft")
-        } else if picker.setup.is_some() || picker.setting_up {
+        } else if picker.setting_up {
             Some("↵  Choose")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
@@ -326,7 +296,7 @@ impl Axio {
             let chat = match e.command {
                 Command::Chats(chats::Command::Show(i, n)) => Some(&self.projects[i].work.chats[n]),
                 Command::Activity(crate::activity::Command::Returned(turn)) => {
-                    crate::picker::turn_chat(&self.returned, turn)
+                    crate::activity::turn_chat(&self.returned, turn)
                 }
                 _ => None,
             };
@@ -537,7 +507,6 @@ impl Axio {
                                 self.index != 0
                                     && !picker.commit
                                     && picker.task.is_none()
-                                    && picker.branches.is_none()
                                     && !picker.queue
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
@@ -587,9 +556,6 @@ impl Axio {
                             "Finish or queue the current draft before loading another."
                         }))
                     })
-                    .when(picker.setup.is_some(), |s| {
-                        s.child(muted(crate::picker::setup::NOTE))
-                    })
                     .when_some(set_up, |s, set_up| s.child(set_up_steps(set_up)))
                     .when_some(
                         picker
@@ -612,34 +578,6 @@ impl Axio {
                         )
                     })
                     .map(|s| add(Place::Note, s, cx))
-                    .when_some(picker.activity, |s, active| {
-                        use crate::picker::Filter;
-                        let mut filters = row().gap(px(4.)).flex_shrink_0().flex_wrap();
-                        for (filter, label, glyph) in [
-                            (Filter::All, "All", Icon::History),
-                            (Filter::Running, "Running", Icon::Chat),
-                            (Filter::Review, "Needs you", Icon::Diff),
-                            (Filter::Unread, "Unread", Icon::Down),
-                            (Filter::Failed, "Failed", Icon::Stop),
-                            (Filter::Queued, "Queued", Icon::History),
-                        ] {
-                            let selected = active == filter;
-                            filters = filters.child(
-                                button(
-                                    label,
-                                    label,
-                                    glyph,
-                                    Command::Activity(crate::activity::Command::Filter(filter)),
-                                    cx,
-                                )
-                                .aria_selected(selected)
-                                .when(selected, |s| {
-                                    s.bg(SURFACE_ACTIVE).border_color(BORDER_STRONG)
-                                }),
-                            );
-                        }
-                        s.child(filters)
-                    })
                     .child(
                         column()
                             .min_h_0()
