@@ -1,71 +1,16 @@
 //! Insert a project-relative name as editable prompt text.
 
+use super::open::FileList;
 use crate::*;
-use picker::{Entry, List, Look, Picker, Rows, list::Fill};
-use std::borrow::Cow;
+use picker::Picker;
 use std::ops::Range;
 
 #[derive(Clone, PartialEq, Eq)]
-struct Destination {
+pub(super) struct Destination {
     project: usize,
     chat: usize,
     revision: u64,
     selection: Range<usize>,
-}
-
-impl List for Destination {
-    fn title(&self, _: &Axio) -> Cow<'static, str> {
-        "Insert file path".into()
-    }
-
-    fn field(&self) -> (i32, &'static str) {
-        (7, "File name or path, optional line and column")
-    }
-
-    fn keys(&self) -> &'static str {
-        "Picker DraftPicker"
-    }
-
-    fn caret(&self, text: &str) -> Option<usize> {
-        Some(text.encode_utf16().count())
-    }
-
-    fn returns(&self) -> Option<&'static str> {
-        Some("↵  Insert name only")
-    }
-
-    fn pending(&self) -> &'static str {
-        "Inserting when ready…"
-    }
-
-    fn look<'a>(&self, entry: &'a Entry) -> Look<'a> {
-        let (folder, title) = entry.label.rsplit_once('/').unwrap_or(("", &entry.label));
-        Look {
-            folder,
-            title,
-            hint: entry.hint.as_str().into(),
-        }
-    }
-
-    fn nothing(&self, rows: &Rows, app: &Axio) -> &'static str {
-        if app.picker.as_ref().is_some_and(|p| p.position.is_some())
-            && app.field.text().trim().starts_with(':')
-        {
-            "Open a file first, or enter a file name before the line number."
-        } else if rows.entries.is_empty() {
-            "No visible project files found."
-        } else {
-            "Try a shorter search or clear the field."
-        }
-    }
-
-    fn fill(&self) -> Option<Fill> {
-        Some(|app, _, _| {
-            if let Some(picker) = &mut app.picker {
-                picker.search_paths(&app.projects[app.index].active, &app.field.text());
-            }
-        })
-    }
 }
 
 impl Axio {
@@ -78,9 +23,7 @@ impl Axio {
             return;
         };
         back.restore = Some(self.editor.view.focus_handle(cx));
-        let rows = self.file_rows(true, window, cx);
-        let initial = destination.initial(&self.editor.text());
-        self.show_rows(destination, rows, &initial, back, window, cx);
+        self.show_files(Some(destination), back, window, cx);
     }
 
     pub fn project_composer(&self) -> bool {
@@ -241,7 +184,8 @@ impl Axio {
     fn apply_path(&self, path: &str) -> Result<(), &'static str> {
         let changed = "The draft or insertion point changed. Choose the file again.";
         let picker = self.picker.as_ref().ok_or(changed)?;
-        let (target, _) = picker.shown::<Destination>().ok_or(changed)?;
+        let (list, _) = picker.shown::<FileList>().ok_or(changed)?;
+        let target = list.destination.as_ref().ok_or(changed)?;
         if !self.project_composer()
             || self.path_destination().as_ref() != Some(target)
             || picker.query.as_ref() != Some(&self.field.text().trim().to_lowercase())
@@ -254,7 +198,7 @@ impl Axio {
         }
         let text = self.editor.text();
         let start = prefix(&text, target.selection.clone());
-        let value = replacement(&text, start..target.selection.end, path, picker.position)?;
+        let value = replacement(&text, start..target.selection.end, path, list.position)?;
         let root = &self.project().root;
         if drafts::data_root().is_some_and(|d| root.join(path).starts_with(d))
             || project::regular(root, path).is_err()
@@ -291,12 +235,13 @@ impl Axio {
 
 impl Picker {
     pub fn inserting_path(&self) -> bool {
-        self.shown::<Destination>().is_some()
+        self.shown::<FileList>()
+            .is_some_and(|(list, _)| list.destination.is_some())
     }
 }
 
 impl Destination {
-    fn initial(&self, text: &str) -> String {
+    pub(super) fn initial(&self, text: &str) -> String {
         let start = prefix(text, self.selection.clone());
         if start < self.selection.start {
             text[start + 1..self.selection.start].into()
@@ -335,7 +280,7 @@ fn prefix(text: &str, selection: Range<usize>) -> usize {
     at
 }
 
-pub(crate) fn allowed(path: &str) -> bool {
+pub(super) fn allowed(path: &str) -> bool {
     project::visible(Path::new(path))
         && !path.contains(['`', '\\'])
         && !path.contains(" @")

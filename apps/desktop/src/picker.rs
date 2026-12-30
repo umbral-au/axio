@@ -7,7 +7,6 @@ pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
 pub mod list;
 mod outline;
-mod quick;
 #[path = "worktrees/removal.rs"]
 pub(crate) mod removal;
 mod shortcuts;
@@ -66,10 +65,6 @@ pub struct Picker {
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
     pub removal: bool,
-    pub position: Option<(usize, usize)>,
-    file_query: Option<String>,
-    active_file: Option<String>,
-    pub files: bool,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -454,42 +449,16 @@ impl Picker {
         if self.query.as_ref() == Some(&query) {
             return;
         }
-        self.position = None;
         let normalized;
         let mut search = query.as_str();
-        if self.files {
-            normalized = query.replace('\\', "/");
-            search = normalized.strip_prefix("./").unwrap_or(&normalized);
-            if search.contains(':') && !self.entries.iter().any(|e| e.searchable == search) {
-                search = search
-                    .strip_suffix(':')
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(search);
-                if let Some((path, line, column)) = project::position_suffix(search) {
-                    self.position = Some((line, column));
-                    search = path;
-                }
-            }
-            // Editing just a line or column leaves the ranked files and
-            // the user's explicit selection unchanged. A rescan must rerank.
-            if !search.is_empty()
-                && self.query.is_some()
-                && self.file_query.as_deref() == Some(search)
-            {
-                self.query = Some(query);
-                return;
-            }
-            self.file_query = Some(search.into());
-        } else if self.worktrees {
+        if self.worktrees {
             normalized = search.replace('\\', "/");
             search = &normalized;
         }
-        let current_only = self.position.is_some() && search.is_empty();
         let mut hits: Vec<_> = self
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| !current_only || self.active_file.as_ref() == Some(&e.label))
             .filter_map(|(i, e)| {
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
@@ -505,11 +474,9 @@ impl Picker {
                             e.searchable.contains(word)
                                 || (word.len() >= 4 && at.row.head.starts_with(word))
                         })
-                        .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.files {
-                    quick::score(&e.label, &e.searchable, search)
+                        .then_some(u8::from(!exact))
                 } else {
-                    rank(&e.searchable, search).map(|rank| (rank, 0, false, 0))
+                    rank(&e.searchable, search)
                 };
                 score.map(|score| (score, i))
             })
@@ -580,7 +547,6 @@ impl Axio {
             return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
         }
         let Back { row, restore } = back;
-        let files_only = matches!(kind, Command::Files(files::Command::QuickOpen));
         let mut picker = if matches!(
             kind,
             Command::Worktrees(crate::worktrees::Command::Switch)
@@ -591,15 +557,6 @@ impl Axio {
                 window,
                 cx,
             )
-        } else if files_only {
-            let mut picker = Picker {
-                files: true,
-                active_file: self.project().active.clone(),
-                rows: self.file_rows(false, window, cx),
-                ..Default::default()
-            };
-            picker.search("");
-            picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
             // New chat starts in the project's main folder.
@@ -805,8 +762,6 @@ impl Axio {
                     | Command::Worktrees(crate::worktrees::Command::Remove)
             ) {
                 (24, "Branch, folder or commit")
-            } else if files_only {
-                (7, "File name or path, optional line and column")
             } else {
                 (8, "Search commands")
             },
@@ -873,12 +828,9 @@ impl Axio {
             self.act(cmd, window, cx);
             return;
         }
-        // A partial list contains open tabs only. Explicit tab choices and
-        // jumps within the current file don't depend on the directory walk.
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
-            && (picker.list().is_some_and(|list| list.waits(&picker.rows))
-                || (!picker.moved() && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
+            && picker.list().is_some_and(|list| list.waits(&picker.rows))
         {
             picker.pending_open = Some((self.field.revision(), Pending::Choice));
             cx.notify();
@@ -898,9 +850,7 @@ impl Axio {
         };
         let command = match pending {
             Pending::Replace => picker.start_replace(),
-            Pending::Choice => picker.choice().filter(|cmd| {
-                picker.list().is_some() || matches!(cmd, Command::Files(files::Command::Open(_)))
-            }),
+            Pending::Choice => picker.choice().filter(|_| picker.list().is_some()),
         };
         if let Some(command) = command
             && revision == self.field.revision()
@@ -1241,287 +1191,6 @@ mod tests {
         assert!(!projects[2].chat().unread);
         projects[2].archive_chat();
         assert_eq!(Picker::activity(&projects, &[]).total, 2);
-    }
-
-    #[test]
-    fn bare_line_uses_only_the_current_tab_even_after_an_empty_query() {
-        let mut picker = Picker {
-            files: true,
-            active_file: Some("two.rs".into()),
-            ..Default::default()
-        };
-        for path in ["one.rs", "two.rs"] {
-            picker.entries.push(Entry::new(
-                path.into(),
-                "",
-                Command::Files(files::Command::Open(path.into())),
-            ));
-        }
-        picker.search("");
-        picker.search(":3");
-        assert_eq!(picker.total, 1);
-        assert!(
-            matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == "two.rs")
-        );
-        picker.search("");
-        assert_eq!(picker.total, 2);
-    }
-
-    #[test]
-    fn adding_a_line_and_column_keeps_the_file_chosen_by_arrow_keys() {
-        let mut picker = Picker {
-            files: true,
-            ..Default::default()
-        };
-        for path in ["one/mod.rs", "two/mod.rs", "notes:42", "notes:"] {
-            picker.entries.push(Entry::new(
-                path.into(),
-                "",
-                Command::Files(files::Command::Open(path.into())),
-            ));
-        }
-        picker.search("mod.rs");
-        picker.step(true);
-        // The scan can complete before the field's edit callback.
-        picker.finish_files("mod.rs:4");
-        assert!(
-            matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == "two/mod.rs")
-        );
-        assert_eq!(picker.position, Some((4, 1)));
-        for (query, position) in [
-            ("mod.rs:", None),
-            ("mod.rs:4", Some((4, 1))),
-            ("mod.rs:42", Some((42, 1))),
-            ("mod.rs:42:", Some((42, 1))),
-            ("mod.rs:42:8", Some((42, 8))),
-            ("mod.rs:42:8:", Some((42, 8))),
-            ("mod.rs:42", Some((42, 1))),
-            ("mod.rs", None),
-        ] {
-            picker.search(query);
-            assert!(
-                matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == "two/mod.rs"),
-                "{query}"
-            );
-            assert_eq!(picker.position, position);
-        }
-        picker.search("mod");
-        assert!(
-            matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == "one/mod.rs")
-        );
-        for query in ["notes:", "notes:42"] {
-            picker.search(query);
-            assert!(
-                matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == query)
-            );
-            assert_eq!(picker.position, None);
-        }
-    }
-
-    #[test]
-    fn quick_open_accepts_compiler_locations_and_windows_separators() {
-        let mut picker = Picker {
-            files: true,
-            ..Default::default()
-        };
-        for path in ["lib/clock.rs", "src/clock.rs"] {
-            picker.entries.push(Entry::new(
-                path.into(),
-                "",
-                Command::Files(files::Command::Open(path.into())),
-            ));
-        }
-        for query in [
-            "src/clock.rs:42:8",
-            r"src\clock.rs:42:8",
-            "./src/clock.rs:42:8",
-        ] {
-            picker.search(query);
-            assert!(
-                matches!(picker.choice(), Some(Command::Files(files::Command::Open(path))) if path=="src/clock.rs"),
-                "{query}"
-            );
-            assert_eq!(picker.position, Some((42, 8)));
-        }
-        for query in [
-            ":5",
-            "clock:0:2",
-            "clock:3:0",
-            "clock:2:9999999999999999999999999",
-        ] {
-            picker.search(query);
-            assert!(picker.choice().is_none(), "{query}");
-        }
-        picker.active_file = Some("src/clock.rs".into());
-        picker.search(":5:9");
-        assert_eq!(picker.total, 1);
-        assert!(
-            matches!(picker.choice(), Some(Command::Files(files::Command::Open(path))) if path=="src/clock.rs")
-        );
-        assert_eq!(picker.position, Some((5, 9)));
-        picker.entries.push(Entry::new(
-            "notes:12".into(),
-            "",
-            Command::Files(files::Command::Open("notes:12".into())),
-        ));
-        picker.search("notes:12");
-        assert_eq!(picker.position, None);
-        assert!(
-            matches!(picker.choice(), Some(Command::Files(files::Command::Open(path))) if path=="notes:12")
-        );
-    }
-
-    #[test]
-    fn line_numbers_are_optional_and_only_for_files() {
-        let mut picker = Picker {
-            files: true,
-            ..Default::default()
-        };
-        picker.entries.push(Entry::new(
-            "src/clock.rs".into(),
-            "",
-            Command::Files(files::Command::Open("src/clock.rs".into())),
-        ));
-        picker.search("clock:42");
-        assert!(matches!(
-            picker.choice(),
-            Some(Command::Files(files::Command::Open(_)))
-        ));
-        assert_eq!(picker.position, Some((42, 1)));
-        picker.search("clock");
-        assert_eq!(picker.position, None);
-        picker.search("clock:0");
-        assert!(picker.choice().is_none());
-    }
-
-    #[test]
-    fn a_late_scan_preserves_only_a_deliberate_choice_for_the_same_query() {
-        let entry = |path: &str| {
-            Entry::new(
-                path.into(),
-                "",
-                Command::Files(files::Command::Open(path.into())),
-            )
-        };
-        for moved in [true, false] {
-            let mut picker = Picker {
-                files: true,
-                rows: Rows {
-                    entries: vec![entry("a/sea.txt"), entry("b/sea.txt")],
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            picker.search("sea");
-            if moved {
-                picker.step(true);
-            }
-            for n in 0..100 {
-                picker.entries.push(entry(&format!("file-{n}/sea")));
-            }
-            picker.finish_files("sea");
-            assert_eq!(picker.matches.len(), ROW_LIMIT);
-            let expected = if moved { "b/sea.txt" } else { "file-0/sea" };
-            assert!(
-                matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == expected)
-            );
-            picker.step(true);
-            picker.finish_files("file-41");
-            assert!(
-                matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == "file-41/sea")
-            );
-        }
-    }
-
-    #[test]
-    fn quick_open_ranks_abbreviations_and_keeps_locations_and_recent_order() {
-        let entry = |path: &str| {
-            Entry::new(
-                path.into(),
-                "",
-                Command::Files(files::Command::Open(path.into())),
-            )
-        };
-        let mut picker = Picker {
-            files: true,
-            rows: Rows {
-                entries: vec![entry("src/svc.rs"), entry("docs/README.md")],
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        // An empty query offers the previous tab, listed first.
-        picker.search("");
-        assert_eq!(picker.matches, [0, 1]);
-        for path in ["README.md", "src/speech/voice_controller.rs"] {
-            picker.entries.push(entry(path));
-        }
-        picker.finish_files("");
-        assert_eq!(picker.matches, [0, 1, 2, 3]);
-        for (query, path, position) in [
-            ("vc", "src/speech/voice_controller.rs", None),
-            (
-                "VCtrl:42:8",
-                "src/speech/voice_controller.rs",
-                Some((42, 8)),
-            ),
-            (
-                r"speech\vc:7",
-                "src/speech/voice_controller.rs",
-                Some((7, 1)),
-            ),
-            ("./readme.md", "README.md", None),
-            ("svc", "src/svc.rs", None),
-        ] {
-            picker.search(query);
-            assert!(
-                matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == path),
-                "{query}"
-            );
-            assert_eq!(picker.position, position, "{query}");
-        }
-    }
-
-    #[test]
-    fn a_better_match_from_the_scan_leaves_a_moved_selection_alone() {
-        let entry = |path: &str| {
-            Entry::new(
-                path.into(),
-                "",
-                Command::Files(files::Command::Open(path.into())),
-            )
-        };
-        for moved in [true, false] {
-            let mut picker = Picker {
-                files: true,
-                rows: Rows {
-                    entries: vec![entry("src/svc.rs"), entry("src/mvc.rs")],
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            picker.search("vc");
-            if moved {
-                picker.step(true);
-            }
-            // Enough better matches to push the open tabs past the limit.
-            for n in 0..ROW_LIMIT {
-                picker
-                    .entries
-                    .push(entry(&format!("{n}/voice_controller.rs")));
-            }
-            picker.finish_files("vc");
-            assert_eq!(picker.matches.len(), ROW_LIMIT);
-            assert_eq!(picker.total, ROW_LIMIT + 2);
-            let expected = if moved {
-                "src/mvc.rs"
-            } else {
-                "0/voice_controller.rs"
-            };
-            assert!(
-                matches!(picker.choice(), Some(Command::Files(files::Command::Open(s))) if s == expected)
-            );
-        }
     }
 
     #[test]
