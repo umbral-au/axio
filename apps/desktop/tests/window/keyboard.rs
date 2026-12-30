@@ -643,9 +643,18 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, m
             .update(cx, |app, w, _| app.terminal_focus.is_focused(w))
             .unwrap()
     };
+    handle
+        .update(cx, |app, w, cx| app.show_terminal(w, cx))
+        .unwrap();
+    // What is typed before the shell reads it is on screen twice for a while.
+    until(handle, cx, "the shell", |app| {
+        Kept::now(app)
+            .shell
+            .is_some_and(|text| !text.trim().is_empty())
+    })
+    .await;
     let run = handle
         .update(cx, |app, w, cx| {
-            app.show_terminal(w, cx);
             app.send_keys(b"echo high-tide", w, cx);
             app.project().chat().agent.target().unwrap()
         })
