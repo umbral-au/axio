@@ -1211,7 +1211,8 @@ permission modes keep working names until the first terminal release.
       person's own signed-in `gh`, after a review of what leaves the
       computer and where it goes. Refuse a remote whose addresses for
       reading and pushing name different repositories. Check commit,
-      addresses and hook again and push the branch up to that commit.
+      addresses, hook, account and what GitHub says about the repository
+      again and push the branch up to that commit.
       Count as new what neither the branch nor the main branch has there
       now. Report pushing and opening as two results. Never force, delete
       or push tags. Never open two for one branch. Show the state, the
@@ -1223,7 +1224,8 @@ permission modes keep working names until the first terminal release.
 - **Verification for 74.** [Pull request tests](../../desktop/src/changes/pull_request/tests.rs)
   use a made-up `gh` and a bare repository. They cover signing out half
   way, strange and endless answers, different addresses for reading and
-  pushing, a remote that moved, a stop before and after a push arrived,
+  pushing, a remote that moved, an account or repository that is another
+  one after the review, a stop before and after a push arrived,
   and a pull request that was opened although `gh` failed. They run on
   macOS and Linux. The tests of [addresses](../../desktop/src/changes/pull_request/remote.rs),
   [hooks](../../desktop/src/changes/pull_request/hook.rs) and

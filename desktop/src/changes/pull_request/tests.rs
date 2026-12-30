@@ -738,6 +738,66 @@ fn what_changes_while_gh_answers_is_not_pushed() {
 }
 
 #[test]
+fn what_gh_or_github_says_otherwise_by_now_is_reviewed_again() {
+    let fork = |change: fn(&mut Value)| {
+        let mut row = home(Some("example/project"));
+        row["private"] = true.into();
+        change(&mut row);
+        row.to_string()
+    };
+    let account = "echo '  - Logged in to github.example account ebb (keyring)'";
+    let changes = [
+        ("another account", "status", account.to_owned()),
+        (
+            "private to public",
+            "answer-home",
+            fork(|row| row["private"] = false.into()),
+        ),
+        // The pull request would still go where the review said.
+        (
+            "this branch is the default one",
+            "answer-home",
+            fork(|row| row["default_branch"] = "tide-fix".into()),
+        ),
+        (
+            "another branch to merge into",
+            "answer-home",
+            fork(|row| row["parent"]["default_branch"] = "ebb".into()),
+        ),
+        (
+            "forked from another one",
+            "answer-home",
+            fork(|row| row["parent"]["full_name"] = "deep/project".into()),
+        ),
+    ];
+    for (change, file, now) in &changes {
+        // The second time, the commits are there and only opening is left, as
+        // it is for Try again.
+        for (late, pushed) in [(false, false), (true, false), (false, true), (true, true)] {
+            let sea = Sea::new();
+            sea.answers("home", &serde_json::from_str(&fork(|_| {})).unwrap());
+            if pushed {
+                sea.publish("tide-fix");
+            }
+            let plan = sea.plan();
+            assert_eq!(plan.pushes, !pushed);
+            fs::write(sea.file("now"), now).unwrap();
+            let change_it = format!("cp \"$here/now\" \"$here/{file}\"");
+            if late {
+                sea.does("find", &format!("{change_it}; echo '[]'"));
+            } else {
+                fs::copy(sea.file("now"), sea.file(file)).unwrap();
+            }
+            let before = sea.there("tide-fix");
+            let said = sea.carry_out(&plan, Some(&words())).map(|_| ());
+            assert_eq!(said, Err(CHANGED.into()), "{change}");
+            assert_eq!(sea.there("tide-fix"), before, "{change}");
+            assert!(!sea.asked().contains("POST"), "{change}");
+        }
+    }
+}
+
+#[test]
 fn a_new_commit_never_carries_the_checks_of_the_old_one() {
     let sea = Sea::new();
     sea.publish("tide-fix");
