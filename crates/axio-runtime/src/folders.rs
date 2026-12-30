@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use crate::files::digest;
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 
 const FOLDERS: &str = "folders";
 

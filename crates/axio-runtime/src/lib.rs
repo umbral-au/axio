@@ -63,6 +63,7 @@ pub mod runs;
 pub mod session;
 pub mod settings;
 pub mod shell;
+mod storage;
 pub mod tasks;
 mod tls;
 pub mod usage;

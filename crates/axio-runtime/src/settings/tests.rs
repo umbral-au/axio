@@ -1184,7 +1184,7 @@ fn trust_is_refused_from_a_record_or_folder_that_others_can_write() {
 #[cfg(unix)]
 #[test]
 fn a_file_or_folder_of_another_user_is_refused() {
-    use crate::session::storage::exposed;
+    use crate::storage::exposed;
     assert_eq!(exposed(0o700, 501, 501), None);
     assert_eq!(exposed(0o644, 501, 501), None);
     assert!(exposed(0o700, 0, 501).unwrap().contains("another user"));

@@ -36,7 +36,7 @@ use crate::instructions::Limits;
 use crate::places::Places;
 use crate::provider::{CLOUD_KEYS, chat};
 use crate::reasoning::{self, Level};
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 use crate::{background, files, outputs, shell};
 
 mod save;

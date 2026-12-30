@@ -40,7 +40,7 @@ mod delete;
 mod fault;
 mod format;
 mod history;
-pub(crate) mod storage;
+mod storage;
 #[cfg(test)]
 mod tests;
 

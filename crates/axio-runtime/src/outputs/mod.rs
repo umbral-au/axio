@@ -24,7 +24,7 @@ use crate::Cancel;
 use crate::files::search::matcher::{Matcher, Scan};
 use crate::files::{Class, Failure};
 use crate::process::{Keep, Kept};
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 
 #[cfg(test)]
 mod tests;
