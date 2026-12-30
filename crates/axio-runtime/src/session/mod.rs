@@ -62,13 +62,13 @@ pub const FORMAT: u32 = 1;
 /// its own: it opens the log read-only, as it does any with a higher
 /// number than its own.
 pub const AGENT_FORMAT: u32 = 2;
-/// What a header can ask its reader to know, in `needs`,
+/// What a header or a turn's folder can ask its reader to know, in `needs`,
 /// on top of its format. A reader that does not know all of it shows what
 /// it can and changes nothing. No version asks for anything yet.
 const FEATURES: [&str; 0] = [];
 
 /// Whether this version knows the feature that `needs` calls `name`.
-fn feature(name: &str) -> bool {
+pub(crate) fn feature(name: &str) -> bool {
     FEATURES.contains(&name)
 }
 
