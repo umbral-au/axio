@@ -515,4 +515,5 @@ fn rate(dollars: f64) -> Result<u64, &'static str> {
 }
 
 #[cfg(test)]
+#[path = "../../../axio-runtime/src/models/tests.rs"]
 mod tests;

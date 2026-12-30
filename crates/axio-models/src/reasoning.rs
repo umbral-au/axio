@@ -96,4 +96,5 @@ pub fn listed(levels: &[Level]) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../axio-runtime/src/reasoning/tests.rs"]
 mod tests;
