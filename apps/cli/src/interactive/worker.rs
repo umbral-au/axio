@@ -38,6 +38,7 @@ use super::undo;
 use super::wording::{self, Call, Shade};
 use crate::compaction::{self, Automatic, Hooks, Progress, Trigger, Uncompacted};
 use crate::provider::Provider;
+use crate::turn::gate;
 use crate::{ask, context, reasoning, session};
 
 #[cfg(test)]
@@ -468,7 +469,7 @@ impl Worker {
         let mut attached = Vec::with_capacity(specs.len());
         for spec in specs {
             let arguments = spec.arguments();
-            let verdict = ask::gate(&rules, &self.tools.files, files::READ, &arguments)
+            let verdict = gate::gate(&rules, &self.tools.files, files::READ, &arguments)
                 .map_err(|failure| AttachError::Failed(format!("{failure} Nothing was sent.")))?;
             if verdict.decision == Decision::Deny {
                 return Err(AttachError::Failed(format!(
@@ -1077,7 +1078,7 @@ impl Tools {
             self.next += 1;
             let key = self.next;
             let rules = self.approved.with(&self.rules);
-            let verdict = match ask::gate(&rules, &self.files, &call.name, &call.arguments) {
+            let verdict = match gate::gate(&rules, &self.files, &call.name, &call.arguments) {
                 Ok(verdict) => verdict,
                 // The path is unusable; the tool would fail the same way.
                 Err(failure) => {
@@ -1088,7 +1089,7 @@ impl Tools {
                 }
             };
             if verdict.decision == Decision::Deny {
-                let (_, model) = ask::refusal(&call.id, &call.name, &verdict);
+                let (_, model) = gate::refusal(&call.id, &call.name, &verdict);
                 let title = format!("Refused: {} · {}", wording::action(&call), verdict.reason);
                 let details = wording::details(&call, &model, None);
                 self.finish(key, title, false, String::new(), details);
@@ -1115,7 +1116,7 @@ impl Tools {
                 }
             };
             if verdict.decision == Decision::Ask {
-                let session = ask::exact_rules(&rules, &self.files, &call.name, &call.arguments);
+                let session = gate::exact_rules(&rules, &self.files, &call.name, &call.arguments);
                 match self.ask(
                     &batch.stop_token(),
                     &call,

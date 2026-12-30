@@ -183,22 +183,6 @@ fn deny(reason: &str) -> Verdict {
 pub(super) use crate::review_text::{DECLINED, NOTED};
 use crate::review_text::{INVISIBLE, NOTE_LIMIT, PREVIEW_LIMIT, TOO_LONG, note, visible};
 
-/// What the model can do about a call that was refused for `reason`.
-pub(super) fn advice(reason: &str) -> &'static str {
-    match reason {
-        TOO_LONG => {
-            "Make the same change in smaller parts, such as one edit_file call for each \
-             place in the file."
-        }
-        INVISIBLE => {
-            "Write it without them. They include control characters, zero-width spaces and \
-             emoji variation selectors. If the file already has them there, tell the user \
-             which lines to change by hand."
-        }
-        _ => "Do not try the same call again.",
-    }
-}
-
 pub(super) fn local(files: &Files, raw: &str) -> bool {
     let path = Path::new(raw);
     visible(raw,false) && raw.len() <= 512 &&
