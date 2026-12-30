@@ -55,11 +55,12 @@ impl Flight {
         }
     }
     // Ends an engine that did not stop in time. One that another app started
-    // ends by itself soon after it is asked to, if it still is.
+    // ends by itself soon after it is asked to, if it still is. That nobody
+    // can tell does not say so.
     pub(super) fn kill(&mut self) -> io::Result<()> {
         match &mut self.child {
             Some(child) => child.kill(),
-            None if self.run.may_be_stopping() => Ok(()),
+            None if self.run.stopping() => Ok(()),
             None => self.run.stop(),
         }
     }
@@ -311,13 +312,20 @@ impl Agent {
         };
         let answer = self.history.last_mut().unwrap();
         let Err(e) = f.kill() else {
-            if f.told || !f.run.stopping() {
-                return false;
-            }
-            f.told = true;
             answer.status = "Stopping";
-            return true;
+            return !std::mem::replace(&mut f.told, true);
         };
+        if f.child.is_none() {
+            match f.lock.state() {
+                // `give_way` lets go of it in time.
+                run::State::Unknown => {
+                    answer.status = UNCHECKED;
+                    return std::mem::take(&mut f.told);
+                }
+                run::State::Ended => return false,
+                _ => {}
+            }
+        }
         (f.stopped, f.told, f.unsure) = (None, false, None);
         (answer.stopped, answer.unstopped) = (false, true);
         answer.take_up();

@@ -1080,6 +1080,39 @@ mod closed_folder {
     }
 
     #[test]
+    fn a_folder_that_cannot_be_read_is_no_stop_on_its_way() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        let id = agent.target().unwrap();
+        assert!(agent.stop_target(id).unwrap());
+        fs::remove_file(dir.join("stop")).unwrap();
+        // The window has looked at the lock before, so it can still tell.
+        agent.flight.as_mut().unwrap().lock.state();
+        set(&dir, 0o000);
+        late(&mut agent);
+        assert!(agent.pump());
+        assert!(agent.unheard.take().unwrap().contains("still running"));
+        set(&dir, 0o700);
+        goes_on(&agent, &dir);
+
+        // Once nobody can tell whether it runs either, nobody says that it does.
+        assert!(agent.stop_target(id).unwrap());
+        fs::remove_file(dir.join("stop")).unwrap();
+        set(&dir, 0o000);
+        agent.flight.as_mut().unwrap().lock.file = None;
+        late(&mut agent);
+        assert!(agent.pump());
+        assert_eq!(agent.last().status, UNCHECKED);
+        assert!(agent.unheard.is_none() && agent.untold() == Some(id));
+        set(&dir, 0o700);
+        assert!(agent.pump() && dir.join("stop").exists());
+        assert_eq!(agent.last().status, "Stopping");
+        end_engines([engine]);
+        finish(&mut agent);
+        assert_eq!(agent.last().status, "Stopped");
+    }
+
+    #[test]
     fn an_answer_and_a_stop_that_could_not_be_written_leave_the_question() {
         let data = fixture();
         let (mut agent, dir, engine) = waiting(&data, Mode::Review);
