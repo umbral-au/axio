@@ -14,7 +14,7 @@ pub const STRIKE: u8 = 8;
 pub const MUTED: u8 = 16;
 pub const SUCCESS: u8 = 32;
 pub const WARNING: u8 = 64;
-pub const CLOCK: u8 = 128;
+pub const LIVE: u8 = 128;
 
 // Deeper nesting is drawn at this depth, so hostile input cannot push
 // text off the page.
@@ -40,10 +40,10 @@ pub struct Run {
     pub href: Option<String>,
 }
 impl Run {
-    // A fixed place for the live time. The changing digits are painted
-    // separately so a tick cannot move the links or rewrite a selection.
+    // The clock and the pause below a reply are painted separately. A
+    // tick or a pause cannot move the links or rewrite a selection.
     pub fn display(&self) -> &str {
-        if self.style == CLOCK {
+        if self.style == LIVE {
             "\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}"
         } else {
             &self.text

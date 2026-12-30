@@ -45,9 +45,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   selected words and tests Find and Jump to latest during updates.
   Both views keep a selection in the last paragraph as it grows.
   [Turn tests](../../../apps/desktop/src/agent/other/tests.rs) distinguish
-  a quiet reply from a running step. They check that a clock tick leaves
-  the conversation unchanged, including during a slow start. The native
-  view test holds a selection while the clock crosses a minute.
+  a quiet reply from a running step. They check that a pause and a clock
+  tick leave the text unchanged, including during a slow start. Stop,
+  failure, disconnection and completion each clear the pause. The native
+  view test holds a selection as the clock crosses a minute and checks
+  the scroll position during pauses at the end and partway up the reply.
   The portable trial also injects a wheel event before repaint.
   [Native view tests](../../../apps/desktop/tests/TranscriptView.m) and the
   [portable tests](../../../apps/desktop/src/portable/mod.rs) check the press

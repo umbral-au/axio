@@ -4,7 +4,7 @@ pub use crate::chats::SavedRead;
 /// Everything about the turns that the conversation shows.
 pub(crate) fn hash_answers(agent: &agent::Agent, state: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
-    (agent.thinking_below(), agent.silent()).hash(state);
+    agent.silent().hash(state);
     for answer in &agent.history {
         (answer.prompt.len(), answer.text.len(), answer.status).hash(state);
         (&answer.cause, answer.details, answer.joined).hash(state);
@@ -24,8 +24,10 @@ impl Axio {
     pub fn sync_transcript(&mut self) {
         self.show_chat(false);
         let agent = &self.project().chat().agent;
-        self.transcript
-            .time(agent.running().then(|| agent.reply_time()));
+        self.transcript.time(
+            agent.running().then(|| agent.reply_time()),
+            agent.thinking_below(),
+        );
     }
     // `hold` keeps every row above a change in view where it is.
     fn show_chat(&mut self, hold: bool) {
