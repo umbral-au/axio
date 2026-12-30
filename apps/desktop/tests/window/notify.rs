@@ -278,7 +278,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             let picker = app.picker.as_ref().unwrap();
-            assert!(picker.activity == Some(Filter::Review) && app.field.text() == "tide");
+            assert!(picker.activity_filter() == Some(Filter::Review) && app.field.text() == "tide");
         })
         .unwrap();
     act(handle, cx, Command::CancelField);
