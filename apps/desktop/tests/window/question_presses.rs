@@ -5,6 +5,7 @@
 use super::navigation::clicks::draw;
 use super::stand_in::{Turn, act, mouse, ready, room, until};
 use super::{drawn, front::FRONT, list_key};
+use crate::keys::hint;
 use crate::question::READ;
 use crate::{Axio, Command, terminal, theme::TextSize, turns};
 use gpui::{
@@ -54,6 +55,7 @@ pub async fn presses(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut 
     let mut presses = Presses::new(handle, target, cx).await;
     presses.held(cx).await;
     presses.lost(cx).await;
+    presses.before_stop(cx).await;
     presses.early(cx).await;
     presses.undrawn(cx).await;
     presses.repeats(cx).await;
@@ -425,6 +427,29 @@ impl Presses {
             self.handle.update(cx, size(100)).unwrap();
             draw(self.handle, cx);
         }
+    }
+
+    // The shortcut of Stop comes while the button is down and starts the time
+    // again, so the button takes no release. Where Stop asks first, Escape says
+    // no. A later press beside the button that ends on it answers nothing.
+    async fn before_stop(&mut self, cx: &mut AsyncApp) {
+        let what = "An old press from before the shortcut of Stop";
+        let id = self.ask(Kind::Action, cx).await;
+        ready(self.handle, cx).await;
+        let place = self.place(cx, &id);
+        mouse(self.handle, cx, place, true, 1);
+        list_key(self.handle, cx, hint("cmd-.", "ctrl-."));
+        mouse(self.handle, cx, place, false, 1);
+        list_key(self.handle, cx, "escape");
+        draw(self.handle, cx);
+        ready(self.handle, cx).await;
+        let place = self.place(cx, &id);
+        mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
+        mouse(self.handle, cx, place, false, 1);
+        draw(self.handle, cx);
+        let answered = self.answered();
+        self.expect(what, answered, false);
+        self.finish(what, &id, cx).await;
     }
 
     // The time is over, but nothing has drawn the button again since. Sleeping
