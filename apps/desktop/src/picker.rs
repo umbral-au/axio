@@ -80,7 +80,6 @@ pub struct Picker {
     active_file: Option<String>,
     pub files: bool,
     destination: Option<paths::Destination>,
-    pub creating: Option<usize>,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -474,24 +473,6 @@ impl Picker {
             self.matches = (0..self.total).collect();
             return;
         }
-        if let Some(owner) = self.creating {
-            self.selected = 0;
-            self.entries.clear();
-            self.matches.clear();
-            if !query.trim().is_empty()
-                && !query.ends_with('/')
-                && !query.chars().any(char::is_control)
-            {
-                self.entries.push(Entry::new(
-                    format!("Create {query}"),
-                    "Empty file",
-                    Command::Files(files::Command::Create(owner, query.into())),
-                ));
-                self.matches.push(0);
-            }
-            self.total = self.matches.len();
-            return;
-        }
         let query = if self.worktrees {
             outline::folded(query)
         } else {
@@ -628,13 +609,7 @@ impl Axio {
         let Back { row, mut restore } = back;
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
-        let creating = matches!(kind, Command::Files(files::Command::New));
-        let mut picker = if creating {
-            Picker {
-                creating: Some(self.index),
-                ..Default::default()
-            }
-        } else if matches!(
+        let mut picker = if matches!(
             kind,
             Command::Worktrees(crate::worktrees::Command::Switch)
                 | Command::Worktrees(crate::worktrees::Command::Remove)
@@ -924,15 +899,12 @@ impl Axio {
         };
         picker.restore = restore;
         picker.row = row;
-        let mut initial = picker
+        let initial = picker
             .destination
             .as_ref()
             .map(|at| at.initial(&self.editor.text()))
             .unwrap_or_default();
         self.picker = Some(picker);
-        if creating {
-            initial = self.new_path_prefix(window, cx);
-        }
         self.field.set(
             &initial,
             if matches!(
@@ -941,8 +913,6 @@ impl Axio {
                     | Command::Worktrees(crate::worktrees::Command::Remove)
             ) {
                 (24, "Branch, folder or commit")
-            } else if creating {
-                (14, "New file path")
             } else if files_only {
                 (7, "File name or path, optional line and column")
             } else {

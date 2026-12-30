@@ -18,9 +18,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let title = if picker.creating.is_some() {
-            "New file"
-        } else if picker.task.is_some() {
+        let title = if picker.task.is_some() {
             "New branch name"
         } else if picker.removal {
             "Remove Git worktree"
@@ -39,7 +37,6 @@ impl Axio {
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
         let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
-            _ if picker.creating.is_some() => String::new(),
             _ if picker.pending_open.is_some() && picker.inserting_path() => {
                 "Inserting when ready…".to_owned()
             }
@@ -82,8 +79,6 @@ impl Axio {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
             "No available worktrees for this repository."
-        } else if picker.creating.is_some() {
-            "Enter a file name or a project path in an existing folder."
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
