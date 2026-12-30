@@ -579,6 +579,9 @@ impl Render for Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
+                if !question::pressed_anew(cx) {
+                    return;
+                }
                 app.choose(window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
