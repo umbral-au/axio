@@ -366,8 +366,8 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
 
 // The click that brings the window to the front was meant for the window. Not
 // every system marks it, and a press can come in before the window is told.
-pub(super) fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    use super::interaction::FRONT;
+pub(super) async fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::{FRONT, hold};
     use gpui::{MouseDownEvent, MouseUpEvent, PlatformInput};
     let id = "setting-Wrap editor lines";
     let query = "Wrap editor";
@@ -406,6 +406,31 @@ pub(super) fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             slips.push(format!("The click to the front counted, marked {marked}"));
             crate::runner::press(handle, cx, id);
         }
+    }
+    // Nor was a key that was down there already. X11 marks no repeats.
+    let pause = async |cx: &mut AsyncApp, time| cx.background_executor().timer(time).await;
+    let short = std::time::Duration::from_millis(125);
+    for (key, after) in [("enter", short), ("space", crate::question::READ)] {
+        pause(cx, crate::question::READ).await;
+        handle
+            .update(cx, |app, w, cx| app.switched_window(w, cx))
+            .unwrap();
+        pause(cx, after).await;
+        hold(handle, cx, key, 0);
+        draw(handle, cx);
+        if shown(cx) != before {
+            slips.push(format!("{key} from another window counted after {after:?}"));
+        } else {
+            pause(cx, crate::question::READ).await;
+            hold(handle, cx, key, 0);
+            draw(handle, cx);
+            assert_ne!(shown(cx), before, "{key} did nothing later either");
+        }
+        pause(cx, short).await;
+        hold(handle, cx, key, 0);
+        draw(handle, cx);
+        assert_eq!(shown(cx), before);
+        search(handle, cx, query);
     }
     assert!(slips.is_empty(), "{slips:#?}");
     crate::runner::press(handle, cx, id);
