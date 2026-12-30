@@ -221,10 +221,6 @@ impl Store {
         self.replace(&doc, MAX_DISK)
     }
 
-    #[cfg(test)]
-    fn save(&mut self, p: &Project, now: u64) -> io::Result<usize> {
-        self.update(Batch::collect(p), now)
-    }
     // A worker may hold a snapshot from before a change to the user's consent.
     fn accepts(&self, batch: &Batch) -> bool {
         !self.closed

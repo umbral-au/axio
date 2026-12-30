@@ -22,6 +22,8 @@ pub(crate) mod recent;
 pub(crate) mod setup;
 pub(crate) mod speech;
 mod store;
+#[cfg(test)]
+pub(crate) mod tests;
 pub(crate) mod unfinished;
 #[cfg(windows)]
 pub(crate) mod windows;
