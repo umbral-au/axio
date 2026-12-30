@@ -13,7 +13,8 @@ const IDENTITY: &str = "Set a Git author and email for this repository before co
 const FAILED: &str = "Git declined the change. Check hooks, signing and the index before retrying.";
 const UNCERTAIN: &str = "Git did not finish normally. Check the branch and index before retrying.";
 
-/// What Git may use of the person's own. By default that is nothing.
+/// What Git may use of the person's own. By default that is nothing. Each
+/// command asks for it anew, once its time is running.
 #[derive(Default)]
 pub struct Own {
     /// Read their settings and those of the computer, as Git in a terminal does.
@@ -42,10 +43,11 @@ pub(super) fn external(root: &Path, p: &Path) -> bool {
         })
 }
 
-fn command(root: &Path, own: &Own) -> Command {
+fn command(root: &Path, own: &dyn Fn(&Path) -> Own) -> Command {
     let mut cmd = super::git_command();
     // Start with the same absolute Git binary and cleared environment as
     // the reader. In particular, never inherit GIT_DIR or GIT_INDEX_FILE.
+    let own = own(root);
     if own.settings {
         cmd.env_remove("GIT_CONFIG_GLOBAL");
     } else {
@@ -121,7 +123,7 @@ pub(super) fn head(root: &Path, deadline: Instant) -> Result<(String, String), &
     Ok((branch, String::new()))
 }
 
-pub(super) fn identity(root: &Path, own: &Own) -> Result<String, &'static str> {
+pub(super) fn identity(root: &Path, own: &dyn Fn(&Path) -> Own) -> Result<String, &'static str> {
     let read = |key: &str| {
         let raw = execute(root, &["var", key], None, true, Duration::from_secs(5), own).ok()?;
         let line = std::str::from_utf8(&raw)
@@ -145,7 +147,7 @@ pub(super) fn run(
     root: &Path,
     args: &[&str],
     input: Option<&[u8]>,
-    own: &Own,
+    own: &dyn Fn(&Path) -> Own,
 ) -> Result<(), &'static str> {
     execute(root, args, input, false, Duration::from_secs(60), own).map(|_| ())
 }
@@ -156,7 +158,7 @@ fn execute(
     input: Option<&[u8]>,
     capture: bool,
     limit: Duration,
-    own: &Own,
+    own: &dyn Fn(&Path) -> Own,
 ) -> Result<Vec<u8>, &'static str> {
     let deadline = Instant::now() + limit;
     // stderr and hook output may contain credentials. Never echo them to a
@@ -264,13 +266,13 @@ mod tests {
     // Nothing of the person who runs the tests.
     #[cfg(unix)]
     fn command(root: &Path) -> Command {
-        super::command(root, &Own::default())
+        super::command(root, &|_| Own::default())
     }
     fn identity(root: &Path) -> Result<String, &'static str> {
-        super::identity(root, &Own::default())
+        super::identity(root, &|_| Own::default())
     }
     fn run(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<(), &'static str> {
-        super::run(root, args, input, &Own::default())
+        super::run(root, args, input, &|_| Own::default())
     }
     fn execute(
         root: &Path,
@@ -279,7 +281,7 @@ mod tests {
         capture: bool,
         limit: Duration,
     ) -> Result<Vec<u8>, &'static str> {
-        super::execute(root, args, input, capture, limit, &Own::default())
+        super::execute(root, args, input, capture, limit, &|_| Own::default())
     }
 
     fn fixture() -> Repo {

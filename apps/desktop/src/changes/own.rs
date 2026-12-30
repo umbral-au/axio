@@ -1,8 +1,13 @@
 //! What Git may use of the person's own when it writes: their settings, the
 //! folders those lie in and where their hooks find programs.
 use super::write::Own;
+use std::path::Path;
 
-pub(super) fn own() -> Own {
+/// For one command in the folder `root`.
+pub(super) fn own(root: &Path) -> Own {
+    // Only a test asks which folder it is.
+    #[cfg(not(test))]
+    let _ = root;
     #[cfg(not(any(test, feature = "navigation-trial")))]
     {
         let mut folders = Vec::new();
@@ -16,7 +21,7 @@ pub(super) fn own() -> Own {
             "TMP",
             "TEMP",
         ] {
-            let absolute = |v: &std::ffi::OsString| std::path::Path::new(v).is_absolute();
+            let absolute = |v: &std::ffi::OsString| Path::new(v).is_absolute();
             if let Some(value) = std::env::var_os(key).filter(absolute) {
                 folders.push((key, value));
             }
@@ -35,12 +40,11 @@ pub(super) fn own() -> Own {
     #[cfg(any(test, feature = "navigation-trial"))]
     {
         #[cfg(test)]
-        if let Some(root) = std::env::var_os("AXIO_TEST_STAGE_ROOT") {
-            let home = std::path::Path::new(&root).join("home");
+        if std::env::var_os("AXIO_TEST_STAGE_ROOT").as_deref() == Some(root.as_os_str()) {
             return Own {
                 folders: vec![
-                    ("XDG_CONFIG_HOME", home.join(".config").into()),
-                    ("HOME", home.into()),
+                    ("HOME", root.join("home").into()),
+                    ("XDG_CONFIG_HOME", root.join("home/.config").into()),
                 ],
                 ..Own::default()
             };
@@ -56,11 +60,26 @@ mod tests {
     use crate::changes::stage::{self, Action, Action::Stage, Plan};
     use std::path::Path;
 
+    // As in the tests of staging: no template, and pinned what settings of the
+    // person who runs this could change.
+    fn pinned() -> Repo {
+        let repo = Repo::new();
+        std::fs::remove_dir_all(repo.0.join(".git")).unwrap();
+        repo.git(&["init", "-q", "--template=", "-b", "main"]);
+        for (key, value) in [
+            ("core.autocrlf", "false"),
+            ("core.fsmonitor", "false"),
+            ("core.hooksPath", "hooks"),
+        ] {
+            repo.git(&["config", key, value]);
+        }
+        repo
+    }
     fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
-        stage::prepare(root, path, action, crate::drafts::data_root().as_deref())
+        stage::prepare(root, path, action, &crate::drafts::data_root)
     }
     fn apply(plan: &Plan) -> Result<(), String> {
-        stage::apply(plan, crate::drafts::data_root().as_deref(), &own())
+        stage::apply(plan, &crate::drafts::data_root, &own)
     }
 
     #[test]
@@ -73,7 +92,7 @@ mod tests {
             assert!(history.unwrap_err().contains("secrets"));
             return;
         }
-        let repo = Repo::new();
+        let repo = pinned();
         repo.write("personal.txt", "one\n");
         repo.write("state/history.txt", "one\n");
         repo.write("home/.config/git/ignore", "personal.txt\n");

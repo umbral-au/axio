@@ -62,7 +62,7 @@ pub struct Plan {
     staged: String,
 }
 
-pub fn prepare(root: &Path, message: &str, own: &Own) -> Result<Plan, String> {
+pub fn prepare(root: &Path, message: &str, own: &dyn Fn(&Path) -> Own) -> Result<Plan, String> {
     let deadline = Instant::now() + TIME;
     if message.chars().count() > SUBJECT
         || !review_text::note(message)
@@ -120,7 +120,7 @@ pub fn prepare(root: &Path, message: &str, own: &Own) -> Result<Plan, String> {
 
 /// Creates the commit. An error can also mean that Git made a commit which
 /// needs a look, and then says so.
-pub fn apply(plan: &Plan, own: &Own) -> Result<(), String> {
+pub fn apply(plan: &Plan, own: &dyn Fn(&Path) -> Own) -> Result<(), String> {
     if prepare(&plan.root, &plan.message, own)? != *plan {
         return Err(CHANGED.into());
     }
@@ -377,10 +377,10 @@ mod tests {
 
     // Nothing of the person who runs the tests.
     fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
-        super::prepare(root, message, &Own::default())
+        super::prepare(root, message, &|_| Own::default())
     }
     fn apply(plan: &Plan) -> Result<(), String> {
-        super::apply(plan, &Own::default())
+        super::apply(plan, &|_| Own::default())
     }
 
     struct Repo(PathBuf);
@@ -909,6 +909,27 @@ mod tests {
         fs::copy(repo.0.join("side/.git"), alias.join(".git")).unwrap();
         fs::write(alias.join("plan"), "foreign\n").unwrap();
         use crate::changes::stage;
-        assert!(stage::prepare(&alias, "plan", stage::Action::Stage, None).is_err());
+        assert!(stage::prepare(&alias, "plan", stage::Action::Stage, &|| None).is_err());
+    }
+
+    #[test]
+    fn asks_what_git_may_use_only_for_a_command_that_needs_it() {
+        let repo = Repo::new();
+        let never = |_: &Path| -> Own { panic!("asked before anything needs it") };
+        let long = "x".repeat(SUBJECT + 1);
+        assert!(super::prepare(&repo.root(), &long, &never).is_err());
+        assert!(super::prepare(&repo.root(), "subject", &never).is_err());
+        repo.stage("plan", "two\n");
+        let asked = std::cell::Cell::new(0);
+        let count = |root: &Path| {
+            assert_eq!(root, repo.root());
+            asked.set(asked.get() + 1);
+            Own::default()
+        };
+        let plan = super::prepare(&repo.root(), "subject", &count).unwrap();
+        // The author and the committer, each in a command of its own.
+        assert_eq!(asked.replace(0), 2);
+        super::apply(&plan, &count).unwrap();
+        assert_eq!(asked.get(), 3);
     }
 }

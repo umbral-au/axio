@@ -63,12 +63,13 @@ struct Found {
     differs: bool,
 }
 
-/// `data` is where Axio keeps its own files, which are never staged.
+/// `data` says where Axio keeps its own files, which are never staged. It is
+/// asked right at that check. If it gives nothing, nothing here keeps them out.
 pub fn prepare(
     root: &Path,
     path: &str,
     action: Action,
-    data: Option<&Path>,
+    data: &dyn Fn() -> Option<PathBuf>,
 ) -> Result<Plan, String> {
     let Found {
         state,
@@ -94,7 +95,11 @@ pub fn prepare(
     })
 }
 
-pub fn apply(plan: &Plan, data: Option<&Path>, own: &Own) -> Result<(), String> {
+pub fn apply(
+    plan: &Plan,
+    data: &dyn Fn() -> Option<PathBuf>,
+    own: &dyn Fn(&Path) -> Own,
+) -> Result<(), String> {
     let Plan {
         path,
         action,
@@ -140,13 +145,18 @@ pub fn apply(plan: &Plan, data: Option<&Path>, own: &Own) -> Result<(), String> 
     }
 }
 
-fn stageable(state: &State, path: &str, side: &Side, data: Option<&Path>) -> Result<(), String> {
+fn stageable(
+    state: &State,
+    path: &str,
+    side: &Side,
+    data: &dyn Fn() -> Option<PathBuf>,
+) -> Result<(), String> {
     let screen = |before: &str, after: &str| {
         super::commit::screen_text(path, before, after)
             .map_err(|why| format!("This file {why}, so Axio will not stage it."))
     };
     let text = super::text(side).ok_or(TEXT)?;
-    let private = data.is_some_and(|d| state.root.join(path).starts_with(d));
+    let private = data().is_some_and(|d| state.root.join(path).starts_with(d));
     if private || axio_files::secrets::sensitive_name(path) {
         return Err(SECRET.into());
     }
@@ -403,10 +413,10 @@ mod tests {
 
     // Nothing of Axio's own and nothing of the person who runs the tests.
     fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
-        super::prepare(root, path, action, None)
+        super::prepare(root, path, action, &|| None)
     }
     fn apply(plan: &Plan) -> Result<(), String> {
-        super::apply(plan, None, &Own::default())
+        super::apply(plan, &|| None, &|_| Own::default())
     }
 
     struct Repo(PathBuf);
@@ -939,5 +949,25 @@ mod tests {
         assert!(repo.git(&["ls-files"]).is_empty());
         repo.run("a/b", Stage);
         assert_eq!(repo.git(&["ls-files"]), "a/b");
+    }
+
+    #[test]
+    fn asks_for_the_data_folder_at_its_check_and_again_before_writing() {
+        let repo = Repo::new();
+        let never = || -> Option<PathBuf> { panic!("asked before anything needs it") };
+        repo.write("plan", "one\n");
+        assert!(super::prepare(&repo.0, "../plan", Stage, &never).is_err());
+        assert!(super::prepare(&repo.0, "plan", Unstage, &never).is_err());
+        let nothing = |_: &Path| Own::default();
+        let plan = super::prepare(&repo.0, "plan", Stage, &|| None).unwrap();
+        // The folder can change while a person reads the question.
+        let moved = || Some(repo.0.clone());
+        let refused = super::apply(&plan, &moved, &nothing).unwrap_err();
+        assert!(refused.contains("secrets"), "{refused}");
+        assert_eq!(repo.git(&["ls-files"]), "");
+        super::apply(&plan, &|| None, &nothing).unwrap();
+        let plan = super::prepare(&repo.0, "plan", Unstage, &never).unwrap();
+        super::apply(&plan, &never, &nothing).unwrap();
+        assert_eq!(repo.git(&["ls-files"]), "");
     }
 }

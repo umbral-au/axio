@@ -247,9 +247,9 @@ impl Request {
         match self {
             Self::File(file) => {
                 let shown = &target.files[0];
-                let data = crate::drafts::data_root();
-                let plan = stage::prepare(root, &shown.path, file.action, data.as_deref())
-                    .map_err(|error| format!("{}: {error}", shown.path))?;
+                let plan =
+                    stage::prepare(root, &shown.path, file.action, &crate::drafts::data_root)
+                        .map_err(|error| format!("{}: {error}", shown.path))?;
                 let read = super::inspect_scope(root, target.scope)?;
                 if read.truncated
                     || read.branch != target.branch
@@ -264,7 +264,7 @@ impl Request {
                 Ok(Plan::File(plan))
             }
             Self::Commit(_, message) => {
-                let plan = commit::prepare(root, message, &own())?;
+                let plan = commit::prepare(root, message, &own)?;
                 if !plan.paths.iter().eq(target.files.iter().map(|f| &f.path))
                     || !target.matches(&super::inspect_scope(root, Scope::Staged)?)
                 {
@@ -322,8 +322,7 @@ impl Plan {
     fn apply(self) -> Result<&'static str, String> {
         match self {
             Self::File(plan) => {
-                let data = crate::drafts::data_root();
-                stage::apply(&plan, data.as_deref(), &own())
+                stage::apply(&plan, &crate::drafts::data_root, &own)
                     .map_err(|error| format!("{}: {error}", plan.path))?;
                 Ok(match plan.action {
                     stage::Action::Stage => "File staged. Review it in Staged.",
@@ -331,7 +330,7 @@ impl Plan {
                 })
             }
             Self::Commit(plan) => {
-                commit::apply(&plan, &own())?;
+                commit::apply(&plan, &own)?;
                 Ok("Committed locally.")
             }
         }
