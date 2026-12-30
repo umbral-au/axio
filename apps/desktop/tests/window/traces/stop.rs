@@ -11,6 +11,73 @@ fn untouched(data: &Path, step: &str) {
     fs::write(data.join("seen").join(step), format!("{step}: no stop")).unwrap();
 }
 
+async fn two_returned(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path) {
+    let first = turn(data);
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chat(1, 1), w, cx);
+            app.project_mut().chat_mut().agent.consent = Some("bay".into());
+            app.act(Command::Ask, w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "both readers", |_| data.join("second").exists()).await;
+    let second = fs::read_dir(data.join("runs"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p != &first)
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            let root = app.project().root.clone();
+            fs::rename(&root, root.with_file_name("gone")).unwrap();
+            for chat in &mut app.project_mut().work.chats {
+                chat.agent.leave();
+                chat.agent = Agent::default();
+            }
+            app.pick_up_turns(cx);
+            app.returned.sort_by_key(|r| r.chat.agent.session.clone());
+            assert_eq!(app.returned.len(), 2);
+            assert_eq!(app.returned[0].chat.agent.session.as_deref(), Some("A"));
+            let id = app.returned[1].chat.agent.target().unwrap();
+            app.watch_work(w, cx);
+            app.open_returned(id, w, cx);
+        })
+        .unwrap();
+    next_question(handle, cx, "Stop “B draft”?").await;
+    answer(handle, cx, 1).await;
+    assert!(!first.join("stop").exists());
+    assert!(second.join("stop").exists());
+    fs::write(data.join("seen/target"), "chosen B: A no stop, B stop").unwrap();
+    fs::write(data.join("finish second"), "").unwrap();
+    until(handle, cx, "B to stop", |app| {
+        !app.returned[1].chat.agent.running()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.returned[0].chat.agent.target().is_some());
+            assert_eq!(
+                app.returned[1].chat.agent.history.last().unwrap().status,
+                "Stopped"
+            );
+        })
+        .unwrap();
+    fs::write(data.join("finish"), "").unwrap();
+    until(handle, cx, "A to finish", |app| {
+        !app.returned[0].chat.agent.running()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(
+                app.returned[0].chat.agent.history.last().unwrap().status,
+                "Complete"
+            );
+            fs::write(data.join("seen/status"), "returned A Complete, B Stopped").unwrap();
+        })
+        .unwrap();
+}
+
 pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, case: &str) {
     handle
         .update(cx, |app, _, _| {
@@ -19,6 +86,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                 .unwrap();
         })
         .unwrap();
+    if case == "two returned turns" {
+        start(handle, cx, data, Mode::ReadOnly);
+        wait_for_turn(handle, cx, data).await;
+        return two_returned(handle, cx, data).await;
+    }
     start(handle, cx, data, Mode::Review);
     wait_for_turn(handle, cx, data).await;
     let id = handle

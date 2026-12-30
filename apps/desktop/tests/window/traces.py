@@ -15,7 +15,7 @@ import time
 
 CASES = {
     "stop": ["failed with queue", "stop twice", "change chat", "change project", "due", "checking", "late with queue",
-             "old target", "missing folder", "stop after last word"],
+             "old target", "missing folder", "stop after last word", "two returned turns"],
     "answers": [
         "direct model", "direct access", "direct web",
         "direct yes", "direct yes after switch", "plain no", "switch during press",
@@ -127,7 +127,7 @@ def engine():
         if last_word:
             emit(type="item.completed", id=1, item={"type": "message", "text": "done"})
         if os.environ["AXIO_TRACE_AREA"] == "stop":
-            again = about["prompt"] == "next turn"
+            again = about["prompt"] == "next turn" or about["session"] == "B" and case == "two returned turns"
             (data / ("second" if again else "running")).touch()
             wait(data / ("finish second" if again else "finish"))
             assert not (turn / "keep").exists() and not list(turn.glob("answer-*"))
