@@ -20,9 +20,8 @@ use std::{
 };
 
 /// The most pictures one prompt may have. The engine checks the same limits.
-pub const MOST: usize = 5;
-const SIDE: u32 = 1_568;
-const BYTES: usize = 1_500_000;
+pub use axio_protocol::picture::EACH_PROMPT as MOST;
+use axio_protocol::picture::{BYTES, SIDE};
 
 const SOURCE: usize = 50_000_000;
 const PIXELS: u64 = 50_000_000;

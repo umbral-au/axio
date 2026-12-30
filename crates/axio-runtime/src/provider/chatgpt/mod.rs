@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use axio_protocol::words::{CHANGED, GRANT, LOGIN, MISSING, UNLISTED};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -21,14 +22,9 @@ const ISSUER: &str = "https://auth.openai.com";
 const RESOURCE: &str = "https://api.openai.com/v1";
 const TOKEN: &str = "https://auth.openai.com/api/accounts/oauth/token";
 const JWKS: &str = "https://auth.openai.com/.well-known/jwks.json";
-const LOGIN: &str = "Sign in with axio auth login chatgpt before using a chatgpt: model.";
-const GRANT: &str =
-    "ChatGPT plan access was not granted. Check your account and workspace permissions.";
 const CANCELLED: &str = "ChatGPT sign-in cancelled.";
 const INVALID: &str = "ChatGPT returned an invalid sign-in response.";
 const NETWORK: &str = "Could not contact ChatGPT. Try again later.";
-const CHANGED: &str = "The ChatGPT account changed. Select the model again before sending.";
-const MISSING: &str = "That ChatGPT account is unavailable. Check axio auth list.";
 const MODELS: &str = "Could not load eligible ChatGPT models. Check plan access and sign in again.";
 const PLAN: &str = "chatgpt.tokens.use.direct";
 type Result<T> = std::result::Result<T, &'static str>;
@@ -184,9 +180,7 @@ impl Store {
         let data = self.read()?.ok_or(LOGIN)?;
         let (_, p) = data.active()?;
         if !p.models.iter().any(|(slug, _)| slug == model) {
-            return Err(
-                "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
-            );
+            return Err(UNLISTED);
         }
         Ok(Session {
             store: self.clone(),

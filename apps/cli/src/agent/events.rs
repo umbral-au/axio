@@ -7,6 +7,8 @@ use axio_agents::{
     Answer, Approval, Cause, Command, Event, Helper, Kind, Questions, Raw, Ready, Status,
 };
 use axio_core::Item;
+use axio_protocol::item;
+use axio_protocol::status;
 use axio_runtime::runs::Mode;
 use serde_json::Value;
 
@@ -162,8 +164,8 @@ impl Turn {
                 self.running = true;
                 self.ended = None;
             }
-            Event::Text { item, delta } => self.piece(&item, "message", &delta),
-            Event::Reasoning { item, delta } => self.piece(&item, "reasoning", &delta),
+            Event::Text { item, delta } => self.piece(&item, item::MESSAGE, &delta),
+            Event::Reasoning { item, delta } => self.piece(&item, item::REASONING, &delta),
             Event::TextDone { item, text } => self.whole(&item, &text),
             Event::Step(step) => self.step(&step),
             // The whole output comes with the end of the step.
@@ -185,7 +187,7 @@ impl Turn {
                 if self.stopping.is_none()
                     && let Some(step) = question.and_then(|it| it.step)
                 {
-                    self.items.expect(&step, "interrupted");
+                    self.items.expect(&step, status::INTERRUPTED);
                 }
             }
             Event::Background(work) => {
@@ -285,7 +287,7 @@ impl Turn {
     /// A message as the agent ended it, which replaces its pieces.
     fn whole(&mut self, theirs: &str, text: &str) {
         let mut texts = self.items.texts.iter();
-        let known = texts.position(|it| it.theirs == theirs && it.kind == "message");
+        let known = texts.position(|it| it.theirs == theirs && it.kind == item::MESSAGE);
         if known.is_none() && text.trim().is_empty() {
             return;
         }
@@ -294,7 +296,10 @@ impl Turn {
             None => {
                 self.end_thoughts();
                 let number = self.items.number();
-                self.tell(&record::item_started(number, &record::text("message", "")));
+                self.tell(&record::item_started(
+                    number,
+                    &record::text(item::MESSAGE, ""),
+                ));
                 number
             }
         };
@@ -303,7 +308,7 @@ impl Turn {
 
     fn said(&mut self, number: u64, text: &str, stopped: bool) {
         let text = self.filter.whole(text);
-        let item = record::text("message", &text);
+        let item = record::text(item::MESSAGE, &text);
         self.tell(&record::item_completed(number, &item, stopped));
         if !text.is_empty() {
             self.log.item(&Item::Message { text: text.clone() });
@@ -314,7 +319,10 @@ impl Turn {
     /// A thought has no end of its own, so it ends when something else
     /// begins.
     fn end_thoughts(&mut self) {
-        let thoughts = self.items.texts.extract_if(.., |it| it.kind == "reasoning");
+        let thoughts = self
+            .items
+            .texts
+            .extract_if(.., |it| it.kind == item::REASONING);
         for thought in thoughts.collect::<Vec<_>>() {
             self.end_thought(&thought, false);
         }
@@ -351,7 +359,7 @@ impl Turn {
                     target,
                     places,
                     actor,
-                    otherwise: "interrupted",
+                    otherwise: status::INTERRUPTED,
                     tried: false,
                 };
                 self.tell(&record::item_started(number, &begun.item(None)));
@@ -368,9 +376,9 @@ impl Turn {
                 return;
             }
             Status::Running => return,
-            Status::Done => "done",
-            Status::Failed => "failed",
-            Status::Declined => "declined",
+            Status::Done => status::DONE,
+            Status::Failed => status::FAILED,
+            Status::Declined => status::DECLINED,
         };
         if let Some(known) = self.items.steps.remove(&step.id) {
             let output = step.output.as_ref().map(|output| self.filter.raw(output));
@@ -382,7 +390,7 @@ impl Turn {
         // An agent can ask again for a step that it has begun with, and only
         // the last question had the no.
         let status = match status {
-            "declined" | "not_run" if step.tried => "interrupted",
+            status::DECLINED | status::NOT_RUN if step.tried => status::INTERRUPTED,
             status => status,
         };
         let item = step.item(Some(record::End {
@@ -443,7 +451,7 @@ impl Turn {
         });
         let step = approval.step.as_ref();
         if let Some(step) = step.and_then(|step| self.items.steps.get_mut(step)) {
-            step.otherwise = "not_run";
+            step.otherwise = status::NOT_RUN;
             step.tried |= approval.tried;
         }
         self.queue(Question {
@@ -495,7 +503,7 @@ impl Turn {
         match decision {
             Decision::Allow => {
                 match step.and_then(|step| self.items.steps.get_mut(step)) {
-                    Some(step) => (step.otherwise, step.tried) = ("interrupted", true),
+                    Some(step) => (step.otherwise, step.tried) = (status::INTERRUPTED, true),
                     // The log has every action before the agent hears a yes.
                     None => self.loose(&question),
                 }
@@ -504,7 +512,7 @@ impl Turn {
             }
             Decision::Decline(words) => {
                 if let Some(step) = step {
-                    self.items.expect(step, "declined");
+                    self.items.expect(step, status::DECLINED);
                 }
                 let answer = Answer::Decline { words };
                 self.command(Command::Approve { id, answer });
@@ -529,7 +537,7 @@ impl Turn {
     pub(super) fn settle(&mut self, stopped: bool) {
         for text in std::mem::take(&mut self.items.texts) {
             match text.kind {
-                "message" => self.said(text.number, text.stream.text(), stopped),
+                item::MESSAGE => self.said(text.number, text.stream.text(), stopped),
                 _ => self.end_thought(&text, stopped),
             }
         }
@@ -545,7 +553,7 @@ impl Turn {
         }
         for number in std::mem::take(&mut self.items.loose) {
             let unknown = "The agent did not say what came of this.";
-            self.log.answer(number, "interrupted", unknown.into());
+            self.log.answer(number, status::INTERRUPTED, unknown.into());
         }
     }
 }

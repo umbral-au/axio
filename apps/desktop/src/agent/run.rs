@@ -2,6 +2,8 @@
 // file is for. Everything the app learns about a turn comes from here, so a
 // turn reads the same whether or not this app started it.
 use crate::{disk, pictures::Picture};
+use axio_protocol::answer::OBSERVATION_LIMIT as ANSWER_LIMIT;
+use axio_protocol::folder::{self as names, ANSWER_PREFIX, PICTURE_PREFIX};
 use serde_json::Value;
 use std::{
     fs::{self, File},
@@ -24,7 +26,6 @@ pub use left::{expire, left};
 pub use lock::{Lock, State};
 pub use record::{Output, follow};
 
-const ANSWER_LIMIT: u64 = 4096;
 const SHOWN: u64 = 16384;
 
 fn choice(seen: u64) -> String {
@@ -72,15 +73,16 @@ impl Run {
         };
         let fill = |run: &mut Self| {
             for (picture, number) in pictures.iter().zip(1..) {
-                disk::create(&run.file(&format!("picture-{number}")))?.write_all(&picture.bytes)?;
+                disk::create(&run.file(&format!("{PICTURE_PREFIX}{number}")))?
+                    .write_all(&picture.bytes)?;
             }
             let written = about.write(pictures);
-            write!(disk::create(&run.file("about"))?, "{written}")?;
-            let present = disk::create(&run.file("desktop"))?;
+            write!(disk::create(&run.file(names::ABOUT))?, "{written}")?;
+            let present = disk::create(&run.file(names::PRESENCE))?;
             present.lock_shared()?;
             run.present = Some(present);
             Ok((
-                disk::create(&run.file("record"))?,
+                disk::create(&run.file(names::RECORD))?,
                 disk::create(&run.file("errors"))?,
             ))
         };
@@ -108,7 +110,7 @@ impl Run {
             // Its other files may mean something else.
             return Ok((run, about, Some(0)));
         }
-        let path = run.file("desktop");
+        let path = run.file(names::PRESENCE);
         let lock = |file: File| file.lock_shared().map(|()| file);
         let present = disk::read(&path)
             .and_then(lock)
@@ -125,7 +127,7 @@ impl Run {
 
     /// How many bytes the engine has written to the record.
     pub fn recorded(&self) -> io::Result<u64> {
-        Ok(fs::metadata(self.file("record"))?.len())
+        Ok(fs::metadata(self.file(names::RECORD))?.len())
     }
 
     pub fn dir(&self) -> &Path {
@@ -155,7 +157,7 @@ impl Run {
     /// Whether question `request` was answered, and if so whether the action
     /// may run. An answer that cannot be read may have been a yes.
     pub fn answered(&self, request: u64) -> Option<bool> {
-        let file = match disk::read(&self.file(&format!("answer-{request}"))) {
+        let file = match disk::read(&self.file(&format!("{ANSWER_PREFIX}{request}"))) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
             Err(_) => return Some(true),
             Ok(file) => file,
@@ -175,7 +177,7 @@ impl Run {
 
     /// Whether anybody asked for that.
     pub fn stopping(&self) -> bool {
-        self.file("stop").exists()
+        self.file(names::STOP).exists()
     }
 
     /// Records that the user lets the turn work on without an app. It may
@@ -189,7 +191,7 @@ impl Run {
         let draft = self.file(&format!("keep.{}", new_id()));
         let kept = disk::create(&draft)
             .and_then(|mut file| write!(file, "{}", choice(seen)))
-            .and_then(|()| fs::rename(&draft, self.file("keep")));
+            .and_then(|()| fs::rename(&draft, self.file(names::KEEP)));
         if kept.is_err() {
             let _ = fs::remove_file(&draft);
         }
@@ -201,13 +203,13 @@ impl Run {
         if self.present.is_none() {
             return Ok(());
         }
-        clear(&self.file("keep"))
+        clear(&self.file(names::KEEP))
     }
 
     // The engine reads the file just as strictly.
     fn kept(&self) -> Option<u64> {
         let mut text = String::new();
-        let file = disk::read(&self.file("keep")).ok()?;
+        let file = disk::read(&self.file(names::KEEP)).ok()?;
         file.take(ANSWER_LIMIT).read_to_string(&mut text).ok()?;
         let seen = text.strip_prefix("{\"seen\":")?.strip_suffix("}\n")?;
         let seen = seen.parse().ok()?;
@@ -232,18 +234,18 @@ impl Run {
     /// The chat that the turn began, once its engine has named it.
     pub fn session(&self) -> Option<String> {
         let mut line = Vec::new();
-        BufReader::new(disk::read(&self.file("record")).ok()?.take(SHOWN))
+        BufReader::new(disk::read(&self.file(names::RECORD)).ok()?.take(SHOWN))
             .read_until(b'\n', &mut line)
             .ok()?;
         let first: Value = serde_json::from_slice(&line).ok()?;
-        (first["type"] == "turn.started")
+        (first["type"] == axio_protocol::event::EventName::TurnStarted.name())
             .then(|| super::session(&first))
             .flatten()
     }
 
     /// How long the turn took, if it has ended.
     pub fn lasted(&self, started: SystemTime) -> Option<Duration> {
-        let written = self.file("record").metadata().ok()?.modified().ok()?;
+        let written = self.file(names::RECORD).metadata().ok()?.modified().ok()?;
         written.duration_since(started).ok()
     }
 

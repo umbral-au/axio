@@ -1,14 +1,12 @@
 // Whether a turn's engine is alive, by the lock it holds.
 use crate::disk;
+use axio_protocol::folder::{LOCK, START};
 use std::{
     fs::{File, TryLockError},
     io,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+    time::SystemTime,
 };
-
-// Far longer than an engine takes to start.
-pub(super) const START: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
@@ -33,7 +31,7 @@ pub struct Lock {
 impl Lock {
     pub fn of(dir: &Path, sent: Option<SystemTime>) -> Self {
         Self {
-            path: dir.join("lock"),
+            path: dir.join(LOCK),
             file: None,
             sent,
         }

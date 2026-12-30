@@ -10,8 +10,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdict};
+use axio_core::permission::{Decision, Rules, Verdict};
 use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, StopToken, Turn};
+use axio_protocol::event::EventName;
+use axio_protocol::exit;
+use axio_protocol::status;
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
@@ -27,10 +30,13 @@ use axio_runtime::{Cancel, Config, Runtime};
 use axio_term::Sanitizer;
 use serde_json::{Value, json};
 
-use crate::compaction::{Automatic, Context, Hooks, Progress};
+use crate::compaction::{Automatic, Hooks, Progress};
+use crate::context::Context;
 use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
+use crate::turn::end::{SHUTDOWN_GRACE, stopped};
+use crate::turn::gate::{gate, refusal};
 use crate::turn::wording::{self, Call};
 use crate::{context, report, stdio};
 
@@ -38,17 +44,9 @@ pub(crate) mod desktop;
 pub(crate) mod json;
 pub(crate) mod turn_files;
 
-const SYNTAX: Syntax = if cfg!(windows) {
-    Syntax::Cmd
-} else {
-    Syntax::Posix
-};
-
 /// How long the result line, and events held back once the turn stopped,
 /// may take to write.
 const FINISH_LIMIT: Duration = Duration::from_secs(1);
-/// How long commands may take to stop once the run is over.
-pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 struct Options {
     desktop_run: Option<String>,
@@ -212,7 +210,7 @@ fn check_prompt(prompt: String) -> Result<String, (u8, &'static str)> {
 /// Rejects the turn before it starts. An interruption that came first wins.
 pub(crate) fn abandon(turn: Turn, code: u8, message: &str) -> u8 {
     if turn.reject() == Stop::Cancelled {
-        report(130, "Interrupted.")
+        report(exit::INTERRUPTED, "Interrupted.")
     } else {
         report(code, message)
     }
@@ -222,7 +220,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let options = match parse(args) {
         Ok(options) if options.help => return crate::print_help(crate::help::ASK),
         Ok(options) => options,
-        Err(message) => return report(2, &message),
+        Err(message) => return report(exit::USAGE, &message),
     };
     if options.desktop_run.is_some()
         && (!print_mode
@@ -232,32 +230,35 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
             || io::stdout().is_terminal())
     {
         return report(
-            2,
+            exit::USAGE,
             "A Desktop run requires --print --json --strict, output to a file and no prompt.",
         );
     }
     let places = match Places::from_env() {
         Ok(places) => places,
-        Err(error) => return report(2, &format!("{error}.")),
+        Err(error) => return report(exit::USAGE, &format!("{error}.")),
     };
     let folder = match &options.desktop_run {
         None => None,
         Some(id) => match desktop::open(&places, id) {
             Ok(folder) => Some(folder),
             Err(error) => {
-                return report(2, &format!("Could not start the Desktop turn: {error}."));
+                return report(
+                    exit::USAGE,
+                    &format!("Could not start the Desktop turn: {error}."),
+                );
             }
         },
     };
     let mut files = match std::env::current_dir().and_then(Files::new) {
         Ok(files) => files,
-        Err(_) => return report(1, "Could not open the working directory."),
+        Err(_) => return report(exit::FAILURE, "Could not open the working directory."),
     };
     if let Some(folder) = &folder
         && let Err(message) =
             desktop::claim(&places, files.root(), folder.mode() != runs::Mode::Read)
     {
-        return report(2, &message);
+        return report(exit::USAGE, &message);
     }
     // Settings may name the model, so they are read first. A headless run
     // never asks about trust: without it a project's rules can narrow,
@@ -273,7 +274,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     let applied = loaded.settings();
     let mut provider = match provider::choose(&applied) {
         Ok(provider) => provider,
-        Err(message) => return report(2, &message),
+        Err(message) => return report(exit::USAGE, &message),
     };
     if let Some(notice) = View::of(&provider).notice() {
         stdio::diagnostic(&notice);
@@ -282,7 +283,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
     if !shown.is_empty() && !provider.reads_pictures() {
         let model = provider.spec().unwrap_or_default();
         return report(
-            2,
+            exit::USAGE,
             &format!(
                 "Axio does not know whether {model} reads pictures, so nothing was sent. Choose \
                  another model or remove the pictures."
@@ -290,31 +291,34 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         );
     }
     let searches = folder.as_ref().is_some_and(|folder| folder.web_search());
-    let plan = provider.name() == "chatgpt";
+    let plan = provider.name() == axio_protocol::provider::CHATGPT;
     if searches && !provider.search_web() {
         let model = provider.spec().unwrap_or_default();
-        return report(2, &provider::cannot_search(&model));
+        return report(exit::USAGE, &provider::cannot_search(&model));
     }
     let store = match Store::locate() {
         Ok(store) => store,
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
-            return report(2, &format!("{error}."));
+            return report(exit::USAGE, &format!("{error}."));
         }
         Err(error) => {
-            return report(1, &format!("Could not use a folder for sessions: {error}."));
+            return report(
+                exit::FAILURE,
+                &format!("Could not use a folder for sessions: {error}."),
+            );
         }
     };
     let workspace = files.root().to_string_lossy().into_owned();
     let found = match session::find(&store, options.session, &workspace) {
         Ok(Found::NoLatest) => {
             return report(
-                2,
+                exit::USAGE,
                 "No session to continue in this folder. Start one without --continue.",
             );
         }
-        Ok(Found::Elsewhere(elsewhere)) => return report(2, &elsewhere.refusal()),
+        Ok(Found::Elsewhere(elsewhere)) => return report(exit::USAGE, &elsewhere.refusal()),
         Ok(found) => found,
-        Err(message) => return report(2, &message),
+        Err(message) => return report(exit::USAGE, &message),
     };
     let (turn, cancel) = match crate::start_turn() {
         Ok(started) => started,
@@ -739,33 +743,36 @@ impl Run {
         let lingering = self.runtime.shutdown(SHUTDOWN_GRACE).is_err();
 
         let (mut code, message) = match ended.outcome {
-            Ok(()) => (0, None),
+            Ok(()) => (exit::SUCCESS, None),
             Err(Stop::Cancelled) => (
-                130,
+                exit::INTERRUPTED,
                 Some(stopped(Stop::Cancelled, &self.provider, self.max_steps)),
             ),
-            Err(Stop::Output) if host.out.broken => (1, None),
-            Err(Stop::Output) if host.session_error.is_some() => (1, None),
-            Err(Stop::Provider) if overflow.is_some() => (1, overflow),
-            Err(stop) => (1, Some(stopped(stop, &self.provider, self.max_steps))),
+            Err(Stop::Output) if host.out.broken => (exit::FAILURE, None),
+            Err(Stop::Output) if host.session_error.is_some() => (exit::FAILURE, None),
+            Err(Stop::Provider) if overflow.is_some() => (exit::FAILURE, overflow),
+            Err(stop) => (
+                exit::FAILURE,
+                Some(stopped(stop, &self.provider, self.max_steps)),
+            ),
         };
         let mut error = message.clone();
         if let Some(problem) = &host.session_error {
             let message = format!("Could not record the session: {problem}.");
             stdio::diagnostic(&message);
             error.get_or_insert(message);
-            if code == 0 {
-                code = 1;
+            if code == exit::SUCCESS {
+                code = exit::FAILURE;
             }
         }
         if lingering {
             stdio::diagnostic("Some commands were still stopping when Axio exited.");
         }
         if output.strict
-            && code == 0
+            && code == exit::SUCCESS
             && let Some(problem) = strict_error(&host.calls, lingering)
         {
-            code = 1;
+            code = exit::FAILURE;
             stdio::diagnostic(&problem);
             error = Some(problem);
         }
@@ -797,55 +804,24 @@ impl Run {
             }
             result["strict"] = output.strict.into();
             result["turn_outcome"] = json::outcome_name(ended.outcome).into();
-            result["cleanup"] = if lingering { "lingering" } else { "complete" }.into();
+            result["cleanup"] = if lingering {
+                status::LINGERING
+            } else {
+                status::COMPLETE
+            }
+            .into();
             result["context"] = context.as_ref().map_or(Value::Null, json::context);
             let mut bytes = std::mem::take(&mut host.out.held);
             bytes.extend_from_slice(&crate::json::line(&result));
             match stdio::finish(&bytes, FINISH_LIMIT) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
-                    code = code.max(1);
+                    code = code.max(exit::FAILURE);
                 }
-                Err(_) => code = report(code.max(1), "Could not write the result."),
+                Err(_) => code = report(code.max(exit::FAILURE), "Could not write the result."),
             }
         }
         code
-    }
-}
-
-/// Why a turn stopped, for the user. `max_steps` is the turn's step limit.
-pub(crate) fn stopped(stop: Stop, provider: &Provider, max_steps: u32) -> String {
-    match stop {
-        Stop::Cancelled => "Interrupted.".into(),
-        Stop::Output => "Could not write the response.".into(),
-        Stop::Provider => provider
-            .failure()
-            .unwrap_or_else(|| "Provider failed.".into()),
-        Stop::StepLimit => format!(
-            "Reached the step limit of {max_steps} requests; the last reply still called tools."
-        ),
-        Stop::Tool => "A tool could not run.".into(),
-        Stop::Input => "Could not read the answer from Desktop.".into(),
-    }
-}
-
-/// What the user and the model are told about a call the rules refused.
-/// A call that needs approval is refused only where no one can answer.
-pub(crate) fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, String) {
-    let reason = &verdict.reason;
-    if verdict.decision == Decision::Deny {
-        (
-            format!("Refused {tool} ({call_id}): {reason}."),
-            format!("Refused: {reason}. {}", desktop::advice(reason)),
-        )
-    } else {
-        (
-            format!("Refused {tool} ({call_id}): {reason}, and a headless run cannot ask."),
-            format!(
-                "Refused: {reason}, and this run cannot ask the user. Do not try the same \
-                 call again; continue without it, or say which approval the task needs."
-            ),
-        )
     }
 }
 
@@ -1000,114 +976,6 @@ fn answer(
     Ok(())
 }
 
-/// Decides one call. A file call whose path cannot be resolved returns
-/// the failure the tool would report.
-pub(crate) fn gate(
-    rules: &Rules,
-    files: &Files,
-    name: &str,
-    arguments: &str,
-) -> Result<Verdict, String> {
-    let arguments: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
-    let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-    let verdict = match name {
-        shell::NAME => match text("command") {
-            Some(line) => rules.check_with(
-                name,
-                Action::Command {
-                    line,
-                    syntax: SYNTAX,
-                },
-                &|folder| inside(files.root(), folder),
-            ),
-            None => rules.check(name, Action::Other),
-        },
-        files::READ | files::EDIT | files::WRITE => {
-            let Some(path) = text("path") else {
-                return Ok(rules.check(name, Action::Other));
-            };
-            let resolved = files.locate(path).map_err(|failure| failure.to_string())?;
-            let absolute = files::rule_path(&resolved);
-            let relative = resolved
-                .strip_prefix(files.root())
-                .ok()
-                .map(files::rule_path);
-            let target = Target {
-                absolute: &absolute,
-                relative: relative.as_deref(),
-            };
-            if name == files::READ {
-                rules.check(name, Action::Read(target))
-            } else {
-                rules.check(name, Action::Change(target))
-            }
-        }
-        // A search reads names, or lines, below one folder or of one file,
-        // so rules judge it as a read of that path; no path searches the
-        // working directory.
-        files::FIND | files::SEARCH => {
-            let path = text("path").unwrap_or("");
-            let folder = match name {
-                files::FIND => files.folder(path),
-                _ => files.searched(path),
-            }
-            .map_err(|failure| failure.to_string())?;
-            let absolute = files::rule_path(&folder);
-            let relative = folder.strip_prefix(files.root()).ok().map(files::rule_path);
-            rules.check(
-                name,
-                Action::Read(Target {
-                    absolute: &absolute,
-                    relative: relative.as_deref(),
-                }),
-            )
-        }
-        axio_runtime::tasks::NAME => rules.check(name, Action::Tasks),
-        outputs::NAME => rules.check(name, Action::SavedOutput),
-        // Input can make a command do anything, so it needs approval.
-        background::NAME if text("action") == Some("write") => rules.check(name, Action::Other),
-        background::NAME => rules.check(name, Action::OwnProcess),
-        _ => rules.check(name, Action::Other),
-    };
-    Ok(verdict)
-}
-
-/// The exact rules that would let a shell call run without asking, as
-/// [`Rules::exact_rules`] finds them, or `None` for any other call.
-pub(crate) fn exact_rules(
-    rules: &Rules,
-    files: &Files,
-    name: &str,
-    arguments: &str,
-) -> Option<Vec<Rule>> {
-    if name != shell::NAME {
-        return None;
-    }
-    let arguments: Value = serde_json::from_str(arguments).ok()?;
-    let line = arguments.get("command")?.as_str()?;
-    let action = Action::Command {
-        line,
-        syntax: SYNTAX,
-    };
-    rules.exact_rules(name, action, &|folder| inside(files.root(), folder))
-}
-
-/// Whether a `cd` to `folder` at the start of a command line stays inside
-/// `root`, the canonical workspace where every command starts: the folder
-/// exists and, through any links, is `root` or inside it. A relative
-/// folder that the shell would look for in `CDPATH` first, which commands
-/// inherit, does not count. The answer can go stale if the file system
-/// changes before the command runs.
-fn inside(root: &Path, folder: &str) -> bool {
-    let searched = !Path::new(folder).is_absolute()
-        && folder != "."
-        && !folder.starts_with("./")
-        && std::env::var_os("CDPATH").is_some_and(|path| !path.is_empty());
-    !searched
-        && std::fs::canonicalize(root.join(folder))
-            .is_ok_and(|resolved| resolved.is_dir() && resolved.starts_with(root))
-}
-
 impl Host<'_> {
     /// Records one reply's usage and cost, and holds its `step.usage`
     /// event until the reply's items are written.
@@ -1135,7 +1003,7 @@ impl Host<'_> {
                 if self.json {
                     let _ = self.replied();
                     let _ = self.out.line(&json!({
-                        "type": "compaction.started",
+                        "type": EventName::CompactionStarted.name(),
                         "step": step,
                         "automatic": true,
                         "trigger": trigger.name(),
@@ -1319,7 +1187,7 @@ impl Host<'_> {
         if self.json {
             let _ = self.replied();
             let _ = self.out.line(&json!({
-                "type": "tool.refused",
+                "type": EventName::ToolRefused.name(),
                 "call_id": call_id,
                 "tool": tool,
                 "decision": verdict.decision.as_str(),
@@ -1379,7 +1247,7 @@ impl Host<'_> {
             (outcome, _) => json::outcome_name(outcome),
         };
         json!({
-            "type": "result",
+            "type": EventName::Result.name(),
             "version": json::VERSION,
             "outcome": name,
             "stop": outcome.err().map(json::stop_name),

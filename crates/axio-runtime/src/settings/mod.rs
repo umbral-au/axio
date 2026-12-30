@@ -34,10 +34,11 @@ use sha2::{Digest as _, Sha256};
 
 use crate::instructions::Limits;
 use crate::places::Places;
-use crate::provider::{CLOUD_KEYS, chat};
+use crate::provider::chat;
 use crate::reasoning::{self, Level};
 use crate::storage::{self, Access};
 use crate::{background, files, outputs, shell};
+use axio_protocol::provider::CLOUD_KEYS;
 
 mod save;
 
@@ -721,7 +722,7 @@ fn endpoint(name: &str, spec: &Value, elsewhere: &[(&str, &str)]) -> Result<Valu
             shown(field)
         ));
     }
-    if ["openai", "anthropic", "opencode-go"]
+    if axio_protocol::provider::KEY_PROVIDERS
         .iter()
         .any(|reserved| reserved.eq_ignore_ascii_case(name))
     {

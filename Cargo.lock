@@ -52,6 +52,7 @@ dependencies = [
 name = "axio-core"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-protocol",
  "serde_json",
 ]
 
@@ -77,6 +78,7 @@ dependencies = [
 name = "axio-io"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-protocol",
  "http-body-util",
  "hyper",
  "libc",
@@ -93,6 +95,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-anthropic",
  "axio-openai",
+ "axio-protocol",
  "serde",
  "serde_json",
 ]
@@ -120,6 +123,7 @@ dependencies = [
  "axio-io",
  "axio-models",
  "axio-openai",
+ "axio-protocol",
  "base64",
  "libc",
  "regex-lite",

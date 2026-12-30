@@ -2,6 +2,7 @@
 use super::super::LIMIT;
 use super::{Lock, SHOWN, State};
 use crate::disk;
+use axio_protocol::folder::RECORD;
 use std::{
     io::{BufRead, BufReader, Read},
     path::Path,
@@ -23,7 +24,7 @@ pub enum Output {
 /// Sends each line of the record, from its start until the engine has ended
 /// or `over` says that it has.
 pub fn follow(mut lock: Lock, dir: &Path, over: Arc<AtomicBool>, tx: &SyncSender<Output>) {
-    let Ok(record) = disk::read(&dir.join("record")) else {
+    let Ok(record) = disk::read(&dir.join(RECORD)) else {
         let _ = tx.send(Output::Problem(super::super::INVALID));
         return;
     };
