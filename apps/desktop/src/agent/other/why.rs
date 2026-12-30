@@ -16,8 +16,8 @@ impl Answer {
             return;
         };
         let message = match other.message {
-            Some(Delivery::Unknown) => UNKNOWN,
-            _ => "",
+            Some(Delivery::Unknown) => format!("{UNKNOWN} It wasn’t sent again."),
+            _ => String::new(),
         };
         let said = format!("{}{message} {OUTLIVES}", self.cause);
         self.cause = said.trim_start().to_owned().into();

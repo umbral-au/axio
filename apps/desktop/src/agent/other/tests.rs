@@ -535,13 +535,18 @@ fn a_turn_that_ends_without_its_own_report_says_what_may_still_run() {
         }
         turn.gone();
         assert_eq!(said(&turn), cfg!(unix));
-        if stopped || cfg!(unix) {
-            let shown = turn.shown();
-            assert_eq!(
-                shown.matches("Axio can’t tell whether").count(),
-                1,
-                "{shown}"
-            );
+        let unsure = "Axio can’t tell whether your message arrived. It wasn’t sent again.";
+        let lost = match stopped {
+            true => "",
+            false => {
+                "Axio lost touch with Harbour in the middle of its work. The last step may have partly run, so check Changes. "
+            }
+        };
+        if cfg!(unix) {
+            assert_eq!(turn.answer().cause, format!("{lost}{unsure} {OUTLIVES}"));
+        } else if stopped {
+            let label = "Axio can’t tell whether this arrived. It wasn’t sent again.";
+            assert!(turn.shown().contains(label), "{}", turn.shown());
         }
     }
 
