@@ -54,7 +54,9 @@ struct State {
     focused: Cell<bool>,
     height: Cell<usize>,
     line: Cell<usize>,
-    following: Cell<bool>,
+    at_end: Cell<bool>,
+    pressed: Cell<bool>,
+    resume: Cell<bool>,
     hold: Cell<bool>,
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
@@ -64,6 +66,27 @@ struct State {
     pictures: RefCell<Vec<Source>>,
 }
 impl State {
+    fn selecting(&self, d: &Document) -> bool {
+        self.pressed.get() || d.anchor != d.caret
+    }
+
+    fn follows(&self, d: &Document) -> bool {
+        (self.at_end.get() || self.resume.get()) && !self.searching.get() && !self.selecting(d)
+    }
+
+    fn painted(&self, d: &Document, at_end: bool) {
+        // Selection can outlive several paints of the growing reply. Remember
+        // where it started, unless a scroll or a Find jump took precedence.
+        let paused = self.resume.get() || (self.at_end.get() && self.selecting(d));
+        self.resume.set(!at_end && !self.searching.get() && paused);
+        self.at_end.set(at_end);
+    }
+
+    fn scroll_away(&self) {
+        self.at_end.set(false);
+        self.resume.set(false);
+    }
+
     fn changed(&self, edited: bool) {
         if edited || self.changes.0.borrow().0.is_none() {
             self.changes.send(edited)
@@ -379,12 +402,15 @@ impl Transcript {
         let hold = self.state.hold.take() && !switched;
         if hold {
             // The next paint finds out whether the end is still on screen.
-            self.state.following.set(false);
+            self.state.scroll_away();
         }
         if switched {
             d.key = key.to_owned();
             d.select(0, 0);
-            self.state.following.set(true);
+            d.scroll = usize::MAX;
+            self.state.pressed.set(false);
+            self.state.resume.set(false);
+            self.state.at_end.set(true);
         }
         if switched || d.text != text {
             d.top_row = None;
@@ -394,15 +420,16 @@ impl Transcript {
             let (a, b) = (clamp(d.anchor), clamp(d.caret));
             d.anchor = a;
             d.caret = b;
-            if self.state.following.get() && !self.state.searching.get() && a == b {
-                d.scroll = usize::MAX;
+            if self.state.follows(&d) {
                 d.reveal = false;
             }
         }
     }
     pub fn reading(&self) -> Option<Reading> {
         let d = self.raw.borrow();
-        if self.state.following.get() && d.anchor == d.caret {
+        // A collapsed drag anchor is not a saved selection. Restoring an
+        // empty selection here would restart the drag at byte zero.
+        if self.state.follows(&d) || (self.state.pressed.get() && d.anchor == d.caret) {
             return None;
         }
         let (at, dy) = d.top_row?;
@@ -415,7 +442,12 @@ impl Transcript {
         d.caret = caret;
         d.top_row = place.row(&d.text).map(|(at, dy)| (at, dy as usize));
         if d.top_row.is_some() {
-            self.state.following.set(false);
+            // A switch restores a saved position. Within a live reply the
+            // same restore also keeps a selection across a changed heading.
+            if self.state.selecting(&d) && self.state.at_end.get() && d.scroll != usize::MAX {
+                self.state.resume.set(true);
+            }
+            self.state.at_end.set(false);
             if d.scroll == usize::MAX {
                 d.scroll = 0;
             }
@@ -477,16 +509,17 @@ impl Transcript {
     /// Whether the reader only waits for what comes next.
     pub fn following(&self) -> bool {
         let d = self.raw.borrow();
-        self.state.following.get() && !self.state.searching.get() && d.anchor == d.caret
+        self.state.follows(&d)
     }
     pub fn follow(&self) {
-        self.state.following.set(true);
+        self.state.resume.set(false);
+        self.state.at_end.set(true);
         let mut d = self.raw.borrow_mut();
         d.top_row = None;
         d.select(0, 0);
     }
     pub fn start(&self) {
-        self.state.following.set(false);
+        self.state.scroll_away();
         let mut d = self.raw.borrow_mut();
         d.select(0, 0);
         d.top_row = None;
@@ -569,4 +602,29 @@ pub fn matching_lines(
         }
     }
     count
+}
+
+#[test]
+fn pressing_or_selecting_pauses_following_until_release_unless_scrolled() {
+    let state = State::default();
+    let mut d = Document::default();
+    state.at_end.set(true);
+    state.pressed.set(true);
+    assert!(!state.follows(&d));
+    state.painted(&d, false);
+    state.pressed.set(false);
+    d.select(3, 1);
+    assert!(!state.follows(&d));
+    state.painted(&d, false);
+    d.select(1, 1);
+    state.painted(&d, false);
+    assert!(state.follows(&d));
+    state.pressed.set(true);
+    state.scroll_away();
+    state.painted(&d, false);
+    state.pressed.set(false);
+    assert!(!state.follows(&d));
+    state.painted(&d, true);
+    state.searching.set(true);
+    assert!(!state.follows(&d));
 }
