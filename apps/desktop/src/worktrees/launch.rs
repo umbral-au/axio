@@ -1,11 +1,12 @@
 //! Send the open prompt in a new worktree after one review. The prompt stays
 //! in its chat until the engine has started, so a failure never moves it. One
 //! that waited for a set-up stays until the engine says that its turn began.
-use super::branches::{CHECKOUT, Choice};
-use super::*;
+use super::branches::CHECKOUT;
 use crate::models::list::{Check, Purpose};
 use crate::pictures::Message;
+use crate::*;
 use changes::worktrees::{made::Made, setup, task};
+use std::sync::Arc;
 
 const KEPT: &str = "Nothing sent. Your prompt is still in this chat.";
 const WAIT: &str = "Wait for Git to finish with the other worktree.";
@@ -39,7 +40,7 @@ struct Facts {
 }
 
 /// A reviewed prompt that goes out once its worktree is set up.
-pub(crate) struct Waiting {
+pub(super) struct Waiting {
     launch: Arc<Launch>,
     facts: Facts,
     mode: agent::Mode,
@@ -177,7 +178,7 @@ impl Axio {
     }
 
     /// The project and the chat that the prompt is still in.
-    pub(crate) fn home(&self, waiting: &Waiting) -> Option<(usize, usize)> {
+    pub(super) fn home(&self, waiting: &Waiting) -> Option<(usize, usize)> {
         self.chat_of(&waiting.launch)
     }
 
@@ -191,18 +192,18 @@ impl Axio {
     }
 
     /// Where a prompt is that could not go out.
-    pub(crate) fn still(&self, waiting: &Waiting) -> String {
+    pub(super) fn still(&self, waiting: &Waiting) -> String {
         self.whereabouts(&waiting.launch)
     }
 
     /// Whether the chat of the prompt is open and unchanged.
-    pub(crate) fn waits_here(&mut self, waiting: &Waiting, window: &Window) -> bool {
+    pub(super) fn waits_here(&mut self, waiting: &Waiting, window: &Window) -> bool {
         self.holds(&waiting.launch, window)
     }
 
     /// Starts the agent in the worktree of a prompt and returns its turn. The
     /// prompt stays in its chat as well.
-    pub(crate) fn start_waiting(
+    pub(super) fn start_waiting(
         &mut self,
         waiting: &Waiting,
         made: &Made,
@@ -218,7 +219,7 @@ impl Axio {
     }
 
     /// Takes a prompt out of its chat, once its turn has begun elsewhere.
-    pub(crate) fn sent(&mut self, waiting: &Waiting, cx: &mut Context<Self>) {
+    pub(super) fn sent(&mut self, waiting: &Waiting, cx: &mut Context<Self>) {
         self.capture_prompt();
         // The user can have gone back to it.
         let shown = self.home(waiting) == Some((self.index, self.project().selected));
@@ -316,26 +317,6 @@ impl Axio {
             });
         })
         .detach();
-        cx.notify();
-    }
-
-    fn name_launch(
-        &mut self,
-        launch: Arc<Launch>,
-        name: String,
-        error: Option<&'static str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut picker = Picker {
-            task: Some(Choice::current(&self.project().root)),
-            launch: Some(launch),
-            task_error: error.map(|message| (name.clone(), message)),
-            ..Default::default()
-        };
-        picker.search(&name);
-        self.focus_editor(window, cx);
-        self.show_choice(picker, &name, (27, "New branch name"), window, cx);
         cx.notify();
     }
 

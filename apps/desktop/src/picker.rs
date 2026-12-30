@@ -5,8 +5,6 @@ pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
 pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
-#[path = "worktrees/launch.rs"]
-pub(crate) mod launch;
 pub mod list;
 mod outline;
 mod paths;
@@ -17,8 +15,6 @@ mod shortcuts;
 pub use crate::files::SymbolJump;
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
-#[path = "worktrees/task.rs"]
-mod task;
 use shortcuts::Shortcuts;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
@@ -71,10 +67,6 @@ pub struct Picker {
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
     pub removal: bool,
-    pub task: Option<Arc<branches::Choice>>,
-    // The prompt that waits for this task's name.
-    launch: Option<Arc<launch::Launch>>,
-    pub task_error: Option<(String, &'static str)>,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
     active_file: Option<String>,
@@ -456,23 +448,6 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        if let Some(base) = &self.task {
-            self.rows.entries.clear();
-            if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
-                self.rows.entries.push(Entry::new(
-                    format!("Review new worktree from {}…", base.label()),
-                    "Confirm first",
-                    Command::Worktrees(crate::worktrees::Command::ReviewTask(
-                        base.clone(),
-                        query.to_owned(),
-                    )),
-                ));
-            }
-            self.selected = 0;
-            self.total = self.entries.len();
-            self.matches = (0..self.total).collect();
-            return;
-        }
         let query = if self.worktrees {
             outline::folded(query)
         } else {

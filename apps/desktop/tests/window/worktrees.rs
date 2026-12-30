@@ -614,8 +614,7 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
                 app.picker
                     .as_ref()
                     .unwrap()
-                    .task_error
-                    .as_ref()
+                    .task_error()
                     .is_some_and(|(text, m)| text == "shutdown" && m.contains("exists"))
             );
             app.field
