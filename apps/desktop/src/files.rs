@@ -1,10 +1,12 @@
 //! Create a folder, or move or delete one file, from Files and the command
 //! list. The project module checks every path again before it changes disk.
+mod go_to;
 pub(crate) mod quick;
 mod refresh;
 mod view;
 
 use super::*;
+pub(crate) use go_to::GoTo;
 use project::Target;
 use rules::{OnList, OnPage, Rules};
 #[cfg(test)]
@@ -152,7 +154,10 @@ impl areas::Act for Command {
                     || !app.project().editing()
                     || app.project().review
                     || app.project().active.as_ref() != Some(path)
-                    || !app.picker.as_ref().is_some_and(|p| p.go_to.is_some())
+                    || !app
+                        .picker
+                        .as_ref()
+                        .is_some_and(|p| p.shown::<GoTo>().is_some())
                     || picker::line_column(&app.field.text()) != Some((*line, *column)) =>
             {
                 return None;
@@ -243,11 +248,10 @@ impl Axio {
                     self.field.select_all();
                 }
             }
-            Command::QuickOpen
-            | Command::GoToLine
-            | Command::GoToSymbol
-            | Command::New
-            | Command::NewFolder => self.open_picker(crate::Command::Files(cmd), window, cx),
+            Command::GoToLine => self.open_go_to(window, cx),
+            Command::QuickOpen | Command::GoToSymbol | Command::New | Command::NewFolder => {
+                self.open_picker(crate::Command::Files(cmd), window, cx)
+            }
             Command::EditLines(action, target) => {
                 let text = self.document.text();
                 match project::lines::plan(&text, &target.path, target.selection, action) {
