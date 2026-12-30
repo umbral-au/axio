@@ -226,6 +226,7 @@ New paragraph",
         })
         .unwrap();
     assert!(draw(cx).0 < after, "an update hid a pending Find jump");
+    assert!(super::clicks::drawn(handle, cx, &"latest-reply".into()).is_none());
     folding(handle, cx);
     selecting(handle, cx);
     eprintln!(
@@ -482,6 +483,7 @@ fn selecting(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     draw(cx);
     let end = draw(cx).0;
+    assert!(super::clicks::drawn(handle, cx, &"latest-reply".into()).is_none());
     handle
         .update(cx, |app, _, _| {
             assert!(app.transcript.following());
@@ -500,4 +502,19 @@ fn selecting(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         assert_eq!(draw(cx), (end, 1), "growth moved the selected words");
     }
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.transcript.events.latest(), Some(true));
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    super::clicks::press(handle, cx, "latest-reply");
+    assert!(draw(cx).0 > end);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx));
+            assert_eq!(app.transcript.events.latest(), None);
+        })
+        .unwrap();
+    assert!(super::clicks::drawn(handle, cx, &"latest-reply".into()).is_none());
 }

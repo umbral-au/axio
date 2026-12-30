@@ -2,6 +2,10 @@
 #import "../src/Transcript.m"
 
 static NSMutableArray<NSString *> *followed;
+static BOOL aboveEnd;
+void axio_transcript_position(void *context, bool above) {
+    aboveEnd = above;
+}
 void axio_transcript_link(void *context, const char *href) {
     [followed addObject:@(href)];
 }
@@ -129,11 +133,13 @@ int main(void) {
         [text scrollPoint:NSZeroPoint];
         [scroll reflectScrolledClipView:scroll.contentView];
         expect(top(view) == 0, "could not scroll to the start");
+        expect(aboveEnd, "scrolling up did not offer Latest");
         [many addObject:block(@"p", @[run(@"More arrives.", 0, nil)], nil)];
         show(view, "chat 1 1", many);
         expect(top(view) == 0, "the view jumped while earlier text was being read");
         [text scrollPoint:NSMakePoint(0, NSHeight(text.frame))];
         CGFloat end = top(view);
+        expect(!aboveEnd, "Latest stayed after scrolling to the end");
         [many addObject:block(@"p", @[run(@"And more.", 0, nil)], nil)];
         show(view, "chat 1 1", many);
         expect(top(view) > end, "the view did not follow new text at the end");

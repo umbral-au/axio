@@ -1,5 +1,6 @@
 #import "TextScale.h"
 
+extern void axio_transcript_position(void *context, bool above);
 extern void axio_transcript_link(void *context, const char *href);
 
 // Marks the characters of one block that has a filled shape behind it. The
@@ -234,6 +235,9 @@ static const CGFloat kPad=12;
     NSClipView *clip=self.enclosingScrollView.contentView;
     return NSMaxY(clip.bounds)>=NSHeight(self.frame)-0.5;
 }
+- (void)positionChanged:(NSNotification *)note {
+    if (_context) axio_transcript_position(_context, ![self atEnd]);
+}
 - (BOOL)following {
     BOOL pausedHere=_resume && _pausedTop==NSMinY(self.enclosingScrollView.contentView.bounds);
     return _follow || (!_searching && ![self selecting] && (pausedHere || [self atEnd]));
@@ -297,6 +301,7 @@ static const CGFloat kPad=12;
     } else if (follow) {
         [self latest];
     }
+    [self positionChanged:nil];
 }
 
 // Tab walks the links of a focused conversation, as it would on a page.
@@ -381,6 +386,9 @@ void *axio_transcript_create(void *context,const char *palette) {
     text.selectedTextAttributes=@{NSBackgroundColorAttributeName:colors[@"selection"]};
     text.accessibilityLabel=@"Conversation";
     scroll.documentView=text;
+    scroll.contentView.postsBoundsChangedNotifications=YES;
+    [NSNotificationCenter.defaultCenter addObserver:text selector:@selector(positionChanged:)
+        name:NSViewBoundsDidChangeNotification object:scroll.contentView];
     return (__bridge_retained void *)scroll;
 }
 void axio_transcript_scale(void *view,double scale) {
@@ -429,6 +437,8 @@ void axio_transcript_restore(void *view, size_t at, double clipped, size_t start
 }
 
 void axio_transcript_release(void *view) {
+    [NSNotificationCenter.defaultCenter removeObserver:transcript(view)
+        name:NSViewBoundsDidChangeNotification object:((__bridge NSScrollView *)view).contentView];
     transcript(view).context=NULL;
     CFRelease(view);
 }

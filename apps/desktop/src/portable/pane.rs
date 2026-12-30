@@ -699,7 +699,7 @@ impl Render for Pane {
                             .find(|s| s.range.contains(&i))
                             .and_then(|s| s.link.clone())
                     {
-                        this.state.links.send(vec![link]);
+                        this.state.events.link(link);
                     }
                 }),
             )

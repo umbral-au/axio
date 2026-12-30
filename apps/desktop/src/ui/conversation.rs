@@ -55,8 +55,23 @@ impl Axio {
                 )
                 .child(muted(self.start_hint()))
         } else {
+            let agent = &p.chat().agent;
+            let question = card.is_some()
+                || form.is_some()
+                || agent
+                    .pending_review()
+                    .is_some_and(|(_, review)| review.open);
+            // Keep a place below the text even at the end. Adding the button
+            // must not move the bottom or take the pointer from a selection.
+            let space = !question && room >= px(48.);
+            let latest =
+                self.transcript.events.latest().filter(|_| {
+                    space && self.find.surface.is_none() && !self.decision_pending(window)
+                });
             // Return follows the link that Tab has selected in here.
             column()
+                .relative()
+                .when(space, |s| s.pb(px(32.)))
                 .key_context("Transcript")
                 .w_full()
                 .mb(px(8.))
@@ -70,6 +85,42 @@ impl Axio {
                     app.transcript.activate();
                 }))
                 .child(self.transcript.view.clone())
+                .when_some(latest, |s, new| {
+                    let status = if agent.asks().is_some() {
+                        Some("Needs you")
+                    } else {
+                        new.then_some("New below")
+                    };
+                    s.child(
+                        row()
+                            .absolute()
+                            .bottom_0()
+                            .right(px(16.))
+                            .gap(px(8.))
+                            .when_some(status, |s, label| {
+                                s.child(
+                                    muted(label)
+                                        .id("latest-status")
+                                        .role(Role::Status)
+                                        .aria_label(label),
+                                )
+                            })
+                            .child(
+                                button(
+                                    "latest-reply",
+                                    "Latest",
+                                    Icon::Down,
+                                    Command::Chats(chats::Command::Latest),
+                                    cx,
+                                )
+                                .bg(SURFACE_RAISED)
+                                .aria_label("Jump to latest reply")
+                                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
+                                    w.prevent_default()
+                                }),
+                            ),
+                    )
+                })
         };
         let label = project_label(&self.projects, self.index);
         let compared = match &p.changes.snapshot {

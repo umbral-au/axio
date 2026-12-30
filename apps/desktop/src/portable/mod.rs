@@ -6,7 +6,7 @@ mod pane;
 
 use crate::markdown::{BOLD, Block, CODE, Kind};
 use crate::pictures::Source;
-use crate::transcript::Reading;
+use crate::transcript::{Events, Reading};
 use gpui::{App, Entity, Focusable, Pixels, Window, px};
 use model::Document;
 use pane::Pane;
@@ -61,7 +61,7 @@ struct State {
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
     messages: RefCell<Vec<(Range<usize>, bool)>>,
-    links: Rc<Signal<Vec<String>>>,
+    events: Rc<Events>,
     changes: Rc<Signal<bool>>,
     pictures: RefCell<Vec<Source>>,
 }
@@ -80,6 +80,7 @@ impl State {
         let paused = self.resume.get() || (self.at_end.get() && self.selecting(d));
         self.resume.set(!at_end && !self.searching.get() && paused);
         self.at_end.set(at_end);
+        self.events.position(!at_end);
     }
 
     fn scroll_away(&self) {
@@ -328,7 +329,7 @@ impl Editor {
 pub struct Transcript {
     pub view: Entity<Pane>,
     pub raw: Rc<RefCell<Document>>,
-    pub links: Rc<Signal<Vec<String>>>,
+    pub events: Rc<Events>,
     state: Rc<State>,
 }
 impl Transcript {
@@ -343,7 +344,7 @@ impl Transcript {
         Self {
             view,
             raw,
-            links: state.links.clone(),
+            events: state.events.clone(),
             state,
         }
     }
@@ -568,7 +569,7 @@ impl Transcript {
             .find(|s| s.range == range)
             .and_then(|s| s.link.clone())
         {
-            self.links.send(vec![url]);
+            self.events.link(url);
             true
         } else {
             false
