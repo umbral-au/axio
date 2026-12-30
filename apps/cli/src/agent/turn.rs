@@ -124,7 +124,7 @@ pub(super) struct Turn {
     steer: u64,
     /// Whether it is known what came of the prompt.
     settled: bool,
-    /// It did not get there, which is certain.
+    /// The prompt did not get there, and nothing sent later may have.
     unsent: bool,
     /// The agent is only asked to end now.
     ending: bool,
@@ -591,6 +591,7 @@ impl Turn {
         };
         let sent = self.sent.remove(at);
         self.settled |= sent.is_prompt();
+        self.unsent &= state == axio_agents::Delivery::Refused;
         let state = match state {
             axio_agents::Delivery::Accepted => {
                 self.log.delivery(&sent.message, Delivery::Arrived);
@@ -705,6 +706,7 @@ impl Turn {
         for sent in std::mem::take(&mut self.sent) {
             self.tell(&record::delivery(&sent.parcel, status::UNKNOWN));
             self.settled |= sent.is_prompt();
+            self.unsent = false;
         }
         if !self.settled {
             self.unsent = true;

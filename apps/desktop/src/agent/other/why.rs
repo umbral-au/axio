@@ -33,6 +33,13 @@ impl Other {
         resets.collect::<Option<Vec<_>>>()?.into_iter().max()
     }
 
+    // Whether nothing got to the agent, which is certain. If it did not get
+    // the message, a later word may still have arrived.
+    fn unsent(&self) -> bool {
+        let not = |state| state == Delivery::NotArrived;
+        self.message.is_some_and(not) && self.words.iter().all(|word| not(word.state))
+    }
+
     /// Why a turn that did not complete ended, and what to do next.
     pub(in crate::agent) fn cause(&self, status: &str, hint: Option<&'static str>) -> String {
         let name = &self.name;
@@ -63,7 +70,7 @@ impl Other {
             cause::NOT_SIGNED_IN => format!("{name} isn’t signed in."),
             cause::START_TIMEOUT => format!("{name} didn’t start in time."),
             // It never had the message, so no step of it can have run.
-            cause::SILENT | cause::CRASHED if self.message == Some(Delivery::NotArrived) => {
+            cause::SILENT | cause::CRASHED if self.unsent() => {
                 match failure.error.is_empty() {
                     true => format!("{name} ended before it got your message."),
                     false => failure.error.clone(),
@@ -97,7 +104,7 @@ impl Other {
         };
         // Said only with the proof for it.
         said.push_str(match self.message {
-            Some(Delivery::NotArrived) => " Nothing was sent.",
+            _ if self.unsent() => " Nothing was sent.",
             Some(Delivery::Unknown) => UNKNOWN,
             _ => "",
         });

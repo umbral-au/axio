@@ -491,6 +491,34 @@ fn an_agent_that_did_not_get_the_message_is_not_told_as_one_at_work() {
     }
 }
 
+#[test]
+fn nothing_was_sent_does_not_outlast_a_later_word() {
+    for cause in ["crashed", "limit"] {
+        for (state, unsent) in [
+            ("not_arrived", true),
+            ("unknown", false),
+            ("arrived", false),
+        ] {
+            let mut turn = Turn::new(Mode::Review);
+            for delivery in [
+                json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}),
+                json!({"type":"agent.delivery","steer":1,"state":state}),
+            ] {
+                turn.says(delivery);
+            }
+            turn.end("failed", json!({"cause":cause}));
+            let said = &turn.answer().cause;
+            assert_eq!(
+                said.contains("Nothing was sent."),
+                unsent,
+                "{state}: {said}"
+            );
+            let before = said.contains("before it got your message");
+            assert_eq!(before, unsent && cause == "crashed", "{state}: {said}");
+        }
+    }
+}
+
 const OUTLIVES: &str = "A command of this agent may still be running.";
 
 #[test]
