@@ -33,9 +33,8 @@ its pipes, files and time limits. It depends only on `serde_json`, and
 nothing uses it yet. Its docs list what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It answers a request
 with exactly what was shown, for one action. A request that the agent did
-not describe in full cannot be allowed by hand. That of Codex cannot show
-steps or requests yet, so it declines every request. Claude Code goes only
-by the person's own settings: hooks, rules, tool servers and skills that a
+not describe in full cannot be allowed by hand. Claude Code goes only by
+the person's own settings: hooks, rules, tool servers and skills that a
 repository brings stay off until a person can agree to them. The project's
 `CLAUDE.md` is not loaded either, nor what the person set for that folder
 alone. A command that the person's own Codex rules allow, or the rules of a
@@ -349,6 +348,14 @@ incomplete checkout, including after a restart. Axio checks the lock
 before unlocking a completed checkout. A late completion
 cannot switch a different project. The picker and comparison never
 create a checkout merely by selecting a branch.
+
+Each open worktree stays a project of its own in the window, with one
+folder, one writer and its own saved state. The
+[group module](../desktop/src/group.rs) only says which open projects a
+person sees as one. It reads Git's records without starting Git, follows
+them back to the folder they were made for and compares the main folder
+with those already open. The sidebar, the keyboard and the lists take
+their order and names from there. Nothing saved holds the relation.
 
 [Sending in a new worktree](../desktop/src/picker/launch.rs) joins the
 model check, task creation and the turn under one confirmation. The

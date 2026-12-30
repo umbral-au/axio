@@ -131,8 +131,6 @@ impl Agent {
         Self::ALL.into_iter().find(|agent| agent.kind() == kind)
     }
 
-    /// That of Codex tells of no steps, hooks or helpers yet, and declines
-    /// every request.
     pub fn driver(self, setup: Setup) -> Box<dyn Driver> {
         match self {
             Self::ClaudeCode => Box::new(ClaudeCode::new(setup)),

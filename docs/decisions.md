@@ -46,6 +46,7 @@ evidence behind them.
 | 31 | [Speech recognition in Axio Desktop](#31--speech-recognition-in-axio-desktop) | Decided | Dictation on every desktop system |
 | 32 | [Pictures in Axio Desktop](#32--pictures-in-axio-desktop) | Decided | Pictures in a message |
 | 33 | [Web search in Axio Desktop](#33--web-search-in-axio-desktop) | Decided | Web search for one chat |
+| 34 | [Worktrees under one heading](#34--worktrees-under-one-heading) | Decided | Showing a project and its worktrees |
 | 35 | [Checks that match the change](#35--checks-that-match-the-change) | Decided | Shorter waits on pull requests, Desktop checks on `main` and before a release |
 
 ## 1 · Foundation dependencies and size budget
@@ -636,6 +637,29 @@ What the model does next still follows the chat's rules.
 **Changes.** [TOOL-024](capabilities/tools.md#tool-024--search-the-web)
 lists what is built. A search tool of Axio's own, with blocked domains
 under the network policy, stays planned there.
+
+## 34 · Worktrees under one heading
+
+Recorded 30 December 2026.
+
+**Decision.** Axio Desktop lists a project and its open Git worktrees under
+one heading.
+
+- **A project of its own.** A linked worktree stays an open project with its
+  own files, terminals, drafts and rights. What the user agreed to in one
+  folder does not go along to another.
+- **Display only.** The grouping is read from Git's records each time and
+  never saved. No folder is opened because of it, and Git isn't started
+  for it.
+- **Closed together.** Closing the project closes its worktrees after one
+  question, or none of them. Folders and branches stay on disk.
+
+**Risk that stays.** Git's records are files that a program can change. Axio
+follows only those that point both ways and shows anything unusual as a
+project of its own.
+
+**Changes.** Item 72 in [automation](capabilities/automation.md) lists what
+is built.
 
 ## 35 · Checks that match the change
 

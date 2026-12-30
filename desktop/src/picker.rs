@@ -186,8 +186,12 @@ impl Picker {
                 continue;
             }
             let label = ui::project_label(projects, i);
+            let hint = match group::branch(projects, i) {
+                Some(_) => "Worktree",
+                None => "Project",
+            };
             self.entries
-                .push(Entry::new(label.clone(), "Project", Command::Project(i)));
+                .push(Entry::new(label.clone(), hint, Command::Project(i)));
             for (n, chat) in p.work.chats.iter().enumerate() {
                 // A new chat goes by its draft, which stays out of such lists.
                 let named = !chat.agent.history.is_empty()
@@ -1386,6 +1390,14 @@ impl Axio {
             picker
         } else {
             let mut picker = Picker::commands(self.index != 0);
+            // New chat starts in the project's main folder.
+            if group::branch(&self.projects, self.index).is_some() {
+                picker.entries.push(Entry::new(
+                    "New chat in this worktree".into(),
+                    "",
+                    Command::NewChatHere,
+                ));
+            }
             if self.kept_words.is_some() {
                 picker.entries.push(Entry::new(
                     "Copy the last dictated words".into(),
@@ -1864,16 +1876,11 @@ impl Axio {
         } else {
             "This removes the selected message from this window. Your current draft stays as it is."
         };
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &format!("Remove follow-up {} from this chat?", item.index + 1),
-            Some(detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new("Remove")],
-            cx,
-        );
+        let title = format!("Remove follow-up {} from this chat?", item.index + 1);
+        let answer = decision::ask(&title, detail, vec![("Remove", ())], window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = answer.await == Ok(1);
+            let accepted = answer.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 app.finish_removal(&item, accepted, window, cx);
@@ -2113,12 +2120,17 @@ mod tests {
         let turn = chat.agent.latest_id;
         let mut away = vec![meanwhile::Returned {
             root: "/work/shore".into(),
+            linked: None,
             chat,
         }];
         let projects = [Project::default()];
         let mut list = Picker::activity(&projects, &away);
         assert_eq!(list.entries[0].label, "shore · check the tide");
         assert!(matches!(list.choice(), Some(Command::Returned(id)) if id == turn));
+        // In a worktree it goes by the project's folder and the branch.
+        away[0].linked = Some(group::tests::linked("/work/reef", "fix-tide"));
+        let named = Picker::activity(&projects, &away);
+        assert_eq!(named.entries[0].label, "reef · fix-tide · check the tide");
         for (filter, count) in [
             (Filter::Running, 1),
             (Filter::Review, 0),
@@ -2521,6 +2533,53 @@ mod tests {
         assert!(matches!(menu.choice(), Some(Command::Chat(2, _))));
         menu.search("reef");
         assert!(matches!(menu.choice(), Some(Command::Project(2))));
+    }
+
+    #[test]
+    fn a_chat_in_a_worktree_goes_by_its_project_and_branch() {
+        let chat = |title: &str| {
+            let mut chat = project::Chat {
+                custom_title: title.into(),
+                ..Default::default()
+            };
+            chat.agent.history.push(agent::Answer::default());
+            chat
+        };
+        let linked = |name| Some(group::tests::linked("/work/reef", name));
+        let mut projects = vec![Project::default()];
+        for (root, linked) in [("/work/reef", None), ("/trees/one", linked("fix-tide"))] {
+            projects.push(Project {
+                root: root.into(),
+                linked,
+                ..Default::default()
+            });
+        }
+        projects[1].work.chats.push(chat("Count the waves"));
+        projects[2].work.chats.push(chat("Mend the lamp"));
+        let mut menu = Picker::default();
+        menu.add_places(&projects, &[]);
+        let labels = |picker: &Picker| {
+            let entries = picker.entries.iter();
+            entries.map(|e| e.label.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            labels(&menu),
+            [
+                "reef",
+                "reef · Count the waves",
+                "reef · fix-tide",
+                "reef · fix-tide · Mend the lamp"
+            ]
+        );
+        assert_eq!(menu.entries[2].hint, "Worktree");
+        menu.search("mend");
+        assert!(matches!(menu.choice(), Some(Command::Chat(2, 1))));
+        let activity = labels(&Picker::activity(&projects, &[]));
+        assert!(activity.contains(&"reef · fix-tide · Mend the lamp".into()));
+        projects[1] = Project::default();
+        let mut menu = Picker::default();
+        menu.add_places(&projects, &[]);
+        assert_eq!(labels(&menu), ["one", "one · Mend the lamp"]);
     }
 
     #[test]

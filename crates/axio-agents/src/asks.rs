@@ -80,6 +80,11 @@ impl Asks {
         self.withdraw_where(|ask| ask.theirs == *theirs, out);
     }
 
+    /// Withdraws those of a step, which is no longer what was shown.
+    pub fn withdraw_step(&mut self, step: &str, out: &mut Output) -> Vec<Ask> {
+        self.withdraw_where(|ask| ask.step == step, out)
+    }
+
     /// The turn is over, and with it what the agent itself asked.
     pub fn end_turn(&mut self, out: &mut Output) {
         self.withdraw_where(|ask| ask.helper.is_none(), out);
