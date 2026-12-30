@@ -236,7 +236,7 @@ impl Axio {
             return self.send_planned(i, n, None, window, cx);
         }
         let token = Arc::new(());
-        self.projects[i].work.look = token.clone();
+        self.projects[i].work.look = Arc::downgrade(&token);
         self.projects[i].work.chats[n].flow = Flow::Checking(token.clone());
         let root = self.projects[i].root.clone();
         let list = cx

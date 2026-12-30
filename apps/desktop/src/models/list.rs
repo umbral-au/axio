@@ -308,7 +308,7 @@ pub(crate) fn note_default(projects: &mut [Project], look: &Arc<()>, list: &List
     let default = list.as_ref().ok().and_then(Catalogue::default_model);
     let latest = projects
         .iter_mut()
-        .filter(|p| Arc::ptr_eq(&p.work.look, look));
+        .filter(|p| p.work.look.as_ptr() == Arc::as_ptr(look));
     for chat in latest.flat_map(|p| &mut p.work.chats) {
         chat.agent.default_is(default);
     }
@@ -340,7 +340,7 @@ impl Axio {
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
         let look = Arc::new(());
-        self.project_mut().work.look = look.clone();
+        self.project_mut().work.look = Arc::downgrade(&look);
         let sends = check.sends();
         let task = cx
             .background_executor()

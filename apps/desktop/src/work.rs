@@ -18,8 +18,8 @@ use turn::{access, consent_detail, searching};
 
 pub struct Work {
     pub chats: Vec<Chat>,
-    /// The latest look at the models of this project.
-    pub look: std::sync::Arc<()>,
+    /// The latest look at the models of this project. It may end meanwhile.
+    pub look: std::sync::Weak<()>,
     pub terminals: terminal::Terminals,
     pub panel: bool,
     pub expanded: bool,

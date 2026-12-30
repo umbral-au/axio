@@ -148,7 +148,7 @@ fn only_the_latest_look_at_the_models_says_what_the_default_is() {
         (None, &third, failed(), false),
     ] {
         if let Some(look) = begins {
-            projects[0].work.look = look.clone();
+            projects[0].work.look = Arc::downgrade(look);
         }
         note_default(&mut projects, ends, &list);
         let chats = projects[0].work.chats.iter();
