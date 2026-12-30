@@ -196,6 +196,16 @@ fn listing_agents_skips_a_link_the_project_supplies() {
     none_asked(&w, &w.work(), &w.0);
 }
 
+#[cfg(unix)]
+#[test]
+fn listing_agents_skips_a_search_folder_linked_by_the_project() {
+    let w = Workspace::new();
+    marked_program(&w, &w.0.join("bin"), "codex");
+    let link = w.work().join("bin");
+    std::os::unix::fs::symlink(w.0.join("bin"), &link).unwrap();
+    none_asked(&w, &link, &w.0);
+}
+
 #[test]
 fn listing_continues_past_the_projects_program() {
     let w = Workspace::new();

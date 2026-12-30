@@ -273,7 +273,7 @@ impl Turn {
         let launch = known
             .launch(&setup)
             .map_err(|unfit| Over::failed(format!("This {} cannot be passed on.", unfit.0)))?;
-        let program = program::find(launch.program, Some(&self.project))
+        let program = program::for_turn(launch.program, &self.project)
             .ok_or_else(|| Over::new(Cause::NotInstalled))?;
         if program != self.agent.program {
             return Err(Over::new(Cause::ProgramChanged));

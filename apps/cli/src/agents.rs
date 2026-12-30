@@ -1,8 +1,9 @@
 //! `axio agents --json`: tells Axio Desktop which other coding agents it can
 //! run here, one JSON object on each line. For each it finds the program on
 //! the search path and asks it, in the home folder and side by side, for its
-//! version and whether someone is signed in. It reads none of the agents'
-//! own files, starts no conversation and signs nobody in.
+//! version and whether someone is signed in. It skips programs in the
+//! working directory and its subfolders. It reads none of the agents' own
+//! files, starts no conversation and signs nobody in.
 //!
 //! | Field | What it holds |
 //! | --- | --- |
@@ -38,22 +39,25 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             "Axio Desktop uses this command to find other coding agents.",
         );
     }
+    let Ok(project) = std::env::current_dir().and_then(std::fs::canonicalize) else {
+        return report(1, "Could not read the working directory.");
+    };
     let Ok(runtime) = Runtime::start(Config::default()) else {
         return report(1, "Could not start the I/O thread.");
     };
     let lines = thread::scope(|scope| {
-        let runtime = &runtime;
-        let asked = Agent::ALL.map(|agent| scope.spawn(move || about(runtime, agent)));
+        let (runtime, project) = (&runtime, project.as_path());
+        let asked = Agent::ALL.map(|agent| scope.spawn(move || about(runtime, agent, project)));
         let told = asked.into_iter().filter_map(|it| it.join().ok());
         told.flat_map(|agent| line(&agent)).collect::<Vec<_>>()
     });
     crate::sessions::write_stdout(&String::from_utf8_lossy(&lines))
 }
 
-fn about(runtime: &Runtime, agent: Agent) -> Value {
+fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let command = agent.version_command().program;
     // Desktop names the program by its path in text.
-    let program = program::find(command, None).filter(|it| it.to_str().is_some());
+    let program = program::find(command, Some(project)).filter(|it| it.to_str().is_some());
     let (version, sign_in) = match &program {
         None => (None, SignIn::Unknown),
         Some(program) => ask(runtime, agent, program),
