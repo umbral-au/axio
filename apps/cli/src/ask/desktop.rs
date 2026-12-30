@@ -415,11 +415,23 @@ mod tests {
     fn stuck(mut child: Command, finishing: bool) {
         if let Some(data) = std::env::var_os(CHILD) {
             let folder = Arc::new(Folder::open(Path::new(&data), "one").unwrap());
-            let (_turn, cancel) = axio_core::turn();
+            let (turn, cancel) = axio_core::turn();
+            let (seen, wait) = std::sync::mpsc::channel();
+            let _wake = turn
+                .stop_token()
+                .register(move || {
+                    let _ = seen.send(());
+                })
+                .unwrap();
             let watch = watch(&folder, cancel).unwrap();
             if finishing {
                 watch.finishing();
             }
+            // Measure from the moment the watcher requests cancellation.
+            // Only a finishing turn lives past 200 ms and up to 1500 ms.
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            thread::sleep(Duration::from_millis(800));
+            fs::write(Path::new(&data).join("still-running"), "").unwrap();
             // A turn that never notices Stop, or one that cannot write.
             thread::sleep(Duration::from_secs(20));
             process::exit(0);
@@ -438,7 +450,9 @@ mod tests {
         .unwrap();
         fs::write(dir.join("stop"), "").unwrap();
         let ended = child.env(CHILD, &data).output();
+        let stayed = data.join("still-running").try_exists();
         fs::remove_dir_all(&data).unwrap();
         assert_eq!(ended.unwrap().status.code(), Some(130));
+        assert_eq!(stayed.unwrap(), finishing);
     }
 }
