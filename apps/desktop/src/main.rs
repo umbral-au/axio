@@ -1,6 +1,5 @@
 mod activity;
 mod agent;
-mod api_key;
 mod areas;
 mod ask;
 mod attention;
@@ -51,7 +50,6 @@ mod search;
 mod settings;
 #[cfg(unix)]
 mod shell;
-mod sign_in;
 #[cfg(feature = "voice-local")]
 mod speech;
 mod speech_model;
@@ -83,6 +81,7 @@ use gpui::{
     prelude::*, px, size,
 };
 use project::{Dock, Project};
+use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
 
 actions!(

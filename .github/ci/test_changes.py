@@ -275,7 +275,7 @@ class AreaTests(unittest.TestCase):
         for path in (
             "crates/axio-protocol/src/token.rs", "crates/axio-protocol/src/tool.rs",
             "crates/axio-providers/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
-            "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
+            "apps/desktop/src/settings/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",
             ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
             "apps/desktop/build.sh", "apps/desktop/build.rs", "apps/desktop/check.sh",

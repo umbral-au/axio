@@ -1,5 +1,7 @@
 //! Preferences, keys of providers and the ChatGPT sign-in.
 use super::*;
+pub mod api_key;
+pub mod sign_in;
 
 #[derive(Clone)]
 pub enum Command {

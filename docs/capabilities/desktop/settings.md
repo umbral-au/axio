@@ -45,7 +45,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       never show it and never pass it as an argument or a variable. Offer
       it when a prompt or a finished turn lacks the key, and keep the
       draft. Say when the provider's variable comes first.
-- **Verification for 71.** [Key tests](../../../apps/desktop/src/api_key.rs) cover
+- **Verification for 71.** [Key tests](../../../apps/desktop/src/settings/api_key.rs) cover
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and
   the [window trial](../../../apps/desktop/tests/window/agents.rs) does so in the
