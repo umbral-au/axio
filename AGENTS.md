@@ -40,10 +40,9 @@ limits. CLI tests are in `tests/cli.rs`.
   results, blockers and next step. Keep worktrees available until the
   handoff is complete and the work is recoverable.
 - CI runs on every push to an open PR, and runners can queue for
-  minutes. Finish the CHANGELOG entry and other predictable follow-up
-  edits before the PR opens, so CI runs once per PR. Link the entry to
-  the latest issue or PR number plus 1, checked just before the final
-  commit.
+  minutes. Finish the [changelog entry](CONTRIBUTING.md#changelog-entries),
+  a file of its own in `changelog.d` without a PR number, and other
+  predictable follow-up edits before the PR opens, so CI runs once per PR.
 - Before handing back, merge current `origin/main` if
   `git merge-base --is-ancestor origin/main HEAD` fails, never rebase or
   force-push, and run `just check` again. Where the Windows target is
