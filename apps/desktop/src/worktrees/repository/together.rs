@@ -1,7 +1,7 @@
 //! What worktrees do with the app's own set-up, data folder and Trash. The rest
 //! is tested where it is made.
 use super::made::Made;
-use super::remove::{self, Verdict};
+use super::remove;
 use super::task::{self, fixture::*};
 use super::{own_data, setup, trash::Trash};
 use crate::drafts::setup::Setup;
@@ -12,6 +12,7 @@ use std::path::Path;
 
 const THERE: &str = "This project’s own Axio settings changed in the new folder.";
 const HERE: &str = "This project’s own Axio settings changed after you agreed.";
+#[cfg(unix)]
 const HOLDS: &str =
     "This folder also holds the repository itself or Axio's own data, so Axio never removes it.";
 
@@ -98,7 +99,7 @@ fn a_link_to_axio_data_is_checked_again_after_review_and_on_undo() {
     let data = crate::places::data_dir().unwrap();
     symlink(repo.main(), &data).unwrap();
     let plan = remove::prepare(&repo.main(), &made.row, &own_data).unwrap();
-    assert_eq!(plan.verdict, Verdict::Saved);
+    assert_eq!(plan.verdict, remove::Verdict::Saved);
     fs::remove_file(&data).unwrap();
     symlink(made.folder.join("folder"), &data).unwrap();
     let before = repo.files();
