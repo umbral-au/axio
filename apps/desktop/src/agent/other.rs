@@ -55,7 +55,7 @@ pub struct Other {
     pub(super) agreed: Vec<u64>,
     /// The commands that the user said no to, in whichever window, until the
     /// chat has taken back that they are allowed.
-    pub(super) refused: Vec<asks::Allowed>,
+    pub(super) refused: Vec<asks::Refused>,
     // The number of the latest question that this version cannot show.
     unshown: Option<u64>,
     // The number of the latest item.

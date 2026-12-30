@@ -899,7 +899,7 @@ impl Answer {
     // first.
     fn given(&mut self, allow: bool, counts: bool) {
         if !allow && self.other.is_some() {
-            let command = self.review.as_ref().and_then(Review::command);
+            let command = self.review.as_ref().and_then(Review::refused);
             self.other_mut().refused.extend(command);
         }
         if counts {
@@ -2314,7 +2314,7 @@ impl Agent {
     fn take_back(&mut self) {
         let other = self.history.last_mut().and_then(|it| it.other.as_mut());
         for command in other.map_or_else(Vec::new, |it| std::mem::take(&mut it.refused)) {
-            self.allowed.retain(|it| *it != command);
+            self.allowed.retain(|it| !command.ends(it));
         }
     }
 }

@@ -1121,12 +1121,8 @@ fn a_command_is_allowed_again_only_if_everything_is_the_same() {
         with(json!({"action":"make tidy "})),
         with(json!({"folder":root.join("reef")})),
         with(json!({"folder":root.join("reef/..")})),
-        with(json!({"folder":null})),
-        with(json!({"repeat":false})),
         with(json!({"actor":helper})),
-        with(json!({"outside":true,"places":["/etc/hosts"]})),
         with(json!({"kind":"other"})),
-        with(json!({"action":null,"part":"make tidy","omitted":1})),
     ];
     let run = turn.chat.agent.target().unwrap();
     let mut request = 1;
@@ -1900,6 +1896,58 @@ fn a_no_takes_back_that_the_command_is_allowed_in_the_chat() {
     turn.chat.agent.pump();
     assert!(turn.chat.agent.pending_review().is_none());
     assert_eq!(turn.chat.agent.allowed(), None);
+}
+
+// Such a request never runs by itself, but a no means the command and not how
+// it was asked for.
+#[test]
+fn a_no_takes_the_permission_back_however_the_command_was_asked_for() {
+    for more in [
+        json!({"repeat":false}),
+        json!({"outside":true,"places":["/etc/hosts"]}),
+        json!({"tried":true}),
+        json!({"action":null,"part":"make tidy","omitted":1}),
+        // It can be any folder then.
+        json!({"folder":null,"repeat":false}),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        let root = folder(&turn);
+        let ask = |n| asks(n, json!({"folder":root,"repeat":true}));
+        turn.says(ask(1));
+        assert!(allow(&mut turn, true));
+        let mut other = ask(2);
+        for (key, value) in more.as_object().unwrap() {
+            other[key] = value.clone();
+        }
+        turn.says(other);
+        assert!(!turn.chat.agent.approve_unasked(|_| false), "{more}");
+        assert!(decline(&mut turn));
+        assert_eq!(turn.chat.agent.allowed(), None, "{more}");
+        turn.says(ask(3));
+        assert!(!turn.chat.agent.approve_unasked(|_| false), "{more}");
+    }
+
+    // Another command, folder or helper is none of its business.
+    for more in [
+        json!({"action":"make tide"}),
+        json!({"folder":"/work/reef"}),
+        json!({"actor":{"id":"R/1","name":"Check"}}),
+        json!({"kind":"other"}),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        let root = folder(&turn);
+        let ask = |n| asks(n, json!({"folder":root,"repeat":true}));
+        turn.says(ask(1));
+        assert!(allow(&mut turn, true));
+        let mut other = ask(2);
+        for (key, value) in more.as_object().unwrap() {
+            other[key] = value.clone();
+        }
+        turn.says(other);
+        assert!(decline(&mut turn));
+        turn.says(ask(3));
+        assert!(turn.chat.agent.approve_unasked(|_| false), "{more}");
+    }
 }
 
 #[test]

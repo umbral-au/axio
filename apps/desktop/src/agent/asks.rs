@@ -167,6 +167,28 @@ pub(super) fn real(folder: &str) -> Option<PathBuf> {
     (Path::new(&name) == Path::new(folder)).then_some(real)
 }
 
+/// A command that the user said no to.
+#[derive(Debug, Hash)]
+pub(super) struct Refused {
+    text: String,
+    // As the request named it. Without one it can be any folder.
+    folder: Option<String>,
+    by: (String, Option<String>),
+}
+
+impl Refused {
+    /// Whether the no is also about what was allowed. How the command was
+    /// asked for makes no difference.
+    pub(super) fn ends(&self, it: &Allowed) -> bool {
+        let Some((folder, agent, helper)) = &it.by else {
+            return false;
+        };
+        let named = self.folder.as_ref();
+        self.text == it.text
+            && named.is_none_or(|it| it == folder && self.by == (agent.clone(), helper.clone()))
+    }
+}
+
 impl Allowed {
     // Stands for it among all that was asked.
     pub(super) fn mark(&self) -> u64 {
@@ -299,7 +321,19 @@ impl Review {
         self.other.as_ref().is_none_or(first).then_some(command)
     }
 
-    /// What has to be the same the next time, and what a no is about.
+    /// What a no to a command of another agent is about, also if not all of
+    /// the request can be shown.
+    pub(super) fn refused(&self) -> Option<Refused> {
+        let asks = self.other.as_ref().filter(|_| self.shell())?;
+        let helper = asks.helper.as_ref().map(|helper| helper.id.clone());
+        Some(Refused {
+            text: self.preview.clone(),
+            folder: asks.folder.clone(),
+            by: (asks.id.clone(), helper),
+        })
+    }
+
+    /// What has to be the same the next time.
     pub(super) fn command(&self) -> Option<Allowed> {
         if !self.shell() || self.omitted > 0 {
             return None;
