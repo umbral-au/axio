@@ -694,6 +694,31 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     cx.background_executor().timer(settled).await;
 
+    // Another chat comes into the box, which has the keyboard already.
+    let here = handle
+        .update(cx, |app, w, cx| {
+            let here = (app.index, app.project().selected);
+            app.act(Command::Chats(chats::Command::New), w, cx);
+            here
+        })
+        .unwrap();
+    cx.background_executor().timer(settled).await;
+    let back = Command::Chats(chats::Command::Show(here.0, here.1));
+    handle
+        .update(cx, |app, w, cx| app.act(back, w, cx))
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "a draft just shown was sent");
+    cx.background_executor().timer(settled).await;
+    handle
+        .update(cx, |app, _, _| app.confirming = true)
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "Return sent behind a question");
+    handle
+        .update(cx, |app, _, _| app.confirming = false)
+        .unwrap();
+
     // The native text keeps these to itself.
     #[cfg(not(axio_appkit))]
     {

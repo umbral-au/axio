@@ -50,9 +50,10 @@ open list Return picks the entry, and while you compose a word, as in
 Japanese, it only finishes that word. Line breaks that you paste or
 dictate stay in the text.
 
-Return does nothing in an empty box, while you hold it down and in the
-first 0.7 seconds after the keyboard came to the box, for example from a
-question that closed. So a key meant for something else sends nothing.
+Return does nothing in an empty box and while you hold it down. It also
+does nothing in the first 0.7 seconds after the keyboard came to the box,
+for example from a question that closed, or after another chat's draft
+came into it. So a key meant for something else sends nothing.
 
 To type new lines with Return instead, choose **Settings → Return key**,
 then save your preferences to keep that for new windows. ⌘Return or

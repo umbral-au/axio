@@ -1,7 +1,9 @@
 //! What Return does in the message box: send, or make a new line.
 use super::*;
 use gpui::{Div, prelude::*};
-use std::sync::OnceLock;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 gpui::actions!(axio, [SendMessage, NewLine]);
@@ -9,17 +11,21 @@ gpui::actions!(axio, [SendMessage, NewLine]);
 /// The key context of a message box in which Return sends.
 pub const CONTEXT: &str = "ReturnSends";
 
-/// Whether Return sends, and since when the message box has the keyboard.
+/// Whether Return sends, and since when the message box has the keyboard and
+/// the draft that it shows.
+#[derive(Default)]
 pub struct SendKey {
     /// Return makes a new line, and only the other key sends.
     pub new_line: bool,
-    since: std::rc::Rc<std::cell::Cell<Option<Instant>>>,
+    since: Rc<Cell<Option<Instant>>>,
+    /// The `queue_version` of the chat whose draft was put in the box last.
+    shown: RefCell<Arc<()>>,
 }
 
 impl SendKey {
     pub fn new(editor: &Editor, window: &mut Window, cx: &mut App) -> Self {
-        let since = std::rc::Rc::new(std::cell::Cell::new(None));
-        let came = since.clone();
+        let send_key = Self::default();
+        let came = send_key.since.clone();
         // Also when a question in the window closes, or the window is in front
         // again after a dialog of the system.
         window
@@ -27,9 +33,15 @@ impl SendKey {
                 came.set(Some(Instant::now()));
             })
             .detach();
-        Self {
-            new_line: false,
-            since,
+        send_key
+    }
+
+    /// The draft of a chat goes into the box. One that wasn't there before has
+    /// to be on screen for a moment before Return may send it.
+    pub fn fill(&self, chat: &Arc<()>, same: bool, empty: bool) {
+        let before = self.shown.replace(chat.clone());
+        if !empty && !(same && Arc::ptr_eq(&before, chat)) {
+            self.since.set(Some(Instant::now()));
         }
     }
 }
@@ -80,6 +92,14 @@ impl Axio {
         self.index != 0 && !self.local_composer() && !self.send_key.new_line
     }
 
+    /// Goes before the draft of the chat on screen is put in the box.
+    pub(crate) fn note_draft(&self) {
+        let chat = self.project().chat();
+        let same = self.editor.text() == chat.note;
+        self.send_key
+            .fill(&chat.queue_version, same, nothing_in(chat));
+    }
+
     /// What the key context of the message box says about Return.
     pub(crate) fn return_context(&self) -> &'static str {
         if self.return_sends() {
@@ -103,10 +123,8 @@ impl Axio {
             composing: self.editor.prompt_range().is_none(),
             fresh: question::pressed_anew(cx),
             here: since.map_or(Duration::MAX, |since| since.elapsed()),
-            empty: chat.note.trim().is_empty()
-                && chat.pictures.is_empty()
-                && !chat.pictures.reading(),
-            covered: self.covered(),
+            empty: nothing_in(chat),
+            covered: self.covered() || self.decision_pending(window),
         };
         match pressed.does() {
             Does::Send => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
@@ -153,6 +171,10 @@ impl Axio {
     }
 }
 
+fn nothing_in(chat: &project::Chat) -> bool {
+    chat.note.trim().is_empty() && chat.pictures.is_empty() && !chat.pictures.reading()
+}
+
 /// A press of Return in the message box.
 struct Pressed {
     /// An input method still holds letters that aren't in the text.
@@ -163,7 +185,7 @@ struct Pressed {
     here: Duration,
     /// Nothing but spaces, and no picture.
     empty: bool,
-    /// A list or a page is open.
+    /// A list, a page or a question is open.
     covered: bool,
 }
 
@@ -270,6 +292,27 @@ mod tests {
         ] {
             assert_eq!(Pressed { here, ..USUAL }.does(), does, "{here:?}");
         }
+    }
+
+    #[test]
+    fn return_does_nothing_right_after_another_draft_came_into_the_box() {
+        let (reef, tide) = (Arc::default(), Arc::default());
+        let starts = |key: &SendKey, chat, same, empty| {
+            key.since.set(None);
+            key.fill(chat, same, empty);
+            key.since.get().is_some()
+        };
+        let key = SendKey::default();
+        assert!(starts(&key, &reef, false, false), "the first draft");
+        assert!(!starts(&key, &reef, true, false), "the same one again");
+        // Two chats can hold the same words.
+        assert!(starts(&key, &tide, true, false), "another chat");
+        assert!(starts(&key, &tide, false, false), "a draft that was loaded");
+        // Whatever stands there next, the user types it.
+        assert!(!starts(&key, &tide, false, true), "a message went out");
+        assert!(!starts(&key, &reef, false, true), "a chat without a draft");
+        assert!(!starts(&key, &reef, true, false), "typed since");
+        assert!(starts(&key, &tide, true, false), "another chat again");
     }
 
     #[test]
