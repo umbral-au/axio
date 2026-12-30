@@ -47,7 +47,7 @@ use report::{
     blocked, cause, declined, evidence, grouped, hint, money, one_line, only_reads, retrying,
     spent, unreviewable, wait, without_notes,
 };
-pub use run::{expire, left};
+pub use run::{Who, expire, left};
 pub use start::command;
 
 pub(crate) mod redact;
@@ -73,7 +73,7 @@ const UNSURE: &str = "Ended";
 const UNCHECKED: &str = "May still be working";
 const OVERLONG: &str = "Event too long";
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     ReadOnly,
     Review,

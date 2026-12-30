@@ -232,3 +232,262 @@ mod programs {
         );
     }
 }
+
+pub(crate) fn plan(modes: &[&str]) -> Plan {
+    Plan::new(&reef(), &looked(&[("/modes", json!(modes))])).unwrap()
+}
+
+fn reef() -> Other {
+    Other {
+        id: "reef".into(),
+        name: "Reef".into(),
+    }
+}
+
+// A look that found one agent, changed from one that is ready by `with`.
+fn looked(with: &[(&str, Value)]) -> Vec<Found> {
+    let mut doc = line("reef", "Reef", "ready");
+    for (at, value) in with {
+        *doc.pointer_mut(at).unwrap() = value.clone();
+    }
+    parse(&doc.to_string()).unwrap()
+}
+
+#[test]
+fn only_an_agent_that_can_run_gets_a_message() {
+    let plan = |with: &[(&str, Value)]| Plan::new(&reef(), &looked(with));
+    assert!(plan(&[]).is_ok());
+    assert!(
+        plan(&[("/state", json!("unknown"))]).is_ok(),
+        "tried anyway"
+    );
+    for (with, why) in [
+        (
+            ("/state", json!("too_old")),
+            "Reef 2.4.1 is too old for Axio.",
+        ),
+        (("/state", json!("not_signed_in")), "Reef isn’t signed in."),
+        (("/state", json!("not_installed")), "isn’t on this computer"),
+        (("/program", json!(null)), "isn’t on this computer"),
+        // One that Axio could not name or would look for elsewhere.
+        (("/program", json!("bin/reef")), "isn’t on this computer"),
+        (
+            ("/program", json!(whole("/opt/\u{202e}reef"))),
+            "isn’t on this computer",
+        ),
+        (("/id", json!("bay")), "not in Axio’s list"),
+        // Nobody knows whether these can keep to the user's choice.
+        (("/version", json!(null)), "couldn’t read Reef’s version"),
+        (
+            ("/version", json!("2.\u{202e}4")),
+            "couldn’t read Reef’s version",
+        ),
+    ] {
+        let said = plan(&[with]).unwrap_err();
+        assert!(said.contains(why), "{said}");
+    }
+    let mut pictures = looked(&[]);
+    let refused = Plan::new(&reef(), &pictures).unwrap().with(1).unwrap_err();
+    assert!(refused.contains("doesn’t take pictures"), "{refused}");
+    pictures[0].pictures = true;
+    assert!(Plan::new(&reef(), &pictures).unwrap().with(2).is_ok());
+}
+
+#[test]
+fn the_users_consent_ends_when_what_they_agreed_to_is_another() {
+    let recipient = |look: &[Found]| {
+        let plan = Plan::new(&reef(), look).unwrap();
+        plan.recipient().to_owned()
+    };
+    let agreed = recipient(&looked(&[]));
+    // Neither a look that says the same nor a new version asks again.
+    assert_eq!(recipient(&looked(&[])), agreed);
+    assert_eq!(recipient(&looked(&[("/version", json!("2.5.0"))])), agreed);
+    for with in [
+        ("/program", json!(whole("/opt/other/reef"))),
+        ("/account", json!("subscription")),
+        ("/account", json!("api_key")),
+        ("/modes", json!(["read", "review", "alone"])),
+        ("/can", json!({"read_only": true})),
+    ] {
+        assert_ne!(
+            recipient(&looked(std::slice::from_ref(&with))),
+            agreed,
+            "{with:?}"
+        );
+    }
+    let paid = |plan: Value| {
+        recipient(&looked(&[
+            ("/account", json!("subscription")),
+            ("/plan", plan),
+        ]))
+    };
+    assert_ne!(paid(json!("Max")), paid(json!("Team")));
+    // Another agent at the same place, even one that calls itself the same.
+    let look = looked(&[("/id", json!("bay"))]);
+    let bay = Plan::new(&look[0].agent, &look).unwrap();
+    assert_ne!(bay.recipient(), agreed);
+}
+
+#[test]
+fn the_question_says_who_gets_what_and_what_axio_cannot_hold_back() {
+    let mut look = looked(&[("/account", json!("subscription")), ("/plan", json!("Max"))]);
+    let detail = |look: &[Found]| Plan::new(&reef(), look).unwrap().detail();
+    // The same for every agent, whoever keeps to the mode.
+    let alone = "With Work without asking the agent can change files and run commands without telling Axio first, and Axio allows what it still asks for. So Axio can’t hold back a change to a file with unsaved edits. Such a turn ends when Axio is gone, unless you chose to let it keep working.";
+    let text = detail(&look);
+    for part in [
+        alone,
+        &format!("Its program\n{}", whole("/opt/reef/bin/reef")),
+        "go to the provider you use in Reef, under your account there.",
+        "It signs in with a subscription, Max.",
+        "Like a program you start in a terminal, Reef gets the environment variables that Axio has. They can hold keys.",
+        "What you have already allowed in Reef runs without asking here too.",
+        "Your hooks and settings in Reef go on applying.",
+        "Axio shows you what this agent asks. It may do other things without asking. A command you allow can reach files outside this folder and the network.",
+        "Reef keeps to your choice itself. Axio can’t check that from outside.",
+        "Axio’s deny rules and web search switch don’t reach it. Axio can’t undo what this agent changes. Save your work first.",
+    ] {
+        assert!(text.contains(part), "missing {part:?} in {text}");
+    }
+    for part in ["This project", "sandbox", "Read only isn’t"] {
+        assert!(!text.contains(part), "{part:?} in {text}");
+    }
+
+    look[0].sandboxed = true;
+    look[0].modes = vec![Mode::Review, Mode::Alone];
+    let text = detail(&look);
+    for part in [
+        "Reef keeps to your choice with its own sandbox. Axio can’t check that from outside.",
+        "Hooks set up in Reef run outside its sandbox.",
+        alone,
+        "Read only isn’t available, because Reef can’t promise it.",
+    ] {
+        assert!(text.contains(part), "missing {part:?} in {text}");
+    }
+    let choices = look[0].choices();
+    let labels: Vec<_> = choices.iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["Review actions", "Work without asking"]);
+}
+
+// A program that is there on every system.
+fn here() -> String {
+    let path = std::env::current_exe().unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_message_goes_only_to_a_program_that_is_there_and_in_a_mode_it_offers() {
+    let plan = |program: String| {
+        let look = looked(&[("/program", json!(program))]);
+        Plan::new(&reef(), &look).unwrap()
+    };
+    let there = plan(here());
+    assert_eq!(there.check(Mode::ReadOnly), Ok(()));
+    let Err(why) = there.check(Mode::Alone) else {
+        panic!("it took a mode that the agent does not offer");
+    };
+    assert!(why.contains("doesn’t offer Work without asking"), "{why}");
+    let dir = crate::project::fixture();
+    let missing = dir.join("reef");
+    let folder = dir.join("reef-folder");
+    std::fs::create_dir(&folder).unwrap();
+    let mut places = vec![missing, folder];
+    if cfg!(unix) {
+        let text = dir.join("reef-text");
+        std::fs::write(&text, "#!/bin/sh\n").unwrap();
+        places.push(text);
+    }
+    for place in places {
+        let gone = plan(place.to_str().unwrap().to_owned());
+        let Err(why) = gone.check(Mode::ReadOnly) else {
+            panic!("{} can’t run", place.display());
+        };
+        assert!(why.contains("can’t find Reef’s program"), "{why}");
+    }
+}
+
+// The driver starts it so. Nobody else gets the sentence.
+#[test]
+fn the_question_says_that_claude_code_leaves_out_what_the_project_sets() {
+    let said = |kind: &str| {
+        let look = looked(&[("/kind", json!(kind))]);
+        Plan::new(&reef(), &look).unwrap().detail()
+    };
+    let only = "Axio starts Reef with your own settings only. The settings this project has for it and its CLAUDE.md are left out.";
+    assert!(said("claude").contains(only), "{}", said("claude"));
+    assert!(!said("codex").contains("CLAUDE.md"));
+    assert!(said("claude").contains("Axio turns off your Claude Code hooks in every mode"));
+    assert!(said("claude").contains("managed hooks can still run"));
+    assert!(!said("claude").contains("hooks and settings in Reef go on applying"));
+    assert!(said("claude").contains("no commands, edits, helpers or external tool servers"));
+    // An address could carry away what it has read.
+    let web = "With Read only, Reef also has none of its web tools, because a web address could carry away what it has just read.";
+    assert!(said("claude").contains(web), "{}", said("claude"));
+    assert!(!said("codex").contains("web tools"));
+}
+
+#[test]
+fn each_message_has_an_id_of_its_own_in_the_form_of_a_uuid() {
+    let (one, two) = (plan::message_id(), plan::message_id());
+    assert_ne!(one, two);
+    let parts: Vec<_> = one.split('-').map(str::len).collect();
+    assert_eq!(parts, [8, 4, 4, 4, 12]);
+    assert!(one.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit()));
+    assert!(one.as_bytes()[14] == b'4' && b"89ab".contains(&one.as_bytes()[19]));
+}
+
+#[test]
+fn codex_never_offers_read_only_and_names_the_projects_own_rules() {
+    let look = looked(&[
+        ("/kind", json!("codex")),
+        ("/modes", json!(["read", "review", "alone"])),
+        ("/program", json!(here())),
+    ]);
+    let plan = Plan::new(&reef(), &look).unwrap();
+    assert_eq!(
+        plan.choices(),
+        [
+            ("Review actions", Mode::Review),
+            ("Work without asking", Mode::Alone)
+        ]
+    );
+    assert!(plan.check(Mode::ReadOnly).is_err());
+    let root = crate::project::fixture();
+    let words = plan.detail_in(&root);
+    assert!(
+        words.contains("rules")
+            && words.contains("project you trust in Codex")
+            && words.contains("outside its sandbox")
+    );
+    assert!(!words.contains(".codex"));
+    let marker = root.join(".codex");
+    std::fs::create_dir(&marker).unwrap();
+    assert!(plan.detail_in(&root).contains(".codex"));
+    assert_eq!(std::fs::read_dir(marker).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn confirmation_names_the_program_and_expires_when_its_link_moves() {
+    let path = std::env::current_exe().unwrap();
+    let root = crate::project::fixture();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let link = root.join("tool");
+        symlink(&path, &link).unwrap();
+        let found = looked(&[("/program", json!(link))]);
+        let plan = Plan::new(&reef(), &found).unwrap();
+        assert!(plan.check(Mode::Review).is_ok());
+        std::fs::remove_file(&link).unwrap();
+        let other = root.join("replacement");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&other, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(other, &link).unwrap();
+        assert!(plan.check(Mode::Review).is_err());
+        let changed = Plan::new(&reef(), &found).unwrap();
+        assert_ne!(changed.recipient(), plan.recipient());
+    }
+}

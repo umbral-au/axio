@@ -1,9 +1,12 @@
 //! The other coding agents that can work in a chat: programs that the user
 //! installed and signed in to. The bundled CLI looks for them and asks each
-//! for its version and its sign-in. Axio does that only when the list opens,
-//! never as it starts, and no conversation begins with it.
+//! for its version and its sign-in. Axio does that when the list opens,
+//! and again before sending, never as it starts.
 use super::*;
+use crate::agent::{Mode, Who};
+mod plan;
 use axio_protocol::review_text::hidden;
+pub use plan::Plan;
 use serde_json::{Value, json};
 use std::ffi::OsString;
 mod list;
@@ -16,6 +19,10 @@ const NAME: usize = 100;
 /// The folder of the made-up programs in a window trial.
 #[cfg(any(test, feature = "navigation-trial"))]
 const TRIAL: &str = "AXIO_TRIAL_AGENTS";
+const PROGRAM: usize = 4096;
+/// What a turn that asks means for an agent which Axio does not hold back.
+pub const ASKS: &str =
+    "Axio shows you what this agent asks. It may do other things without asking.";
 const BAD: &str = "Axio’s list of other agents was not understood.";
 
 /// Who works in a chat, if not Axio's own agent. The id says which agent it
@@ -60,6 +67,18 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn account(doc: &Value) -> Option<String> {
+    let kind = match doc["account"].as_str()? {
+        "subscription" => "a subscription",
+        "api_key" => "an API key",
+        _ => "another kind of account",
+    };
+    Some(match visible(&doc["plan"]) {
+        Some(plan) => format!("{kind}, {plan}"),
+        None => kind.into(),
+    })
+}
+
 // Text of another program that is short and shows all that it holds.
 fn visible(text: &Value) -> Option<String> {
     let text = text.as_str()?;
@@ -86,13 +105,41 @@ pub struct Found {
     lowest: Option<String>,
     /// Whether the user can sign in to it from here.
     pub can_sign_in: bool,
+    kind: String,
+    /// The absolute path of the program that would run.
+    program: Option<String>,
+    /// How its account pays, as far as the program tells it.
+    account: Option<String>,
+    modes: Vec<Mode>,
+    /// Whether its own sandbox keeps a turn that only reads from writing.
+    sandboxed: bool,
+    pictures: bool,
 }
 
 impl Found {
     fn read(line: &str) -> Option<Self> {
         let doc: Value = serde_json::from_str(line).ok()?;
         let agent = Other::read(&doc)?;
+        let kind = doc["kind"].as_str().unwrap_or(&agent.id);
+        let modes = doc["modes"].as_array().into_iter().flatten();
         Some(Self {
+            kind: kind.to_owned(),
+            program: doc["program"]
+                .as_str()
+                .filter(|path| path.len() <= PROGRAM && !path.contains(hidden))
+                .filter(|path| Path::new(path).is_absolute())
+                .map(str::to_owned),
+            account: account(&doc),
+            modes: modes
+                .filter_map(|mode| match mode.as_str()? {
+                    "read" if kind != "codex" && agent.id != "codex" => Some(Mode::ReadOnly),
+                    "review" => Some(Mode::Review),
+                    "alone" => Some(Mode::Alone),
+                    _ => None,
+                })
+                .collect(),
+            sandboxed: doc["can"]["read_only"] == true,
+            pictures: doc["can"]["pictures"] == true,
             can_sign_in: agent.sign_in().is_some() && doc["sign_in"].as_str() == agent.sign_in(),
             agent,
             state: match doc["state"].as_str()? {
@@ -190,7 +237,7 @@ fn parse(text: &str) -> Result<Vec<Found>, &'static str> {
 
 // Trials and tests see only the programs they made up, never the ones that
 // the person who runs them has.
-fn search_path() -> Option<OsString> {
+pub(crate) fn search_path() -> Option<OsString> {
     #[cfg(any(test, feature = "navigation-trial"))]
     return Some(std::env::var_os(TRIAL).unwrap_or_default());
     #[cfg(all(unix, not(any(test, feature = "navigation-trial"))))]
@@ -199,7 +246,11 @@ fn search_path() -> Option<OsString> {
     std::env::var_os("PATH")
 }
 
-fn look(exe: &Path, root: &Path, path: Option<OsString>) -> Result<Vec<Found>, &'static str> {
+pub(super) fn look(
+    exe: &Path,
+    root: &Path,
+    path: Option<OsString>,
+) -> Result<Vec<Found>, &'static str> {
     let mut cmd = saved::base(exe, root);
     if let Some(path) = path {
         cmd.env("PATH", path);
