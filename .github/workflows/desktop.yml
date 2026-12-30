@@ -64,7 +64,7 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           ./apps/desktop/fetch.sh
       # Pull requests start from the outside packages that a run on main built,
-      # if need be from an older set with other lockfiles or manifests.
+      # if need be from an older set with other lockfiles, manifests or features.
       # That run, the daily one, the rehearsal and the release start from
       # nothing. GitHub keeps what a pull request saves away from main. A fault
       # here is a warning and a slower job, never a failed or a skipped check.

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import dependencies
 
@@ -41,7 +42,6 @@ class DependencyTests(unittest.TestCase):
             "apps/desktop/check.sh": "lint --features voice\necho 'A trial.'\n",
             "apps/desktop/build.sh": "cargo build --locked\n", "apps/desktop/fetch.sh": "cargo fetch\n",
             ".github/ci/linux_packages.sh": "libasound2-dev\n",
-            ".github/ci/dependencies.py": "# this\n",
         }.items():
             self.put(self.root / path, text)
         self.env = {"ImageOS": "win25", "ImageVersion": "20261213.1", "RUNNER_ARCH": "X64",
@@ -62,8 +62,7 @@ class DependencyTests(unittest.TestCase):
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "apps/cli/Cargo.toml",
                      "apps/tui/Cargo.toml", "crates/axio-core/Cargo.toml", "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock",
                      "apps/desktop/rust-toolchain.toml", "apps/desktop/dictation/Cargo.toml",
-                     "apps/desktop/.cargo/config.toml", ".github/ci/linux_packages.sh",
-                     ".github/ci/dependencies.py"):
+                     "apps/desktop/.cargo/config.toml", ".github/ci/linux_packages.sh"):
             with self.subTest(name):
                 path = self.root / name
                 before = path.read_text(encoding="utf-8")
@@ -87,8 +86,10 @@ class DependencyTests(unittest.TestCase):
                 self.assertNotEqual(self.key(change), first)
         self.assertNotEqual(self.key(rustc="rustc 1.0.1"), first)
         self.assertNotEqual(self.key(machine="cc 2"), first)
+        with patch.object(dependencies, "VERSION", dependencies.VERSION + 1):
+            self.assertNotEqual(self.key(), first)
 
-    def test_only_lockfiles_and_manifests_leave_an_older_set_in_reach(self):
+    def test_only_what_cargo_tells_apart_leaves_an_older_set_in_reach(self):
         def older(*args, **options):
             return dependencies.older(self.key(*args, **options))
         first = older()
@@ -107,19 +108,34 @@ class DependencyTests(unittest.TestCase):
                      "crates/axio-core/Cargo.toml", "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock", "apps/desktop/dictation/Cargo.toml"):
             with self.subTest(name):
                 self.assertEqual(change(name), first)
+        for line in ("lint --features other\n", "check cargo test --locked -p axio-git\n",
+                     "cargo build --profile ship\n", 'cp "$CARGO_TARGET_DIR/debug/axio" "$scratch"\n'):
+            for name in dependencies.SCRIPTS:
+                with self.subTest(name, line=line):
+                    self.assertEqual(change(name, line), first)
         for name, line in (("rust-toolchain.toml", "2"), ("apps/desktop/rust-toolchain.toml", "3"),
                            ("apps/desktop/.cargo/config.toml", "CL = 1\n"),
-                           ("apps/desktop/check.sh", "lint --features other\n"),
-                           ("apps/desktop/build.sh", "export CARGO_PROFILE_DEV_DEBUG=1\n"),
-                           ("apps/desktop/fetch.sh", "export RUSTFLAGS=-g\n"),
-                           (".github/ci/linux_packages.sh", "libssl-dev\n"),
-                           (".github/ci/dependencies.py", "# that\n")):
+                           (".github/ci/linux_packages.sh", "libssl-dev\n")):
             with self.subTest(name):
                 self.assertNotEqual(change(name, line), first)
+        # Cargo does not see all of these, not even in front of a call to it.
+        for line in ("export CARGO_PROFILE_DEV_DEBUG=1", "unset CARGO_PROFILE_DEV_DEBUG",
+                     "export RUSTFLAGS=-g", "RUSTFLAGS=-g cargo fetch", "unset RUSTUP_TOOLCHAIN",
+                     "CC=clang cargo build", "export CXX=clang++", "CL=/O1 cargo build --features other",
+                     "export _CL_=/O1", "export CFLAGS_x86_64_pc_windows_msvc=/O1", 'CFLAGS+=" -g"',
+                     "export LDFLAGS=-s", "HOST_CC=clang cargo build", "AR=llvm-ar cargo build",
+                     "export CMAKE_GENERATOR=Ninja", 'echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"',
+                     "export TRANSCRIBE_CMAKE_ARGS=-DGGML_NATIVE=ON", "export MACOSX_DEPLOYMENT_TARGET=15.0",
+                     "cargo build --config env.OTHER=1"):
+            for name in dependencies.SCRIPTS:
+                with self.subTest(name, line=line):
+                    self.assertNotEqual(change(name, line + "\n"), first)
         for changed in (older({"ImageOS": "win28"}), older({"RUNNER_ARCH": "ARM64"}),
                         older({"GITHUB_JOB": "window"}), older({"RUSTFLAGS": "-g"}),
                         older(rustc="rustc 1.0.1"), older(machine="cc 2")):
             self.assertNotEqual(changed, first)
+        with patch.object(dependencies, "VERSION", dependencies.VERSION + 1):
+            self.assertNotEqual(older(), first)
 
     def test_a_new_image_with_the_same_compilers_keeps_the_key(self):
         self.assertEqual(self.key({"ImageVersion": "20261220.1"}), self.key())
@@ -158,11 +174,18 @@ class DependencyTests(unittest.TestCase):
         with self.assertRaises((OSError, subprocess.CalledProcessError)):
             dependencies.output("git", "no-such-command")
 
-    def test_a_new_window_trial_keeps_the_key(self):
+    def test_what_builds_nothing_keeps_the_key(self):
         first = self.key()
-        path = self.root / "apps/desktop/check.sh"
-        self.put(path, path.read_text(encoding="utf-8") + "echo 'Another trial.'\n")
         self.assertEqual(self.key({"PATH": "/other"}), first)
+        for name in dependencies.SCRIPTS:
+            for line in ("echo 'Another trial.'\n", '(cd ../.. && cargo fetch --locked --target "$host")\n',
+                         "    # Why cargo build needs RUSTFLAGS=-g here.\n"):
+                with self.subTest(name, line=line):
+                    path = self.root / name
+                    before = path.read_text(encoding="utf-8")
+                    self.put(path, before + line)
+                    self.assertEqual(self.key(), first)
+                    self.put(path, before)
 
     def test_windows_hands_out_names_in_capitals(self):
         # There os.environ knows ImageOS as IMAGEOS.
@@ -263,10 +286,12 @@ class DependencyTests(unittest.TestCase):
         old = self.key()
         _, _, locks, manifests = dependencies.CHANGES
         for names, whys in ((["apps/desktop/Cargo.lock"], [locks]), (["apps/desktop/Cargo.toml"], [manifests]),
+                            (["apps/desktop/build.sh"], [manifests]),
                             (["Cargo.lock", "crates/axio-core/Cargo.toml"], [locks, manifests])):
             before = {name: (self.root / name).read_text(encoding="utf-8") for name in names}
             for name, text in before.items():
-                self.put(self.root / name, text + "# changed\n")
+                line = "cargo build -p axio-git\n" if name.endswith(".sh") else "# changed\n"
+                self.put(self.root / name, text + line)
             self.built()
             said = self.use(old)
             self.assertEqual([why for why in dependencies.CHANGES if why in said], whys)

@@ -5,12 +5,13 @@ leaves only them in a build folder, before the run on main saves it. `use`
 does the same once a pull request has fetched that folder, so nothing in it
 can stand in for code that the pull request has to build.
 
-The lockfiles and manifests come last in the key. If no set has the whole
-name, a pull request takes the newest one that differs only there. Cargo gives
-a package another name in the folder once its version, source, features or
-profile change, so it builds that one and what depends on it, and leaves the
-rest. It does not see another C compiler, so everything before that has to be
-the same. The run on main starts from nothing, so no set collects leftovers.
+The lockfiles, the manifests and the scripts' calls to Cargo come last in the
+key. If no set has the whole name, a pull request takes the newest one that
+differs only there. Cargo gives a package another name in the folder once its
+version, source, features or profile change, so it builds that one and what
+depends on it, and leaves the rest. It does not see another C compiler, so
+everything before that has to be the same. The run on main starts from nothing,
+so no set collects leftovers.
 
 GitHub renews its machine image most weeks, often with the same compilers. So
 the key names the system and the compilers and libraries found on it, not the
@@ -30,24 +31,28 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
+# Raise this if a set that was saved before must not be used any more. Another
+# change of this file needs no new set, since `use` cleans each one again.
+VERSION = 1
 FILES = (
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
     "apps/cli/Cargo.toml", "apps/tui/Cargo.toml", "crates/*/Cargo.toml",
     "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock", "apps/desktop/rust-toolchain.toml",
     "apps/desktop/dictation/Cargo.toml", "apps/desktop/.cargo/config.toml",
-    ".github/ci/linux_packages.sh", ".github/ci/dependencies.py",
+    ".github/ci/linux_packages.sh",
 )
 # The scripts also hold the trials, which change often and build nothing. Only
-# lines that call Cargo or set something for a compiler count.
+# lines that call Cargo to build or set something for a compiler count.
 SCRIPTS = ("apps/desktop/check.sh", "apps/desktop/build.sh", "apps/desktop/fetch.sh")
-BUILDS = re.compile(r"\bcargo |--features|CARGO_|RUST|CMAKE|_TARGET=|\b(CC|CXX|CL|C\w*FLAGS)=")
+CALLS = re.compile(r"\bcargo (?!fetch\b)|--features|CARGO_")
+SETS = re.compile(r"RUST|CMAKE|\bCARGO_\w+=|\bunset\b.*\bCARGO_|--config\b")
 SETTINGS = re.compile(
     r"(RUST\w*FLAGS|RUSTC\w*|CARGO_(TARGET|PROFILE|ENCODED|BUILD_TARGET|BUILD_RUST)\w*"
     r"|((TARGET|HOST)_)?(CC|CXX|AR|C\w*FLAGS)(_[\w-]+)?|_?CL_?|LDFLAGS|\w*CMAKE\w*"
     r"|TRANSCRIBE_\w+|MACOSX_\w+)")
 # The last four parts of a key, as a person would name them.
 CHANGES = ("the machine's compilers or system libraries", "the build settings or the Rust version",
-           "the lockfiles", "the manifests")
+           "the lockfiles", "the manifests or the scripts' calls to Cargo")
 
 
 def output(*command, folder=None):
@@ -78,11 +83,16 @@ def machine(env, run=output):
         line for line in libraries if not line.startswith("linux-libc-dev"))
 
 
+def sets(line):
+    """Whether a script's line may set something that Cargo does not see."""
+    return SETS.search(line) or any(SETTINGS.fullmatch(name) for name in re.findall(r"\b(\w+)\+?=", line))
+
+
 def key(root, env, compiler=compiler, machine=machine):
     # Windows does not tell names apart by case, and Python lists them there in
     # capitals. In capitals they are the same everywhere.
     env = {name.upper(): value for name, value in env.items()}
-    settings = [compiler(root), compiler(root / "apps/desktop")]
+    settings = [VERSION, compiler(root), compiler(root / "apps/desktop")]
     settings += [f"{name}={env[name]}" for name in sorted(env) if SETTINGS.fullmatch(name)]
     locks, manifests = [], []
     for pattern in FILES:
@@ -94,8 +104,10 @@ def key(root, env, compiler=compiler, machine=machine):
             f"{path.relative_to(root).as_posix()}\n{path.read_text(encoding='utf-8')}"
             for path in found)
     for name in SCRIPTS:
-        lines = (root / name).read_text(encoding="utf-8").splitlines()
-        settings += [name] + [line.strip() for line in lines if BUILDS.search(line)]
+        lines = map(str.strip, (root / name).read_text(encoding="utf-8").splitlines())
+        lines = [line for line in lines if not line.startswith("#")]
+        settings += [name] + [line for line in lines if sets(line)]
+        manifests += [name] + [line for line in lines if CALLS.search(line) and not sets(line)]
     parts = [hashlib.sha256(json.dumps(part).encode()).hexdigest()[:12]
              for part in ([env["RUNNER_ARCH"], *machine(env)], settings, locks, manifests)]
     # The jobs build with different features, so each has entries of its own.

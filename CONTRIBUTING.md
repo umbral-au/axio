@@ -318,11 +318,11 @@ on the last merge's commit is that run, since it checks the same.
 On Linux and Windows a Desktop pull request starts from the outside
 packages that such a run built, if the machine's compilers and system
 libraries, the Rust version and the build settings are the same. If only
-lockfiles or manifests changed since, it takes the newest such set and
-Cargo builds what is new. If there is none, it builds everything itself
-and takes longer. Its log says which of the three it was and what
-changed. A new machine image with the same compilers and libraries
-changes nothing.
+lockfiles, manifests or the scripts' calls to Cargo changed since, it
+takes the newest such set and Cargo builds what is new. If there is
+none, it builds everything itself and takes longer. Its log says which
+of the three it was and what changed. A new machine image with the same
+compilers and libraries changes nothing.
 [dependencies.py](.github/ci/dependencies.py) names what counts and takes
 out Axio's own packages. Only the run after a merge saves them, once for
 each name, and releases never use them.
