@@ -299,7 +299,9 @@ impl Press {
             self.tab_repeats = Self::still_down(self.tab.replace(at), at);
         }
         let Some(key) = Self::key(key) else {
-            // A key that is held repeats no more once another goes down.
+            // Another window may have taken the release. Once a different
+            // key goes down, any following Return is a new press.
+            self.held[Self::RETURN] = None;
             self.last = None;
             self.returned = None;
             self.anew = false;
@@ -384,6 +386,15 @@ pub fn tab_repeats(cx: &App) -> bool {
 /// Whether the Space or Return that came up last was tapped, not held.
 pub fn tapped(cx: &App) -> bool {
     cx.try_global::<Press>().is_some_and(|press| press.tap)
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn simulated_presses() -> impl FnMut(&str) -> bool {
+    let mut press = Press::default();
+    move |key| {
+        press.down(key, Instant::now());
+        press.anew
+    }
 }
 
 #[cfg(test)]
