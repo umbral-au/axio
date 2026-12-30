@@ -209,6 +209,27 @@ impl Trial {
         ));
     }
 
+    /// Presses the first button that does something. The keyboard starts on
+    /// the one that does nothing.
+    async fn agree(&mut self) {
+        let asked = |_: &Axio, w: &Window| w.has_active_prompt();
+        if self.until("Axio asks", 5, asked).await {
+            self.frames(2).await;
+            self.press("tab");
+            self.wait(200).await;
+            self.press("enter");
+        }
+    }
+
+    /// A question that is still open would be in every picture after it.
+    async fn no_question(&mut self) {
+        if self.with(|_, w, _| w.has_active_prompt()) == Some(true) {
+            self.say("a question is still open");
+            self.press("escape");
+            self.wait(300).await;
+        }
+    }
+
     /// Writes `NAME.png` and says whether the native text is in it.
     async fn picture(&mut self, name: &'static str) {
         self.take(name, false).await;
@@ -386,11 +407,13 @@ impl Trial {
         }
         self.picture("6-approval").await;
         self.act("stop the turn", Command::Turns(turns::Command::Stop));
+        self.agree().await;
         let ended = |app: &Axio, _: &Window| !app.project().chat().agent.running();
         self.until("stopped", 10, ended).await;
     }
 
     async fn question_over_a_file(&mut self) {
+        self.no_question().await;
         let open = files::Command::Open("src/tide.rs".into());
         self.act("open src/tide.rs", Command::Files(open));
         self.frames(2).await;
@@ -412,6 +435,7 @@ impl Trial {
     }
 
     async fn question_over_a_terminal(&mut self) {
+        self.no_question().await;
         // Without the startup files of whoever owns the machine.
         self.with(|app, _, _| app.bare_shell = true);
         let toggle = Command::Terminal(terminal::Command::Toggle);
@@ -431,18 +455,15 @@ impl Trial {
             _ => self.say("close the terminal: FAILED, there is none"),
         }
         self.question("8-question-terminal").await;
-        self.press("tab");
-        self.wait(200).await;
-        self.press("enter");
+        self.agree().await;
         let closed = |app: &Axio, w: &Window| {
             !w.has_active_prompt() && app.work().terminals.current().is_none()
         };
-        if !self.until("the terminal is closed", 10, closed).await {
-            self.press("escape");
-        }
+        self.until("the terminal is closed", 10, closed).await;
     }
 
     async fn latest(&mut self) {
+        self.no_question().await;
         self.act("new chat", Command::Chats(chats::Command::New));
         self.wait(300).await;
         self.send("Explain the opening times", json!([[{ "text": LONG }]]))
