@@ -105,21 +105,22 @@ fn turns<'a>(
 ) -> Option<Vec<Option<&'a str>>> {
     // Those of branches that were left count too.
     let mut named: HashMap<&str, usize> = HashMap::new();
-    let mut latest = None;
+    let mut count = |name| *named.entry(name).or_default() += 1;
+    // The name of the question that each record follows, by its number. A
+    // branch that was left can stand between a turn and its end.
+    let mut asked: Vec<Option<&str>> = vec![None];
     for record in &log.records {
-        let names = match &record.body {
-            Body::Prompt { run, .. } => {
-                latest = run.as_deref();
-                [latest, None]
-            }
-            Body::TurnEnded(end) if latest.is_some_and(|run| run != end.run) => {
-                [latest, Some(&*end.run)]
-            }
-            _ => continue,
-        };
-        for name in names.into_iter().flatten() {
-            *named.entry(name).or_default() += 1;
-        }
+        let above = record.parent.and_then(|seq| *asked.get(seq as usize)?);
+        asked.push(match &record.body {
+            Body::Prompt { run, .. } => run.as_deref().inspect(|run| count(run)),
+            Body::TurnEnded(end) => above.inspect(|run| {
+                if *run != end.run {
+                    count(run);
+                    count(&end.run);
+                }
+            }),
+            _ => above,
+        });
     }
     if named.is_empty() {
         return None;

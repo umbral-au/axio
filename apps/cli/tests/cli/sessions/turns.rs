@@ -203,6 +203,30 @@ fn a_name_that_the_end_of_its_turn_contradicts_is_left_out() {
 }
 
 #[test]
+fn the_end_of_a_turn_belongs_to_the_question_that_it_follows() {
+    let w = Workspace::new();
+    let agent = json!({"kind": "claude-code", "id": "claude", "name": "Claude Code"});
+    let asked = |text: &str, run: &str| json!({"text": text, "run": run});
+    let ended = |run: &str| json!({"run": run, "outcome": "completed", "cleanup": "complete"});
+    // The branch that was left stands between the question and its end.
+    let shown = |end: &str| {
+        let header =
+            json!({"format": 2, "id": "chat", "created": 0, "workspace": here(&w), "agent": agent});
+        let log = record(0, None, "session", header)
+            + &record(1, Some(0), "prompt", asked("One", ONE))
+            + &record(2, Some(0), "prompt", asked("Two", TWO))
+            + &record(3, Some(1), "turn_ended", ended(end));
+        write(&w, "chat", &log, 1);
+        let page = page(&w, "latest");
+        assert_eq!(page["parts"][0]["text"], "One");
+        assert_eq!(turns(&page).len(), 1);
+        turns(&page)[0].1.map(str::to_owned)
+    };
+    assert_eq!(shown(TWO), None);
+    assert_eq!(shown(ONE).as_deref(), Some(ONE));
+}
+
+#[test]
 fn only_the_pages_of_a_chat_that_has_names_show_them() {
     let w = Workspace::new();
     let chat = |records: &[(&str, Value)]| session(&w, "chat", &here(&w), records, 1);
