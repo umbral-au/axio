@@ -324,18 +324,6 @@ impl Axio {
         })
         .detach();
     }
-    #[cfg(feature = "voice-local")]
-    pub fn agent_draft_ready(&self) -> bool {
-        self.index != 0
-            && self.project().allows_turn(agent::Mode::ReadOnly)
-            && !self.confirming
-            && self.voice.active.is_none()
-            && !self.recording
-            && self.voice.hands_free.is_none()
-            && !self.replies.busy()
-            && !self.project().chat().note.trim().is_empty()
-            && std::env::var_os("AXIO_VOICE_AGENT").as_deref() == Some(std::ffi::OsStr::new("1"))
-    }
 
     pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let p = self.project();
@@ -524,61 +512,6 @@ fn the_question_about_web_search_says_what_this_kind_of_model_costs() {
     assert!(plan.contains("only after it has started"), "{plan}");
     let either = searching(None);
     assert!(either.contains(WITH_A_KEY) && either.contains(WITH_A_PLAN));
-}
-
-#[cfg(feature = "voice-local")]
-#[test]
-fn status_counts_only_this_window_and_reports_the_selected_turn() {
-    let mut projects = [Project::default(), Project::default()];
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · idle"
-    );
-    let mut answer = agent::Answer::default();
-    answer.status = "Stopped";
-    projects[1].chat_mut().agent.history.push(answer);
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · Stopped"
-    );
-    for (status, word) in [
-        ("Complete", "Done"),
-        ("Incomplete reply", "Failed"),
-        ("From another version of Axio", "Can’t tell"),
-    ] {
-        projects[1].chat_mut().agent.history[0].status = status;
-        assert_eq!(
-            workspace_status(&projects, 1),
-            format!("Window · 0 running · This chat · {word}")
-        );
-    }
-    projects[1].new_chat();
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · idle"
-    );
-    let data = project::fixture();
-    let (chat, _engine) = state::tests::at_work(&data, None, false);
-    assert!(chat.agent.running());
-    *projects[1].chat_mut() = chat;
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · Can’t tell"
-    );
-}
-
-#[cfg(feature = "voice-local")]
-pub fn workspace_status(projects: &[Project], selected: usize) -> String {
-    let works = |c: &&Chat| state::turn(c).is_some_and(state::State::works);
-    let chats = projects.iter().flat_map(|p| &p.work.chats);
-    let running = chats.filter(works).count();
-    let chat = projects[selected].chat();
-    let state = if chat.agent.running() && chat.agent.target().is_none() {
-        "Stopping".into()
-    } else {
-        state::turn(chat).map_or("idle".into(), state::State::word)
-    };
-    format!("Window · {running} running · This chat · {state}")
 }
 
 #[test]

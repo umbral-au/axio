@@ -196,7 +196,8 @@ impl Axio {
                     matches!(self.voice_message, Some(VoiceMessage::Status)),
                     |s| {
                         s.child(
-                            muted(work::workspace_status(&self.projects, self.index)).truncate(),
+                            muted(super::input::workspace_status(&self.projects, self.index))
+                                .truncate(),
                         )
                     },
                 )
