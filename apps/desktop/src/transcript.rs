@@ -595,9 +595,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         }
         Block::new(Kind::Head, runs)
     };
-    if chat.transcript.is_some() {
+    let cursor = chat.saved_cursor.as_ref().filter(|c| c.pages > 1);
+    // All that the page has can stand below it.
+    if cursor.is_some() || chat.saved_parts().next().is_some() {
         let start = chat.saved_start();
-        let cursor = chat.saved_cursor.as_ref().filter(|c| c.pages > 1);
         out.push(if let Some(c) = cursor {
             let mut links = vec![Run::new(
                 format!("Saved · page {} of {}", c.page, c.pages),

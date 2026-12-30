@@ -39,8 +39,6 @@ pub struct ChatData {
     pub saved_turns: Vec<Option<String>>,
     pub earlier_parts: usize,
     pub earlier: Earlier,
-    // How many turns, from the first one here, the saved page has as well.
-    pub repeats: usize,
     pub saved_cursor: Option<crate::saved::Cursor>,
     pub saved_recall: Vec<String>,
     // The other agent that a chat opened from the saved ones belongs to.
@@ -549,59 +547,6 @@ pub(super) fn turn(session: Option<&str>, prompt: &str) -> Chat {
 mod tests {
     use super::*;
     use crate::project::{Project, fixture};
-
-    #[test]
-    fn saved_messages_leave_out_only_turns_that_are_shown_below_them() {
-        use crate::saved::{Cursor, Part, Transcript};
-        let ask = |text: &str| Part::Question(text.into());
-        let say = |text: &str| Part::Reply(text.into());
-        let page = |page| Cursor {
-            page,
-            pages: 2,
-            snapshot: "s".into(),
-        };
-        let saved = || {
-            vec![
-                ask("go on"),
-                say("One."),
-                ask("go on\n"),
-                say("Two."),
-                Part::Interrupted,
-            ]
-        };
-        let recorded = |prompts: &[&str]| {
-            let mut chat = Chat::default();
-            for prompt in prompts {
-                chat.agent
-                    .history
-                    .push(crate::agent::tests::recorded(prompt));
-            }
-            chat.repeats = prompts.len();
-            chat
-        };
-        let mut chat = recorded(&["go on"]);
-        chat.show_saved(Transcript::unnamed(saved(), page(2)));
-        assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..2]);
-        // A turn of this window came later, so no saved page has it.
-        let live = crate::agent::tests::recorded("and then?");
-        chat.agent.history.push(live);
-        chat.show_saved(Transcript::unnamed(saved(), page(2)));
-        assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..2]);
-        // Another page has nothing of this turn.
-        chat.show_saved(Transcript::unnamed(saved(), page(1)));
-        assert_eq!(chat.transcript.as_ref().unwrap()[..], saved()[..]);
-        for mut chat in [
-            recorded(&[]),
-            recorded(&["go back"]),
-            recorded(&["go on", "go back"]),
-            recorded(&["go on", "go on", "go on"]),
-            turn(Some("bay"), "go on"),
-        ] {
-            chat.repeats = chat.repeats.max(usize::from(chat.agent.session.is_some()));
-            chat.show_saved(Transcript::unnamed(saved(), page(2)));
-            assert_eq!(chat.data.transcript.unwrap()[..], saved()[..]);
-        }
-    }
 
     #[test]
     fn recall_and_search_only_use_questions_in_this_chat() {

@@ -19,41 +19,6 @@ impl Chat {
         self.earlier_parts = 0;
     }
 
-    /// The same for a page that can end with turns that came back. A chat from
-    /// before the prompts named theirs has only their questions to go by.
-    pub fn show_saved(&mut self, mut page: Transcript) {
-        if page.turns.is_empty()
-            && page.cursor.page == page.cursor.pages
-            && let Some(at) = self.repeated(&page.parts)
-        {
-            page.parts.truncate(at);
-        }
-        self.put_page(page);
-    }
-
-    // Leaves nothing out unless the page ends with exactly those questions.
-    fn repeated(&self, parts: &[Part]) -> Option<usize> {
-        let turns = self.agent.history.get(..self.repeats)?;
-        // Of another agent's turn that is too little to leave anything out.
-        if turns.iter().any(|turn| turn.other.is_some()) {
-            return None;
-        }
-        let asked: Vec<_> = parts
-            .iter()
-            .enumerate()
-            .filter_map(|(at, part)| match part {
-                Part::Question(text) => Some((at, text.trim())),
-                _ => None,
-            })
-            .collect();
-        let last = asked.get(asked.len().checked_sub(turns.len())?..)?;
-        let same = turns
-            .iter()
-            .zip(last)
-            .all(|(turn, (_, text))| turn.recorded() && turn.prompt.trim() == *text);
-        last.first().filter(|_| same).map(|(at, _)| *at)
-    }
-
     /// The saved messages to show, each with its place on the page.
     pub fn saved_parts(&self) -> impl Iterator<Item = (usize, &Part)> {
         let below = self.below();

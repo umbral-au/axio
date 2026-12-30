@@ -1509,13 +1509,12 @@ fn a_saved_chat_of_another_agent_loses_nothing_above_its_turn() {
             let turns = &mut turn.chat.agent.history;
             turns.push(crate::agent::tests::recorded("check the tide"));
         }
-        turn.chat.repeats = turn.chat.agent.history.len();
         let last = Cursor {
             page: 1,
             pages: 1,
             snapshot: "s".into(),
         };
-        turn.chat.show_saved(Transcript::unnamed(saved(), last));
+        turn.chat.put_page(Transcript::unnamed(saved(), last));
         assert_eq!(turn.chat.transcript.as_ref().unwrap()[..], saved()[..]);
     }
     turn.chat.agent.history.pop();
@@ -1681,13 +1680,12 @@ fn an_answer_to_a_question_stays_in_the_conversation() {
             Part::Reply("- `run` `first` · done\n\n- `run` `second` · done".into()),
         ]
     };
-    turn.chat.repeats = turn.chat.agent.history.len();
     let last = Cursor {
         page: 1,
         pages: 1,
         snapshot: "s".into(),
     };
-    turn.chat.show_saved(Transcript::unnamed(saved(), last));
+    turn.chat.put_page(Transcript::unnamed(saved(), last));
     assert_eq!(turn.chat.transcript, Some(saved()));
 }
 
@@ -2496,10 +2494,10 @@ fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
             name == "reef",
             "{folder}"
         );
-}
-
     }
     std::fs::remove_dir(root.join("reef.")).unwrap();
+}
+
 #[test]
 fn a_search_finds_a_word_to_the_agent_where_it_stands() {
     use crate::saved::{Cursor, Hit, Part, Transcript};
@@ -2633,6 +2631,8 @@ fn a_turn_is_whole_here_once_all_of_it_was_read_and_kept() {
     let mut unsure = over(|_| {});
     unsure.answer_mut().status = UNCHECKED;
     assert!(!unsure.answer().whole(), "it may still be at work");
+}
+
 #[test]
 fn a_turn_whose_record_lacks_a_line_is_not_whole_here() {
     let message = |text: &str| json!({"type":"message","text":text});
@@ -2670,13 +2670,11 @@ fn a_turn_whose_record_lacks_a_line_is_not_whole_here() {
     assert!(!late.shown().contains("Low.") && !late.answer().whole());
 }
 
-}
-
 #[test]
 fn a_turn_without_its_result_is_not_whole_here() {
-        turn.item("started", 1, json!({"type":"message","text":""}));
     let ends = |last: &str| {
         let mut turn = Turn::new(Mode::Review);
+        turn.item("started", 1, json!({"type":"message","text":""}));
         turn.item("completed", 1, json!({"type":"message","text":"Low."}));
         turn.says(json!({"type":"turn.ended","outcome":"completed","stop":null}));
         use std::io::Write;

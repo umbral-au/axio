@@ -93,7 +93,7 @@ impl Cursor {
 pub struct Transcript {
     pub parts: Vec<Part>,
     /// The turn that each part is from, by the name of its folder, where the
-    /// page tells. Empty for a chat whose prompts name none, as all did once.
+    /// page tells.
     pub turns: Vec<Option<String>>,
     pub cursor: Cursor,
     pub recall: Vec<String>,

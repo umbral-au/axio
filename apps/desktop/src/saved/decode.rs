@@ -86,9 +86,6 @@ pub(super) fn decode_cursor(
 // page shows all the same.
 pub(super) fn decode_turns(data: &serde_json::Value) -> Vec<Option<String>> {
     let rows = data["parts"].as_array().map_or(&[][..], Vec::as_slice);
-    if rows.iter().all(|row| row.get("turn").is_none()) {
-        return Vec::new();
-    }
     let turn = |row: &serde_json::Value| {
         let name = row["turn"].as_str().filter(|name| valid(name));
         name.map(str::to_owned)

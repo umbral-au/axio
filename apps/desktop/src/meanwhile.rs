@@ -354,8 +354,7 @@ impl Axio {
             return;
         };
         chat.earlier = Earlier::Shown;
-        chat.repeats = turns;
-        chat.show_saved(read);
+        chat.put_page(read);
         if shown {
             self.editor
                 .set_prompts(&self.projects[i].work.chats[n].recall());
@@ -546,8 +545,8 @@ mod tests {
             1..1,
             [
                 json!({"type":"item.started","id":2,"item":call}),
-                json!({"type":"item.started","id":3,"item":result}),
                 json!({"type":"item.completed","id":2,"item":call}),
+                json!({"type":"item.started","id":3,"item":result}),
                 json!({"type":"item.completed","id":3,"item":result}),
             ],
         );
@@ -557,7 +556,6 @@ mod tests {
         let mut chat = settled(&dir).chat;
         assert!(chat.agent.history[0].complete());
         assert_eq!(chat.agent.history[0].tools.len(), 1);
-        chat.repeats = 1;
         let ask = |text: &str| Part::Question(text.into());
         let last = Cursor {
             page: 1,
@@ -566,8 +564,13 @@ mod tests {
         };
         let row = "- `update_tasks` · done\n\nHigh.".into();
         let saved = vec![ask("is it low?"), ask("check the tide"), Part::Reply(row)];
-        chat.show_saved(Transcript::unnamed(saved, last));
-        assert_eq!(chat.data.transcript.unwrap()[..], [ask("is it low?")]);
+        let run = dir.file_name().unwrap().to_str().unwrap().to_owned();
+        chat.put_page(Transcript {
+            turns: vec![None, Some(run.clone()), Some(run)],
+            ..Transcript::unnamed(saved, last)
+        });
+        let above: Vec<_> = chat.saved_parts().map(|(_, part)| part).collect();
+        assert_eq!(above, [&ask("is it low?")]);
     }
 
     #[test]

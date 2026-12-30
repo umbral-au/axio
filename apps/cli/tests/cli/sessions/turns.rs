@@ -216,6 +216,9 @@ fn only_the_pages_of_a_chat_that_has_names_show_them() {
         [&["chat"][..], &["chat", "--full"], &["chat", "--json"]].map(|args| ok(&export(w, args)))
     };
     let shown = people(&w);
+    // A name that is null is none, and no damage.
+    chat(&[of_run("Go on.", Value::Null), message("Done.")]);
+    assert_eq!(page(&w, "latest")["parts"], before["parts"]);
 
     chat(&[of_run("Go on.", ONE.into()), message("Done.")]);
     let after = page(&w, "latest");

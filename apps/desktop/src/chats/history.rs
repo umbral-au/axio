@@ -439,7 +439,7 @@ impl Axio {
                 }
                 let latest = history.cursor.page == history.cursor.pages;
                 let hit = history.hit;
-                chat.show_saved(history);
+                chat.put_page(history);
                 if refresh {
                     app.editor.set_prompts(&chat.recall());
                 }

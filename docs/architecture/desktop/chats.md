@@ -33,12 +33,14 @@ a turn that leaves the window, which keeps 100, is on the page again.
 A part is left out only if its turn stands whole below, which
 [`Answer::whole`](../../../apps/desktop/src/agent/report.rs) decides. The record
 was read up to its result, the question is there, and no step, text or
-word is missing. A turn of more than 128 steps, one that was cut off
-before its result and a name that two turns have stay on the page. In
-doubt a turn stands twice, as a message that nobody sees is worse. A part
-without a name always stays in a chat that has names. In one without any,
-from before prompts had them, the page leaves out Axio's own turns if it
-ends with exactly their questions, and nothing of another agent.
+word is missing. The items of a record count from 1 and each has a start
+and an end, so one that lacks such a line is not whole. A turn of more
+than 128 steps, one that was cut off before its result and a name that
+two turns have stay on the page. In doubt a turn stands twice, as a
+message that nobody sees is worse. So a part without a name always stays.
+If an update of Axio falls into a turn that goes on, the engine from
+before it wrote no name, and that turn stands twice until the window
+closes.
 
 A later turn from another window stands above the one that came back. It
 is there once and whole, but not in the order of time.

@@ -399,9 +399,9 @@ fn a_page_names_the_turn_of_each_part_it_can() {
             [Some(run.to_owned()), None]
         );
     }
-    // A chat from before has none at all.
+    // The pages of a chat from before say nothing of turns.
     let before = serde_json::json!([{"kind":"question","text":"Go on."}]);
-    assert_eq!(read(before), [] as [Option<String>; 0]);
+    assert_eq!(read(before), [None]);
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn bundled_engine_names_the_turns_that_stand_below_its_page() {
     let named: std::collections::BTreeSet<_> = page.turns.iter().flatten().cloned().collect();
     assert_eq!(named, ran.into_iter().collect());
     assert_eq!(page.turns.iter().filter(|turn| turn.is_none()).count(), 2);
-    chat.show_saved(page);
+    chat.put_page(page);
     let above: Vec<_> = chat.saved_parts().map(|(_, part)| part).collect();
     assert_eq!(
         above,
