@@ -159,5 +159,4 @@ impl Totals {
 }
 
 #[cfg(test)]
-#[path = "../../axio-runtime/src/usage/tests.rs"]
 mod tests;
