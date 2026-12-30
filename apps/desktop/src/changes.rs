@@ -2,6 +2,7 @@
 // every question before Axio writes to a repository, worktrees and pull requests.
 // Reading a repository, staging and committing are in axio-git.
 mod commands;
+mod compare;
 mod navigation;
 mod own;
 mod place;
