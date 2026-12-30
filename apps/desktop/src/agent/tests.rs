@@ -118,14 +118,29 @@ pub(crate) fn recorded(prompt: &str) -> Answer {
     }
 }
 
+/// One from the folder `run` that this window shows whole, of Axio's `own` or
+/// of another agent.
+pub(crate) fn whole(own: bool, run: &str, prompt: &str) -> Answer {
+    Answer {
+        run: run.into(),
+        outcome: Some("Complete"),
+        numbered: Some(0),
+        steered: Some(0),
+        text: format!("Reply of {run}."),
+        other: (!own).then(|| Other::new(&harbour())),
+        ..recorded(prompt)
+    }
+}
+
 /// What an engine writes for a turn that ends by itself.
 pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
     use serde_json::json;
     vec![
         json!({"type":"turn.started","session":session,"version":1}),
+        json!({"type":"item.started","id":1,"item":{"type":"message","text":""}}),
         json!({"type":"item.completed","id":1,"item":{"type":"message","text":reply}}),
         json!({"type":"turn.ended","outcome":"completed"}),
-        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}),
+        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete","items":1,"steers":0}),
     ]
 }
 
@@ -510,7 +525,7 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     assert!(a.target().is_none());
 }
 
-fn finish(a: &mut Agent) {
+pub(crate) fn finish(a: &mut Agent) {
     let end = Instant::now() + Duration::from_secs(6);
     while a.running() {
         assert!(Instant::now() < end, "turn did not exit");
@@ -589,7 +604,7 @@ fn bundled_engine_streams_resumes_and_stops_without_accessing_an_account() {
     assert_eq!(a.last().status, "Stopped");
 }
 
-fn fixture_command(dir: &Path, data: &Path, script: &Path) -> Command {
+pub(crate) fn fixture_command(dir: &Path, data: &Path, script: &Path) -> Command {
     let mut cmd = command(
         Path::new(&std::env::var_os("AXIO_TEST_ENGINE").expect("test engine")),
         dir,
@@ -3611,4 +3626,98 @@ fn known_stop_causes_keep_their_meaning() {
     for cause in [CANCELLED, "future"] {
         assert_eq!(stop(&Value::from(cause)), None);
     }
+}
+
+#[test]
+fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
+    use serde_json::json;
+    let came_back = |mode: Option<Mode>, events: &[Value]| {
+        let data = fixture();
+        let (dir, engine) = left_behind(&data, mode, None, events);
+        engine.unlock().unwrap();
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while agent.running() {
+            agent.catch_up(end);
+            assert!(Instant::now() < end, "it did not end");
+        }
+        let run = dir.file_name().unwrap().to_str().unwrap();
+        assert_eq!(agent.last().run, run);
+        agent.history.remove(0)
+    };
+    let mut events = whole_turn("bay", "Low.");
+    assert!(came_back(Some(Mode::Review), &events).whole());
+    // Another version wrote it.
+    assert!(!came_back(None, &events).whole());
+
+    let result = events.pop().unwrap();
+    let of = |items: usize| {
+        let mut result = result.clone();
+        result["items"] = items.into();
+        result
+    };
+    let cut_off = came_back(Some(Mode::Review), &events);
+    assert!(cut_off.recorded() && !cut_off.whole());
+
+    let steps = |last: usize| {
+        let mut events = events.clone();
+        let step = |id| {
+            let call = format!("call-{id}");
+            let item =
+                json!({"type":"tool_call","call_id":call,"name":"read_file","arguments":"{}"});
+            let done = json!({"type":"tool_result","call_id":call,"status":"done","output":""});
+            [
+                json!({"type":"item.started","id":2 * id,"item":item}),
+                json!({"type":"item.completed","id":2 * id,"item":item}),
+                json!({"type":"item.started","id":2 * id + 1,"item":done}),
+                json!({"type":"item.completed","id":2 * id + 1,"item":done}),
+            ]
+        };
+        events.splice(1..1, (1..=last).flat_map(step));
+        events.push(of(2 * last + 1));
+        came_back(Some(Mode::Review), &events)
+    };
+    assert!(steps(STEPS).whole());
+    let long = steps(STEPS + 1);
+    assert!(long.complete() && !long.whole());
+
+    // Each line of an item that the record lacks is noticed.
+    let call = json!({"type":"tool_call","call_id":"c","name":"read_file","arguments":"{}"});
+    let done = json!({"type":"tool_result","call_id":"c","status":"done","output":""});
+    let mut all = events.clone();
+    all.push(of(3));
+    all.splice(
+        1..1,
+        [
+            json!({"type":"item.started","id":2,"item":call}),
+            json!({"type":"item.completed","id":2,"item":call}),
+            json!({"type":"item.started","id":3,"item":done}),
+            json!({"type":"item.completed","id":3,"item":done}),
+        ],
+    );
+    assert!(came_back(Some(Mode::Review), &all).whole());
+    for lost in 1..=6 {
+        let mut some = all.clone();
+        let line = some.remove(lost);
+        assert!(!came_back(Some(Mode::Review), &some).whole(), "{line}");
+    }
+    for lost in [1, 3, 5] {
+        let mut some = all.clone();
+        let both: Vec<_> = some.drain(lost..lost + 2).collect();
+        assert!(!came_back(Some(Mode::Review), &some).whole(), "{both:?}");
+    }
+    let nothing = [events[0].clone(), events[3].clone(), result.clone()];
+    assert!(!came_back(Some(Mode::Review), &nothing).whole());
+    let mut unsaid = whole_turn("bay", "Low.");
+    unsaid[4].as_object_mut().unwrap().remove("items");
+    assert!(!came_back(Some(Mode::Review), &unsaid).whole());
+    // A reply that is sent again names the items it gives up.
+    let again = json!({"type":"step.retrying","attempt":1,"discarded":[4],"delay_ms":1});
+    let broke = json!({"type":"item.started","id":4,"item":{"type":"message","text":""}});
+    all.splice(5..5, [broke.clone(), again]);
+    *all.last_mut().unwrap() = of(4);
+    assert!(came_back(Some(Mode::Review), &all).whole());
+    all.remove(6);
+    assert!(!came_back(Some(Mode::Review), &all).whole());
 }

@@ -5,6 +5,7 @@ mod choose;
 mod history;
 pub(crate) mod move_draft;
 pub(crate) mod names;
+mod page;
 mod recent;
 mod showing;
 pub(crate) mod sidebar;
