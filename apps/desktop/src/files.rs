@@ -2,8 +2,11 @@
 //! list. The project module checks every path again before it changes disk.
 mod go_to;
 mod naming;
+mod open;
 mod outline;
+mod paths;
 pub(crate) mod quick;
+mod rank;
 mod refresh;
 mod view;
 
@@ -167,7 +170,9 @@ impl areas::Act for Command {
                 return None;
             }
             Command::OpenAt(_, line, column) => held.position = Some((*line, *column)),
-            Command::Open(_) => held.position = app.picker.as_ref().and_then(|p| p.position),
+            Command::Open(_) => {
+                held.position = app.picker.as_ref().and_then(picker::Picker::file_position)
+            }
             _ => {}
         }
         Some(held)
@@ -257,7 +262,7 @@ impl Axio {
             Command::New | Command::NewFolder => {
                 self.open_naming(crate::Command::Files(cmd), window, cx)
             }
-            Command::QuickOpen => self.open_picker(crate::Command::Files(cmd), window, cx),
+            Command::QuickOpen => self.quick_open(window, cx),
             Command::EditLines(action, target) => {
                 let text = self.document.text();
                 match project::lines::plan(&text, &target.path, target.selection, action) {

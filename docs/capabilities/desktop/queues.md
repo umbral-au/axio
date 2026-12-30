@@ -18,7 +18,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   switching chats and declining an action during a local model check.
   [Agent tests](../../../apps/desktop/src/agent/tests.rs) cover lost results after
   the visible step limit. [Recovery tests](../../../apps/desktop/src/drafts/tests.rs),
-  [filename tests](../../../apps/desktop/src/picker/quick.rs) and
+  [filename tests](../../../apps/desktop/src/files/rank.rs) and
   [terminal tests](../../../apps/desktop/src/terminal/session/tests.rs) cover the file,
   ranking and paste cases.
 

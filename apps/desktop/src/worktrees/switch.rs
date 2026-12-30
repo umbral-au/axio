@@ -1,7 +1,10 @@
 //! Only an explicit choice may open another folder. A Git listing can
 //! contain paths outside the current project, even in an untrusted checkout.
-use super::*;
+use super::setup;
+use crate::*;
 use changes::worktrees::{self, Worktree};
+use picker::{Entry, List, Look, Picker, ROW_LIMIT, Rows, folded, list::Fill, rank};
+use std::{borrow::Cow, sync::Arc};
 
 /// A worktree of which only Git’s record is left.
 const GONE: &str = "Folder is gone";
@@ -70,10 +73,108 @@ pub(super) fn title(row: &Worktree) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Worktrees {
+    Switch,
+    Remove,
+}
+
+impl List for Worktrees {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        match self {
+            Self::Switch => "Switch Git worktree",
+            Self::Remove => "Remove Git worktree",
+        }
+        .into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (24, "Branch, folder or commit")
+    }
+
+    fn count(&self, rows: &Rows, _: &Axio) -> Option<Cow<'static, str>> {
+        rows.loading
+            .is_some()
+            .then_some("Checking worktrees…".into())
+    }
+
+    fn nothing(&self, rows: &Rows, _: &Axio) -> &'static str {
+        if rows.entries.is_empty() {
+            match self {
+                Self::Switch => "No available worktrees for this repository.",
+                Self::Remove => "No worktree to remove. Axio never removes the main folder.",
+            }
+        } else {
+            "Try a shorter search or clear the field."
+        }
+    }
+
+    fn fill(&self) -> Option<Fill> {
+        Some(|app, _, _| {
+            if let Some((_, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
+                rows.search_worktrees(&app.field.text());
+            }
+        })
+    }
+
+    fn look<'a>(&self, entry: &'a Entry) -> Look<'a> {
+        let (folder, title) = match &entry.command {
+            Command::Worktrees(
+                crate::worktrees::Command::Visit(at) | crate::worktrees::Command::ReviewRemoval(at),
+            ) => (at.row.path.to_str().unwrap_or(""), at.title.as_str()),
+            _ => ("", entry.label.as_str()),
+        };
+        Look {
+            folder,
+            title,
+            hint: entry.hint.as_str().into(),
+        }
+    }
+}
+
+impl Rows {
+    fn search_worktrees(&mut self, typed: &str) {
+        let query = folded(typed);
+        if self.query.as_ref() == Some(&query) {
+            return;
+        }
+        let search = query.replace('\\', "/");
+        let search = search.as_str();
+        let mut hits: Vec<_> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let score = match &e.command {
+                    Command::Worktrees(
+                        crate::worktrees::Command::Visit(at)
+                        | crate::worktrees::Command::ReviewRemoval(at),
+                    ) => {
+                        let exact = !search.is_empty() && folded(&at.row.branch) == search;
+                        search
+                            .split_whitespace()
+                            .all(|word| {
+                                e.searchable.contains(word)
+                                    || (word.len() >= 4 && at.row.head.starts_with(word))
+                            })
+                            .then_some(u8::from(!exact))
+                    }
+                    _ => rank(&e.searchable, search),
+                };
+                score.map(|score| (score, i))
+            })
+            .collect();
+        hits.sort_unstable();
+        let total = hits.len();
+        let matches = hits.into_iter().take(ROW_LIMIT).map(|(_, i)| i).collect();
+        self.show(query, matches, total);
+    }
+}
+
 impl Picker {
     pub(super) fn shows(&self, at: &Arc<Destination>, query: &str) -> bool {
-        self.worktrees
-            && self.query.as_ref() == Some(&outline::folded(query))
+        self.shown::<Worktrees>().is_some()
+            && self.query.as_ref() == Some(&folded(query))
             && self.matches.iter().any(|&i| {
                 matches!(&self.entries[i].command,
                 Command::Worktrees(crate::worktrees::Command::Visit(row)) | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(row))
@@ -89,15 +190,19 @@ impl Picker {
         projects: &[Project],
         query: &str,
     ) {
-        self.loading = None;
-        self.partial = list.skipped > 0;
+        let Some((mode, rows)) = self.shown_mut::<Worktrees>() else {
+            return;
+        };
+        let removal = *mode == Worktrees::Remove;
+        rows.loading = None;
+        rows.partial = list.skipped > 0;
         let main = list.main;
         let added = |row: &Worktree| !main.as_ref().is_some_and(|m| worktrees::same(m, &row.path));
         let removable = list.rows.iter().any(added);
-        self.entries = list
+        rows.entries = list
             .rows
             .into_iter()
-            .filter(|row| !self.removal || added(row))
+            .filter(|row| !removal || added(row))
             .map(|row| {
                 let current = worktrees::same(&row.path, root);
                 let open = projects
@@ -107,7 +212,7 @@ impl Picker {
                     "Current"
                 } else if open.is_some() {
                     "In window"
-                } else if self.removal {
+                } else if removal {
                     "Check…"
                 } else {
                     "Open project…"
@@ -131,7 +236,7 @@ impl Picker {
                 }
                 let target = Arc::new(Destination::new(root, row, begun));
                 let label = format!("{} · {}", target.title, target.row.path.display());
-                let command = if self.removal || gone {
+                let command = if removal || gone {
                     Command::Worktrees(crate::worktrees::Command::ReviewRemoval(target.clone()))
                 } else {
                     Command::Worktrees(crate::worktrees::Command::Visit(target.clone()))
@@ -141,7 +246,7 @@ impl Picker {
                     "" => ("", "detached"),
                     branch => (branch, ""),
                 };
-                entry.searchable = outline::folded(&format!(
+                entry.searchable = folded(&format!(
                     "{branch} {detached} {} {}",
                     if gone { GONE } else { "" },
                     target.row.path.display()
@@ -150,15 +255,15 @@ impl Picker {
                 entry
             })
             .collect();
-        if removable && !self.removal {
-            self.entries.push(Entry::new(
+        if removable && !removal {
+            rows.entries.push(Entry::new(
                 "Remove worktree…".into(),
                 "",
                 Command::Worktrees(crate::worktrees::Command::Remove),
             ));
         }
-        self.query = None;
-        self.search(query);
+        rows.query = None;
+        rows.search_worktrees(query);
     }
 }
 
@@ -171,13 +276,15 @@ fn begun(list: &worktrees::Listing, root: &Path) -> Option<Vec<PathBuf>> {
 }
 
 impl Axio {
-    /// Lists the worktrees to switch to, or the ones that can be removed.
-    pub(super) fn worktree_picker(
-        &self,
-        removal: bool,
+    pub(super) fn open_worktrees(
+        &mut self,
+        mode: Worktrees,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Picker {
+    ) {
+        let Some(back) = self.leave_list(window, cx) else {
+            return;
+        };
         let root = self.project().root.clone();
         let token = Arc::new(());
         let owner = Arc::downgrade(&token);
@@ -209,15 +316,9 @@ impl Axio {
             });
         })
         .detach();
-        Picker {
-            worktrees: true,
-            removal,
-            rows: Rows {
-                loading: Some(token),
-                ..Default::default()
-            },
-            ..Default::default()
-        }
+        let mut rows = Rows::default();
+        rows.loading = Some(token);
+        self.show_rows(mode, rows, "", back, window, cx);
     }
 
     pub fn visit_worktree(
@@ -393,11 +494,12 @@ mod tests {
     }
 
     fn choices(removal: bool) -> Picker {
-        let mut p = Picker {
-            worktrees: true,
-            removal,
-            ..Default::default()
+        let mode = if removal {
+            Worktrees::Remove
+        } else {
+            Worktrees::Switch
         };
+        let mut p = Picker::with(mode, Rows::default());
         let rows = [
             ("api-docs", "docs"),
             ("api", "source"),
@@ -430,7 +532,7 @@ mod tests {
     fn a_folder_that_is_gone_is_named_in_both_lists() {
         for removal in [false, true] {
             let mut p = choices(removal);
-            p.search("is gone");
+            p.search_worktrees("is gone");
             assert_eq!(p.total, 1);
             let entry = &p.entries[p.matches[0]];
             assert_eq!(entry.hint, "Remove the record…");
@@ -457,7 +559,7 @@ mod tests {
         assert!(p.entries.iter().all(|e| {
             matches!(&e.command, Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at)) if !at.row.path.ends_with("docs"))
         }));
-        p.search("api");
+        p.search_worktrees("api");
         assert_eq!(p.matches, [0]);
     }
     #[test]
@@ -470,13 +572,13 @@ mod tests {
     #[test]
     fn exact_branch_precedes_partial_matches_and_short_words_skip_hashes() {
         let mut p = choices(false);
-        p.search("API");
+        p.search_worktrees("API");
         assert_eq!(p.matches, [1, 0]);
-        p.search("abc");
+        p.search_worktrees("abc");
         assert!(p.matches.is_empty());
-        p.search("abcde1");
+        p.search_worktrees("abcde1");
         assert_eq!(p.matches.len(), 5);
-        p.search("group/source");
+        p.search_worktrees("group/source");
         assert_eq!(p.matches, [1]);
     }
 }

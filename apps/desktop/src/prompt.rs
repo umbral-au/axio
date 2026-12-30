@@ -127,7 +127,7 @@ impl Axio {
             Command::PlacePath(path) => self.place_path(&path, window, cx),
             Command::FollowUps => self.open_follow_ups(window, cx),
             Command::MoveDraft => self.choose_draft_target(window, cx),
-            Command::InsertPath => self.open_picker(crate::Command::Prompt(cmd), window, cx),
+            Command::InsertPath => self.open_paths(window, cx),
             Command::AddSelection => self.add_selection(window, cx),
             Command::QueueFollowUp | Command::NextFollowUp | Command::SendQueued
                 if self.index == 0 =>

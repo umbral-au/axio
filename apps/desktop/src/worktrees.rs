@@ -6,16 +6,18 @@ use setup::{Act, Change};
 pub(crate) mod branches;
 pub(crate) mod group;
 mod launch;
+mod removal;
 pub(crate) mod setup;
 pub(crate) mod steps;
+pub(crate) mod switch;
 mod task;
 
 #[derive(Clone)]
 pub enum Command {
     Switch,
-    Visit(std::sync::Arc<picker::worktrees::Destination>),
+    Visit(std::sync::Arc<switch::Destination>),
     Remove,
-    ReviewRemoval(std::sync::Arc<picker::worktrees::Destination>),
+    ReviewRemoval(std::sync::Arc<switch::Destination>),
     RemoveThis,
     GetBack,
     SetUp,
@@ -161,9 +163,8 @@ impl Axio {
             | Command::ReviewTask(..) => unreachable!(),
             Command::SetUp => self.setup_picker(window, cx),
             Command::Branches(purpose) => self.open_branches(purpose, window, cx),
-            Command::Switch | Command::Remove => {
-                self.open_picker(crate::Command::Worktrees(cmd), window, cx)
-            }
+            Command::Switch => self.open_worktrees(switch::Worktrees::Switch, window, cx),
+            Command::Remove => self.open_worktrees(switch::Worktrees::Remove, window, cx),
         }
     }
 }

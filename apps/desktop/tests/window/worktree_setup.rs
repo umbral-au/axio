@@ -8,6 +8,7 @@ use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::worktrees::setup::{Act, Change, Chooser};
 use crate::worktrees::steps::Steps;
+use crate::worktrees::switch::Worktrees;
 use crate::{activity, chats, worktrees};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -106,7 +107,9 @@ async fn hint(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) -> St
     act(handle, cx, Command::Worktrees(worktrees::Command::Switch));
     until(handle, cx, "the list", |app| {
         let list = app.picker.as_ref();
-        list.is_some_and(|p| p.worktrees && p.loading.is_none())
+        list.is_some_and(|p| {
+            matches!(p.shown::<Worktrees>(), Some((Worktrees::Switch, rows)) if rows.loading.is_none())
+        })
     })
     .await;
     draw(handle, cx);

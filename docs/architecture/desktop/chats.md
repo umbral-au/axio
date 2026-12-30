@@ -21,7 +21,7 @@ chat, new review or cancelled search cannot navigate on a late result.
 The [chat history](../../../apps/desktop/src/chats/history.rs) in the window gives
 each result to the project that asked for it and drops a cancelled search.
 
-The [project prompt](../../../apps/desktop/src/picker/paths.rs) accepts file names
+The [project prompt](../../../apps/desktop/src/files/paths.rs) accepts file names
 from a file picker or a drop. AppKit intercepts file drags before the
 text view can insert an absolute path. The portable view checks the
 release position even after keyboard input. During a file drag, metadata
