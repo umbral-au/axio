@@ -1037,15 +1037,7 @@ impl Axio {
                 ));
             }
             picker.entries.extend(self.terminal_rows());
-            if let Some(batch) = &self.project().undo_replace {
-                picker.entries.push(Entry::new(
-                    "Undo project replacement".into(),
-                    "Unsaved edits",
-                    Command::ProjectSearch(search::Command::Edit(search::replace::Action::Undo(
-                        batch.clone(),
-                    ))),
-                ));
-            }
+            picker.entries.extend(self.undo_replace_row());
             if let Some(target) = self.line_target() {
                 if symbols::supported(&target.path) {
                     picker.entries.push(Entry::new(

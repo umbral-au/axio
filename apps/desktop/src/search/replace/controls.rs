@@ -189,6 +189,16 @@ impl Picker {
 }
 
 impl Axio {
+    /// The row in Commands while the last replacement can be taken back.
+    pub(crate) fn undo_replace_row(&self) -> Option<Entry> {
+        let batch = self.project().undo_replace.as_ref()?;
+        Some(Entry::new(
+            "Undo project replacement".into(),
+            "Unsaved edits",
+            Command::ProjectSearch(search::Command::Edit(Action::Undo(batch.clone()))),
+        ))
+    }
+
     pub fn request_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_picker(0, window, cx);
         let Some(picker) = self

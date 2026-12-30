@@ -14,7 +14,16 @@ pub use results::Results;
 pub use scan::{Hit, Location};
 pub(crate) use scan::{Scan, newline, valid_query};
 
-actions!(axio, [ProjectSearch, NextResult, PreviousResult]);
+actions!(
+    axio,
+    [
+        ProjectSearch,
+        NextResult,
+        PreviousResult,
+        PreviewProjectReplace,
+        ApplyProjectReplace
+    ]
+);
 
 #[derive(Clone)]
 pub enum Command {
@@ -86,6 +95,16 @@ impl areas::Area for Here {
             bind(shortcut!("shift-f"), ProjectSearch, None),
             bind("f4", NextResult, Some("!Terminal && !Picker")),
             bind("shift-f4", PreviousResult, Some("!Terminal && !Picker")),
+            bind(
+                shortcut!("alt-f"),
+                PreviewProjectReplace,
+                Some("ProjectFind"),
+            ),
+            bind(
+                shortcut!("enter"),
+                ApplyProjectReplace,
+                Some("ProjectReplace"),
+            ),
         ]
     }
 
@@ -93,7 +112,10 @@ impl areas::Area for Here {
         Some(match name {
             "NextResult" => "Next project search result",
             "PreviousResult" => "Previous project search result",
+            "PreviewProjectReplace" => "Preview replacements",
+            "ApplyProjectReplace" => "Review selected edits",
             "ProjectFind" => "Find in project",
+            "ProjectReplace" => "Project replacement preview",
             _ => return None,
         })
     }
@@ -109,6 +131,14 @@ impl areas::Area for Here {
         root.on_action(handle!(ProjectSearch, Open))
             .on_action(handle!(NextResult, Next))
             .on_action(handle!(PreviousResult, Previous))
+            .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
+                app.request_replace(window, cx);
+            }))
+            .on_action(cx.listener(|app, _: &ApplyProjectReplace, window, cx| {
+                if let Some(panel) = app.picker.as_ref().and_then(|p| p.preview.as_ref()) {
+                    app.act(panel.review(), window, cx);
+                }
+            }))
     }
 
     #[cfg(axio_appkit)]

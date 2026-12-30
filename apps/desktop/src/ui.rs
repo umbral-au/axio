@@ -1402,14 +1402,6 @@ impl Render for Axio {
                 InsertPath,
                 Command::Prompt(prompt::Command::InsertPath)
             ))
-            .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
-                app.request_replace(window, cx);
-            }))
-            .on_action(cx.listener(|app, _: &ApplyProjectReplace, window, cx| {
-                if let Some(panel) = app.picker.as_ref().and_then(|p| p.preview.as_ref()) {
-                    app.act(panel.review(), window, cx);
-                }
-            }))
             .on_action(handle!(Commands, Command::Commands))
             .on_action(handle!(
                 Settings,

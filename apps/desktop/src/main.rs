@@ -88,8 +88,6 @@ actions!(
         QuickOpen,
         SwitchWorktree,
         InsertPath,
-        PreviewProjectReplace,
-        ApplyProjectReplace,
         Commands,
         Settings,
         Shortcuts,
@@ -488,8 +486,8 @@ impl Axio {
                 native.reserve_action::<PickPageUp>();
                 native.reserve_action::<PickPageDown>();
                 native.reserve_action::<PickSelected>();
-                native.reserve_action::<PreviewProjectReplace>();
-                native.reserve_action::<ApplyProjectReplace>();
+                native.reserve_action::<search::PreviewProjectReplace>();
+                native.reserve_action::<search::ApplyProjectReplace>();
                 native.reserve_action::<PrioritizeFollowUp>();
                 native.reserve_action::<RemoveFollowUp>();
             }
