@@ -2,9 +2,10 @@
 
 For the separate store for follow-ups, see [queues](queues.md).
 
-[Draft recovery](../../../apps/desktop/src/drafts.rs) is off by default. When enabled,
-it stores unsent prompts and unsaved file edits separately from CLI sessions.
-Restoring a copy opens an unsent draft or an unsaved buffer. Optional
+[Draft recovery](../../../apps/desktop/src/drafts/recovery.rs) is off by default. When enabled,
+it [stores unsent prompts and unsaved file edits](../../../apps/desktop/src/storage/drafts.rs)
+separately from CLI sessions. [Restoring a copy](../../../apps/desktop/src/drafts/restore.rs)
+opens an unsent draft or an unsaved buffer. Optional
 [layout metadata](../../../apps/desktop/src/storage/layout.rs) shares the same lease,
 atomic write and deletion rules. It expires independently and contains
 relative paths, positions, pane dimensions and text size. Restoring
