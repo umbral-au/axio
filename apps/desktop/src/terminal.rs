@@ -15,6 +15,7 @@ use std::{
 };
 
 mod commands;
+pub use commands::Here;
 pub mod composition;
 #[cfg(any(windows, test))]
 mod conpty;

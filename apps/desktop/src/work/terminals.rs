@@ -238,16 +238,14 @@ impl Axio {
         );
     }
 
-    pub fn terminal_action_current(&self, cmd: &Command, window: &Window) -> bool {
+    pub fn terminal_action_current(&self, cmd: &terminal::Command, window: &Window) -> bool {
         let tabs = &self.work().terminals;
         let valid = match cmd {
-            Command::Terminal(terminal::Command::New(project, id)) => {
+            terminal::Command::New(project, id) => {
                 self.index != 0 && self.index == *project && *id == tabs.current() && !tabs.full()
             }
-            Command::Terminal(terminal::Command::Select(id)) => {
-                tabs.list().any(|(_, tab, _)| tab == *id)
-            }
-            Command::Terminal(terminal::Command::Split(id, other)) => {
+            terminal::Command::Select(id) => tabs.list().any(|(_, tab, _)| tab == *id),
+            terminal::Command::Split(id, other) => {
                 tabs.current() == Some(*id)
                     && tabs.pair.is_none()
                     && other.map_or_else(
@@ -255,10 +253,10 @@ impl Axio {
                         |other| other != *id && tabs.slot(other).is_some(),
                     )
             }
-            Command::Terminal(terminal::Command::Single(id, other)) => {
+            terminal::Command::Single(id, other) => {
                 tabs.current() == Some(*id) && tabs.partner() == Some(*other)
             }
-            Command::Terminal(terminal::Command::SetName(id, text)) => {
+            terminal::Command::SetName(id, text) => {
                 tabs.current() == Some(*id)
                     && self
                         .picker
@@ -267,12 +265,13 @@ impl Axio {
                     && self.field.text() == *text
                     && terminal_label(text).is_some()
             }
-            Command::Terminal(terminal::Command::Rename(id))
-            | Command::Terminal(terminal::Command::Close(id)) => tabs.current() == Some(*id),
-            Command::Terminal(terminal::Command::Restart(id)) => {
+            terminal::Command::Rename(id) | terminal::Command::Close(id) => {
+                tabs.current() == Some(*id)
+            }
+            terminal::Command::Restart(id) => {
                 tabs.current() == Some(*id) && self.work().shell().is_some_and(|s| !s.running())
             }
-            Command::Terminal(terminal::Command::Interrupt(id)) => {
+            terminal::Command::Interrupt(id) => {
                 self.work().panel
                     && tabs.current() == Some(*id)
                     && self.work().shell().is_some_and(Terminal::running)
@@ -380,12 +379,7 @@ impl Axio {
                 let close = matches!(answer.await, Ok(1));
                 let _ = this.update_in(cx, |app, w, cx| {
                     app.confirming = false;
-                    if close
-                        && app.terminal_action_current(
-                            &Command::Terminal(terminal::Command::Close(id)),
-                            w,
-                        )
-                    {
+                    if close && app.terminal_action_current(&terminal::Command::Close(id), w) {
                         app.remove_terminal(w, cx);
                     }
                     cx.notify();

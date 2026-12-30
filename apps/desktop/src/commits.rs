@@ -34,17 +34,18 @@ impl areas::Act for Command {
         ui::Icon::Branch
     }
 
-    fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> bool {
+    fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         match self {
             Command::Open if app.index == 0 => {
                 app.tell("Open a Git project to use branches and worktrees.");
                 cx.notify();
-                false
+                None
             }
-            Command::Open => !app.decision_pending(window),
+            Command::Open if app.decision_pending(window) => None,
+            Command::Open => Some(Held::default()),
             Command::Pick(commit) => {
                 app.pick_commit(commit, window, cx);
-                false
+                None
             }
         }
     }

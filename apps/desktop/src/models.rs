@@ -7,6 +7,12 @@ pub enum Command {
     Choose(choice::Pick),
 }
 
+impl areas::Act for Command {}
+
+pub struct Here;
+
+impl areas::Area for Here {}
+
 impl Axio {
     pub fn run_models(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {

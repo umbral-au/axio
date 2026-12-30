@@ -3,6 +3,7 @@
 //! or request a confirmation.
 //! No event in this protocol can send a prompt or confirm an action.
 mod commands;
+pub use commands::Here;
 
 use dictation::Ended;
 use std::time::{Duration, Instant};

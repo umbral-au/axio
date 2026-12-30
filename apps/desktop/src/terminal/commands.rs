@@ -1,6 +1,74 @@
 //! What the commands of this part do.
 use super::Command;
 use crate::*;
+use rules::{OnList, OnPage, Rules};
+
+impl areas::Act for Command {
+    fn rules(&self, open: &rules::Open) -> Rules {
+        let (list, page) = match self {
+            #[cfg(unix)]
+            Command::ToggleStartup if open.settings => (OnList::Refreshes, OnPage::Stays),
+            Command::Rename(_) => (OnList::Stays, OnPage::Closes),
+            Command::Toggle if open.terminal => {
+                (OnList::Closes, OnPage::Focuses(keys::Region::Terminal))
+            }
+            _ => (OnList::Closes, OnPage::Closes),
+        };
+        Rules {
+            list,
+            page,
+            keeps_find: matches!(self, Command::AddOutput(_) | Command::OpenOutput(_))
+                && open.reader,
+            records_place: matches!(self, Command::OpenOutput(_) | Command::OpenOutputAt(..)),
+            once: matches!(
+                self,
+                Command::New(..) | Command::Close(_) | Command::Restart(_) | Command::Interrupt(_)
+            ),
+            ..Rules::default()
+        }
+    }
+
+    fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
+        if !app.terminal_action_current(self, window) {
+            return None;
+        }
+        if let Command::AddOutput(target)
+        | Command::OpenOutput(target)
+        | Command::OpenOutputAt(target, _) = self
+        {
+            if *target != app.output_target(cx)
+                || app.index == 0
+                || !app.work().panel
+                || app.covered()
+                || app.input.is_some()
+                || app.decision_pending(window)
+                || app
+                    .work()
+                    .shell()
+                    .is_none_or(|shell| !shell.mark.borrow().text.is_empty())
+            {
+                return None;
+            }
+            if app.voice.active.is_some() {
+                return None;
+            }
+            #[cfg(feature = "voice-local")]
+            if app.recording || app.voice.hands_free.is_some() {
+                return None;
+            }
+            if app.find.waits_for_output() {
+                app.tell("Find a match or clear the search before using the terminal selection.");
+                cx.notify();
+                return None;
+            }
+        }
+        Some(Held::default())
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {}
 
 impl Axio {
     pub fn run_terminal(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {

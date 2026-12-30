@@ -2,6 +2,7 @@
 //! list. The project module checks every path again before it changes disk.
 use super::*;
 use project::Target;
+use rules::{OnList, OnPage, Rules};
 
 #[derive(Clone)]
 pub enum Command {
@@ -42,6 +43,107 @@ pub enum Command {
     Focus,
     Reload,
 }
+
+impl areas::Act for Command {
+    fn rules(&self, open: &rules::Open) -> Rules {
+        Rules {
+            list: match self {
+                Command::ToggleWrap if open.settings => OnList::Refreshes,
+                Command::QuickOpen
+                | Command::New
+                | Command::Create(..)
+                | Command::NewFolder
+                | Command::CreateFolder(..)
+                | Command::MoveTo(..)
+                | Command::GoToLine
+                | Command::JumpTo(..)
+                | Command::GoToSymbol
+                | Command::JumpToSymbol(_) => OnList::Stays,
+                _ => OnList::Closes,
+            },
+            page: match self {
+                Command::ToggleWrap if open.settings => OnPage::Stays,
+                Command::QuickOpen => OnPage::Stays,
+                Command::Close => OnPage::Ends,
+                Command::Toggle if open.dock == Some(Dock::Files) => {
+                    OnPage::Focuses(keys::Region::Dock)
+                }
+                _ => OnPage::Closes,
+            },
+            keeps_find: match self {
+                Command::EditLines(..) => true,
+                Command::Save | Command::SaveAll => open.editing && !open.review,
+                _ => false,
+            },
+            records_place: matches!(
+                self,
+                Command::Open(_)
+                    | Command::OpenAt(..)
+                    | Command::Reopen
+                    | Command::JumpTo(..)
+                    | Command::JumpToSymbol(_)
+                    | Command::Create(..)
+            ),
+            reveals_editor: matches!(self, Command::Editor | Command::Focus | Command::Close),
+            ..Rules::default()
+        }
+    }
+
+    fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
+        let mut held = Held::default();
+        match self {
+            // Check before prepare can cancel a hold, clear the input or silence a reply.
+            Command::JumpToSymbol(jump) if !app.check_symbol(jump, window, cx) => return None,
+            Command::GoToSymbol => {
+                if app.decision_pending(window) {
+                    return None;
+                }
+                if app.line_target().is_none() {
+                    app.tell("Open a file and finish composing text to go to a symbol.");
+                    cx.notify();
+                    return None;
+                }
+            }
+            Command::EditLines(_, target)
+                if app.decision_pending(window) || app.line_target().as_ref() != Some(target) =>
+            {
+                return None;
+            }
+            Command::Create(owner, path)
+                if app.index != *owner
+                    || !app
+                        .picker
+                        .as_ref()
+                        .is_some_and(|p| p.creating == Some(*owner))
+                    || app.field.text() != *path =>
+            {
+                return None;
+            }
+            Command::CreateFolder(..) | Command::MoveTo(..) if !app.naming_current(self) => {
+                return None;
+            }
+            Command::Move | Command::Delete => held.row = app.focused_row(window, cx),
+            Command::JumpTo(owner, path, line, column)
+                if *owner != app.index
+                    || !app.project().editing()
+                    || app.project().review
+                    || app.project().active.as_ref() != Some(path)
+                    || !app.picker.as_ref().is_some_and(|p| p.go_to.is_some())
+                    || picker::line_column(&app.field.text()) != Some((*line, *column)) =>
+            {
+                return None;
+            }
+            Command::OpenAt(_, line, column) => held.position = Some((*line, *column)),
+            Command::Open(_) => held.position = app.picker.as_ref().and_then(|p| p.position),
+            _ => {}
+        }
+        Some(held)
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {}
 
 impl Axio {
     /// Whether the file has to be shown again. Nothing if the command stopped before its end.
@@ -400,16 +502,13 @@ impl Naming {
 impl Axio {
     // A click can arrive from an earlier paint. The field must still be open
     // for the same file and still hold the path that the row showed.
-    pub fn naming_current(&self, cmd: &crate::Command) -> bool {
+    pub fn naming_current(&self, cmd: &Command) -> bool {
         let (owner, path) = match cmd {
-            crate::Command::Files(Command::CreateFolder(owner, path))
-            | crate::Command::Files(Command::MoveTo(owner, _, path)) => (owner, path),
+            Command::CreateFolder(owner, path) | Command::MoveTo(owner, _, path) => (owner, path),
             _ => return true,
         };
         let expected = match cmd {
-            crate::Command::Files(Command::MoveTo(_, target, _)) => {
-                Naming::Move(*owner, target.clone())
-            }
+            Command::MoveTo(_, target, _) => Naming::Move(*owner, target.clone()),
             _ => Naming::Folder(*owner),
         };
         self.index == *owner
@@ -521,7 +620,7 @@ impl Axio {
             let accepted = matches!(answer.await, Ok(1));
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
-                let cmd = crate::Command::Files(Command::MoveTo(owner, target, to));
+                let cmd = Command::MoveTo(owner, target, to);
                 if accepted {
                     if app.naming_current(&cmd) && app.project().root == root {
                         app.move_file(cmd, window, cx);
@@ -538,8 +637,8 @@ impl Axio {
         .detach();
     }
 
-    fn move_file(&mut self, cmd: crate::Command, window: &mut Window, cx: &mut Context<Self>) {
-        let crate::Command::Files(Command::MoveTo(owner, target, to)) = cmd else {
+    fn move_file(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        let Command::MoveTo(owner, target, to) = cmd else {
             return;
         };
         self.capture();
