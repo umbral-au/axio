@@ -4,7 +4,7 @@ use super::*;
 use turn::question_width;
 
 // The empty conversation has a title and a hint, plus a mark on tall layouts.
-pub(super) fn greeting(room: gpui::Pixels, panel: bool, scale: f32) -> (bool, bool) {
+fn greeting(room: gpui::Pixels, panel: bool, scale: f32) -> (bool, bool) {
     let room = room / scale.max(1.);
     (room >= px(110.), !panel && room >= px(162.))
 }
@@ -310,4 +310,16 @@ impl Axio {
             ))
             .into_any_element()
     }
+}
+
+#[test]
+fn short_transcripts_drop_the_empty_greeting_before_it_clips() {
+    assert_eq!(greeting(px(32.), false, 1.), (false, false));
+    assert_eq!(greeting(px(110.), true, 1.), (true, false));
+    assert_eq!(greeting(px(130.), false, 1.), (true, false));
+    assert_eq!(greeting(px(162.), false, 1.), (true, true));
+    assert_eq!(greeting(px(900.), true, 1.), (true, false));
+    assert_eq!(greeting(px(150.), false, 1.5), (false, false));
+    assert_eq!(greeting(px(210.), false, 1.5), (true, false));
+    assert_eq!(greeting(px(310.), false, 1.5), (true, true));
 }
