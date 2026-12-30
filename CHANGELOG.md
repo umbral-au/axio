@@ -143,7 +143,8 @@ adds its entry under Unreleased.
 - Only one turn from Desktop at a time changes files in a folder, also
   across windows and after a window closed. Turns that only read share
   it. If the folder is taken, the new turn says so and sends nothing
-  ([#253](https://github.com/umbral-au/axio/pull/253)).
+  ([#253](https://github.com/umbral-au/axio/pull/253),
+  [#NNN](https://github.com/umbral-au/axio/pull/NNN)).
 - [A long file shows only what changed](desktop/README.md#work-beside-a-chat)
   in Desktop. A file of more than about 1,400 lines with changes in
   several places appeared as one removed and one added block with almost
