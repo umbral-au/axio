@@ -26,8 +26,6 @@ impl Axio {
         let set_up_title = set_up.map(|s| s.title());
         let title = if let Some(title) = &set_up_title {
             title.as_str()
-        } else if let Some(list) = picker.choosing {
-            list.title()
         } else if picker.go_to.is_some() {
             "Go to line and column"
         } else if picker.symbols.is_some() {
@@ -213,7 +211,7 @@ impl Axio {
             Some("↵  Move draft")
         } else if picker.queue {
             Some("↵  Load draft")
-        } else if picker.choosing.is_some() || picker.setup.is_some() || picker.setting_up {
+        } else if picker.setup.is_some() || picker.setting_up {
             Some("↵  Choose")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
@@ -606,7 +604,6 @@ impl Axio {
                             "Finish or queue the current draft before loading another."
                         }))
                     })
-                    .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
                     .when(picker.setup.is_some(), |s| {
                         s.child(muted(crate::picker::setup::NOTE))
                     })

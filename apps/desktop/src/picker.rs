@@ -110,9 +110,6 @@ pub struct Picker {
     pub queue: bool,
     pub moving_draft: bool,
     pub changed_lines: bool,
-    pub choosing: Option<models::List>,
-    catalogue: Option<Arc<choice::Catalogue>>,
-    listed: usize,
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
@@ -642,7 +639,6 @@ impl Picker {
             self.matches = (0..self.total).collect();
             return;
         }
-        self.offer_typed(query);
         let query = if self.symbols.is_some() || self.worktrees || self.branches.is_some() {
             outline::folded(query)
         } else {
@@ -735,7 +731,7 @@ impl Picker {
                                 || (word.len() >= 4 && at.row.head.starts_with(word))
                         })
                         .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.shortcuts || self.choosing.is_some() {
+                } else if self.shortcuts {
                     search
                         .split_whitespace()
                         .all(|word| e.searchable.contains(word))
