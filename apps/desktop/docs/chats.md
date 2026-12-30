@@ -35,12 +35,29 @@ commands and Git hooks.
 The conversation shows retries, compaction, token counts and estimated
 cost when the engine reports them. Estimates are not a billing record.
 
-Click **Send** or press **⌘Return**. The first time in a chat, review the
-project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
+Click **Send** or press **Return** (Enter on Windows and Linux). The first
+time in a chat, review the project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
 The provider may receive the prompt, previous conversation, instructions
 and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
 output are not attached automatically.
+
+### Choose what Return does
+
+Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
+On Windows and Linux that is Enter, and Shift+Enter or Alt+Enter. In an
+open list Return picks the entry, and while you compose a word, as in
+Japanese, it only finishes that word. Line breaks that you paste or
+dictate stay in the text.
+
+Return does nothing in an empty box, while you hold it down and in the
+first 0.7 seconds after the keyboard came to the box, for example from a
+question that closed. So a key meant for something else sends nothing.
+
+To type new lines with Return instead, choose **Settings → Return key**,
+then save your preferences to keep that for new windows. ⌘Return or
+Ctrl+Enter sends either way. Return in other fields, files and the
+scratchpad stays as it is.
 
 ### Add unsaved text to your question
 

@@ -32,7 +32,7 @@ fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput) {
         .unwrap();
 }
 
-fn down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is_held: bool) {
+pub fn down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is_held: bool) {
     let event = KeyDownEvent {
         keystroke: Keystroke::parse(key).unwrap(),
         is_held,
@@ -41,7 +41,7 @@ fn down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is_hel
     send(handle, cx, PlatformInput::KeyDown(event));
 }
 
-fn up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
+pub fn up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
     let keystroke = Keystroke::parse(key).unwrap();
     send(handle, cx, PlatformInput::KeyUp(KeyUpEvent { keystroke }));
 }

@@ -61,6 +61,7 @@ unsafe extern "C" {
     fn axio_take_base(view: *mut c_void) -> *const c_char;
     fn axio_mark_saved(view: *mut c_void);
     fn axio_selection(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
+    fn axio_return_sends(view: *mut c_void, sends: bool);
     fn axio_take_picture(view: *mut c_void) -> bool;
     fn axio_take_drop(view: *mut c_void, buffer: *mut u8, capacity: usize) -> usize;
     fn axio_prompt_range(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
@@ -280,6 +281,11 @@ impl Editor {
         let mut bytes = vec![0; size];
         let len = unsafe { axio_take_drop(self.raw.as_ptr(), bytes.as_mut_ptr(), size) };
         serde_json::from_slice(&bytes[..len]).ok()
+    }
+    /// Whether a plain Return in the message box goes to the app.
+    pub fn return_sends(&self, sends: bool) {
+        // SAFETY: the view lives as long as this editor, on the main thread.
+        unsafe { axio_return_sends(self.raw.as_ptr(), sends) }
     }
     pub fn prompt_range(&self) -> Option<std::ops::Range<usize>> {
         let (mut start, mut end) = (0, 0);

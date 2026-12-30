@@ -276,6 +276,7 @@ struct Axio {
     space: dictation_key::Space,
     modifiers: gpui::Modifiers,
     editor: Editor,
+    send_key: prompt::send_key::SendKey,
     document: Editor,
     find: find::Find,
     pulls: changes::pull_request::Pulls,
@@ -424,20 +425,18 @@ impl Axio {
             editor.view.reserve_action::<HoldDictate>();
             editor.view.reserve_action::<HeldSpace>();
         }
-        {
-            cx.observe_window_activation(window, |app, window, cx| {
-                if !window.is_window_active() {
-                    app.drop_voice();
-                    // The other window receives these keys coming up.
-                    app.space.reset();
-                    app.modifiers = Default::default();
-                    #[cfg(feature = "voice-local")]
-                    app.interrupt_reply();
-                    cx.notify();
-                }
-            })
-            .detach();
-        }
+        cx.observe_window_activation(window, |app, window, cx| {
+            if !window.is_window_active() {
+                app.drop_voice();
+                // The other window receives these keys coming up.
+                app.space.reset();
+                app.modifiers = Default::default();
+                #[cfg(feature = "voice-local")]
+                app.interrupt_reply();
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, Self::switched_window)
             .detach();
         Self::end_with_other_keys(cx);
@@ -631,6 +630,7 @@ impl Axio {
             space_key: false,
             space: Default::default(),
             modifiers: Default::default(),
+            send_key: prompt::send_key::SendKey::new(&editor, window, cx),
             editor,
             document,
             find,

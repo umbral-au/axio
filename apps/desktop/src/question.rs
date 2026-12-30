@@ -271,12 +271,17 @@ struct Press {
     held: [Option<Instant>; 2],
     began: Option<(usize, Instant)>,
     last: Option<Instant>,
+    // When Return last came up.
+    returned: Option<Instant>,
+    anew: bool,
     tap: bool,
 }
 
 impl Global for Press {}
 
 impl Press {
+    const RETURN: usize = 1;
+
     fn key(name: &str) -> Option<usize> {
         ["space", "enter"].iter().position(|key| *key == name)
     }
@@ -285,6 +290,8 @@ impl Press {
         let Some(key) = Self::key(key) else {
             // A key that is held repeats no more once another goes down.
             self.last = None;
+            self.returned = None;
+            self.anew = false;
             return;
         };
         let follows = self.last.is_some_and(|last| at - last < TAP / 4);
@@ -292,18 +299,25 @@ impl Press {
             .replace(at)
             .is_some_and(|before| cfg!(target_os = "linux") || at - before < LOST);
         self.began = (!again && !follows).then_some((key, at));
+        // Space can still be coming up when Return ends a message.
+        let bounced = self.returned.is_some_and(|last| at - last < TAP / 4);
+        self.anew = key == Self::RETURN && !again && !bounced;
         self.last = Some(at);
     }
 
     // The press that came down last is marked as a repeat.
     fn repeated(&mut self) {
         self.began = None;
+        self.anew = false;
     }
 
     fn up(&mut self, key: &str, at: Instant) {
         let Some(key) = Self::key(key) else { return };
         self.last = Some(at);
         self.held[key] = None;
+        if key == Self::RETURN {
+            self.returned = Some(at);
+        }
         let began = self.began.take().filter(|(began, _)| *began == key);
         self.tap = began.is_some_and(|(_, began)| at - began < TAP);
     }
@@ -335,6 +349,18 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
         cx.default_global::<Press>()
             .up(&event.keystroke.key, Instant::now());
     })
+}
+
+/// Whether the Return that is down was pressed just now, not held or repeated.
+pub fn pressed_anew(cx: &mut App) -> bool {
+    let press = cx.default_global::<Press>();
+    if cfg!(axio_appkit) {
+        // The native text passes no repeat on. It also keeps the release, which
+        // must not make the next press look like one.
+        press.held[Press::RETURN] = None;
+        return true;
+    }
+    press.anew
 }
 
 /// Whether the Space or Return that came up last was tapped, not held.
@@ -621,5 +647,42 @@ mod tests {
         down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
         let taken = up(&mut keys, "enter", 8080 + LOST.as_millis() as u64);
         assert_eq!(taken, !cfg!(target_os = "linux"));
+    }
+
+    /// Unlike a tap, it counts as it goes down, before anybody knows how long
+    /// it stays there.
+    #[test]
+    fn only_the_first_press_of_a_held_return_is_new() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = Press::default();
+        assert!(!keys.anew);
+        keys.down("enter", at(0));
+        assert!(keys.anew);
+        // X11 marks no repeats, and some send a release before each.
+        for ms in (500..700).step_by(30) {
+            keys.down("enter", at(ms));
+            assert!(!keys.anew, "a repeat counted at {ms}");
+        }
+        for ms in (700..900).step_by(30) {
+            keys.up("enter", at(ms));
+            keys.down("enter", at(ms));
+            assert!(!keys.anew, "a repeat counted at {ms}");
+        }
+        keys.up("enter", at(1000));
+        keys.down("enter", at(1200));
+        assert!(keys.anew, "the next press was lost");
+        keys.up("enter", at(1260));
+        // A space ends many sentences, and Return can come right after it.
+        keys.down("space", at(2000));
+        assert!(!keys.anew);
+        keys.down("enter", at(2040));
+        assert!(keys.anew, "Return was lost while Space came up");
+        keys.up("space", at(2060));
+        keys.up("enter", at(2090));
+        keys.down("space", at(3000));
+        keys.up("space", at(3050));
+        keys.down("enter", at(3080));
+        assert!(keys.anew, "Return was lost right after Space");
     }
 }

@@ -13,6 +13,7 @@ alt-cmd-s            SaveAll
 alt-cmd-u            NextUnread
 alt-cmd-up           TallerTerminal
 alt-cmd-w            CloseFile
+alt-enter            -
 alt-escape           -
 cmd-+                LargerText
 cmd-,                Settings
@@ -96,6 +97,13 @@ up                   -
 [Axio > AgentComposer]
 cmd-enter            AskAgent
 cmd-shift-m          InsertPath
+
+[Axio > AgentComposer ReturnSends]
+alt-enter            NewLine
+cmd-enter            AskAgent
+cmd-shift-m          InsertPath
+enter                SendMessage
+shift-enter          NewLine
 
 [Axio > AgentComposer Holding]
 alt-escape           CancelVoice

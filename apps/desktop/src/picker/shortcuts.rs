@@ -143,6 +143,7 @@ fn scope(context: &str) -> &str {
         "AgentComposer" => "Project prompt",
         "Holding" => "While holding to speak",
         "SpaceKey" => "Prompt",
+        prompt::send_key::CONTEXT => "Message box",
         "VoicePrompt && AgentDraft && !Holding" => "Idle agent draft",
         _ => context,
     }
@@ -189,7 +190,8 @@ fn stroke(key: &gpui::KeybindingKeystroke) -> (String, String) {
 }
 
 impl Shortcuts {
-    pub(super) fn rows() -> Rows {
+    /// `sends` is whether Return sends from the message box.
+    pub(super) fn rows(sends: bool) -> Rows {
         let mut rows = Rows::default();
         for binding in keys::bindings() {
             // It only keeps the dictation key's repeats out of the draft.
@@ -202,6 +204,9 @@ impl Shortcuts {
                 .predicate()
                 .map(|p| p.to_string())
                 .unwrap_or_default();
+            if context == prompt::send_key::CONTEXT && !sends {
+                continue;
+            }
             let (labels, raw): (Vec<_>, Vec<_>) = binding.keystrokes().iter().map(stroke).unzip();
             let mut entry = Entry::new(
                 format!("{name} · {}", scope(&context)),
@@ -220,7 +225,12 @@ impl Shortcuts {
 
 #[test]
 fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
-    let mut list = Shortcuts::rows();
+    // The keys of the message box are listed only while they do that.
+    assert_eq!(
+        Shortcuts::rows(false).entries.len() + 3,
+        Shortcuts::rows(true).entries.len()
+    );
+    let mut list = Shortcuts::rows(true);
     sift(&mut list, "");
     // The repeats of the dictation key are nothing to press.
     assert_eq!(list.matches.len(), keys::bindings().len() - 1);

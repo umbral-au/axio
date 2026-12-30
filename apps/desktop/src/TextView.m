@@ -1,9 +1,9 @@
 #import "Match.h"
+#import "Pasteboard.h"
 #import "TextScale.h"
 #import <objc/runtime.h>
 
 extern void axio_text_changed(void *context, bool edited);
-extern bool axio_names_picture(const char *path);
 
 // The undo stack and reading position of one buffer while another is shown.
 @interface AxioHistory : NSObject
@@ -35,32 +35,8 @@ extern bool axio_names_picture(const char *path);
 @property(nonatomic, copy) NSData *fileDrop;
 @property(nonatomic) uint64_t dropStamp;
 @property(nonatomic) BOOL picturePasted;
+@property(nonatomic) BOOL returnSends;
 @end
-
-static BOOL fileDrag(id<NSDraggingInfo> info) {
-    NSArray *types=info.draggingPasteboard.types;
-    return [types containsObject:NSPasteboardTypeFileURL] ||
-        [types containsObject:@"NSFilenamesPboardType"] ||
-        [types containsObject:@"com.apple.pasteboard.promised-file-url"] ||
-        [types containsObject:@"com.apple.NSFilePromiseItemMetaData"];
-}
-
-// Whether a paste is for the app to read as pictures. Text goes first, but a
-// copied file also brings its name as text.
-static BOOL holdsPictures(NSPasteboard *board) {
-    NSArray<NSPasteboardItem *> *items=board.pasteboardItems;
-    NSUInteger files=0;
-    for (NSPasteboardItem *item in items) {
-        NSString *name=[item stringForType:NSPasteboardTypeFileURL];
-        if (!name) continue;
-        NSString *path=[NSURL URLWithString:name].path;
-        if (!path || !axio_names_picture(path.fileSystemRepresentation)) return NO;
-        files++;
-    }
-    if (files) return files==items.count;
-    return ![board availableTypeFromArray:@[NSPasteboardTypeString]] &&
-        [board canReadItemWithDataConformingToTypes:@[@"public.image"]];
-}
 
 @implementation AxioTextView {
     NSUndoManager *_history;
@@ -72,6 +48,8 @@ static BOOL holdsPictures(NSPasteboard *board) {
     NSData *_starts;
     BOOL _draggingFiles;
     NSInteger _fileSequence;
+    NSEvent *_press;
+    BOOL _composing;
 }
 - (NSUndoManager *)undoManager {
     // Each editor needs its own history even when the views share a window.
@@ -302,7 +280,23 @@ static BOOL holdsPictures(NSPasteboard *board) {
     if ([self editingSource]) [self shiftIndent:YES];
     else if (self.editable) [super insertBacktab:sender];
 }
+- (void)keyDown:(NSEvent *)event {
+    _press=event;
+    _composing=self.hasMarkedText;
+    [super keyDown:event];
+    _press=nil;
+}
+// Return comes here once the input method is done with it. The app decides
+// whether it sends, but a repeat and the end of a word never do.
+- (BOOL)passReturn {
+    NSEventModifierFlags held=NSEventModifierFlagShift|NSEventModifierFlagControl|
+        NSEventModifierFlagOption|NSEventModifierFlagCommand;
+    if (!_returnSends || !_agent || !_press || (_press.modifierFlags&held)) return NO;
+    if (!_composing && !_press.isARepeat) [self.window keyDown:_press];
+    return YES;
+}
 - (void)insertNewline:(id)sender {
+    if ([self passReturn]) return;
     if (![self editingSource]) { [super insertNewline:sender]; return; }
     NSString *s=self.string;
     NSRange selection=self.selectedRange;
@@ -693,6 +687,7 @@ void axio_mark_saved(void *view) {
     if (text.combineBase) text.combineBase=text.string;
 }
 
+void axio_return_sends(void *view, bool sends) { textView(view).returnSends=sends; }
 bool axio_take_picture(void *view) {
     AxioTextView *text=textView(view);
     BOOL pasted=text.picturePasted;
