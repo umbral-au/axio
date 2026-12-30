@@ -1,7 +1,8 @@
-use super::super::Agent;
 use super::super::tests::{left_behind, whole_turn};
+use super::super::{Agent, Mode};
 use super::*;
 use crate::project::fixture;
+use serde_json::json;
 #[cfg(unix)]
 use std::process::Command;
 use std::time::Instant;
