@@ -185,8 +185,13 @@ impl Kept {
 
 // The buttons go with their request. The next Return must not send a draft,
 // change a file, follow a link selected before or answer the request that came
-// instead.
-pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+// instead. That takes a while, so two starts share the steps.
+pub async fn run(
+    handle: WindowHandle<Axio>,
+    option: &str,
+    target: gpui::Size<Pixels>,
+    cx: &mut AsyncApp,
+) {
     let start = Instant::now();
     room(handle, target, cx).await;
     let mut turn = Turn::new(handle, "review", cx);
@@ -212,7 +217,11 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
         })
         .unwrap();
     // The requests of a turn are numbered from one, without a gap.
-    let mut number = answers(handle, cx, &mut turn, 1).await;
+    let mut number = 1;
+    let first = option == "--test-keyboard";
+    if first {
+        number = answers(handle, cx, &mut turn, number).await;
+    }
     // The file beside the chat would be the next place for the keyboard.
     let sidebar = handle
         .update(cx, |app, _, _| std::mem::take(&mut app.layout.sidebar))
@@ -222,15 +231,18 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
         cx,
         Command::Files(crate::files::Command::Open("wave.txt".into())),
     );
-    number = answers(handle, cx, &mut turn, number).await;
-    number = lists(handle, cx, &mut turn, number).await;
-    number = presses(handle, cx, &mut turn, number).await;
-    number = quick(handle, cx, &mut turn, number).await;
-    number = used(handle, cx, &mut turn, number).await;
-    number = at_once(handle, cx, &mut turn, number).await;
-    number = asked_again(handle, cx, &mut turn, number).await;
-    number = narrow(handle, target, cx, &mut turn, number).await;
-    shell(handle, cx, &mut turn, number).await;
+    if first {
+        number = answers(handle, cx, &mut turn, number).await;
+        lists(handle, cx, &mut turn, number).await;
+    } else {
+        number = presses(handle, cx, &mut turn, number).await;
+        number = quick(handle, cx, &mut turn, number).await;
+        number = used(handle, cx, &mut turn, number).await;
+        number = at_once(handle, cx, &mut turn, number).await;
+        number = asked_again(handle, cx, &mut turn, number).await;
+        number = narrow(handle, target, cx, &mut turn, number).await;
+        shell(handle, cx, &mut turn, number).await;
+    }
     turn.leave(handle, cx);
     handle
         .update(cx, |app, w, cx| {
