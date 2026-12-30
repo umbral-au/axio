@@ -156,11 +156,13 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 }
             });
             let why = format!("two quick {key}, and Return after {from} ms");
-            let given = answered(&mut answer);
-            assert_ne!(given, Some(Some(1)), "{why}");
+            let mut given = answered(&mut answer);
             if given.is_none() {
+                assert_eq!(cx.update(|cx| cx.compositor_name()), "X11", "{why}");
                 list_key(handle, cx, "escape");
+                given = answered(&mut answer);
             }
+            assert_eq!(given, Some(None), "{why}");
         }
 
         // Held in another window since before this one came back, which X11
