@@ -27,17 +27,15 @@ impl Answer {
 
 impl Agent {
     pub fn pump(&mut self) -> bool {
+        let mut changed = self.insist();
         let Some(f) = self.flight.as_mut() else {
             return false;
         };
-        if f.stopped.is_some_and(|at| at.elapsed() >= f.grace) {
-            f.kill();
-        }
         if f.child.is_some() && !f.alive() {
             f.over.store(true, Ordering::Release);
         }
         let seconds = f.started.elapsed().as_secs();
-        let mut changed = seconds != self.elapsed_seconds;
+        changed |= seconds != self.elapsed_seconds;
         self.elapsed_seconds = seconds;
         let answer = self.history.last_mut().unwrap();
         for _ in 0..128 {
@@ -47,7 +45,7 @@ impl Agent {
                 Ok(run::Output::Line(line)) => {
                     f.read += line.len() as u64;
                     self.last_update = seconds;
-                    answer.see_answer(&f.run);
+                    f.see_answer(answer);
                     if answer.event(&line).is_err()
                         || answer.review.as_ref().is_some_and(|review| match f.mode {
                             Mode::ReadOnly => true,
@@ -77,7 +75,7 @@ impl Agent {
                     }
                     if f.stopped.is_some() {
                         answer.notice.clear();
-                        answer.status = "Stopping";
+                        answer.status = if f.told { "Stopping" } else { UNCHECKED };
                     }
                     if self.session.is_none() {
                         self.session.clone_from(&answer.session)
@@ -97,7 +95,7 @@ impl Agent {
                     f.diagnostic = redact(&text, std::env::home_dir().as_deref());
                 }
                 Err(TryRecvError::Empty) => {
-                    changed |= answer.see_answer(&f.run);
+                    changed |= f.see_answer(answer);
                     // Nothing in the record says that another program asked
                     // for a stop while the question was open.
                     if answer.waits() {
@@ -127,7 +125,13 @@ impl Agent {
                     if f.error.is_some() || f.mode == Mode::ReadOnly {
                         answer.receipt = None;
                     }
-                    answer.status = if f.stopped.is_some() && !finished {
+                    // A stop that got lost ended nothing. One that is there
+                    // counts, also if this window could not see it for a while.
+                    let told = match f.child {
+                        Some(_) => f.told,
+                        None => f.run.stopping() && (f.stopped.is_some() || answer.unstopped),
+                    };
+                    answer.status = if told && !finished {
                         "Stopped"
                     } else if let Some(e) = f.error {
                         e
@@ -150,6 +154,10 @@ impl Agent {
                         Some(other) => other.cause(answer.status, hint).into(),
                         None => cause(answer.status, answer.stop, hint).into(),
                     };
+                    // Nobody knows what a record says that cannot be read.
+                    if answer.outcome.is_none() && f.error != Some(UNREADABLE) {
+                        answer.unreported();
+                    }
                     answer.settle();
                     if !answer.cause.is_empty() {
                         answer.diagnostic =

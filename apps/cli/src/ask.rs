@@ -42,6 +42,8 @@ use crate::{context, flags, report, stdio};
 
 pub(crate) mod desktop;
 pub(crate) mod json;
+#[cfg(test)]
+mod tests;
 pub(crate) mod turn_files;
 
 /// How long the result line, and events held back once the turn stopped,
@@ -296,7 +298,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         let model = provider.spec().unwrap_or_default();
         return report(exit::USAGE, &provider::cannot_search(&model));
     }
-    let store = match Store::locate() {
+    let store = match crate::chats() {
         Ok(store) => store,
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
             return report(exit::USAGE, &format!("{error}."));
@@ -449,6 +451,9 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         prompt.push_str(&pictures::note(shown));
     }
     let mut latest = branch.reasoning;
+    if let Some(folder) = &folder {
+        session.of_run(folder.id());
+    }
     let recorded = reasoning::record(&provider, &mut session, &mut latest).and_then(|()| {
         context::record_prompt(
             &provider,
@@ -595,6 +600,8 @@ struct Host<'t> {
     ended: bool,
     /// The assistant text of the latest request.
     text: String,
+    /// The id of the latest item, which is how many there were.
+    items: u32,
     calls: Vec<Called>,
     /// How many of `calls` came before the latest request.
     step_calls: usize,
@@ -641,6 +648,7 @@ impl Run {
             ended: false,
             text: String::new(),
             calls: Vec::new(),
+            items: 0,
             step_calls: 0,
             discarded: Vec::new(),
             refusals: Vec::new(),
@@ -1066,6 +1074,7 @@ impl Host<'_> {
                 self.discarded.extend(ids.iter().map(|id| id.get()));
                 self.out.discard_reply();
             }
+            Event::ItemStarted { id, .. } => self.items = id.get(),
             Event::ItemCompleted { item, .. } => match item {
                 Item::Message { text } => self.text.push_str(text),
                 Item::ToolCall { call_id, name, .. } => self.calls.push(Called {
@@ -1255,6 +1264,7 @@ impl Host<'_> {
             "exit_code": code,
             "text": self.text,
             "steps": steps,
+            "items": self.items,
             "tool_calls": calls,
             "refusals": refusals,
             "session": self.session.id(),
@@ -1396,30 +1406,6 @@ impl Out<'_> {
                 }
                 Err(error)
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Called, Status, strict_error};
-    #[test]
-    fn strict_requires_finished_tools_and_complete_cleanup() {
-        let mut call = Called {
-            call_id: "example".into(),
-            name: "read_file".into(),
-            status: Some(Status::Done),
-        };
-        assert!(strict_error(std::slice::from_ref(&call), false).is_none());
-        assert!(strict_error(&[], true).unwrap().contains("cleanup"));
-        for status in [
-            Some(Status::Running),
-            Some(Status::Failed),
-            Some(Status::Interrupted),
-            None,
-        ] {
-            call.status = status;
-            assert!(strict_error(std::slice::from_ref(&call), false).is_some());
         }
     }
 }

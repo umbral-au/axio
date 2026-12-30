@@ -574,7 +574,6 @@ impl Axio {
             // Before anything else can happen in a chat. The first look only
             // learns how all stands, and a covered window may not draw soon.
             self.watch_agents(window, cx);
-            self.refresh_settings();
             cx.notify();
         }
     }
@@ -642,7 +641,7 @@ impl Axio {
             (Some(picker), _) => picker.activity_filter().is_some(),
             (None, page) => page
                 .as_ref()
-                .is_some_and(|open| open.page == page::Page::Activity),
+                .is_some_and(|open| matches!(open.page, page::Page::Activity)),
         }
     }
 
@@ -651,7 +650,10 @@ impl Axio {
     fn free(&self, window: &Window) -> bool {
         let text = self.field.text();
         let types = self.picker.as_ref().is_some_and(|p| p.holds(&text))
-            || (self.input.is_some() && !text.is_empty());
+            || (self.input.is_some() && !text.is_empty())
+            || self
+                .settings_page()
+                .is_some_and(|s| !s.search.text().is_empty());
         !types
             && !self.speaks()
             && self.find.surface.is_none()
@@ -682,6 +684,8 @@ impl Axio {
     }
 
     pub fn back_from_another_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_key.came();
+        question::came_back(cx);
         self.tell_me.returned();
         self.hear_permission(window, cx);
         self.offer_notifications(window);
@@ -720,9 +724,10 @@ impl Axio {
 
     /// Opens Settings with only the rows about notifications.
     pub fn choose_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(Command::Settings(settings::Command::Open), window, cx);
-        self.field
-            .set("tell me", (15, "Search settings"), 7, "", cx);
-        self.update_picker(0, window, cx);
+        self.act(
+            Command::Settings(settings::Command::Visit(Kind::Needs.row().into())),
+            window,
+            cx,
+        );
     }
 }

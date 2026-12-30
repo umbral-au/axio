@@ -6,11 +6,14 @@ use gpui::Div;
 impl Axio {
     /// The chat's model and reasoning, as buttons while they can change,
     /// and what the engine used last.
-    pub(crate) fn choice_controls(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn choice_controls(&self, last: bool, cx: &mut Context<Self>) -> Div {
         let agent = &self.project().chat().agent;
         let choice = &agent.choice;
         let used = agent.history.last().map_or("", |a| a.used.as_str());
         let controls = row().gap(px(4.)).min_w_0();
+        #[cfg(feature = "navigation-trial")]
+        let controls =
+            controls.on_children_prepainted(runner::watch_each(&["model-name", "reasoning-name"]));
         if work::scripted() {
             return controls.child(muted("Offline fixture").ml(px(8.)));
         }
@@ -50,7 +53,6 @@ impl Axio {
                 )
                 .flex_shrink(1.)
                 .min_w_0()
-                .max_w(px(240.))
                 .aria_label(heard),
             )
             .when(choice.agent.is_none(), |s| {
@@ -67,8 +69,11 @@ impl Axio {
                     .aria_label(format!("Reasoning for this chat, {level}")),
                 )
             })
-            .when(!used.is_empty(), |s| {
-                s.child(muted(format!("Last turn: {used}")).min_w_0().truncate())
+            .when(last && !used.is_empty(), |s| {
+                let last = muted(format!("Last turn: {used}")).min_w_0().truncate();
+                #[cfg(feature = "navigation-trial")]
+                let last = last.on_children_prepainted(runner::watch("last-turn".into()));
+                s.child(last)
             })
     }
 }

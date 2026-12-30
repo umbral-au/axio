@@ -206,12 +206,11 @@ impl Axio {
                     return;
                 };
                 let count = p.work.chats.len();
-                let chat = p.restore(row, page.parts);
+                let chat = p.restore(row, Vec::new());
                 if chat != count {
                     return;
                 }
-                p.work.chats[chat].saved_cursor = Some(page.cursor);
-                p.work.chats[chat].saved_recall = page.recall;
+                p.work.chats[chat].put_page(page);
                 if can_switch
                     && p.selected == selected
                     && !p.work.chats[chat].archived

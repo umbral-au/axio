@@ -189,6 +189,14 @@ impl Agent {
         }
     }
 
+    /// The npm package that brings its program.
+    pub fn package(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "@anthropic-ai/claude-code",
+            Self::Codex => "@openai/codex",
+        }
+    }
+
     /// What a person types in a terminal to sign in. Axio never runs it.
     pub fn sign_in_command(self) -> &'static str {
         match self {

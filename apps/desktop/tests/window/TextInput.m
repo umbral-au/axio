@@ -54,6 +54,22 @@ double axio_trial_reply(void *view, bool select, int *selected) {
     return scroll.contentView.bounds.origin.y;
 }
 
+// How far the last question starts below the top of the view.
+double axio_trial_question(void *view) {
+    NSScrollView *scroll = (__bridge NSScrollView *)view;
+    NSTextView *text = scroll.documentView;
+    NSUInteger at = [text.string rangeOfString:@"You\n" options:NSBackwardsSearch].location;
+    NSUInteger glyph = [text.layoutManager glyphIndexForCharacterAtIndex:at];
+    NSRect line = [text.layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+    return NSMinY(line) + text.textContainerOrigin.y - NSMinY(scroll.contentView.bounds);
+}
+
+// The wheel of somebody who reads, which a hidden window never gets.
+void axio_trial_scroll(void *view, double up) {
+    NSScrollView *scroll = (__bridge NSScrollView *)view;
+    [scroll.documentView scrollPoint:NSMakePoint(0, NSMinY(scroll.contentView.bounds) - up)];
+}
+
 // GPUI moves its native views when a frame is shown, which a trial never does.
 void axio_trial_resize(void *view, double width, double height) {
     NSScrollView *scroll = (__bridge NSScrollView *)view;

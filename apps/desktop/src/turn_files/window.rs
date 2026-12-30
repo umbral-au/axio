@@ -42,6 +42,15 @@ impl Target {
 }
 
 impl Axio {
+    /// Says so if files are being restored. Every command waits for that.
+    pub fn restores(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.restoring_files {
+            self.tell("Wait for the file restore to finish.");
+            cx.notify();
+        }
+        self.restoring_files
+    }
+
     pub fn turn_files(&mut self, action: Action, run: u64, w: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.project().chat().agent.turn_files() else {
             return;
@@ -58,6 +67,7 @@ impl Axio {
                 let checking = Arc::downgrade(&token);
                 self.git_check = Some(token);
                 self.tell("Checking this turn’s file edits…");
+                let selection = self.transcript.selection_stamp();
                 let read = cx.background_executor().spawn(async move {
                     let result = target.read();
                     (target, result)
@@ -77,8 +87,11 @@ impl Axio {
                             app.tell(
                                 "Showing this turn’s file edits. Command effects are separate.",
                             );
+                            let reading = app.transcript.chosen_since(selection);
                             app.sync_transcript();
-                            app.transcript.latest();
+                            if !reading {
+                                app.transcript.latest();
+                            }
                         } else {
                             app.fail("Can't verify the preview. Check the files in Changes.");
                         }

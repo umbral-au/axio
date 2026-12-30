@@ -215,7 +215,7 @@ impl Axio {
         let row = self.focused_row(window, cx);
         let restore = self
             .finish_picker()
-            .or_else(|| self.page.as_ref()?.list.keyboard(window, cx))
+            .or_else(|| self.page.as_ref()?.keyboard(window, cx))
             .or_else(|| window.focused(cx));
         Some(Back { row, restore })
     }

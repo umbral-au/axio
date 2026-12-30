@@ -58,16 +58,29 @@ static const CGFloat kPad=12;
 @property(nonatomic) NSDictionary<NSString *, NSColor *> *palette;
 @property(nonatomic) CGFloat textScale;
 @property(nonatomic) BOOL follow;
+@property(nonatomic) uint64_t sent;
 @property(nonatomic) BOOL searching;
 @property(nonatomic) BOOL hold;
 @property(nonatomic) BOOL pressed;
+@property(nonatomic,copy) NSString *copied;
+@property(nonatomic,copy) NSString *elapsed;
+@property(nonatomic) BOOL thinking;
+@property(nonatomic) BOOL updating;
+@property(nonatomic) uint64_t selectionStamp;
 @end
 
 @implementation AxioTranscript {
     NSString *_key;
     NSMutableArray<NSString *> *_lines;
     NSMutableArray<NSNumber *> *_starts;
+    NSMutableArray<NSNumber *> *_turns;
+    // The turn whose question was just sent, or 0, and the least height that
+    // lets it stand at the top.
+    uint64_t _question;
+    CGFloat _room;
     NSUInteger _shapes;
+    NSRange _clock;
+    NSRange _pause;
     BOOL _resume;
     CGFloat _pausedTop;
 }
@@ -81,8 +94,75 @@ static const CGFloat kPad=12;
     _pressed=pressed;
     if (!pressed) [self positionChanged:nil];
 }
+- (void)textViewDidChangeSelection:(NSNotification *)notification {
+    if (!_updating) _selectionStamp++;
+}
 - (BOOL)selecting {
     return _pressed || self.selectedRange.length;
+}
+// Paint the confirmation on the link. Replacing the word in storage
+// would change the positions of selected text and search matches.
+- (NSRange)copiedRange {
+    __block NSRange mark=NSMakeRange(NSNotFound,0);
+    if (!_copied) return mark;
+    [self.textStorage enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0,self.string.length)
+        options:0 usingBlock:^(id link,NSRange range,BOOL *stop) {
+            if ([link isEqual:self.copied]) {
+                mark=range;
+                *stop=YES;
+            }
+        }];
+    return mark;
+}
+- (NSRect)liveRect:(NSRange)range {
+    if (!range.length) return NSZeroRect;
+    NSLayoutManager *layout=self.layoutManager;
+    NSRange glyphs=[layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];
+    NSRect box=[layout boundingRectForGlyphRange:glyphs inTextContainer:self.textContainer];
+    return NSOffsetRect(box,self.textContainerOrigin.x,self.textContainerOrigin.y);
+}
+- (NSRect)clockRect {
+    return [self liveRect:_clock];
+}
+- (NSRect)pauseRect {
+    NSRect box=[self liveRect:_pause];
+    if (!NSIsEmptyRect(box)) box.size.width=MAX(box.size.width,64*_textScale);
+    return box;
+}
+- (void)drawLive:(NSString *)words in:(NSRect)box dirty:(NSRect)dirty {
+    if (!NSIntersectsRect(dirty,box)) return;
+    NSFont *font=[NSFont monospacedDigitSystemFontOfSize:12*_textScale weight:NSFontWeightRegular];
+    NSDictionary *style=@{NSFontAttributeName:font,NSForegroundColorAttributeName:_palette[@"muted"]};
+    CGFloat height=[words sizeWithAttributes:style].height;
+    [words drawAtPoint:NSMakePoint(NSMinX(box),NSMidY(box)-height/2) withAttributes:style];
+}
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    if (_elapsed) [self drawLive:_elapsed in:[self clockRect] dirty:dirty];
+    if (_thinking) [self drawLive:@"Thinking" in:[self pauseRect] dirty:dirty];
+    NSRange mark=[self copiedRange];
+    if (!mark.length) return;
+    NSLayoutManager *layout=self.layoutManager;
+    NSRange glyphs=[layout glyphRangeForCharacterRange:mark actualCharacterRange:NULL];
+    NSRect box=[layout boundingRectForGlyphRange:glyphs inTextContainer:self.textContainer];
+    box=NSOffsetRect(box,self.textContainerOrigin.x,self.textContainerOrigin.y);
+    if (!NSIntersectsRect(dirty,box)) return;
+    NSDictionary *attributes=[self.textStorage attributesAtIndex:mark.location effectiveRange:NULL];
+    NSColor *fill=attributes[AxioShape][@"color"]?:_palette[@"panel"];
+    if (NSIntersectionRange(mark,self.selectedRange).length) fill=_palette[@"selection"];
+    [fill setFill];
+    NSRectFill(box);
+    NSFont *font=attributes[NSFontAttributeName];
+    NSDictionary *style=@{NSFontAttributeName:font,NSForegroundColorAttributeName:_palette[@"success"]};
+    NSSize size=[@"Copied" sizeWithAttributes:style];
+    // The next action is separated by three spaces.
+    [NSGraphicsContext saveGraphicsState];
+    NSAffineTransform *place=NSAffineTransform.transform;
+    [place translateXBy:NSMinX(box) yBy:NSMidY(box)-size.height/2];
+    [place scaleXBy:MIN(1,(box.size.width+6*_textScale)/size.width) yBy:1];
+    [place concat];
+    [@"Copied" drawAtPoint:NSZeroPoint withAttributes:style];
+    [NSGraphicsContext restoreGraphicsState];
 }
 // Keep the text in a readable column, centred in a wide pane.
 - (void)setFrameSize:(NSSize)size {
@@ -98,8 +178,13 @@ static const CGFloat kPad=12;
     CGFloat width=NSWidth(self.frame);
     AxioReadingPosition at=readingPosition(self);
     [super resizeWithOldSuperviewSize:old];
-    if (follow) [self latest];
-    else if (NSWidth(self.frame)!=width) restoreReadingPosition(self,at);
+    if (follow) {
+        [self latest];
+        return;
+    }
+    if (_question) [self fit];
+    if (NSWidth(self.frame)!=width) restoreReadingPosition(self,at);
+    else if (_question) [self scrollPoint:NSMakePoint(0,top)];
 }
 - (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
     if (_context && [link isKindOfClass:NSString.class]) axio_transcript_link(_context,[link UTF8String]);
@@ -210,6 +295,11 @@ static const CGFloat kPad=12;
     }
     for (NSArray *run in block[@"r"]) {
         NSInteger bits=[run[1] integerValue];
+        if (bits&128) {
+            NSRange range=NSMakeRange(self.textStorage.length+out.length,[run[0] length]);
+            if (label) _pause=range;
+            else _clock=range;
+        }
         NSString *href=[run[2] isKindOfClass:NSString.class]?run[2]:nil;
         NSMutableDictionary *attributes=[base mutableCopy];
         if (prompt) attributes[@"AxioQuestion"]=@YES;
@@ -240,15 +330,42 @@ static const CGFloat kPad=12;
     return NSMaxY(clip.bounds)>=NSHeight(self.frame)-0.5;
 }
 - (void)positionChanged:(NSNotification *)note {
-    if (_context && !_pressed) axio_transcript_position(_context, ![self atEnd]);
+    if (_context && !_pressed && !_updating) axio_transcript_position(_context, ![self atEnd]);
 }
 - (BOOL)following {
     BOOL pausedHere=_resume && _pausedTop==NSMinY(self.enclosingScrollView.contentView.bounds);
     return _follow || (!_searching && ![self selecting] && (pausedHere || [self atEnd]));
 }
-- (void)latest {
-    [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
+// Room below the question just sent, so that it can stand at the top. This is
+// scroll extent, never characters that could be found or copied. Lines wrap
+// again and the view changes its height, so no earlier result is kept.
+- (void)fit {
+    NSLayoutManager *layout=self.layoutManager;
+    [layout ensureLayoutForTextContainer:self.textContainer];
+    // AppKit can come here in the middle of a change, before a turn is in the text.
+    NSUInteger at=_question?[_turns indexOfObject:@(_question)]:NSNotFound;
+    if (at!=NSNotFound) {
+        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:_starts[at].unsignedIntegerValue];
+        NSRect row=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+        // The line before “You” is as tall as the fill's top padding.
+        CGFloat top=NSMinY(row)+self.textContainerOrigin.y-round(12*_textScale);
+        _room=MAX(0,top)+NSHeight(self.enclosingScrollView.contentView.bounds);
+        self.minSize=NSMakeSize(0,_room);
+    }
     [self sizeToFit];
+}
+// AppKit asks for the height of the clip view each time that changes, after
+// the text view was resized.
+- (void)setMinSize:(NSSize)size {
+    [super setMinSize:NSMakeSize(size.width,MAX(size.height,_room))];
+}
+- (void)forgetQuestion {
+    _question=0;
+    _room=0;
+    self.minSize=NSZeroSize;
+}
+- (void)latest {
+    [self fit];
     [self scrollPoint:NSMakePoint(0,MAX(0,NSHeight(self.frame)-NSHeight(self.enclosingScrollView.contentView.bounds)))];
 }
 // Replace the conversation from the first block that changed. Text above
@@ -260,10 +377,14 @@ static const CGFloat kPad=12;
         _key=[key copy];
         _lines=[NSMutableArray array];
         _starts=[NSMutableArray array];
+        _turns=[NSMutableArray array];
     }
     NSUInteger same=0;
     while (same<_lines.count && same<lines.count && [_lines[same] isEqualToString:lines[same]]) same++;
     if (!reset && same==_lines.count && same==lines.count) return;
+    // Frame changes during layout are not scrolls. Publish only the final edge.
+    _updating=YES;
+    if (reset) [self forgetQuestion];
     BOOL hold=_hold && !reset;
     _hold=NO;
     BOOL follow=!hold && (reset || [self following]);
@@ -274,37 +395,49 @@ static const CGFloat kPad=12;
     _pausedTop=origin.y;
     NSRange selected=self.selectedRange;
     NSString *match=selecting && selected.length ? [self.string substringWithRange:selected] : nil;
+    if (_sent && !reset && follow) _question=_sent;
+    _sent=0;
     _follow=NO;
     NSTextStorage *storage=self.textStorage;
     NSUInteger start=same<_starts.count?_starts[same].unsignedIntegerValue:storage.length;
     if (reset) start=0;
+    if (start<NSMaxRange(_clock)) _clock=NSMakeRange(0,0);
+    if (start<NSMaxRange(_pause)) _pause=NSMakeRange(0,0);
+    NSString *was=[storage.string substringFromIndex:start];
     [storage beginEditing];
     [storage deleteCharactersInRange:NSMakeRange(start,storage.length-start)];
     [_lines removeObjectsInRange:NSMakeRange(same,_lines.count-same)];
     [_starts removeObjectsInRange:NSMakeRange(same,_starts.count-same)];
+    [_turns removeObjectsInRange:NSMakeRange(same,_turns.count-same)];
     for (NSUInteger i=same;i<lines.count;i++) {
         NSDictionary *block=[NSJSONSerialization JSONObjectWithData:
             [lines[i] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
         [_starts addObject:@(storage.length)];
         [_lines addObject:lines[i]];
-        if ([block isKindOfClass:NSDictionary.class]) [storage appendAttributedString:[self build:block]];
+        BOOL read=[block isKindOfClass:NSDictionary.class];
+        [_turns addObject:read?@([block[@"t"] unsignedLongLongValue]):@0];
+        if (read) [storage appendAttributedString:[self build:block]];
     }
     [storage endEditing];
     if (reset) self.selectedRange=NSMakeRange(0,0);
+    // Messages can come above it and old turns go, itself included.
+    if (_question && ![_turns containsObject:@(_question)]) [self forgetQuestion];
     if (hold) {
         if (NSMaxRange(selected)<=storage.length) self.selectedRange=selected;
-        [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
-        [self sizeToFit];
+        [self fit];
         [self scrollPoint:origin];
     } else if (!follow && (_searching || selecting)) {
         if (NSMaxRange(selected)<=storage.length && (!match ||
             [match isEqualToString:[storage.string substringWithRange:selected]])) self.selectedRange=selected;
-        [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
-        [self sizeToFit];
+        [self fit];
         [self scrollPoint:origin];
     } else if (follow) {
         [self latest];
+        // The end takes over once new words need more than that room.
+        if (NSHeight(self.frame)>_room && ![[storage.string substringFromIndex:start] isEqualToString:was])
+            [self forgetQuestion];
     }
+    _updating=NO;
     [self positionChanged:nil];
 }
 
@@ -342,14 +475,20 @@ static const CGFloat kPad=12;
     [self scrollRangeToVisible:found];
     return YES;
 }
-- (BOOL)activate {
+- (id)selectedLink {
     NSRange selected=self.selectedRange;
-    if (!selected.length) return NO;
+    if (!selected.length) return nil;
     NSRange whole;
     id link=[self.textStorage attribute:NSLinkAttributeName atIndex:selected.location
         longestEffectiveRange:&whole inRange:NSMakeRange(0,self.textStorage.length)];
-    if (!link || !NSEqualRanges(whole,selected)) return NO;
-    return [self textView:self clickedOnLink:link atIndex:selected.location];
+    return NSEqualRanges(whole,selected)?link:nil;
+}
+- (BOOL)activate {
+    id link=self.selectedLink;
+    return link && [self textView:self clickedOnLink:link atIndex:self.selectedRange.location];
+}
+- (void)leaveLink {
+    if (self.selectedLink) self.selectedRange=NSMakeRange(self.selectedRange.location,0);
 }
 @end
 
@@ -392,7 +531,7 @@ void *axio_transcript_create(void *context,const char *palette) {
     text.automaticLinkDetectionEnabled=NO;
     text.automaticDataDetectionEnabled=NO;
     text.displaysLinkToolTips=NO;
-    text.minSize=NSMakeSize(0,0);
+    [text forgetQuestion];
     text.maxSize=NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
     text.verticallyResizable=YES;
     text.horizontallyResizable=NO;
@@ -416,9 +555,29 @@ void *axio_transcript_create(void *context,const char *palette) {
     }
     return (__bridge_retained void *)scroll;
 }
+// Neither the clock nor the pause edits the text storage or announces a word.
+void axio_transcript_time(void *view,const char *time,bool thinking) {
+    AxioTranscript *text=transcript(view);
+    if (text.thinking!=thinking) {
+        text.thinking=thinking;
+        [text setNeedsDisplayInRect:[text pauseRect]];
+    }
+    NSString *next=time?@(time):nil;
+    if (text.elapsed==next || [text.elapsed isEqual:next]) return;
+    text.elapsed=next;
+    [text setNeedsDisplayInRect:[text clockRect]];
+}
+void axio_transcript_copied(void *view,const char *href) {
+    AxioTranscript *text=transcript(view);
+    NSString *next=href?@(href):nil;
+    if (text.copied==next || [text.copied isEqual:next]) return;
+    text.copied=next;
+    text.needsDisplay=YES;
+}
 void axio_transcript_scale(void *view,double scale) {
     AxioTranscript *text=transcript(view);
     if (scale==text.textScale) return;
+    text.updating=YES;
     CGFloat ratio=scale/text.textScale;
     BOOL follow=!text.searching && ![text selecting] && [text atEnd];
     AxioReadingPosition at=readingPosition(text);
@@ -435,7 +594,12 @@ void axio_transcript_scale(void *view,double scale) {
         }];
     [storage endEditing];
     if (follow) [text latest];
-    else restoreReadingPosition(text,at);
+    else {
+        [text fit];
+        restoreReadingPosition(text,at);
+    }
+    text.updating=NO;
+    [text positionChanged:nil];
 }
 
 bool axio_transcript_reading(void *view, size_t *at, double *clipped, size_t *start, size_t *end) {
@@ -457,7 +621,10 @@ const char *axio_transcript_text(void *view, size_t *length) {
 void axio_transcript_restore(void *view, size_t at, double clipped, size_t start, size_t end) {
     AxioTranscript *text=transcript(view);
     if (end<start || end>text.string.length) return;
+    // Restoring the reader's old words is not a new choice.
+    text.updating=YES;
     text.selectedRange=NSMakeRange(start,end-start);
+    text.updating=NO;
     if (at<text.string.length) restoreReadingPosition(text,(AxioReadingPosition){at,clipped});
 }
 
@@ -478,7 +645,8 @@ void axio_transcript_set(void *view,const char *key,const char *lines,size_t len
     [transcript(view) show:split key:@(key)];
 }
 // A prompt was just sent, so its reply is what the reader wants next.
-void axio_transcript_follow(void *view) {
+void axio_transcript_follow(void *view, uint64_t sent) {
+    transcript(view).sent=sent;
     transcript(view).follow=YES;
 }
 // The reader opened or closed something on screen, so nothing above it moves.
@@ -489,14 +657,25 @@ void axio_transcript_hold(void *view) {
 bool axio_transcript_following(void *view) {
     return [transcript(view) following];
 }
+uint64_t axio_transcript_stamp(void *view) {
+    return transcript(view).selectionStamp;
+}
+bool axio_transcript_chosen_since(void *view,uint64_t stamp) {
+    AxioTranscript *text=transcript(view);
+    return text.pressed || (text.selectedRange.length && text.selectionStamp!=stamp);
+}
 void axio_transcript_start(void *view) {
     AxioTranscript *text=transcript(view);
     text.follow=NO;
+    text.sent=0;
     text.selectedRange=NSMakeRange(0,0);
     [text scrollPoint:NSZeroPoint];
+    [text forgetQuestion];
+    [text fit];
 }
 void axio_transcript_latest(void *view) {
     AxioTranscript *text=transcript(view);
+    [text forgetQuestion];
     text.selectedRange=NSMakeRange(0,0);
     [text latest];
 }
@@ -510,6 +689,9 @@ void axio_transcript_enter(void *view,bool forward) {
 }
 bool axio_transcript_activate(void *view) {
     return [transcript(view) activate];
+}
+void axio_transcript_leave_link(void *view) {
+    [transcript(view) leaveLink];
 }
 void axio_announce(const char *text) {
     id target=NSApp.mainWindow?:NSApp.windows.firstObject;

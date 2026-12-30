@@ -195,6 +195,7 @@ impl Axio {
             .then(std::sync::Arc::<std::sync::atomic::AtomicBool>::default);
         self.projects[index].history.message_scan = cancel.clone();
         let scan = cancel.clone();
+        let selection = self.transcript.selection_stamp();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
             match requested {
@@ -307,6 +308,7 @@ impl Axio {
                         let current = app.index == index
                             && app.archived == archived
                             && p.selection_for_read() == selected
+                            && !app.transcript.chosen_since(selection)
                             && app.input.is_none()
                             && !covered
                             && app.find.surface.is_none()
@@ -318,13 +320,11 @@ impl Axio {
                             return;
                         }
                         let count = p.work.chats.len();
-                        let restored = p.restore(row, parts.parts);
+                        let restored = p.restore(row, Vec::new());
                         // A chat that was already open keeps its own page.
                         let hit = parts.hit.filter(|_| restored == count);
                         if restored == count {
-                            let chat = &mut p.work.chats[restored];
-                            chat.saved_cursor = Some(parts.cursor);
-                            chat.saved_recall = parts.recall;
+                            p.work.chats[restored].put_page(parts);
                         }
                         if current {
                             let unarchive = p.work.chats[restored].archived;
@@ -396,6 +396,7 @@ impl Axio {
         self.project_mut().history.loading = true;
         self.close_find();
         self.tell("Reading saved messages…");
+        let selection = self.transcript.selection_stamp();
         cx.notify();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
@@ -418,6 +419,7 @@ impl Axio {
                 }
                 if app.index != index
                     || p.selection_for_read() != selected
+                    || app.transcript.chosen_since(selection)
                     || pending
                     || app.input.is_some()
                     || covered
@@ -437,19 +439,20 @@ impl Axio {
                     }
                 };
                 let chat = p.chat_mut();
-                if refresh {
-                    chat.saved_recall = history.recall;
-                    app.editor.set_prompts(&chat.recall());
-                } else if chat.saved_recall != history.recall {
+                if !refresh && chat.saved_recall != history.recall {
                     app.fail("Saved chat changed. Use Refresh saved chat or reopen the project.");
                     return;
                 }
                 let latest = history.cursor.page == history.cursor.pages;
-                chat.show_saved(history.parts, history.cursor);
+                let hit = history.hit;
+                chat.put_page(history);
+                if refresh {
+                    app.editor.set_prompts(&chat.recall());
+                }
                 app.sync_transcript();
                 if let Some(search) = search {
                     if search.scope == saved::Scope::Messages {
-                        let found = app.find_saved_message(&search.query, history.hit, window, cx);
+                        let found = app.find_saved_message(&search.query, hit, window, cx);
                         if let Err(message) = found {
                             app.tell(message);
                         }

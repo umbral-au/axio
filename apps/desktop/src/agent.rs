@@ -12,7 +12,7 @@ use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
     borrow::Cow,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     hash::{DefaultHasher, Hash, Hasher},
     io,
     ops::Range,
@@ -30,7 +30,9 @@ mod asks;
 mod decisions;
 mod display;
 mod events;
+mod fullness;
 mod lifetime;
+mod news;
 mod other;
 mod pump;
 mod questions;
@@ -40,6 +42,9 @@ mod start;
 pub use asks::{Asks, Review};
 pub use decisions::valid_decline_note;
 use events::{session, stop};
+pub(crate) use fullness::Fullness;
+pub use lifetime::{UNHEARD, unheard};
+pub use news::{Named, News, Note};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use questions::{CHOICES, Choice, Questions};
 pub use report::named;
@@ -138,6 +143,8 @@ pub enum Piece<'a> {
     Unlisted(usize),
     /// What the user said while another agent worked.
     Word(&'a other::Word),
+    /// What the engine did between two steps.
+    Note(&'a Note),
 }
 
 /// Every word that `Answer::label` has. The list of open projects keeps them
@@ -148,11 +155,16 @@ pub const LABELS: [&str; 7] = [
 
 #[derive(Default)]
 pub struct Answer {
+    /// The turn it belongs to. Its place in the chat changes once that is full.
+    pub id: u64,
     // Finished steps that may have changed a file, also past the cap below.
     writes: usize,
     // The visible step list is capped. Approvals beyond it still need a result.
     // Actions that may have run and have no result yet.
     approved: BTreeSet<String>,
+    /// The name of the folder the turn ran in, which its prompt in the saved
+    /// chat has as well.
+    pub run: String,
     pub prompt: String,
     /// The sizes of the pictures that went with it.
     pub shown: Vec<(u32, u32)>,
@@ -164,9 +176,19 @@ pub struct Answer {
     pub tools: Vec<Step>,
     // The item ids of the steps past `STEPS`.
     unlisted: Vec<u64>,
+    // The items of the record by id, and whether each has its start and its
+    // end there.
+    items: BTreeMap<u64, bool>,
+    // How many there were by the result, which the turn's process counted.
+    numbered: Option<u64>,
+    // The same for what the user said to another agent meanwhile.
+    steered: Option<u64>,
     pub review: Option<Review>,
     /// What another agent wants to know. Only one of the two waits at once.
     pub questions: Option<Questions>,
+    // The question that was open when the user stopped the turn. Another window
+    // can have answered it, which this one looks up once the engine is gone.
+    aside: (Option<Review>, Option<Questions>),
     last_request: u64,
     receipt: Option<String>,
     // The app started it with rules that only let it read.
@@ -175,6 +197,9 @@ pub struct Answer {
     refused: bool,
     // Somebody asked for a stop, even if the turn completed first.
     stopped: bool,
+    // The user tried to stop it, and it goes on. The queue does not, and Axio
+    // answers nothing by itself.
+    unstopped: bool,
     // Why a turn that did not complete ended, in one plain line.
     pub cause: Cow<'static, str>,
     // The engine's error output after `redact`.
@@ -186,6 +211,13 @@ pub struct Answer {
     pub notice: String,
     // The tokens and estimated cost the engine reported for the turn.
     pub usage: String,
+    /// What the engine said beside the work.
+    pub news: News,
+    known: news::Known,
+    // How full the last report says that the model's window is.
+    context: Option<Fullness>,
+    // Whether this turn has sent a report, also one that says nothing.
+    counted: bool,
     // The confirmed model and level, then those the engine reports.
     pub used: String,
     root: PathBuf,
@@ -251,6 +283,13 @@ struct Flight {
     // It lasts until this window has read that far.
     goes_on: Option<u64>,
     stopped: Option<Instant>,
+    // The turn's folder says so, or this app ended the engine. Otherwise nobody
+    // could tell whether the turn still runs.
+    told: bool,
+    // Closing the window could not stop the turn.
+    unclosed: bool,
+    // Why the last try to reach it failed, and whether the user has read that.
+    unheard: Option<(&'static str, bool)>,
     // How long it may take to stop.
     grace: Duration,
     // Since when nobody could tell whether the engine of a stopped turn lives.
@@ -299,6 +338,9 @@ pub struct Agent {
     // Choices made in this chat count even when they match what it inherited.
     pub configured: bool,
     pub choice: crate::choice::Choice,
+    // The model that the default stands for, once Axio has looked. Another
+    // program can change the settings, so it is never saved.
+    default: Option<String>,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
     // The user switched web search on for this chat. Never saved, and never

@@ -1,10 +1,11 @@
 // Leaves agents at work, in each way the app can end, and starts it again.
 // Each launch is its own process. The fixture checks the files in between.
-use super::access::{answer, choose, finish, until};
+use super::access::{answer, choose, click_to_the_front, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::closing::{Agents, End};
 use crate::project::Earlier;
-use crate::runner::{answers, press};
+use crate::runner::{answers, drawn, press};
 use crate::{activity, chats, settings, turns};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -22,12 +23,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--after" => after(handle, cx).await,
         "--commands" => {
             commands(handle, cx).await;
+            tells(handle, cx).await;
             #[cfg(target_os = "linux")]
             saves_a_key(handle, cx).await;
         }
         "--ends" => ends(handle, cx).await,
         "--quit" => quit(handle, cx).await,
         "--back" => back(handle, cx).await,
+        #[cfg(unix)]
+        "--unheard" => super::unheard::run(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -101,10 +105,21 @@ fn close(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+// The app ends with its window, maybe before the script does. So only the end
+// of the window says that the script got there.
+pub(super) fn passes_once_closed(cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        cx.on_window_closed(|_, _| {
+            eprintln!("Agents passed.");
+            eprintln!("Window script completed.");
+        })
+    })
+    .detach();
+}
+
 // The window goes with the last answer, and the app with the window.
 async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
-    eprintln!("Agents passed.");
-    eprintln!("Window script completed.");
+    passes_once_closed(cx);
     for _ in 0..choice {
         list_key(handle, cx, "tab");
     }
@@ -160,8 +175,11 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // An answer covers only the turns that the question named.
     handle
         .update(cx, |app, w, _| {
-            for keep in [false, true] {
-                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w));
+            let anyway = Agents::StopOrWork(Default::default());
+            for agents in [Agents::Stop, anyway, Agents::Work] {
+                let none = Default::default();
+                let end = app.finish_closing(&none, &Default::default(), &agents, w);
+                assert_eq!(end, End::Open);
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
         })
@@ -183,7 +201,7 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 // Accepts that unsaved work is lost, and waits for the question about agents.
-async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+pub(super) async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     choose(handle, cx, choice);
     let end = Instant::now() + Duration::from_secs(3);
     loop {
@@ -403,10 +421,42 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "a switch of windows was missed"
     );
     ready(handle, cx).await;
+    // Commands covers the card, so it no longer counts as read. That
+    // must not give Latest a way to take the question off screen.
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.asked.is_some());
+            app.act(Command::Commands, w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.asked.is_none());
+            let title = "Jump to latest reply";
+            app.field.set(title, (12, "Commands"), title.len(), "", cx);
+            app.update_picker(0, w, cx);
+            assert!(matches!(
+                app.picker.as_ref().unwrap().choice(),
+                Some(Command::Chats(chats::Command::Latest))
+            ));
+            app.choose(w, cx);
+            assert!(
+                app.picker.is_some(),
+                "Latest dismissed Commands over a card"
+            );
+            assert!(!app.editor.focused(w, cx));
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
+    assert_eq!(question(handle, cx), first);
+    ready(handle, cx).await;
     // A picker or a page covers the question.
     for (over, cmd) in [
         ("a picker", Command::Commands),
-        ("a page", Command::Activity(activity::Command::List)),
+        ("Activity", Command::Activity(activity::Command::List)),
+        ("Settings", Command::Settings(settings::Command::Open)),
     ] {
         handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
         draw(handle, cx);
@@ -483,6 +533,8 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(question(handle, cx), first, "{why}");
         }
     }
+    held_tab(handle, cx).await;
+    quick_tabs(handle, cx).await;
     ready(handle, cx).await;
     focus(cx);
     for key in ["enter", "space"] {
@@ -508,16 +560,37 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(second.is_some() && second != first);
     press_approve(handle, cx, false, 1);
     assert_eq!(question(handle, cx), second, "an old press approved it");
-    // The button that had the keyboard is gone, so the prompt has it now.
-    hold(handle, cx, "enter", 0);
-    assert_eq!(question(handle, cx), second, "the button kept the keyboard");
+    // The button that had the keyboard is gone, and no click ended on it. So
+    // the conversation has the keyboard, where neither Enter answers, sends or
+    // queues anything or changes the draft.
+    let state = |cx: &AsyncApp| {
+        let of = |app: &Axio, _: &gpui::App| {
+            let chat = app.project().chat();
+            let sent = (chat.agent.history.len(), chat.follow_ups.len());
+            (app.editor.text(), sent)
+        };
+        handle.read_with(cx, of).unwrap()
+    };
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.editor.text(), "\n");
-            app.editor.raw.borrow_mut().history(false);
-            assert_eq!(app.editor.text(), "");
+            app.editor.raw.borrow_mut().insert("a draft")
         })
         .unwrap();
+    draw(handle, cx);
+    let before = state(cx);
+    assert_eq!(before.0, "a draft");
+    for key in ["enter", "shift-enter"] {
+        hold(handle, cx, key, 0);
+        assert_eq!(question(handle, cx), second, "{key} answered it");
+        assert_eq!(state(cx), before, "{key} did something");
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.transcript.focused(w, cx));
+        })
+        .unwrap();
+    super::access::clear_draft(handle, cx);
+    draw(handle, cx);
 
     focus(cx);
     cx.background_executor()
@@ -529,6 +602,71 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ready(handle, cx).await;
     click(cx, 1);
     assert_eq!(question(handle, cx), None, "the click was lost");
+}
+
+// A Tab that is held moves the keyboard once. The step after it could end on
+// another button than the one somebody counted, so the time starts again.
+async fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::runner::{down, up};
+    let focused = |cx: &mut AsyncApp| {
+        draw(handle, cx);
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.focused(cx))
+            .unwrap()
+    };
+    let counts = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.asked.as_ref().is_some_and(|it| it.ready))
+            .unwrap()
+    };
+    ready(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    let before = focused(cx);
+    down(handle, cx, "tab", false);
+    let first = focused(cx);
+    assert_ne!(first, before, "Tab moved nothing");
+    for _ in 0..3 {
+        down(handle, cx, "tab", false);
+    }
+    assert_eq!(focused(cx), first, "a held Tab moved the keyboard");
+    up(handle, cx, "tab");
+    assert!(!counts(cx), "the time did not start with the held Tab");
+    ready(handle, cx).await;
+    list_key(handle, cx, "tab");
+    assert_ne!(focused(cx), first, "the next Tab was lost");
+    assert!(!counts(cx), "the time did not start again");
+    ready(handle, cx).await;
+    list_key(handle, cx, "tab");
+    draw(handle, cx);
+    assert!(counts(cx), "a Tab alone started the time again");
+}
+
+// Tab and Shift+Tab right after it end where they began. On X11 the second can
+// look like a repeat, and leaves the keyboard on the button that approves.
+async fn quick_tabs(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    if cx.update(|cx| cx.compositor_name()) != "X11" {
+        return;
+    }
+    let first = question(handle, cx);
+    ready(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            for _ in 0..3 {
+                w.focus_next(cx);
+            }
+        })
+        .unwrap();
+    draw(handle, cx);
+    let keys = [("tab", 0, 60), ("shift-tab", 80, 140), ("enter", 350, 410)];
+    crate::runner::timed(handle, cx, &keys, |_, cx| draw(handle, cx));
+    assert_eq!(
+        question(handle, cx),
+        first,
+        "it was approved after two Tabs"
+    );
 }
 
 // A long command and one that runs another open in full, and then ask again.
@@ -699,6 +837,64 @@ async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::fs::remove_file(folder("shore").join("again.txt")).unwrap();
 }
 
+// What the helper says beside the work: which instruction file it follows and
+// that a file it wrote has changed since. Each once, and the name opens the file.
+async fn tells(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let ask = |cx: &mut AsyncApp, prompt: &str, calls: Value| {
+        script(calls);
+        handle
+            .update(cx, |app, w, cx| {
+                app.focus_editor(w, cx);
+                app.editor.raw.borrow_mut().insert(prompt);
+                app.act(Command::Turns(turns::Command::Ask), w, cx);
+                assert!(app.project().chat().agent.running());
+            })
+            .unwrap();
+    };
+    let said = |cx: &mut AsyncApp, line: &str| {
+        draw(handle, cx);
+        handle
+            .read_with(cx, |app, _| {
+                let shown = crate::transcript::blocks(app.project().chat(), false);
+                shown.iter().filter(|block| block.text() == line).count()
+            })
+            .unwrap()
+    };
+    let follows = "Following the instructions in AGENTS.md.";
+    let changed = "Changed since Axio’s last edit: ebb.txt.";
+    let [rules, file] = ["AGENTS.md", "ebb.txt"].map(|name| folder("shore").join(name));
+    std::fs::write(&rules, "Write little.\n").unwrap();
+    ask(cx, "write", json!([write("ebb.txt")]));
+    asks(handle, cx).await;
+    ready(handle, cx).await;
+    for down in [true, false] {
+        super::interaction::press_approve(handle, cx, down, 1);
+    }
+    until(handle, cx, "the approved change", |app| {
+        app.project().chat().agent.pending_review().is_none()
+    })
+    .await;
+    assert_eq!(finish(handle, cx).await, "Complete");
+    assert_eq!((said(cx, follows), said(cx, changed)), (1, 0));
+
+    std::fs::write(&file, "low\n").unwrap();
+    for prompt in ["look", "look again"] {
+        ask(cx, prompt, json!([{"text":"Low."}]));
+        assert_eq!(finish(handle, cx).await, "Complete");
+        assert_eq!((said(cx, follows), said(cx, changed)), (1, 1), "{prompt}");
+    }
+    assert!(offers(handle, cx, "./ebb.txt"));
+    handle
+        .update(cx, |app, w, cx| {
+            app.follow("./ebb.txt", w, cx);
+            assert_eq!(app.document.text().trim(), "low");
+        })
+        .unwrap();
+    for file in [rules, file] {
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
 // Only where the key goes to the trial's own data folder. Elsewhere it would
 // reach the user's key store.
 #[cfg(target_os = "linux")]
@@ -820,8 +1016,11 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     answer(handle, cx, 0).await;
     assert!(!answered(), "Cancel applied it");
 
-    // Going on approves only what comes after it.
-    choose(cx, Command::Turns(turns::Command::GoOn(turn)));
+    // Going on approves only what comes after it. The chat offers it, not the
+    // open part.
+    let open = |open| Command::Turns(turns::Command::ReviewAction(turn, request, open));
+    choose(cx, open(false));
+    clicks_on_links(handle, cx).await;
     assert!(!asked_again(cx) && !answered(), "going on applied it");
     handle
         .read_with(cx, |app, _| {
@@ -829,6 +1028,7 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
 
+    choose(cx, open(true));
     ready(handle, cx).await;
     press(cx);
     answer(handle, cx, 1).await;
@@ -845,6 +1045,75 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::fs::remove_dir_all(&dir).unwrap();
     draw(handle, cx);
     eprintln!("Part of a change passed.");
+}
+
+// Both links stand side by side under a turn that waits. The click that brings
+// the window back never goes on without asking. Stop never waits for another.
+async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use gpui::EntityInputHandler;
+    let link = |cx: &mut AsyncApp, words: &str| {
+        // The keyboard goes back from the last link and brings each into view.
+        let (view, at) = handle
+            .read_with(cx, |app, _| {
+                let chosen = || {
+                    let text = app.transcript.raw.borrow();
+                    (text.text[text.range()] == *words)
+                        .then(|| text.text[..text.range().start].encode_utf16().count() + 2)
+                };
+                app.transcript.enter(false);
+                while chosen().is_none() {
+                    assert!(app.transcript.step(false), "no link: {words}");
+                }
+                (app.transcript.view.clone(), chosen().unwrap())
+            })
+            .unwrap();
+        draw(handle, cx);
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                view.update(cx, |pane, cx| {
+                    let place = pane.bounds_for_range(at..at, Default::default(), w, cx);
+                    place.expect("a link out of view").center()
+                })
+            })
+            .unwrap()
+    };
+    let alone = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.project().chat().agent.alone())
+            .unwrap()
+    };
+    let (go_on, stop) = ("Go on without asking", "Stop");
+    for marked in [true, false] {
+        let at = link(cx, go_on);
+        click_to_the_front(handle, cx, at, marked);
+        // A link is followed a moment later.
+        let moment = std::time::Duration::from_millis(100);
+        cx.background_executor().timer(moment).await;
+        assert!(!alone(cx), "a click to the front went on without asking");
+        for place in [None, Some("stop"), Some("stop-head")] {
+            // The header has its own only while the chat is covered.
+            let covers = |cx: &mut AsyncApp, covered| {
+                handle
+                    .update(cx, |app, _, _| app.work_mut().expanded = covered)
+                    .unwrap();
+            };
+            covers(cx, place == Some("stop-head"));
+            let at = match place {
+                None => link(cx, stop),
+                Some(id) => drawn(handle, cx, &id.into()).expect(id).center(),
+            };
+            click_to_the_front(handle, cx, at, marked);
+            let what = format!("the question before a stop, clicked at {place:?}");
+            until(handle, cx, &what, |app| app.confirming).await;
+            answer(handle, cx, 0).await;
+            covers(cx, false);
+        }
+    }
+    let at = link(cx, go_on);
+    super::interaction::click(handle, cx, at, 1);
+    let goes_on = |app: &Axio| app.project().chat().agent.alone();
+    until(handle, cx, "the turn that goes on", goes_on).await;
+    draw(handle, cx);
 }
 
 // Started with the project, after a crash while its turn worked alone.
@@ -1012,7 +1281,9 @@ async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().insert("");
         })
         .unwrap();
-    press(handle, cx, "stop");
+    // The click that brings the window back is enough for Stop.
+    let stop = drawn(handle, cx, &"stop".into()).expect("no Stop").center();
+    click_to_the_front(handle, cx, stop, true);
     answer(handle, cx, 1).await;
     assert_eq!(finish(handle, cx).await, "Stopped");
     // The button that was clicked went with the turn.

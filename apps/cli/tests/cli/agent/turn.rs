@@ -241,6 +241,11 @@ fn a_whole_turn_leaves_exactly_this_record() {
     for at in [0, place] {
         events[at]["session"] = "SESSION".into();
     }
+    let program = json!(file(&w.0.join("bin"), "claude"));
+    assert_eq!(events[1]["program"], program);
+    assert_eq!(events[1]["started"], json!([program]));
+    events[1]["program"] = "PROGRAM".into();
+    events[1]["started"] = json!(["PROGRAM"]);
     let record: Vec<String> = events.iter().map(Value::to_string).collect();
     let golden = include_str!("../../fixtures/agent-record.jsonl");
     let golden: Vec<&str> = golden.lines().collect();
@@ -522,4 +527,30 @@ fn axio_reports_the_omitted_warnings_in_its_own_notice() {
     assert!(shown[..5].iter().all(|v| v["axio"] != true));
     assert_eq!(shown[5]["text"], "Codex sent more warnings.");
     assert_eq!(shown[5]["axio"], true);
+}
+
+#[test]
+fn an_agent_that_ends_before_it_got_the_message_is_told_as_such() {
+    let greeted = vec![codex::call("initialize")];
+    let asked = vec![claude::prompt()];
+    let middle = "in the middle of the turn";
+    for (program, script, state, words) in [
+        (
+            "codex",
+            greeted,
+            "not_arrived",
+            "before it got your message",
+        ),
+        ("codex", codex::open(), "arrived", middle),
+        ("claude", asked, "unknown", middle),
+    ] {
+        let w = Workspace::new();
+        let script = [script, vec![json!({"die": true})]].concat();
+        let events = run(&w, program, "review", &script);
+        let end = result(&events);
+        let error = end["error"].as_str().unwrap();
+        assert_eq!(end["cause"], "crashed", "{end}");
+        assert_eq!(of(&events, "agent.delivery")[0]["state"], state, "{end}");
+        assert!(error.ends_with(&format!(" ended {words}.")), "{error}");
+    }
 }

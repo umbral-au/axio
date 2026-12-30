@@ -529,9 +529,14 @@ ORC-029 is about coding agents that are not Axio's own.
   1. Desktop can ask which agents can run here, and what is missing for one
      that cannot. Listing and sending skip the project, enclosing
      repositories and their linked checkouts, including links through
-     them. Opening home itself still permits the person's own programs. Launchers inherit
-     the filtered search path. A dialogue starts only after a successful
-     version check.
+     them. Opening home itself still permits the person's own programs. For
+     a launcher of Volta, asdf or mise, Axio starts the program that it
+     stands for in the home folder, and refuses it if none can be found. The
+     same holds for the Node of an agent that npm installed. One that Volta
+     installed and that needs Node is refused, as Axio does not ask with
+     which Node it was installed. All of them inherit the filtered search
+     path. A dialogue starts only after a successful version check, with the
+     files that were checked. The turn's record names them.
   2. A turn's record holds the agent's replies, steps, plan, questions and
      limits, and ends with a result. Codex warnings appear as plain notices
      beside the answer. A failed turn names its cause and the next step.
@@ -543,12 +548,15 @@ ORC-029 is about coding agents that are not Axio's own.
      hooks. Managed policy can still run hooks. Read only also disables
      shell commands in custom skills and omits built-in Git instructions.
      One that works without asking ends when no window follows it and the
-     user had not let it work on.
+     user had not let it work on. A second try of an action always waits for
+     the user, also there.
   4. No `AXIO_*` variable reaches the agent, and no known credential in
      what it says reaches the record or the session log.
   5. However a turn ends, nothing that the agent was seen to start keeps
      running, also what has a process group of its own. When Axio is killed
-     at any step, this holds for the agent and its group.
+     at any step, this holds for the agent and its group. On macOS and
+     Linux, Desktop then says that a command of the agent may still be
+     running.
   6. After a crash the session log tells whether a message or an action got
      through or that nobody knows, and Axio repeats neither by itself. The
      next turn goes on with the agent's own conversation.
@@ -574,19 +582,26 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_version_comes_from_the_agents_own_line_on_standard_output`,
   `a_version_on_standard_error_cannot_start_a_turn`,
   `a_failed_version_command_cannot_start_a_dialogue` and
-  `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
+  `the_middle_of_a_link_chain_must_stay_outside_the_project`, `checkouts.rs`
+  for the layouts of a repository and `launchers.rs` for launchers, with
+  made-up managers only; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
   `a_codex_warning_reaches_the_turn_as_a_notice_only`,
   `axio_reports_the_omitted_warnings_in_its_own_notice`,
-  `settings_warnings_are_quoted_once_without_configuration_details` and
+  `settings_warnings_are_quoted_once_without_configuration_details`,
+  `an_agent_that_ends_before_it_got_the_message_is_told_as_such` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
   `only_read_only_turns_override_the_git_instructions_setting`,
   `a_turn_that_may_only_read_declines_every_request_unseen`,
-  `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on` and
-  `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
+  `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on`,
+  `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`,
+  `a_second_try_waits_for_a_person_after_the_window_left` and, in the
+  window, `a_second_try_always_waits_for_the_user`;
   4 `turn.rs`, `a_cut_warning_drops_the_entire_last_word_before_filtering` and
   `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
-  `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
+  `a_crash_of_the_turn_leaves_nothing_running`, and in Desktop
+  `a_turn_that_ends_without_its_own_report_says_what_may_still_run` and
+  `an_engine_ended_by_force_says_what_another_agent_may_have_left`; 6 `kept.rs`; 7
   `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
   tests there that name what only Unix has. No turn with a real agent is
   recorded. Of statement 9, Desktop shows a turn and what came of it, also
@@ -599,8 +614,10 @@ ORC-029 is about coding agents that are not Axio's own.
   It also shows what such an agent asks to do, and hands it a yes, a no or a
   note. The user can also answer questions with choices and their own
   words or decline to answer. See `apps/desktop/tests/window/other_agents.rs`
-  and `apps/desktop/src/agent/questions.rs`. A question still waits after a
-  restart. See
+  and `apps/desktop/src/agent/questions.rs`. Once a question is answered or
+  gone, `apps/desktop/tests/window/keyboard.rs` checks that the next key
+  changes neither the draft nor an open file and runs nothing in the
+  terminal. A question still waits after a restart. See
   `a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped`
   in `apps/desktop/src/meanwhile.rs`. Only the window trial offers the
   list from statement 1. See `apps/desktop/tests/window/agent_choice.rs`

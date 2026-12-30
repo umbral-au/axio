@@ -37,7 +37,7 @@ impl Log {
             Error::OtherAgent(Some(name)) => crate::session::belongs(&name),
             error => format!("Could not open the chat: {error}."),
         };
-        let store = Store::locate().map_err(|error| failed(error.into()))?;
+        let store = crate::chats().map_err(|error| failed(error.into()))?;
         let project = project.to_string_lossy();
         let owner = session::Agent {
             id: agent.id.clone(),
@@ -46,7 +46,7 @@ impl Log {
         };
         let mut conversation = None;
         let mut earlier = None;
-        let writer = match folder.session() {
+        let mut writer = match folder.session() {
             None => store
                 .create_for_agent(None, &project, &owner)
                 .map_err(failed)?,
@@ -62,6 +62,7 @@ impl Log {
                 writer
             }
         };
+        writer.of_run(folder.id());
         Ok(Log {
             store,
             writer,
@@ -260,6 +261,7 @@ mod tests {
             reads: Vec::new(),
             model: None,
             pictures: Vec::new(),
+            run: None,
         }
     }
 

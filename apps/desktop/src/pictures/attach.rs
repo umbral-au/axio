@@ -119,6 +119,15 @@ impl Axio {
         can
     }
 
+    /// Puts the pictures that the user pasted into the chat on screen. The next
+    /// command can come before the text says that it changed.
+    pub(crate) fn take_pasted(&mut self, cx: &mut Context<Self>) {
+        let pasted = self.editor.take_pictures(cx);
+        if !pasted.is_empty() {
+            self.add_pictures(pasted, cx);
+        }
+    }
+
     pub fn add_pictures(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
         cx.notify();
         if !self.can_add_pictures() {
@@ -159,13 +168,17 @@ impl Axio {
     }
 
     // The draft can have moved to another chat, or be gone.
-    fn settle_picture(&mut self, place: &Arc<()>, picture: Result<Picture, String>) {
+    pub(crate) fn settle_picture(&mut self, place: &Arc<()>, picture: Result<Picture, String>) {
         let here = self.project().chat().pictures.holds(place).is_some();
         let chats = self.projects.iter_mut().flat_map(|p| &mut p.work.chats);
         let mut trays = chats.map(|chat: &mut Chat| &mut chat.pictures);
         let Some((tray, at)) = trays.find_map(|t| t.holds(place).map(|at| (t, at))) else {
             return;
         };
+        if here {
+            // It can end before a frame showed that it was on its way.
+            self.send_key.came();
+        }
         match picture {
             Err(why) => {
                 tray.settle(at, None);

@@ -206,9 +206,20 @@ pub struct Document {
     pub anchor: usize,
     pub caret: usize,
     pub stamp: u64,
+    // Losing focus invalidates the draft stamp, but does not select words.
+    pub selected_at: u64,
     pub revision: u64,
     pub pending_base: Option<String>,
     pub marked: Option<Range<usize>>,
+    /// A word that was being composed has just ended. The key that ended it can
+    /// still be on its way.
+    pub ended: bool,
+    /// The system marked no text at all. The key that made it do so follows.
+    pub begins: bool,
+    /// Keys that make one letter have begun, and nothing shows it yet.
+    unseen: bool,
+    // The key that went down last writes its own text.
+    types: bool,
     pub prompts: Vec<String>,
     distance: usize,
     history: History,
@@ -223,6 +234,30 @@ pub struct Document {
 }
 
 impl Document {
+    /// A key goes down, with the text that it writes. The system hands that
+    /// text over right after it.
+    pub fn key_down(&mut self, text: Option<&str>) {
+        // An input method can commit a single byte as if a key had written it.
+        self.types = text.is_some_and(|text| self.marked.is_none() || text.len() > 1);
+        self.ended = false;
+        self.unseen = std::mem::take(&mut self.begins) && text.is_none();
+    }
+
+    /// Whether the key that comes next may be the one that ended a word. The
+    /// one that breaks off a letter nobody saw counts too, once.
+    pub fn ends_word(&mut self) -> bool {
+        std::mem::take(&mut self.unseen) || self.ended
+    }
+
+    /// The system has changed the text or the mark on it. True if that ended a
+    /// word, unless a key of its own did.
+    pub fn composed(&mut self, was_marked: bool) -> bool {
+        let types = std::mem::take(&mut self.types);
+        let ended = was_marked && self.marked.is_none() && !types;
+        self.ended |= ended;
+        ended
+    }
+
     pub fn editable(&self) -> bool {
         !matches!(self.mode, 2 | 9 | 13)
     }
@@ -243,6 +278,7 @@ impl Document {
         self.anchor = a;
         self.caret = b;
         self.stamp += 1;
+        self.selected_at = self.stamp;
         self.reveal = true;
         self.distance = 0;
     }

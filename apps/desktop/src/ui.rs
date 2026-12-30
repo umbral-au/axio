@@ -3,12 +3,13 @@ pub(crate) mod activity;
 pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod buttons;
+mod card;
 mod changes_view;
 mod conversation;
 mod dock;
 mod head;
 mod icons;
-mod messages;
+pub(crate) mod messages;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
@@ -20,15 +21,16 @@ pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
 pub(crate) use buttons::{button, button_in};
 use buttons::{face, row_action};
+pub(crate) use card::Card;
 use gpui::{
-    AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, rgb,
+    AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
+    WindowControlArea, canvas, div, rgb,
 };
 pub(crate) use icons::{Icon, icon};
 use messages::Said;
 use parts::diff_colors;
 pub(crate) use parts::{column, dot, drag, input, mark, mono_family, muted, name, row};
-use room::{CHROME, Fit, PROMPT_CHROME, Rows, chat_layout};
+use room::{CHROME, Fit, Heading, PROMPT_CHROME, Rows, chat_layout};
 pub(crate) use room::{clamp_height, dock_width, sidebar_width, terminal_height};
 pub(crate) use sidebar::{chat_names, page_row};
 use terminal::terminal_cell;
@@ -44,6 +46,19 @@ pub(crate) fn in_front(window: &Window) -> bool {
     #[cfg(not(feature = "navigation-trial"))]
     let front = Window::is_window_active;
     front(window)
+}
+
+/// Whether a press only brings the window to the front. Windows sends it before
+/// it says that the window is there.
+pub(crate) fn brings_to_front(press: &MouseDownEvent, window: &Window) -> bool {
+    press.first_mouse || !in_front(window)
+}
+
+/// Keeps such a press from what is under the pointer, which nobody chose.
+pub(crate) fn only_to_front(press: &MouseDownEvent, window: &mut Window, cx: &mut App) {
+    if brings_to_front(press, window) {
+        cx.stop_propagation();
+    }
 }
 
 /// Runs `then` when the window comes to the front or goes behind another one.
@@ -65,6 +80,8 @@ impl Render for Axio {
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
+        self.send_key
+            .keyboard(self.editor.focused(window, cx), self.waits_for_more());
         if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
@@ -75,6 +92,7 @@ impl Render for Axio {
         self.watch_agents(window, cx);
         self.await_click(window, cx);
         self.await_offer(window, cx);
+        self.watch_settings(window);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);
         self.sync_transcript();
@@ -106,6 +124,27 @@ impl Render for Axio {
         };
         let composer =
             chat_visible && self.index != 0 && !self.work().expanded && self.page.is_none();
+        // First, so that a confirmation in the header takes no room from a
+        // question. A question or a plan that shows leaves the header its height.
+        let near = composer && self.picker.is_none();
+        // The link that was pressed shows a copy, so its text takes no room.
+        let linked = self.copied().is_some();
+        let heading = if rows.notice && !linked {
+            let rest = Rows {
+                notice: false,
+                ..rows
+            };
+            let fit = Fit::new(viewport.height, self.work().panel, false, prompt.1, rest);
+            let marks = usize::from(self.unsaved()) + usize::from(self.shell_runs());
+            self.heading(space, fit.head, marks, window)
+        } else {
+            None
+        };
+        let above = rows.in_heading(
+            near && self.project().chat().has_messages(),
+            self.notice.offers,
+            heading.is_some() || linked,
+        );
         let card = self.question(chat_width, cx).filter(|(_, height)| {
             let rows = Rows {
                 question: *height,
@@ -121,6 +160,7 @@ impl Render for Axio {
             questions::height(it, turn::question_width(chat_width), space, scale)
         });
         self.show_words(form.is_some(), window, cx);
+        self.follow_card(window, cx);
         rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
         // A question needs the room more, and so does the conversation.
@@ -187,23 +227,56 @@ impl Render for Axio {
         } else {
             p.chat().label()
         };
+        // Keep the spoken confirmation. Its visible label lives on the link.
+        let copied = self.copied().filter(|_| above);
+        self.transcript.copied(copied);
+        let heading = heading.filter(|_| above);
         let mut head = self.head(fit.head, cx).child(
             drag()
                 .pl(px(6.))
                 .gap(px(7.))
                 // New chats all have the same title.
-                .when(self.index != 0 && area >= px(580.) * scale, |s| {
-                    let project = project_label(&self.projects, self.index);
-                    s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
-                        .child(muted("/"))
+                .when(
+                    self.index != 0
+                        && heading.is_none_or(|it| it.project)
+                        && area >= px(580.) * scale,
+                    |s| {
+                        let project = project_label(&self.projects, self.index);
+                        s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
+                            .child(muted("/"))
+                    },
+                )
+                .when(heading.is_none_or(|it| it.title), |s| {
+                    s.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
                 })
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                ),
+                .when(copied.is_some(), |s| {
+                    s.child(
+                        div()
+                            .id("notice-text")
+                            .role(Role::Status)
+                            .aria_label(self.notice.text.clone())
+                            .absolute()
+                            .size(px(0.)),
+                    )
+                })
+                .when_some(heading, |s, it| {
+                    s.child(
+                        self.status()
+                            .flex_shrink_0()
+                            .max_w(it.width)
+                            .max_h(fit.head - px(Heading::MARGIN))
+                            .px(px(Heading::PAD.0))
+                            .py(px(Heading::PAD.1))
+                            .line_height(type_size(Heading::LINE))
+                            .rounded(px(7.)),
+                    )
+                }),
         );
         if self.index != 0 {
             head = head
@@ -257,9 +330,7 @@ impl Render for Axio {
                     .when(matches!(p.dock, Some(Dock::Files | Dock::Editor)), |s| {
                         s.bg(SURFACE_SELECTED)
                     })
-                    .when(p.buffers.values().any(project::Buffer::dirty), |s| {
-                        s.child(dot(STATUS_INFO_FG))
-                    }),
+                    .when(self.unsaved(), |s| s.child(dot(STATUS_INFO_FG))),
                 )
                 .child(
                     button(
@@ -283,9 +354,7 @@ impl Render for Axio {
             )
             .aria_toggled(on(p.work.panel))
             .when(p.work.panel, |s| s.bg(SURFACE_SELECTED))
-            .when(!p.work.panel && p.work.terminals.running(), |s| {
-                s.child(dot(STATUS_SUCCESS_FG))
-            }),
+            .when(self.shell_runs(), |s| s.child(dot(STATUS_SUCCESS_FG))),
         );
         let tools = row()
             .flex_shrink_0()
@@ -363,8 +432,7 @@ impl Render for Axio {
             });
         // Beside the composer a message takes its height from the conversation.
         // The buttons stay where they are, also for a second press.
-        let near = composer && self.picker.is_none();
-        let mut said = Some(self.messages(&fit, near, cx));
+        let mut said = Some(self.messages(&fit, near, rows.notice, cx));
         // Stretch the columns to the row and clip them. Centring let a tall
         // transcript grow past both edges, over the header and the terminal.
         let content = div()
@@ -400,7 +468,7 @@ impl Render for Axio {
         let mut grid = None;
         let open = self.page.as_ref();
         if let Some(open) = open {
-            head = self.page_head(open, fit.head, cx);
+            head = self.page_head(open, fit.head, window, cx);
         }
         let page = column()
             .flex_1()
@@ -420,8 +488,9 @@ impl Render for Axio {
             })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
             .when_some(open.filter(|_| self.picker.is_none()), |d, open| {
-                d.child(match open.page {
+                d.child(match &open.page {
                     Page::Activity => self.activity_page(open, window, cx),
+                    Page::Settings(state) => self.settings_view(open, state, space, window, cx),
                 })
             })
             // Above the terminal, because the shell keeps Tab once it has focus.
@@ -591,20 +660,10 @@ impl Render for Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
-                if !question::pressed_anew(cx) {
-                    return;
-                }
-                app.choose(window, cx);
+                app.once(prompt::send_key::Once::Choose, window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
-                app.update_picker(0, window, cx);
-                if let Some(cmd) = app
-                    .picker
-                    .as_ref()
-                    .and_then(crate::picker::Picker::prioritize)
-                {
-                    app.act(cmd, window, cx);
-                }
+                app.once(prompt::send_key::Once::MakeNext, window, cx);
             }))
             .on_action(cx.listener(|app, _: &RemoveFollowUp, window, cx| {
                 app.update_picker(0, window, cx);
@@ -622,7 +681,7 @@ impl Render for Axio {
             }))
             .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
             .on_action(handle!(CancelField, Command::CancelField))
-            .on_action(handle!(AskAgent, Command::Turns(turns::Command::Ask)))
+            .map(|view| Self::hear_ask(view, cx))
             .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
             .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
             .on_action(handle!(Save, Command::Files(files::Command::Save)))
@@ -681,11 +740,11 @@ impl Render for Axio {
             .on_action(handle!(Reload, Command::Files(files::Command::Reload)))
             .on_action(handle!(FocusChat, Command::Prompt(prompt::Command::Draft)))
             .on_action(handle!(FocusFile, Command::Files(files::Command::Focus)))
-            .on_action(cx.listener(|app, _: &FocusNext, window, cx| {
-                app.act(Command::Step(true), window, cx)
-            }))
+            .on_action(
+                cx.listener(|app, _: &FocusNext, window, cx| app.step_with_tab(true, window, cx)),
+            )
             .on_action(cx.listener(|app, _: &FocusPrevious, window, cx| {
-                app.act(Command::Step(false), window, cx)
+                app.step_with_tab(false, window, cx)
             }))
             .on_action(cx.listener(|app, _: &NextRegion, window, cx| {
                 app.act(Command::Region(true), window, cx)

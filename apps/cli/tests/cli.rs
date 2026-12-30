@@ -880,6 +880,7 @@ fn json_events_are_keyed_by_item_and_end_with_a_result() {
     assert_eq!(result["exit_code"], 0);
     assert_eq!(result["text"], "Done.\n");
     assert_eq!(result["steps"], 4);
+    assert_eq!(result["items"], items.len());
     assert_eq!(result["provider"], "script");
     assert_eq!(result["model"], Value::Null);
     assert_eq!(result["usage"], Value::Null);

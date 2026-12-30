@@ -316,6 +316,136 @@ fn tokens_are_those_of_the_whole_turn() {
 }
 
 #[test]
+fn the_window_is_that_of_the_model_whose_tokens_are_counted() {
+    let told = |script: &mut Script| {
+        let events = script.take();
+        let mut read = events.iter().rev().filter_map(|event| match event {
+            Event::Usage(usage) => usage.context.map(|it| (it.used, it.window)),
+            _ => None,
+        });
+        read.next()
+    };
+    let count = |message: &str, model: Option<&str>, tokens: u64| {
+        let mut begun = uses_tokens(message, json!({ "input_tokens": tokens }));
+        if let Some(model) = model {
+            begun["event"]["message"]["model"] = model.into();
+        }
+        begun
+    };
+    let done = |windows: Value| {
+        let mut end = ends();
+        end["modelUsage"] = windows;
+        end
+    };
+    let two = json!({ "large": { "contextWindow": 1_000_000 },
+        "small": { "contextWindow": 200_000 } });
+    // Another model of the same turn can have a larger window.
+    let mut script = resuming("old");
+    script.send("go", Access::Review);
+    script.hear(count("m1", Some("large"), 5));
+    script.hear(count("m2", Some("small"), 160_000));
+    script.hear(done(two.clone()));
+    assert_eq!(told(&mut script), Some((160_000, Some(200_000))));
+    // The next turn begins with the same one, and goes on with the other.
+    script.send("go on", Access::Review);
+    script.take();
+    script.hear(count("m3", Some("small"), 170_000));
+    assert_eq!(told(&mut script), Some((170_000, Some(200_000))));
+    script.hear(count("m4", Some("large"), 170_001));
+    assert_eq!(told(&mut script), Some((170_001, None)));
+    script.hear(done(two.clone()));
+    assert_eq!(told(&mut script), Some((170_001, Some(1_000_000))));
+
+    for (model, windows, window) in [
+        (Some("medium"), two.clone(), None),
+        (None, two.clone(), None),
+        (
+            None,
+            json!({ "small": { "contextWindow": 200_000 } }),
+            Some(200_000),
+        ),
+        (Some("small"), json!({ "small": {} }), None),
+        // A name can end in the size of the window.
+        (
+            Some("small"),
+            json!({ "small[1m]": { "contextWindow": 1_000_000 },
+            "tiny": { "contextWindow": 200_000 } }),
+            Some(1_000_000),
+        ),
+        (
+            Some("small"),
+            json!({ "small[1m]": { "contextWindow": 1_000_000 },
+            "small": { "contextWindow": 200_000 } }),
+            None,
+        ),
+    ] {
+        let mut script = resuming("old");
+        script.send("go", Access::Review);
+        script.hear(count("m1", model, 90));
+        script.hear(done(windows.clone()));
+        assert_eq!(told(&mut script), Some((90, window)), "{model:?} {windows}");
+    }
+}
+
+#[test]
+fn a_message_without_an_id_leaves_open_how_full_it_is() {
+    let begins = |id: Option<&str>, model: Option<&str>, tokens: u64| {
+        let mut begun = uses_tokens("", json!({ "input_tokens": tokens }));
+        begun["event"]["message"]["id"] = json!(id);
+        begun["event"]["message"]["model"] = json!(model);
+        begun
+    };
+    let small = json!({ "small": { "contextWindow": 200_000 } });
+    let mut two = small.clone();
+    two["large"] = json!({ "contextWindow": 1_000_000 });
+    let ended = |script: &mut Script, windows: &Value| {
+        let mut end = ends();
+        end["modelUsage"] = windows.clone();
+        script.hear(end);
+        let events = script.take();
+        let mut read = events.iter().rev().filter_map(|event| match event {
+            Event::Usage(usage) => Some(usage.context.map(|it| (it.used, it.window))),
+            _ => None,
+        });
+        read.next().unwrap()
+    };
+    // The model can also be named only after the tokens. The one of the turn
+    // before is never meant.
+    for (id, model, context) in [
+        (None, Some("large"), None),
+        (None, None, None),
+        (Some("m2"), Some("large"), Some((160_000, Some(1_000_000)))),
+        (Some("m2"), None, Some((160_000, None))),
+    ] {
+        let mut script = resuming("old");
+        script.send("go", Access::Review);
+        script.hear(begins(Some("m1"), Some("small"), 5));
+        assert_eq!(ended(&mut script, &two), Some((5, Some(200_000))));
+        script.send("go on", Access::Review);
+        script.hear(begins(id, None, 160_000));
+        let mut whole = says("", json!({ "type": "text", "text": "Done." }));
+        whole["message"]["id"] = json!(id);
+        whole["message"]["usage"] = json!({ "input_tokens": 160_000 });
+        whole["message"]["model"] = json!(model);
+        script.hear(whole);
+        assert_eq!(ended(&mut script, &two), context, "{id:?} {model:?}");
+    }
+
+    // Nobody knows where one ends and the next begins, until one has an id.
+    for windows in [&two, &small] {
+        let mut script = resuming("old");
+        script.send("go", Access::Review);
+        script.hear(begins(None, Some("large"), 160_000));
+        script.hear(begins(None, Some("small"), 10_000));
+        assert_eq!(ended(&mut script, windows), None);
+        script.send("go on", Access::Review);
+        script.hear(begins(None, Some("large"), 160_000));
+        script.hear(begins(Some("m3"), Some("small"), 20_000));
+        assert_eq!(ended(&mut script, windows), Some((20_000, Some(200_000))));
+    }
+}
+
+#[test]
 fn a_cost_is_told_only_if_it_is_that_of_the_turn() {
     let costs_before = |script: &mut Script, waiting: u64| {
         let mut end = ends_before(waiting);

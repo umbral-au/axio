@@ -1,6 +1,8 @@
 //! Claude Code's `stream-json` protocol: one JSON object per line, with
 //! requests for permission and interrupts as `control_request`s.
 
+mod usage;
+
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -17,6 +19,7 @@ use crate::{
     steps::Steps,
     text::{clean, exact, exact_file, exact_line, outside, paths, places},
 };
+use usage::window_of;
 
 /// Modes that let more happen without a question than was agreed to.
 const LOOSER: [&str; 4] = ["acceptEdits", "auto", "dontAsk", "bypassPermissions"];
@@ -91,6 +94,10 @@ pub(crate) struct ClaudeCode {
     spent: [u64; 3],
     before: [u64; 3],
     counted: String,
+    /// The model of that message, and of the one that says how full the
+    /// conversation is. Another model can have another window.
+    by: Option<String>,
+    filled_by: Option<String>,
     /// Whether a result came, after which the next can hold its cost too.
     had_result: bool,
     /// How the turn ends if nothing that waits to be read is read any more.
@@ -147,6 +154,8 @@ impl ClaudeCode {
             spent: [0; 3],
             before: [0; 3],
             counted: String::new(),
+            by: None,
+            filled_by: None,
             had_result: false,
             held: None,
             over: None,
@@ -231,12 +240,7 @@ impl ClaudeCode {
         self.spoke = false;
         self.refused = None;
         self.signed_out = false;
-        self.usage = Usage {
-            context: self.usage.context,
-            ..Usage::default()
-        };
-        (self.spent, self.before) = ([0; 3], [0; 3]);
-        self.counted.clear();
+        self.count_anew();
     }
 
     /// Notices a turn that nobody asked for.
@@ -372,11 +376,11 @@ impl ClaudeCode {
                 self.message = some(&event["message"]["id"]);
                 self.part = 0;
                 let message = text(&event["message"]["id"]);
-                self.used(&message, &event["message"]["usage"], out);
+                self.used(&message, &event["message"], out);
             }
             Some("message_delta") => {
                 let message = self.message.clone().unwrap_or_default();
-                self.used(&message, &event["usage"], out);
+                self.used(&message, event, out);
             }
             Some("content_block_start") => self.part = number(&event["index"]).unwrap_or(0),
             Some("content_block_delta") => {
@@ -431,37 +435,7 @@ impl ClaudeCode {
                 _ => {}
             }
         }
-        self.used(&id, &message["usage"], out);
-    }
-
-    /// Takes in what one message used, which is said several times and only
-    /// grows until it is done.
-    fn used(&mut self, message: &str, usage: &Value, out: &mut Output) {
-        if self.counted != message {
-            self.counted = message.into();
-            self.before = self.spent;
-        }
-        let field = |name: &str| number(&usage[name]).unwrap_or(0);
-        let cached = field("cache_read_input_tokens");
-        let fresh = field("input_tokens").saturating_add(field("cache_creation_input_tokens"));
-        let now = [fresh.saturating_add(cached), cached, field("output_tokens")];
-        let was = self.spent;
-        self.spent = std::array::from_fn(|at| was[at].max(self.before[at].saturating_add(now[at])));
-        if self.spent == was {
-            return;
-        }
-        let [input, cached, output] = self.spent;
-        self.usage = Usage {
-            input: Some(input),
-            cached: Some(cached),
-            output: Some(output),
-            context: Some(Context {
-                used: (input - self.before[0]).saturating_add(output - self.before[2]),
-                window: self.usage.context.and_then(|it| it.window),
-            }),
-            ..self.usage
-        };
-        out.events.push(Event::Usage(self.usage));
+        self.used(&id, message, out);
     }
 
     fn tool(&mut self, block: &Value, from: Option<Helper>, out: &mut Output) {
@@ -713,10 +687,10 @@ impl ClaudeCode {
         let first = !std::mem::replace(&mut self.had_result, true) && self.resume.is_none();
         let cost = message["total_cost_usd"].as_f64().filter(|_| first);
         self.usage.reported_cost = cost.filter(|it| it.is_finite() && *it >= 0.);
-        let models = message["modelUsage"].as_object().into_iter().flatten();
-        let window = models.filter_map(|(_, it)| number(&it["contextWindow"]));
-        if let (Some(context), Some(window)) = (&mut self.usage.context, window.max()) {
-            context.window = Some(window);
+        if let (Some(context), Some(models)) =
+            (&mut self.usage.context, message["modelUsage"].as_object())
+        {
+            context.window = window_of(self.filled_by.as_deref(), models);
         }
         if self.usage != Usage::default() {
             out.events.push(Event::Usage(self.usage));

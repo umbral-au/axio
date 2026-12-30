@@ -6,18 +6,25 @@ pub mod deletion;
 pub mod editor;
 pub mod history;
 pub mod interaction;
+mod keyboard;
 pub mod launch;
+mod message_box;
 pub mod notify;
 pub mod other_agents;
 pub mod pictures;
 pub mod place;
+#[cfg(not(axio_appkit))]
+mod presses;
 pub mod pull_requests;
 mod quit;
 mod reopen;
 mod resume;
+mod settings_page;
 pub mod sign_in;
 pub mod tables;
 pub mod traces;
+#[cfg(unix)]
+mod unheard;
 mod voice_settings;
 pub mod worktree_removal;
 pub mod worktree_setup;
@@ -38,6 +45,14 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         match option {
             "--test-traces" => traces::run(handle, cx).await,
             "--test-interaction" => quit::interact(handle, target, cx).await,
+            "--test-keyboard" | "--test-keyboard-presses" => {
+                keyboard::run(handle, option, target, cx).await
+            }
+            "--test-other-agent" => {
+                message_box::run(handle, target, cx).await;
+                other_agents::run(handle, target, cx).await;
+                notify::run(handle, cx).await;
+            }
             #[cfg(feature = "voice-local")]
             "--test-voice-settings" => voice_settings(handle, cx).await,
             "--test-quit" | "--test-after-quit" => quit::run(handle, option, cx).await,
@@ -45,6 +60,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-resume-all" => history::resume_all(handle, cx).await,
             "--test-resume" | "--test-resume-chat" => resume::run(handle, option, cx).await,
             "--test-history" => history::run(handle, cx).await,
+            #[cfg(not(axio_appkit))]
+            "--test-presses" => presses::run(handle, cx).await,
             "--test-access" => access::run(handle, cx).await,
             "--test-changes" => changes::run(handle, cx).await,
             "--test-agent-choice" => agent_choice::run(handle, cx).await,

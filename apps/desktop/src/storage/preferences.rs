@@ -17,6 +17,7 @@ struct Preferences {
     wait: bool,
     space: bool,
     symbols: bool,
+    new_line: bool,
     spelling: Spelling,
 }
 
@@ -31,6 +32,7 @@ impl Preferences {
         doc["wait"] = json!(self.wait);
         doc["space_key"] = json!(self.space);
         doc["symbols"] = json!(self.symbols);
+        doc["return_new_line"] = json!(self.new_line);
         doc["spelling"] = json!(spelling_name(self.spelling));
         doc
     }
@@ -50,6 +52,7 @@ impl Preferences {
             wait: doc["wait"].as_bool()?,
             space: newer("space_key")?,
             symbols: newer("symbols")?,
+            new_line: newer("return_new_line")?,
             spelling: match doc.get("spelling") {
                 None => Spelling::default(),
                 Some(name) => SPELLINGS.iter().find(|(_, n)| name == n)?.0,
@@ -89,7 +92,7 @@ impl crate::Axio {
             Ok(Some(settings)) => settings,
             Ok(None) => return,
             Err(_) => {
-                self.fail("Could not read Desktop settings. Using defaults.");
+                self.fail(crate::prompt::send_key::defaults_used());
                 return;
             }
         };
@@ -98,6 +101,7 @@ impl crate::Axio {
         self.quiet = settings.quiet;
         self.bare_shell = settings.bare;
         self.space_key = settings.space;
+        self.send_key.new_line = settings.new_line;
         self.writing.spelling = settings.spelling;
         if settings.symbols {
             self.writing.style = Style::Symbols;
@@ -137,6 +141,7 @@ impl crate::Axio {
                     quiet: self.quiet,
                     bare: self.bare_shell,
                     space: self.space_key,
+                    new_line: self.send_key.new_line,
                     symbols: self.writing.style == Style::Symbols,
                     spelling: self.writing.spelling,
                     ..voice
@@ -158,7 +163,13 @@ mod tests {
 
     #[test]
     fn newer_settings_are_optional_but_never_mistake_text_for_a_boolean() {
-        for name in ["quiet", "bare_shell", "space_key", "symbols"] {
+        for name in [
+            "quiet",
+            "bare_shell",
+            "space_key",
+            "symbols",
+            "return_new_line",
+        ] {
             let mut doc = Preferences::default().json();
             doc.as_object_mut().unwrap().remove(name);
             let old = Preferences::parse(&doc).unwrap();
@@ -199,6 +210,7 @@ mod tests {
             wait: true,
             space: true,
             symbols: true,
+            new_line: true,
             spelling: Spelling::American,
         };
         save(&base, Some(&wanted)).unwrap();

@@ -118,14 +118,29 @@ pub(crate) fn recorded(prompt: &str) -> Answer {
     }
 }
 
+/// One from the folder `run` that this window shows whole, of Axio's `own` or
+/// of another agent.
+pub(crate) fn whole(own: bool, run: &str, prompt: &str) -> Answer {
+    Answer {
+        run: run.into(),
+        outcome: Some("Complete"),
+        numbered: Some(0),
+        steered: Some(0),
+        text: format!("Reply of {run}."),
+        other: (!own).then(|| Other::new(&harbour())),
+        ..recorded(prompt)
+    }
+}
+
 /// What an engine writes for a turn that ends by itself.
 pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
     use serde_json::json;
     vec![
         json!({"type":"turn.started","session":session,"version":1}),
+        json!({"type":"item.started","id":1,"item":{"type":"message","text":""}}),
         json!({"type":"item.completed","id":1,"item":{"type":"message","text":reply}}),
         json!({"type":"turn.ended","outcome":"completed"}),
-        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}),
+        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete","items":1,"steers":0}),
     ]
 }
 
@@ -190,10 +205,10 @@ fn an_attached_stop_waits_for_the_grace_period_when_the_lock_is_unreadable() {
     let mut a = Agent::default();
     a.attach(&dir).unwrap();
     let id = a.target().unwrap();
-    assert!(!a.stop_target(id + 1));
+    assert!(!a.stop_target(id + 1).unwrap());
     assert!(!dir.join("stop").exists());
-    assert!(a.stop_target(id));
-    assert!(!a.stop_target(id));
+    assert!(a.stop_target(id).unwrap());
+    assert!(!a.stop_target(id).unwrap());
     assert!(std::fs::read(dir.join("stop")).unwrap().is_empty());
     assert!(!a.give_way());
     assert!(a.running());
@@ -501,7 +516,7 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     assert_eq!(a.activity(), "Starting · 1:05 · quiet 1:05");
     assert!(!a.pump(), "quiet polling must not redraw every frame");
     let id = a.target().unwrap();
-    assert!(a.stop_target(id));
+    assert!(a.stop_target(id).unwrap());
     finish(&mut a);
     assert_eq!(a.last().status, "Stopped");
     let stopped = a.elapsed();
@@ -510,7 +525,67 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     assert!(a.target().is_none());
 }
 
-fn finish(a: &mut Agent) {
+#[cfg(unix)]
+#[test]
+fn an_engine_that_cannot_be_told_to_stop_is_ended_by_force() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture();
+    let mut a = Agent::default();
+    let cmd = stand_in(&dir, "sleep 60");
+    a.start(cmd, Mode::ReadOnly, String::new(), "wait").unwrap();
+    let folder = a.flight.as_ref().unwrap().run.dir().to_owned();
+    let set = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o500);
+    assert!(a.stop_target(a.target().unwrap()).unwrap());
+    assert!(!folder.join("stop").exists());
+    assert_eq!(a.last().status, "Stopping");
+    set(0o700);
+    let end = Instant::now() + Duration::from_secs(2);
+    while a.running() {
+        assert!(Instant::now() < end, "it runs on");
+        a.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(a.last().status, "Stopped");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_engine_ended_by_force_says_what_another_agent_may_have_left() {
+    use std::os::unix::fs::PermissionsExt;
+    let outlives = "A command of this agent may still be running.";
+    let started = r#"echo '{"type":"turn.started","session":"bay","version":1}'
+        echo '{"type":"agent.starting","name":"Harbour"}'"#;
+    for (then, status) in [("sleep 60", "Stopped"), ("echo '{'; sleep 60", INVALID)] {
+        let dir = fixture();
+        let mut a = Agent::default();
+        let cmd = stand_in(&dir, &format!("{started}\n{then}"));
+        a.start_other(cmd, Mode::Review, harbour(), "wait").unwrap();
+        let end = Instant::now() + Duration::from_secs(6);
+        while !a.last().other.as_ref().unwrap().begun {
+            assert!(Instant::now() < end, "it did not begin");
+            a.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if status == "Stopped" {
+            // A disk without room cannot take the stop either.
+            let folder = a.flight.as_ref().unwrap().run.dir().to_owned();
+            let set = |mode| {
+                std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
+            set(0o500);
+            assert!(a.stop_target(a.target().unwrap()).unwrap());
+            set(0o700);
+        }
+        finish(&mut a);
+        assert_eq!(a.last().status, status);
+        assert!(a.last().cause.ends_with(outlives), "{}", a.last().cause);
+    }
+}
+
+pub(crate) fn finish(a: &mut Agent) {
     let end = Instant::now() + Duration::from_secs(6);
     while a.running() {
         assert!(Instant::now() < end, "turn did not exit");
@@ -579,17 +654,17 @@ fn bundled_engine_streams_resumes_and_stops_without_accessing_an_account() {
     }
     let current = a.target().unwrap();
     assert_ne!(previous, current);
-    assert!(!a.stop_target(previous));
+    assert!(!a.stop_target(previous).unwrap());
     assert_eq!(a.target(), Some(current));
-    assert!(a.stop_target(current));
-    assert!(!a.stop_target(current));
-    a.stop();
+    assert!(a.stop_target(current).unwrap());
+    assert!(!a.stop_target(current).unwrap());
+    a.stop().unwrap();
     finish(&mut a);
     assert_eq!(a.last().text, "partial");
     assert_eq!(a.last().status, "Stopped");
 }
 
-fn fixture_command(dir: &Path, data: &Path, script: &Path) -> Command {
+pub(crate) fn fixture_command(dir: &Path, data: &Path, script: &Path) -> Command {
     let mut cmd = command(
         Path::new(&std::env::var_os("AXIO_TEST_ENGINE").expect("test engine")),
         dir,
@@ -953,11 +1028,11 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
                 .unwrap();
             assert_eq!(agent.pending_prompt(), Some(question.as_str()));
             if let Some(old) = previous[i] {
-                assert!(!agent.stop_target(old));
+                assert!(!agent.stop_target(old).unwrap());
             }
             previous[i] = agent.target();
         }
-        assert!(!agents[0].stop_target(previous[1].unwrap()));
+        assert!(!agents[0].stop_target(previous[1].unwrap()).unwrap());
         let deadline = Instant::now() + Duration::from_secs(6);
         while agents
             .iter()
@@ -973,7 +1048,7 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
             std::thread::sleep(Duration::from_millis(5));
         }
         if interrupt {
-            assert!(agents[0].stop_target(previous[0].unwrap()));
+            assert!(agents[0].stop_target(previous[0].unwrap()).unwrap());
         }
         for (i, agent) in agents.iter_mut().enumerate() {
             finish(agent);
@@ -1109,7 +1184,7 @@ fn declining_or_stopping_a_pending_review_never_applies_it() {
         );
         let (run, request) = wait_review(&mut a);
         if stop {
-            assert!(a.stop_target(run))
+            assert!(a.stop_target(run).unwrap())
         } else {
             assert!(a.decide(run, request, false))
         }
@@ -1291,8 +1366,8 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
     assert_eq!(p.visible_turn(), None);
     assert!(!p.allows_turn(Mode::ReadOnly));
     p.choose_chat(0);
-    assert!(!p.chat_mut().agent.stop_target(ids[1]));
-    assert!(p.chat_mut().agent.stop_target(ids[0]));
+    assert!(!p.chat_mut().agent.stop_target(ids[1]).unwrap());
+    assert!(p.chat_mut().agent.stop_target(ids[0]).unwrap());
     finish(&mut p.chat_mut().agent);
     assert_eq!(p.work.chats[1].agent.target(), Some(ids[1]));
     assert_eq!(p.visible_turn(), Some(ids[1]));
@@ -1300,7 +1375,7 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
     p.chat_mut().agent.session = p.work.chats[1].agent.session.clone();
     assert!(!p.allows_turn(Mode::ReadOnly));
     p.choose_chat(1);
-    assert!(p.chat_mut().agent.stop_target(ids[1]));
+    assert!(p.chat_mut().agent.stop_target(ids[1]).unwrap());
     finish(&mut p.chat_mut().agent);
     assert!(p.allows_turn(Mode::Review));
 }
@@ -1362,7 +1437,7 @@ fn same_project_review_is_exclusive_through_cancellation() {
     p.new_chat();
     assert!(!p.allows_turn(Mode::ReadOnly));
     assert!(!p.allows_turn(Mode::Review));
-    assert!(p.work.chats[0].agent.stop_target(run));
+    assert!(p.work.chats[0].agent.stop_target(run).unwrap());
     assert!(!p.allows_turn(Mode::ReadOnly));
     finish(&mut p.work.chats[0].agent);
     assert!(p.allows_turn(Mode::ReadOnly));
@@ -1514,7 +1589,7 @@ fn retrying(attempt: u64, discarded: &[u64], fields: Value) -> Value {
 }
 
 /// The end of a turn: `turn.ended`, then the result with `fields` over it.
-fn ended(turn: &str, stop: Value, fields: Value) -> [Value; 2] {
+pub(super) fn ended(turn: &str, stop: Value, fields: Value) -> [Value; 2] {
     let mut result = serde_json::json!({
         "type":"result","version":1,"session":"local-one","turn_outcome":turn,"outcome":turn,
         "stop":stop,"strict":true,"cleanup":"complete","error":null,"refusals":[],
@@ -2311,7 +2386,7 @@ fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
     }
     assert!(agent.activity().starts_with("Retrying, attempt 2 · "));
     let id = agent.target().unwrap();
-    assert!(agent.stop_target(id));
+    assert!(agent.stop_target(id).unwrap());
     let end = Instant::now() + Duration::from_secs(6);
     while agent.running() {
         assert!(Instant::now() < end, "turn did not exit");
@@ -2453,7 +2528,7 @@ fn only_an_approved_action_may_have_partly_run() {
             agent.show_review(run, 1, true);
             assert!(agent.decide(run, 1, true));
         } else {
-            assert!(agent.stop_target(run));
+            assert!(agent.stop_target(run).unwrap());
         }
         finish(&mut agent);
         let answer = agent.last();
@@ -2497,7 +2572,7 @@ fn an_approved_action_that_the_stop_kept_from_running_is_told_as_skipped() {
     let run = agent.target().unwrap();
     agent.show_review(run, 1, true);
     assert!(agent.decide(run, 1, true));
-    assert!(agent.stop_target(run));
+    assert!(agent.stop_target(run).unwrap());
     finish(&mut agent);
     assert_eq!(agent.writes(), 0);
     let answer = agent.last();
@@ -2537,7 +2612,7 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
         let (mut agent, _dir) = reviewed(&start, late, &script);
         until(&mut agent, |a| !a.last().text.is_empty());
         let run = agent.target().unwrap();
-        assert!(agent.stop_target(run));
+        assert!(agent.stop_target(run).unwrap());
         assert_eq!(agent.last().status, "Stopping");
         finish(&mut agent);
         let answer = agent.last();
@@ -2856,7 +2931,7 @@ fn a_reviewed_turn_is_never_approved_for_the_user() {
     let (run, _) = wait_review(&mut a);
     assert!(!a.approve_unasked(|_| false));
     assert!(a.pending_review().is_some());
-    assert!(a.stop_target(run));
+    assert!(a.stop_target(run).unwrap());
     finish(&mut a);
     assert!(!dir.join("no").exists());
 }
@@ -3267,6 +3342,15 @@ fn a_chat_says_when_more_steps_ran_than_it_shows() {
             "Done."
         ]
     );
+    // What a later summary did comes below that line, which stands already.
+    let summary = serde_json::json!({"type":"compaction.completed","outcome":"interrupted"});
+    events.truncate(events.len() - 2);
+    events.push(summary);
+    let summarized = below(&shown_turn(&events));
+    assert_eq!(
+        summarized[128..],
+        [shown[128].as_str(), "Stopped summarizing earlier messages."]
+    );
     // A step of a reply that is sent again never ran.
     let [started, _] = call(132, "shell", serde_json::json!({"command":"ls"}));
     let answer = &mut chat.agent.history[0];
@@ -3611,4 +3695,98 @@ fn known_stop_causes_keep_their_meaning() {
     for cause in [CANCELLED, "future"] {
         assert_eq!(stop(&Value::from(cause)), None);
     }
+}
+
+#[test]
+fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
+    use serde_json::json;
+    let came_back = |mode: Option<Mode>, events: &[Value]| {
+        let data = fixture();
+        let (dir, engine) = left_behind(&data, mode, None, events);
+        engine.unlock().unwrap();
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while agent.running() {
+            agent.catch_up(end);
+            assert!(Instant::now() < end, "it did not end");
+        }
+        let run = dir.file_name().unwrap().to_str().unwrap();
+        assert_eq!(agent.last().run, run);
+        agent.history.remove(0)
+    };
+    let mut events = whole_turn("bay", "Low.");
+    assert!(came_back(Some(Mode::Review), &events).whole());
+    // Another version wrote it.
+    assert!(!came_back(None, &events).whole());
+
+    let result = events.pop().unwrap();
+    let of = |items: usize| {
+        let mut result = result.clone();
+        result["items"] = items.into();
+        result
+    };
+    let cut_off = came_back(Some(Mode::Review), &events);
+    assert!(cut_off.recorded() && !cut_off.whole());
+
+    let steps = |last: usize| {
+        let mut events = events.clone();
+        let step = |id| {
+            let call = format!("call-{id}");
+            let item =
+                json!({"type":"tool_call","call_id":call,"name":"read_file","arguments":"{}"});
+            let done = json!({"type":"tool_result","call_id":call,"status":"done","output":""});
+            [
+                json!({"type":"item.started","id":2 * id,"item":item}),
+                json!({"type":"item.completed","id":2 * id,"item":item}),
+                json!({"type":"item.started","id":2 * id + 1,"item":done}),
+                json!({"type":"item.completed","id":2 * id + 1,"item":done}),
+            ]
+        };
+        events.splice(1..1, (1..=last).flat_map(step));
+        events.push(of(2 * last + 1));
+        came_back(Some(Mode::Review), &events)
+    };
+    assert!(steps(STEPS).whole());
+    let long = steps(STEPS + 1);
+    assert!(long.complete() && !long.whole());
+
+    // Each line of an item that the record lacks is noticed.
+    let call = json!({"type":"tool_call","call_id":"c","name":"read_file","arguments":"{}"});
+    let done = json!({"type":"tool_result","call_id":"c","status":"done","output":""});
+    let mut all = events.clone();
+    all.push(of(3));
+    all.splice(
+        1..1,
+        [
+            json!({"type":"item.started","id":2,"item":call}),
+            json!({"type":"item.completed","id":2,"item":call}),
+            json!({"type":"item.started","id":3,"item":done}),
+            json!({"type":"item.completed","id":3,"item":done}),
+        ],
+    );
+    assert!(came_back(Some(Mode::Review), &all).whole());
+    for lost in 1..=6 {
+        let mut some = all.clone();
+        let line = some.remove(lost);
+        assert!(!came_back(Some(Mode::Review), &some).whole(), "{line}");
+    }
+    for lost in [1, 3, 5] {
+        let mut some = all.clone();
+        let both: Vec<_> = some.drain(lost..lost + 2).collect();
+        assert!(!came_back(Some(Mode::Review), &some).whole(), "{both:?}");
+    }
+    let nothing = [events[0].clone(), events[3].clone(), result.clone()];
+    assert!(!came_back(Some(Mode::Review), &nothing).whole());
+    let mut unsaid = whole_turn("bay", "Low.");
+    unsaid[4].as_object_mut().unwrap().remove("items");
+    assert!(!came_back(Some(Mode::Review), &unsaid).whole());
+    // A reply that is sent again names the items it gives up.
+    let again = json!({"type":"step.retrying","attempt":1,"discarded":[4],"delay_ms":1});
+    let broke = json!({"type":"item.started","id":4,"item":{"type":"message","text":""}});
+    all.splice(5..5, [broke.clone(), again]);
+    *all.last_mut().unwrap() = of(4);
+    assert!(came_back(Some(Mode::Review), &all).whole());
+    all.remove(6);
+    assert!(!came_back(Some(Mode::Review), &all).whole());
 }

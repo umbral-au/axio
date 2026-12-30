@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod checkouts;
+mod launchers;
+
 /// The turn as `axio runs --json` has it, once `doing` fits.
 fn doing(w: &Workspace, doing: &str) -> Value {
     wait_for(doing, || {
@@ -139,7 +142,7 @@ fn none_asked(w: &Workspace, path: &Path, home: &Path, inside: &[&str]) {
 fn none_asked_from(w: &Workspace, project: &Path, path: &Path, home: &Path, inside: &[&str]) {
     let output = quiet(w, &["agents", "--json"])
         .current_dir(project)
-        .env("PATH", path)
+        .env("PATH", std::env::join_paths([path]).unwrap())
         .env("HOME", home)
         .env("USERPROFILE", home)
         .output()
@@ -223,6 +226,65 @@ fn opening_a_parent_of_home_does_not_exempt_its_programs() {
             .unwrap()
             .contains("inside this project")
     );
+}
+
+#[test]
+fn an_agent_is_asked_about_itself_outside_the_project() {
+    let w = Workspace::new();
+    install(&w, "claude", &claude::whole("Done."));
+    w.put("agent/account", r#"{"loggedIn":true}"#);
+    let found = file(&w.0.join("bin"), "claude");
+    let real = file(&w.0.join("store"), "claude");
+    fs::create_dir(w.0.join("store")).unwrap();
+    fs::rename(&found, &real).unwrap();
+    let (noted, real) = (w.0.join("noted"), real.display());
+    let place = noted.display();
+    put_script(
+        &found,
+        &format!(
+            "#!/bin/sh\ncase \"$1\" in --version|auth) /bin/pwd -P >> '{place}';; esac\nexec '{real}' \"$@\"\n"
+        ),
+        &format!(
+            "@echo off\nif \"%~1\"==\"--version\" cd >> \"{place}\"\nif \"%~1\"==\"auth\" cd >> \"{place}\"\ncall \"{real}\" %*\n"
+        ),
+    );
+    let folder = |path: PathBuf| {
+        fs::create_dir(&path).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let (home, inside) = (folder(w.work().join("home")), folder(w.work().join("tmp")));
+    let outside = folder(w.0.join("tmp"));
+    let ask = |temporary: &str, id: &str| {
+        let more = [
+            ("HOME", home.as_str()),
+            ("USERPROFILE", &home),
+            ("TMPDIR", temporary),
+            ("TMP", temporary),
+            ("TEMP", temporary),
+        ];
+        let shown = ok(&quiet(&w, &["agents", "--json"])
+            .envs(more)
+            .output()
+            .unwrap());
+        let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+        let events = begin(&w, id, &about(&w, "claude", "review"), &more).end();
+        let asked = fs::read_to_string(&noted).unwrap_or_default();
+        let asked = asked.lines().map(|it| fs::canonicalize(it).unwrap());
+        (row, result(&events).clone(), asked.collect::<Vec<_>>())
+    };
+    let (row, end, asked) = ask(&inside, "turn-1");
+    assert_eq!(asked, [] as [PathBuf; 0]);
+    let said = "Axio found no folder outside this project to ask Claude Code for its version in.";
+    let next = "Open a folder that holds neither your home folder nor the temporary one";
+    assert_eq!(row["state"], "unknown", "{row}");
+    assert_eq!(row["next"], format!("{said} {next}."));
+    assert_eq!(end["error"], said, "{end}");
+    assert_eq!(end["next"], format!("{next}, then send the message again."));
+
+    let (row, end, asked) = ask(&outside, "turn-2");
+    assert_eq!(asked, vec![fs::canonicalize(&outside).unwrap(); 3]);
+    assert_eq!(row["state"], "ready", "{row}");
+    assert_eq!(end["outcome"], "completed", "{end}");
 }
 
 #[test]
@@ -416,7 +478,7 @@ fn listing_accepts_a_short_link_outside_and_stops_at_a_long_chain() {
         .unwrap());
     assert!(!w.0.join("asked").exists());
     let row: Value = serde_json::from_str(shown.lines().nth(1).unwrap()).unwrap();
-    assert_eq!(row["state"], "inside_project");
+    not_followed(&row);
 }
 
 #[cfg(unix)]
@@ -428,7 +490,22 @@ fn a_missing_target_is_not_an_installation_and_a_loop_is_refused() {
     fs::create_dir(&bin).unwrap();
     symlink("missing", bin.join("claude")).unwrap();
     symlink("codex", bin.join("codex")).unwrap();
-    none_asked(&w, &bin, &w.0, &["codex"]);
+    let shown = ok(&quiet(&w, &["agents", "--json"]).output().unwrap());
+    let mut rows = shown.lines().map(|it| serde_json::from_str(it).unwrap());
+    let claude: Value = rows.next().unwrap();
+    assert_eq!(claude["state"], "not_installed");
+    not_followed(&rows.next().unwrap());
+}
+
+#[cfg(unix)]
+fn not_followed(codex: &Value) {
+    assert_eq!(codex["state"], "unknown", "{codex}");
+    assert_eq!(codex["program"], Value::Null);
+    assert_eq!(codex["version"], Value::Null);
+    assert_eq!(
+        codex["next"],
+        "Axio could not follow the links to `codex`, so it did not ask it. Put the folder of the program itself on your search path."
+    );
 }
 
 #[test]
@@ -516,6 +593,29 @@ fn a_turn_explains_why_it_skipped_a_program_in_the_project() {
             .unwrap()
             .contains("inside this project"),
         "{end}"
+    );
+    assert_eq!(
+        end["next"],
+        "Install Claude Code outside this project, then send the message again."
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_that_cannot_be_followed_are_not_said_to_be_the_projects() {
+    let w = Workspace::new();
+    let bin = w.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    std::os::unix::fs::symlink("claude", bin.join("claude")).unwrap();
+    let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
+    let end = result(&turn.end()).clone();
+    assert_eq!(
+        end["error"],
+        "Axio could not follow the links to `claude`, so it did not start it."
+    );
+    assert_eq!(
+        end["next"],
+        "Put the folder of the program itself on your search path, then send the message again."
     );
 }
 

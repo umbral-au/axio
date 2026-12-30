@@ -111,7 +111,7 @@ Hide the pane with ⌘W to keep all its tabs and edits.
 **Close Other Saved Tabs** leaves the current file, unsaved edits and
 conflicting or unavailable files open.
 
-Choose **Settings → Wrap editor lines** to switch between soft wrapping
+Choose **Settings → Look → Wrap editor lines** to switch between soft wrapping
 and horizontal scrolling in this window. The editor colours common
 keywords, strings, comments and numbers in Rust, Python, JavaScript,
 TypeScript, JSX, TSX and JSON. This is a lexical aid. Files over 256 KiB

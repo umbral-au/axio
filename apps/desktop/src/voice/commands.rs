@@ -9,9 +9,10 @@ impl areas::Act for Command {
         let changes = match self {
             Command::ToggleKey | Command::ToggleStyle | Command::NextSpelling => true,
             #[cfg(feature = "voice-local")]
-            Command::ToggleReplies | Command::ToggleInterruption | Command::ToggleShortReplies => {
-                true
-            }
+            Command::Toggle
+            | Command::ToggleReplies
+            | Command::ToggleInterruption
+            | Command::ToggleShortReplies => true,
             _ => false,
         };
         let (list, page) = match self {
@@ -92,7 +93,9 @@ impl Axio {
                     } else {
                         "Agent selected. Voice off. Sending requires confirmation."
                     });
-                    self.focus_editor(window, cx);
+                    if !keep_settings {
+                        self.focus_editor(window, cx);
+                    }
                 }
             }
             #[cfg(feature = "voice-local")]

@@ -314,6 +314,19 @@ fn end_send(checking: &mut Option<Arc<Check>>) -> bool {
     checking.take_if(|check| check.sends()).is_some()
 }
 
+/// Tells a project's chats what a look at its models found. After a failed one
+/// nobody knows the default, since the settings can have changed. An earlier
+/// look can end after a later one, and then says nothing.
+pub(crate) fn note_default(projects: &mut [Project], look: &Arc<()>, list: &Listed) {
+    let default = list.as_ref().ok().and_then(Catalogue::default_model);
+    let latest = projects
+        .iter_mut()
+        .filter(|p| p.work.look.as_ptr() == Arc::as_ptr(look));
+    for chat in latest.flat_map(|p| &mut p.work.chats) {
+        chat.agent.default_is(default);
+    }
+}
+
 impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
@@ -339,6 +352,8 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
+        let look = Arc::new(());
+        self.project_mut().work.look = Arc::downgrade(&look);
         let sends = check.sends();
         let task = cx
             .background_executor()
@@ -346,6 +361,9 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let list = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
+                // This stays true when the user has moved on meanwhile.
+                note_default(&mut app.projects, &look, &list);
+                cx.notify();
                 let newest = app.checking.as_ref();
                 // The check that replaced this one has already said so.
                 if !newest.is_some_and(|c| Arc::ptr_eq(c, &check)) {
@@ -355,7 +373,6 @@ impl Axio {
                 if app.notice.text.starts_with(CHECKING) {
                     app.notice.settle();
                 }
-                cx.notify();
                 if let Some(reason) = app.superseded(&check, window) {
                     if check.sends() {
                         app.tell(format!("Nothing sent. {reason} during the model check."));
@@ -687,6 +704,17 @@ fn a_send_ends_when_what_the_chat_may_do_changes_either_way() {
         // Sending again is another send, and a list only shows models.
         assert!(!check.repeats(&send(&chat)), "{n}");
         assert_eq!(list.left(&chat), None);
+    }
+
+    let mut chat = agreed(Review);
+    let check = Check::new(&chat, Purpose::Send("reef".into()));
+    let elsewhere = Check::new(&chat, Purpose::Worktree("reef".into()));
+    chat.agent.choice.agent = Some(agents::Other {
+        id: "reef".into(),
+        name: "Reef".into(),
+    });
+    for check in [check, elsewhere] {
+        assert_eq!(check.left(&chat), Some("The model choice changed"));
     }
 }
 

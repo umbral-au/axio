@@ -4,6 +4,7 @@
 
 [Axio]
 alt-down             -
+alt-enter            -
 alt-escape           -
 alt-left             LocationBack
 alt-right            LocationForward
@@ -95,6 +96,12 @@ up                   -
 [Axio > AgentComposer]
 ctrl-shift-m         InsertPath
 
+[Axio > AgentComposer ReturnSends]
+alt-enter            NewLine
+ctrl-shift-m         InsertPath
+enter                SendMessage
+shift-enter          NewLine
+
 [Axio > AgentComposer Holding]
 alt-escape           CancelVoice
 ctrl-escape          CancelVoice
@@ -144,6 +151,7 @@ enter                SubmitField
 escape               CancelField
 
 [Axio > AnswerField]
+ctrl-enter           -
 enter                NextQuestion
 
 [Axio > Transcript]
@@ -267,6 +275,11 @@ ctrl-shift-k         OpenOutput
 escape               CloseFind
 
 [Axio > Page]
+escape               Close
+
+[Axio > Page > SettingsSearch]
+down                 FocusSettingsResults
+enter                EnterSettingsResults
 escape               Close
 
 [Axio > Picker]

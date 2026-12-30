@@ -16,11 +16,11 @@ count: Showing 80 of …
 qq: No matches / Try a shorter search or clear the field.
 
 [Settings]
-title: Settings
-keys: Picker
+page: Settings / Chat
+keyboard: Search
 field: Search settings, one line
-count: 1 of …
-qq: No matches / Try a shorter search or clear the field.
+count: 4
+qq: 0
 
 [Shortcuts]
 title: Keyboard shortcuts
@@ -30,11 +30,11 @@ count: 1 of …
 qq: No matches / Try a shorter search or clear the field.
 
 [Notifications]
-title: Settings
-keys: Picker
+page: Settings / Notifications
+keyboard: Results
 field: Search settings, one line
-count: 1 of 3
-qq: No matches / Try a shorter search or clear the field.
+count: 4
+qq: 0
 
 [Recent projects]
 title: Recent projects

@@ -94,6 +94,7 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     hasty(handle, cx);
     from_another_app(handle, cx);
     held_tab(handle, cx);
+    early_tab(handle, cx);
     chosen_before(handle, cx);
     eprintln!("Keyboard decisions passed.");
 }
@@ -125,11 +126,7 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             for _ in 0..3 {
                 down(cx, key, marked);
             }
-            let keystroke = gpui::Keystroke::parse(key).unwrap();
-            let up = PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke });
-            AnyWindowHandle::from(handle)
-                .update(cx, |_, w, cx| w.dispatch_event(up, cx))
-                .unwrap();
+            crate::runner::up(handle, cx, key);
             list_key(handle, cx, "enter");
             let why = format!("a held {key} moved the keyboard, marked {marked}");
             assert_eq!(answered(&mut answer), Some(None), "{why}");
@@ -140,13 +137,132 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, key);
         list_key(handle, cx, "enter");
         assert_eq!(answered(&mut answer), Some(Some(1)), "a fresh {key}");
+
+        // Two quick presses can look like one that is held on X11. They went
+        // round to where the keyboard was, and the Return after them came too
+        // soon to give another answer, however long it was down.
+        for (from, to) in [(350, 410), (550, 900)] {
+            let answers = vec![("Discard and close", 1)];
+            let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+            draw(handle, cx);
+            let keys = [(key, 0, 60), (key, 120, 180), ("enter", from, to)];
+            crate::runner::timed(handle, cx, &keys, |n, cx| {
+                draw(handle, cx);
+                if n == 0 {
+                    let state = AnyWindowHandle::from(handle)
+                        .update(cx, |_, w, cx| crate::decision::latest_state(w, cx))
+                        .unwrap();
+                    assert!(state.contains("Discard and close"), "{state}");
+                }
+            });
+            let why = format!("two quick {key}, and Return after {from} ms");
+            let mut given = answered(&mut answer);
+            if given.is_none() {
+                assert_eq!(cx.update(|cx| cx.compositor_name()), "X11", "{why}");
+                list_key(handle, cx, "escape");
+                given = answered(&mut answer);
+            }
+            assert_eq!(given, Some(None), "{why}");
+        }
+
+        // Held in another window since before this one came back, which X11
+        // doesn't say. The first repeat can take longer than reading does.
+        if cx.update(|cx| cx.compositor_name()) != "X11" {
+            continue;
+        }
+        for (split, next) in [(false, false), (true, false), (false, true)] {
+            let answers = vec![("Discard and close", 1)];
+            let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+            draw(handle, cx);
+            FRONT.set(false);
+            draw(handle, cx);
+            FRONT.set(true);
+            draw(handle, cx);
+            std::thread::sleep(crate::question::READ);
+            for _ in 0..3 {
+                // A release can come before each repeat, on its own.
+                if split {
+                    crate::runner::up(handle, cx, key);
+                }
+                down(cx, key, false);
+            }
+            crate::runner::up(handle, cx, key);
+            let why = format!("a {key} held in another window, split {split}, next {next}");
+            if next {
+                // Whoever counted two presses is one ahead of the keyboard.
+                list_key(handle, cx, key);
+                list_key(handle, cx, "enter");
+                assert_eq!(answered(&mut answer), None, "answered at once after {why}");
+                std::thread::sleep(crate::question::READ);
+            }
+            list_key(handle, cx, "enter");
+            let expected = next.then_some(1);
+            assert_eq!(answered(&mut answer), Some(expected), "{why}");
+        }
     }
 }
 
+// Tab and then Return, before anybody could read the question, answer nothing.
+fn early_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    LOOKED.set(false);
+    let read = || std::thread::sleep(crate::question::READ);
+    let ask = |cx: &mut AsyncApp| {
+        let answers = vec![("Discard and close", 1)];
+        let answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+        draw(handle, cx);
+        answer
+    };
+    for key in ["tab", "shift-tab"] {
+        for back in [false, true] {
+            let mut answer = ask(cx);
+            if back {
+                read();
+                FRONT.set(false);
+                draw(handle, cx);
+                FRONT.set(true);
+                draw(handle, cx);
+            }
+            list_key(handle, cx, key);
+            list_key(handle, cx, "enter");
+            let why = format!("after an early {key}, back {back}");
+            assert_eq!(answered(&mut answer), None, "answered {why}");
+            // Once it could be read, Return is on the button that does nothing.
+            read();
+            list_key(handle, cx, "enter");
+            assert_eq!(answered(&mut answer), Some(None), "moved {why}");
+        }
+        let mut answer = ask(cx);
+        list_key(handle, cx, key);
+        read();
+        list_key(handle, cx, key);
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(Some(1)), "a later {key}");
+    }
+    LOOKED.set(true);
+}
+
 // The keyboard was on a real answer when the window went behind another one. A
-// Return that comes right after it is back may be the end of something else.
+// Return that comes right after it is back may be the end of something else. It
+// doesn't send the draft behind the question either.
 fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     LOOKED.set(false);
+    let draft = |cx: &mut AsyncApp, text: &str| {
+        let set = |app: &mut Axio, _: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            let field = (3, "Agent prompt");
+            app.editor.set(text, field, text.len(), "behind", cx);
+            app.capture();
+            assert!(app.return_sends(), "Return doesn't send here");
+        };
+        handle.update(cx, set).unwrap();
+    };
+    let kept = |cx: &mut AsyncApp, key: &str| {
+        let look = |app: &Axio, _: &gpui::App| {
+            assert!(app.checking.is_none(), "{key} sent the draft");
+            assert_eq!(app.editor.text(), "Not yet", "{key} changed the draft");
+        };
+        handle.read_with(cx, look).unwrap();
+    };
+    draft(cx, "Not yet");
     let read = || std::thread::sleep(crate::question::READ);
     let ask = |cx: &mut AsyncApp| {
         let answers = vec![("Discard and close", 1)];
@@ -172,6 +288,7 @@ fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, "tab");
         list_key(handle, cx, if key == sends { "enter" } else { key });
         assert_eq!(answered(&mut answer), Some(Some(1)), "a later {key}");
+        kept(cx, key);
 
         // The next question takes the place of this one.
         let mut answer = ask(cx);
@@ -181,7 +298,11 @@ fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         away(cx);
         list_key(handle, cx, "escape");
         assert_eq!(answered(&mut answer), Some(None), "Escape had to wait");
+        kept(cx, key);
+        // A Tab that was held in the other window came up.
+        crate::runner::up(handle, cx, "tab");
     }
+    draft(cx, "");
     LOOKED.set(true);
 }
 
@@ -539,6 +660,16 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 /// Clicks the button that says `label` in the question on screen.
 pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
+    let place = answer_at(handle, cx, label);
+    std::thread::sleep(crate::question::READ);
+    click(handle, cx, place, 1);
+}
+
+pub fn answer_at(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    label: &str,
+) -> gpui::Point<gpui::Pixels> {
     draw(handle, cx);
     let at = handle
         .read_with(cx, |_, cx| {
@@ -546,19 +677,19 @@ pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
             labels.iter().position(|it| it == label)
         })
         .unwrap();
-    let place = BUTTONS.take()[at.expect("no such button")].center();
-    std::thread::sleep(crate::question::READ);
-    click(handle, cx, place, 1);
+    BUTTONS.take()[at.expect("no such button")].center()
 }
 
 pub async fn wait_for_answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use std::time::{Duration, Instant};
     let end = Instant::now() + Duration::from_secs(3);
-    while handle
-        .read_with(cx, |app, _| app.confirming || app.closing)
+    while let Some(state) = handle
+        .update(cx, |app, w, cx| {
+            (app.confirming || app.closing).then(|| decision::latest_state(w, cx))
+        })
         .unwrap()
     {
-        assert!(Instant::now() < end, "the decision did not finish");
+        assert!(Instant::now() < end, "the decision did not finish. {state}");
         cx.background_executor()
             .timer(Duration::from_millis(10))
             .await;
@@ -965,6 +1096,7 @@ fn mouse(
 /// A key goes down, stays down for `repeats` more presses and comes up.
 pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
     let keystroke = gpui::Keystroke::parse(key).unwrap();
+    crate::runner::as_a_person(key);
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             for n in 0..=repeats {
@@ -974,6 +1106,7 @@ pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, re
                     prefer_character_input: false,
                 };
                 w.dispatch_event(gpui::PlatformInput::KeyDown(event), cx);
+                crate::runner::went_down(key);
             }
             w.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
@@ -981,6 +1114,7 @@ pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, re
             );
         })
         .unwrap();
+    crate::runner::came_up(key);
 }
 
 pub fn measure_question(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {

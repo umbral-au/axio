@@ -599,7 +599,7 @@ impl Axio {
                     || !app
                         .work_mut()
                         .terminals
-                        .accepts_key(id, e, || question::pressed_anew(cx))
+                        .accepts_key(id, e, || question::went_down(e, cx) == question::Down::New)
                 {
                     cx.stop_propagation();
                     return;

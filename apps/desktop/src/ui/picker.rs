@@ -60,6 +60,7 @@ impl Axio {
             results = results.child(muted(self.picker_empty(picker)).p(px(12.)));
         }
         let revision = self.field.revision();
+        let commands = picker.shown::<crate::picker::Commands>().is_some();
         for (n, i) in picker.matches.iter().enumerate() {
             let e = &picker.entries[*i];
             let Look {
@@ -97,8 +98,15 @@ impl Axio {
                 _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();
-            let line = row()
-                .id(("pick", picker.id(*i)))
+            let stops = cmd.stops();
+            // What ran can end while the mouse is down, and then another action
+            // takes this place. It is another row, so the press does not count.
+            let id = (if stops { "stop" } else { "pick" }, picker.id(*i));
+            let entry = row();
+            #[cfg(feature = "navigation-trial")]
+            let entry = entry.on_children_prepainted(runner::watch(id.into()));
+            let line = entry
+                .id(id)
                 .h(px(37.))
                 .gap(px(9.))
                 .px(px(10.))
@@ -143,17 +151,25 @@ impl Axio {
                 .child(muted(hint).flex_shrink_0())
                 .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                 .when(returns.is_some(), |s| {
-                    s.cursor_pointer()
+                    s.when(!stops, |s| s.capture_any_mouse_down(only_to_front))
+                        .cursor_pointer()
                         .hover(|s| s.bg(SURFACE_HOVER))
                         .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
-                        .on_click(cx.listener(move |app, _, w, cx| {
+                        .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                            // The first click of two can open this list
+                            // under the pointer.
+                            if event.click_count() > 1
+                                || commands && event.is_keyboard() && !question::tapped(cx)
+                            {
+                                return;
+                            }
                             if app.picker.is_some() && app.field.revision() == revision {
-                                app.select_entry(cmd.clone(), w, cx)
+                                app.dismiss_for_zoom(&cmd, w, cx);
+                                app.use_button(event, cmd.clone(), w, cx)
                             }
                         }))
                 });
-            // With the lines above it in the same child, each row keeps its
-            // place among those that the list scrolls to.
+            // Each row scrolls with its heading as a single child.
             results = results.child(match list.above(picker, n) {
                 Some(above) => above.child(line).into_any_element(),
                 None => line.into_any_element(),

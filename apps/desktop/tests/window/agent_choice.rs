@@ -5,6 +5,7 @@ use super::access::until;
 use super::interaction::draw;
 use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::{down, up};
 use crate::{agents, models, terminal};
 use gpui::{AnyWindowHandle, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
 use std::path::PathBuf;
@@ -38,20 +39,25 @@ fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
     list_key(handle, cx, "enter");
 }
 
-fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, held: Option<bool>) {
+// X11 can put a quick release just before an unmarked repeat.
+fn repeat(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             let keystroke = Keystroke::parse("enter").unwrap();
-            let event = match held {
-                Some(is_held) => PlatformInput::KeyDown(KeyDownEvent {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: keystroke.clone(),
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
                     keystroke,
-                    is_held,
+                    is_held: false,
                     prefer_character_input: false,
                 }),
-                None => PlatformInput::KeyUp(KeyUpEvent { keystroke }),
-            };
-            w.dispatch_event(event, cx);
-            w.draw(cx).clear(cx);
+                cx,
+            );
         })
         .unwrap();
 }
@@ -111,31 +117,45 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
 
-    // Keep Return down while the Settings row opens the next list.
+    // The setting takes a tap, never a held Return.
+    let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
     act(
         handle,
         cx,
         Command::Settings(crate::settings::Command::Open),
     );
     draw(handle, cx);
-    select(handle, cx, "Chat model: Default…");
-    enter(handle, cx, Some(false));
+    let row = "Chat model…";
+    super::settings_page::search(handle, cx, row);
+    assert_eq!(
+        handle
+            .read_with(cx, |app, _| super::settings_page::value(app, row))
+            .unwrap(),
+        "Default"
+    );
+    super::interaction::hold(handle, cx, "enter", 2);
+    draw(handle, cx);
+    assert!(
+        handle
+            .read_with(cx, |app, _| app.settings_open() && app.picker.is_none())
+            .unwrap()
+    );
+    list_key(handle, cx, "enter");
     until(handle, cx, "the agents after Settings", |app| {
         app.picker.is_some() && !app.settings_open() && !app.agents.checking
     })
     .await;
     draw(handle, cx);
-    #[cfg(not(axio_appkit))]
-    {
-        enter(handle, cx, Some(true));
-        #[cfg(target_os = "linux")]
-        enter(handle, cx, Some(false));
-        assert!(
-            handle.read_with(cx, |app, _| app.picker.is_some()).unwrap(),
-            "a held Return chose the first model"
-        );
+    down(handle, cx, "enter", true);
+    if x11 {
+        down(handle, cx, "enter", false);
     }
-    enter(handle, cx, None);
+    up(handle, cx, "enter");
+    draw(handle, cx);
+    assert!(
+        handle.read_with(cx, |app, _| app.picker.is_some()).unwrap(),
+        "a held Return chose the first model"
+    );
     let pair = |name: &str, state: &str| (name.to_owned(), state.to_owned());
     assert_eq!(
         heads(handle, cx),
@@ -148,7 +168,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     // The command to sign in waits at the prompt of a new tab.
     select(handle, cx, "Sign in with Codex’s own program…");
-    enter(handle, cx, Some(false));
+    down(handle, cx, "enter", false);
+    draw(handle, cx);
     // Dismissing the notice would move focus back to the message box.
     says(
         handle,
@@ -171,15 +192,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     })
     .await;
     draw(handle, cx);
-    enter(handle, cx, Some(true));
-    #[cfg(target_os = "linux")]
-    {
-        // X11 can repeat an unmarked down, with or without a quick up.
-        enter(handle, cx, Some(false));
-        enter(handle, cx, None);
-        enter(handle, cx, Some(false));
+    down(handle, cx, "enter", true);
+    if x11 {
+        down(handle, cx, "enter", false);
+        repeat(handle, cx);
     }
-    enter(handle, cx, None);
+    up(handle, cx, "enter");
     let before = std::fs::read_to_string(&asked).unwrap();
     assert!(
         !before.lines().any(|line| line == "codex login"),
@@ -204,8 +222,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .lines()
             .any(|line| line == "codex login")
     );
-    enter(handle, cx, Some(false));
-    enter(handle, cx, None);
+    list_key(handle, cx, "enter");
     until(handle, cx, "the edited command", |_| {
         std::fs::read_to_string(&asked)
             .unwrap()
@@ -289,7 +306,28 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // Two rows read alike here, one for each agent.
     list_key(handle, cx, "up");
     hears(handle, cx, "Its own default, Codex");
-    pick(handle, cx, "Its own default, Claude Code");
+    // Bringing the window back must not choose a model under the pointer.
+    select(handle, cx, "Its own default, Claude Code");
+    let id = handle
+        .read_with(cx, |app, _| {
+            let picker = app.picker.as_ref().unwrap();
+            ("pick", picker.id(picker.matches[picker.selected]))
+        })
+        .unwrap();
+    let at = crate::runner::drawn(handle, cx, &id.into())
+        .unwrap()
+        .center();
+    for marked in [true, false] {
+        super::access::click_to_the_front(handle, cx, at, marked);
+        handle
+            .read_with(cx, |app, _| {
+                assert!(app.project().chat().agent.choice.agent.is_none());
+                assert_eq!(on(app), "Its own default, Claude Code");
+            })
+            .unwrap();
+    }
+    super::interaction::click(handle, cx, at, 1);
+    draw(handle, cx);
     says(handle, cx, "use Claude Code. Nothing sent.").await;
     handle
         .read_with(cx, |app, _| {
