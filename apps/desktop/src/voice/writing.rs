@@ -44,6 +44,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dictated_line_breaks_stay_text() {
+        let writing = Writing::default();
+        for heard in ["Shells\nand sand", "Shells\r\nand sand"] {
+            let written = writing.write(heard, "", 0..0);
+            assert_eq!(written.lines().count(), 2, "{written:?}");
+            assert!(!written.contains('\r'), "{written:?}");
+        }
+        let spoken = writing.write("shells new line sand", "", 0..0);
+        assert_eq!(spoken.lines().count(), 2, "{spoken:?}");
+    }
+
+    #[test]
     fn words_fit_the_selection_they_replace() {
         let writing = Writing {
             words: vec![Entry {

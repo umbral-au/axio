@@ -404,6 +404,19 @@ fn line_edit_indent_keeps_logical_rows_and_replays_the_selection() {
 }
 
 #[test]
+fn pasted_line_breaks_stay_text_in_a_message() {
+    for sep in ["\n", "\r\n"] {
+        let mut d = Document::default();
+        d.load("a", (3, "Agent prompt"), "Read this:", 10);
+        let pasted = format!("{sep}one{sep}two{sep}");
+        d.insert(&pasted);
+        assert_eq!(d.text, format!("Read this:{pasted}"));
+        d.history(false);
+        assert_eq!(d.text, "Read this:");
+    }
+}
+
+#[test]
 fn line_edit_newline_uses_the_nearest_ending() {
     let mut d = Document::default();
     d.load("a", (1, "File editor"), "a\r\nb\nc", 0);

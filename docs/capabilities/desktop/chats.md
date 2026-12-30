@@ -112,14 +112,19 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   breaks stay text. No key sends or queues while a dropped file is looked
   up, while Axio records or while words are written down. That goes on.
 - **Verification for Return.** [Unit
-  tests](../../../apps/desktop/src/prompt/send_key.rs) cover each of these
-  cases and the hint. [Key tests](../../../apps/desktop/src/keys/names.rs)
+  tests](../../../apps/desktop/src/prompt/send_key.rs) cover which press
+  sends, what a message waits for and the hint. [Key tests](../../../apps/desktop/src/keys/names.rs)
   check that only the message box has it and that the names of the keys
   come from the table of shortcuts. The [history
   trial](../../../apps/desktop/tests/window/history.rs) sends with Return,
   holds it down, tries it right after another chat came up or the window
-  came back, behind a question, at the end of a composed word and while a
-  file is on its way, and tries the setting. [Text
+  came back, behind a question, at the end of a composed word, while a file is on its
+  way and right after its name came, and tries the setting. The [dictation
+  trial](../../../apps/desktop/tests/window/dictation.rs) does so with
+  words, from the recording on. [Text
   tests](../../../apps/desktop/src/portable/model/tests.rs) cover the end
-  of a composed word on Linux and Windows. How AppKit hands Return to the
+  of a composed word and pasted line breaks on Linux and Windows, a [native
+  test](../../../apps/desktop/tests/TextViewUndo.m) pasted and dictated ones
+  on macOS, and [writing tests](../../../apps/desktop/src/voice/writing.rs)
+  what dictation makes of a line break. How AppKit hands Return to the
   text on macOS has no automatic check.
