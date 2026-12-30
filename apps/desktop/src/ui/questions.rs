@@ -311,6 +311,7 @@ impl Axio {
         for chat in self.chats_mut() {
             if let Some(questions) = chat.agent.questions_mut(run, request)
                 && let Some(asked) = questions.all.get_mut(at)
+                && asked.free
             {
                 asked.write(words);
                 return;
@@ -318,20 +319,46 @@ impl Axio {
         }
     }
 
-    /// Gives the field to the question on screen, with what was written there.
-    pub(super) fn show_words(&mut self, cx: &mut Context<Self>) {
+    /// The field and the choices share their focus handles across requests.
+    /// A replacement must not take the rest of a sentence or a held key.
+    pub(super) fn show_words(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.project().chat().agent.questions();
-        let now = now.filter(|(_, it)| it.now().free);
-        let now = now.map(|(run, it)| (run, it.request, it.at));
+        let now = now
+            .filter(|_| shown)
+            .map(|(run, it)| (run, it.request, it.at));
         if now == self.answer_for {
             return;
         }
         self.keep_answer();
+        if let Some((run, request, _)) = self.answer_for
+            && now.is_none()
+        {
+            if self.answer.focused(window, cx) || self.choices_focus.contains_focused(window, cx) {
+                let chat = !self.covered()
+                    && !self.work().expanded
+                    && (self.project().dock.is_none() || !self.compact(window));
+                if chat {
+                    window.focus(&self.transcript.view.focus_handle(cx), cx);
+                } else {
+                    window.focus(&self.focus, cx);
+                }
+            }
+            if !self.answer.text().is_empty()
+                && !self
+                    .chats()
+                    .any(|chat| chat.agent.asks() == Some((run, request)))
+            {
+                self.tell("The question closed. Your draft answer was discarded and not sent.");
+                cx.notify();
+            }
+        }
         self.answer_for = now;
-        let words = self.project().chat().agent.questions();
-        let words = words.map_or(String::new(), |(_, it)| it.now().words().to_owned());
+        let questions = self.project().chat().agent.questions();
+        let words = questions
+            .filter(|_| shown)
+            .map_or("", |(_, it)| it.now().words());
         let end = words.encode_utf16().count();
-        self.answer.set(&words, (36, "Your own words"), end, "", cx);
+        self.answer.set(words, (36, "Your own words"), end, "", cx);
     }
 
     pub(crate) fn choose_option(&mut self, run: u64, request: u64, page: usize, at: usize) {
@@ -391,8 +418,10 @@ impl Axio {
             .reply(run, request, send)
         {
             Ok(()) => {
+                self.answer_for = None;
+                self.answer.set("", (36, "Your own words"), 0, "", cx);
                 self.follow_reply();
-                self.focus_surface(window, cx);
+                self.focus_editor(window, cx);
             }
             Err(problem) => self.fail(problem),
         }
