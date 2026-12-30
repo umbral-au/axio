@@ -17,7 +17,7 @@ AppKit, UTF-8 for Rust). Back and Forward verify the unsaved buffer or
 freshly read file before changing tabs. Closing a file drops its history.
 Go to Line works directly on the current buffer without a directory scan.
 
-[Visible file checks](../../../apps/desktop/src/workspace.rs) read the active path
+[Visible file checks](../../../apps/desktop/src/files/refresh.rs) read the active path
 off the UI thread. A newer check, a save or a file switch cancels pending
 delivery. On return, the window verifies the project and path and reads
 the editor directly in case a keystroke is ahead of its notification.

@@ -1,8 +1,8 @@
 //! Hold one key in the prompt to dictate. Another key pressed with it means
 //! that it was part of a shortcut or of a character being typed.
-use super::*;
 use crate::voice::{Input, Mode};
 use crate::writing::{SPELLINGS, Style};
+use crate::*;
 use gpui::{Div, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent};
 use std::time::{Duration, Instant};
 

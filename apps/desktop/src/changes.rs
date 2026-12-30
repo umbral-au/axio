@@ -29,6 +29,7 @@ pub(crate) use axio_git::run::git_command;
 #[cfg(all(test, windows))]
 pub(crate) use axio_git::run::starter;
 use axio_git::run::{Run, TIME, git, line};
+pub use commands::Here;
 pub use navigation::{CommentTarget, PatchTarget};
 #[cfg(test)]
 pub(crate) use place::long_snapshot;

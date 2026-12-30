@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn the_bundled_tool_fetches_the_model_that_desktop_expects() {
-        let tool = include_str!("../../cli/src/speech_model.rs");
+        let tool = include_str!("../../../cli/src/speech_model.rs");
         let address = dictation::model::ENGLISH.address;
         assert_eq!(
             address,
@@ -426,9 +426,9 @@ mod tests {
         assert!(tool.contains("copy(&runtime, ADDRESS,"));
         #[cfg(not(feature = "navigation-trial"))]
         assert_eq!(MODEL.address, address);
-        let shared = include_str!("../../../crates/axio-protocol/src/speech.rs");
+        let shared = include_str!("../../../../crates/axio-protocol/src/speech.rs");
         assert!(shared.contains(&format!("\"{address}\"")));
-        let main = include_str!("../../cli/src/main.rs");
+        let main = include_str!("../../../cli/src/main.rs");
         assert!(main.contains("\"--desktop-speech-model\""));
     }
 }

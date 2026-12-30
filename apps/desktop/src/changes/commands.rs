@@ -1,6 +1,62 @@
 //! What the commands of this part do.
 use super::Command;
 use crate::*;
+use rules::{OnList, OnPage, Rules};
+
+impl areas::Act for Command {
+    fn rules(&self, open: &rules::Open) -> Rules {
+        Rules {
+            list: match self {
+                Command::Lines | Command::CommitStaged => OnList::Stays,
+                _ => OnList::Closes,
+            },
+            page: match self {
+                Command::Toggle if open.dock == Some(Dock::Changes) => {
+                    OnPage::Focuses(keys::Region::Dock)
+                }
+                _ => OnPage::Closes,
+            },
+            records_place: matches!(self, Command::Open(..)),
+            once: matches!(self, Command::PullRequest(_)),
+            ..Rules::default()
+        }
+    }
+
+    fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
+        match self {
+            Command::ReviewCommit(message) => {
+                app.review_commit(message.clone(), window, cx);
+                return None;
+            }
+            Command::CommentLine(_) => {
+                if app.index == 0 || app.work().expanded || app.decision_pending(window) {
+                    return None;
+                }
+                if app.voice.active.is_some() {
+                    app.tell("Finish the voice input before commenting on a line.");
+                    cx.notify();
+                    return None;
+                }
+                #[cfg(feature = "voice-local")]
+                if app.recording || app.voice.hands_free.is_some() {
+                    app.tell("Finish the voice input before commenting on a line.");
+                    cx.notify();
+                    return None;
+                }
+            }
+            _ => {}
+        }
+        Some(Held::default())
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {
+    fn turn(&self, cmd: crate::Command, app: &Axio, window: &Window, cx: &App) -> crate::Command {
+        app.pull_key(cmd, window, cx)
+    }
+}
 
 impl Axio {
     /// Whether the file has to be shown again.

@@ -1,9 +1,12 @@
 use super::*;
+use crate::Command;
+use crate::ui::{Icon, button, muted, row};
+use gpui::Div;
 
 impl Axio {
     /// The chat's model and reasoning, as buttons while they can change,
     /// and what the engine used last.
-    pub(super) fn choice_controls(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn choice_controls(&self, cx: &mut Context<Self>) -> Div {
         let agent = &self.project().chat().agent;
         let choice = &agent.choice;
         let used = agent.history.last().map_or("", |a| a.used.as_str());

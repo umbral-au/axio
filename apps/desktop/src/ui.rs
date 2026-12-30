@@ -1,23 +1,23 @@
+#[path = "activity/page.rs"]
 pub(crate) mod activity;
-mod browse;
+pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod changes_view;
-mod choice;
-#[cfg(feature = "voice-local")]
-mod conversation;
-mod dictation;
 mod dock;
-mod parts;
+pub(crate) mod parts;
 mod picker;
 mod pictures;
-mod sidebar;
 #[path = "worktrees/steps.rs"]
 mod steps;
+mod turn;
 use super::*;
+pub(crate) use crate::chats::names::project_label;
+use crate::chats::sidebar;
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
 use terminal::grid_size;
 pub(super) use terminal::{TerminalPress, terminal_cell};
+use turn::question_width;
 pub(super) fn dock_width(
     wanted: Option<gpui::Pixels>,
     available: gpui::Pixels,
@@ -27,11 +27,11 @@ pub(super) fn dock_width(
 }
 use gpui::{
     AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, linear_color_stop, linear_gradient, rgb,
+    canvas, div, rgb,
 };
 
 use page::Page;
-use theme::*;
+pub(crate) use theme::*;
 
 // Window padding, the page border and the header above the workspace.
 const CHROME: f32 = 68.;
@@ -53,28 +53,7 @@ pub(super) fn clamp_height(height: gpui::Pixels, wanted: gpui::Pixels) -> gpui::
     wanted.min(height - px(CHROME + CHAT_MINIMUM)).max(px(102.))
 }
 
-// The width of a question's text. The rest is the column's padding, the
-// composer's edge, the card's own and the space beside its code.
-fn question_width(column: gpui::Pixels) -> gpui::Pixels {
-    column.min(px(736.)) - px(40. + 14. + 18. + 12.)
-}
-
 const CODE_SIZE: f32 = 12.;
-
-// Letters of the interface font are narrower than this on average. The note
-// still grows if they are not.
-fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
-    (px(note.len() as f32 * 12. * 0.56 * scale) / room.max(px(1.)))
-        .ceil()
-        .max(1.)
-}
-
-fn question_height(card: &question::Card, room: gpui::Pixels, scale: f32) -> gpui::Pixels {
-    let rows = 1. + (card.path.len() + card.rows.len()) as f32;
-    let note = note_lines(&card.note, room, scale);
-    // Margins, padding, edges, the composer's gap and a pixel for rounding.
-    px(4. + 16. + 2. + 6. + 8. + 2. + 1.) + px((18. * rows + 16. * note) * scale)
-}
 
 fn diff_colors(line: &str) -> (gpui::Rgba, gpui::Rgba) {
     match line.as_bytes().first() {
@@ -324,7 +303,7 @@ pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
 pub(crate) fn dot(color: gpui::Rgba) -> Div {
     div().size(px(7.)).flex_shrink_0().rounded_full().bg(color)
 }
-fn mark(d: f32) -> impl IntoElement {
+pub(crate) fn mark(d: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -665,7 +644,7 @@ pub(crate) fn button(
     button_in(None, id, label, glyph, cmd, cx)
 }
 
-fn button_in(
+pub(crate) fn button_in(
     fill: impl Into<Option<Fill>>,
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
@@ -729,26 +708,8 @@ pub(crate) fn name(p: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
-fn tab_titles(tabs: &[String]) -> Vec<String> {
-    // Project paths always use '/'. Count component suffixes once for the
-    // entire strip, including the case of a root file with the same name.
-    let mut counts = std::collections::HashMap::new();
-    for path in tabs {
-        for (i, _) in path.match_indices('/') {
-            *counts.entry(&path[i + 1..]).or_insert(0) += 1;
-        }
-        *counts.entry(path.as_str()).or_insert(0) += 1;
-    }
-    tabs.iter()
-        .map(|path| {
-            path.rmatch_indices('/')
-                .map(|(i, _)| &path[i + 1..])
-                .find(|s| counts[s] == 1)
-                .unwrap_or(path)
-                .to_owned()
-        })
-        .collect()
-}
+#[cfg(test)]
+use crate::files::tab_titles;
 
 #[test]
 fn only_matching_filenames_need_their_distinguishing_parent_folders() {
@@ -780,26 +741,7 @@ fn only_matching_filenames_need_their_distinguishing_parent_folders() {
     assert_eq!(tab_titles(&tabs), ["readme", "main.rs"]);
 }
 
-// Show enough of a checkout path to distinguish same-named projects. A
-// worktree listed under its project has that project's name and its branch.
-pub(super) fn project_label(projects: &[Project], index: usize) -> String {
-    if let Some(branch) = group::branch(projects, index) {
-        let home = project_label(projects, group::home(projects, index));
-        return format!("{home} · {}", group::short(branch, 60));
-    }
-    let root = &projects[index].root;
-    for parent in root.ancestors().skip(1) {
-        let suffix = root.strip_prefix(parent).unwrap();
-        if !projects.iter().enumerate().any(|(i, p)| {
-            i != index && p.root.ends_with(suffix) && group::branch(projects, i).is_none()
-        }) {
-            return suffix.to_string_lossy().into_owned();
-        }
-    }
-    root.display().to_string()
-}
-
-fn drag() -> Div {
+pub(crate) fn drag() -> Div {
     row()
         .min_w_0()
         .flex_1()
@@ -1010,324 +952,6 @@ impl Axio {
                     .when(self.index != 0, |s| {
                         s.child(muted("Pick a file in the sidebar to edit it."))
                     }),
-            )
-            .into_any_element()
-    }
-    fn file_tabs(&self, cx: &mut Context<Self>) -> Div {
-        let p = self.project();
-        let mut strip = row()
-            .id("file-tabs")
-            .flex_1()
-            .min_w_0()
-            .overflow_x_scroll()
-            .track_scroll(&self.tabs_scroll)
-            .gap(px(3.));
-        for (i, (path, title)) in p.tabs.iter().zip(tab_titles(&p.tabs)).enumerate() {
-            let current = Some(path) == p.active.as_ref();
-            let dirty = p.buffers[path].dirty();
-            let label = if dirty {
-                format!("{path}, unsaved")
-            } else {
-                path.clone()
-            };
-            strip = strip.child(
-                button(
-                    ("file-tab", i),
-                    title,
-                    Icon::File,
-                    Command::Files(files::Command::Open(path.clone())),
-                    cx,
-                )
-                .max_w(px(174.))
-                .aria_label(label)
-                .aria_selected(current)
-                .when(current, |s| {
-                    s.bg(SURFACE_SELECTED).font_weight(FontWeight::MEDIUM)
-                })
-                .when(!current, |s| s.text_color(TEXT_SECONDARY))
-                .when(dirty, |s| s.child(dot(STATUS_INFO_FG))),
-            );
-        }
-        row()
-            .h(px(40.))
-            .flex_shrink_0()
-            .gap(px(4.))
-            .px(px(7.))
-            .bg(SURFACE_PANEL)
-            .child(strip)
-            .child(
-                button(
-                    "close-file",
-                    "Close file",
-                    Icon::Close,
-                    Command::Files(files::Command::Close),
-                    cx,
-                )
-                .aria_label(format!(
-                    "Close file {}",
-                    p.active.as_deref().unwrap_or_default()
-                )),
-            )
-    }
-
-    fn file(&self, width: gpui::Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        macro_rules! line_action {
-            ($key:ty, $action:ident) => {
-                cx.listener(|app, _: &$key, window, cx| {
-                    if let Some(target) = app.line_target() {
-                        app.act(
-                            Command::Files(files::Command::EditLines(
-                                project::lines::Action::$action,
-                                target,
-                            )),
-                            window,
-                            cx,
-                        );
-                    } else {
-                        cx.propagate();
-                    }
-                })
-            };
-        }
-        let b = self.project().current().unwrap();
-        let status = row();
-        #[cfg(feature = "window-trial")]
-        let status = status.on_children_prepainted(window_trial::editor::measure_status);
-        let actions = row();
-        #[cfg(feature = "window-trial")]
-        let actions = actions.on_children_prepainted(window_trial::editor::measure_file_actions);
-        // Leave room for the labels first. At higher zoom even the widest
-        // button must fit without squeezing Save outside the pane.
-        let show_icons = width >= px(184. + 210. * self.text_size.factor());
-        let action = |id: &'static str, label: &'static str, glyph, cmd, cx: &mut Context<Self>| {
-            button(id, label, show_icons.then_some(glyph), cmd, cx)
-                .when(!show_icons, |s| s.px(px(4.)))
-        };
-        let info = if self.project().review {
-            if b.dirty() {
-                "Reviewing edits"
-            } else {
-                "No edits to review"
-            }
-        } else if b.dirty() {
-            "Unsaved edits"
-        } else {
-            "Unmodified"
-        };
-        column()
-            .flex_1()
-            .w_full()
-            .bg(SURFACE_SUNKEN)
-            .when_some(b.conflict.as_ref(), |d, state| {
-                d.child(
-                    div()
-                        .bg(STATUS_WARNING_BG)
-                        .text_color(STATUS_WARNING_FG)
-                        .px(px(12.))
-                        .py(px(7.))
-                        .flex_shrink_0()
-                        .child(match state {
-                            project::Conflict::Unavailable => {
-                                "File unavailable. Save a copy to keep this buffer."
-                            }
-                            project::Conflict::Changed(_) if self.project().review => {
-                                "Comparing with the changed file on disk."
-                            }
-                            project::Conflict::Changed(_) => {
-                                "Changed on disk. Review, save a copy or reload."
-                            }
-                        })
-                        .when(matches!(state, project::Conflict::Unavailable), |s| {
-                            s.child(
-                                button(
-                                    "resolve-unavailable",
-                                    "Resolve…",
-                                    Icon::File,
-                                    Command::Files(files::Command::ResolveUnavailable(
-                                        self.index,
-                                        self.project().active.clone().unwrap(),
-                                    )),
-                                    cx,
-                                )
-                                .aria_label("Recreate the missing file or discard this tab"),
-                            )
-                        })
-                        .when(
-                            !self.project().review
-                                && b.dirty()
-                                && b.recovered_base.is_none()
-                                && matches!(state, project::Conflict::Changed(_)),
-                            |s| {
-                                s.child(
-                                    button(
-                                        "combine",
-                                        "Combine separate edits",
-                                        Icon::Diff,
-                                        Command::Files(files::Command::CombineEdits(
-                                            self.index,
-                                            self.project().active.clone().unwrap(),
-                                        )),
-                                        cx,
-                                    )
-                                    .bg(SURFACE_INPUT)
-                                    .aria_label(
-                                        "Combine separate edits in the editor without saving",
-                                    ),
-                                )
-                            },
-                        ),
-                )
-            })
-            .when(self.project().tabs.len() > 1, |d| {
-                d.child(self.file_tabs(cx))
-            })
-            .children(self.results_bar(cx))
-            .child(
-                actions
-                    .flex_wrap()
-                    .min_h(px(48.))
-                    .py(px(6.))
-                    .px(px(7.))
-                    .gap(px(3.))
-                    .flex_shrink_0()
-                    .border_b_1()
-                    .border_color(BORDER_DEFAULT)
-                    .child(if self.project().review {
-                        action(
-                            "edit",
-                            "Edit",
-                            Icon::Pen,
-                            Command::Files(files::Command::Review),
-                            cx,
-                        )
-                    } else {
-                        action(
-                            "review",
-                            "Review",
-                            Icon::Diff,
-                            Command::Files(files::Command::Review),
-                            cx,
-                        )
-                    })
-                    .child(div().flex_1())
-                    .child(action(
-                        "reload-file",
-                        "Reload",
-                        Icon::Reload,
-                        Command::Files(files::Command::Reload),
-                        cx,
-                    ))
-                    .child(action(
-                        "copy",
-                        "Save copy…",
-                        Icon::Copy,
-                        Command::Files(files::Command::CopyTo),
-                        cx,
-                    ))
-                    .when(b.dirty() && b.conflict.is_none(), |s| {
-                        let glyph = show_icons.then_some(Icon::Save);
-                        s.child(
-                            button_in(
-                                PRIMARY,
-                                "save",
-                                "Save",
-                                glyph,
-                                Command::Files(files::Command::Save),
-                                cx,
-                            )
-                            .when(!show_icons, |s| s.px(px(4.))),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    // Tab indents a file being edited. A review is read-only,
-                    // so there it moves focus like anywhere else.
-                    .key_context(
-                        match (
-                            self.project().review,
-                            self.find.surface == Some(find::Surface::Document),
-                        ) {
-                            (false, false) => "FileEditor",
-                            (false, true) => "FileEditor DocumentFind",
-                            (true, false) => "FileReview",
-                            (true, true) => "FileReview DocumentFind",
-                        },
-                    )
-                    .on_action(line_action!(MoveLinesUp, Up))
-                    .on_action(line_action!(MoveLinesDown, Down))
-                    .on_action(line_action!(DuplicateLines, Duplicate))
-                    .on_action(line_action!(ToggleLineComment, Comment))
-                    .border_2()
-                    .border_color(if self.document.focused(window, cx) {
-                        FOCUS_RING
-                    } else {
-                        CLEAR
-                    })
-                    .child(self.document.view.clone()),
-            )
-            .child(
-                status
-                    .flex_shrink_0()
-                    .h(px(36.))
-                    .border_t_1()
-                    .border_color(BORDER_DEFAULT)
-                    .px(px(18.))
-                    .gap(px(8.))
-                    .when(!show_icons, |s| s.px(px(8.)).gap(px(4.)))
-                    .child(dot(if b.dirty() {
-                        STATUS_INFO_FG
-                    } else {
-                        STATUS_NEUTRAL_FG
-                    }))
-                    .when(
-                        !self.project().review && self.document.selection().is_some(),
-                        |s| {
-                            s.child(
-                                button(
-                                    "add-selection",
-                                    "Add selection",
-                                    Icon::Chat,
-                                    Command::Prompt(prompt::Command::AddSelection),
-                                    cx,
-                                )
-                                .aria_label("Add selected file text to the draft"),
-                            )
-                        },
-                    )
-                    .when(
-                        self.project().review || self.document.selection().is_none(),
-                        |s| s.child(muted(info).truncate()),
-                    )
-                    .child(div().flex_1())
-                    .child({
-                        let (line, column) = (self.document.line(), self.document.column());
-                        let at = format!("Ln {line}, Col {column}");
-                        let label = if show_icons {
-                            at.clone()
-                        } else {
-                            format!("{line}:{column}")
-                        };
-                        if self.project().review {
-                            muted(label).into_any_element()
-                        } else {
-                            button(
-                                "go-to-line",
-                                label,
-                                show_icons.then_some(Icon::Location),
-                                Command::Files(files::Command::GoToLine),
-                                cx,
-                            )
-                            .aria_label(format!("Go to line and column, {at}"))
-                            .text_size(type_size(12.))
-                            .px(px(3.))
-                            .into_any_element()
-                        }
-                    })
-                    .child(muted("UTF-8")),
             )
             .into_any_element()
     }
@@ -1989,194 +1613,8 @@ fn terminal_leaves_the_composer_and_some_transcript_visible() {
 }
 
 impl Axio {
-    fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
-        let p = self.project();
-        let a = &p.chat().agent;
-        let work = self.work();
-        let scale = self.text_size.factor();
-        let mut controls = row().pb(px(3.)).px(px(5.)).gap(px(6.));
-        if self.project_composer() {
-            #[cfg(feature = "navigation-trial")]
-            {
-                controls = controls.on_children_prepainted(runner::prompt_controls);
-            }
-            controls = controls.child(
-                button(
-                    "insert-path",
-                    "@",
-                    None,
-                    Command::Prompt(prompt::Command::InsertPath),
-                    cx,
-                )
-                .aria_label(keys::hint(
-                    "Insert file path, Command Shift M",
-                    "Insert file path, Control Shift M",
-                )),
-            );
-            let (label, name) = match p.chat().pictures.len() {
-                0 => ("+".to_owned(), "Add picture".to_owned()),
-                n => (format!("+ {n}"), format!("Add picture, {n} added")),
-            };
-            controls = controls.child(
-                button(
-                    "add-picture",
-                    label,
-                    None,
-                    Command::Prompt(prompt::Command::AddPicture),
-                    cx,
-                )
-                .aria_label(name),
-            );
-        }
-        #[cfg(feature = "voice-local")]
-        if cfg!(feature = "voice-integrated") {
-            controls = controls.child(
-                button(
-                    "voice-mode",
-                    "Voice",
-                    Icon::Wave,
-                    Command::Voice(voice::Command::Toggle),
-                    cx,
-                )
-                .aria_label("Show local voice controls without recording"),
-            );
-        }
-        let can_send = p.allows_turn(agent::Mode::ReadOnly);
-        controls = controls
-            .child(self.choice_controls(cx))
-            .child(div().flex_1())
-            .when(can_send && !p.chat().note.trim().is_empty(), |s| {
-                s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
-            })
-            .when(
-                p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
-                |s| {
-                    // The composer is never wider than its column.
-                    let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
-                    let label = if roomy { "New worktree…" } else { "" };
-                    s.child(
-                        button(
-                            "send-worktree",
-                            label,
-                            Icon::Branch,
-                            Command::Worktrees(worktrees::Command::Send),
-                            cx,
-                        )
-                        .aria_label("Send in a new worktree"),
-                    )
-                },
-            )
-            .child(if a.running() {
-                button_in(
-                    DANGER,
-                    "stop",
-                    "Stop",
-                    Icon::Stop,
-                    Command::Turns(turns::Command::Stop),
-                    cx,
-                )
-            } else if work.active_count() > 1 {
-                button_in(
-                    RUNNING,
-                    "running",
-                    "Activity",
-                    Icon::History,
-                    Command::Activity(crate::activity::Command::List),
-                    cx,
-                )
-            } else if let Some(i) = work.chats.iter().position(|chat| chat.agent.running())
-                && (!can_send || p.chat().note.trim().is_empty())
-            {
-                button_in(
-                    RUNNING,
-                    "running",
-                    "View run",
-                    Icon::Chat,
-                    Command::Chats(chats::Command::Show(self.index, i)),
-                    cx,
-                )
-            } else if p.chat().note.trim().is_empty() {
-                row()
-                    .id("send-empty")
-                    .role(Role::Label)
-                    .aria_label("Send · type a prompt first")
-                    .h(px(32.))
-                    .px(px(10.))
-                    .gap(px(6.))
-                    .rounded(px(8.))
-                    .bg(SURFACE_DISABLED)
-                    .text_color(TEXT_MUTED)
-                    .child(icon(Icon::Up))
-                    .child("Send")
-            } else {
-                button_in(
-                    PRIMARY,
-                    "send",
-                    "Send",
-                    Icon::Up,
-                    Command::Turns(turns::Command::Ask),
-                    cx,
-                )
-                .aria_label(if a.consent.is_some() {
-                    keys::hint("Send, Command Return", "Send, Control Enter")
-                } else {
-                    keys::hint(
-                        "Send for confirmation, Command Return",
-                        "Send for confirmation, Control Enter",
-                    )
-                })
-            });
-        controls
-    }
-
-    /// What the chat's turns may do. It is a button while that can change.
-    fn access_status(&self, cx: &mut Context<Self>) -> Div {
-        let agent = &self.project().chat().agent;
-        let color = if agent.alone() || agent.access == Some(agent::Mode::Alone) {
-            STATUS_WARNING_FG
-        } else {
-            STATUS_INFO_FG
-        };
-        let fixed = if agent.alone() {
-            Some(agent::Mode::Alone.label())
-        } else if agent.held().is_some() {
-            Some("Waits before its next change")
-        } else if agent.reviewing() {
-            Some(agent::Mode::Review.label())
-        } else if agent.running() {
-            Some(agent::Mode::ReadOnly.label())
-        } else if self.local_composer() {
-            Some("On this device")
-        } else if self.index == 0 {
-            Some("Read only by default")
-        } else {
-            None
-        };
-        let status = row().gap(px(7.)).flex_shrink_0().child(dot(color));
-        match fixed {
-            Some(text) => status.child(muted(text).text_color(color).flex_shrink_0()),
-            None => {
-                let label = agent
-                    .access
-                    .map_or("Asks when you send", agent::Mode::label);
-                status.child(
-                    button(
-                        "access",
-                        label,
-                        Icon::Down,
-                        Command::Turns(turns::Command::Access),
-                        cx,
-                    )
-                    .text_size(type_size(12.))
-                    .text_color(color)
-                    .aria_label(format!("What this chat may do, {label}")),
-                )
-            }
-        }
-    }
-
     /// Whether the prompt has little room beside it.
-    fn narrow_prompt(&self, window: &Window) -> bool {
+    pub(crate) fn narrow_prompt(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
         let sidebar = if self.sidebar {
             sidebar_width(self.sidebar_width, width)
@@ -2184,39 +1622,6 @@ impl Axio {
             px(0.)
         };
         self.project().dock.is_some() || width - sidebar < px(720.) * self.text_size.factor()
-    }
-
-    /// Whether the chat may search the web, next to what else it may do. It
-    /// always shows while that is on.
-    fn web_status(&self, compact: bool, cx: &mut Context<Self>) -> Option<Div> {
-        let agent = &self.project().chat().agent;
-        let on = agent.web_search();
-        if self.index == 0 || self.local_composer() || compact && !on {
-            return None;
-        }
-        let label = if on {
-            "Web search on"
-        } else {
-            "Web search off"
-        };
-        let status = row().flex_shrink_0().mr(px(8.));
-        if !agent.offers_web_search() {
-            return on.then(|| status.child(muted(label)));
-        }
-        let search = button(
-            "web-search",
-            label,
-            Icon::Search,
-            Command::Turns(turns::Command::WebSearch),
-            cx,
-        );
-        Some(
-            status.child(
-                search
-                    .text_size(type_size(12.))
-                    .when(on, |s| s.text_color(STATUS_INFO_FG)),
-            ),
-        )
     }
 
     pub(super) fn local_composer(&self) -> bool {
@@ -2228,224 +1633,6 @@ impl Axio {
         {
             false
         }
-    }
-
-    fn question(&self, width: gpui::Pixels, cx: &App) -> Option<(question::Card, gpui::Pixels)> {
-        let (_, review) = self.project().chat().agent.pending_review()?;
-        if review.open {
-            return None;
-        }
-        let scale = self.text_size.factor();
-        let room = question_width(width);
-        let cell = terminal_cell(cx, scale * CODE_SIZE / 13.).width;
-        let folder = project_label(&self.projects, self.index);
-        let card = question::Card::new(review, &folder, (room / cell).max(0.) as usize)?;
-        let height = question_height(&card, room, scale);
-        Some((card, height))
-    }
-
-    fn question_card(&self, card: &question::Card, room: gpui::Pixels) -> Stateful<Div> {
-        let scale = self.text_size.factor();
-        let line = |text: &str| {
-            div()
-                .h(type_size(18.))
-                .flex_shrink_0()
-                .whitespace_nowrap()
-                .child(text.to_owned())
-        };
-        let code = |text: &str| line(text).px(px(6.));
-        let whole = column();
-        #[cfg(feature = "window-trial")]
-        let whole = whole.on_children_prepainted(window_trial::interaction::measure_question);
-        whole
-            .id("question")
-            .role(Role::Group)
-            .aria_label(format!(
-                "{} {} {} {}",
-                card.title,
-                card.note,
-                card.path.concat(),
-                card.rows.join("\n")
-            ))
-            .flex_shrink_0()
-            .mt(px(4.))
-            .p(px(8.))
-            .border_1()
-            .border_color(BORDER_DEFAULT)
-            .rounded(px(8.))
-            .bg(SURFACE_RAISED)
-            .child(
-                line(card.title)
-                    .text_size(type_size(13.))
-                    .line_height(type_size(18.))
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(
-                muted(card.note.clone())
-                    .min_h(type_size(16. * note_lines(&card.note, room, scale)))
-                    .line_height(type_size(16.))
-                    .flex_shrink_0(),
-            )
-            .child(
-                column()
-                    .flex_shrink_0()
-                    .mt(px(6.))
-                    .py(px(4.))
-                    .rounded(px(6.))
-                    .bg(DIFF_CONTEXT_BG)
-                    .font_family(mono_family())
-                    .text_size(type_size(CODE_SIZE))
-                    .line_height(type_size(18.))
-                    .children(
-                        card.path
-                            .iter()
-                            .map(|row| code(row).font_weight(FontWeight::SEMIBOLD)),
-                    )
-                    .children(card.rows.iter().map(|row| {
-                        let (fg, bg) = if card.path.is_empty() {
-                            (TEXT_PRIMARY, DIFF_CONTEXT_BG)
-                        } else {
-                            diff_colors(row)
-                        };
-                        code(row).text_color(fg).bg(bg)
-                    })),
-            )
-    }
-
-    fn composer_actions(
-        &self,
-        width: gpui::Pixels,
-        shown: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let Some((run, r)) = self.project().chat().agent.pending_review() else {
-            #[cfg(feature = "voice-local")]
-            if !self.voice_controls {
-                return self.agent_controls(width, window, cx);
-            }
-            #[cfg(feature = "voice-local")]
-            return self.prompt_controls(window, cx);
-            #[cfg(not(feature = "voice-local"))]
-            return self.agent_controls(width, window, cx);
-        };
-        let request = r.request;
-        let compact = width < px(285. + 240. * self.text_size.factor());
-        let part = r.missing().is_some();
-        let review = if r.shell() {
-            "Review command"
-        } else if part {
-            "Review part"
-        } else {
-            "Review change"
-        };
-        let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
-        // A turn that can search the web asks about every command.
-        let searching = self.project().chat().agent.web_search();
-        let allow = (r.shell() && !searching && (r.open || shown)).then(|| {
-            button(
-                "allow-command",
-                if compact { "" } else { "Allow in chat…" },
-                Icon::Reload,
-                Command::Turns(turns::Command::AllowInChat(run, request)),
-                cx,
-            )
-            .aria_label("Allow this command in this chat")
-            .when(!ready, |s| s.opacity(0.6))
-        });
-        let primary_action = if r.open || shown {
-            let (once, short) = match (r.shell(), r.open) {
-                (true, true) => ("Run…", "Run…"),
-                (true, false) => ("Run once", "Run"),
-                (false, _) if part => ("Apply…", "Apply…"),
-                (false, _) => ("Apply once", "Apply"),
-            };
-            // Each question has a button of its own, so that a press which
-            // began on the one before ends nowhere.
-            let id = format!("approve-{run}-{request}-{}", r.open);
-            let label = if compact { short } else { once };
-            let id = gpui::ElementId::Name(id.into());
-            let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
-            if ready {
-                face.on_click(
-                    cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                        let held = event.is_keyboard() && !question::tapped(cx);
-                        if event.click_count() == 1 && !held {
-                            app.act(
-                                Command::Turns(turns::Command::DecideAction(run, request, true)),
-                                window,
-                                cx,
-                            );
-                        }
-                    }),
-                )
-            } else {
-                face.opacity(0.6)
-            }
-        } else {
-            button_in(
-                PRIMARY,
-                "review-action",
-                if compact { "Review" } else { review },
-                if r.shell() {
-                    Icon::Terminal
-                } else {
-                    Icon::Diff
-                },
-                Command::Turns(turns::Command::ReviewAction(run, request, true)),
-                cx,
-            )
-            .aria_label(review)
-        };
-        let controls = row();
-        #[cfg(feature = "window-trial")]
-        let controls = controls.on_children_prepainted(window_trial::interaction::measure_review);
-        controls
-            .h(px(35.))
-            .px(px(5.))
-            .gap(px(4.))
-            .child(
-                button(
-                    "stop",
-                    "",
-                    Icon::Stop,
-                    Command::Turns(turns::Command::Stop),
-                    cx,
-                )
-                .aria_label("Stop turn"),
-            )
-            .when(r.open, |s| {
-                s.child(
-                    button(
-                        "back-chat",
-                        if compact { "" } else { "Chat" },
-                        Icon::Chat,
-                        Command::Turns(turns::Command::ReviewAction(run, request, false)),
-                        cx,
-                    )
-                    .aria_label("Back to chat"),
-                )
-            })
-            .child(div().flex_1())
-            .child(
-                button(
-                    "decline-note",
-                    if compact { "" } else { "Note…" },
-                    Icon::Pen,
-                    Command::Turns(turns::Command::DeclineNote(run, request)),
-                    cx,
-                )
-                .aria_label("Decline with note"),
-            )
-            .child(button(
-                "decline",
-                "Decline",
-                (!compact).then_some(Icon::Close),
-                Command::Turns(turns::Command::DecideAction(run, request, false)),
-                cx,
-            ))
-            .children(allow)
-            .child(primary_action)
     }
 
     /// What Axio last did and what it could not do. `near` puts them beside
@@ -2529,14 +1716,6 @@ impl Axio {
                 ))
         });
         Said { problem, notice }
-    }
-
-    fn queue_row(&self) -> bool {
-        let chat = self.project().chat();
-        !chat.follow_ups.is_empty()
-            || (!chat.note.is_empty()
-                && (self.work().running()
-                    || chat.agent.history.last().is_some_and(|a| !a.complete())))
     }
 
     fn conversation(
@@ -2845,54 +2024,6 @@ fn side_by_side_never_squeezes_the_composer_or_file_actions() {
     // Until somebody chooses, both sides get the same.
     assert_eq!(dock_width(None, px(1182.)), Some(px(591.)));
     assert_eq!(dock_width(None, px(802.)), Some(px(386.)));
-}
-
-#[test]
-fn identical_folders_on_different_checkouts_get_distinct_labels() {
-    let roots = ["/alpha/work/clock", "/beta/work/clock", "/beta/work/docs"].map(|p| Project {
-        root: p.into(),
-        ..Default::default()
-    });
-    assert_eq!(project_label(&roots, 0), "alpha/work/clock");
-    assert_eq!(project_label(&roots, 1), "beta/work/clock");
-    assert_eq!(project_label(&roots, 2), "docs");
-}
-
-#[test]
-fn a_worktree_is_named_by_its_project_and_branch_while_that_is_open() {
-    let open = |root: &str, linked| Project {
-        root: root.into(),
-        linked,
-        ..Default::default()
-    };
-    let linked = |name| Some(group::tests::linked("/alpha/clock", name));
-    let mut projects = [
-        Project::default(),
-        // The folder of a worktree often repeats the name of the project.
-        open("/trees/clock", linked("fix-tide")),
-        open("/alpha/clock", None),
-        open("/beta/clock", None),
-        open("/trees/loose", linked("loose (detached)")),
-    ];
-    let labels = |projects: &[Project]| {
-        (1..5)
-            .map(|i| project_label(projects, i))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        labels(&projects),
-        [
-            "alpha/clock · fix-tide",
-            "alpha/clock",
-            "beta/clock",
-            "alpha/clock · loose (detached)"
-        ]
-    );
-    projects[2] = Project::default();
-    assert_eq!(
-        labels(&projects),
-        ["trees/clock", "", "beta/clock", "loose"]
-    );
 }
 
 #[test]
