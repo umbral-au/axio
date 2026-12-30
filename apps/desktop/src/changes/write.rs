@@ -27,7 +27,7 @@ pub(super) fn external(root: &Path, p: &Path) -> bool {
         && p.canonicalize().is_ok_and(|path| {
             !path
                 .ancestors()
-                .any(|parent| super::worktrees::same(parent, root))
+                .any(|parent| super::storage::same(parent, root))
         })
 }
 

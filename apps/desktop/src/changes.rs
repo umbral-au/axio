@@ -12,6 +12,7 @@ pub mod review;
 #[path = "../../../crates/axio-git/src/changes/samples.rs"]
 mod samples;
 pub mod stage;
+mod storage;
 pub mod worktrees;
 mod write;
 use axio_git::changes::{

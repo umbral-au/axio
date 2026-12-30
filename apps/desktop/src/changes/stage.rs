@@ -198,7 +198,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
         .ok()
         .filter(|r| r.is_dir())
         .ok_or("The project folder is not available.")?;
-    super::worktrees::owned_storage(&root, false, deadline)?;
+    super::storage::owned_storage(&root, false, deadline)?;
     let query = |args: &[&str], input: Option<Vec<u8>>| -> Result<Option<String>, &'static str> {
         let run = git(&root, args, input, LISTING, deadline)?;
         if !run.ok || run.capped {

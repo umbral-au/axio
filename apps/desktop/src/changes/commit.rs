@@ -5,7 +5,7 @@
 //! change the index or branch in between, and a hook may stage more. `apply`
 //! compares the new commit with the plan and reports a difference. It never
 //! undoes a commit.
-use super::worktrees::same;
+use super::storage::same;
 use super::{BUDGET, FILES, LIMIT, LISTING, PATCHES, Side, TIME, git};
 use crate::agent::review_text;
 use crate::drafts;
@@ -74,7 +74,7 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
         );
     }
     let root = root.canonicalize().map_err(|_| FOLDER)?;
-    let (admin, common) = super::worktrees::owned_storage(&root, true, deadline)?;
+    let (admin, common) = super::storage::owned_storage(&root, true, deadline)?;
     let (branch, head) = super::write::head(&root, deadline)?;
     if branch.is_empty() {
         return Err("Switch to a branch before you commit.".into());
