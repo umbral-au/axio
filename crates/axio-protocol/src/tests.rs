@@ -126,3 +126,45 @@ fn stream_version_line_length_and_exit_codes_are_stable() {
     assert_eq!((VERSION, LINE_LIMIT), (1, 4_194_304));
     assert_eq!([SUCCESS, FAILURE, USAGE, INTERRUPTED], [0, 1, 2, 130]);
 }
+
+#[test]
+fn the_engine_messages_are_stable() {
+    use super::words::*;
+    assert_eq!(
+        LOGIN,
+        "Sign in with axio auth login chatgpt before using a chatgpt: model."
+    );
+    assert_eq!(
+        GRANT,
+        "ChatGPT plan access was not granted. Check your account and workspace permissions."
+    );
+    assert_eq!(
+        CHANGED,
+        "The ChatGPT account changed. Select the model again before sending."
+    );
+    assert_eq!(
+        MISSING,
+        "That ChatGPT account is unavailable. Check axio auth list."
+    );
+    assert_eq!(
+        UNLISTED,
+        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list."
+    );
+    assert_eq!(
+        REFUSED,
+        "ChatGPT authentication failed. Run axio auth login chatgpt."
+    );
+    assert_eq!(
+        SEARCHED,
+        " It had searched the web, so Axio did not send the request again."
+    );
+    assert_eq!(SEARCH_LIMIT, "The model began another web search");
+    assert_eq!(
+        SEARCH_UNAVAILABLE,
+        " This account or model may not offer web search: switch it off for this chat, or choose another model."
+    );
+    assert_eq!(
+        BUSY,
+        "Another turn is working in this folder. Wait until it is done or stop it, then try again."
+    );
+}

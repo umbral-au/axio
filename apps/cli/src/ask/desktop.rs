@@ -28,8 +28,7 @@ pub(super) fn open(places: &Places, id: &str) -> io::Result<Arc<Folder>> {
 }
 
 /// What a turn says when another one has the folder.
-pub(crate) const BUSY: &str = "Another turn is working in this folder. Wait until it is done or stop it, then \
-                    try again.";
+pub(crate) use axio_protocol::words::BUSY;
 
 /// Takes the folder the turn works in, `alone` when the turn may change files
 /// there, until this process and its commands have ended.

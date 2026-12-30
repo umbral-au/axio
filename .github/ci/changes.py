@@ -75,6 +75,7 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
 RISKY = {
     "sign-in and keys": (
         "crates/axio-protocol/src/provider.rs",
+        "crates/axio-protocol/src/words.rs",
         "crates/axio-protocol/src/token.rs",
         "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
         "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",

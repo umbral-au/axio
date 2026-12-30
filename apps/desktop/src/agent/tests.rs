@@ -1911,15 +1911,25 @@ fn a_turn_without_a_sign_in_offers_one_and_names_no_command() {
         runs.any(|r| r.href.as_deref() == Some("axio:chatgpt"))
     };
     let engine = include_str!("../../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
-    for said in [
-        "Sign in with axio auth login chatgpt before using a chatgpt: model.",
-        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
+    for (said, shared, producer) in [
+        (
+            "Sign in with axio auth login chatgpt before using a chatgpt: model.",
+            axio_protocol::words::LOGIN,
+            "ok_or(LOGIN)",
+        ),
+        (
+            "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
+            axio_protocol::words::UNLISTED,
+            "Err(UNLISTED)",
+        ),
     ] {
-        assert!(engine.contains(said), "{said}");
+        assert_eq!(said, shared);
+        assert!(engine.contains(producer), "{said}");
         assert!(offers("chatgpt", said));
         assert!(!offers("openai", said));
     }
     let refused = "ChatGPT authentication failed. Run axio auth login chatgpt.";
+    assert_eq!(refused, axio_protocol::words::REFUSED);
     assert!(offers("chatgpt", refused));
     assert!(!offers("chatgpt", "The provider is overloaded."));
     assert!(!offers("chatgpt", "ChatGPT usage limit reached."));
@@ -2062,21 +2072,32 @@ fn each_setup_problem_names_its_own_fix() {
     assert_eq!(hint("Provider failed."), None);
     // The engine's own words, whatever else the message says.
     let provider = include_str!("../../../cli/src/provider.rs");
-    for (said, shown) in [
+    for (said, shared, producer, shown) in [
         (
             "It had searched the web, so Axio did not send the request again.",
+            axio_protocol::words::SEARCHED.trim_start(),
+            "words::SEARCHED",
             "searches cost money or use up your plan",
         ),
         (
             "The model began another web search",
+            axio_protocol::words::SEARCH_LIMIT,
+            "words::SEARCH_LIMIT",
             "Axio stopped the reply",
         ),
         (
             "This account or model may not offer web search",
+            axio_protocol::words::SEARCH_UNAVAILABLE
+                .trim_start()
+                .split_once(':')
+                .unwrap()
+                .0,
+            "words::SEARCH_UNAVAILABLE",
             "Switch it off",
         ),
     ] {
-        assert!(provider.contains(said), "{said}");
+        assert_eq!(said, shared);
+        assert!(provider.contains(producer), "{said}");
         let text = format!("The conversation is too long for the model (status 400). {said}");
         assert!(says(&text).contains(shown), "{}", says(&text));
     }

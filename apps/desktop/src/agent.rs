@@ -1089,7 +1089,7 @@ fn hint(text: &str) -> Option<&'static str> {
             "The reply broke off after it searched the web. Axio did not send your message again, because searches cost money or use up your plan. Send it again if you want to.",
         ),
         (
-            "The model began another web search",
+            axio_protocol::words::SEARCH_LIMIT,
             "The model began more than the 5 web searches that one message may use, so Axio stopped the reply. Ask again with a narrower question, or switch web search off for this chat.",
         ),
         (
@@ -1152,7 +1152,7 @@ fn hint(text: &str) -> Option<&'static str> {
         ("auth set", NO_KEY),
         // Whole and last, as a warning can quote any words of a settings file.
         (
-            "Another turn is working in this folder. Wait until it is done or stop it, then try again.",
+            axio_protocol::words::BUSY,
             "Another turn is working in this folder. Wait until it is done or stop it, then send your message again.",
         ),
     ];

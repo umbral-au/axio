@@ -34,6 +34,7 @@ pub(crate) use axio_protocol::provider::{
     ANTHROPIC as PROVIDER_ANTHROPIC, OPENAI as PROVIDER_OPENAI,
 };
 use axio_protocol::provider::{CHATGPT as PROVIDER_CHATGPT, GO as PROVIDER_GO, GO_KEY};
+use axio_protocol::words;
 use axio_runtime::Runtime;
 use axio_runtime::models::{self, Catalogue, Model};
 use axio_runtime::provider::anthropic::{self, Messages};
@@ -1049,7 +1050,7 @@ fn about_search(failure: Failure, offered: bool, after: bool, plan: bool) -> &'s
         return "";
     }
     if after {
-        return " It had searched the web, so Axio did not send the request again.";
+        return words::SEARCHED;
     }
     let refused = match failure {
         Failure::Status {
@@ -1061,8 +1062,7 @@ fn about_search(failure: Failure, offered: bool, after: bool, plan: bool) -> &'s
         _ => false,
     };
     if offered && refused {
-        " This account or model may not offer web search: switch it off for this chat, or choose \
-         another model."
+        words::SEARCH_UNAVAILABLE
     } else {
         ""
     }
@@ -1075,14 +1075,12 @@ fn explain_plan(failure: Failure, attempts: u32) -> String {
         }
         Failure::ChatGpt(message) => crate::launcher::hint(message).into_owned(),
         Failure::Searches => format!(
-            "The model began another web search after the {SEARCHES} that one message may use, so \
+            "{} after the {SEARCHES} that one message may use, so \
              Axio stopped the reply. Ask again with a narrower question, or switch web search off \
-             for this chat."
+             for this chat.",
+            words::SEARCH_LIMIT
         ),
-        Failure::Status { status: 401, .. } => {
-            crate::launcher::hint("ChatGPT authentication failed. Run axio auth login chatgpt.")
-                .into_owned()
-        }
+        Failure::Status { status: 401, .. } => crate::launcher::hint(words::REFUSED).into_owned(),
         Failure::Status { status: 403, .. } => {
             "ChatGPT plan access is unavailable for this account, workspace or policy.".into()
         }
