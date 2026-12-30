@@ -30,8 +30,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       identity and branch. Leave other changes on disk and never push.
       Compare again just before writing. Name the first file that stops
       the commit and count the others, before a message is typed too.
-- **Verification for 55 and 56.** [Staging tests](../../../apps/desktop/src/changes/stage.rs)
-  check path scope, partial staging, filters and stale plans. [Commit tests](../../../apps/desktop/src/changes/commit.rs)
+- **Verification for 55 and 56.** [Staging tests](../../../crates/axio-git/src/changes/stage.rs)
+  check path scope, partial staging, filters and stale plans. [Commit tests](../../../crates/axio-git/src/changes/commit.rs)
   check copied worktree records, hidden changes, hooks, diverging results
   and the file that a refusal names. [Review tests](../../../apps/desktop/src/changes/review.rs)
   stage and commit a patch of several pages, refuse it after a later edit
