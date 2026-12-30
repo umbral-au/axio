@@ -8,6 +8,7 @@ use axio_agents::{
 };
 use axio_core::Item;
 use axio_protocol::item;
+use axio_protocol::status;
 use axio_runtime::runs::Mode;
 use serde_json::Value;
 
@@ -186,7 +187,7 @@ impl Turn {
                 if self.stopping.is_none()
                     && let Some(step) = question.and_then(|it| it.step)
                 {
-                    self.items.expect(&step, "interrupted");
+                    self.items.expect(&step, status::INTERRUPTED);
                 }
             }
             Event::Background(work) => {
@@ -358,7 +359,7 @@ impl Turn {
                     target,
                     places,
                     actor,
-                    otherwise: "interrupted",
+                    otherwise: status::INTERRUPTED,
                     tried: false,
                 };
                 self.tell(&record::item_started(number, &begun.item(None)));
@@ -375,9 +376,9 @@ impl Turn {
                 return;
             }
             Status::Running => return,
-            Status::Done => "done",
-            Status::Failed => "failed",
-            Status::Declined => "declined",
+            Status::Done => status::DONE,
+            Status::Failed => status::FAILED,
+            Status::Declined => status::DECLINED,
         };
         if let Some(known) = self.items.steps.remove(&step.id) {
             let output = step.output.as_ref().map(|output| self.filter.raw(output));
@@ -389,7 +390,7 @@ impl Turn {
         // An agent can ask again for a step that it has begun with, and only
         // the last question had the no.
         let status = match status {
-            "declined" | "not_run" if step.tried => "interrupted",
+            status::DECLINED | status::NOT_RUN if step.tried => status::INTERRUPTED,
             status => status,
         };
         let item = step.item(Some(record::End {
@@ -450,7 +451,7 @@ impl Turn {
         });
         let step = approval.step.as_ref();
         if let Some(step) = step.and_then(|step| self.items.steps.get_mut(step)) {
-            step.otherwise = "not_run";
+            step.otherwise = status::NOT_RUN;
             step.tried |= approval.tried;
         }
         self.queue(Question {
@@ -502,7 +503,7 @@ impl Turn {
         match decision {
             Decision::Allow => {
                 match step.and_then(|step| self.items.steps.get_mut(step)) {
-                    Some(step) => (step.otherwise, step.tried) = ("interrupted", true),
+                    Some(step) => (step.otherwise, step.tried) = (status::INTERRUPTED, true),
                     // The log has every action before the agent hears a yes.
                     None => self.loose(&question),
                 }
@@ -511,7 +512,7 @@ impl Turn {
             }
             Decision::Decline(words) => {
                 if let Some(step) = step {
-                    self.items.expect(step, "declined");
+                    self.items.expect(step, status::DECLINED);
                 }
                 let answer = Answer::Decline { words };
                 self.command(Command::Approve { id, answer });
@@ -552,7 +553,7 @@ impl Turn {
         }
         for number in std::mem::take(&mut self.items.loose) {
             let unknown = "The agent did not say what came of this.";
-            self.log.answer(number, "interrupted", unknown.into());
+            self.log.answer(number, status::INTERRUPTED, unknown.into());
         }
     }
 }

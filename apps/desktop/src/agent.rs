@@ -4,6 +4,7 @@ use crate::markdown;
 use crate::pictures::{Message, Picture};
 use axio_protocol::event::EventName;
 use axio_protocol::item;
+use axio_protocol::status;
 use axio_protocol::tool;
 use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
@@ -634,7 +635,7 @@ impl Answer {
             EventName::ItemCompleted if v["item"]["type"] == item::WEB_SEARCH => {
                 let (id, item) = (v["id"].as_u64().ok_or(())?, &v["item"]);
                 // It runs in the next reply, which has a step for it.
-                if item["status"] == "later" {
+                if item["status"] == status::LATER {
                     self.tools.retain(|s| s.id != id);
                     self.unlisted.retain(|other| *other != id);
                 } else if let Some(step) = self.tools.iter_mut().find(|s| s.id == id) {
@@ -643,7 +644,7 @@ impl Answer {
                     // It left this machine, so all of it shows. The engine
                     // bounds it and marks what it had to cut.
                     step.target = one_line(item["query"].as_str().unwrap_or_default(), LIMIT);
-                    if step.target.is_empty() && item["status"] == "done" {
+                    if step.target.is_empty() && item["status"] == status::DONE {
                         step.name = "Web page";
                         step.target = match &step.pages[..] {
                             [page] => page.url.split_once("://").map_or("", |(_, rest)| rest),
@@ -652,7 +653,7 @@ impl Answer {
                         .into();
                     }
                     step.result = match item["status"].as_str() {
-                        Some("done") => "Done",
+                        Some(status::DONE) => "Done",
                         _ => "Failed",
                     };
                 }
@@ -705,14 +706,14 @@ impl Answer {
                 let call = item["call_id"].as_str().ok_or(())?;
                 if matches!(
                     item["status"].as_str(),
-                    Some("done" | "failed" | "not_run" | "interrupted")
+                    Some(status::DONE | status::FAILED | status::NOT_RUN | status::INTERRUPTED)
                 ) {
                     self.approved.remove(call);
                 }
                 // A tool or command that failed can have written something.
                 let step = self.tools.iter().rev().find(|s| s.call_id == call);
                 self.writes += usize::from(
-                    item["status"] != "not_run"
+                    item["status"] != status::NOT_RUN
                         && step.is_none_or(|s| s.name.ends_with(" requested")),
                 );
                 if let Some(step) = self
@@ -722,12 +723,12 @@ impl Answer {
                     .find(|s| s.call_id == call && s.result.is_empty())
                 {
                     step.result = match item["status"].as_str() {
-                        Some("done") => "Done",
-                        Some("failed") => "Failed",
-                        Some("not_run") if step.declined => "Declined",
-                        Some("not_run") if item["reason"] == "refused" => "Blocked",
-                        Some("not_run") => "Skipped",
-                        Some("interrupted") => "Stopped",
+                        Some(status::DONE) => "Done",
+                        Some(status::FAILED) => "Failed",
+                        Some(status::NOT_RUN) if step.declined => "Declined",
+                        Some(status::NOT_RUN) if item["reason"] == "refused" => "Blocked",
+                        Some(status::NOT_RUN) => "Skipped",
+                        Some(status::INTERRUPTED) => "Stopped",
                         _ => return Err(()),
                     };
                     // A declined call's output only repeats that to the model.
@@ -800,7 +801,7 @@ impl Answer {
                 }
                 self.used = crate::choice::used(&v);
                 self.stop = stop(&v["stop"]).or(self.stop);
-                if v["cleanup"] == "complete" {
+                if v["cleanup"] == status::COMPLETE {
                     self.receipt = crate::turn_files::digest(&v["desktop_turn"]);
                 }
                 self.usage = spent(&v["usage"], &v["cost"]);
@@ -812,22 +813,23 @@ impl Answer {
                 // A refusal explains only a turn that otherwise completed. One
                 // that failed, was not recorded or had a tool fail has a cause
                 // of its own.
-                let outcome = if v["turn_outcome"] == "interrupted" || v["outcome"] == "interrupted"
+                let outcome = if v["turn_outcome"] == status::INTERRUPTED
+                    || v["outcome"] == status::INTERRUPTED
                 {
                     "Stopped"
-                } else if v["turn_outcome"] != "completed" || error.starts_with(UNRECORDED) {
+                } else if v["turn_outcome"] != status::COMPLETED || error.starts_with(UNRECORDED) {
                     "Turn failed"
                 } else if v["strict"] == true
                     && v["exit_code"] == exit::FAILURE
-                    && v["cleanup"] == "complete"
+                    && v["cleanup"] == status::COMPLETE
                     && self.tools.iter().any(|s| s.result == "Failed")
                 {
                     "Finished with errors"
                 } else if !refusals.is_empty() {
                     "Tool refused"
-                } else if v["outcome"] == "completed"
+                } else if v["outcome"] == status::COMPLETED
                     && v["exit_code"] == exit::SUCCESS
-                    && v["cleanup"] == "complete"
+                    && v["cleanup"] == status::COMPLETE
                 {
                     "Complete"
                 } else {

@@ -7,6 +7,7 @@ use std::path::Path;
 use axio_core::{Event, Item, Kind, Reason, Status, Stop};
 use axio_protocol::event::EventName;
 use axio_protocol::item;
+use axio_protocol::status;
 use axio_runtime::files::ResumeSummary;
 use axio_runtime::instructions::Instructions;
 use axio_runtime::provider::{self, Retry};
@@ -34,9 +35,9 @@ pub(super) fn stop_name(stop: Stop) -> &'static str {
 
 pub(super) fn outcome_name(outcome: Result<(), Stop>) -> &'static str {
     match outcome {
-        Ok(()) => "completed",
-        Err(Stop::Cancelled) => "interrupted",
-        Err(_) => "failed",
+        Ok(()) => status::COMPLETED,
+        Err(Stop::Cancelled) => status::INTERRUPTED,
+        Err(_) => status::FAILED,
     }
 }
 
@@ -178,15 +179,15 @@ pub(super) fn step_retrying(step: u32, purpose: &str, retry: &Retry, discarded: 
 pub(super) fn compaction(report: &Report) -> Value {
     let (outcome, reason, error) = match (&report.result, &report.unrecorded) {
         (_, Some(problem)) => (
-            "failed",
+            status::FAILED,
             None,
             Some(format!("Could not record the session: {problem}.")),
         ),
-        (Ok(_), None) => ("compacted", None, None),
-        (Err(Uncompacted::Nothing), None) => ("unchanged", Some("nothing"), None),
-        (Err(Uncompacted::Larger), None) => ("unchanged", Some("larger"), None),
-        (Err(Uncompacted::Failed(error)), None) => ("failed", None, Some(error.clone())),
-        (Err(Uncompacted::Stopped), None) => ("interrupted", None, None),
+        (Ok(_), None) => (status::COMPACTED, None, None),
+        (Err(Uncompacted::Nothing), None) => (status::UNCHANGED, Some("nothing"), None),
+        (Err(Uncompacted::Larger), None) => (status::UNCHANGED, Some("larger"), None),
+        (Err(Uncompacted::Failed(error)), None) => (status::FAILED, None, Some(error.clone())),
+        (Err(Uncompacted::Stopped), None) => (status::INTERRUPTED, None, None),
     };
     json!({
         "type": EventName::CompactionCompleted.name(),
@@ -207,12 +208,12 @@ pub(super) fn compaction(report: &Report) -> Value {
 /// names them.
 pub(super) fn status_names(status: Status) -> (&'static str, Option<&'static str>) {
     match status {
-        Status::Running => ("running", None),
-        Status::Done => ("done", None),
-        Status::Failed => ("failed", None),
-        Status::Interrupted => ("interrupted", None),
+        Status::Running => (status::RUNNING, None),
+        Status::Done => (status::DONE, None),
+        Status::Failed => (status::FAILED, None),
+        Status::Interrupted => (status::INTERRUPTED, None),
         Status::NotRun(reason) => (
-            "not_run",
+            status::NOT_RUN,
             Some(match reason {
                 Reason::Truncated => "truncated",
                 Reason::Unknown => "unknown",
@@ -222,7 +223,7 @@ pub(super) fn status_names(status: Status) -> (&'static str, Option<&'static str
                 _ => "other",
             }),
         ),
-        _ => ("unknown", None),
+        _ => (status::UNKNOWN, None),
     }
 }
 

@@ -10,6 +10,7 @@ pub mod picture;
 pub mod provider;
 pub mod review_text;
 pub mod speech;
+pub mod status;
 pub mod token;
 pub mod tool;
 pub mod words;

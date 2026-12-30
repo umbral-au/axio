@@ -287,3 +287,50 @@ fn the_item_names_are_stable() {
         ]
     );
 }
+
+#[test]
+fn the_status_names_are_stable() {
+    use super::status;
+    assert_eq!(
+        [
+            status::RUNNING,
+            status::DONE,
+            status::FAILED,
+            status::INTERRUPTED,
+            status::NOT_RUN,
+            status::LATER,
+            status::DECLINED,
+            status::COMPLETED,
+            status::COMPLETE,
+            status::INCOMPLETE,
+            status::LINGERING,
+            status::UNKNOWN,
+            status::ACTIVE,
+            status::PENDING,
+            status::COMPACTED,
+            status::UNCHANGED,
+            status::ARRIVED,
+            status::NOT_ARRIVED
+        ],
+        [
+            "running",
+            "done",
+            "failed",
+            "interrupted",
+            "not_run",
+            "later",
+            "declined",
+            "completed",
+            "complete",
+            "incomplete",
+            "lingering",
+            "unknown",
+            "active",
+            "pending",
+            "compacted",
+            "unchanged",
+            "arrived",
+            "not_arrived"
+        ]
+    );
+}

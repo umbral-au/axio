@@ -14,6 +14,7 @@ use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdi
 use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, StopToken, Turn};
 use axio_protocol::event::EventName;
 use axio_protocol::exit;
+use axio_protocol::status;
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
@@ -808,7 +809,12 @@ impl Run {
             }
             result["strict"] = output.strict.into();
             result["turn_outcome"] = json::outcome_name(ended.outcome).into();
-            result["cleanup"] = if lingering { "lingering" } else { "complete" }.into();
+            result["cleanup"] = if lingering {
+                status::LINGERING
+            } else {
+                status::COMPLETE
+            }
+            .into();
             result["context"] = context.as_ref().map_or(Value::Null, json::context);
             let mut bytes = std::mem::take(&mut host.out.held);
             bytes.extend_from_slice(&crate::json::line(&result));

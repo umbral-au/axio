@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use axio_agents::{Abilities, Cause, Kind, Limit, Model, State, Usage};
 use axio_protocol::event::EventName;
 use axio_protocol::item;
+use axio_protocol::status;
 use axio_protocol::{LINE_LIMIT as LINE, exit};
 use serde_json::{Value, json};
 
@@ -321,9 +322,9 @@ fn said(mut event: Value) -> Value {
 pub(super) fn plan(steps: &[axio_agents::PlanStep], filter: &Filter) -> Value {
     let steps = steps.iter().take(MANY).map(|step| {
         let state = match step.state {
-            State::Pending => "pending",
-            State::Active => "active",
-            State::Done => "done",
+            State::Pending => status::PENDING,
+            State::Active => status::ACTIVE,
+            State::Done => status::DONE,
         };
         json!({"text": filter.raw(&step.text), "state": state})
     });
@@ -389,11 +390,11 @@ pub(super) fn delivery(parcel: &Parcel, state: &str) -> Value {
 /// why it stopped and the exit code.
 pub(super) fn outcome(cause: Cause) -> (&'static str, Option<&'static str>, u8) {
     match cause {
-        Cause::Completed => ("completed", None, exit::SUCCESS),
+        Cause::Completed => (status::COMPLETED, None, exit::SUCCESS),
         Cause::Interrupted | Cause::Unattended => {
-            ("interrupted", Some("cancelled"), exit::INTERRUPTED)
+            (status::INTERRUPTED, Some("cancelled"), exit::INTERRUPTED)
         }
-        _ => ("failed", Some("provider"), exit::FAILURE),
+        _ => (status::FAILED, Some("provider"), exit::FAILURE),
     }
 }
 
