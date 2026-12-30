@@ -4,7 +4,6 @@ use super::access::{answer, until};
 use super::interaction::draw;
 use super::pictures::{act, paste, picture, png, told, waiting};
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle};
-use crate::decision;
 use crate::drafts::fingerprint;
 use crate::runner::press;
 use crate::saved::delete;
@@ -85,10 +84,8 @@ async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str, access:
 /// has to be Axio's own on every system.
 async fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::Chats(chats::Command::Manage));
-    cx.update(decision::as_shipped);
     press(handle, cx, "delete-chat");
     until(handle, cx, "the question", |app| app.confirming).await;
-    cx.update(decision::everywhere);
     draw(handle, cx);
     let asked = AnyWindowHandle::from(handle).update(cx, |_, w, _| w.has_active_prompt());
     assert!(asked.unwrap());

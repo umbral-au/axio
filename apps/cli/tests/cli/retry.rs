@@ -259,6 +259,30 @@ fn a_rejected_request_is_not_sent_again() {
     assert!(server.finish().is_empty());
 }
 
+#[test]
+fn a_reached_spending_limit_is_said_once_and_not_sent_again() {
+    let workspace = Workspace::new();
+    let server = Server::start(vec![Reply::status(
+        429,
+        "application/json",
+        r#"{"type":"error","error":{"type":"rate_limit_error","message":"synthetic","details":{"error_code":"enforced_spend_limit_reached"}},"request_id":"req_synthetic"}"#,
+    )]);
+    let args = ["--json", "--model", "anthropic:fixture-model", "Say hello"];
+    let output = start(&mut messages_command(&workspace, &server, &args))
+        .wait_with_output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let events = events(&output);
+    assert!(events.iter().all(|event| event["type"] != "step.retrying"));
+    let said = "The spending limit of your Anthropic account is reached (status 429). \
+                Axio will not try again by itself.";
+    assert_eq!(result(&events)["error"], said);
+    assert_eq!(text(&output.stderr), format!("{said}\n"));
+    server.request();
+    server.closed();
+    assert!(server.finish().is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn ctrl_c_during_a_wait_ends_the_run_at_once() {

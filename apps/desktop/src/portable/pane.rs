@@ -96,7 +96,7 @@ impl Pane {
             cx.on_blur(&focus, window, |this, _, cx| {
                 this.state.focused.set(false);
                 this.drag = None;
-                this.state.pressed.set(false);
+                this.state.released();
                 let mut d = this.raw.borrow_mut();
                 d.end_run();
                 d.stamp += 1;
@@ -209,7 +209,7 @@ impl Pane {
         if !d.text.is_char_boundary(i) {
             return;
         }
-        self.state.pressed.set(true);
+        self.state.pressed.set(d.mode == 13);
         let mut anchor = if e.modifiers.shift { d.anchor } else { i };
         let mut end = i;
         if e.click_count >= 3 {
@@ -376,7 +376,11 @@ impl Pane {
         let next_line = px((BASE_LINE * scale).round());
         let resized = next_line != self.line_height;
         let ruler = matches!(d.mode, 1 | 2);
-        let gutter = if ruler { px(56.) * scale } else { px(6.) };
+        let gutter = if ruler {
+            px(56.) * scale
+        } else {
+            px(super::TEXT_LEFT)
+        };
         let width = (b.size.width - gutter - px(6.)).max(px(8.));
         // Keep the old top character in view while a wrapped paragraph
         // reflows. A new buffer, explicit reveal or live tail takes priority.
@@ -474,10 +478,17 @@ impl Pane {
                     d.left = d.left.min(x).max(x - f32::from(self.width) + 3.);
                 }
                 let top = y + f32::from(point.y) as usize;
+                // Leave a keyboard target above Latest. The document still
+                // clamps to its full height, so reaching the end hides it.
+                let visible = if d.mode == 13 && !self.state.pressed.get() {
+                    height - crate::transcript::latest_strip(height as f32, scale)
+                } else {
+                    height
+                };
                 d.scroll = d
                     .scroll
                     .min(top)
-                    .max((top + f32::from(self.line_height) as usize).saturating_sub(height));
+                    .max((top + f32::from(self.line_height) as usize).saturating_sub(visible));
                 d.reveal = false;
             }
             max = (y + h).saturating_sub(height);
@@ -705,7 +716,10 @@ impl Render for Pane {
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                if this.drag.is_some() && e.dragging() {
+                if e.pressed_button.is_none() {
+                    this.drag = None;
+                    this.state.released();
+                } else if this.drag.is_some() && e.dragging() {
                     let i = this.hit(e.position);
                     let mut d = this.raw.borrow_mut();
                     let anchor = d.anchor;
@@ -719,13 +733,13 @@ impl Render for Pane {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
                     this.drag = None;
-                    this.state.pressed.set(false);
+                    this.state.released();
                 }),
             )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, _| {
-                    this.state.pressed.set(false);
+                    this.state.released();
                     let i = this.hit(e.position);
                     if this.drag.take() == Some(i)
                         && this.raw.borrow().range().is_empty()
@@ -737,7 +751,7 @@ impl Render for Pane {
                             .find(|s| s.range.contains(&i))
                             .and_then(|s| s.link.clone())
                     {
-                        this.state.links.send(vec![link]);
+                        this.state.events.link(link);
                     }
                 }),
             )

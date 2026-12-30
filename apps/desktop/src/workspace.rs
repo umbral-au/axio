@@ -86,6 +86,12 @@ impl Axio {
                 ),
             };
             let blocks = transcript::blocks(chat, reusable);
+            let turns = &chat.agent.history;
+            self.transcript.events.reply(
+                owner.is_some() && owner == self.reader,
+                turns.len(),
+                turns.last().map_or("", |turn| turn.text.as_str()),
+            );
             // The view still belongs to the previous chat until set(). Project
             // and chat slots are stable. Closing a project empties its slot.
             if let Some((project, index, page)) = self.reader.take()
@@ -266,11 +272,10 @@ impl Axio {
                 if self.decision_pending(window) {
                     return;
                 }
-                let answer = ask::choose(
-                    PromptLevel::Info,
+                let answer = decision::ask(
                     "Open this link in your browser?",
                     &address,
-                    vec![(None, "Cancel"), (Some(()), "Open link")],
+                    vec![("Open link", ())],
                     window,
                     cx,
                 );
@@ -282,6 +287,7 @@ impl Axio {
                         if open {
                             cx.open_url(&address);
                         }
+                        cx.notify();
                     });
                 })
                 .detach();

@@ -54,17 +54,15 @@ impl Axio {
                 "standard"
             }
         );
-        let response = window.prompt(
-            PromptLevel::Info,
-            "Local voice setup",
-            Some(&message),
-            &[PromptButton::cancel("Done")],
-            cx,
-        );
+        let response =
+            decision::ask_or::<()>("Done", "Local voice setup", &message, vec![], window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let _ = response.await;
-            let _ = this.update_in(cx, |app, _, _| app.confirming = false);
+            let _ = this.update_in(cx, |app, _, cx| {
+                app.confirming = false;
+                cx.notify();
+            });
         })
         .detach();
     }

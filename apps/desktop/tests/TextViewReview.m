@@ -35,6 +35,11 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         void *file = axio_text_create(NULL);
+        for (int mode=0; mode<=3; mode+=3) {
+            load(file, "tide", mode);
+            expect(textView(file).textContainerInset.width+textView(file).textContainer.lineFragmentPadding==16,
+                "editor.rs says that a draft starts 16 points into its view");
+        }
         load(file, "🪸 café", 12);
         axio_focus_query(file);
         expect(NSEqualRanges(textView(file).selectedRange,NSMakeRange(0,textView(file).string.length)),

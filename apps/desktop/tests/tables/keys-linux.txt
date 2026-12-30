@@ -388,3 +388,5 @@ ctrl--               -
 ctrl-0               -
 ctrl-=               -
 ctrl-shift-=         -
+shift-tab            -
+tab                  -
