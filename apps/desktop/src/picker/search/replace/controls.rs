@@ -131,7 +131,7 @@ impl Picker {
         panel.token = Arc::new(());
         panel.error = None;
         panel.rows.clear();
-        self.entries.clear();
+        self.rows.entries.clear();
         let valid = value.len() <= 1024 && !value.contains(newline) && !value.contains('\0');
         if !valid {
             panel.error = Some("Use one line of replacement text up to 1 KiB.");
@@ -161,7 +161,7 @@ impl Picker {
                 };
                 let path = format!("{}:{} · {} matched", f.name, row.number, row.matches.len());
                 let state = if f.included { "Included" } else { "Excluded" };
-                self.entries.push(Entry::new(
+                self.rows.entries.push(Entry::new(
                     format!("{state} {path}. From {before} to {after}"),
                     "",
                     Command::ProjectEdit(Action::Toggle(panel.token.clone(), panel.rows.len())),
@@ -364,7 +364,7 @@ impl Axio {
                 };
                 let f = &mut panel.preview.files[line.file];
                 f.included = !f.included;
-                picker.selected = row;
+                picker.rows.selected = row;
                 panel.rows.clear();
             }
             Action::All(_) => {

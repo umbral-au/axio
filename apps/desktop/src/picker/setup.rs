@@ -375,9 +375,14 @@ impl SetUp {
         let actions = self.actions().into_iter();
         let mut picker = Picker {
             setting_up: true,
-            entries: actions
-                .map(|(label, hint, act)| Entry::new(label.into(), hint, Command::SetUpAct(act)))
-                .collect(),
+            rows: Rows {
+                entries: actions
+                    .map(|(label, hint, act)| {
+                        Entry::new(label.into(), hint, Command::SetUpAct(act))
+                    })
+                    .collect(),
+                ..Default::default()
+            },
             ..Picker::default()
         };
         picker.search("");
@@ -443,7 +448,10 @@ impl Axio {
         .detach();
         Picker {
             setup: Some(Chooser::default()),
-            loading: Some(token),
+            rows: Rows {
+                loading: Some(token),
+                ..Default::default()
+            },
             ..Picker::default()
         }
     }

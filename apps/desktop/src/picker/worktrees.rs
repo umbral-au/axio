@@ -212,7 +212,10 @@ impl Axio {
         Picker {
             worktrees: true,
             removal,
-            loading: Some(token),
+            rows: Rows {
+                loading: Some(token),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
