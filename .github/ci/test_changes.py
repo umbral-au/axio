@@ -130,8 +130,8 @@ EVERYTHING = {"engine", "desktop", "variants", "mac", "windows"}
 # These hold some code of the variant with local voice, but far more of both. A
 # change to them waits for the merge to see that variant.
 MOSTLY_BOTH = {f"apps/desktop/{name}.rs" for name in (
-    "src/storage/preferences", "src/keys", "src/main", "src/picker", "src/picker/models",
-    "src/picker/paths", "src/project", "src/rules", "src/transcript", "src/ui", "src/work",
+    "src/storage/preferences", "src/keys", "src/main", "src/picker/models",
+    "src/picker/paths", "src/picker/setting_rows", "src/project", "src/rules", "src/transcript", "src/ui", "src/work",
     "src/work/queue", "src/workspace", "tests/tables/compare", "tests/tables/keys",
     "tests/tables/labels", "tests/window/trial")}
 
