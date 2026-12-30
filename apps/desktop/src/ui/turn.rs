@@ -2,10 +2,16 @@ use super::*;
 
 const CODE_SIZE: f32 = 12.;
 
-// The width of a question's text. The rest is the column's padding, the
-// composer's edge, the card's own and the space beside its code.
+// The room inside the composer. The rest is the column's padding and the
+// composer's edge.
+fn composer_width(column: gpui::Pixels) -> gpui::Pixels {
+    column.min(px(736.)) - px(40. + 14.)
+}
+
+// The width of a question's text. The rest is the card's own padding and the
+// space beside its code.
 pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {
-    column.min(px(736.)) - px(40. + 14. + 18. + 12.)
+    composer_width(column) - px(18. + 12.)
 }
 
 // Letters of the interface font are narrower than this on average. The note
@@ -30,8 +36,50 @@ fn question_height(card: &question::Card, room: gpui::Pixels, scale: f32) -> gpu
     px(4. + 16. + 2. + 6. + 8. + 2. + 1.) + px((18. * rows + 16. * note) * scale)
 }
 
+/// What the row below the draft leaves out when it gets short, each with all
+/// before it. Only then may the names of the model and the reasoning shrink.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Without {
+    Nothing,
+    LongHint,
+    LastTurn,
+    Hint,
+    WorktreeLabel,
+}
+
+impl Without {
+    const ORDER: [Self; 5] = [
+        Self::Nothing,
+        Self::LongHint,
+        Self::LastTurn,
+        Self::Hint,
+        Self::WorktreeLabel,
+    ];
+}
+
 impl Axio {
-    fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The row below the draft, with as much as its real width allows.
+    fn agent_controls(
+        &self,
+        width: gpui::Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let room = composer_width(width);
+        let any = size(
+            gpui::AvailableSpace::MaxContent,
+            gpui::AvailableSpace::MaxContent,
+        );
+        let fits = Without::ORDER.into_iter().find(|&without| {
+            let row = self.agent_row(without, width, cx);
+            // It is measured outside the window, which sets this size.
+            let row = div().text_size(type_size(13.)).child(row);
+            row.into_any_element().layout_as_root(any, window, cx).width <= room
+        });
+        self.agent_row(fits.unwrap_or(Without::WorktreeLabel), width, cx)
+    }
+
+    fn agent_row(&self, without: Without, width: gpui::Pixels, cx: &mut Context<Self>) -> Div {
         let p = self.project();
         let a = &p.chat().agent;
         let work = self.work();
@@ -84,20 +132,27 @@ impl Axio {
             );
         }
         let can_send = p.allows_turn(agent::Mode::ReadOnly);
-        // The composer is never wider than its column.
-        let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
-        let hint = self.send_hint(p.chat().note.trim().is_empty(), roomy);
+        let empty = p.chat().note.trim().is_empty();
+        let hint = (without < Without::Hint)
+            .then(|| self.send_hint(empty, without < Without::LongHint))
+            .flatten();
         controls = controls
-            .child(self.choice_controls(cx))
+            .child(self.choice_controls(without < Without::LastTurn, cx))
             .child(div().flex_1())
-            .children(
-                hint.filter(|_| can_send || a.running())
-                    .map(|hint| muted(hint).flex_shrink_0().mr(px(4.))),
-            )
+            .children(hint.filter(|_| can_send || a.running()).map(|hint| {
+                let hint = muted(hint).flex_shrink_0().mr(px(4.));
+                #[cfg(feature = "navigation-trial")]
+                let hint = hint.on_children_prepainted(runner::watch("send-hint".into()));
+                hint
+            }))
             .when(
                 p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
                 |s| {
-                    let label = if roomy { "New worktree…" } else { "" };
+                    let label = if without < Without::WorktreeLabel {
+                        "New worktree…"
+                    } else {
+                        ""
+                    };
                     s.child(
                         button(
                             "send-worktree",
@@ -353,7 +408,7 @@ impl Axio {
         &self,
         width: gpui::Pixels,
         (shown, form): (bool, bool),
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         if let Some(actions) = self.questions_actions(width, form, cx) {

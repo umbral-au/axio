@@ -17,6 +17,9 @@ enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 **Reasoning** to choose a supported level. Unknown models use their
 default. Choosing a model sends nothing. The buttons under the
 prompt show the choice for the next turn, and so does the confirmation.
+In a narrow window or with larger text, the words beside them go first: how
+to make a new line, then the model of the last turn, then the key that
+sends. Only then do the names get shorter.
 
 Axio remembers the last model and reasoning level you chose, also after you
 quit. The next project you open starts with them. A new chat, or a saved one
