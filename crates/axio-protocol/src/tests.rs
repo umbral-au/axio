@@ -61,3 +61,9 @@ fn every_key_in_the_provider_table_is_withheld() {
     );
     assert_eq!(PROVIDERS.map(|p| p.variable), CLOUD_KEYS);
 }
+
+#[test]
+fn picture_limits_are_stable() {
+    use super::picture::*;
+    assert_eq!((EACH_PROMPT, SIDE, BYTES), (5, 1568, 1_500_000));
+}

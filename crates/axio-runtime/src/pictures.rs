@@ -15,12 +15,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use crate::files::{Digest, digest};
 use crate::session::{self, Keep, Store};
 
-/// The most pictures one prompt may have.
-pub const EACH_PROMPT: usize = 5;
-/// The longest side, in pixels.
-pub const SIDE: u32 = 1_568;
-/// The largest file.
-pub const BYTES: usize = 1_500_000;
+pub use axio_protocol::picture::{BYTES, EACH_PROMPT, SIDE};
 /// The most pictures in one request.
 pub const EACH_REQUEST: usize = 20;
 /// Older pictures leave a request this many at a time, so that not every
