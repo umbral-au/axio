@@ -185,13 +185,13 @@ in the target architecture. The user-facing behaviour is in
   Evidence: `crates/axio-core/src/tests/permission.rs`
   `deny_wins_over_ask_and_ask_over_allow_in_any_order`, `apps/cli/tests/cli.rs`
   `deny_rules_win_and_a_chain_needs_every_command_allowed`,
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `a_project_cannot_set_user_only_keys_and_one_notice_names_them` and
   `invalid_values_are_reported_and_the_layer_below_applies`,
   `apps/cli/tests/cli/settings.rs`
   `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`
   and `a_mistake_in_a_settings_file_is_reported_and_the_run_goes_on`,
-  `apps/cli/src/interactive/permissions/tests.rs`
+  `apps/tui/src/permissions/tests.rs`
   `the_listing_names_each_rule_and_where_it_comes_from` and
   `apps/cli/tests/cli/interactive/permissions.rs`
   `permissions_lists_each_rule_and_its_source_and_never_reaches_the_model`
@@ -278,7 +278,7 @@ in the target architecture. The user-facing behaviour is in
   work. Evidence: `apps/cli/tests/cli/interactive/permissions.rs`
   (`a_command_approved_for_the_session_runs_again_without_asking`,
   `only_the_session_choice_keeps_a_rule_and_only_for_commands`),
-  `apps/cli/src/interactive/permissions/tests.rs`
+  `apps/tui/src/permissions/tests.rs`
   `approved_rules_are_exact_kept_once_and_never_beat_the_settings` and
   `crates/axio-core/src/tests/permission.rs`
   (`an_exact_rule_matches_only_the_command_as_written`,
@@ -546,7 +546,7 @@ in the target architecture. The user-facing behaviour is in
   `a_trusted_folder_is_asked_about_again_when_only_its_local_overrides_change`,
   `a_decision_recorded_without_its_settings_is_asked_about_once` and
   `an_unusable_trust_record_is_reported_and_not_asked_about`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `trust_is_recorded_per_folder_in_the_data_folder`,
   `the_digest_covers_what_the_shared_file_would_apply`,
   `the_digest_covers_what_the_local_file_would_apply_too`,
@@ -640,11 +640,11 @@ in the target architecture. The user-facing behaviour is in
   for the Responses provider, which classifies an error by its status
   and structured code and never keeps or prints its body. Evidence:
   `classifies_failures_without_bodies_or_the_key` in
-  `crates/axio-runtime/src/provider/tests.rs` answers with a body that
+  `crates/axio-providers/src/provider/tests.rs` answers with a body that
   echoes the key. A session export removes the values of credential
   environment variables, private-key blocks and common key and token
   shapes; evidence: `a_full_export_shows_calls_with_credentials_redacted`
-  in `apps/cli/tests/cli/sessions.rs` and `apps/cli/src/redact/tests.rs`. Logs and other
+  in `apps/cli/tests/cli/sessions.rs` and `crates/axio-engine/src/redact/tests.rs`. Logs and other
   outputs do not use that matcher yet, and statement 3 is covered by
   `session_output_omits_saved_keys_and_custom_endpoint_values` in
   `apps/cli/tests/cli/sessions.rs` ·
@@ -716,15 +716,15 @@ in the target architecture. The user-facing behaviour is in
   (statement 3). Evidence: `never_follows_a_redirect_with_the_key`,
   `refuses_plain_http_beyond_loopback` and
   `a_plain_http_endpoint_must_connect_to_loopback` in
-  `crates/axio-runtime/src/provider/tests.rs`;
+  `crates/axio-providers/src/provider/tests.rs`;
   `never_follows_a_redirect_with_or_without_a_key`,
   `a_local_server_must_be_reached_on_a_loopback_address` and
   `only_a_local_endpoint_may_use_plain_http` in
-  `crates/axio-runtime/src/provider/tests/chat.rs`;
+  `crates/axio-providers/src/provider/tests/chat.rs`;
   `a_loopback_request_connects_only_to_loopback_addresses` in
   `crates/axio-io/src/tests.rs`;
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name` in
-  `crates/axio-runtime/src/settings/tests.rs`; and
+  `crates/axio-settings/src/settings/tests.rs`; and
   `a_local_endpoint_never_takes_a_cloud_key`,
   `an_endpoint_not_marked_local_needs_https` and
   `a_development_endpoint_gets_the_development_key_and_never_a_cloud_key`

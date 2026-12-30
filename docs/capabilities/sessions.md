@@ -418,7 +418,7 @@ Compaction content and the model's view of history are shared with
   `a_session_open_elsewhere_is_marked_and_listing_leaves_it_open`,
   `a_newer_format_and_damage_are_reported`,
   `each_log_is_read_only_up_to_a_bound`),
-  `apps/cli/src/interactive/sessions/tests.rs` and
+  `apps/tui/src/sessions/tests.rs` and
   `apps/cli/tests/cli/interactive/resume.rs`
   (`resume_lists_this_folders_sessions_and_continues_the_chosen_one`,
   `the_picker_shows_no_sessions_one_in_use_and_a_newer_format_and_esc_keeps_the_session`,
@@ -1086,7 +1086,7 @@ Compaction content and the model's view of history are shared with
   `session_output_omits_saved_keys_and_custom_endpoint_values`,
   `a_full_export_shows_calls_with_credentials_redacted`,
   `export_chooses_the_latest_session_here_or_refuses`,
-  `export_to_a_file_never_replaces_one`) and `apps/cli/src/redact/tests.rs` ·
+  `export_to_a_file_never_replaces_one`) and `crates/axio-engine/src/redact/tests.rs` ·
   **Docs.** [Listing and export](../architecture/sessions.md#listing-and-export),
   [Roadmap 06](../roadmap.md#06--sessions)
 

@@ -3,35 +3,26 @@ use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
 use axio_core::Turn;
+use axio_engine::{
+    MAX_PROMPT, compaction, context, provider, reasoning, redact, saved, session, turn, usage,
+};
 use axio_protocol::review_text;
+use axio_settings::{self as settings, launcher};
 
 mod agent;
 mod agents;
 mod ask;
 mod auth;
-mod compaction;
 mod config;
-mod context;
 mod doctor;
+mod flags;
 mod help;
-mod interactive;
 mod json;
-mod launcher;
 mod models;
-mod provider;
-mod reasoning;
-mod redact;
 mod runs;
-mod saved;
-mod session;
 mod sessions;
-mod settings;
 mod speech_model;
 mod stdio;
-mod turn;
-mod usage;
-
-const MAX_PROMPT: usize = 65_536;
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -97,7 +88,7 @@ fn main() -> ExitCode {
                 ["--continue", "--session", "--new-session", "--model"].contains(&flag)
             })
     }) {
-        let (choice, model) = match session::parse(first.into_iter().chain(args)) {
+        let (choice, model) = match flags::parse(first.into_iter().chain(args)) {
             Ok(parsed) => parsed,
             Err(message) => return report(2, &message).into(),
         };
@@ -111,11 +102,11 @@ fn main() -> ExitCode {
             )
             .into();
         }
-        return interactive::main(choice, model).into();
+        return axio_tui::main(choice, model, report, stdio::diagnostic).into();
     }
     let text = match (first, args.next()) {
         (None, None) if terminal => {
-            return interactive::main(session::Choice::New, None).into();
+            return axio_tui::main(session::Choice::New, None, report, stdio::diagnostic).into();
         }
         (None, None) => help::HELP,
         (Some(flag), None) if flag == "--help" || flag == "-h" => help::HELP,

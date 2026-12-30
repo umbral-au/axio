@@ -501,3 +501,19 @@ pub(crate) fn asked(command: &str, args: &[Option<&str>]) -> Option<&'static str
         _ => topic(&[command]),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_usage_names_every_command_of_a_session() {
+        let documented = include_str!("../../../docs/commands.txt");
+        let words: Vec<&str> = documented
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        assert!(words.len() > 5 && words.iter().all(|word| word.starts_with('/')));
+        for word in words {
+            assert!(super::HELP.contains(word), "usage lacks {word}");
+        }
+    }
+}

@@ -15,18 +15,18 @@ use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, Stop
 use axio_protocol::event::EventName;
 use axio_protocol::exit;
 use axio_protocol::status;
+use axio_providers::provider::Retry;
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
 use axio_runtime::pictures;
 use axio_runtime::places::Places;
-use axio_runtime::provider::Retry;
 use axio_runtime::runs::{self, Run as Folder};
 use axio_runtime::session::{CommandChanges, Store, Writer};
-use axio_runtime::settings::{self, Entry, Layer};
 use axio_runtime::shell::{self, Shell};
 use axio_runtime::usage::{self, Spent, Totals};
 use axio_runtime::{Cancel, Config, Runtime};
+use axio_settings::settings::{self, Entry, Layer};
 use axio_term::Sanitizer;
 use serde_json::{Value, json};
 
@@ -38,7 +38,7 @@ use crate::session::{self, Choice, Found};
 use crate::turn::end::{SHUTDOWN_GRACE, stopped};
 use crate::turn::gate::{gate, refusal};
 use crate::turn::wording::{self, Call};
-use crate::{context, report, stdio};
+use crate::{context, flags, report, stdio};
 
 pub(crate) mod desktop;
 pub(crate) mod json;
@@ -100,7 +100,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                     None => Err(format!("{flag} needs a session id.")),
                 },
             };
-            if session::flag(&mut options.session, flag, value)? {
+            if flags::flag(&mut options.session, flag, value)? {
                 continue;
             }
             let decision = match flag {

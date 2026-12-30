@@ -11,9 +11,14 @@ publish = false
 [dependencies]
 axio-agents = { path = "../../crates/axio-agents" }
 axio-core = { path = "../../crates/axio-core" }
+axio-engine = { path = "../../crates/axio-engine" }
+axio-key-entry = { path = "../../crates/axio-key-entry" }
 axio-protocol = { path = "../../crates/axio-protocol" }
+axio-providers = { path = "../../crates/axio-providers" }
 axio-runtime = { path = "../../crates/axio-runtime" }
+axio-settings = { path = "../../crates/axio-settings" }
 axio-term = { path = "../../crates/axio-term" }
+axio-tui = { path = "../tui" }
 ctrlc = "=3.5.4"
 serde_json = "1"
 

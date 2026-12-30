@@ -78,9 +78,9 @@ RISKY = {
         "crates/axio-protocol/src/provider.rs",
         "crates/axio-protocol/src/words.rs",
         "crates/axio-protocol/src/token.rs",
-        "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
-        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",
-        "apps/cli/src/saved.rs",
+        "crates/axio-providers/src/credentials", "crates/axio-providers/src/provider/chatgpt/",
+        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/tui/src/key_entry", "crates/axio-key-entry/src/", "crates/axio-engine/src/redact",
+        "crates/axio-engine/src/saved.rs",
     ),
     "starting and stopping processes": (
         "crates/axio-protocol/src/tool.rs",
@@ -88,7 +88,7 @@ RISKY = {
         "crates/axio-io/src/process/", "crates/axio-runtime/src/shell/",
         "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",
         "apps/desktop/src/shell", "apps/desktop/src/terminal",
-        "apps/desktop/src/work/terminals.rs", "apps/cli/src/interactive/external.rs", "apps/cli/src/interrupt",
+        "apps/desktop/src/work/terminals.rs", "apps/tui/src/external.rs", "apps/cli/src/interrupt",
     ),
     "moving to the Trash": ("apps/desktop/src/changes/worktrees/trash.rs",),
     "the release": (
@@ -108,7 +108,7 @@ MANIFESTS = {"Cargo.lock", "Cargo.toml"}
 # Everything else, such as a manifest, a lockfile or a new folder, is unknown.
 KNOWN = (".github/", "AGENTS.md", "crates/", "apps/desktop/Nocturne/", "apps/desktop/dictation/src/",
          "apps/desktop/dictation/tests/", "apps/desktop/src/", "apps/desktop/tests/", "docs/", "scripts/",
-         "apps/cli/src/", "apps/cli/tests/")
+         "apps/cli/src/", "apps/cli/tests/", "apps/tui/src/")
 # The label that asks for every check. No label can ask for fewer.
 FULL = "full"
 

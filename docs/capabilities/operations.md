@@ -415,7 +415,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   jitter share its caller supplies, with no I/O and no clock of its own,
   and `retry_after` reads a hint against a clock it is given.
   Continuation and resume have no planner yet. Evidence: in
-  `crates/axio-runtime/src/provider/retry/tests.rs`,
+  `crates/axio-providers/src/provider/retry/tests.rs`,
   `every_failure_has_one_decision`, `the_same_inputs_give_the_same_plan`
   and `retry_after_reads_an_http_date_against_the_clock` · **Docs.**
   [Execution model](../target-architecture.md#execution-model),

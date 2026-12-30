@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 
 use axio_runtime::places::Places;
-use axio_runtime::settings::{Settings, supported};
+use axio_settings::settings::{Settings, supported};
 use serde_json::{Value, json};
 
 use crate::report;
@@ -168,7 +168,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
                 "Choose a built-in provider or a model listed by a configured endpoint. Use NAME:ID.",
             );
         }
-        if let Err(error) = axio_runtime::settings::save_user(config, name, value) {
+        if let Err(error) = axio_settings::settings::save_user(config, name, value) {
             let code = if error.kind() == io::ErrorKind::InvalidInput {
                 2
             } else {

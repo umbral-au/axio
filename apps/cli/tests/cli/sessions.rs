@@ -453,7 +453,7 @@ fn session_output_omits_saved_keys_and_custom_endpoint_values() {
     workspace.put("work/a", "");
     let stored = "fixture-only-stored-value";
     let configured = "fixture-only-custom-value";
-    let store = axio_runtime::credentials::Store::fixture(&workspace.data());
+    let store = axio_providers::credentials::Store::fixture(&workspace.data());
     store.set("opencode-go", stored).unwrap();
     workspace.put("data/user-settings.json", r#"{"endpoints":{"remote":{"base_url":"https://example.test/v1","models":["example"],"key_variable":"AXIO_TEST_CUSTOM_CRED"}}}"#);
     session(
