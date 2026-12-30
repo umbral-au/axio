@@ -204,6 +204,7 @@ impl Agent {
     /// off: a page could try to make the model act, and nobody would be asked.
     #[must_use]
     pub fn agree(&mut self, mode: Mode) -> bool {
+        self.configured = true;
         if self.choice.agent.is_some() && self.access != Some(mode) {
             self.consent = None;
         }
@@ -239,12 +240,14 @@ impl Agent {
 
     pub fn set_web_search(&mut self, on: bool) {
         self.web = on && self.access != Some(Mode::Alone);
+        self.configured |= self.web;
     }
 
-    /// Switches web search off when what the user chose after `before` pays
-    /// for it in another way than the one they agreed to. True if so.
+    /// Records a model or reasoning choice. Search ends when another
+    /// agent takes over or the new model pays for it in another way.
     #[must_use]
-    pub fn search_ends(&mut self, before: &crate::choice::Choice) -> bool {
+    pub fn chose_model(&mut self, before: &crate::choice::Choice) -> bool {
+        self.configured = true;
         let plan = before.on_plan();
         let moved = self.choice.agent.is_some() || plan.is_some() && plan != self.choice.on_plan();
         moved && std::mem::take(&mut self.web)

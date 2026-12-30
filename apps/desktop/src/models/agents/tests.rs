@@ -220,6 +220,13 @@ mod programs {
     }
 
     #[test]
+    fn a_slow_launcher_can_finish_before_the_list_gives_up() {
+        let row = line("reef", "Reef", "ready");
+        let says = format!("sleep 21; echo '{row}'");
+        assert_eq!(asked(&says).unwrap(), [found("reef", "Reef", "ready")]);
+    }
+
+    #[test]
     fn a_cli_that_fails_or_says_far_too_much_gives_no_list() {
         assert_eq!(
             asked("exit 1"),

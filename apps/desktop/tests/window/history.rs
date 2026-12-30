@@ -920,10 +920,48 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::Find(find::Command::Close), w, cx);
         })
         .unwrap();
+    new_during_read(handle, cx, index).await;
     browse_pages(handle, cx, index).await;
     eprintln!(
         "Organization trial passed. Restored a pinned chat beyond page one by its local name, unarchived a second chat and removed local settings."
     );
+}
+
+async fn new_during_read(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usize) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chats(chats::Command::New), w, cx)
+        })
+        .unwrap();
+    for id in ["day-49", "day-48"] {
+        let fresh = handle
+            .update(cx, |app, w, cx| {
+                let before = app.project().selected;
+                app.act(
+                    Command::Chats(chats::Command::Restore(index, id.into())),
+                    w,
+                    cx,
+                );
+                assert!(app.project().history.loading);
+                app.act(Command::Chats(chats::Command::New), w, cx);
+                assert_eq!(app.project().selected, before);
+                app.project().chat().added
+            })
+            .unwrap();
+        wait_loaded(handle, cx).await;
+        handle
+            .read_with(cx, |app, _| {
+                let p = app.project();
+                assert!(p.chat().added == fresh, "a late read replaced New chat");
+                assert!(
+                    p.work
+                        .chats
+                        .iter()
+                        .any(|chat| chat.agent.session.as_deref() == Some(id))
+                );
+            })
+            .unwrap();
+    }
 }
 
 fn link(app: &Axio, name: &str) -> String {

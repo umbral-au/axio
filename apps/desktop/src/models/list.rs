@@ -534,7 +534,7 @@ impl Axio {
                 "" => format!("New chat with {label}. Nothing sent."),
                 draft => format!("New chat with {label}, and {draft} in it. Nothing sent."),
             }
-        } else if self.project_mut().chat_mut().agent.search_ends(&before) || changed && had_search
+        } else if self.project_mut().chat_mut().agent.chose_model(&before) || changed && had_search
         {
             let ended = if choice.agent.is_some() {
                 format!("Web search is off now: Axio can’t switch it for {label}.")

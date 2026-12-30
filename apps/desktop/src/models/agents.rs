@@ -274,7 +274,10 @@ pub(super) fn look(
     if let Some(path) = path {
         cmd.env("PATH", path);
     }
-    let text = saved::run(cmd, &ARGS, LIST_BYTES, None, None)
+    // Two launcher questions may take ten seconds each. Version and
+    // sign-in then run together for up to ten more. Allow for startup too.
+    let timeout = std::time::Duration::from_secs(45);
+    let text = saved::run_for(cmd, &ARGS, LIST_BYTES, None, None, timeout)
         .map_err(|e| e.unwrap_or("Axio could not look for other agents."))?;
     parse(&text)
 }

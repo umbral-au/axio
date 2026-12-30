@@ -174,7 +174,10 @@ home folder and for at most 10 seconds each, and reads none of their files.
 
 In the [Desktop trial](../../apps/desktop/tests/window/agent_choice.rs),
 opening the model list or choosing Check again asks the CLI for these lines
-in the background. A refresh keeps the search and follows the selected
+in the background. Desktop allows 45 seconds for launchers, the version
+and sign-in checks, and startup. If a launcher cannot find the program
+or a link cannot be followed, the list shows what the CLI suggests.
+A refresh keeps the search and follows the selected
 agent only while its action stays the same. Sign in opens a new terminal and
 types a fixed command without pressing Return. The user can edit the command
 before running it. The shell looks up the program in its own search path.

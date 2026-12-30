@@ -307,6 +307,8 @@ pub struct Agent {
     /// Only this window can return a message that it took from its draft.
     pub undelivered: bool,
     pub session: Option<String>,
+    // Choices made in this chat count even when they match what it inherited.
+    pub configured: bool,
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
