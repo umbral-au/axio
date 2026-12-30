@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod commands;
 pub mod composition;
 #[cfg(any(windows, test))]
 mod conpty;

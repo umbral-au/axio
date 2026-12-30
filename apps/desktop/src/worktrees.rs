@@ -18,3 +18,23 @@ pub enum Command {
     ReviewTask(std::sync::Arc<picker::branches::Choice>, String),
     Send,
 }
+
+impl Axio {
+    pub fn run_worktrees(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match cmd {
+            Command::Send => self.send_in_worktree(window, cx),
+            Command::RemoveThis => self.check_removal(None, window, cx),
+            Command::GetBack => self.show_way_back(window, cx),
+            Command::ChangeSetUp(change) => self.change_set_up(change, window, cx),
+            Command::ShowSetUp => self.show_set_up(window, cx),
+            Command::SetUpAct(act) => self.set_up_act(act, window, cx),
+            Command::Visit(_)
+            | Command::ReviewRemoval(_)
+            | Command::PickBase(_)
+            | Command::ReviewTask(..) => unreachable!(),
+            Command::Switch | Command::Remove | Command::SetUp | Command::Branches(_) => {
+                self.open_picker(crate::Command::Worktrees(cmd), window, cx)
+            }
+        }
+    }
+}
