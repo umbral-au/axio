@@ -164,8 +164,12 @@ fn early_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             }
             list_key(handle, cx, key);
             list_key(handle, cx, "enter");
-            let why = format!("an early {key} moved the keyboard, back {back}");
-            assert_eq!(answered(&mut answer), Some(None), "{why}");
+            let why = format!("after an early {key}, back {back}");
+            assert_eq!(answered(&mut answer), None, "answered {why}");
+            // Once it could be read, Return is on the button that does nothing.
+            read();
+            list_key(handle, cx, "enter");
+            assert_eq!(answered(&mut answer), Some(None), "moved {why}");
         }
         let mut answer = ask(cx);
         list_key(handle, cx, key);
