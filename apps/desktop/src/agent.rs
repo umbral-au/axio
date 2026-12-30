@@ -192,8 +192,6 @@ pub struct Answer {
     context: Option<Fullness>,
     // Whether this turn has sent a report, also one that says nothing.
     reported: bool,
-    // The model chosen for the turn. Another one has another window.
-    model: Option<String>,
     // The confirmed model and level, then those the engine reports.
     pub used: String,
     root: PathBuf,
@@ -307,6 +305,9 @@ pub struct Agent {
     // Choices made in this chat count even when they match what it inherited.
     pub configured: bool,
     pub choice: crate::choice::Choice,
+    // The model that the default stands for, once Axio has looked. Another
+    // program can change the settings, so it is never saved.
+    default: Option<String>,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
     // The user switched web search on for this chat. Never saved, and never

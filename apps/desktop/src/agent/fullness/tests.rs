@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent::tests::{begun, ended, feed, finish, left_behind, whole_turn};
+use crate::agent::tests::{begun, ended, feed, finish, left_behind, left_by_other, whole_turn};
 use serde_json::json;
 
 fn step(answer: &mut Answer, context: Value, purpose: &str) {
@@ -43,26 +43,122 @@ fn the_agents_latest_numbers_replace_its_earlier_ones() {
     }
 }
 
+const TIDE: &str = "local:tide";
+
+fn choosing(model: Option<&str>) -> Agent {
+    let mut agent = Agent::default();
+    agent.choice.model = model.map(str::to_owned);
+    agent
+}
+
+// The confirmed model and level, as sending writes them down.
+fn by(model: &str, mut answer: Answer) -> Answer {
+    answer.used = format!("{model} · high");
+    answer
+}
+
+/// The same for a turn that this window did not send.
+fn sent_to(model: &str, dir: &std::path::Path) {
+    let file = dir.join("about");
+    let mut about: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    about["used"] = format!("{model} · high").into();
+    std::fs::write(file, about.to_string()).unwrap();
+}
+
 #[test]
 fn only_the_latest_report_for_this_chat_and_model_is_shown() {
-    let mut one = Agent::default();
-    let two = Agent::default();
+    let mut one = choosing(Some(TIDE));
+    let two = choosing(Some(TIDE));
     assert!(one.fullness().is_none());
-    let mut answer = begun();
+    let mut answer = by(TIDE, begun());
     step(&mut answer, measured(), "turn");
     step(&mut answer, Value::Null, "compaction");
     one.history.push(answer);
     assert_eq!(one.fullness().unwrap().label(), "Context 34%");
     assert!(two.fullness().is_none());
-    one.choice.model = Some("local:tide".into());
-    assert!(one.fullness().is_none(), "the old model's window leaked");
-    one.choice.model = None;
+    for other in ["local:reef", "openai:tide"] {
+        one.choice.model = Some(other.into());
+        assert!(one.fullness().is_none(), "the window of {other} is another");
+    }
+    one.choice.model = Some(TIDE.into());
     let context = json!({"tokens":160000,"window":200000,"percent":80,"estimated":false});
-    let events = ended("completed", Value::Null, json!({"context":context}));
+    let ran = json!({"context":context,"provider":"local","model":"tide"});
+    let events = ended("completed", Value::Null, ran);
     feed(one.history.last_mut().unwrap(), &events);
     assert_eq!(one.fullness().unwrap().label(), "Context 80% · High");
-    one.history.push(begun());
+    one.history.push(by(TIDE, begun()));
     assert!(one.fullness().is_none(), "a turn ended without a report");
+}
+
+#[test]
+fn the_default_counts_only_as_the_model_it_stands_for() {
+    let mut agent = choosing(None);
+    let mut answer = by(TIDE, begun());
+    step(&mut answer, measured(), "turn");
+    agent.history.push(answer);
+    // Nobody has looked yet what it stands for.
+    assert!(agent.fullness().is_none());
+    agent.default_is(Some(TIDE));
+    assert_eq!(agent.fullness().unwrap().label(), "Context 34%");
+    // The same words in the window, but the settings name another one.
+    agent.default_is(Some("local:reef"));
+    assert!(
+        agent.fullness().is_none(),
+        "the old default's window leaked"
+    );
+    agent.choice.model = Some(TIDE.into());
+    assert!(agent.fullness().is_some());
+    agent.choice.model = None;
+    agent.default_is(None);
+    assert!(agent.fullness().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_turn_sent_here_says_what_the_default_stands_for() {
+    let dir = crate::project::fixture();
+    let mut events = whole_turn("bay", "Low.");
+    let result = events.last_mut().unwrap();
+    result["context"] = measured();
+    (result["provider"], result["model"]) = ("local".into(), "tide".into());
+    let lines: String = events.iter().map(|e| format!("{e}\n")).collect();
+    std::fs::write(dir.join("events"), lines).unwrap();
+    let cmd = crate::agent::tests::stand_in(&dir, "cat events");
+    let mut agent = choosing(None);
+    let used = format!("{TIDE} · high");
+    agent.start(cmd, Mode::ReadOnly, used, "check").unwrap();
+    finish(&mut agent);
+    assert_eq!(agent.fullness().unwrap().label(), "Context 34%");
+}
+
+#[test]
+fn another_agents_number_goes_with_its_turn() {
+    let data = crate::project::fixture();
+    let used = json!({"type":"agent.usage","context":{"used":34,"window":100}});
+    let begun = json!({"type":"turn.started","session":"bay","version":1});
+    let (dir, engine) = left_by_other(&data, Mode::ReadOnly, None, &[begun, used]);
+    let mut agent = choosing(Some(TIDE));
+    let mut before = by(TIDE, Answer::default());
+    before.report(Fullness::reported(&measured()));
+    agent.history.push(before);
+    agent.attach(&dir).unwrap();
+    assert!(
+        agent.fullness().is_none(),
+        "it kept the number of another agent"
+    );
+    let end = Instant::now() + Duration::from_secs(6);
+    while agent.fullness().is_none() {
+        assert!(Instant::now() < end, "its own number did not show");
+        agent.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(agent.running());
+    engine.unlock().unwrap();
+    finish(&mut agent);
+    assert!(
+        agent.fullness().is_none(),
+        "the next message goes elsewhere"
+    );
 }
 
 #[test]
@@ -75,11 +171,15 @@ fn the_number_stays_while_the_next_turn_has_only_begun() {
         (vec![begun.clone()], Some("Context 34%")),
         (vec![begun, missing], None),
     ] {
-        let mut agent = Agent::default();
-        let mut before = Answer::default();
-        before.report(Fullness::reported(&measured()));
-        agent.history.push(before);
+        let before = || {
+            let mut answer = by(TIDE, Answer::default());
+            answer.report(Fullness::reported(&measured()));
+            answer
+        };
+        let mut agent = choosing(Some(TIDE));
+        agent.history.push(before());
         let (dir, engine) = left_behind(&data, Some(Mode::ReadOnly), None, &events);
+        sent_to(TIDE, &dir);
         agent.attach(&dir).unwrap();
         let end = Instant::now() + Duration::from_secs(6);
         let read = |agent: &Agent| agent.history[1].session.is_some() || events.is_empty();
@@ -154,14 +254,19 @@ fn picking_up_an_existing_turn_reads_only_the_report_in_its_record() {
         if saved {
             events.last_mut().unwrap()["context"] = measured();
         }
+        let result = events.last_mut().unwrap();
+        (result["provider"], result["model"]) = ("local".into(), "tide".into());
         let (dir, engine) = left_behind(&data, Some(Mode::ReadOnly), None, &events);
+        sent_to(TIDE, &dir);
         engine.unlock().unwrap();
+        // As after a restart, the project says what the chat uses only later.
         let mut agent = Agent::default();
-        agent.choice.model = Some("local:tide".into());
         agent.attach(&dir).unwrap();
         finish(&mut agent);
-        assert_eq!(agent.fullness().is_some(), saved);
-        agent.choice.model = Some("local:reef".into());
-        assert!(agent.fullness().is_none());
+        assert!(agent.fullness().is_none(), "nobody knows the choice yet");
+        for (model, same) in [("local:reef", false), (TIDE, true)] {
+            agent.choice.model = Some(model.into());
+            assert_eq!(agent.fullness().is_some(), saved && same, "{model}");
+        }
     }
 }

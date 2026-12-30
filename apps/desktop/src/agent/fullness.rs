@@ -51,6 +51,12 @@ impl Fullness {
 }
 
 impl Answer {
+    /// The provider and model that the turn went to, if it was one of Axio's.
+    pub(super) fn model(&self) -> Option<&str> {
+        let own = self.other.is_none().then_some(&*self.used)?;
+        crate::choice::model_of(own)
+    }
+
     pub(super) fn report(&mut self, context: Option<Fullness>) {
         self.context = context;
         self.reported = true;
@@ -58,14 +64,29 @@ impl Answer {
 }
 
 impl Agent {
-    /// A turn that has only begun leaves the number of the one before it, so
-    /// that it doesn't go away and come back with every message.
+    /// Axio has looked what a chat without a chosen model uses.
+    pub(crate) fn default_is(&mut self, model: Option<&str>) {
+        self.default = model.map(str::to_owned);
+    }
+
+    /// The number is for the model that the next message goes to, since another
+    /// one has another window. While nobody knows which one that is, as after a
+    /// restart, there is none. A turn that has only begun leaves the number of
+    /// the one before it, so that it doesn't go away and come back with every
+    /// message.
     pub(crate) fn fullness(&self) -> Option<Fullness> {
         let mut turns = self.history.iter().rev();
         let mut last = turns.next()?;
-        if self.running() && !last.reported {
-            last = turns.next()?;
+        if last.other.is_some() {
+            // No message goes to another agent from here yet.
+            return last.context.filter(|_| self.running());
         }
-        last.context.filter(|_| last.model == self.choice.model)
+        let next = self.choice.model.as_ref().or(self.default.as_ref())?;
+        let same = |turn: &&Answer| turn.model() == Some(next.as_str());
+        last = Some(last).filter(same)?;
+        if self.running() && !last.reported {
+            last = turns.next().filter(same)?;
+        }
+        last.context
     }
 }

@@ -64,6 +64,12 @@ fn label(model: &str, reasoning: Option<&str>) -> String {
     }
 }
 
+/// The model in the words of `label`.
+pub fn model_of(label: &str) -> Option<&str> {
+    let spec = label.split(" · ").next()?;
+    valid(spec).then_some(spec)
+}
+
 /// A selection in the model or reasoning list.
 #[derive(Clone)]
 pub enum Pick {

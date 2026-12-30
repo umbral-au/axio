@@ -36,11 +36,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **31.** Choose the model and reasoning per chat. Distinguish retry output,
       declines, blocks, errors and stops. Show reported usage and cost.
-      Show how full the current model’s context window is when known.
+      Show how full the current model’s context window is when known, and
+      nothing while Axio doesn't know which model the default stands for.
       Leave estimates out and warn from 80% in words as well as colour.
 - **Verification for context in 31.** [Report tests](../../../apps/desktop/src/agent/fullness/tests.rs)
-  check both kinds of turn, replacement counts, model and chat changes, a
-  turn that has only begun, unknown sizes, estimates, large counts and
+  check both kinds of turn, replacement counts, model and chat changes, the
+  default model, a turn that has only begun, unknown sizes, estimates, large counts and
   reading an existing turn. The
   [context table](../../../apps/desktop/tests/tables/context.txt) checks
   the visible and spoken text. [Conversation tests](../../../apps/desktop/src/ui/conversation.rs)

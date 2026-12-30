@@ -349,6 +349,11 @@ impl Axio {
                     }
                     return;
                 }
+                if let Ok(list) = &list {
+                    for chat in &mut app.project_mut().work.chats {
+                        chat.agent.default_is(list.default_model());
+                    }
+                }
                 done(app, list, window, cx);
             });
         })

@@ -156,6 +156,9 @@ impl Agent {
                 self.follow(turn.run, Some(child), turn.about, Some(0), reading);
                 if let Some(answer) = self.history.last_mut() {
                     answer.pictures = turn.pictures;
+                    if self.choice.model.is_none() {
+                        self.default = answer.model().map(str::to_owned);
+                    }
                 }
                 Ok(())
             }
@@ -269,7 +272,6 @@ impl Agent {
             prompt: about.prompt,
             shown: about.shown,
             used: about.used,
-            model: self.choice.model.clone(),
             status: if about.known { "Starting" } else { UNREADABLE },
             root: about.project,
             read_only: about.mode == Mode::ReadOnly,
