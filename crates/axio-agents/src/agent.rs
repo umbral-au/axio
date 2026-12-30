@@ -20,9 +20,10 @@ pub struct Launch {
     /// To be found on the person's search path.
     pub program: &'static str,
     pub arguments: Vec<String>,
-    /// Variables that must not reach the agent. Everything else must, as a
-    /// person may sign in or choose a provider through a variable.
+    /// Variables that must not reach the agent.
     pub remove: &'static [Variable],
+    /// These values replace any inherited ones for this launch alone.
+    pub set: &'static [(&'static str, &'static str)],
 }
 
 /// An environment variable, and why the agent must not get it.
@@ -138,19 +139,22 @@ impl Agent {
         }
     }
 
-    /// Starts it for one conversation. Claude Code goes only by the person's
-    /// own settings then. What a folder brings stays off: hooks, rules, tool
-    /// servers, skills, helpers and `CLAUDE.md`. So does what the person
-    /// keeps for that folder alone.
+    /// Starts one conversation. Ask Claude Code for user settings only,
+    /// skipping the project's settings and disabling hooks. An organisation's
+    /// managed hooks can still run.
     pub fn launch(self, setup: &Setup) -> Result<Launch, Unfit> {
         let arguments = match self {
             Self::ClaudeCode => claude_code_arguments(setup)?,
             Self::Codex => vec!["app-server".into()],
         };
-        Ok(self.command(arguments))
+        let mut launch = self.command(arguments);
+        if self == Self::ClaudeCode && setup.access == Access::Read {
+            launch.set = &[("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")];
+        }
+        Ok(launch)
     }
 
-    /// Prints its version, for [`version`].
+    /// Prints its version, for [`Self::read_version`].
     pub fn version_command(self) -> Launch {
         self.command(vec!["--version".into()])
     }
@@ -170,6 +174,7 @@ impl Agent {
         Launch {
             program: self.program(),
             arguments,
+            set: &[],
             remove: match self {
                 Self::ClaudeCode => OUTER_CLAUDE_CODE,
                 Self::Codex => OUTER_CODEX,
@@ -190,6 +195,30 @@ impl Agent {
             Self::ClaudeCode => "claude auth login",
             Self::Codex => "codex login",
         }
+    }
+
+    /// A single version line from this program. A runtime or a launcher
+    /// may also print its own version number.
+    pub fn read_version(self, printed: &str) -> Option<String> {
+        let printed = clean(printed);
+        let mut lines = printed
+            .lines()
+            .map(str::trim)
+            .filter_map(|line| match self {
+                Self::ClaudeCode => line.strip_suffix(" (Claude Code)"),
+                Self::Codex => line.strip_prefix("codex-cli "),
+            });
+        let word = lines.next()?;
+        if lines.next().is_some() || word.contains(char::is_whitespace) {
+            return None;
+        }
+        let value = version(word)?;
+        let base = value.split(['-', '+']).next()?;
+        let mut numbers = base.split('.');
+        for _ in 0..3 {
+            numbers.next()?.parse::<u64>().ok()?;
+        }
+        numbers.next().is_none().then_some(value)
     }
 
     /// The oldest version that keeps what the driver promises.
@@ -216,7 +245,8 @@ impl Agent {
     }
 
     /// What a turn of it can be. Claude Code has no tool then that runs a
-    /// command or changes a file, no helper, no hook and no tool server.
+    /// command or changes a file, no helper and no tool server. Managed
+    /// hooks are outside these limits.
     /// Codex keeps its commands, and one that a rule allows runs outside the
     /// sandbox without a request, so it is not there to only read.
     pub fn accesses(self) -> &'static [Access] {
@@ -229,9 +259,9 @@ impl Agent {
     /// Whether the agent can change something when nobody answers it, so that
     /// a turn nobody follows has to end. Every agent can when it works alone:
     /// Codex writes inside its sandbox without a request, and with Claude
-    /// Code the tool servers, hooks and commands that the person's settings
-    /// allow run without one. For an agent of which nobody can tell, it is
-    /// true as well.
+    /// Code the tool servers and commands that the person's settings allow
+    /// run without one. For an agent of which nobody can tell, it is true
+    /// as well.
     pub fn acts_unasked(self, access: Access) -> bool {
         match self {
             Self::ClaudeCode | Self::Codex => access == Access::Alone,
@@ -304,19 +334,17 @@ pub fn version(printed: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// What Claude Code can use when it may only read. It has no command, no
-/// edit and no helper among them. This lowers the risk and is no sandbox,
-/// so [`Abilities::read_only`](crate::Abilities::read_only) stays false.
-const READERS: &str = "Read,Glob,Grep,WebFetch,WebSearch,TodoWrite,AskUserQuestion,ExitPlanMode";
+/// Claude Code gets no command, edit or helper when it may only read.
+/// A web address could carry away what it read, so it gets no web tools
+/// either. This is no sandbox, so [`Abilities::read_only`](crate::Abilities::read_only)
+/// stays false.
+const READERS: &str = "Read,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode";
 
-/// Whose settings Claude Code goes by: the person's, and nothing of the
-/// folder, as `-p` asks nobody whether to trust it. The hooks of a folder
-/// would run, its servers start and its rules count. This is the one place
-/// to open once a person can agree to them.
+/// Exclude project and local settings because `-p` asks nobody whether
+/// to trust the folder. Managed policy still applies.
 const SETTING_SOURCES: &str = "user";
 
-/// The word Claude Code has for an access. The person is asked in every
-/// one but the first, which changes nothing.
+/// The permission mode to request from Claude Code.
 pub(crate) fn permission_mode(access: Access) -> &'static str {
     match access {
         Access::Read => "plan",
@@ -342,17 +370,14 @@ fn claude_code_arguments(setup: &Setup) -> Result<Vec<String>, Unfit> {
         "--permission-mode",
         permission_mode(setup.access),
     ];
-    if setup.access == Access::Read {
-        // Planning alone leaves running what the person's settings allow:
-        // single commands, tool servers and hooks.
-        arguments.extend([
-            "--tools",
-            READERS,
-            "--strict-mcp-config",
-            "--settings",
-            r#"{"disableAllHooks":true}"#,
-        ]);
-    }
+    let settings = if setup.access == Access::Read {
+        // Planning alone still allows commands and the person's tool servers.
+        arguments.extend(["--tools", READERS, "--strict-mcp-config"]);
+        r#"{"disableAllHooks":true,"disableSkillShellExecution":true}"#
+    } else {
+        r#"{"disableAllHooks":true}"#
+    };
+    arguments.extend(["--settings", settings]);
     let conversation = match &setup.resume {
         Some(old) => ("--resume", "conversation", Some(old)),
         None => ("--session-id", "conversation", Some(&setup.fresh)),
@@ -363,13 +388,20 @@ fn claude_code_arguments(setup: &Setup) -> Result<Vec<String>, Unfit> {
         conversation,
     ] {
         if let Some(value) = value {
-            if value.is_empty() || value.starts_with('-') || value.contains(char::is_control) {
+            if !can_name(value) {
                 return Err(Unfit(what));
             }
             arguments.extend([flag, value]);
         }
     }
     Ok(arguments.into_iter().map(str::to_string).collect())
+}
+
+/// Whether `value` can stand in an argument as a model, an effort or a
+/// conversation, also of a batch file on Windows.
+fn can_name(value: &str) -> bool {
+    let fits = |c: char| c.is_ascii_alphanumeric() || "._:/@-[]".contains(c);
+    !value.is_empty() && !value.starts_with('-') && value.chars().all(fits)
 }
 
 fn claude_code_sign_in(printed: &str) -> SignIn {

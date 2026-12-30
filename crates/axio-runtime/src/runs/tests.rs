@@ -129,7 +129,7 @@ fn a_turn_of_another_agent_is_for_its_own_process_only() {
 fn the_choices_for_a_known_agent_are_read() {
     let data = Data::new();
     let mut chosen = known("claude", "Claude Code");
-    chosen["model"] = "example-model".into();
+    chosen["model"] = "opus[1m]".into();
     chosen["effort"] = "high".into();
     chosen["anew"] = true.into();
     let mut sent = about(chosen);
@@ -137,7 +137,7 @@ fn the_choices_for_a_known_agent_are_read() {
     data.turn("known", &sent);
     let (run, agent) = Run::open_for_agent(&data.0, "known").unwrap();
     assert_eq!(run.session(), Some("chat-1"));
-    assert_eq!(agent.model.as_deref(), Some("example-model"));
+    assert_eq!(agent.model.as_deref(), Some("opus[1m]"));
     assert_eq!(agent.effort.as_deref(), Some("high"));
     assert!(agent.anew && agent.command.is_empty());
 }
@@ -190,6 +190,9 @@ fn an_agent_that_is_not_described_exactly_is_refused() {
         with("model", json!("")),
         with("model", json!("a\nb")),
         with("model", json!(3)),
+        with("model", json!("a b")),
+        with("model", json!("%PATH%")),
+        with("effort", json!("high&x")),
         with("effort", json!("-x")),
         with("anew", json!("yes")),
     ]
