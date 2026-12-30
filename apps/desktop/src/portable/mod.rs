@@ -17,6 +17,9 @@ use std::{
     task::{Poll, Waker},
 };
 
+/// Where the text of a draft starts, from the left edge of its view.
+pub const TEXT_LEFT: f32 = 6.;
+
 #[derive(Default)]
 pub struct Signal<T>(RefCell<(Option<T>, Option<Waker>)>);
 impl<T> Signal<T> {

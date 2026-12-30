@@ -171,12 +171,19 @@ impl Axio {
             )
             .children(self.web_status(self.narrow_prompt(window), cx))
             .child(self.access_status(cx));
+        // The box has an edge of 1 and 6 of room around its text view.
+        let left = px(7. + editor::TEXT_LEFT);
         #[cfg(not(feature = "voice-local"))]
-        let context = self.dictation_row(context, cx);
+        let context = self.dictation_row(context, left, cx);
         #[cfg(feature = "voice-local")]
-        let context = self.conversation_row(context, cx);
+        let send = self.voice_controls && self.agent_draft_ready() && !work::scripted();
         #[cfg(feature = "voice-local")]
-        let context = if self.voice_controls && self.agent_draft_ready() && !work::scripted() {
+        let context = {
+            let beside = send && !self.compact_prompt(window);
+            self.conversation_row(context, if beside { px(0.) } else { left }, cx)
+        };
+        #[cfg(feature = "voice-local")]
+        let context = if send {
             // An eligible draft is idle, so a voice message is what `context` shows.
             let feedback = self.voice_message.is_some();
             row()
@@ -214,6 +221,8 @@ impl Axio {
             .w_full()
             .h(editor_height)
             .child(self.editor.view.clone());
+        #[cfg(feature = "navigation-trial")]
+        let prompt = prompt.on_children_prepainted(runner::watch("draft".into()));
         let prompt = self.voice_prompt(prompt, cx);
         let prompt = prompt.when(self.project_composer(), |p| self.file_drop_target(p, cx));
         let composer = input(6., self.editor.focused(window, cx))

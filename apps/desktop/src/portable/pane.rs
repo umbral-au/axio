@@ -376,7 +376,11 @@ impl Pane {
         let next_line = px((BASE_LINE * scale).round());
         let resized = next_line != self.line_height;
         let ruler = matches!(d.mode, 1 | 2);
-        let gutter = if ruler { px(56.) * scale } else { px(6.) };
+        let gutter = if ruler {
+            px(56.) * scale
+        } else {
+            px(super::TEXT_LEFT)
+        };
         let width = (b.size.width - gutter - px(6.)).max(px(8.));
         // Keep the old top character in view while a wrapped paragraph
         // reflows. A new buffer, explicit reveal or live tail takes priority.
