@@ -17,7 +17,15 @@ pub(crate) fn hash_answers(agent: &agent::Agent, state: &mut impl std::hash::Has
 impl Axio {
     pub fn follow_reply(&mut self) {
         self.project_mut().chat_mut().reading = None;
-        self.transcript.follow();
+        // A direct send asks to follow before its first draw. Queued and
+        // resumed turns arrive through sync alone. Answering a question
+        // continues the turn already on screen.
+        let here = self.reader.as_ref().is_some_and(|(project, chat, _)| {
+            (*project, *chat) == (self.index, self.project().selected)
+        });
+        let turn = self.project().chat().agent.latest_id;
+        self.transcript
+            .follow(here && self.transcript.events.new_turn(turn));
     }
 
     // Hand the chat on screen to the conversation view when it has changed.
@@ -89,7 +97,7 @@ impl Axio {
             let turns = &chat.agent.history;
             self.transcript.events.reply(
                 owner.is_some() && owner == self.reader,
-                turns.len(),
+                chat.agent.latest_id,
                 turns.last().map_or(0, |turn| turn.text.len()),
             );
             // The view still belongs to the previous chat until set(). Project

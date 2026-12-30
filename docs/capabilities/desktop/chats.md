@@ -51,6 +51,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   check that new words below the view belong to the current chat. The
   reading trial clicks Latest, checks the keyboard is in the message box
   and checks that Find and the end of the reply hide the button.
+  Its after-send check contrasts a new prompt with an incoming turn,
+  fills the view with text and scrolls away. Native tests also check
+  that another chat never inherits the space reserved for the reply.
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.

@@ -321,6 +321,33 @@ int main(void) {
         show(view, "chat 1 5", folded);
         expect(top(view) > still, "the hold outlived the change it was for");
 
+        // A direct send starts a fresh screen. The extent, never blank text,
+        // fills the space left for the reply.
+        show(view, "outgoing", many);
+        CGFloat oldEnd = top(view);
+        [many addObject:prompt];
+        [many addObject:head];
+        axio_transcript_follow(view, true);
+        show(view, "outgoing", many);
+        CGFloat sent = top(view);
+        expect(sent > oldEnd+250, "the new prompt did not start a fresh screen");
+        [many addObject:body];
+        show(view, "outgoing", many);
+        expect(top(view) == sent && [text atEnd], "the first words moved the question");
+        [many addObject:block(@"p", @[run(paragraph, 0, nil)], nil)];
+        show(view, "outgoing", many);
+        expect(top(view) > sent && [text atEnd], "following did not resume as the answer filled the screen");
+        [many addObject:prompt];
+        axio_transcript_follow(view, true);
+        show(view, "outgoing", many);
+        [text scrollPoint:NSMakePoint(0, top(view)-35)];
+        CGFloat manual = top(view);
+        [many addObject:body];
+        show(view, "outgoing", many);
+        expect(top(view) == manual && ![text following], "a turn pulled the reader back after a scroll");
+        show(view, "other", @[prompt, head, body]);
+        expect(top(view) == 0, "a short chat inherited blank space");
+
         axio_transcript_release(view);
     }
     puts("TranscriptView passed");

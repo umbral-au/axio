@@ -450,6 +450,17 @@ impl Pane {
         let mut rows = std::collections::VecDeque::new();
         let mut max = 0;
         let follow = d.scroll == usize::MAX;
+        let sent = if self.state.sent.take() && follow {
+            self.state
+                .messages
+                .borrow()
+                .iter()
+                .rev()
+                .find(|(_, prompt)| *prompt)
+                .map(|(range, _)| range.start)
+        } else {
+            None
+        };
         let mut anchor = anchor.filter(|_| !follow);
         let caret = d.caret;
         for (index, r) in model::lines(&d.text).enumerate() {
@@ -457,6 +468,9 @@ impl Pane {
                 continue;
             };
             let h = f32::from(line.size(self.line_height).height) as usize;
+            if sent == Some(r.start) {
+                self.state.prompt_top.set(y);
+            }
             if let Some((at, dy)) = anchor
                 && r.start <= at
                 && at <= r.end
@@ -496,6 +510,15 @@ impl Pane {
             {
                 break;
             }
+        }
+        // Keep enough scroll extent for the question to stand at the top.
+        // Manual scrolling still uses the requested offset, even before the
+        // reply fills the space below it.
+        let prompt = self.state.prompt_top.get();
+        if max >= prompt {
+            self.state.prompt_top.set(0);
+        } else {
+            max = prompt;
         }
         d.scroll = d.scroll.min(max);
         if d.unwrapped && d.mode == 1 {

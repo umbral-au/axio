@@ -47,7 +47,7 @@ mod apple {
         );
         fn axio_transcript_latest(view: *mut c_void);
         fn axio_transcript_start(view: *mut c_void);
-        fn axio_transcript_follow(view: *mut c_void);
+        fn axio_transcript_follow(view: *mut c_void, sent: bool);
         fn axio_transcript_hold(view: *mut c_void);
         fn axio_transcript_following(view: *mut c_void) -> bool;
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
@@ -186,8 +186,8 @@ mod apple {
             unsafe { axio_transcript_following(self.raw.as_ptr()) }
         }
         /// Shows the end at the next change, wherever the view is scrolled to.
-        pub fn follow(&self) {
-            unsafe { axio_transcript_follow(self.raw.as_ptr()) }
+        pub fn follow(&self, sent: bool) {
+            unsafe { axio_transcript_follow(self.raw.as_ptr(), sent) }
         }
         pub fn start(&self) {
             // SAFETY: this window owns the native transcript.

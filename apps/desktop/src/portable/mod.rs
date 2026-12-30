@@ -57,6 +57,8 @@ struct State {
     at_end: Cell<bool>,
     pressed: Cell<bool>,
     resume: Cell<bool>,
+    sent: Cell<bool>,
+    prompt_top: Cell<usize>,
     hold: Cell<bool>,
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
@@ -92,6 +94,7 @@ impl State {
     }
 
     fn scroll_away(&self) {
+        self.sent.set(false);
         self.at_end.set(false);
         self.resume.set(false);
     }
@@ -414,6 +417,8 @@ impl Transcript {
             self.state.scroll_away();
         }
         if switched {
+            self.state.sent.set(false);
+            self.state.prompt_top.set(0);
             d.key = key.to_owned();
             d.select(0, 0);
             d.scroll = usize::MAX;
@@ -520,7 +525,8 @@ impl Transcript {
         let d = self.raw.borrow();
         self.state.follows(&d)
     }
-    pub fn follow(&self) {
+    pub fn follow(&self, sent: bool) {
+        self.state.sent.set(sent);
         self.state.resume.set(false);
         self.state.at_end.set(true);
         let mut d = self.raw.borrow_mut();
@@ -536,7 +542,8 @@ impl Transcript {
         d.reveal = false;
     }
     pub fn latest(&self) {
-        self.follow();
+        self.follow(false);
+        self.state.prompt_top.set(0);
         let mut d = self.raw.borrow_mut();
         d.scroll = usize::MAX;
         d.reveal = false;

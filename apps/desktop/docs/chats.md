@@ -375,6 +375,11 @@ show:
 
 ### Keep your place
 
+When you send a message, it stays in view as the reply grows below it.
+Once the reply fills the space, the chat follows the latest words.
+Scrolling by hand takes over immediately. A message from the queue
+leaves you where you were reading.
+
 Scroll up, press the mouse button or select words to pause following a
 reply, even in the paragraph being written. If you were at the end,
 following resumes when you release the button and clear the selection.

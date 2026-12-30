@@ -58,6 +58,7 @@ static const CGFloat kPad=12;
 @property(nonatomic) NSDictionary<NSString *, NSColor *> *palette;
 @property(nonatomic) CGFloat textScale;
 @property(nonatomic) BOOL follow;
+@property(nonatomic) BOOL sent;
 @property(nonatomic) BOOL searching;
 @property(nonatomic) BOOL hold;
 @property(nonatomic) BOOL pressed;
@@ -249,6 +250,7 @@ static const CGFloat kPad=12;
 - (void)latest {
     [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
     [self sizeToFit];
+    if (self.minSize.height>0 && NSHeight(self.frame)>self.minSize.height) self.minSize=NSZeroSize;
     [self scrollPoint:NSMakePoint(0,MAX(0,NSHeight(self.frame)-NSHeight(self.enclosingScrollView.contentView.bounds)))];
 }
 // Replace the conversation from the first block that changed. Text above
@@ -257,6 +259,7 @@ static const CGFloat kPad=12;
 - (void)show:(NSArray<NSString *> *)lines key:(NSString *)key {
     BOOL reset=![key isEqualToString:_key];
     if (reset) {
+        self.minSize=NSZeroSize;
         _key=[key copy];
         _lines=[NSMutableArray array];
         _starts=[NSMutableArray array];
@@ -274,6 +277,8 @@ static const CGFloat kPad=12;
     _pausedTop=origin.y;
     NSRange selected=self.selectedRange;
     NSString *match=selecting && selected.length ? [self.string substringWithRange:selected] : nil;
+    BOOL sent=_sent && !reset && follow;
+    _sent=NO;
     _follow=NO;
     NSTextStorage *storage=self.textStorage;
     NSUInteger start=same<_starts.count?_starts[same].unsignedIntegerValue:storage.length;
@@ -282,15 +287,28 @@ static const CGFloat kPad=12;
     [storage deleteCharactersInRange:NSMakeRange(start,storage.length-start)];
     [_lines removeObjectsInRange:NSMakeRange(same,_lines.count-same)];
     [_starts removeObjectsInRange:NSMakeRange(same,_starts.count-same)];
+    NSUInteger prompt=NSNotFound;
     for (NSUInteger i=same;i<lines.count;i++) {
         NSDictionary *block=[NSJSONSerialization JSONObjectWithData:
             [lines[i] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
         [_starts addObject:@(storage.length)];
         [_lines addObject:lines[i]];
-        if ([block isKindOfClass:NSDictionary.class]) [storage appendAttributedString:[self build:block]];
+        if ([block isKindOfClass:NSDictionary.class]) {
+            if (sent && [block[@"k"] isEqualToString:@"prompt"]) prompt=storage.length;
+            [storage appendAttributedString:[self build:block]];
+        }
     }
     [storage endEditing];
     if (reset) self.selectedRange=NSMakeRange(0,0);
+    // Reserve scroll extent, never characters that could be found or copied.
+    // The normal end takes over when the text grows past this height.
+    if (prompt!=NSNotFound) {
+        NSLayoutManager *layout=self.layoutManager;
+        [layout ensureLayoutForTextContainer:self.textContainer];
+        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:prompt];
+        NSRect row=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+        self.minSize=NSMakeSize(0,NSMinY(row)+NSHeight(self.enclosingScrollView.contentView.bounds));
+    }
     if (hold) {
         if (NSMaxRange(selected)<=storage.length) self.selectedRange=selected;
         [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
@@ -453,7 +471,8 @@ void axio_transcript_set(void *view,const char *key,const char *lines,size_t len
     [transcript(view) show:split key:@(key)];
 }
 // A prompt was just sent, so its reply is what the reader wants next.
-void axio_transcript_follow(void *view) {
+void axio_transcript_follow(void *view, bool sent) {
+    transcript(view).sent=sent;
     transcript(view).follow=YES;
 }
 // The reader opened or closed something on screen, so nothing above it moves.
@@ -471,6 +490,7 @@ void axio_transcript_start(void *view) {
     [text scrollPoint:NSZeroPoint];
 }
 void axio_transcript_latest(void *view) {
+    transcript(view).minSize=NSZeroSize;
     [transcript(view) latest];
 }
 bool axio_transcript_step(void *view,bool forward) {

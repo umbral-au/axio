@@ -9,7 +9,7 @@ pub struct Events {
     pending: RefCell<(Option<Vec<String>>, Option<Waker>)>,
     above: Cell<bool>,
     new: Cell<bool>,
-    reply: Cell<(usize, usize)>,
+    reply: Cell<(u64, usize)>,
 }
 
 impl Events {
@@ -41,12 +41,16 @@ impl Events {
         .await
     }
 
-    pub fn reply(&self, same_page: bool, turn: usize, bytes: usize) {
+    pub fn new_turn(&self, turn: u64) -> bool {
+        turn != 0 && self.reply.get().0 != turn
+    }
+
+    pub fn reply(&self, same_page: bool, turn: u64, bytes: usize) {
         let before = self.reply.replace((turn, bytes));
         if !same_page {
             self.above.set(false);
             self.new.set(false);
-        } else if (turn, bytes) > before && bytes > 0 {
+        } else if bytes > 0 && (turn != before.0 || bytes > before.1) {
             self.new.set(true);
         }
     }
@@ -85,4 +89,15 @@ fn latest_tracks_words_below_and_never_carries_over_to_another_chat() {
     assert_eq!(events.latest(), None);
     events.position(true);
     assert_eq!(events.latest(), Some(false));
+}
+
+#[test]
+fn only_a_fresh_turn_can_start_a_screen() {
+    let events = Events::default();
+    events.reply(false, 40, 600);
+    assert!(!events.new_turn(0));
+    assert!(!events.new_turn(40));
+    assert!(events.new_turn(41));
+    events.reply(true, 41, 0);
+    assert!(!events.new_turn(41));
 }
