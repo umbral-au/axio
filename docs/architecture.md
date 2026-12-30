@@ -44,10 +44,11 @@ sandbox, in every mode, so Codex cannot promise to only read. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
 
-[axio-files](../crates/axio-files/src/lib.rs) knows which names and texts
-may hold a credential, and names a text by its exact bytes. It never
-starts a program and doesn't know where Axio keeps its data. Desktop uses
-it, and its tests run with the Rust versions of both workspaces.
+[axio-files](../crates/axio-files/src/lib.rs) opens files without following a
+link, and reads them within a limit. It knows which names and texts may
+hold a credential, and names a text by its exact bytes. It never starts a
+program and doesn't know where Axio keeps its data. Desktop uses it, and
+its tests run with the Rust versions of both workspaces.
 
 [axio-git](../crates/axio-git/src/lib.rs) compares two texts line by line
 and writes the patch that [Changes](#desktop) shows. The limits count steps
