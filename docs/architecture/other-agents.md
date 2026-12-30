@@ -95,10 +95,11 @@ and a conversation whose id would not ends the turn.
 Stop interrupts the agent. If it is still running after 2 seconds, Axio
 asks its process group to stop and gives it 1 second before using force
 on Unix. Windows ends the job at once. The turn's process ends after
-5 seconds if it gets stuck before it can stop the agent. Once the agent
-has exited or its group has been told to stop, the process has up to
-6.5 seconds from the same Stop to check what is left and write the log
-and result. Desktop gives a process it started 7 seconds in all.
+5 seconds if it gets stuck before it can stop the agent. If the agent
+has exited or was never started, or if its group has been told to stop,
+the process has up to 6.5 seconds from the same Stop to check what is
+left and write the log and result. Desktop gives a process it started
+7 seconds in all.
 
 Whatever the agent left running ends with the turn and is named in a
 notice. Agents give each command a process group of its own, so on Unix
