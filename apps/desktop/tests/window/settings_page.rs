@@ -287,6 +287,82 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "escape");
 }
 
+// The second of two quick presses was meant for what the first one left: the
+// search, or whatever was there before a list opened in the same place.
+pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let pause = async |cx: &mut AsyncApp, time| cx.background_executor().timer(time).await;
+    let short = std::time::Duration::from_millis(125);
+    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let mut slips = Vec::new();
+    for from in ["the search", "Commands"] {
+        let commands = from == "Commands";
+        let open = if commands {
+            crate::keys::hint("cmd-shift-p", "ctrl-shift-p")
+        } else {
+            crate::keys::hint("cmd-,", "ctrl-,")
+        };
+        list_key(handle, cx, open);
+        handle
+            .update(cx, |app, w, cx| {
+                let query = "Wrap editor lines";
+                if commands {
+                    app.field
+                        .set(query, (8, "Search commands"), query.len(), "", cx);
+                    app.update_picker(0, w, cx);
+                } else {
+                    let search = &app.settings_page().unwrap().search;
+                    search.set(query, (15, "Search settings"), query.len(), "", cx);
+                }
+            })
+            .unwrap();
+        draw(handle, cx);
+        let before = wraps(cx);
+        list_key(handle, cx, "enter");
+        draw(handle, cx);
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        if wraps(cx) != before {
+            slips.push(format!("Return twice in {from} changed the setting"));
+        } else {
+            pause(cx, crate::question::READ).await;
+            list_key(handle, cx, "enter");
+            assert_ne!(wraps(cx), before, "a later Return did nothing");
+        }
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        assert_eq!(wraps(cx), before);
+        list_key(handle, cx, "escape");
+    }
+    list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    let (id, shown) = handle
+        .update(cx, |app, w, cx| {
+            let query = "Toggle sidebar";
+            app.field
+                .set(query, (8, "Search commands"), query.len(), "", cx);
+            app.update_picker(0, w, cx);
+            let picker = app.picker.as_ref().unwrap();
+            let id = gpui::ElementId::from(("pick", picker.matches[picker.selected]));
+            (id, app.layout.sidebar)
+        })
+        .unwrap();
+    super::other_agents::press_again(handle, cx, id.clone());
+    let sidebar = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.layout.sidebar).unwrap();
+    if sidebar(cx) != shown {
+        slips.push("The second click of a double click chose from the list under it".into());
+    } else {
+        crate::runner::press(handle, cx, id);
+        assert_ne!(sidebar(cx), shown, "a click of its own did nothing");
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.layout.sidebar = shown;
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    assert!(slips.is_empty(), "{slips:#?}");
+}
+
 pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let id = "setting-Wrap editor lines";
     let query = "Wrap editor";

@@ -98,8 +98,11 @@ impl Axio {
                 _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();
+            let entry = row();
+            #[cfg(feature = "navigation-trial")]
+            let entry = entry.on_children_prepainted(runner::watch(("pick", *i).into()));
             results = results.child(
-                row()
+                entry
                     .id(("pick", *i))
                     .h(px(37.))
                     .gap(px(9.))
