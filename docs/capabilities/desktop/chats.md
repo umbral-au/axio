@@ -25,7 +25,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   have and a search. Tests of [each](../../../apps/desktop/src/agent/tests.rs)
   [kind](../../../apps/desktop/src/agent/other/tests.rs) of turn cover what
   counts as whole, records that lack a line or miscount themselves, and a
-  search that finds a message sent while the agent worked. One with the [bundled engine](../../../apps/desktop/src/saved/tests.rs)
+  search that finds a message sent while the agent worked. One that needs a locally built
+  [bundled engine](../../../apps/desktop/src/saved/tests.rs), and is left out otherwise,
   mixes turns from Desktop with one from a terminal.
 
 - **23.** Remember the pins, archive choices and names that the user gives

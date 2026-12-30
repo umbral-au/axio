@@ -1077,7 +1077,8 @@ Compaction content and the model's view of history are shared with
   With an exact ID, `--page N` bounds the response, `--snapshot` checks
   continuity and `--with-recall` includes recent whole questions.
   With a snapshot, `--page all` streams ordered pages as JSON lines.
-  Each part of a page names the turn it is from, if Desktop started it.
+  A part of a page names the turn it is from if Desktop started it and
+  the name in the chat tells one turn only.
   Statements 1 to 3 hold. Evidence: `apps/cli/tests/cli/sessions.rs`
   (`export_writes_the_active_branch_as_markdown_without_internals`,
   `structured_export_preserves_roles_and_excludes_private_records`,
