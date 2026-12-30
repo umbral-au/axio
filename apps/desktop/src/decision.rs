@@ -285,9 +285,9 @@ impl Again {
         own.any(|own| own.match_keystrokes(std::slice::from_ref(key)) == Some(false))
     }
 
-    /// Whether the shortcut is up once this key is. Another one can have been
-    /// down since before it.
-    fn ends(key: &Keystroke) -> bool {
+    /// Whether this key is the one of the shortcut, whatever else is held. Another
+    /// one can have been down since before it.
+    fn is_period(key: &Keystroke) -> bool {
         key.key == "."
     }
 
@@ -569,7 +569,11 @@ impl Render for Decision {
             .capture_any_mouse_down(cx.listener(|view, _, _, _| view.pressed = None))
             .capture_key_down(cx.listener(|view, _, _, _| view.pressed = None))
             .capture_key_up(cx.listener(|view, e: &gpui::KeyUpEvent, _, _| {
-                if let Some(again) = view.again.as_mut().filter(|_| Again::ends(&e.keystroke)) {
+                if let Some(again) = view
+                    .again
+                    .as_mut()
+                    .filter(|_| Again::is_period(&e.keystroke))
+                {
                     again.up = Some(Instant::now());
                 }
             }))
@@ -580,15 +584,20 @@ impl Render for Decision {
             }))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
-                let own = |_: &&mut Again| Again::is_shortcut(key, &cx.key_bindings().borrow());
-                if let Some(again) = view.again.as_mut().filter(own) {
-                    if again.is_new(e.is_held, Instant::now()) {
-                        cx.emit(PromptResponse(view.buttons.len() - 1));
-                    } else {
-                        view.go_astray(window, cx);
+                let own = Again::is_shortcut(key, &cx.key_bindings().borrow());
+                // With Alt it is another shortcut, but the period is down again.
+                let down = |_: &&mut Again| own || Again::is_period(key);
+                if let Some(again) = view.again.as_mut().filter(down) {
+                    let new = again.is_new(e.is_held, Instant::now());
+                    if own {
+                        if new {
+                            cx.emit(PromptResponse(view.buttons.len() - 1));
+                        } else {
+                            view.go_astray(window, cx);
+                        }
+                        cx.stop_propagation();
+                        return;
                     }
-                    cx.stop_propagation();
-                    return;
                 }
                 if writes(key) {
                     // A question can open after a look at the disk, in the middle
@@ -805,11 +814,11 @@ mod tests {
         for key in [".", "ctrl-alt-.", "cmd-shift-.", "cmd-,", "enter", "escape"] {
             assert!(!is(key), "{key}");
         }
-        assert!(Again::ends(&Keystroke::parse(".").unwrap()));
-        assert!(Again::ends(&Keystroke::parse("ctrl-.").unwrap()));
+        assert!(Again::is_period(&Keystroke::parse(".").unwrap()));
+        assert!(Again::is_period(&Keystroke::parse("ctrl-.").unwrap()));
         // It can have been down since before the shortcut.
         for key in ["a", "enter", "space", "ctrl-a"] {
-            assert!(!Again::ends(&Keystroke::parse(key).unwrap()), "{key}");
+            assert!(!Again::is_period(&Keystroke::parse(key).unwrap()), "{key}");
         }
     }
 

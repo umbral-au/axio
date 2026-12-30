@@ -70,7 +70,10 @@ fn right_down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: gpui::Point<gpu
 
 /// The shortcut goes down or comes up, and the next frame shows what it did.
 fn shortcut(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: Option<bool>) {
-    let key = crate::keys::hint("cmd-.", "ctrl-.");
+    key(handle, cx, crate::keys::hint("cmd-.", "ctrl-."), down);
+}
+
+fn key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, down: Option<bool>) {
     let keystroke = gpui::Keystroke::parse(key).unwrap();
     let event = match down {
         Some(is_held) => PlatformInput::KeyDown(gpui::KeyDownEvent {
@@ -82,6 +85,18 @@ fn shortcut(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: Option<bool>) {
     };
     dispatch(handle, cx, event);
     draw(handle, cx);
+}
+
+fn modifiers(handle: WindowHandle<Axio>, cx: &mut AsyncApp, control: bool, alt: bool) {
+    let event = gpui::ModifiersChangedEvent {
+        modifiers: gpui::Modifiers {
+            control,
+            alt,
+            ..Default::default()
+        },
+        capslock: Default::default(),
+    };
+    dispatch(handle, cx, PlatformInput::ModifiersChanged(event));
 }
 
 /// Presses it once. X11 takes a press right after a release for a repeat.
@@ -487,17 +502,20 @@ async fn held(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             wait(cx, 20).await;
         }
     }
+    if !cfg!(target_os = "macos") {
+        // With Alt it is another shortcut, whose repeat comes in two parts.
+        modifiers(handle, cx, true, true);
+        key(handle, cx, "ctrl-alt-.", None);
+        key(handle, cx, "ctrl-alt-.", Some(false));
+        still(cx, "a repeat with Alt");
+        wait(cx, 150).await;
+        modifiers(handle, cx, true, false);
+        shortcut(handle, cx, Some(false));
+        still(cx, "a repeat once Alt came up");
+    }
     // Ctrl comes up for a moment while the period stays down.
     for control in [false, true] {
-        let modifiers = gpui::Modifiers {
-            control,
-            ..Default::default()
-        };
-        let event = gpui::ModifiersChangedEvent {
-            modifiers,
-            capslock: Default::default(),
-        };
-        dispatch(handle, cx, PlatformInput::ModifiersChanged(event));
+        modifiers(handle, cx, control, false);
         wait(cx, 150).await;
     }
     shortcut(handle, cx, Some(true));
