@@ -987,6 +987,7 @@ permission modes keep working names until the first terminal release.
       declines, blocks, errors and stops. Show reported usage and cost.
   32. Route composed input to the focused shell once. Verify the local
       archive against its build and open an unpacked app with its own CLI.
+      The app must draw its first window and keep running.
   33. Keep drafts while retrying, confirm removal of a selected follow-up
       and refresh a saved transcript without replacing live turns. Keep
       reviews usable during model checks and identify missing tool results.
@@ -1462,7 +1463,10 @@ permission modes keep working names until the first terminal release.
   catalogue and result stream. [Terminal tests](../../desktop/src/terminal/tests.rs)
   cover keys and shutdown. The window trial checks quit before a recovery
   tick, composed input on Unix and focus changes. [Archive tests](../../desktop/tests/test_package.py)
-  check contents and launchers. The [Desktop workflow](../../.github/workflows/desktop.yml) runs
+  check contents and launchers, and the launch check against made-up apps
+  that hang, end early, crash, say something else or leave a child behind.
+  [Report tests](../../desktop/src/first_window.rs) cover when the app
+  reports its first window and in which words. The [Desktop workflow](../../.github/workflows/desktop.yml) runs
   the window and development package checks on desktop changes, after
   each merge and before a release.
   For 24–28, [window trials](../../desktop/tests/window/trial.rs)

@@ -150,9 +150,24 @@ Run `./desktop/package.sh` after fetching dependencies. Add `--with-voice`
 to include local voice controls. The script builds for this machine, packs
 the app, matching CLI and Nocturne sample, then unpacks the archive and
 checks its contents and helper. Add `--check-launch` in a graphical
-session to start the unpacked app with disposable settings for 15 seconds.
+session to start the unpacked app with disposable settings.
 On macOS this uses the short PATH that Finder provides and fails if the app
 does not ask the shell for the rest.
+
+The launch check waits until the app has drawn its first window, for up to
+60 seconds, then watches one more second for a crash and stops the app. For
+this it starts the app with `--report-first-window` alone. The app then
+prints `Axio drew its first window.` to its standard output, once and
+nothing else. It behaves as usual in every other way. The check fails if
+the app ends, prints anything else there or stays silent.
+
+The line comes with the second frame, after GPUI has opened the window,
+laid out its content and passed the first frame to Metal on macOS, Vulkan or
+OpenGL on Linux or Direct3D on Windows. It does not prove that the picture is
+right or that a person can see it: GPUI at most logs a frame that the
+graphics driver refuses, and the check does not see that. macOS and X11 get
+no frames for a window that is fully covered, so the check fails there, as
+it does on a locked Mac.
 
 Find the archive in `desktop/target/packages` or the selected Cargo target
 folder's `packages` directory. Extract the entire folder. Open **Axio.app**
