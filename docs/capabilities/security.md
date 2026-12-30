@@ -535,7 +535,7 @@ in the target architecture. The user-facing behaviour is in
   filter switched off, so a repository's Git configuration starts no
   program in either case, and the trust question says that trusting
   lets Git run. Hooks and tool servers do not exist yet (statement 1).
-  Evidence: `crates/axio-runtime/src/environment/tests.rs`
+  Evidence: `crates/axio-engine/src/environment/tests.rs`
   `the_branch_comes_from_head_and_an_untrusted_project_runs_no_git`,
   `a_configured_fsmonitor_never_runs` and
   `configured_filter_drivers_never_run`; `apps/cli/tests/cli/interactive/trust.rs`

@@ -7,6 +7,7 @@
 
 pub mod compaction;
 pub mod context;
+pub mod environment;
 pub mod models;
 pub mod provider;
 pub mod reasoning;
@@ -16,6 +17,10 @@ pub mod session;
 pub mod turn;
 pub mod usage;
 
+use axio_runtime::{Cancel, Runtime, process};
 use axio_settings::launcher;
+
+#[cfg(test)]
+use axio_runtime::Config;
 
 pub const MAX_PROMPT: usize = 65_536;
