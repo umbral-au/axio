@@ -77,12 +77,10 @@ impl Axio {
         }
         self.close_page(window, cx);
         let dock = self.project().dock;
-        let pane = match cmd {
-            Command::Close | Command::Ask | Command::CloseFile => return true,
-            Command::Terminal if self.work().panel => keys::Region::Terminal,
-            Command::Files if dock == Some(Dock::Files) => keys::Region::Dock,
-            Command::Changes if dock == Some(Dock::Changes) => keys::Region::Dock,
-            _ => return false,
+        let pane = match rules::uncovers(cmd, dock, self.work().panel) {
+            rules::Covered::Runs => return false,
+            rules::Covered::Ends => return true,
+            rules::Covered::Focuses(pane) => pane,
         };
         self.focus_region(pane, window, cx);
         true
@@ -91,7 +89,7 @@ impl Axio {
 
 // These change nothing in the main area, open a list above the page, or
 // close the page themselves once they have something to show.
-fn keeps_page(cmd: &Command, index: usize) -> bool {
+pub fn keeps_page(cmd: &Command, index: usize) -> bool {
     use Command::*;
     match cmd {
         // Folds the project whose chat is under the page.
