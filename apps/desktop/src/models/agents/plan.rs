@@ -9,6 +9,7 @@ pub struct Plan {
     program: String,
     recipient: String,
     resolved: Option<std::path::PathBuf>,
+    warned: bool,
 }
 
 impl Plan {
@@ -28,6 +29,7 @@ impl Plan {
                 Ok(Self {
                     recipient: found.recipient(program, resolved.as_deref()),
                     resolved,
+                    warned: false,
                     program: program.clone(),
                     found: found.clone(),
                 })
@@ -41,17 +43,18 @@ impl Plan {
     /// Scope the answer to this checkout. If its own rules appear before
     /// the next message, the question must mention them first.
     pub fn in_folder(mut self, root: &Path) -> Self {
-        self.recipient = self.in_this_folder(root);
+        self.warned = self.local_rules(root);
+        self.recipient = self.in_this_folder(root, self.warned);
         self
     }
 
-    fn in_this_folder(&self, root: &Path) -> String {
+    fn in_this_folder(&self, root: &Path, rules: bool) -> String {
         let folder = root.canonicalize().unwrap_or_else(|_| root.to_owned());
         json!([
             self.found
                 .recipient(&self.program, self.resolved.as_deref()),
             folder.as_os_str().as_encoded_bytes(),
-            self.local_rules(root)
+            rules
         ])
         .to_string()
     }
@@ -61,7 +64,7 @@ impl Plan {
     }
 
     pub fn check_in(&self, root: &Path, mode: Mode) -> Result<(), String> {
-        if self.in_this_folder(root) != self.recipient {
+        if self.in_this_folder(root, self.local_rules(root)) != self.recipient {
             return Err("The folder or its settings changed. Send again to review them.".into());
         }
         self.check(mode)
@@ -92,6 +95,13 @@ impl Plan {
         &self.recipient
     }
 
+    /// The user named the new folder, but allowed only the agent and
+    /// settings the question described.
+    pub fn accepts_worktree(&self, other: &Self) -> bool {
+        let recipient = |p: &Self| p.found.recipient(&p.program, p.resolved.as_deref());
+        recipient(self) == recipient(other) && (!other.warned || self.warned)
+    }
+
     pub fn name(&self) -> &str {
         &self.found.agent.name
     }
@@ -112,22 +122,26 @@ impl Plan {
 
     /// Who gets what, and what Axio cannot hold back.
     pub fn detail(&self) -> String {
+        self.describe(self.warned)
+    }
+
+    fn describe(&self, rules: bool) -> String {
         let name = self.name();
         let account = self.found.account.as_ref();
         let account = account.map_or(String::new(), |by| format!(" It signs in with {by}."));
-        format!(
+        let mut words = format!(
             "Its program\n{}\n\nYour message and what the agent reads go to the provider you use in {name}, under your account there.{account}\n\nLike a program you start in a terminal, {name} gets the environment variables that Axio has. They can hold keys.\n\n{}",
             self.program,
             self.found.promise()
-        )
-    }
-
-    pub fn detail_in(&self, root: &Path) -> String {
-        let mut words = self.detail();
-        if self.local_rules(root) {
+        );
+        if rules {
             words.push_str("\n\nThis project has its own .codex folder. Its rules may apply here.");
         }
         words
+    }
+
+    pub fn detail_in(&self, root: &Path) -> String {
+        self.describe(self.warned || self.local_rules(root))
     }
 
     /// The agent as the turn's folder names it, for one more message.

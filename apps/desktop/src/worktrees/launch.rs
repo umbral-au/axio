@@ -49,11 +49,23 @@ pub(super) struct Waiting {
 
 /// A remembered choice was made with the project's own rules in force. If
 /// some may stay behind, the user chooses again.
-fn modes(agreed: Option<agent::Mode>, rules_stay: bool) -> Vec<agent::Mode> {
-    use agent::Mode::*;
-    match agreed {
-        Some(mode) if !rules_stay => vec![mode],
-        _ => vec![ReadOnly, Review, Alone],
+fn modes_for(
+    plan: Option<&choice::Plan>,
+    agreed: Option<agent::Mode>,
+    rules_stay: bool,
+) -> Vec<agent::Mode> {
+    match plan {
+        Some(choice::Plan::Other(agent)) => {
+            agent.choices().into_iter().map(|(_, mode)| mode).collect()
+        }
+        _ => match agreed {
+            Some(mode) if !rules_stay => vec![mode],
+            _ => vec![
+                agent::Mode::ReadOnly,
+                agent::Mode::Review,
+                agent::Mode::Alone,
+            ],
+        },
     }
 }
 
@@ -71,8 +83,9 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
     if !facts.setup.is_empty() {
         parts.push("The agent starts when that has worked.".into());
     }
+    let other = matches!(plan, Some(choice::Plan::Other(_)));
     parts.push(match modes {
-        [mode] => format!(
+        [mode] if !other => format!(
             "In the new folder the agent {}, as in this chat.",
             match mode {
                 agent::Mode::ReadOnly => "may only read files",
@@ -85,9 +98,11 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
     if facts.changed {
         parts.push("This project has uncommitted or unsaved changes. They stay here and are not in the new worktree.".into());
     }
-    parts.push(work::ACCESS.into());
-    if facts.rules_stay {
-        parts.push(RULES_STAY.into());
+    if !other {
+        parts.push(work::ACCESS.into());
+        if facts.rules_stay {
+            parts.push(RULES_STAY.into());
+        }
     }
     match plan {
         Some(choice::Plan::Own(plan)) => parts.extend([plan.detail(), work::PROVIDER.into()]),
@@ -96,15 +111,39 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
             parts.push("The local scripted provider will run through the bundled engine.".into())
         }
     }
-    if facts.searches {
+    if facts.searches && !other {
         parts.push("Web search is off in the new folder until you switch it on there.".into());
     }
     if facts.recovery {
         parts.push("Draft recovery is on here, so it turns on for the new folder too.".into());
     }
     parts.push(CHECKOUT.into());
-    parts.push("Axio remembers what the agent may do in the new folder until you close that project. It asks again if you change provider.".into());
+    parts.push(if other {
+        agents::REMEMBERED.into()
+    } else {
+        "Axio remembers what the agent may do in the new folder until you close that project. It asks again if you change provider.".into()
+    });
     parts.join("\n\n")
+}
+
+impl Waiting {
+    /// Re-list in the finished worktree. Set-up can change what is there.
+    pub(super) fn checked(&self, made: &Made) -> Result<Option<choice::Plan>, String> {
+        let Some(choice::Plan::Other(approved)) = &self.launch.plan else {
+            return Ok(self.launch.plan.clone());
+        };
+        made.open()?;
+        let choice = self.launch.check.choice();
+        let list = models::list::listed(&made.folder, Some(choice))?;
+        let plan = list.plan(choice)?.with(self.launch.prompt.pictures.len())?;
+        if let choice::Plan::Other(found) = &plan
+            && approved.accepts_worktree(found)
+        {
+            found.check_in(&made.folder, self.mode)?;
+            return Ok(Some(plan));
+        }
+        Err("The agent, account or project settings changed. Review the new worktree before sending.".into())
+    }
 }
 
 impl Axio {
@@ -203,23 +242,6 @@ impl Axio {
         self.holds(&waiting.launch, window)
     }
 
-    /// Starts the agent in the worktree of a prompt and returns its turn. The
-    /// prompt stays in its chat as well.
-    pub(super) fn start_waiting(
-        &mut self,
-        waiting: &Waiting,
-        made: &Made,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<u64, String> {
-        let Waiting {
-            launch,
-            facts,
-            mode,
-        } = waiting;
-        self.start_launch(launch, facts, made, *mode, window, cx)
-    }
-
     /// Takes a prompt out of its chat, once its turn has begun elsewhere.
     pub(super) fn sent(&mut self, waiting: &Waiting, cx: &mut Context<Self>) {
         self.capture_prompt();
@@ -237,7 +259,14 @@ impl Axio {
             self.projects[project].work.chats[chat].release_draft();
             self.editor.forget(&format!("chat {project} {chat}"));
         }
-        self.tell(format!("Sent in a new worktree on {name}."));
+        if let Some(choice::Plan::Other(plan)) = &launch.plan {
+            self.tell(format!(
+                "Starting {} in a new worktree on {name}.",
+                plan.name()
+            ));
+        } else {
+            self.tell(format!("Sent in a new worktree on {name}."));
+        }
     }
 
     // Names no chat, since its title can repeat the prompt.
@@ -331,7 +360,10 @@ impl Axio {
     ) {
         let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
         let agreed = self.project().chat().agent.agreed(provider);
-        let modes = modes(agreed, facts.rules_stay);
+        let modes = modes_for(launch.plan.as_ref(), agreed, facts.rules_stay);
+        if modes.is_empty() {
+            return self.fail("This agent offers no available mode. Nothing was sent.");
+        }
         let title = match &launch.plan {
             Some(choice::Plan::Own(plan)) => {
                 format!("Send via {} in a new worktree?", plan.model())
@@ -342,7 +374,9 @@ impl Axio {
             None => "Run the offline fixture in a new worktree?".into(),
         };
         let label = |mode| match mode {
-            _ if modes.len() == 1 => "Create and send",
+            _ if modes.len() == 1 && !matches!(launch.plan, Some(choice::Plan::Other(_))) => {
+                "Create and send"
+            }
             agent::Mode::ReadOnly => "Read only",
             agent::Mode::Review => "Review actions",
             agent::Mode::Alone => "Work without asking",
@@ -387,52 +421,60 @@ impl Axio {
         self.creating_worktree = true;
         self.tell(format!("Creating worktree {}…", facts.task.branch));
         let task = facts.task.clone();
-        let told = facts.rules_stay;
+        let told = facts.rules_stay || matches!(launch.plan, Some(choice::Plan::Other(_)));
+        let waiting = Waiting {
+            launch,
+            facts,
+            mode,
+        };
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
+            let (waiting, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    let made = task::create(&task)?;
-                    let same = told || !task::settings_missing(&task, &made);
-                    Ok::<_, &'static str>((made, same))
+                    let result = task::create(&task).map(|made| {
+                        let same = told || !task::settings_missing(&task, &made);
+                        let check = if same && waiting.facts.setup.is_empty() {
+                            waiting.checked(&made)
+                        } else {
+                            Ok(None)
+                        };
+                        (made, same, check)
+                    });
+                    (waiting, result)
                 })
                 .await;
             let _ = this.update_in(cx, move |app, w, cx| {
                 app.creating_worktree = false;
                 cx.notify();
-                let here = app.holds(&launch, w);
+                let Waiting { launch, facts, .. } = &waiting;
+                let here = app.holds(launch, w);
                 let name = &facts.task.branch;
                 match result {
-                    Err(message) => app.fail(format!("{message} {}", app.whereabouts(&launch))),
+                    Err(message) => app.fail(format!("{message} {}", app.whereabouts(launch))),
                     // The answer was given for the rules in force here.
-                    Ok((_, false)) => app.fail(format!(
+                    Ok((_, false, _)) => app.fail(format!(
                         "Created {name}, but {RULES_MISSING}{} {} Use Switch worktree to open {name}.",
                         if facts.setup.is_empty() {
                             ""
                         } else {
                             " It was not set up."
                         },
-                        app.whereabouts(&launch)
+                        app.whereabouts(launch)
                     )),
-                    Ok((made, _)) if !facts.setup.is_empty() => {
+                    Ok((made, _, _)) if !facts.setup.is_empty() => {
                         let plan = facts.setup.clone();
-                        let waiting = Waiting {
-                            launch,
-                            facts,
-                            mode,
-                        };
                         let set_up = super::setup::SetUp::new(made, plan, Some(waiting));
                         app.begin_set_up(set_up, here, w, cx);
                     }
-                    Ok((made, _)) if here => {
-                        match app.start_launch(&launch, &facts, &made, mode, w, cx) {
-                            Ok(_) => app.release(&launch, name),
+                    Ok((made, _, check)) if here => {
+                        match app.start_waiting(&waiting, &made, check, w, cx) {
+                            Ok(_) => app.release(launch, name),
                             Err(why) => app.fail(why),
                         }
                     }
                     Ok(_) => app.tell(format!(
                         "Created {name}. {} Use Switch worktree to open {name}.",
-                        app.whereabouts(&launch)
+                        app.whereabouts(launch)
                     )),
                 }
             });
@@ -440,15 +482,21 @@ impl Axio {
         .detach();
     }
 
-    fn start_launch(
+    pub(super) fn start_waiting(
         &mut self,
-        launch: &Launch,
-        facts: &Facts,
+        waiting: &Waiting,
         made: &Made,
-        mode: agent::Mode,
+        check: Result<Option<choice::Plan>, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<u64, String> {
+        let Waiting {
+            launch,
+            facts,
+            mode,
+        } = waiting;
+        let mode = *mode;
+        let plan = check.map_err(|why| format!("{why} {KEPT}"))?;
         let name = &facts.task.branch;
         let from = self.index;
         let choice = self.project().chat().agent.choice.clone();
@@ -478,19 +526,13 @@ impl Axio {
         agent.choice = choice;
         agent.set_web_search(false);
         let _ = agent.agree(mode);
-        let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
+        let provider = plan.as_ref().map_or("", choice::Plan::provider);
         agent.consent = Some(provider.into());
         self.display(window, cx);
         // The same once more, right before the prompt goes there.
         let same = made.open();
         if same.is_ok() && self.project().allows_turn(mode) {
-            self.start_turn(
-                mode,
-                launch.plan.as_ref(),
-                launch.prompt.clone(),
-                window,
-                cx,
-            );
+            self.start_turn(mode, plan.as_ref(), launch.prompt.clone(), window, cx);
         }
         if !self.project().chat().agent.running() {
             self.project_mut().chat_mut().agent.forget_rights();
@@ -525,10 +567,10 @@ mod tests {
     fn a_remembered_choice_is_dropped_with_the_rules_it_was_made_under() {
         let all = [Mode::ReadOnly, Mode::Review, Mode::Alone];
         for mode in all {
-            assert!(modes(Some(mode), false) == [mode]);
-            assert!(modes(Some(mode), true) == all);
+            assert!(modes_for(None, Some(mode), false) == [mode]);
+            assert!(modes_for(None, Some(mode), true) == all);
         }
-        assert!(modes(None, false) == all && modes(None, true) == all);
+        assert!(modes_for(None, None, false) == all && modes_for(None, None, true) == all);
     }
 
     #[test]
@@ -584,7 +626,7 @@ mod tests {
             assert!(text.contains(part), "missing {part:?} in {text}");
         }
         assert!(!text.contains("KEY=tide"));
-        let text = detail(&facts(true, true, true), &modes(None, true), None);
+        let text = detail(&facts(true, true, true), &modes_for(None, None, true), None);
         for part in [
             "Choose what",
             "uncommitted",
@@ -594,5 +636,32 @@ mod tests {
         ] {
             assert!(text.contains(part), "missing {part:?} in {text}");
         }
+    }
+
+    #[test]
+    fn a_worktree_offers_only_the_agents_own_modes_and_promises() {
+        let repo = task::fixture::fixture();
+        let main = repo.0.join("two words").join("main");
+        let facts = Facts {
+            task: task::propose(&main, &name_for("Fix the tide")).unwrap(),
+            changed: false,
+            rules_stay: true,
+            recovery: false,
+            searches: false,
+            setup: setup::prepare(&main, &Default::default()).unwrap(),
+        };
+        let plan = choice::Plan::Other(Box::new(agents::tests::plan(&["review", "alone"])));
+        let modes = modes_for(Some(&plan), Some(Mode::ReadOnly), facts.rules_stay);
+        assert_eq!(modes, [Mode::Review, Mode::Alone]);
+        let text = detail(&facts, &modes, Some(&plan));
+        assert!(text.contains(agents::ASKS), "{text}");
+        assert!(
+            !text.contains(work::ACCESS) && !text.contains(RULES_STAY),
+            "{text}"
+        );
+        assert!(
+            text.contains("this chat") && text.contains("account"),
+            "{text}"
+        );
     }
 }

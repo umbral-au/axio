@@ -278,6 +278,10 @@ impl Check {
         }
     }
 
+    pub(crate) fn choice(&self) -> &Choice {
+        &self.choice
+    }
+
     fn sends(&self) -> bool {
         self.rights.is_some()
     }

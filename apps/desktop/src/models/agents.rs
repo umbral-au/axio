@@ -23,6 +23,7 @@ const PROGRAM: usize = 4096;
 /// What a turn that asks means for an agent which Axio does not hold back.
 pub const ASKS: &str =
     "Axio shows you what this agent asks. It may do other things without asking.";
+pub const REMEMBERED: &str = "Axio remembers your answer for this chat. It asks again if the program or the kind of account changes. Axio can see only the account type and plan the agent reports. It can’t tell two accounts on the same plan apart.";
 const BAD: &str = "Axio’s list of other agents was not understood.";
 
 /// Who works in a chat, if not Axio's own agent. The id says which agent it

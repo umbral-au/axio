@@ -523,3 +523,41 @@ fn a_late_answer_and_an_old_sign_in_row_cannot_follow_a_project_switch() {
     assert!(!agents.checking && agents.found.is_empty());
     assert!(agents.begin(&b).is_some());
 }
+
+#[test]
+fn the_worktree_must_find_the_same_agent_and_no_unannounced_rules() {
+    let before = crate::project::fixture();
+    let after = crate::project::fixture();
+    let plan = |root: &Path, with: &[(&str, Value)]| {
+        let mut fields = vec![
+            ("/kind", json!("codex")),
+            ("/program", json!(here())),
+            ("/modes", json!(["review", "alone"])),
+        ];
+        fields.extend_from_slice(with);
+        Plan::new(&reef(), &looked(&fields))
+            .unwrap()
+            .in_folder(root)
+    };
+    let reviewed = plan(&before, &[]);
+    let found = plan(&after, &[]);
+    assert_ne!(reviewed.recipient(), found.recipient());
+    assert!(reviewed.accepts_worktree(&found));
+    assert!(found.check_in(&after, Mode::Review).is_ok());
+    assert!(found.check_in(&before, Mode::Review).is_err());
+    for change in [
+        ("/account", json!("subscription")),
+        ("/program", json!(whole("/opt/bay"))),
+        ("/modes", json!(["review"])),
+    ] {
+        let other = plan(&after, &[change]);
+        assert!(!reviewed.accepts_worktree(&other));
+    }
+    std::fs::create_dir(after.join(".codex")).unwrap();
+    let with_rules = plan(&after, &[]);
+    assert!(!reviewed.accepts_worktree(&with_rules));
+    std::fs::create_dir(before.join(".codex")).unwrap();
+    let warned = plan(&before, &[]);
+    assert!(warned.detail().contains(".codex"));
+    assert!(warned.accepts_worktree(&with_rules));
+}
