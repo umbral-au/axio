@@ -2,7 +2,7 @@
 #[cfg(target_os = "macos")]
 use super::accessible;
 use super::list_key;
-use crate::{Axio, Command, chats, files, find, turns};
+use crate::{Axio, Command, chats, files, find, recovery::FileAction, turns};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, MouseDownEvent, MouseUpEvent, PlatformInput, WindowHandle,
     px,
@@ -396,25 +396,25 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             assert!(app.find.field.focused(w, cx));
             app.prepare(&Command::Files(files::Command::Close));
             let target = app.file_resolution(w, cx).unwrap();
-            app.finish_file_resolution(target, Some(0), w, cx);
+            app.finish_file_resolution(target, None, w, cx);
             assert!(app.document.focused(w, cx), "Keep open lost focus");
             assert_eq!(app.document.text(), "my edit");
             let target = app.file_resolution(w, cx).unwrap();
             app.document.raw.borrow_mut().insert(" 🪸");
-            app.finish_file_resolution(target, Some(1), w, cx);
+            app.finish_file_resolution(target, Some(FileAction::Discard), w, cx);
             assert_eq!(app.project().current().unwrap().text, "my edit 🪸");
             let target = app.file_resolution(w, cx).unwrap();
             std::fs::write(&path, "external change").unwrap();
-            app.finish_file_resolution(target, Some(2), w, cx);
+            app.finish_file_resolution(target, Some(FileAction::Save), w, cx);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "external change");
             assert_eq!(app.project().current().unwrap().text, "my edit 🪸");
             let target = app.file_resolution(w, cx).unwrap();
-            app.finish_file_resolution(target, Some(2), w, cx);
+            app.finish_file_resolution(target, Some(FileAction::Review), w, cx);
             assert!(app.project().review);
             assert_eq!(app.project().current().unwrap().text, "my edit 🪸");
             app.act(Command::Files(files::Command::Review), w, cx);
             let target = app.file_resolution(w, cx).unwrap();
-            app.finish_file_resolution(target, Some(1), w, cx);
+            app.finish_file_resolution(target, Some(FileAction::Discard), w, cx);
             assert!(app.project().tabs.is_empty());
             app.act(Command::Files(files::Command::Reopen), w, cx);
             assert_eq!(app.document.text(), "external change");
@@ -426,7 +426,12 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
                 let target = app.file_resolution(w, cx).unwrap();
                 let before = std::fs::read_to_string(&path).unwrap();
                 let save = n % 2 == 0;
-                app.finish_file_resolution(target, Some(if save { 2 } else { 1 }), w, cx);
+                let action = if save {
+                    FileAction::Save
+                } else {
+                    FileAction::Discard
+                };
+                app.finish_file_resolution(target, Some(action), w, cx);
                 assert!(app.project().tabs.is_empty());
                 assert_eq!(app.editor.text(), "unrelated draft");
                 app.act(Command::Files(files::Command::Reopen), w, cx);
