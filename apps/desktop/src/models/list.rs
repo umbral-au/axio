@@ -482,14 +482,20 @@ impl Axio {
         if self.index == 0 || self.project().chat().agent.running() || work::scripted() {
             return;
         }
+        if let Pick::Agent(other) = &pick
+            && (!agents::offered()
+                || !self.agents.here(&self.project().root)
+                || !self.agents.found.iter().any(|row| {
+                    row.agent == *other && (row.state == agents::State::Ready || row.can_try())
+                }))
+        {
+            return;
+        }
         let agent = &mut self.project_mut().chat_mut().agent;
         let before = agent.choice.clone();
         let choice = &mut agent.choice;
         let dropped = match pick {
             Pick::Agent(other) => {
-                if !agents::offered() {
-                    return;
-                }
                 choice.agent = Some(other);
                 None
             }
@@ -523,12 +529,9 @@ impl Axio {
             }
             end_send(&mut self.checking);
         }
-        if self.remember_choice(&choice) {
-            self.tell(said);
-        } else {
-            self.fail(format!(
-                "{said} Axio could not keep that for its next start. Check the data folder."
-            ));
+        match self.remember_choice(&choice) {
+            Ok(()) => self.tell(said),
+            Err(why) => self.fail(format!("{said} {why}")),
         }
         self.focus_editor(window, cx);
         cx.notify();
@@ -549,9 +552,6 @@ impl Axio {
             return;
         }
         let all = kind == List::Models && agents::offered();
-        if all {
-            self.check_agents(window, cx);
-        }
         let purpose = Purpose::Choose(kind);
         self.list_models(purpose, window, cx, move |app, list, window, cx| {
             if all {
@@ -559,6 +559,7 @@ impl Axio {
                     app.tell(said);
                 }
                 // Other agents can be chosen whatever became of Axio's list.
+                app.check_agents(window, cx);
                 return app.show_agents(list.map(Arc::new), window, cx);
             }
             let choice = app.project().chat().agent.choice.clone();

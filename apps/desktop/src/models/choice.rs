@@ -137,7 +137,7 @@ pub struct Catalogue {
     pub configured: Option<&'static str>,
 }
 
-fn level(name: &Value) -> Result<&'static str, &'static str> {
+pub(crate) fn level(name: &Value) -> Result<&'static str, &'static str> {
     LEVELS.into_iter().find(|l| name == l).ok_or(BAD)
 }
 

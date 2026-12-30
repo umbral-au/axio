@@ -307,3 +307,45 @@ fn rows_that_come_into_an_empty_list_wait_for_a_choice() {
     p.step(true);
     assert_eq!(selected(&p), Some("Its own default, Reef"));
 }
+
+#[test]
+fn an_answer_does_not_scroll_away_from_the_row_under_the_mouse() {
+    let mut picker = open(&Agents::default());
+    // A first frame has consumed the request to scroll to the first row.
+    picker.rows.scroll = gpui::ScrollHandle::default();
+    let scroll = &picker.rows.scroll;
+    scroll.set_offset(gpui::point(px(0.), px(-38.)));
+    // A scroll request only takes effect on the next frame. Comparing
+    // offsets alone would miss a pending request.
+    let before = format!("{scroll:?}");
+    renew(&mut picker, &[found("a", "Reef", "ready")], "");
+    assert_eq!(format!("{:?}", picker.rows.scroll), before);
+    picker.step(true);
+    picker.rows.scroll = gpui::ScrollHandle::default();
+    renew(&mut picker, &[found("a", "Reef", "not_installed")], "");
+    assert_ne!(
+        format!("{:?}", picker.rows.scroll),
+        format!("{:?}", gpui::ScrollHandle::default())
+    );
+}
+
+#[test]
+fn the_count_comes_back_after_moving_to_a_new_row() {
+    let mut p = open(&known(&[found("a", "Reef", "ready")]));
+    p.rows.keep(3);
+    renew(&mut p, &[found("b", "Reef", "ready")], "");
+    let (list, rows) = p.shown::<Everyone>().unwrap();
+    assert!(list.no_selection(rows));
+    p.step(true);
+    let (list, rows) = p.shown::<Everyone>().unwrap();
+    assert!(!list.no_selection(rows));
+}
+
+#[test]
+fn heads_with_the_same_name_have_different_element_ids() {
+    let mut agents = known(&[found("a", "Reef", "ready"), found("b", "Reef", "ready")]);
+    agents.problem = Some(BAD);
+    let p = open(&agents);
+    let ids: std::collections::BTreeSet<_> = heads(&p).iter().map(Head::element_id).collect();
+    assert_eq!(ids.len(), 4);
+}

@@ -75,7 +75,7 @@ impl List for Everyone {
     fn count(&self, rows: &Rows, app: &Axio) -> Option<Cow<'static, str>> {
         // Without a row there can still be lines that say why.
         let quiet = rows.matches.is_empty() && app.field.text().trim().is_empty();
-        (quiet || self.lost).then_some("".into())
+        (quiet || self.no_selection(rows)).then_some("".into())
     }
     fn nothing(&self, _: &Rows, app: &Axio) -> &'static str {
         if app.field.text().trim().is_empty() {
@@ -128,6 +128,18 @@ impl List for Everyone {
 }
 
 impl Head {
+    fn element_id(&self) -> String {
+        if !self.id.is_empty() {
+            return format!("group-agent-{}", self.id);
+        }
+        if self.name == "Axio" {
+            "group-axio"
+        } else {
+            "group-others"
+        }
+        .into()
+    }
+
     /// Whose the rows below are, how that stands and what to do about it.
     fn draw(&self) -> Div {
         let note = self.note.clone();
@@ -142,7 +154,7 @@ impl Head {
         };
         column().px(px(10.)).pt(px(6.)).pb(px(2.)).child(
             column()
-                .id(gpui::SharedString::from(format!("group-{}", self.name)))
+                .id(gpui::SharedString::from(self.element_id()))
                 .role(Role::Label)
                 .aria_label(heard)
                 .child(
@@ -165,6 +177,10 @@ impl Head {
 }
 
 impl Everyone {
+    fn no_selection(&self, rows: &Rows) -> bool {
+        self.lost && rows.selected >= rows.matches.len()
+    }
+
     fn new(models: Models, choice: &Choice, agents: &Agents, rows: &mut Rows) -> Self {
         let mut list = Self {
             models,
@@ -319,7 +335,7 @@ impl Everyone {
     // that is now.
     fn renew(&mut self, rows: &mut Rows, choice: &Choice, agents: &Agents, typed: &str) {
         // Moving chose again, and so did a new search.
-        let lost = self.lost && rows.selected >= rows.matches.len();
+        let lost = self.no_selection(rows);
         let on = |list: &Self, rows: &Rows, place: usize| {
             let (head, does) = list.does.get(*rows.matches.get(place)?)?;
             Some((list.heads[*head].id.clone(), does.clone()))
@@ -327,18 +343,19 @@ impl Everyone {
         let kept = on(self, rows, rows.selected);
         let moved = rows.moved();
         let models = std::mem::replace(&mut self.models, Err(""));
+        // A new search asks to scroll to the first result on the next
+        // frame. An update must leave the existing scroll handle alone.
+        let scroll = std::mem::take(&mut rows.scroll);
         rows.renew();
         *self = Self::new(models, choice, agents, rows);
         self.search(rows, typed);
+        rows.scroll = scroll;
         let place =
             (0..rows.matches.len()).find(|&place| kept.is_some() && on(self, rows, place) == kept);
         self.lost = lost || place.is_none() && !rows.matches.is_empty();
         match place {
             Some(place) if moved => rows.keep(place),
-            Some(place) => {
-                rows.selected = place;
-                rows.scroll.scroll_to_item(place);
-            }
+            Some(place) => rows.selected = place,
             // No row is there, so nothing is selected.
             None if self.lost => rows.selected = rows.matches.len(),
             None => {}

@@ -386,6 +386,15 @@ pub fn tapped(cx: &App) -> bool {
     cx.try_global::<Press>().is_some_and(|press| press.tap)
 }
 
+#[cfg(all(test, unix))]
+pub(crate) fn simulated_presses() -> impl FnMut(&str) -> bool {
+    let mut press = Press::default();
+    move |key| {
+        press.down(key, Instant::now());
+        press.anew
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,6 +674,23 @@ mod tests {
         down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
         let taken = up(&mut keys, "enter", 8080 + LOST.as_millis() as u64);
         assert_eq!(taken, !cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn an_arrow_does_not_turn_a_held_return_into_an_answer() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = Press::default();
+        keys.down("enter", start);
+        // The question opens, then an arrow changes the selected button.
+        keys.down("right", at(800));
+        keys.up("right", at(830));
+        keys.down("enter", at(890)); // Unmarked repeat on X11.
+        keys.up("enter", at(940));
+        assert!(!keys.tap, "the repeat answered the question");
+        keys.down("enter", at(1200));
+        keys.up("enter", at(1240));
+        assert!(keys.tap, "lost the next deliberate tap");
     }
 
     /// Unlike a tap, it counts as it goes down, before anybody knows how long

@@ -120,7 +120,31 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
 
-    open(handle, cx).await;
+    // Keep Return down while the Settings row opens the next list.
+    act(
+        handle,
+        cx,
+        Command::Settings(crate::settings::Command::Open),
+    );
+    draw(handle, cx);
+    select(handle, cx, "Chat model: Default…");
+    enter(handle, cx, Some(false));
+    until(handle, cx, "the agents after Settings", |app| {
+        app.picker.is_some() && !app.settings_open() && !app.agents.checking
+    })
+    .await;
+    draw(handle, cx);
+    #[cfg(not(axio_appkit))]
+    {
+        enter(handle, cx, Some(true));
+        #[cfg(target_os = "linux")]
+        enter(handle, cx, Some(false));
+        assert!(
+            handle.read_with(cx, |app, _| app.picker.is_some()).unwrap(),
+            "a held Return chose the first model"
+        );
+    }
+    enter(handle, cx, None);
     let pair = |name: &str, state: &str| (name.to_owned(), state.to_owned());
     assert_eq!(
         heads(handle, cx),

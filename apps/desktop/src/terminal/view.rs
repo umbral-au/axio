@@ -98,7 +98,19 @@ pub(super) fn terminal_line(
 impl Terminals {
     // A key held since a list opened a new shell must not submit the
     // command that was just typed there.
-    fn accepts_key(&mut self, id: u64, key: &str, repeated: bool) -> bool {
+    fn accepts_key(
+        &mut self,
+        id: u64,
+        event: &gpui::KeyDownEvent,
+        fresh: impl FnOnce() -> bool,
+    ) -> bool {
+        let key = event.keystroke.key.as_str();
+        // X11 may repeat Return without marking the event. If another
+        // window took its release, typing here must still let a command run.
+        let typed_here = self.last_key.as_ref().is_some_and(|(tab, last)| {
+            *tab == id && (last.chars().count() == 1 || last == "space")
+        });
+        let repeated = event.is_held || key == "enter" && !fresh() && !typed_here;
         if self.current() != Some(id) {
             return false;
         }
@@ -583,10 +595,12 @@ impl Axio {
                 }),
             )
             .on_key_down(cx.listener(move |app, e: &gpui::KeyDownEvent, window, cx| {
-                let key = e.keystroke.key.as_str();
-                // X11 may repeat Return without marking the event.
-                let repeated = e.is_held || key == "enter" && !question::pressed_anew(cx);
-                if !live(app) || !app.work_mut().terminals.accepts_key(id, key, repeated) {
+                if !live(app)
+                    || !app
+                        .work_mut()
+                        .terminals
+                        .accepts_key(id, e, || question::pressed_anew(cx))
+                {
                     cx.stop_propagation();
                     return;
                 }
@@ -716,14 +730,37 @@ fn a_repeat_belongs_to_the_terminal_that_got_the_press() {
     let mut tabs = Terminals::default();
     tabs.fixture(Terminal::launch(&dir, &dir, 12, 80).unwrap());
     let id = tabs.current().unwrap();
+    let mut keys = question::simulated_presses();
+    assert!(keys("enter"), "the list got the press");
+    let mut input = |id, key, is_held| {
+        let pressed = keys(key);
+        let event = gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        };
+        tabs.accepts_key(id, &event, || pressed)
+    };
     assert!(
-        !tabs.accepts_key(id, "enter", true),
-        "Return came from the list"
+        !input(id, "enter", true),
+        "a marked repeat came from the list"
     );
-    assert!(tabs.accepts_key(id, "left", false));
-    assert!(tabs.accepts_key(id, "left", true));
-    assert!(!tabs.accepts_key(id, "enter", true));
-    assert!(tabs.accepts_key(id, "enter", false));
-    assert!(tabs.accepts_key(id, "enter", true));
-    assert!(!tabs.accepts_key(id + 1, "enter", true));
+    assert!(
+        !input(id, "enter", false),
+        "an unmarked repeat came from the list"
+    );
+    assert!(input(id, "left", false));
+    assert!(input(id, "left", true));
+    assert!(!input(id, "enter", true));
+    assert!(!input(id, "enter", false), "an arrow let a repeat through");
+    // Return came up in another window. Typing a command means the next
+    // Return is a new press, even when no release reached this window.
+    assert!(input(id, "l", false));
+    assert!(input(id, "s", false));
+    assert!(
+        input(id, "enter", false),
+        "the terminal lost the next Return"
+    );
+    assert!(input(id, "enter", true));
+    assert!(!input(id + 1, "enter", true));
 }
