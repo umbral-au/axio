@@ -54,7 +54,6 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
         draw(handle, cx);
-        list_key(handle, cx, "x");
         handle
             .update(cx, |app, w, cx| {
                 assert!(!app.editor.focused(w, cx), "prompt lost keyboard focus");
@@ -72,7 +71,41 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
     }
+    typing(handle, cx);
     eprintln!("Keyboard decisions passed.");
+}
+
+// A question that opens in the middle of a sentence is not answered by it.
+fn typing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let mut answer = handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            w.prompt(
+                PromptLevel::Info,
+                "Use what was copied?",
+                Some("It opened after a look at the disk."),
+                &[
+                    PromptButton::cancel("Cancel"),
+                    PromptButton::new("Save from clipboard"),
+                ],
+                cx,
+            )
+        })
+        .unwrap();
+    draw(handle, cx);
+    for key in ["shift-a", "space", "tab", "b", "enter", "tab", "c", "space"] {
+        list_key(handle, cx, key);
+        assert!(answer.try_recv().unwrap().is_none(), "{key} answered");
+    }
+    handle
+        .update(cx, |app, w, _| {
+            assert!(w.has_active_prompt() && app.editor.text().is_empty());
+        })
+        .unwrap();
+    // The letters took the keyboard back to the button that does nothing.
+    std::thread::sleep(crate::question::READ);
+    list_key(handle, cx, "enter");
+    assert_eq!(answer.try_recv().unwrap(), Some(0));
 }
 
 pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {

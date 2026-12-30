@@ -3,9 +3,9 @@
 // behind it.
 use super::{FocusNext, FocusPrevious, question, theme::*};
 use gpui::{
-    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global, Pixels,
-    PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
-    ScrollHandle, Window, div, prelude::*, px, rgba,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global, Keystroke,
+    Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
+    RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
 };
 use std::time::{Duration, Instant};
 
@@ -105,6 +105,7 @@ pub fn prompt(
             .map(|b| (b.label().clone(), cx.focus_handle()))
             .collect(),
         cancel,
+        typed: None,
         scroll: ScrollHandle::new(),
     });
     #[cfg(axio_appkit)]
@@ -128,12 +129,20 @@ fn meant(event: &ClickEvent, shown: Duration) -> bool {
     event.is_keyboard() || (event.click_count() == 1 && shown >= question::READ)
 }
 
+/// Whether the key writes something, other than Space.
+fn writes(key: &Keystroke) -> bool {
+    let held = key.modifiers;
+    key.key.chars().count() == 1 && !(held.control || held.platform || held.function)
+}
+
 struct Decision {
     since: Instant,
     title: String,
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
     cancel: usize,
+    /// When a letter last came in from somebody who still writes elsewhere.
+    typed: Option<Instant>,
     scroll: ScrollHandle,
 }
 
@@ -259,7 +268,10 @@ impl Render for Decision {
                         // was not meant for it.
                         let held = event.is_keyboard() && !question::tapped(cx);
                         let meant = meant(event, view.since.elapsed());
-                        if index == view.cancel || (meant && !held) {
+                        // The space between two words is no answer either.
+                        let typing = event.is_keyboard()
+                            && view.typed.is_some_and(|at| at.elapsed() < question::READ);
+                        if !typing && (index == view.cancel || (meant && !held)) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -328,8 +340,16 @@ impl Render for Decision {
             .child(panel)
             .on_action(cx.listener(|view, _: &FocusNext, w, cx| view.cycle(false, w, cx)))
             .on_action(cx.listener(|view, _: &FocusPrevious, w, cx| view.cycle(true, w, cx)))
-            .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
+                if writes(key) {
+                    // A question can open after a look at the disk, in the middle
+                    // of a word. A Tab from there chose no button.
+                    view.typed = Some(Instant::now());
+                    window.focus(&view.buttons[view.cancel].1, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if key.modifiers != Default::default() {
                     return;
                 }
@@ -349,6 +369,25 @@ impl Render for Decision {
 mod tests {
     use super::*;
     use gpui::{MouseClickEvent, MouseUpEvent};
+
+    #[test]
+    fn only_a_key_that_writes_something_counts_as_typing() {
+        let writes = |key| writes(&Keystroke::parse(key).unwrap());
+        for key in ["x", "shift-x", "7", "é", "alt-q"] {
+            assert!(writes(key), "{key}");
+        }
+        for key in [
+            "space",
+            "enter",
+            "tab",
+            "shift-tab",
+            "escape",
+            "pagedown",
+            "ctrl-c",
+        ] {
+            assert!(!writes(key), "{key}");
+        }
+    }
 
     #[test]
     fn a_click_meant_for_the_question_before_does_not_answer() {
