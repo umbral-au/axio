@@ -87,8 +87,9 @@ jobs:
           persist-credentials: false
       - run: python -B .github/ci/verify.py
 
-  # A pull request needs a Mac only for risky changes, code for the Mac, paths
-  # that changes.py does not know, and the label `full`.
+  # A pull request needs a Mac only for sign-in and keys, processes, the
+  # release, lines of code for the Mac, paths that changes.py does not know,
+  # and the label `full`.
   macos:
     name: check (macos-latest)
     needs: classify

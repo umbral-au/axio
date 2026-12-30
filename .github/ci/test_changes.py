@@ -139,8 +139,8 @@ def repository():
 class AreaTests(unittest.TestCase):
     """Which changes need the engine's checks, Desktop or a Mac."""
 
-    def areas(self, *paths, mac=(), labels=()):
-        found = changes.areas([change(path) for path in paths], set(mac), labels)
+    def areas(self, *paths, mac=None, labels=()):
+        found = changes.areas([change(path) for path in paths], mac, labels)
         return {name for name, reason in found.items() if reason}
 
     def test_an_engine_change_needs_the_engine_alone(self):
@@ -172,33 +172,52 @@ class AreaTests(unittest.TestCase):
 
     def test_risky_changes_need_a_mac(self):
         for path in (
-            "crates/axio-core/src/permission.rs", "desktop/src/question.rs",
-            "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/files/undo.rs",
-            "desktop/src/saved/delete.rs", "crates/axio-runtime/src/credentials/file.rs",
-            "src/auth/chatgpt.rs", "desktop/src/api_key.rs",
-            "crates/axio-runtime/src/process/unix.rs", "desktop/src/terminal.rs",
-            ".github/workflows/release.yml", ".github/ci/changes.py", "scripts/release.py",
-            "scripts/sign.py", "desktop/build.sh", "desktop/dictation/src/model.rs",
-            "desktop/src/local/output.rs", "crates/axio-agents/src/agent.rs",
-            "crates/axio-runtime/src/folders.rs", "crates/axio-runtime/src/lib.rs",
+            "crates/axio-runtime/src/credentials/file.rs", "src/auth/chatgpt.rs",
+            "desktop/src/api_key.rs", "crates/axio-runtime/src/process/unix.rs",
+            "desktop/src/terminal.rs", "desktop/src/local/output.rs",
+            ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
+            "desktop/build.sh", "desktop/build.rs", "desktop/check.sh",
         ):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas("src/usage.rs", path))
         # Its reason names the file and the area.
-        reason = changes.areas([change("src/auth.rs")], set(), ())["mac"]
+        reason = changes.areas([change("src/auth.rs")], None, ())["mac"]
         self.assertIn("`src/auth.rs`", reason)
         self.assertIn("sign-in and keys", reason)
 
     def test_a_deleted_risky_file_counts(self):
-        self.assertTrue(changes.areas([change("src/auth.rs", "D")], set(), ())["mac"])
+        self.assertTrue(changes.areas([change("src/auth.rs", "D")], None, ())["mac"])
+
+    def test_other_risky_changes_wait_for_the_merge(self):
+        for path, area in (
+            ("crates/axio-core/src/permission.rs", "approvals and questions"),
+            ("desktop/src/question.rs", "approvals and questions"),
+            ("crates/axio-runtime/src/session/delete.rs", "deleting and overwriting"),
+            ("crates/axio-runtime/src/files/undo.rs", "deleting and overwriting"),
+            ("desktop/dictation/src/model.rs", "deleting and overwriting"),
+            ("crates/axio-agents/src/agent.rs", "agents and running work"),
+        ):
+            with self.subTest(path=path):
+                self.assertNotIn("mac", self.areas(path))
+                self.assertIn("mac", self.areas(path, mac="A line needs one."))
+                self.assertEqual(changes.later([change("src/usage.rs"), change(path)]),
+                                 f"`{path}` belongs to {area}, so read that run on the Mac.")
+        for path in ("src/usage.rs", "crates/axio-agents/src/tests/turn.rs"):
+            self.assertEqual(changes.later([change(path)]), "")
+
+    def test_tests_of_risky_code_wait_for_the_merge(self):
+        for path in ("crates/axio-runtime/src/process/unix/tests.rs", "desktop/src/terminal/tests.rs"):
+            with self.subTest(path=path):
+                self.assertNotIn("mac", self.areas(path))
+                self.assertIn("mac", self.areas(path, mac="A line needs one."))
 
     def test_mac_code_needs_a_mac(self):
         for path in ("desktop/src/TextView.m", "desktop/src/LocalSpeech.swift",
                      "desktop/src/Match.h", "desktop/tests/window/Accessibility.m"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path) - {"variants"}, {"desktop", "mac"})
-        self.assertEqual(self.areas("src/usage.rs", mac=["src/usage.rs"]), {"engine", "mac"})
-        self.assertEqual(self.areas("src/usage.rs", mac=["src/help.rs"]), {"engine"})
+        self.assertEqual(self.areas("src/usage.rs", mac="A line needs one."), {"engine", "mac"})
+        self.assertEqual(self.areas("src/usage.rs"), {"engine"})
 
     def test_only_voice_and_what_builds_it_need_the_second_variant(self):
         for path in ("desktop/dictation/src/listen.rs", "desktop/dictation/tests/text.rs",
@@ -210,30 +229,37 @@ class AreaTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertLessEqual({"desktop", "variants"}, self.areas("docs/guide.md", path))
         # Risky code and code for the Mac need a Mac, not the other variant.
-        for path in ("desktop/src/question.rs", "desktop/src/TextView.m", "src/auth.rs"):
+        for path in ("desktop/src/terminal.rs", "desktop/src/TextView.m", "src/auth.rs"):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas(path))
                 self.assertNotIn("variants", self.areas(path))
 
     def test_an_unknown_path_needs_everything(self):
-        for path in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "new/file.rs", "src.rs",
-                     "desktop/Cargo.lock", "desktop/Info.plist", "desktop/new/file.rs",
-                     "desktop/build.rs", "docs"):
+        for path in ("rust-toolchain.toml", "new/file.rs", "src.rs", "desktop/Info.plist",
+                     "desktop/new/file.rs", "desktop/build.rs", "docs"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas("docs/guide.md", path), EVERYTHING)
+        # The lines of a manifest tell whether it needs a Mac.
+        for path in ("Cargo.toml", "Cargo.lock", "desktop/Cargo.lock"):
+            with self.subTest(path=path):
+                self.assertEqual(self.areas("docs/guide.md", path), EVERYTHING - {"mac"})
+                self.assertEqual(self.areas("docs/guide.md", path, mac="A line."), EVERYTHING)
 
     def test_the_desktop_checks_check_themselves(self):
-        for path in (".github/workflows/desktop.yml", ".github/ci/linux_packages.sh",
-                     "desktop/check.sh", "desktop/package.py"):
+        for path in ("desktop/check.sh", "desktop/package.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path), EVERYTHING)
+        # A changed line tells whether these need a Mac.
+        for path in (".github/workflows/desktop.yml", ".github/ci/linux_packages.sh"):
+            with self.subTest(path=path):
+                self.assertEqual(self.areas(path), EVERYTHING - {"mac"})
         # Both variants get their verdict from the same script.
-        self.assertEqual(self.areas(".github/ci/verdict.py"), EVERYTHING - {"variants"})
+        self.assertEqual(self.areas(".github/ci/verdict.py"), {"engine", "desktop"})
         self.assertNotIn("variants", self.areas("desktop/src/project.rs", "src/auth.rs"))
-        # These only call the Desktop workflow. They are risky all the same.
+        # These only call the Desktop workflow.
         for path in (".github/workflows/ci.yml", ".github/workflows/full.yml"):
             with self.subTest(path=path):
-                self.assertEqual(self.areas(path), {"engine", "mac"})
+                self.assertEqual(self.areas(path), {"engine"})
 
     def test_a_label_adds_and_never_removes(self):
         for path in ("src/usage.rs", "desktop/src/theme.rs", "docs/guide.md"):
@@ -250,7 +276,8 @@ class AreaTests(unittest.TestCase):
         listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
                                 capture_output=True).stdout.decode().split("\0")
         for start in (*changes.KNOWN, *changes.DESKTOP, *changes.SHARED, *changes.VARIANTS,
-                      *(path for paths in changes.RISKY.values() for path in paths)):
+                      *(path for risky in (changes.RISKY, changes.LATER)
+                        for paths in risky.values() for path in paths)):
             with self.subTest(start=start):
                 self.assertTrue(any(path.startswith(start) for path in listed))
 
@@ -285,14 +312,6 @@ class AreaTests(unittest.TestCase):
         for path in found:
             with self.subTest(path=path):
                 self.assertIn("engine", self.areas(path))
-
-    def test_the_mac_files_of_this_repository_are_found(self):
-        found = changes.mac_sources("HEAD", ROOT)
-        # Built only on a Mac, for a Mac among others, and the other way round.
-        for path in ("desktop/src/editor.rs", "desktop/src/keys.rs", "src/auth/chatgpt.rs",
-                     "crates/axio-runtime/Cargo.toml"):
-            self.assertIn(path, found)
-        self.assertNotIn("src/usage.rs", found)
 
 
 class Repository:
@@ -434,7 +453,15 @@ class GitTests(unittest.TestCase):
         self.assertIn("- **Engine:** not needed.", summary)
         self.assertIn("- **Desktop:** `desktop/src/theme.rs`", summary)
         self.assertIn("- **Its second variant and voice trial:** not needed.", summary)
-        self.assertIn("- **Mac:** not needed.", summary)
+        self.assertIn("- **Mac:** after the merge.", summary)
+        self.assertTrue(summary.endswith("Everything runs after the merge.\n"), summary)
+
+    def test_the_summary_says_when_to_read_the_mac_after_the_merge(self):
+        env = self.repo.pull_request(lambda r: r.write("desktop/src/ask.rs", "pub fn g() {}\n"))
+        output, summary = self.classified(env)
+        self.assertEqual(output, DESKTOP)
+        self.assertIn("Everything runs after the merge. `desktop/src/ask.rs` belongs to approvals "
+                      "and questions, so read that run on the Mac.\n", summary)
 
     def test_an_empty_change_runs_full_ci(self):
         env = self.repo.pull_request(lambda r: None)
@@ -490,6 +517,50 @@ class GitTests(unittest.TestCase):
             repo.base = repo.commit()
             env = repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
             self.assertEqual(self.classified(env)[0], ENGINE_MAC)
+        with self.subTest("a file is removed"):
+            repo = self.repo = Repository(self)
+            repo.write("src/tide.rs", gate)
+            repo.base = repo.commit()
+            env = repo.pull_request(lambda r: r.git("rm", "-q", "src/tide.rs"))
+            self.assertEqual(self.classified(env)[0], ENGINE_MAC)
+
+    def test_only_the_changed_lines_ask_for_a_mac(self):
+        text = '#[cfg(target_os = "macos")]\nfn f() {}\nfn g() { say(%d); }\n'
+        self.repo.write("src/lib.rs", text % 1)
+        self.repo.base = self.repo.commit()
+        env = self.repo.pull_request(lambda r: r.write("src/lib.rs", text % 2))
+        self.assertEqual(self.classified(env)[0], ENGINE)
+
+    def test_a_module_that_only_a_mac_has_asks_for_one(self):
+        self.repo.write("src/lib.rs", '#[cfg(target_os = "macos")]\nmod wave;\n')
+        self.repo.base = self.repo.commit()
+        env = self.repo.pull_request(lambda r: r.write("src/wave.rs", "fn f() {}\n"))
+        output, summary = self.classified(env)
+        self.assertEqual(output, ENGINE_MAC)
+        self.assertIn("- **Mac:** Only a Mac builds `src/wave.rs`.", summary)
+
+    def test_no_name_or_attribute_hides_a_changed_line(self):
+        gate = '#[cfg(target_os = "macos")]\nfn f() {}\n'
+        for name in ("src/a \"b\".rs", "src/wäve.rs", "src/[a].rs", "src/ a.rs"):
+            with self.subTest(name=name):
+                self.repo = Repository(self)
+                env = self.repo.pull_request(lambda r: r.write(name, gate))
+                self.assertEqual(self.classified(env)[0], ENGINE_MAC)
+        self.repo = Repository(self)
+
+        def hidden(repo):
+            repo.write("src/.gitattributes", "*.rs -diff\n")
+            repo.write("src/lib.rs", gate)
+
+        env = self.repo.pull_request(hidden)
+        self.assertIn("`src/lib.rs` has code for the Mac", self.classified(env)[1])
+
+    def test_a_line_that_cannot_be_read_runs_everything(self):
+        gate = '#[cfg(any(target_os = "macos", ?))]\nfn f() {}\n'
+        env = self.repo.pull_request(lambda r: r.write("src/lib.rs", gate))
+        output, summary = self.classified(env)
+        self.assertEqual(output, FULL)
+        self.assertIn("Could not classify", summary)
 
     def test_the_full_label_runs_everything_even_for_documentation(self):
         for path, without in (("docs/guide.md", DOCS), ("src/lib.rs", ENGINE)):

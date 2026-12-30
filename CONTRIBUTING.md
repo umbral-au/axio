@@ -130,8 +130,8 @@ the end. On GitHub the [Desktop workflow](.github/workflows/desktop.yml)
 runs the tests beside the window trials and packaging, in two jobs for
 each system. An ordinary pull request tests the variant that ships, on
 Linux and Windows. [Voice code](#verification) and every run after a
-merge add local voice and the voice window trial there. Risky changes and
-every run after a merge add macOS with its AppKit text views. Each system
+merge add local voice and the voice window trial there. Changes that need
+a Mac and every run after a merge add macOS with its AppKit text views. Each system
 runs the editor in a real window and opens a development package. Linux uses Xvfb. Packages stay
 on the runner and are never attached to the release.
 CLI builds on all platforms remain independent of GPUI.
@@ -235,7 +235,7 @@ Linux checks repository privacy and the CI scripts on every PR.
 | The engine: anything outside `desktop/` | The engine's checks on Linux and Windows |
 | Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
 | An engine file that Desktop compiles or reads | Both |
-| Approvals and questions, deleting and overwriting, sign-in and keys, processes, workflows and release scripts, or code for the Mac | The same on a Mac too |
+| Sign-in and keys, starting and stopping processes, the release, or a line of code for the Mac | The same on a Mac too |
 | Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
@@ -252,10 +252,21 @@ classification itself failed. Read `gate` first: it names every job at
 fault. It does not wait for a Mac. If the change needs one, a notice names
 the checks to read before the merge.
 
+A change needs a Mac before the merge only if a Mac does something in its
+own way there. Some paths always count: sign-in and keys, processes and the
+release. Elsewhere [`mac.py`](.github/ci/mac.py) reads the changed lines.
+It looks for code that only a Mac builds or that a condition for the Mac
+sets apart, statements that start or end a program, outside packages, and
+parts of scripts and workflows for a Mac. Everything else runs on the Mac
+after the merge, also approvals and deleting. It cannot see shared code
+that behaves differently there, such as timing or the size of a window. If
+you expect that, add the label `full`.
+
 Three tests keep the lists complete. [One](.github/ci/test_sources.py) fails
 when code that deletes, overwrites, renames, starts or ends something is
-missing from the risky list. Add the file there, or to the test's
-exceptions with a reason. [The other](.github/ci/test_changes.py) fails
+missing from both risky lists. Add the file to `RISKY` if a Mac does it in
+its own way and to `LATER` if not, or to the test's exceptions with a
+reason. [The other](.github/ci/test_changes.py) fails
 when Desktop reads an engine file that is not listed as shared, or a
 listed file is no longer read. A third in the same file fails when code
 for local voice is in a file that no list names.
@@ -473,8 +484,9 @@ to authentication, data access, workflow permissions or publishing.
    the merge. Rerun interrupted required jobs manually.
 3. Squash with the reviewed title. Confirm the resulting tree on
    `main` before removing the temporary branch.
-4. Read the run after the merge. If it is red, repair `main` or take the
-   change back before merging more into that area.
+4. Read the run after the merge, also on the Mac, which most changes meet
+   there for the first time. If it is red, repair `main` or take the
+   change back before the next merge.
 
 The `main` ruleset requires a pull request, Linux and Windows checks
 and squash merging. `gate` joins them once hosted runs have proven it.
