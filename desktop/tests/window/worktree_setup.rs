@@ -8,6 +8,7 @@ use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::picker::setup::{Act, Change};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// Types into the open list and takes the row that starts with `label`.
 async fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, typed: &str, label: &str) {
@@ -59,11 +60,27 @@ async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path, prompt
 
 /// Waits until the command runs. Every file was copied before that.
 async fn under_way(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    until(handle, cx, "the command", |app| {
-        let steps = app.setting_up.as_ref().map(|s| s.steps());
-        steps.is_some_and(|steps| steps.last().is_some_and(|(_, word)| *word == "Now…"))
-    })
-    .await;
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let (steps, said) = handle
+            .read_with(cx, |app, _| {
+                let steps = app.setting_up.as_ref().map(|s| s.steps());
+                let said = (app.notice.text.clone(), app.notice.problem.clone());
+                (steps.unwrap_or_default(), said)
+            })
+            .unwrap();
+        let mut now = steps.iter().filter(|(_, word)| *word == "Now…");
+        if now.any(|(step, _)| step.starts_with("Run ")) {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "the command never ran: {steps:?} {said:?}"
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
     draw(handle, cx);
 }
 
