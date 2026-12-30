@@ -128,7 +128,10 @@ mod tests {
     fn a_chat_in_a_worktree_goes_by_its_project_and_branch() {
         let chat = |title: &str| {
             let mut chat = project::Chat {
-                custom_title: title.into(),
+                data: crate::chats::ChatData {
+                    custom_title: title.into(),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             chat.agent.history.push(agent::Answer::default());

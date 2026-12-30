@@ -4,18 +4,25 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Chat {
-    pub added: Added,
     pub reading: Option<crate::transcript::Reading>,
     #[cfg(feature = "voice-local")]
     pub dialogue: crate::conversation::Dialogue,
     pub agent: crate::agent::Agent,
-    pub cursor: usize,
-    pub note: String,
     // Kept in this window only, not in the draft's recovery copy.
     pub pictures: Tray,
-    pub follow_ups: std::collections::VecDeque<FollowUp>,
     pub queue_version: Arc<()>,
     pub flow: crate::work::queue::Flow,
+    pub data: ChatData,
+}
+
+/// What a chat is without its agent and its pictures: plain text, marks and
+/// places. Nothing in it holds a process, a lock or a file.
+#[derive(Default)]
+pub struct ChatData {
+    pub added: Added,
+    pub cursor: usize,
+    pub note: String,
+    pub follow_ups: std::collections::VecDeque<FollowUp>,
     // The draft's former place in the queue, until it is sent or emptied.
     pub recalled: Option<usize>,
     pub title: String,
@@ -36,6 +43,19 @@ pub struct Chat {
     pub saved_recall: Vec<String>,
     // The other agent that a chat opened from the saved ones belongs to.
     pub saved_agent: Option<String>,
+}
+
+impl std::ops::Deref for Chat {
+    type Target = ChatData;
+    fn deref(&self) -> &ChatData {
+        &self.data
+    }
+}
+
+impl std::ops::DerefMut for Chat {
+    fn deref_mut(&mut self) -> &mut ChatData {
+        &mut self.data
+    }
 }
 
 /// When a chat came to this window, counted up. Chats of one folder keep that
@@ -598,7 +618,7 @@ mod tests {
         ] {
             chat.repeats = chat.repeats.max(usize::from(chat.agent.session.is_some()));
             chat.show_saved(saved(), page(2));
-            assert_eq!(chat.transcript.unwrap()[..], saved()[..]);
+            assert_eq!(chat.data.transcript.unwrap()[..], saved()[..]);
         }
     }
 
@@ -636,13 +656,16 @@ mod tests {
     #[test]
     fn chat_search_shows_the_matching_prompt_in_context_without_answers() {
         let chat = Chat {
-            transcript: Some(vec![
-                crate::saved::Part::Question("An early note".into()),
-                crate::saved::Part::Reply("Only in a reply".into()),
-                crate::saved::Part::Question(
-                    "A long introduction 🌊 into the details\nFind TOPAZ island".into(),
-                ),
-            ]),
+            data: ChatData {
+                transcript: Some(vec![
+                    crate::saved::Part::Question("An early note".into()),
+                    crate::saved::Part::Reply("Only in a reply".into()),
+                    crate::saved::Part::Question(
+                        "A long introduction 🌊 into the details\nFind TOPAZ island".into(),
+                    ),
+                ]),
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert!(chat.prompt_preview("").is_none());
@@ -724,11 +747,14 @@ mod tests {
         let reply = "- `rg tide` · done\n\nLow **tide** is [near](https://example.invalid/tide).";
         let at = |nth| reply.match_indices("tide").nth(nth).unwrap().0;
         let mut chat = Chat {
-            transcript: Some(vec![
-                Question("Where is the reef?".into()),
-                Reply(reply.into()),
-                Question("When is low tide?".into()),
-            ]),
+            data: ChatData {
+                transcript: Some(vec![
+                    Question("Where is the reef?".into()),
+                    Reply(reply.into()),
+                    Question("When is low tide?".into()),
+                ]),
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert_eq!(chat.reveal_message("reef", hit(0, 13, "reef")), Ok(1));
@@ -775,16 +801,19 @@ mod tests {
     fn older_saved_prompts_can_be_revealed_without_turning_replies_into_prompts() {
         use crate::saved::Part::*;
         let mut chat = Chat {
-            transcript: Some(
-                (0..205)
-                    .flat_map(|i| {
-                        [
-                            Question(format!("Question {i} ☃")),
-                            Reply(format!("Reply {i}")),
-                        ]
-                    })
-                    .collect(),
-            ),
+            data: ChatData {
+                transcript: Some(
+                    (0..205)
+                        .flat_map(|i| {
+                            [
+                                Question(format!("Question {i} ☃")),
+                                Reply(format!("Reply {i}")),
+                            ]
+                        })
+                        .collect(),
+                ),
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert_eq!(chat.saved_start(), 210);

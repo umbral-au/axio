@@ -584,9 +584,13 @@ mod tests {
         }
         for title in ["Count the waves", "", "Files of the reef"] {
             let chat = project::Chat {
-                custom_title: title.into(),
-                note: "an unsent draft".into(),
-                archived: title.starts_with("Files"),
+                data: crate::chats::ChatData {
+                    custom_title: title.into(),
+                    note: "an unsent draft".into(),
+                    archived: title.starts_with("Files"),
+                    ..Default::default()
+                },
+
                 ..Default::default()
             };
             projects[2].work.chats.push(chat);

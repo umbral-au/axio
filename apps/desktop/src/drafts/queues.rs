@@ -218,7 +218,10 @@ impl Project {
     // Leaves the selected chat and its composer alone.
     fn separate(&mut self, items: Vec<FollowUp>) {
         let mut chat = Chat {
-            title: "Recovered follow-ups".into(),
+            data: crate::chats::ChatData {
+                title: "Recovered follow-ups".into(),
+                ..Default::default()
+            },
             ..Default::default()
         };
         chat.agent.choice = self.chat().agent.choice.clone();

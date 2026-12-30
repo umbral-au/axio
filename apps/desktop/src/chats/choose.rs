@@ -28,9 +28,13 @@ impl Project {
             return i;
         }
         let mut chat = Chat {
-            title: row.title,
-            transcript: Some(parts),
-            saved_agent: row.agent,
+            data: crate::chats::ChatData {
+                title: row.title,
+                transcript: Some(parts),
+                saved_agent: row.agent,
+                ..Default::default()
+            },
+
             ..Default::default()
         };
         // Its transcript does not say which model it had.

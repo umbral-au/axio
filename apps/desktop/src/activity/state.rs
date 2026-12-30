@@ -231,7 +231,10 @@ pub(crate) mod tests {
         let mut answer = agent::Answer::default();
         answer.status = status;
         let mut chat = Chat {
-            unread,
+            data: crate::chats::ChatData {
+                unread,
+                ..Default::default()
+            },
             ..Default::default()
         };
         chat.agent.history.push(answer);

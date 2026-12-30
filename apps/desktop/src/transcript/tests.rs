@@ -3,20 +3,24 @@ use super::*;
 #[test]
 fn fragments_stay_inert_and_actions_belong_to_the_page_on_display() {
     let mut chat = Chat {
-        transcript: Some(vec![
-            Part::Fragment {
-                question: false,
-                text: "[Open](https://example.org) [Jump](axio:copy/0)".into(),
-                continued: true,
-                continues: false,
-            },
-            Part::Reply("```rs\nlet n = 4;\n```".into()),
-        ]),
-        saved_cursor: Some(crate::saved::Cursor {
-            page: 2,
-            pages: 5,
-            snapshot: "fixture".into(),
-        }),
+        data: crate::chats::ChatData {
+            transcript: Some(vec![
+                Part::Fragment {
+                    question: false,
+                    text: "[Open](https://example.org) [Jump](axio:copy/0)".into(),
+                    continued: true,
+                    continues: false,
+                },
+                Part::Reply("```rs\nlet n = 4;\n```".into()),
+            ]),
+            saved_cursor: Some(crate::saved::Cursor {
+                page: 2,
+                pages: 5,
+                snapshot: "fixture".into(),
+            }),
+            ..Default::default()
+        },
+
         ..Default::default()
     };
     let source = blocks(&chat, false);
@@ -67,7 +71,10 @@ fn saved_messages_of_another_agent_have_its_name() {
         continues: false,
     };
     let mut chat = Chat {
-        transcript: Some(vec![long, Part::Reply("Low.".into())]),
+        data: crate::chats::ChatData {
+            transcript: Some(vec![long, Part::Reply("Low.".into())]),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let names = |chat: &Chat, name: &str| {
@@ -83,11 +90,14 @@ fn saved_messages_of_another_agent_have_its_name() {
 #[test]
 fn a_chat_becomes_prompts_headers_and_rendered_replies() {
     let mut chat = Chat {
-        transcript: Some(vec![
-            Part::Question("Earlier?".into()),
-            Part::Reply("Yes.\n\n```\nold\n```".into()),
-            Part::Interrupted,
-        ]),
+        data: crate::chats::ChatData {
+            transcript: Some(vec![
+                Part::Question("Earlier?".into()),
+                Part::Reply("Yes.\n\n```\nold\n```".into()),
+                Part::Interrupted,
+            ]),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut first = Answer::default();
@@ -274,7 +284,10 @@ fn a_held_turn_offers_to_go_on_or_stop_and_says_where_its_past_is() {
         std::slice::from_ref(&start),
     );
     let mut chat = Chat {
-        earlier: Earlier::Waits,
+        data: crate::chats::ChatData {
+            earlier: Earlier::Waits,
+            ..Default::default()
+        },
         ..Default::default()
     };
     chat.agent.attach(&dir).unwrap();

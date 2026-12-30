@@ -567,7 +567,7 @@ mod tests {
         let row = "- `update_tasks` · done\n\nHigh.".into();
         let saved = vec![ask("is it low?"), ask("check the tide"), Part::Reply(row)];
         chat.show_saved(saved, last);
-        assert_eq!(chat.transcript.unwrap()[..], [ask("is it low?")]);
+        assert_eq!(chat.data.transcript.unwrap()[..], [ask("is it low?")]);
     }
 
     #[test]

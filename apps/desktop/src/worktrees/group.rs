@@ -568,7 +568,10 @@ pub(crate) mod tests {
 
     fn chat(title: &str) -> crate::project::Chat {
         crate::project::Chat {
-            title: title.into(),
+            data: crate::chats::ChatData {
+                title: title.into(),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
