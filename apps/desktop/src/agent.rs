@@ -857,7 +857,7 @@ impl Answer {
         // Its record does not say who declined a step.
         self.refused |= !allow && self.other.is_some();
         if allow && let Some(asks) = &review.other {
-            let agreed = [Some(asks.what), review.command()];
+            let agreed = [Some(asks.what), review.command().map(|it| it.mark())];
             self.other_mut().agreed = agreed.into_iter().flatten().collect();
         }
         if !allow && review.tried() {
@@ -921,6 +921,10 @@ impl Answer {
     // The answer is in its place, and `counts` unless a stop may have come
     // first.
     fn given(&mut self, allow: bool, counts: bool) {
+        if !allow && self.other.is_some() {
+            let command = self.review.as_ref().and_then(Review::command);
+            self.other_mut().refused.extend(command);
+        }
         if counts {
             self.answered(allow);
         } else if allow {
@@ -2115,10 +2119,6 @@ impl Agent {
         {
             return false;
         }
-        let refused = self
-            .pending_review()
-            .filter(|(_, review)| !allow && review.other.is_some())
-            .and_then(|(_, review)| review.allowed());
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
             return false;
         };
@@ -2129,12 +2129,13 @@ impl Agent {
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
                 answer.given(allow, counts);
-                self.allowed.retain(|it| Some(it) != refused.as_ref());
+                self.take_back();
                 counts
             }
             // The first answer counts, and this one came second.
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 answer.see_answer(&flight.run);
+                self.take_back();
                 false
             }
             Err(_) => {
@@ -2325,11 +2326,20 @@ impl Agent {
                         self.elapsed_seconds = took.as_secs();
                     }
                     self.ended = self.flight.take().filter(|_| self.asked);
+                    self.take_back();
                     return true;
                 }
             }
         }
+        self.take_back();
         self.give_way() || changed
+    }
+    // A no to a command ends that it is allowed in this chat.
+    fn take_back(&mut self) {
+        let other = self.history.last_mut().and_then(|it| it.other.as_mut());
+        for command in other.map_or_else(Vec::new, |it| std::mem::take(&mut it.refused)) {
+            self.allowed.retain(|it| *it != command);
+        }
     }
 }
 #[cfg(test)]

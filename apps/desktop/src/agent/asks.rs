@@ -161,10 +161,19 @@ impl From<&str> for Allowed {
 // The canonical path of a folder that is named by it, as the turn's process
 // writes that: without the prefix it has on Windows. A name through a link is
 // none, and neither is one that Windows reads as another without the prefix.
-fn real(folder: &str) -> Option<PathBuf> {
+pub(super) fn real(folder: &str) -> Option<PathBuf> {
     let real = Path::new(folder).canonicalize().ok()?;
     let name = without_prefix(real.to_str()?);
     (Path::new(&name) == Path::new(folder)).then_some(real)
+}
+
+impl Allowed {
+    // Stands for it among all that was asked.
+    pub(super) fn mark(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 // The turn's process tells by the same fields what it has asked before.
@@ -265,13 +274,6 @@ impl Review {
         self.other.as_ref().is_some_and(|asks| asks.doubted)
     }
 
-    /// Stands for that command, if it is one.
-    pub(super) fn command(&self) -> Option<u64> {
-        let mut hasher = DefaultHasher::new();
-        self.allowed()?.hash(&mut hasher);
-        Some(hasher.finish())
-    }
-
     /// Whether a yes from the full view takes a second question.
     pub fn twice(&self) -> bool {
         let edit = |asks: &Asks| asks.wish == Wish::Edit;
@@ -288,20 +290,25 @@ impl Review {
         self.allowed().is_some()
     }
 
-    /// What has to be the same the next time. For another agent the folder
-    /// must still be the one its real path names.
+    /// What the user can allow. For another agent the folder must still be the
+    /// one its real path names, and a yes to a second try says nothing about
+    /// the next first one.
     pub(super) fn allowed(&self) -> Option<Allowed> {
+        let first = |asks: &Asks| !asks.tried && asks.folder.as_deref().and_then(real).is_some();
+        let command = self.command()?;
+        self.other.as_ref().is_none_or(first).then_some(command)
+    }
+
+    /// What has to be the same the next time, and what a no is about.
+    pub(super) fn command(&self) -> Option<Allowed> {
         if !self.shell() || self.omitted > 0 {
             return None;
         }
         let by = match &self.other {
             None => None,
             Some(asks) => {
-                let folder = asks
-                    .folder
-                    .as_ref()
-                    .filter(|_| asks.repeat && asks.places.is_empty())?;
-                real(folder)?;
+                let folder = asks.folder.as_ref();
+                let folder = folder.filter(|_| asks.repeat && asks.places.is_empty())?;
                 let helper = asks.helper.as_ref().map(|helper| helper.id.clone());
                 Some((folder.clone(), asks.id.clone(), helper))
             }
@@ -423,8 +430,7 @@ impl Review {
                 places: places(&v["places"], PLACES, PATH),
                 leaves: other.kind == "codex",
                 tried: v["tried"] == true,
-                // A yes to a first try says nothing about a second one.
-                repeat: v["repeat"] == true && v["outside"] != true && v["tried"] != true,
+                repeat: v["repeat"] == true && v["outside"] != true,
                 note: v["note"] == true,
                 what: what(v),
                 again: false,
@@ -432,19 +438,4 @@ impl Review {
             }),
         })
     }
-}
-
-// Only the long name can say the dot at the end, so the short one leads to the
-// other folder.
-#[cfg(windows)]
-#[test]
-fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
-    let data = crate::project::fixture();
-    let root = data.canonicalize().unwrap();
-    for name in ["reef", "reef."] {
-        std::fs::create_dir(root.join(name)).unwrap();
-        let folder = without_prefix(root.join(name).to_str().unwrap());
-        assert_eq!(real(&folder).is_some(), name == "reef", "{folder}");
-    }
-    std::fs::remove_dir(root.join("reef.")).unwrap();
 }

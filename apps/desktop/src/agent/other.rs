@@ -53,6 +53,9 @@ pub struct Other {
     /// The latest of them, if the answer was a yes. It counts as one only when
     /// the next question comes, since the agent can still have taken it back.
     pub(super) agreed: Vec<u64>,
+    /// The commands that the user said no to, in whichever window, until the
+    /// chat has taken back that they are allowed.
+    pub(super) refused: Vec<asks::Allowed>,
     // The number of the latest question that this version cannot show.
     unshown: Option<u64>,
     // The number of the latest item.
@@ -606,7 +609,7 @@ impl Answer {
         if review.tried() {
             self.approved.extend(review.action());
         }
-        let command = review.command();
+        let command = review.command().map(|it| it.mark());
         if let Some(asks) = &mut review.other {
             let asked = &mut self.other_mut().asked;
             asks.again = !asked.insert(asks.what);
