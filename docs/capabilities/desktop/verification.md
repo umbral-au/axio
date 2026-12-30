@@ -56,7 +56,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   checks Find across styled replies, keyboard focus, cancellation and
   a new reply. [Navigation tests](../../../apps/desktop/src/find/pages.rs)
   check wraparound across empty pages and new turns. The
-  [history reader tests](../../../apps/desktop/src/saved.rs) check a bundled
+  [history reader tests](../../../apps/desktop/src/saved/tests.rs) check a bundled
   engine export above 4 MiB, page boundaries, identity, roles and format
   changes. [Rendering tests](../../../apps/desktop/src/transcript.rs) keep
   fragments inert and reject stale links.
@@ -103,7 +103,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   back. The adapter tests repeat it with one more space, inside a longer
   command, as text of a file and against a deny rule.
   For 14, the [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
-  selection and undo. [Saved history tests](../../../apps/desktop/src/saved.rs)
+  selection and undo. [Saved history tests](../../../apps/desktop/src/saved/tests.rs)
   check prompt search, export and folder scope.
   Run `./apps/desktop/check.sh` on each desktop platform.
   Use `--voice-local` for the optional offline adapter. The
@@ -165,7 +165,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   Tab moves focus instead of being typed, region order and what ⌘W
   closes. [Colour tests](../../../apps/desktop/src/theme.rs) hold each text and
   focus ring pairing to a contrast minimum.
-  [Saved chat tests](../../../apps/desktop/src/saved.rs) cover listing, exact
+  [Saved chat tests](../../../apps/desktop/src/saved/tests.rs) cover listing, exact
   identity, stopped turns and folder boundaries for 4. Check restart by
   reopening the same folder, loading saved chats and continuing a ready
   one. [Snapshot tests](../../../apps/desktop/src/changes.rs) cover tracked
