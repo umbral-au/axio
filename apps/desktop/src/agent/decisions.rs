@@ -143,6 +143,11 @@ impl Agent {
             .is_some_and(|f| f.mode != Mode::ReadOnly)
     }
 
+    // Only Axio’s own read-only turns can share a folder.
+    pub fn needs_folder(&self) -> bool {
+        self.reviewing() || self.running() && self.choice.agent.is_some()
+    }
+
     /// What a turn may do without asking again, for the same provider only.
     pub fn agreed(&self, provider: &str) -> Option<Mode> {
         self.access
@@ -193,6 +198,9 @@ impl Agent {
     /// off: a page could try to make the model act, and nobody would be asked.
     #[must_use]
     pub fn agree(&mut self, mode: Mode) -> bool {
+        if self.choice.agent.is_some() && self.access != Some(mode) {
+            self.consent = None;
+        }
         self.access = Some(mode);
         self.allowed.clear();
         mode == Mode::Alone && std::mem::take(&mut self.web)
@@ -264,7 +272,10 @@ impl Agent {
         Self {
             choice: self.choice.clone(),
             access: self.access.filter(|_| same_folder),
-            consent: self.consent.clone().filter(|_| same_folder),
+            consent: self
+                .consent
+                .clone()
+                .filter(|_| same_folder && self.choice.agent.is_none()),
             ..Self::default()
         }
     }

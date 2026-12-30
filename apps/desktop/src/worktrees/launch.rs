@@ -90,7 +90,8 @@ fn detail(facts: &Facts, modes: &[agent::Mode], plan: Option<&choice::Plan>) -> 
         parts.push(RULES_STAY.into());
     }
     match plan {
-        Some(plan) => parts.extend([plan.detail(), work::PROVIDER.into()]),
+        Some(choice::Plan::Own(plan)) => parts.extend([plan.detail(), work::PROVIDER.into()]),
+        Some(choice::Plan::Other(plan)) => parts.push(plan.detail()),
         None => {
             parts.push("The local scripted provider will run through the bundled engine.".into())
         }
@@ -332,7 +333,12 @@ impl Axio {
         let agreed = self.project().chat().agent.agreed(provider);
         let modes = modes(agreed, facts.rules_stay);
         let title = match &launch.plan {
-            Some(plan) => format!("Send via {} in a new worktree?", plan.model()),
+            Some(choice::Plan::Own(plan)) => {
+                format!("Send via {} in a new worktree?", plan.model())
+            }
+            Some(choice::Plan::Other(plan)) => {
+                format!("Send to {} in a new worktree?", plan.name())
+            }
             None => "Run the offline fixture in a new worktree?".into(),
         };
         let label = |mode| match mode {

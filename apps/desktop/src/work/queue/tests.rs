@@ -207,6 +207,22 @@ fn a_folder_has_one_turn_that_writes_or_two_that_only_read() {
 
     p.work.chats[0].agent = reading(&root, Some("reef"));
     assert!(p.allows_turn(read) && !p.allows_turn(write));
+    let other = crate::models::agents::Other {
+        id: "reef".into(),
+        name: "Reef".into(),
+    };
+    p.chat_mut().agent.choice.agent = Some(other.clone());
+    assert!(
+        !p.allows_turn(read),
+        "another agent always takes the folder alone"
+    );
+    p.chat_mut().agent.choice.agent = None;
+    p.work.chats[0].agent.choice.agent = Some(other);
+    assert!(
+        !p.allows_turn(read),
+        "another agent is still using the folder"
+    );
+    p.work.chats[0].agent.choice.agent = None;
     // Nobody can continue one saved chat twice at once.
     p.chat_mut().agent.session = Some("reef".into());
     assert!(!p.allows_turn(read));
@@ -424,4 +440,49 @@ fn changing_agents_and_back_leaves_the_queue_held_until_send_next() {
             assert_eq!(texts(&chat), ["next"]);
         }
     }
+}
+
+#[test]
+fn an_agents_follow_up_stays_first_when_prepare_or_launch_fails() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, drafts::now()).unwrap();
+    p.chat_mut().agent.choice.agent = Some(other_agent());
+    queue(p.chat_mut(), "first");
+    queue(p.chat_mut(), "second");
+    p.save_queues(drafts::now()).unwrap();
+    let ready = |p: &Project, text: &str| {
+        let mut cmd = std::process::Command::new(root.join("missing"));
+        cmd.current_dir(&*root).env("AXIO_DIR", &*data);
+        let mut who = crate::agents::tests::plan(&["review"]).who();
+        who.id = "claude".into();
+        who.kind = "claude".into();
+        who.name = "Claude Code".into();
+        p.chat()
+            .agent
+            .prepare_other(cmd, agent::Mode::Review, who, text.into())
+    };
+    assert!(ready(&p, "").is_err());
+    assert_eq!(texts(p.chat()), ["first", "second"]);
+    let turn = ready(&p, "first").unwrap();
+    assert!(p.start_queued(p.selected, turn).is_err());
+    assert_eq!(texts(p.chat()), ["first", "second"]);
+    assert_eq!(p.chat().follow_ups[0].agent.as_deref(), Some("claude"));
+    p.close_queues(drafts::now()).unwrap();
+    drop(p);
+    let mut back = Project::open(&root).unwrap();
+    back.enable_queues(&data, true, drafts::now()).unwrap();
+    let chat = back
+        .work
+        .chats
+        .iter()
+        .find(|c| !c.follow_ups.is_empty())
+        .unwrap();
+    assert_eq!(texts(chat), ["first", "second"]);
+    assert!(chat.queue_paused());
+    assert!(
+        chat.follow_ups
+            .iter()
+            .all(|f| f.agent.as_deref() == Some("claude"))
+    );
 }

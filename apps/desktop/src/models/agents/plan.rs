@@ -38,6 +38,35 @@ impl Plan {
         }
     }
 
+    /// Scope the answer to this checkout. If its own rules appear before
+    /// the next message, the question must mention them first.
+    pub fn in_folder(mut self, root: &Path) -> Self {
+        self.recipient = self.in_this_folder(root);
+        self
+    }
+
+    fn in_this_folder(&self, root: &Path) -> String {
+        let folder = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+        json!([
+            self.found
+                .recipient(&self.program, self.resolved.as_deref()),
+            folder.as_os_str().as_encoded_bytes(),
+            self.local_rules(root)
+        ])
+        .to_string()
+    }
+
+    fn local_rules(&self, root: &Path) -> bool {
+        self.found.kind == "codex" && root.join(".codex").symlink_metadata().is_ok()
+    }
+
+    pub fn check_in(&self, root: &Path, mode: Mode) -> Result<(), String> {
+        if self.in_this_folder(root) != self.recipient {
+            return Err("The folder or its settings changed. Send again to review them.".into());
+        }
+        self.check(mode)
+    }
+
     /// Whether a turn in `mode` may still start as the user was asked about
     /// it. It looks at the program again, so it belongs right before the start.
     pub fn check(&self, mode: Mode) -> Result<(), String> {
@@ -95,7 +124,7 @@ impl Plan {
 
     pub fn detail_in(&self, root: &Path) -> String {
         let mut words = self.detail();
-        if self.found.kind == "codex" && root.join(".codex").symlink_metadata().is_ok() {
+        if self.local_rules(root) {
             words.push_str("\n\nThis project has its own .codex folder. Its rules may apply here.");
         }
         words

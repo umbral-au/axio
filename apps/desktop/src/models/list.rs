@@ -227,15 +227,20 @@ impl Picker {
 type Listed = Result<Catalogue, &'static str>;
 
 /// Asks the engine for the models that apply in `root`. It can take seconds.
-pub fn listed(root: &std::path::Path, sends: bool) -> Listed {
+pub fn listed(root: &std::path::Path, send: Option<&Choice>) -> Listed {
     // The turn needs this. Wait here rather than hold up the window.
     #[cfg(unix)]
-    if sends {
+    if send.is_some_and(|c| c.agent.is_none()) {
         shell::path();
     }
-    #[cfg(windows)]
-    let _ = sends;
     let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
+    if send.is_some_and(|choice| choice.agent.is_some()) {
+        if !agents::offered() {
+            return Err("Choose an available agent. Nothing was sent.");
+        }
+        let found = agents::look(&exe, root, agents::search_path())?;
+        return Ok(Catalogue::others(root, found));
+    }
     Catalogue::load(&exe, root)
 }
 
@@ -341,10 +346,10 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
-        let sends = check.sends();
+        let send = check.sends().then(|| check.choice.clone());
         let task = cx
             .background_executor()
-            .spawn(async move { listed(&root, sends) });
+            .spawn(async move { listed(&root, send.as_ref()) });
         cx.spawn_in(window, async move |this, cx| {
             let list = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {

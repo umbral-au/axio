@@ -24,6 +24,15 @@ fn choose(model: &str, reasoning: Option<&'static str>) -> Choice {
         agent: None,
     }
 }
+impl Plan {
+    fn own(&self) -> &Own {
+        match self {
+            Self::Own(own) => own,
+            Self::Other(plan) => panic!("{} got it", plan.name()),
+        }
+    }
+}
+
 fn other() -> Choice {
     Choice {
         agent: Some(Other {
@@ -67,20 +76,21 @@ fn what_is_meant_for_another_agent_never_goes_to_a_model_of_axio() {
 fn default_resolves_to_the_effective_model_and_pins_what_was_confirmed() {
     let plan = unset().plan(&Choice::default()).unwrap();
     assert_eq!(
-        (plan.model(), plan.reasoning()),
+        (plan.own().model(), plan.own().reasoning()),
         ("openai:gpt-tide", "default")
     );
-    assert_eq!(plan.title(), "Send via openai:gpt-tide?");
+    assert_eq!(plan.own().title(), "Send via openai:gpt-tide?");
     assert_eq!(
-        plan.detail(),
+        plan.own().detail(),
         "Model: openai:gpt-tide (your Axio default)\nReasoning: the model's default"
     );
     let plan = catalogue(r#"{"key":"reasoning","layer":"user","value":"high"}"#)
         .plan(&Choice::default())
         .unwrap();
-    assert_eq!(plan.reasoning(), "high");
+    assert_eq!(plan.own().reasoning(), "high");
     assert!(
-        plan.detail()
+        plan.own()
+            .detail()
             .ends_with("Reasoning: high (your Axio setting)")
     );
 }
@@ -90,9 +100,12 @@ fn a_chat_choice_overrides_the_configured_model_and_level() {
     let plan = catalogue(r#"{"key":"reasoning","value":"high"}"#)
         .plan(&choose("openai:gpt-tide", Some("low")))
         .unwrap();
-    assert_eq!((plan.model(), plan.reasoning()), ("openai:gpt-tide", "low"));
     assert_eq!(
-        plan.detail(),
+        (plan.own().model(), plan.own().reasoning()),
+        ("openai:gpt-tide", "low")
+    );
+    assert_eq!(
+        plan.own().detail(),
         "Model: openai:gpt-tide (chosen for this chat)\nReasoning: low (chosen for this chat)"
     );
     assert_eq!(plan.label(), "openai:gpt-tide · low");
@@ -101,7 +114,7 @@ fn a_chat_choice_overrides_the_configured_model_and_level() {
 #[test]
 fn a_setting_the_model_cannot_use_is_never_shown_as_applied() {
     let high = catalogue(r#"{"key":"reasoning","value":"high"}"#);
-    let detail = |spec| high.plan(&choose(spec, None)).unwrap().detail();
+    let detail = |spec| high.plan(&choose(spec, None)).unwrap().own().detail();
     assert!(detail("chatgpt:gpt-tide").ends_with(
         "Reasoning: the model's default. Your setting, high, is not sent because this model's levels are not known."
     ));
@@ -112,6 +125,7 @@ fn a_setting_the_model_cannot_use_is_never_shown_as_applied() {
         medium
             .plan(&Choice::default())
             .unwrap()
+            .own()
             .detail()
             .ends_with("Reasoning: high, the nearest this model has to your setting, medium")
     );
@@ -311,7 +325,7 @@ fn only_an_explicit_id_of_a_built_in_provider_can_be_typed() {
     assert_eq!(list.typed(&format!("openai:{}", "a".repeat(300))), None);
     // An unlisted id can be sent, with nothing claimed about its levels.
     let plan = list.plan(&choose("openai:gpt-new", None)).unwrap();
-    assert!(plan.detail().contains("not in Axio's list"));
+    assert!(plan.own().detail().contains("not in Axio's list"));
 }
 
 #[test]
@@ -319,7 +333,7 @@ fn a_dated_alias_uses_the_levels_of_its_model() {
     let list = unset();
     let dated = choose("openai:gpt-tide-2026-01-02", Some("low"));
     assert_eq!(
-        list.plan(&dated).unwrap().model(),
+        list.plan(&dated).unwrap().own().model(),
         "openai:gpt-tide-2026-01-02"
     );
     assert_eq!(list.levels(&dated), Some(&["off", "low", "high"][..]));
@@ -437,11 +451,11 @@ fn a_key_or_a_listed_plan_model_searches_the_web() {
         let Ok(plan) = list.plan(&choose(spec, None)) else {
             continue;
         };
-        let without = plan.searching(false).unwrap().detail();
+        let without = plan.searching(false).unwrap().own().detail();
         assert!(!without.contains("Web search"));
         match list.plan(&choose(spec, None)).unwrap().searching(true) {
             Ok(plan) => {
-                let detail = plan.detail();
+                let detail = plan.own().detail();
                 assert!(
                     works && detail.contains("Web search: on, at most 5"),
                     "{spec}"
@@ -454,4 +468,35 @@ fn a_key_or_a_listed_plan_model_searches_the_web() {
             }
         }
     }
+}
+
+#[test]
+fn consent_for_an_agent_expires_with_the_mode_or_the_chat() {
+    use crate::agent::{Agent, Mode};
+    let mut agent = Agent::default();
+    agent.choice = other();
+    let _ = agent.agree(Mode::Review);
+    agent.consent = Some("reef".into());
+    assert_eq!(agent.agreed("reef"), Some(Mode::Review));
+    let _ = agent.agree(Mode::Alone);
+    assert!(agent.agreed("reef").is_none());
+    agent.consent = Some("reef".into());
+    assert!(agent.next(true).agreed("reef").is_none());
+}
+
+#[test]
+fn a_new_listing_binds_an_agent_to_one_folder_and_never_uses_the_previous_model() {
+    let root = crate::project::fixture();
+    let other_root = crate::project::fixture();
+    let choice = other();
+    let plan = |root: &Path| {
+        let found = crate::models::agents::tests::found("reef-1", "Reef agent", "ready");
+        Catalogue::others(root, vec![found]).plan(&choice).unwrap()
+    };
+    let got = plan(&root);
+    assert_eq!(got.label(), "Reef agent");
+    assert_ne!(got.provider(), "chatgpt");
+    assert_eq!(got.provider(), plan(&root).provider());
+    assert_ne!(got.provider(), plan(&other_root).provider());
+    assert!(got.with(1).is_err());
 }

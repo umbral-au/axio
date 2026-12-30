@@ -28,7 +28,8 @@ impl Project {
         };
         mode == agent::Mode::ReadOnly
             && running.next().is_none()
-            && !other.reviewing()
+            && selected.choice.agent.is_none()
+            && !other.needs_folder()
             && other.target().is_some()
             && (selected.session.is_none() || selected.session != other.session)
     }
@@ -91,7 +92,18 @@ impl Axio {
                 "Run the offline fixture?".to_owned(),
                 "The local scripted provider will run through the bundled engine.".to_owned(),
             ),
-            Some(plan) => (
+            Some(choice::Plan::Other(plan)) => {
+                let root = &self.project().root;
+                (
+                    format!("Send to {}?", plan.name()),
+                    format!(
+                        "Project on this device\n{}\n\n{}",
+                        root.display(),
+                        plan.detail_in(root)
+                    ),
+                )
+            }
+            Some(choice::Plan::Own(plan)) => (
                 plan.title(),
                 format!(
                     "{}\n\n{}",
@@ -100,7 +112,14 @@ impl Axio {
                 ),
             ),
         };
-        let choices = if can_review { &MODES[..] } else { &MODES[..1] };
+        let choices = match &plan {
+            Some(choice::Plan::Other(plan)) => plan.choices(),
+            _ if can_review => MODES.to_vec(),
+            _ => MODES[..1].to_vec(),
+        };
+        if choices.is_empty() {
+            return self.fail("This agent offers no available mode. Nothing was sent.");
+        }
         if can_review {
             detail.push_str(&format!("\n\n{REMEMBERED}"));
             if self.project().chat().agent.web_search() {
@@ -109,7 +128,7 @@ impl Axio {
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
-        let decision = decision::ask(&title, &detail, choices.to_vec(), window, cx);
+        let decision = decision::ask(&title, &detail, choices, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let mode = decision.await;
@@ -129,6 +148,30 @@ impl Axio {
                 {
                     app.tell("Draft kept. Wait for the active turn or open Activity.");
                     return cx.notify();
+                }
+                if matches!(plan, Some(choice::Plan::Other(_))) {
+                    // A program or account may have changed while the question was open.
+                    let purpose = models::list::Purpose::Send(message.clone());
+                    app.list_models(purpose,window,cx,move |app,list,window,cx| {
+                        app.capture();
+                        let p = app.project();
+                        if !p.chat().still_says(&message) || p.chat().agent.session != session || !p.allows_turn(mode) {
+                            return app.tell("Draft kept. The chat changed while Axio checked the agent.");
+                        }
+                        let checked = list.map_err(str::to_owned)
+                            .and_then(|list| list.plan(&p.chat().agent.choice))
+                            .and_then(|plan| plan.with(message.pictures.len()));
+                        let plan = match checked {
+                            Ok(plan) if plan.provider()==provider => plan,
+                            Ok(_) => return app.fail("The agent or its account changed. Review it again. Nothing was sent."),
+                            Err(e) => return app.fail(e),
+                        };
+                        let agent = &mut app.project_mut().chat_mut().agent;
+                        let _ = agent.agree(mode);
+                        agent.consent = Some(provider);
+                        app.start_turn(mode,Some(&plan),message,window,cx);
+                    });
+                    return;
                 }
                 // Read only was the one choice while another chat runs, so it
                 // says nothing about the turns after this one.
@@ -197,9 +240,27 @@ impl Axio {
     ) -> std::io::Result<agent::Prepared> {
         let path = executable()?;
         let project = &self.projects[project];
-        let model = plan.map(choice::Plan::model);
-        let mut cmd = agent::command(&path, &project.root, model, mode);
-        if let Some(plan) = plan {
+        let agent = &project.work.chats[chat].agent;
+        let own = match plan {
+            Some(choice::Plan::Other(other)) => {
+                other
+                    .check_in(&project.root, mode)
+                    .map_err(std::io::Error::other)?;
+                if agent.agreed(other.recipient()) != Some(mode) {
+                    return Err(std::io::Error::other("Review this agent before sending."));
+                }
+                let mut cmd = std::process::Command::new(&path);
+                cmd.current_dir(&project.root).arg("agent");
+                if let Some(path) = agents::search_path() {
+                    cmd.env("PATH", path);
+                }
+                return agent.prepare_other(cmd, mode, other.who(), message);
+            }
+            Some(choice::Plan::Own(own)) => Some(own),
+            None => None,
+        };
+        let mut cmd = agent::command(&path, &project.root, own.map(choice::Own::model), mode);
+        if let Some(plan) = own {
             cmd.args(["--reasoning", plan.reasoning()]);
         }
         // The engine passes this on to the commands it runs.

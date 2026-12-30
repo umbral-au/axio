@@ -269,9 +269,10 @@ impl Axio {
         let token = Arc::new(());
         self.projects[i].work.chats[n].flow = Flow::Checking(token.clone());
         let root = self.projects[i].root.clone();
+        let choice = self.projects[i].work.chats[n].agent.choice.clone();
         let list = cx
             .background_executor()
-            .spawn(async move { models::list::listed(&root, true) });
+            .spawn(async move { models::list::listed(&root, Some(&choice)) });
         cx.spawn_in(window, async move |this, cx| {
             let list = list.await;
             let _ = this.update_in(cx, |app, window, cx| app.checked(&token, list, window, cx));
