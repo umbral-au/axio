@@ -652,15 +652,15 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, super::keys::hint("cmd-f", "ctrl-f"));
     handle
         .update(cx, |app, _, cx| {
-            app.find_box.set("lagoon", 6, 6, "", cx);
+            app.find.field.set("lagoon", 6, 6, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 2");
+            assert_eq!(app.find.count, "1 of 2");
         })
         .unwrap();
     key(cx, super::keys::hint("cmd-g", "ctrl-g"));
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.find_count, "2 of 2");
+            assert_eq!(app.find.count, "2 of 2");
             assert_eq!(app.document.raw.borrow().range(), 9..15);
         })
         .unwrap();

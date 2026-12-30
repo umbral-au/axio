@@ -34,9 +34,9 @@ const BUSY: [Busy; 3] = [
             let words = vec![Part::Question("High tide".into())];
             app.project_mut().chat_mut().transcript = Some(words);
             app.act(Command::ShowFind, w, cx);
-            app.find_box.set("tide", 6, 4, "", cx);
+            app.find.field.set("tide", 6, 4, "", cx);
         },
-        |app| app.find.is_some() && app.find_box.text() == "tide",
+        |app| app.find.surface.is_some() && app.find.field.text() == "tide",
         |app, w, cx| {
             app.project_mut().chat_mut().transcript = None;
             app.act(Command::CloseFind, w, cx);

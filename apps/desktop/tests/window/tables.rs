@@ -55,8 +55,8 @@ fn afresh(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
     app.writing = Default::default();
     app.voice_message = None;
     app.kept_words = None;
-    app.document_search = Default::default();
-    app.find_box.set("", 6, 0, "", cx);
+    app.find.options = Default::default();
+    app.find.field.set("", 6, 0, "", cx);
     app.set_text_size(theme::TextSize::default());
     let root = app.projects[1].root.clone();
     let shells = std::mem::take(&mut app.projects[1].work.terminals);
@@ -788,18 +788,18 @@ fn look(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Seen {
                 ("page", open(app.page.is_some())),
                 (
                     "find",
-                    or_none(app.find.map(|surface| {
+                    or_none(app.find.surface.map(|surface| {
                         let place = match surface {
                             find::Surface::Terminal => "terminal",
                             find::Surface::Document => "file",
                             find::Surface::Conversation => "chat",
                             find::Surface::Prompt => "prompt",
                         };
-                        let replace = app.replacement.as_ref().map_or("", |_| " and replace");
+                        let replace = app.find.replacement.as_ref().map_or("", |_| " and replace");
                         format!("{place}{replace}")
                     })),
                 ),
-                ("reader", open(app.output.is_some())),
+                ("reader", open(app.find.output.is_some())),
                 (
                     "field",
                     or_none(app.input.map(|field| {

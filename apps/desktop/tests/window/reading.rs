@@ -214,12 +214,12 @@ New paragraph",
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::ShowFind, w, cx);
-            app.find_box.set("Message 008", 6, 0, "", cx);
+            app.find.field.set("Message 008", 6, 0, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             app.project_mut().chat_mut().agent.history[0].status = "Updated";
             app.sync_transcript();
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             cx.notify();
         })
         .unwrap();

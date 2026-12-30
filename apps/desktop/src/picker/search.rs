@@ -295,8 +295,8 @@ impl Axio {
             // Invalidate this scan even though the query text hasn't changed.
             picker.query = None;
             &mut picker.search_options
-        } else if self.find == Some(find::Surface::Document) {
-            &mut self.document_search
+        } else if self.find.surface == Some(find::Surface::Document) {
+            &mut self.find.options
         } else {
             return;
         };
@@ -430,9 +430,9 @@ impl Axio {
         let results = self.projects[self.index].results.as_mut().unwrap();
         results.selected = i;
         // A project result must land on the exact substring the scan found.
-        self.document_search = results.options;
-        self.find = Some(find::Surface::Document);
-        self.find_box.set(&results.query, 6, 0, "", cx);
+        self.find.options = results.options;
+        self.find.surface = Some(find::Surface::Document);
+        self.find.field.set(&results.query, 6, 0, "", cx);
         self.update_find(1);
     }
 }

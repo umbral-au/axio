@@ -312,13 +312,20 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             app.display(w, cx);
             app.act(Command::File("island.txt".into()), w, cx);
             app.act(Command::ShowReplace, w, cx);
-            app.find_box.set("sea", 6, 3, "", cx);
-            app.replacement.as_ref().unwrap().set("bay", 11, 3, "", cx);
+            app.find.field.set("sea", 6, 3, "", cx);
+            app.find
+                .replacement
+                .as_ref()
+                .unwrap()
+                .set("bay", 11, 3, "", cx);
             app.document.raw.borrow_mut().select(7, 7);
             app.act(Command::ReplaceOne, w, cx);
             assert_eq!(app.document.text(), text);
             assert_eq!(app.document.selection(), Some(0..3));
-            w.focus(&app.replacement.as_ref().unwrap().view.focus_handle(cx), cx);
+            w.focus(
+                &app.find.replacement.as_ref().unwrap().view.focus_handle(cx),
+                cx,
+            );
         })
         .unwrap();
     let key = |cx: &mut AsyncApp, name| list_key(handle, cx, name);
@@ -331,7 +338,8 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
                 "bay one\nsea two\nsea three"
             );
             assert!(
-                app.replacement
+                app.find
+                    .replacement
                     .as_ref()
                     .is_some_and(|f| f.focused(w, cx) && f.text() == "bay"),
                 "saving lost Replace focus"
@@ -353,7 +361,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
         key(cx, chord);
         handle
             .update(cx, |app, w, cx| {
-                assert!(app.find.is_some() && app.find_box.focused(w, cx));
+                assert!(app.find.surface.is_some() && app.find.field.focused(w, cx));
             })
             .unwrap();
     }
@@ -365,7 +373,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             app.document.select_all();
             app.document.raw.borrow_mut().insert("my edit");
             app.act(Command::ShowFind, w, cx);
-            assert!(app.find_box.focused(w, cx));
+            assert!(app.find.field.focused(w, cx));
             app.prepare(&Command::CloseFile);
             let target = app.file_resolution(w, cx).unwrap();
             app.finish_file_resolution(target, Some(0), w, cx);
@@ -897,13 +905,13 @@ fn find_selection(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::pat
     handle
         .update(cx, |app, w, cx| {
             assert!(
-                app.find_box.focused(w, cx),
+                app.find.field.focused(w, cx),
                 "selection shortcut did not focus Find"
             );
-            assert_eq!(app.find_box.text(), "cafe\u{301}");
+            assert_eq!(app.find.field.text(), "cafe\u{301}");
             assert_eq!(app.document.selection(), Some(8..14));
-            assert_eq!(app.find_count, "2 of 2");
-            assert_eq!(app.find_box.selection(), Some(0..6));
+            assert_eq!(app.find.count, "2 of 2");
+            assert_eq!(app.find.field.selection(), Some(0..6));
         })
         .unwrap();
     key(cx, "enter");
@@ -919,8 +927,8 @@ fn find_selection(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::pat
     key(cx, use_selection);
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.find.is_none() && app.document.focused(w, cx));
-            assert_eq!(app.find_box.text(), "cafe\u{301}");
+            assert!(app.find.surface.is_none() && app.document.focused(w, cx));
+            assert_eq!(app.find.field.text(), "cafe\u{301}");
             assert_eq!(app.document.selection(), Some(0..before.len()));
             app.document.raw.borrow_mut().insert("reef reef");
             app.act(Command::Review, w, cx);
@@ -931,9 +939,9 @@ fn find_selection(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::pat
     key(cx, use_selection);
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.find_box.focused(w, cx) && app.project().review);
-            assert_eq!(app.find_box.text(), "reef");
-            assert_eq!(app.find_count, "1 of 2");
+            assert!(app.find.field.focused(w, cx) && app.project().review);
+            assert_eq!(app.find.field.text(), "reef");
+            assert_eq!(app.find.count, "1 of 2");
             assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), before);
         })
         .unwrap();
@@ -971,7 +979,7 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
     list_key(handle, cx, crate::keys::hint("cmd-f", "ctrl-f"));
     handle
         .update(cx, |app, w, cx| {
-            app.find_box.set("🪸", 6, 2, "", cx);
+            app.find.field.set("🪸", 6, 2, "", cx);
             app.update_find(0);
             assert_eq!(app.document.selection(), Some(2..6));
             fs::write(&path, "🪸 bay 🪸 coast").unwrap();
@@ -983,8 +991,8 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
         .update(cx, |app, w, cx| {
             assert_eq!(app.document.text(), "🪸 bay 🪸 coast");
             assert_eq!(app.document.selection(), Some(9..13));
-            assert_eq!(app.find_count, "2 of 2");
-            assert!(app.find_box.focused(w, cx));
+            assert_eq!(app.find.count, "2 of 2");
+            assert!(app.find.field.focused(w, cx));
             assert!(app.notice.text.contains("Reloaded"));
         })
         .unwrap();

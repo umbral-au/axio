@@ -499,16 +499,8 @@ struct Axio {
     modifiers: gpui::Modifiers,
     editor: Editor,
     document: Editor,
-    output: Option<Editor>,
-    output_matches: Option<u64>,
-    find_box: Editor,
-    document_search: find::Options,
-    find_revision: u64,
-    replacement: Option<Editor>,
+    find: find::Find,
     pulls: changes::pull_request::Pulls,
-    find: Option<find::Surface>,
-    find_count: String,
-    page_find: find::History,
     field: Editor,
     picker: Option<picker::Picker>,
     transcript: transcript::Transcript,
@@ -724,11 +716,11 @@ impl Axio {
                                 app.update_picker(0, window, cx);
                             } else if edited && is_find {
                                 // A shortcut may already have stepped through this edit.
-                                if app.find_revision != app.find_box.revision() {
+                                if app.find.revision != app.find.field.revision() {
                                     app.update_find(0);
                                 }
                             } else if edited {
-                                if app.find == Some(find::Surface::Document) {
+                                if app.find.surface == Some(find::Surface::Document) {
                                     app.update_find(2);
                                 }
                                 app.capture();
@@ -863,16 +855,8 @@ impl Axio {
             modifiers: Default::default(),
             editor,
             document,
-            output: None,
-            output_matches: None,
-            find_box,
-            document_search: Default::default(),
-            find_revision: 0,
-            replacement: None,
+            find: find::Find::new(find_box),
             pulls: Default::default(),
-            find: None,
-            find_count: String::new(),
-            page_find: find::History::default(),
             field,
             picker: None,
             transcript,
@@ -1661,10 +1645,10 @@ impl Axio {
         self.text_size = size;
         #[cfg(axio_appkit)]
         {
-            for editor in [&self.editor, &self.document, &self.find_box, &self.field]
+            for editor in [&self.editor, &self.document, &self.find.field, &self.field]
                 .into_iter()
-                .chain(self.replacement.iter())
-                .chain(self.output.iter())
+                .chain(self.find.replacement.iter())
+                .chain(self.find.output.iter())
                 .chain(self.pulls.editors())
             {
                 editor.set_scale(size.factor());
@@ -1705,8 +1689,8 @@ impl Axio {
             return;
         }
         let p = self.project();
-        let keep_find = rules::keeps_find(cmd, self.output.is_some(), p.editing(), p.review);
-        if self.find.is_some() && !keep_find {
+        let keep_find = rules::keeps_find(cmd, self.find.output.is_some(), p.editing(), p.review);
+        if self.find.surface.is_some() && !keep_find {
             self.close_find();
         }
         self.capture();
@@ -1932,9 +1916,9 @@ impl Axio {
             if self.recording || self.voice.hands_free.is_some() {
                 return;
             }
-            if self.output.is_some()
-                && !self.find_box.text().is_empty()
-                && self.output_matches != Some(self.find_box.revision())
+            if self.find.output.is_some()
+                && !self.find.field.text().is_empty()
+                && self.find.output_matches != Some(self.find.field.revision())
             {
                 self.tell("Find a match or clear the search before using the terminal selection.");
                 cx.notify();

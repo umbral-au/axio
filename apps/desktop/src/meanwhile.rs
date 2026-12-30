@@ -210,7 +210,7 @@ impl Axio {
         self.tell_me.leaves(true);
         let idle = !self.covered()
             && self.input.is_none()
-            && self.find.is_none()
+            && self.find.surface.is_none()
             && self.editor.text() == self.project().chat().note;
         // A page would hide a question that is on screen already.
         let asks = self.project().chat().agent.pending_review().is_some();

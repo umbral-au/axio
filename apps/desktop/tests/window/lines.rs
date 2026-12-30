@@ -109,9 +109,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.picker.is_none() && app.document.focused(w, cx));
             history(app, false);
             app.act(Command::ShowFind, w, cx);
-            app.find_box.set("tide", 6, 4, "", cx);
+            app.find.field.set("tide", 6, 4, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             app.focus_surface(w, cx);
         })
         .unwrap();
@@ -125,8 +125,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.document.focused(w, cx));
-            assert!(app.find.is_some());
-            assert_eq!(app.find_count, "2 of 2");
+            assert!(app.find.surface.is_some());
+            assert_eq!(app.find.count, "2 of 2");
             let chosen = app.document.selection().unwrap();
             assert_eq!(&app.document.text()[chosen], "tide");
             history(app, false);

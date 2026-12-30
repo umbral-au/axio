@@ -654,7 +654,7 @@ impl Axio {
             || (self.input.is_some() && !text.is_empty());
         !types
             && !self.speaks()
-            && self.find.is_none()
+            && self.find.surface.is_none()
             && !self.decision_pending(window)
             && !self.opening()
             && self.arrivals.is_none()

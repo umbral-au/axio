@@ -799,7 +799,7 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
             app.act(Command::QueueFollowUp, w, cx);
             app.act(Command::File("wave.txt".into()), w, cx);
             app.act(Command::ShowReplace, w, cx);
-            assert!(app.find.is_some() && app.replacement.is_some());
+            assert!(app.find.surface.is_some() && app.find.replacement.is_some());
             app.manage = true;
             app.fail("Long file error. ".repeat(80));
             app.tell("Edits kept. ".repeat(30));

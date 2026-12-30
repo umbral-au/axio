@@ -149,7 +149,7 @@ impl Axio {
             self.reader = owner;
             self.shown = seen;
             if matches!(
-                self.find,
+                self.find.surface,
                 Some(find::Surface::Conversation | find::Surface::Prompt)
             ) {
                 self.update_find(2);
@@ -450,7 +450,7 @@ impl Axio {
         } else if !changed {
             return;
         }
-        if self.find == Some(find::Surface::Document) {
+        if self.find.surface == Some(find::Surface::Document) {
             self.update_find(2);
         }
         cx.notify();
@@ -604,7 +604,7 @@ impl Axio {
         if self.project().chat().prompt_preview(&lower).is_some() {
             self.project_mut().chat_mut().reveal_prompt(&lower);
             self.sync_transcript();
-            self.find_box.set(query, 6, 0, "", cx);
+            self.find.field.set(query, 6, 0, "", cx);
             self.find_action(Command::ShowFind, window, cx);
             self.update_find(3);
         }
@@ -626,10 +626,10 @@ impl Axio {
             self.transcript.latest();
         }
         let ordinal = found?;
-        self.find_box.set(query, 6, 0, "", cx);
+        self.find.field.set(query, 6, 0, "", cx);
         self.find_action(Command::ShowFind, window, cx);
         if matches!(
-            self.find,
+            self.find.surface,
             Some(find::Surface::Conversation | find::Surface::Prompt)
         ) && !self.show_message(query, ordinal)
         {
@@ -888,7 +888,7 @@ impl Axio {
                             && p.selected == selected
                             && app.input.is_none()
                             && !covered
-                            && app.find.is_none()
+                            && app.find.surface.is_none()
                             && !pending;
                         // Restoring an archived row also changes a saved preference.
                         // Leaving that view withdraws the restore request.
@@ -1002,7 +1002,7 @@ impl Axio {
                     || pending
                     || app.input.is_some()
                     || covered
-                    || app.find.is_some()
+                    || app.find.surface.is_some()
                     || p.chat().agent.running()
                     || (refresh && !p.chat().can_refresh())
                     || p.chat().agent.session.as_ref() != Some(&id)
@@ -1037,7 +1037,7 @@ impl Axio {
                         return;
                     }
                     app.find_saved_prompt(&search.query, window, cx);
-                    if app.find.is_none() {
+                    if app.find.surface.is_none() {
                         app.tell("No matching question on the saved chat’s active branch.");
                     }
                 } else if latest {

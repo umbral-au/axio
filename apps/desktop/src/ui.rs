@@ -1243,10 +1243,10 @@ impl Axio {
             })
             .when_some(
                 self.project().results.as_ref().filter(|r| {
-                    self.find == Some(find::Surface::Document)
+                    self.find.surface == Some(find::Surface::Document)
                         && !self.project().review
                         && self.project().active.as_deref() == Some(r.path())
-                        && self.find_box.text() == r.query
+                        && self.find.field.text() == r.query
                 }),
                 |d, results| {
                     d.child(
@@ -1333,7 +1333,7 @@ impl Axio {
                     .key_context(
                         match (
                             self.project().review,
-                            self.find == Some(find::Surface::Document),
+                            self.find.surface == Some(find::Surface::Document),
                         ) {
                             (false, false) => "FileEditor",
                             (false, true) => "FileEditor DocumentFind",
@@ -1449,8 +1449,8 @@ impl Render for Axio {
             self.editor.prompt_height()
         };
         let mut rows = Rows {
-            find: self.find.is_some(),
-            replace: self.replacement.is_some(),
+            find: self.find.surface.is_some(),
+            replace: self.find.replacement.is_some(),
             tools: self.manage && self.index != 0,
             queue: self.index != 0 && !self.work().expanded && self.queue_row(),
             pictures: self.index != 0
@@ -1497,7 +1497,7 @@ impl Render for Axio {
             prompt,
             self.terminal_height,
         );
-        if self.work().panel && self.output.is_none() {
+        if self.work().panel && self.find.output.is_none() {
             self.resize_terminals(area, term_height, terminal_cell(cx, scale));
         }
         let p = self.project();
@@ -1696,12 +1696,12 @@ impl Render for Axio {
             .border_color(BORDER_SUBTLE)
             .when(open.is_some(), |s| s.key_context("Page"))
             .child(head)
-            .when_some(self.find, |s, surface| {
+            .when_some(self.find.surface, |s, surface| {
                 let name = match surface {
                     find::Surface::Document if p.review => "Review",
                     find::Surface::Document => "File",
                     find::Surface::Terminal => "Output",
-                    _ if self.find_pages().is_some() && self.page_find.indexed() => "All pages",
+                    _ if self.find_pages().is_some() && self.find.pages.indexed() => "All pages",
                     _ if self.find_pages().is_some() => "This page",
                     _ => "Conversation",
                 };
@@ -1726,29 +1726,32 @@ impl Render for Axio {
                             .flex_1()
                             .min_w_0()
                             .h(px(30.))
-                            .child(self.find_box.view.clone()),
+                            .child(self.find.field.view.clone()),
                     )
                     .when(document, |r| {
-                        search_filters(r, self.document_search, short, cx)
+                        search_filters(r, self.find.options, short, cx)
                     })
                     .child(
                         muted(if tight {
-                            self.find_count.replace(" of ", "/")
+                            self.find.count.replace(" of ", "/")
                         } else {
-                            self.find_count.clone()
+                            self.find.count.clone()
                         })
                         .id("find-count")
                         .role(Role::Status)
-                        .aria_label(self.find_count.clone())
+                        .aria_label(self.find.count.clone())
                         .flex_shrink_0(),
                     )
-                    .when(document && !p.review && self.replacement.is_none(), |s| {
-                        s.child(
-                            button("show-replace", "", Icon::Pen, Command::ShowReplace, cx)
-                                .when(tight, |b| b.px(px(3.)))
-                                .aria_label("Find and replace in file"),
-                        )
-                    })
+                    .when(
+                        document && !p.review && self.find.replacement.is_none(),
+                        |s| {
+                            s.child(
+                                button("show-replace", "", Icon::Pen, Command::ShowReplace, cx)
+                                    .when(tight, |b| b.px(px(3.)))
+                                    .aria_label("Find and replace in file"),
+                            )
+                        },
+                    )
                     .child(
                         button(
                             "find-prev",
@@ -1790,7 +1793,7 @@ impl Render for Axio {
                 });
                 s.child(controls)
             })
-            .when_some(self.replacement.as_ref(), |s, field| {
+            .when_some(self.find.replacement.as_ref(), |s, field| {
                 s.child(
                     row()
                         .h(fit.row)
@@ -2336,7 +2339,7 @@ impl Axio {
                 .truncate(),
             )
             .child(div().flex_1());
-        if let Some(reader) = &self.output {
+        if let Some(reader) = &self.find.output {
             let controls = row();
             #[cfg(feature = "navigation-trial")]
             let controls = controls.on_children_prepainted(runner::snapshot_controls);
@@ -2444,7 +2447,9 @@ impl Axio {
         let cell = terminal_cell(cx, self.text_size.factor());
         let origin = self.grid_origin.clone();
         let live = move |app: &Axio| {
-            app.work().panel && app.output.is_none() && app.work().terminals.current() == Some(id)
+            app.work().panel
+                && app.find.output.is_none()
+                && app.work().terminals.current() == Some(id)
         };
         let app = cx.weak_entity();
         let focus = self.terminal_focus.clone();

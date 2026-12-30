@@ -463,25 +463,25 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.act(Command::File("wave.txt".into()), w, cx);
             app.act(Command::ShowFind, w, cx);
-            assert_eq!(app.find_box.text(), "ocean");
+            assert_eq!(app.find.field.text(), "ocean");
             assert_eq!(
-                app.find_box.selection(),
+                app.find.field.selection(),
                 Some(0..5),
                 "reopening Find must select the old query before the next keystroke"
             );
             #[cfg(axio_appkit)]
             // SAFETY: the fixture owns the AppKit field on the main thread.
             unsafe {
-                axio_trial_type(app.find_box.raw.as_ptr(), false)
+                axio_trial_type(app.find.field.raw.as_ptr(), false)
             };
             #[cfg(not(axio_appkit))]
-            app.find_box.view.update(cx, |field, cx| {
+            app.find.field.view.update(cx, |field, cx| {
                 field.replace_text_in_range(None, "lagoon", w, cx);
             });
-            assert_eq!(app.find_box.text(), "lagoon");
+            assert_eq!(app.find.field.text(), "lagoon");
             app.act(Command::FindNext, w, cx);
             app.act(Command::FindNext, w, cx);
-            assert_eq!(app.find_count, "2 of 2");
+            assert_eq!(app.find.count, "2 of 2");
         })
         .unwrap();
     cx.background_executor()
@@ -490,20 +490,27 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(
-                app.find_count, "2 of 2",
+                app.find.count, "2 of 2",
                 "late typing notification undid Find Next"
             );
             app.act(Command::ShowReplace, w, cx);
-            assert_eq!(app.find_count, "2 of 2", "Replace moved the selected match");
-            app.replacement.as_ref().unwrap().set("bay", 11, 3, "", cx);
-            w.focus(&app.replacement.as_ref().unwrap().view.focus_handle(cx), cx);
+            assert_eq!(app.find.count, "2 of 2", "Replace moved the selected match");
+            app.find
+                .replacement
+                .as_ref()
+                .unwrap()
+                .set("bay", 11, 3, "", cx);
+            w.focus(
+                &app.find.replacement.as_ref().unwrap().view.focus_handle(cx),
+                cx,
+            );
             app.act(Command::ShowFind, w, cx);
-            assert_eq!(app.replacement.as_ref().unwrap().text(), "bay");
+            assert_eq!(app.find.replacement.as_ref().unwrap().text(), "bay");
             app.act(Command::ReplaceOne, w, cx);
             assert_eq!(app.document.text(), "lagoon\nx\nbay\n");
             app.focus_surface(w, cx);
             app.act(Command::FindSelection, w, cx);
-            assert_eq!(app.replacement.as_ref().unwrap().text(), "bay");
+            assert_eq!(app.find.replacement.as_ref().unwrap().text(), "bay");
             #[cfg(axio_appkit)]
             // SAFETY: use only the disposable document's undo manager.
             unsafe {
@@ -515,15 +522,16 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::File("main.rs".into()), w, cx);
             app.act(Command::ShowReplace, w, cx);
             assert_eq!(
-                app.replacement.as_ref().unwrap().text(),
+                app.find.replacement.as_ref().unwrap().text(),
                 "bay",
                 "lost the replacement while keeping its query"
             );
             app.act(Command::CloseFind, w, cx);
-            app.find_box.set("three", 6, 5, "", cx);
+            app.find.field.set("three", 6, 5, "", cx);
             app.act(Command::ShowReplace, w, cx);
-            assert!(app.replacement.as_ref().unwrap().text().is_empty());
-            app.replacement
+            assert!(app.find.replacement.as_ref().unwrap().text().is_empty());
+            app.find
+                .replacement
                 .as_ref()
                 .unwrap()
                 .set("private", 11, 7, "", cx);
@@ -534,7 +542,7 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::File("other.txt".into()), w, cx);
             app.act(Command::ShowReplace, w, cx);
             assert!(
-                app.replacement.as_ref().unwrap().text().is_empty(),
+                app.find.replacement.as_ref().unwrap().text().is_empty(),
                 "replacement text followed the query across projects"
             );
         })
