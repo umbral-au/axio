@@ -8,7 +8,8 @@ const CLAUDE_SEARCH: &[u8] =
     include_bytes!("../../../../../crates/axio-anthropic/tests/fixtures/search.sse");
 const PAUSED: &[u8] =
     include_bytes!("../../../../../crates/axio-anthropic/tests/fixtures/search-paused.sse");
-const CLAUDE_TEXT: &[u8] = include_bytes!("../../../../../crates/axio-anthropic/tests/fixtures/text.sse");
+const CLAUDE_TEXT: &[u8] =
+    include_bytes!("../../../../../crates/axio-anthropic/tests/fixtures/text.sse");
 
 /// Models with a price, so a search adds to a known cost.
 const OPENAI: &str = "openai:gpt-6.2-sol";

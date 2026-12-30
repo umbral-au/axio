@@ -22,10 +22,12 @@ const CHAT_EDIT: &[u8] =
     include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/edit-call.sse");
 const CHAT_ANSWER: &[u8] =
     include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/answer.sse");
-const CHAT_TEXT: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
+const CHAT_TEXT: &[u8] =
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
 const CHAT_THINK: &[u8] =
     include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/reasoning-call.sse");
-const MESSAGES_TEXT: &[u8] = include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
+const MESSAGES_TEXT: &[u8] =
+    include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
 
 /// Synthetic cloud keys. No test server may ever receive them.
 const OPENAI_CLOUD: &str = "sk-synthetic-cloud-openai-0123456789";
