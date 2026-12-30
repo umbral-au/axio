@@ -16,3 +16,71 @@ pub enum Command {
     WebSearch,
     GoOn(u64),
 }
+
+impl Axio {
+    pub fn run_turns(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match cmd {
+            Command::SendDecline(..) => unreachable!(),
+            Command::DeclineNote(..) => self.open_picker(crate::Command::Turns(cmd), window, cx),
+            Command::GoOn(turn) => {
+                let free = !self.decision_pending(window);
+                let agent = &mut self.project_mut().chat_mut().agent;
+                match free.then(|| agent.go_on(turn)) {
+                    Some(Ok(true)) => {
+                        let waits = agent.asks().is_some();
+                        self.tell(if waits {
+                            "This question waits for you. After it, this turn works without asking."
+                        } else {
+                            "This turn works without asking from its next question on."
+                        });
+                        self.watch_work(window, cx);
+                    }
+                    Some(Err(_)) => self.fail(
+                        "Axio couldn’t read what this turn has asked, so it still waits. Try again.",
+                    ),
+                    _ => {}
+                }
+            }
+            Command::Files(action, run) => self.turn_files(action, run, window, cx),
+            Command::Ask if self.input == Some(Field::Rename) => self.apply_title(window, cx),
+            Command::Ask if self.input.is_some() => self.cancel_field(window, cx),
+            Command::Ask if self.index == 0 => self.pick(false, window, cx),
+            // The key that sends also queues, and says when that goes out.
+            Command::Ask if self.project().chat().agent.running() => {
+                self.act(
+                    crate::Command::Prompt(prompt::Command::QueueFollowUp),
+                    window,
+                    cx,
+                );
+            }
+            Command::Ask => self.confirm_agent(window, cx),
+            Command::ReviewAction(id, request, open) => {
+                self.project_mut()
+                    .chat_mut()
+                    .agent
+                    .show_review(id, request, open);
+            }
+            Command::DecideAction(id, request, allow) => {
+                self.review_action(id, request, allow, window, cx);
+            }
+            Command::AllowInChat(id, request) => self.allow_command(id, request, window, cx),
+            Command::ForgetAllowed => {
+                self.project_mut().chat_mut().agent.forget_allowed();
+                self.tell("This chat asks before every command again.");
+            }
+            Command::Stop => {
+                if let Some(id) = self.project().chat().agent.target() {
+                    self.confirm_stop(id, window, cx);
+                } else if self.project_mut().chat_mut().pause_queue() {
+                    self.tell("Queue paused. Nothing was sent.");
+                } else if self.projects.iter().any(|p| p.work.running()) {
+                    self.tell("This chat is idle. Open Agent activity to find the running turn.");
+                } else {
+                    self.tell("No turn is running.");
+                }
+            }
+            Command::Access => self.choose_access(window, cx),
+            Command::WebSearch => self.choose_web_search(window, cx),
+        }
+    }
+}

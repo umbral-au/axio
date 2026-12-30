@@ -25,6 +25,17 @@ pub trait Act {
     }
 }
 
+/// What a part read before anything closed, for its own command.
+#[derive(Default)]
+pub struct Held {
+    /// The line and column behind a file's name in Quick open.
+    pub position: Option<(usize, usize)>,
+    /// The row in Files that had the keyboard, and whether it is a folder.
+    pub row: Option<(String, bool)>,
+    /// The words in the search of the chats.
+    pub search: Option<String>,
+}
+
 impl Command {
     /// The part that a command belongs to, once it has moved there.
     pub fn of(&self) -> Option<&dyn Act> {
