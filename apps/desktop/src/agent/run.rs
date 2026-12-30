@@ -2,13 +2,12 @@
 // file is for. Everything the app learns about a turn comes from here, so a
 // turn reads the same whether or not this app started it.
 use super::{LIMIT, Mode};
-use crate::{disk, drafts, pictures::Picture};
+use crate::{disk, pictures::Picture};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File, TryLockError},
     io::{self, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -16,6 +15,11 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+mod folder;
+
+pub use folder::data;
+use folder::{clear, folder, make, new_id, renew, runs};
 
 const FORMAT: u64 = 1;
 // Room for the longest prompt with every byte escaped.
@@ -116,85 +120,6 @@ fn about(dir: &Path) -> io::Result<About> {
 
 fn choice(seen: u64) -> String {
     format!("{{\"seen\":{seen}}}\n")
-}
-
-/// The data folder `cmd` will use, where the engine looks for its turn.
-pub fn data(cmd: &Command) -> io::Result<PathBuf> {
-    match cmd.get_envs().find(|(name, _)| *name == "AXIO_DIR") {
-        Some((_, Some(dir))) => Ok(dir.into()),
-        // A test must never reach the user's own folder.
-        _ if cfg!(test) => Err(io::Error::other("Give this engine an AXIO_DIR.")),
-        _ => drafts::data_dir(),
-    }
-}
-
-fn folder(path: &Path, mask: u32) -> io::Result<()> {
-    let meta = path.symlink_metadata()?;
-    if !meta.is_dir() {
-        let shown = path.display();
-        return Err(io::Error::other(format!(
-            "{shown} is a link or not a folder, so Axio does not use it."
-        )));
-    }
-    if drafts::private(&meta, mask) {
-        return Ok(());
-    }
-    Err(io::Error::other("Other users can open Axio's data folder."))
-}
-
-/// Where the turns are kept. The user may have moved the data folder and
-/// left a link, which the engine follows too. Nothing below it may be one.
-fn runs(data: &Path) -> io::Result<PathBuf> {
-    let data = data.canonicalize()?;
-    folder(&data, 0o022)?;
-    Ok(data.join("runs"))
-}
-
-fn make(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    return std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(path);
-    #[cfg(not(unix))]
-    fs::create_dir(path)
-}
-
-// Takes away whatever is at `path`, which damage can have made a folder.
-fn clear(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => {
-            fs::rename(path, path.with_extension(new_id()))
-        }
-        _ => Ok(()),
-    }
-}
-
-// Replaces a damaged file by which an engine sees that an app is there. The
-// engine looks for it by name. The new one is made first, so the old one stays
-// if that fails.
-//
-// Two apps that do this at once each hold a file, and only the later one has
-// the name, so the engine sees only that app. A folder in the way is moved
-// aside, and goes with the turn. Both are rare enough to leave.
-fn renew(path: &Path, make: impl FnOnce(&Path) -> io::Result<File>) -> io::Result<File> {
-    let draft = path.with_extension(new_id());
-    let made = make(&draft).and_then(|file| {
-        clear(path)?;
-        fs::rename(&draft, path)?;
-        Ok(file)
-    });
-    if made.is_err() {
-        let _ = fs::remove_file(&draft);
-    }
-    made
-}
-
-fn new_id() -> String {
-    use std::hash::{BuildHasher, Hasher, RandomState};
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    let mut hasher = RandomState::new().build_hasher();
-    hasher.write_u32(std::process::id());
-    format!("{millis:012x}-{:016x}", hasher.finish())
 }
 
 /// A turn's folder, which this app follows while it holds this.

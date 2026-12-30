@@ -2,6 +2,8 @@ use super::super::Agent;
 use super::super::tests::{left_behind, whole_turn};
 use super::*;
 use crate::project::fixture;
+#[cfg(unix)]
+use std::process::Command;
 use std::time::Instant;
 
 fn about(mode: Mode) -> About {
