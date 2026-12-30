@@ -58,6 +58,12 @@ impl Drop for Store {
     }
 }
 
+/// Whether the file was read, but makes no sense.
+pub(crate) fn damaged(error: &io::Error) -> bool {
+    use io::ErrorKind::{InvalidData, UnexpectedEof};
+    matches!(error.kind(), InvalidData | UnexpectedEof)
+}
+
 impl Store {
     pub(crate) fn lock_at(data: &Path, root: &Path, location: Location) -> io::Result<Self> {
         let mut dir = location.path(data, root);
@@ -130,7 +136,15 @@ impl Store {
         if let Some(doc) = &doc
             && (doc["version"] != 1 || doc["project"] != self.id())
         {
-            return Err(reject());
+            // Only a file that says so is from a newer Axio or another
+            // project. Without that it is damaged.
+            let newer = doc["version"].as_f64().is_some_and(|version| version > 1.0);
+            let project = doc["project"].as_str();
+            let theirs = project.is_some_and(|project| project != self.id());
+            return Err(match newer || theirs {
+                true => io::Error::new(io::ErrorKind::Unsupported, reject()),
+                false => io::Error::new(io::ErrorKind::InvalidData, reject()),
+            });
         }
         Ok(doc)
     }
@@ -151,8 +165,11 @@ impl Store {
         if raw.len() as u64 != meta.len() {
             return Err(reject());
         }
+        // It was read whole. If Windows can't open it, it is damaged, like text
+        // that is no document.
         #[cfg(windows)]
-        let raw = windows::protect(raw, false)?;
+        let raw = windows::protect(raw, false)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         Ok(Some(serde_json::from_slice(&raw)?))
     }
 

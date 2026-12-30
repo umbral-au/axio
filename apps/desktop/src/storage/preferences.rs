@@ -118,9 +118,9 @@ impl crate::Axio {
         let result = data_dir().and_then(|data| {
             if reset {
                 save(&data, None)?;
-                self.last_choice = Default::default();
+                self.agents.last = Default::default();
                 self.forget_notifications();
-                last_choice::save(&data, &self.last_choice)?;
+                last_choice::clear(&data)?;
                 return notifications::save(None, true).map_err(|_| reject());
             }
             // A build without conversations preserves their saved choices.

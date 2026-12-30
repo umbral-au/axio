@@ -162,7 +162,8 @@ The driver quotes the first visible line of the message or settings
 summary once, even if a helper repeats it. The `agent.notice` has at
 most 200 characters including the label. It drops incomplete words so
 the filter never gets part of a credential. After five distinct
-warnings in a turn, one more line says if Codex sent others. Desktop shows
+warnings in a turn, Axio adds a notice of its own if Codex sent others.
+Desktop recognises this summary by its text in older records. It shows
 each notice as plain text beside the reply. It never becomes a request,
 part of the answer or a message in the chat log. Axio marks its own
 notices with `axio: true` so a flood of retries cannot hide what it
@@ -216,6 +217,19 @@ install it. A launcher whose program Axio cannot find has the state
 launchers, in the
 home folder and for at most 10 seconds each. It reads a launcher or a script
 to see what that starts, but no file with an agent's account or settings.
+
+In the [Desktop trial](../../apps/desktop/tests/window/agent_choice.rs),
+opening the model list or choosing Check again asks the CLI for these lines
+in the background. Desktop allows 45 seconds for launchers, the version
+and sign-in checks, and startup. If a launcher cannot find the program
+or a link cannot be followed, the list shows what the CLI suggests.
+A refresh keeps the search and follows the selected
+agent only while its action stays the same. Sign in opens a new terminal and
+types a fixed command without pressing Return. The user can edit the command
+before running it. The shell looks up the program in its own search path.
+Desktop keeps the last agent beside the last Axio model. It leaves a newer
+file or one it could not read in full alone. The regular window still uses
+only the Axio model and offers no other agents.
 
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a

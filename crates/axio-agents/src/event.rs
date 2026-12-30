@@ -60,6 +60,8 @@ pub enum Event {
     Limit(Limit),
     /// Something the person should know, in one line.
     Notice(Raw),
+    /// The driver left out more warnings after the first five.
+    MoreWarnings,
     /// What came of a [`Command::Send`](crate::Command::Send) or a
     /// [`Command::Steer`](crate::Command::Steer), by the id it was given.
     /// Comes once for each, before the end of the turn.

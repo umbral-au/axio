@@ -57,6 +57,14 @@ async fn preview(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+// Ctrl-Return reviews the changes. A second, distinct tap applies them.
+async fn apply(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    cx.background_executor()
+        .timer(std::time::Duration::from_millis(120))
+        .await;
+    list_key(handle, cx, "enter");
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let root = handle
         .update(cx, |app, w, cx| {
@@ -92,7 +100,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     preview(handle, cx).await;
     list_key(handle, cx, review);
     std::fs::write(root.join(TWO), "other process").unwrap();
-    list_key(handle, cx, "enter");
+    apply(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
             assert!(app.picker.is_none());
@@ -143,7 +151,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     list_key(handle, cx, review);
-    list_key(handle, cx, "enter");
+    apply(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_none());

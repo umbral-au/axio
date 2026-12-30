@@ -163,10 +163,13 @@ Axio can run another coding agent on your computer, such as Claude Code or
 Codex. Desktop cannot start such a turn yet. It shows one that runs in a
 chat, also after you quit and open Axio again.
 
+Axio turns off your Claude Code hooks in every mode, because a hook could
+allow something without asking you. Your organisation’s managed hooks can
+still run. Axio skips the project’s Claude Code settings.
+
 In **Read only**, Claude Code gets no commands, edits, helpers, external
 tool servers, web search or web fetch. Claude Code keeps to these limits
-itself. Axio turns off your hooks and skips project settings. Your
-organisation’s managed hooks can still run.
+itself.
 
 Codex warnings, including warnings about settings, appear in quotes beside
 the reply. Axio shows up to five different warnings and says if more came.

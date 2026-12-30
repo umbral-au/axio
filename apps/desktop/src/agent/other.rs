@@ -728,7 +728,7 @@ impl Answer {
             let failure = Failure {
                 cause: line(&v["cause"]),
                 error: one_line(&self.error, LINE),
-                next: line(&v["next"]),
+                next: crate::agents::quoted_commands(&line(&v["next"])),
             };
             self.other_mut().failure = Some(failure);
         }

@@ -3593,6 +3593,23 @@ fn web_search_ends_when_another_model_pays_for_it_in_another_way() {
 }
 
 #[test]
+fn the_web_search_of_axio_ends_when_another_agent_takes_the_chat() {
+    for model in [None, Some("openai:gpt-tide")] {
+        let mut agent = Agent::default();
+        agent.choice.model = model.map(str::to_owned);
+        agent.set_web_search(true);
+        let old = agent.choice.clone();
+        agent.choice.agent = Some(crate::agents::Other {
+            id: "reef-1".into(),
+            name: "Reef agent".into(),
+        });
+        assert!(agent.chose_model(&old) && !agent.web_search());
+        assert!(!agent.offers_web_search());
+        assert!(!agent.chose_model(&old), "it says so once");
+    }
+}
+
+#[test]
 fn web_search_belongs_to_one_chat_and_ends_with_work_without_asking() {
     let mut p = crate::Project::default();
     let agent = &mut p.chat_mut().agent;
