@@ -665,6 +665,13 @@ run and about macOS. Linux and Windows stay the required checks.
   list. The label `full` adds everything. No label removes a check. Someone
   can also run the same checks on a Mac at the same commit and say so in
   the pull request. The window trials on the Mac may come after the merge.
+- **Dependencies built once.** On Linux and Windows the run after a merge
+  saves the outside packages that it built for Desktop, and pull requests
+  start from them. Axio's own packages are taken out before saving and
+  again before use. The key names the system image, the compilers, the
+  lockfiles, the profiles, features and flags, and only an exact match
+  counts. A pull request saves nothing. The run after a merge, the daily
+  run, the rehearsal and the release build everything new.
 - **Risk that stays.** A fault that only a Mac shows can reach `main` with
   an ordinary change. The run after the merge finds it, and repairing
   `main` comes before other work. A release cannot be drafted with it.

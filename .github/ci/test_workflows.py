@@ -48,8 +48,104 @@ def evaluate(expression, **values):
     return eval(python.replace("&&", "and").replace("||", "or"), {"__builtins__": {}})
 
 
+PULL = dict(github_event_name="pull_request", github_ref="refs/pull/7/merge")
+MERGED = dict(github_event_name="push", github_ref="refs/heads/main")
+UNCACHED = [dict(MERGED, github_event_name=event) for event in ("schedule", "workflow_dispatch")]
+
+
+def cache_faults(texts):
+    """Where the workflows break the rule for the cache of built dependencies.
+
+    Only the run after a merge saves it, from a build that started with nothing.
+    Only pull requests read it. The daily run, the rehearsal and the release do
+    neither. Axio's own packages are taken out before saving and before use.
+    """
+    faults = []
+    for file, text in texts.items():
+        text = re.sub(r"(?m)^\s*#.*$", "", text)
+        if re.search(r"(?m)^\s+(- )?cache\S*:|restore-keys|rust-cache|sccache", text):
+            faults.append(f"{file}: another kind of cache")
+        for job, lines in jobs(text).items():
+            # Anchors stand for the step they name.
+            steps = re.split(r"(?m)^      - ", lines.split("    steps:\n", 1)[-1])[1:]
+            for i, part in enumerate(steps):
+                action = re.search(r"uses: (actions/cache\S*)@", part)
+                if not action:
+                    continue
+                where = f"{file}, {job}"
+                known = dict(steps_fetch_outcome="success", steps_key_outcome="success")
+                when = re.search(r"(?m)^        if: (?:\$\{\{ )?(.+?)(?: \}\})?$", part)
+                when = when[1].replace("!cancelled()", "'yes'") if when else "'yes'"
+                runs = [name for name, event in (
+                    ("pull", PULL), ("fork", dict(PULL, github_event_pull_request_head_repo_fork="1")),
+                    ("merged", MERGED), ("branch", dict(MERGED, github_ref="refs/heads/other")),
+                    ("daily", UNCACHED[0]), ("hand, rehearsal or release", UNCACHED[1]),
+                ) if evaluate(when, **known, **event)]
+                allowed = {"actions/cache/restore": ["pull", "fork"],
+                           "actions/cache/save": ["merged"]}.get(action[1])
+                if file != "desktop.yml" or runs != allowed:
+                    faults.append(f"{where}: {action[1]} on {runs}")
+                if "path: ${{ env.CARGO_TARGET_DIR }}\n" not in part + "\n":
+                    faults.append(f"{where}: another folder")
+                if "key: ${{ steps.key.outputs.key }}\n" not in part + "\n":
+                    faults.append(f"{where}: another key")
+                saving = action[1].endswith("save")
+                beside = steps[i - 1] if saving else (steps + [""])[i + 1]
+                script = "dependencies.py strip" if saving else "dependencies.py use"
+                if script not in beside or "        if:" not in beside or (
+                        re.search(r"        if: .*", beside)[0] != re.search(r"        if: .*", part)[0]):
+                    faults.append(f"{where}: Axio's own packages are left in")
+    return faults
+
+
 class WorkflowTests(unittest.TestCase):
-    def test_workflows_are_pinned_uncached_and_only_the_release_job_writes(self):
+    def test_only_merges_save_the_built_dependencies_and_only_pull_requests_read_them(self):
+        texts = {path.name: workflow(path.name) for path in WORKFLOWS.iterdir()}
+        self.assertEqual(cache_faults(texts), [])
+        desktop = texts["desktop.yml"]
+        self.assertEqual(desktop.count("actions/cache/restore@"), 1)
+        self.assertEqual(desktop.count("actions/cache/save@"), 1)
+        parts = jobs(desktop)
+        self.assertIn("actions/cache/restore@", parts["tests"])
+        self.assertIn("actions/cache/save@", parts["tests"])
+        for name in ("key", "restore", "use"):
+            self.assertIn(f"      - &{name}\n", parts["tests"])
+            self.assertIn(f"      - *{name}\n", parts["window"])
+        for name in ("mac-tests", "mac-window", "verdict"):
+            self.assertNotRegex(parts[name], r"actions/cache|\*restore|dependencies\.py")
+
+    def test_every_way_around_the_cache_rule_is_noticed(self):
+        texts = {path.name: workflow(path.name) for path in WORKFLOWS.iterdir()}
+        restore = "github.event_name == 'pull_request'"
+        save = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        step = ("      - uses: actions/cache@" + "0" * 40 + "\n        with:\n"
+                "          path: ${{ env.CARGO_TARGET_DIR }}\n"
+                "          key: ${{ steps.key.outputs.key }}\n")
+
+        def changed(file, old, new):
+            self.assertIn(old, texts[file])
+            return cache_faults({**texts, file: texts[file].replace(old, new)})
+
+        for file in ("release.yml", "rehearse.yml", "ci.yml", "resume.yml"):
+            with self.subTest("a cache in " + file):
+                self.assertTrue(changed(file, "    steps:\n", "    steps:\n" + step))
+        for why, old, new in (
+            ("a save on a pull request", save, restore),
+            ("a save on any branch", save, "github.event_name == 'push'"),
+            ("a save by hand", save, "github.ref == 'refs/heads/main'"),
+            ("the daily run and the release read it", restore, "github.event_name != 'push'"),
+            ("one action that also saves", "actions/cache/restore@", "actions/cache@"),
+            ("our own packages are saved", "dependencies.py strip", "dependencies.py key"),
+            ("our own packages are used", "dependencies.py use", "dependencies.py key"),
+            ("an older cache that nearly fits", "          key: ${{ steps.key.outputs.key }}\n",
+             "          key: ${{ steps.key.outputs.key }}\n          restore-keys: dependencies-\n"),
+            ("a fixed key", "key: ${{ steps.key.outputs.key }}", "key: dependencies"),
+            ("another folder", "path: ${{ env.CARGO_TARGET_DIR }}", "path: ~/.cargo"),
+        ):
+            with self.subTest(why):
+                self.assertTrue(changed("desktop.yml", old, new))
+
+    def test_workflows_are_pinned_and_only_the_release_job_writes(self):
         self.assertEqual({p.name for p in WORKFLOWS.iterdir()},
                          {"ci.yml", "desktop.yml", "full.yml", "resume.yml", "rehearse.yml",
                           "release.yml"})
@@ -67,8 +163,6 @@ class WorkflowTests(unittest.TestCase):
                     self.assertRegex(action, r"@[0-9a-f]{40}$")
             self.assertNotIn("secrets", text)
             self.assertEqual(text.count("actions/checkout@"), text.count("persist-credentials: false"))
-            self.assertNotIn("actions/cache", text)
-            self.assertNotRegex(text, r"(?m)^\s+cache:")
             self.assertNotIn("pull_request_target", text)
 
     def test_pr_checks_keep_their_names_and_only_linux_checks_docs(self):

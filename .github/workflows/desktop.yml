@@ -59,6 +59,30 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           ./desktop/fetch.sh
+      # Pull requests start from the outside packages that the last run on main
+      # built. That run, the daily one, the rehearsal and the release start from
+      # nothing. GitHub keeps what a pull request saves away from main.
+      - &key
+        name: Name the built dependencies
+        id: key
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+        run: python3 -B .github/ci/dependencies.py key
+      - &restore
+        name: Fetch the built dependencies
+        id: restore
+        if: ${{ !cancelled() && steps.key.outcome == 'success' && github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
+        with:
+          path: ${{ env.CARGO_TARGET_DIR }}
+          key: ${{ steps.key.outputs.key }}
+      - &use
+        name: Take out anything but dependencies
+        if: ${{ !cancelled() && steps.key.outcome == 'success' && github.event_name == 'pull_request' }}
+        env:
+          HIT: ${{ steps.restore.outputs.cache-hit }}
+        run: python3 -B .github/ci/dependencies.py use
       - name: Build and test native desktop and offline voice paths
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         run: |
@@ -69,6 +93,15 @@ jobs:
             export AXIO_SPEEXDSP AXIO_SDL2
           fi
           ./desktop/check.sh --voice-local
+      - name: Keep only the dependencies
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: python3 -B .github/ci/dependencies.py strip
+      - name: Save the built dependencies
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CARGO_TARGET_DIR }}
+          key: ${{ steps.key.outputs.key }}
 
   # Neither host has a GPU. Linux draws with Mesa's Vulkan software renderer
   # under Xvfb. Windows draws with the Direct3D 11 software adapter that it
@@ -96,6 +129,9 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           ./desktop/fetch.sh
+      - *key
+      - *restore
+      - *use
       - name: Drive the app in a real window
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         timeout-minutes: 25

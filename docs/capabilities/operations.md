@@ -96,7 +96,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 - **Behaviour.** A test compares the commands in the local check script
   with those in the workflow. Workflow changes need a maintainer's
   review. Instruction and documentation files have size limits checked
-  in CI. Tests keep every action pinned to a commit and require read-only permissions and no cache.
+  in CI. Tests keep every action pinned to a commit and require read-only permissions.
+  They allow one cache, of built outside packages for Desktop, which only
+  the run after a merge saves and only pull requests read.
 - **Scope.** Workflow files, local check scripts and instruction files.
 - **Depends on.** OPS-001
 - **Acceptance.**
@@ -105,7 +107,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   2. A workflow change cannot merge without a maintainer's approval.
   3. An instruction file over its size limit fails CI.
   4. A workflow file outside the guards, an action not pinned to a
-     commit, a cache or any write permission fails CI.
+     commit, any other cache or any write permission fails CI.
 - **Verification.** Unit test and manual review.
 - **Stage.** 04 · **Status.** Partially implemented. Statements 1 and 4 hold.
   `test_local_and_hosted_rust_checks_match` compares the Cargo commands.

@@ -251,6 +251,13 @@ newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.
 
+On Linux and Windows a Desktop pull request starts from the outside
+packages that such a run built, if the system image, lockfiles and build
+settings are the same. If not, it builds them itself and takes longer.
+[dependencies.py](.github/ci/dependencies.py) names what counts and takes
+out Axio's own packages. Only the run after a merge saves them, and
+releases never use them.
+
 For documentation alone, classification
 compares the PR merge commit against its first parent. Only regular
 Markdown outside code, test, build and fixture folders qualifies.
