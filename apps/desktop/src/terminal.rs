@@ -1,12 +1,19 @@
 //! The terminal of a project. `session` holds a shell's process and its screen.
 //! Its private parts start and end programs, so nothing else is written there.
+mod click;
 mod commands;
+mod panes;
 mod session;
 mod tabs;
+mod view;
 use super::*;
+pub(crate) use click::{Frame, TerminalPress};
+use panes::split_width;
 pub use session::*;
 pub use tabs::Terminals;
 pub(crate) use tabs::terminal_label;
+use view::terminal_line;
+pub(crate) use view::{grid_size, terminal_cell};
 use work::Work;
 
 #[derive(Clone)]
