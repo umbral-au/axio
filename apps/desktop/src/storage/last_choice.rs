@@ -175,7 +175,7 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             save(&base, &choice).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0)).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
             // Whoever may read everything finds a whole file here.
             if fs::read(&path).is_err() {
                 stays("unreadable");

@@ -134,7 +134,7 @@ fn a_version_or_command_that_would_not_show_as_it_is_is_left_out() {
         doc["sign_in"] = json!(words);
         let agent = Found::read(&doc.to_string()).unwrap();
         assert_eq!(agent.can_sign_in, id != "reef");
-        assert_eq!(agent.agent.sign_in(), Some(words).filter(|_| id != "reef"));
+        assert_eq!(agent.agent.sign_in(), (id != "reef").then_some(words));
     }
     doc["id"] = json!("codex");
     for typed in [
