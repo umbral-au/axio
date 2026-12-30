@@ -42,7 +42,17 @@ impl Chat {
     }
 
     fn for_another(&self) -> Option<&'static str> {
-        let item = self.follow_ups.front()?;
+        self.other_recipient(0)
+    }
+
+    pub fn queued_for(&self, index: usize) -> Option<String> {
+        let intended = self.other_recipient(index)?;
+        let chosen = self.agent.choice.agent.as_ref().map_or("Axio", |a| &a.name);
+        Some(format!("For {intended} · Chat uses {chosen}"))
+    }
+
+    fn other_recipient(&self, index: usize) -> Option<&'static str> {
+        let item = self.follow_ups.get(index)?;
         let selected = self.agent.choice.agent.as_ref().map(|a| &a.id);
         if item.agent.as_ref() == selected {
             return None;

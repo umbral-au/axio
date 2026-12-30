@@ -240,11 +240,7 @@ impl Axio {
                 let empty = p.chat().note.is_empty();
                 let state = p.chat().queue_state();
                 let narrow = width < px(285. + 240. * self.text_size.factor());
-                let summary = if p.allows_turn(agent::Mode::ReadOnly) {
-                    "Read only available"
-                } else {
-                    "Draft kept"
-                };
+                let summary = waiting_draft(p);
                 s.child(
                     row()
                         .pl(px(8.))
@@ -393,4 +389,22 @@ fn short_transcripts_drop_the_empty_greeting_before_it_clips() {
     assert_eq!(greeting(px(150.), false, 1.5), (false, false));
     assert_eq!(greeting(px(210.), false, 1.5), (true, false));
     assert_eq!(greeting(px(310.), false, 1.5), (true, true));
+}
+
+fn waiting_draft(p: &crate::project::Project) -> &'static str {
+    if p.chat().agent.choice.agent.is_none() && p.allows_turn(agent::Mode::ReadOnly) {
+        "Read only available"
+    } else {
+        "Draft kept"
+    }
+}
+
+#[test]
+fn a_kept_draft_does_not_offer_read_only_to_codex() {
+    let data = crate::project::fixture();
+    let mut p = crate::project::Project::open(&data).unwrap();
+    assert_eq!(waiting_draft(&p), "Read only available");
+    p.chat_mut().agent.choice.agent =
+        Some(crate::agents::tests::found("codex", "Codex", "ready").agent);
+    assert_eq!(waiting_draft(&p), "Draft kept");
 }
