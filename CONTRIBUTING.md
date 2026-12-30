@@ -290,13 +290,13 @@ If you expect a difference in shared code, such as timing, paths or the
 size of a window, or change a workflow's job on the Mac, add the label
 `full`.
 
-Three tests keep the lists complete. [One](.github/ci/test_sources.py) fails
+The classifier itself finds the engine files that Desktop reads, before and
+after the change, so no list names them. Two tests keep the other lists
+complete. [One](.github/ci/test_sources.py) fails
 when code that deletes, overwrites, renames, starts or ends something is
 on no list. Add the file to `RISKY` if a Mac does it in its own way, to the
 test's `SAME_ON_A_MAC` if not, or to its `EXCEPTIONS` with the reason why it
-is not risky. [The other](.github/ci/test_changes.py) fails
-when Desktop reads an engine file that is not listed as shared, or a
-listed file is no longer read. A third in the same file fails when code
+is not risky. [The other](.github/ci/test_changes.py) fails when code
 for local voice is in a file that no list names.
 
 A label only adds checks. `full` starts the missing ones at once and

@@ -185,6 +185,8 @@ class AreaTests(unittest.TestCase):
                                      changes.refusal(file) is None)
 
     def test_an_engine_file_that_desktop_reads_needs_both(self):
+        # What classify finds in Git is what the files here say.
+        self.assertEqual(changes.read_by_desktop("HEAD", ROOT), self.shared)
         self.assertGreater(len(self.shared), 5)
         for path in self.shared:
             with self.subTest(path=path):
