@@ -113,7 +113,7 @@ impl Axio {
     /// Whether Return sends from the box on screen. The scratchpad has nobody
     /// to send to, and with the local voice controls few drafts may go.
     fn return_sends(&self) -> bool {
-        self.index != 0 && !self.local_composer() && !self.send_key.new_line
+        sends_from(self.index, self.local_composer(), self.send_key.new_line)
     }
 
     /// Goes before the draft of the chat on screen is put in the box.
@@ -247,14 +247,22 @@ impl Axio {
 
     pub(crate) fn toggle_return_key(&mut self) {
         self.send_key.new_line = !self.send_key.new_line;
-        let Names {
-            send, line, always, ..
-        } = names();
-        self.tell(if self.send_key.new_line {
-            format!("{send} makes a new line. {always} sends.")
-        } else {
-            format!("{send} sends. {line} makes a new line.")
-        });
+        self.tell(switched(self.send_key.new_line));
+    }
+}
+
+fn sends_from(project: usize, local_voice: bool, new_line: bool) -> bool {
+    project != 0 && !local_voice && !new_line
+}
+
+fn switched(new_line: bool) -> String {
+    let Names {
+        send, line, always, ..
+    } = names();
+    if new_line {
+        format!("{send} makes a new line. {always} sends. Save preferences to keep this.")
+    } else {
+        format!("{send} sends. {line} makes a new line. Save preferences to keep this.")
     }
 }
 
@@ -546,6 +554,22 @@ mod tests {
             starts(&key, &shore, true, true),
             "a chat of another project"
         );
+    }
+
+    #[test]
+    fn return_never_sends_from_the_scratchpad() {
+        assert!(sends_from(1, false, false));
+        assert!(!sends_from(0, false, false), "the scratchpad");
+        assert!(!sends_from(1, true, false), "the local voice controls");
+        assert!(!sends_from(1, false, true), "against the setting");
+    }
+
+    #[test]
+    fn the_switch_says_how_to_keep_the_choice() {
+        for new_line in [true, false] {
+            let said = switched(new_line);
+            assert!(said.ends_with("Save preferences to keep this."), "{said}");
+        }
     }
 
     #[test]
