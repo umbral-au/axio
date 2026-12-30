@@ -34,30 +34,51 @@ pub(crate) struct Program {
 pub(super) fn for_turn(name: &str, project: &Path) -> Option<Program> {
     let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
     let exclude = home.is_none_or(|home| !home.starts_with(project));
-    find(name, exclude.then_some(project))
+    find(name, exclude.then_some(project)).ok()
+}
+
+pub(crate) enum Missing {
+    NotInstalled,
+    InsideProject,
 }
 
 /// The first executable on an absolute search path outside `project`.
-pub(crate) fn find(name: &str, project: Option<&Path>) -> Option<Program> {
+pub(crate) fn find(name: &str, project: Option<&Path>) -> Result<Program, Missing> {
     let ends: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd"]
     } else {
         &[""]
     };
     let project = project::Project::new(project);
-    let entries: Vec<_> = std::env::split_paths(&std::env::var_os("PATH")?)
-        .filter(|entry| entry.is_absolute() && entry.is_dir() && project.outside(entry))
-        .collect();
-    let path = entries
-        .iter()
-        .flat_map(|entry| {
-            ends.iter()
-                .map(move |end| entry.join(format!("{name}{end}")))
-        })
-        .find(|program| executable(program) && project.outside(program))?;
-    Some(Program {
-        path,
-        search: std::env::join_paths(entries).ok()?,
+    let search = std::env::var_os("PATH").ok_or(Missing::NotInstalled)?;
+    let mut entries = Vec::new();
+    let mut found = None;
+    let mut missing = Missing::NotInstalled;
+    for entry in std::env::split_paths(&search).filter(|p| p.is_absolute() && p.is_dir()) {
+        let outside = project.outside(&entry);
+        if found.is_none() {
+            for end in ends {
+                let path = entry.join(format!("{name}{end}"));
+                let runnable = executable(&path);
+                if !runnable && !path.is_symlink() {
+                    continue;
+                }
+                // An unresolved link cannot establish that the agent is outside.
+                if !outside || !project.outside(&path) {
+                    missing = Missing::InsideProject;
+                } else if runnable {
+                    found = Some(path);
+                    break;
+                }
+            }
+        }
+        if outside {
+            entries.push(entry);
+        }
+    }
+    Ok(Program {
+        path: found.ok_or(missing)?,
+        search: std::env::join_paths(entries).map_err(|_| Missing::NotInstalled)?,
     })
 }
 

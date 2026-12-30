@@ -58,8 +58,8 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let command = agent.version_command().program;
     // Desktop names the program by its path in text.
     let found = program::find(command, Some(project));
-    let inside = found.is_none() && program::find(command, None).is_some();
-    let program = found.filter(|it| it.path.to_str().is_some());
+    let inside = matches!(found, Err(program::Missing::InsideProject));
+    let program = found.ok().filter(|it| it.path.to_str().is_some());
     let (version, sign_in) = match &program {
         None => (None, SignIn::Unknown),
         Some(program) => ask(runtime, agent, program),

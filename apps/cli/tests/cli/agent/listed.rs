@@ -372,9 +372,23 @@ fn listing_accepts_a_short_link_outside_and_stops_at_a_long_chain() {
         last = next;
     }
     symlink(last, front.join("codex")).unwrap();
-    quiet(&w, &["agents", "--json"])
+    let shown = ok(&quiet(&w, &["agents", "--json"])
         .env("PATH", &front)
         .output()
-        .unwrap();
+        .unwrap());
     assert!(!w.0.join("asked").exists());
+    let row: Value = serde_json::from_str(shown.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(row["state"], "inside_project");
+}
+
+#[cfg(unix)]
+#[test]
+fn unresolved_agent_links_count_as_inside_the_project() {
+    use std::os::unix::fs::symlink;
+    let w = Workspace::new();
+    let bin = w.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    symlink("missing", bin.join("claude")).unwrap();
+    symlink("codex", bin.join("codex")).unwrap();
+    none_asked(&w, &bin, &w.0, &["claude", "codex"]);
 }
