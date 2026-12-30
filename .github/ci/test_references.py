@@ -56,6 +56,14 @@ class Documents(unittest.TestCase):
                     target = Path(posixpath.normpath(target.as_posix()))
                     self.check_link(path, target, unquote(url.fragment))
 
+    def test_the_manual_check_reports_each_missing_path_and_line(self):
+        from references import missing_paths
+        example = "A `src/old.rs` file.\n`src/*.rs` and `desktop/drafts`.\nSee `tests/old.rs`."
+        self.assertEqual(list(missing_paths(Path("guide.md"), example)), [
+            "guide.md:1: Update the missing path src/old.rs.",
+            "guide.md:3: Update the missing path tests/old.rs.",
+        ])
+
     def test_paths_in_prose(self):
         # Only literal repository paths. Leave out commands, line numbers,
         # patterns, example projects, build output and proposals for new crates.
