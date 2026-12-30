@@ -425,7 +425,8 @@ impl Axio {
         match result {
             Ok(()) => {
                 self.follow_reply();
-                self.leave_card(window, cx);
+                self.answered((run, request), cx);
+                self.leave_card((run, request), window, cx);
             }
             Err(problem) => self.fail(problem),
         }

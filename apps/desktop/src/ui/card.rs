@@ -7,6 +7,8 @@ pub(crate) struct Card {
     /// The row of buttons, which has no Tab stop of its own.
     pub(crate) buttons: gpui::FocusHandle,
     last: Last<gpui::FocusHandle>,
+    /// The request that somebody answered last with a whole click.
+    clicked: Option<Request>,
 }
 
 /// The turn and the request that it asked with.
@@ -21,7 +23,7 @@ struct Last<Control> {
 }
 
 impl<Control: PartialEq> Last<Control> {
-    /// Whether the keyboard is on a control of the card whose request is gone,
+    /// The request that is gone while the keyboard is on a control for it,
     /// also if another one took its place. `on` is that control, and
     /// `returns` tells to which one the keyboard may still come back.
     fn left(
@@ -29,16 +31,16 @@ impl<Control: PartialEq> Last<Control> {
         now: Option<Request>,
         on: Option<Control>,
         returns: impl Fn(&Control) -> bool,
-    ) -> bool {
+    ) -> Option<Request> {
         let shown = std::mem::replace(&mut self.asked, now);
         let Some(on) = on else {
             self.on.take_if(|(control, _)| !returns(control));
-            return false;
+            return None;
         };
         let before = self.on.take_if(|(control, _)| *control == on);
         let asked = before.map(|(_, asked)| asked).or(shown).or(now);
         self.on = now.filter(|now| asked == Some(*now)).map(|now| (on, now));
-        asked.is_some() && self.on.is_none()
+        asked.filter(|_| self.on.is_none())
     }
 
     /// The keyboard may be on this control since the last draw, and about to
@@ -49,11 +51,10 @@ impl<Control: PartialEq> Last<Control> {
         }
     }
 
-    /// Whether this control was one of the card. It is gone now.
-    fn lost(&mut self, control: Option<Control>) -> bool {
-        self.on
-            .take_if(|(on, _)| control.as_ref() == Some(on))
-            .is_some()
+    /// The request that this control of the card was for. It is gone now.
+    fn lost(&mut self, control: Option<Control>) -> Option<Request> {
+        let lost = self.on.take_if(|(on, _)| control.as_ref() == Some(on));
+        lost.map(|(_, asked)| asked)
     }
 }
 
@@ -66,6 +67,7 @@ impl Card {
                 asked: None,
                 on: None,
             },
+            clicked: None,
         }
     }
 }
@@ -102,8 +104,8 @@ impl Axio {
         let asks = window.has_active_prompt();
         let returns = |control: &gpui::FocusHandle| asks || front.contains(&Some(control));
         let on = self.on_card(window, cx);
-        if self.card.last.left(now, on, returns) {
-            self.leave_card(window, cx);
+        if let Some(request) = self.card.last.left(now, on, returns) {
+            self.leave_card(request, window, cx);
         }
     }
 
@@ -127,19 +129,25 @@ impl Axio {
     /// that was a control of the card, and then takes it to a safe place.
     pub(crate) fn lost_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let lost = self.card.last.lost(window.focused(cx));
-        if lost {
-            self.leave_card(window, cx);
+        if let Some(request) = lost {
+            self.leave_card(request, window, cx);
         }
-        lost
+        lost.is_some()
     }
 
-    /// Whoever clicks goes on writing the message, if it is on screen. After a
-    /// key the next one must do nothing. An open file or the terminal is never
-    /// the next place.
-    pub(crate) fn leave_card(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Goes right after an answer that the agent gets. A click that answered
+    /// nothing, such as one on Cancel, must not count as one.
+    pub(crate) fn answered(&mut self, request: Request, cx: &App) {
+        self.card.clicked = question::clicked(cx).then_some(request);
+    }
+
+    /// Whoever answers this request with a click goes on writing the message,
+    /// if it is on screen. After anything else the next key must do nothing. An
+    /// open file or the terminal is never the next place.
+    pub(crate) fn leave_card(&self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         if self.page.is_some() {
             self.focus_surface(window, cx);
-        } else if question::clicked(cx) && self.has_chat(window) {
+        } else if self.card.clicked == Some(request) && self.has_chat(window) {
             self.focus_editor(window, cx);
             // The key that comes next can be looked at before a frame tells
             // that the keyboard is there.
@@ -180,16 +188,16 @@ mod tests {
         for now in OTHERS {
             for before in [None, Some('a'), Some('b')] {
                 let mut last = at(before);
-                assert!(last.left(now, Some('a'), |_| false), "{before:?} {now:?}");
+                let left = last.left(now, Some('a'), |_| false);
+                assert_eq!(left, ONE, "{before:?} {now:?}");
                 assert_eq!((last.asked, last.on), (now, None));
             }
-            assert!(
-                !at(Some('a')).left(now, None, |_| false),
-                "it was elsewhere"
-            );
+            let left = at(Some('a')).left(now, None, |_| false);
+            assert_eq!(left, None, "it was elsewhere");
         }
         let mut last = at(None);
-        assert!(!last.left(ONE, Some('a'), |_| false), "it is still there");
+        let left = last.left(ONE, Some('a'), |_| false);
+        assert_eq!(left, None, "it is still there");
         assert_eq!(last.on, Some('a').zip(ONE));
         // The controls of a chat without a request keep the keyboard, also
         // when one comes.
@@ -197,8 +205,8 @@ mod tests {
             asked: None,
             on: None,
         };
-        assert!(!last.left(None, Some('a'), |_| false));
-        assert!(!last.left(ONE, Some('a'), |_| false));
+        assert_eq!(last.left(None, Some('a'), |_| false), None);
+        assert_eq!(last.left(ONE, Some('a'), |_| false), None);
         assert_eq!(last.on, Some('a').zip(ONE));
     }
 
@@ -208,13 +216,13 @@ mod tests {
             let mut last = at(Some('a'));
             // A list is in front while the request goes, for a few draws.
             for _ in 0..3 {
-                assert!(!last.left(now, None, |control| *control == 'a'));
+                assert_eq!(last.left(now, None, |control| *control == 'a'), None);
             }
             let mut gone = at(Some('a'));
-            assert!(!gone.left(now, None, |control| *control == 'a'));
-            assert!(last.left(now, Some('a'), |_| false), "{now:?}");
-            assert!(!gone.lost(Some('b')) && gone.lost(Some('a')));
-            assert!(!gone.lost(Some('a')), "only once");
+            assert_eq!(gone.left(now, None, |control| *control == 'a'), None);
+            assert_eq!(last.left(now, Some('a'), |_| false), ONE, "{now:?}");
+            assert_eq!((gone.lost(Some('b')), gone.lost(Some('a'))), (None, ONE));
+            assert_eq!(gone.lost(Some('a')), None, "only once");
         }
     }
 
@@ -223,8 +231,8 @@ mod tests {
         for now in OTHERS {
             let mut last = at(None);
             last.note('a');
-            assert!(!last.left(now, None, |control| *control == 'a'));
-            assert!(last.left(now, Some('a'), |_| false), "{now:?}");
+            assert_eq!(last.left(now, None, |control| *control == 'a'), None);
+            assert_eq!(last.left(now, Some('a'), |_| false), ONE, "{now:?}");
         }
         // The request came after the draw that the click was made on.
         let mut last = Last {
@@ -244,9 +252,9 @@ mod tests {
     fn a_button_chosen_later_belongs_to_the_request_it_is_for_then() {
         let mut last = at(Some('a'));
         let next = Some((1, 5));
-        assert!(!last.left(next, None, |_| false));
-        assert!(!last.left(next, Some('a'), |_| false));
+        assert_eq!(last.left(next, None, |_| false), None);
+        assert_eq!(last.left(next, Some('a'), |_| false), None);
         assert_eq!(last.on, Some('a').zip(next));
-        assert!(!last.lost(None));
+        assert_eq!(last.lost(None), None);
     }
 }

@@ -195,8 +195,9 @@ impl Axio {
                             input.trim(),
                         )
                     {
+                        app.answered(target, cx);
                         app.dismiss_picker(window, cx);
-                        app.leave_card(window, cx);
+                        app.leave_card(target, window, cx);
                         app.follow_reply();
                     } else {
                         app.fail("The note or action changed. No note was sent.");

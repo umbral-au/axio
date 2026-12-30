@@ -227,8 +227,10 @@ The buttons of a question go with it. If the keyboard was on one of them, it
 moves to the conversation, where the next Return sends nothing, answers nothing,
 changes no open file, runs nothing in the terminal and opens no link. That is also
 so after you allow, decline or answer with a key, or if the question went while
-you had a list or Activity open. After a click you go on writing in the message
-box.
+you had a list or Activity open. Only if you answer with a click do you go on
+writing in the message box, where Return waits a moment before it sends. A click
+that answers nothing, such as **Cancel** after **Stop**, leaves the keyboard in
+the conversation.
 
 A chat that works without asking allows these actions itself, but never a
 second try. A question that says "This may already have run in part." always

@@ -48,10 +48,10 @@ impl Axio {
             return;
         }
         if !allow {
-            self.project_mut()
-                .chat_mut()
-                .agent
-                .decide(id, request, false);
+            let agent = &mut self.project_mut().chat_mut().agent;
+            if agent.decide(id, request, false) {
+                self.answered((id, request), cx);
+            }
             return;
         }
         if !self.has_read(id, request) {
@@ -92,11 +92,11 @@ impl Axio {
                 "Run once",
             )
         } else {
-            self.approve(id, request, false);
+            self.approve(id, request, false, cx);
             return;
         };
-        self.ask_again(title, &detail, yes, window, cx, move |app| {
-            app.approve(id, request, false);
+        self.ask_again(title, &detail, yes, window, cx, move |app, cx| {
+            app.approve(id, request, false, cx);
         });
     }
 
@@ -159,8 +159,8 @@ impl Axio {
             }
         };
         let title = "Allow this command in this chat?";
-        self.ask_again(title, &detail, "Allow", window, cx, move |app| {
-            app.approve(id, request, true);
+        self.ask_again(title, &detail, "Allow", window, cx, move |app, cx| {
+            app.approve(id, request, true, cx);
         });
     }
 
@@ -172,7 +172,7 @@ impl Axio {
         yes: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self) + 'static,
+        then: impl FnOnce(&mut Self, &App) + 'static,
     ) {
         let decision = decision::ask(title, detail, vec![(yes, ())], window, cx);
         self.confirming = true;
@@ -181,7 +181,7 @@ impl Axio {
             let _ = this.update(cx, move |app, cx| {
                 app.confirming = false;
                 if accepted {
-                    then(app);
+                    then(app, cx);
                 }
                 cx.notify();
             });
@@ -189,7 +189,7 @@ impl Axio {
         .detach();
     }
 
-    fn approve(&mut self, id: u64, request: u64, always: bool) {
+    fn approve(&mut self, id: u64, request: u64, always: bool, cx: &App) {
         self.capture();
         let agent = &mut self.project_mut().chat_mut().agent;
         let open = agent.pending_review().is_some_and(|(_, r)| r.open);
@@ -207,6 +207,7 @@ impl Axio {
             agent.decide(id, request, true)
         };
         if approved {
+            self.answered((id, request), cx);
             self.follow_reply();
             self.project_mut().changes.stale = true;
         } else {

@@ -31,13 +31,16 @@ request is still the same. A whole click can come between two draws, so
 `use_button` notes the button before it runs the command. `keep_keyboard` asks
 `lost_card` first when a control is gone.
 
-After a key the keyboard then goes to the conversation, where a link is
-unselected. After a whole click on a button it goes to the message box, if that
-is on screen. The button itself tells which of the two it was. A mouse that
-only comes up somewhere is no click, and a click while Return or Space is down
-counts as a key. The next Return in the message box is a press of its own. An
-answer to a question goes the same way. Behind a terminal that fills the window
-or a file that covers the chat, the keyboard goes to the window's own
+The keyboard then goes to the conversation, where a link is unselected. Only
+whoever answered that very request with a whole click goes on in the message
+box, if that is on screen. `answered` keeps the request once the agent gets the
+answer, so a click on Cancel, on Stop or on a button that only opens the request
+does not count. The button itself tells whether it was a click or a key. A mouse
+that only comes up somewhere is no click, and a click while Return or Space is
+down counts as a key. `leave_card` also tells `send_key` that the message box
+has the keyboard only from now on, since the next Return can come before a frame
+does. An answer to a question goes the same way. Behind a terminal that fills
+the window or a file that covers the chat, the keyboard goes to the window's own
 container, where Return does nothing.
 
 ## How a command runs

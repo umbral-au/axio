@@ -221,6 +221,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     number = quick(handle, cx, &mut turn, number).await;
     number = used(handle, cx, &mut turn, number).await;
     number = at_once(handle, cx, &mut turn, number).await;
+    number = asked_again(handle, cx, &mut turn, number).await;
     number = narrow(handle, target, cx, &mut turn, number).await;
     shell(handle, cx, &mut turn, number).await;
     turn.leave(handle, cx);
@@ -460,10 +461,10 @@ async fn presses(
     kept.harmless(handle, cx, "opened with a key").await;
     press(handle, cx, "back-chat");
     until(handle, cx, "the chat", |app| !open(app)).await;
-    kept.writes_on(handle, cx, "back with a click");
+    kept.harmless(handle, cx, "back with a click").await;
     press(handle, cx, "review-action");
     until(handle, cx, "the whole command", open).await;
-    kept.writes_on(handle, cx, "opened with a click");
+    kept.harmless(handle, cx, "opened with a click").await;
     assert_eq!(turn.answer(number), None);
     turn.says(withdrawn(number));
     until(handle, cx, "no long command", asked(None)).await;
@@ -619,6 +620,62 @@ async fn at_once(
         number += 1;
     }
     number
+}
+
+// Only a click that answers the request goes on in the message box. One that
+// takes back what another button asked does not, whatever became of the request
+// meanwhile.
+async fn asked_again(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
+    let run = run.unwrap().unwrap();
+    select(handle, cx);
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    let at = place(handle, cx, &"stop".into());
+    for down in [true, false] {
+        mouse(handle, cx, MouseButton::Left, at, down);
+    }
+    let asks = handle.update(cx, |app, w, _| app.confirming && w.has_active_prompt());
+    assert!(asks.unwrap(), "Stop asked nothing");
+    turn.says(withdrawn(number));
+    number += 1;
+    turn.says(command(number));
+    until(handle, cx, "the next command", asked(Some(number))).await;
+    draw(handle, cx);
+    choose(handle, cx, "Cancel");
+    wait_for_answer(handle, cx).await;
+    draw(handle, cx);
+    cx.background_executor().timer(crate::question::READ).await;
+    kept.harmless(handle, cx, "a stop that was taken back")
+        .await;
+    assert_eq!(turn.answer(number), None);
+    turn.says(withdrawn(number));
+    until(handle, cx, "no command", asked(None)).await;
+    number += 1;
+
+    let mut long = command(number);
+    long["action"] = "make low\n".repeat(30).trim_end().into();
+    turn.says(long);
+    until(handle, cx, "the long command", asked(Some(number))).await;
+    press(handle, cx, "review-action");
+    ready(handle, cx).await;
+    press(handle, cx, named("approve-open", run, number));
+    choose(handle, cx, "Run once");
+    until(handle, cx, "the answer", asked(None)).await;
+    wait_for_answer(handle, cx).await;
+    draw(handle, cx);
+    kept.writes_on(handle, cx, "allowed with a second click");
+    assert_eq!(
+        turn.answer(number),
+        Some(json!({"request":number,"allow":true}))
+    );
+    number + 1
 }
 
 // A file beside the chat covers it once the window is narrow, and with it the
