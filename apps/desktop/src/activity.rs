@@ -1,6 +1,8 @@
 //! What the agents do, which chats need somebody and what gets announced.
 use super::*;
 
+mod waiting;
+
 #[derive(Clone)]
 pub enum Command {
     NextReview,
