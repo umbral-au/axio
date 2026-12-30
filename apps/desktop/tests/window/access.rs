@@ -303,18 +303,86 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     clear_draft(handle, cx);
 }
 
-// A turn runs, a draft waits and Commands shows the row that queues it. The
-// click that brings the window back runs nothing. The next one does.
-async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+/// The click that brings the window back. macOS and Wayland mark its press.
+/// Windows sends the press before it says that the window is in front.
+pub fn click_to_the_front(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    position: gpui::Point<gpui::Pixels>,
+    marked: bool,
+) {
     use crate::runner::front::FRONT;
-    let open = vec![
-        ("working", Command::Turns(turns::Command::Ask)),
-        ("later", Command::Commands),
-    ];
-    type_and(handle, cx, open);
+    let down = gpui::MouseDownEvent {
+        position,
+        first_mouse: marked,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = gpui::MouseUpEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    FRONT.set(marked);
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+            FRONT.set(true);
+            w.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+// The click that brings the window back sends nothing, queues nothing and runs
+// no row of Commands. The next one does. Without a wait the turn can't end here.
+async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let write = |cx: &mut AsyncApp, text: &str| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.focus_editor(w, cx);
+                app.editor.raw.borrow_mut().insert(text);
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    // Whether a list is open and a turn runs, the draft and the queue.
+    let state = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| {
+                let chat = app.project().chat();
+                let queue = (chat.follow_ups.len(), chat.queue_state());
+                let open = (app.picker.is_some(), chat.agent.running());
+                (open, app.editor.text(), queue)
+            })
+            .unwrap()
+    };
+    let twice = |cx: &mut AsyncApp, at: gpui::Bounds<gpui::Pixels>, what: &str| {
+        let before = state(cx);
+        for marked in [true, false] {
+            click_to_the_front(handle, cx, at.center(), marked);
+            assert_eq!(state(cx), before, "a click to the front: {what}");
+        }
+        super::interaction::click(handle, cx, at.center(), 1);
+        draw(handle, cx);
+        assert_ne!(state(cx), before, "the next click: {what}");
+        state(cx)
+    };
+    let button = |cx: &mut AsyncApp, id: &'static str| {
+        crate::runner::drawn(handle, cx, &id.into()).expect(id)
+    };
+    let follows = "Sends after this turn";
+
+    write(cx, "working");
+    let send = button(cx, "send");
+    let now = twice(cx, send, "Send");
+    assert_eq!(now, ((false, true), String::new(), (0, follows)));
+
+    write(cx, "later");
     let title = "Queue follow-up in this chat";
     handle
         .update(cx, |app, w, cx| {
+            app.act(Command::Commands, w, cx);
             app.field.set(title, (12, "Commands"), title.len(), "", cx);
             app.update_picker(0, w, cx);
             assert!(matches!(
@@ -331,49 +399,33 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             list.scroll.bounds_for_item(0).unwrap()
         })
         .unwrap();
-    let mut click = |first_mouse, front| {
-        let position = row.center();
-        let down = gpui::MouseDownEvent {
-            position,
-            first_mouse,
-            click_count: 1,
-            ..Default::default()
-        };
-        let up = gpui::MouseUpEvent {
-            position,
-            click_count: 1,
-            ..Default::default()
-        };
-        FRONT.set(front);
-        gpui::AnyWindowHandle::from(handle)
-            .update(cx, |_, w, cx| {
-                w.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
-                FRONT.set(true);
-                w.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
-            })
-            .unwrap();
-        draw(handle, cx);
-        handle
-            .read_with(cx, |app, _| (app.picker.is_some(), app.editor.text()))
-            .unwrap()
-    };
-    let nothing = (true, "later".to_owned());
-    // Windows sends the press before it says that the window is in front.
-    let first = [click(true, true), click(false, false)];
-    assert_eq!(
-        first,
-        [nothing.clone(), nothing],
-        "a click to the front ran"
-    );
-    assert_eq!(click(false, true), (false, String::new()), "the next click");
-    until(handle, cx, "the queued draft", |app| {
+    let now = twice(cx, row, title);
+    assert_eq!(now, ((false, true), String::new(), (1, follows)));
+
+    write(cx, "after");
+    let queue = button(cx, "queue");
+    let now = twice(cx, queue, "Queue");
+    assert_eq!(now, ((false, true), String::new(), (2, follows)));
+
+    // The same button says Resume during a turn and Send next after it.
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().flow = Flow::Held;
+        })
+        .unwrap();
+    let resume = button(cx, "send-queued");
+    let now = twice(cx, resume, "Resume");
+    assert_eq!(now, ((false, true), String::new(), (2, follows)));
+
+    until(handle, cx, "the queued drafts", |app| {
         let chat = app.project().chat();
         !chat.agent.running() && chat.follow_ups.is_empty()
     })
     .await;
     handle
         .read_with(cx, |app, _| {
-            assert!(prompts(app, app.project().selected).ends_with(&["working", "later"]));
+            let sent = prompts(app, app.project().selected);
+            assert!(sent.ends_with(&["working", "later", "after"]), "{sent:?}");
         })
         .unwrap();
 }

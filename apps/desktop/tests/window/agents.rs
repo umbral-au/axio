@@ -1,10 +1,10 @@
 // Leaves agents at work, in each way the app can end, and starts it again.
 // Each launch is its own process. The fixture checks the files in between.
-use super::access::{answer, choose, finish, until};
+use super::access::{answer, choose, click_to_the_front, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::project::Earlier;
-use crate::runner::{answers, press};
+use crate::runner::{answers, drawn, press};
 use crate::{activity, chats, settings, turns};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -852,7 +852,7 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(!answered(), "Cancel applied it");
 
     // Going on approves only what comes after it.
-    choose(cx, Command::Turns(turns::Command::GoOn(turn)));
+    clicks_on_links(handle, cx).await;
     assert!(!asked_again(cx) && !answered(), "going on applied it");
     handle
         .read_with(cx, |app, _| {
@@ -876,6 +876,72 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::fs::remove_dir_all(&dir).unwrap();
     draw(handle, cx);
     eprintln!("Part of a change passed.");
+}
+
+// Both links stand side by side under a turn that waits. The click that brings
+// the window back never goes on without asking. Stop never waits for another.
+async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use gpui::EntityInputHandler;
+    let link = |cx: &mut AsyncApp, stop: bool| {
+        // The keyboard starts with the last link and brings it into view.
+        let view = handle
+            .read_with(cx, |app, _| {
+                app.transcript.enter(false);
+                app.transcript.view.clone()
+            })
+            .unwrap();
+        draw(handle, cx);
+        let text = handle
+            .read_with(cx, |app, _| app.transcript.raw.borrow().text.clone())
+            .unwrap();
+        let words = "Go on without asking";
+        let mut at = text.rfind(words).unwrap();
+        if stop {
+            at += words.len() + text[at + words.len()..].find("Stop").unwrap();
+        }
+        let at = text[..at].encode_utf16().count() + 2;
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                view.update(cx, |pane, cx| {
+                    pane.bounds_for_range(at..at, Default::default(), w, cx)
+                        .unwrap()
+                        .center()
+                })
+            })
+            .unwrap()
+    };
+    let alone = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.project().chat().agent.alone())
+            .unwrap()
+    };
+    for marked in [true, false] {
+        let at = link(cx, false);
+        click_to_the_front(handle, cx, at, marked);
+        assert!(!alone(cx), "a click to the front went on without asking");
+        let places = [None, Some("stop"), Some("stop-head")];
+        for place in places {
+            let at = match place {
+                None => link(cx, true),
+                Some(id) => match drawn(handle, cx, &id.into()) {
+                    Some(at) => at.center(),
+                    None => continue,
+                },
+            };
+            click_to_the_front(handle, cx, at, marked);
+            handle
+                .update(cx, |app, w, _| {
+                    let asks = app.confirming && w.has_active_prompt();
+                    assert!(asks, "a click to the front did not stop: {place:?}");
+                })
+                .unwrap();
+            answer(handle, cx, 0).await;
+        }
+    }
+    let at = link(cx, false);
+    super::interaction::click(handle, cx, at, 1);
+    draw(handle, cx);
+    assert!(alone(cx), "the next click did not go on");
 }
 
 // Started with the project, after a crash while its turn worked alone.
