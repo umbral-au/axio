@@ -42,14 +42,14 @@ def filename(target):
     return f"axio-{VERSION}-{target}.{extension}"
 
 
-def record(archive, target, sha):
+def record(archive, target, sha, run_id):
     return dict(target=target, name=archive.name, binary=ASSETS[target],
-                bytes=archive.stat().st_size, sha256=digest(archive), commit=sha)
+                bytes=archive.stat().st_size, sha256=digest(archive), commit=sha, run=run_id)
 
 
-def keep_record(archive, target, sha):
-    (archive.parent / f"{target}.json").write_text(json.dumps(record(archive, target, sha)),
-                                                   encoding="utf-8")
+def keep_record(archive, target, sha, run_id):
+    item = record(archive, target, sha, run_id)
+    (archive.parent / f"{target}.json").write_text(json.dumps(item), encoding="utf-8")
 
 
 def check_version(version=VERSION):
@@ -62,7 +62,7 @@ def check_revision(sha):
         raise ValueError("expected a full commit SHA")
 
 
-def package(binary, out, target, sha):
+def package(binary, out, target, sha, run_id):
     """Pack the command with the licences beside it."""
     check_revision(sha)
     if target not in TARGETS:
@@ -84,22 +84,22 @@ def package(binary, out, target, sha):
                 info.uname = info.gname = ""
                 with source.open("rb") as stream:
                     bundle.addfile(info, stream)
-    keep_record(archive, target, sha)
+    keep_record(archive, target, sha, run_id)
     return archive
 
 
-def command(built, out, target, sha):
+def command(built, out, target, sha, run_id):
     """Package the finished axio with its licences, then test the packed copy."""
     built.with_name(notices.NAME).write_text(notices.collect(["axio"], target),
                                              encoding="utf-8", newline="\n")
-    archive = package(built, out, target, sha)
+    archive = package(built, out, target, sha, run_id)
     with tempfile.TemporaryDirectory() as temp:
         packed = unpack(archive, Path(temp) / "unpacked", target).with_name(notices.NAME)
         notices.check(packed.read_text(encoding="utf-8"), ["axio"], target)
-    return smoke(archive, target, sha, built)
+    return smoke(archive, target, sha, run_id, built)
 
 
-def desktop(engine, out, sha, launch=False):
+def desktop(engine, out, sha, run_id, launch=False):
     """Build the Mac app around the axio already packaged, then test the packed copy."""
     check_revision(sha)
     subprocess.run(["./desktop/build.sh", "--release"], cwd=ROOT, check=True,
@@ -107,7 +107,7 @@ def desktop(engine, out, sha, launch=False):
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "desktop/target"))
     archive = out / filename(DESKTOP)
     mac_app.pack(target / "ship" / mac_app.APP, archive, VERSION, sha)
-    keep_record(archive, DESKTOP, sha)
+    keep_record(archive, DESKTOP, sha, run_id)
     with tempfile.TemporaryDirectory() as temp:
         app = mac_app.unpack(archive, Path(temp) / "unpacked")
         if digest(app / mac_app.ENGINE) != digest(engine):
@@ -115,7 +115,7 @@ def desktop(engine, out, sha, launch=False):
         notices.check((app / mac_app.NOTICES).read_text(encoding="utf-8"),
                       ["axio-desktop", "axio"], MAC)
         mac_app.check(app, f"axio {VERSION} ({sha})", launch)
-    return record(archive, DESKTOP, sha)
+    return record(archive, DESKTOP, sha, run_id)
 
 
 def unpack(archive, folder, target):
@@ -146,10 +146,10 @@ def snapshot(folders):
             for folder in folders for path in folder.rglob("*")}
 
 
-def smoke(archive, target, sha, built):
+def smoke(archive, target, sha, run_id, built):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp).resolve()
-        verify(archive.parent, target, sha)
+        verify(archive.parent, target, sha, run_id)
         binary = unpack(archive, root / "bin", target)
         expected = digest(built)
         if digest(binary) != expected:
@@ -223,7 +223,7 @@ def smoke(archive, target, sha, built):
         alpha.unlink()
 
         # Reinstall from the same archive without reusing an extraction.
-        verify(archive.parent, target, sha)
+        verify(archive.parent, target, sha, run_id)
         recovered = unpack(archive, root / "recovered", target)
         if digest(recovered) != expected:
             raise ValueError("recovered executable differs from build output")
@@ -243,24 +243,36 @@ def smoke(archive, target, sha, built):
         if prompts != ["hello", "again", "recovered"]:
             raise ValueError("unexpected prompt history")
         return dict(status="unsigned-rehearsal", version=VERSION,
-                    archive=verify(archive.parent, target, sha),
+                    archive=verify(archive.parent, target, sha, run_id),
                     executable=dict(bytes=recovered.stat().st_size, sha256=expected))
 
 
-def verify(out, target, sha):
+def verify(out, target, sha, run_id):
     archive = out / filename(target)
     metadata = out / f"{target}.json"
     if not archive.is_file() or not metadata.is_file():
         raise ValueError(f"missing candidate for {target}")
-    item = record(archive, target, sha)
-    if item != json.loads(metadata.read_text(encoding="utf-8")):
-        raise ValueError(f"candidate mismatch for {target}")
+    item = record(archive, target, sha, run_id)
+    try:
+        kept = json.loads(metadata.read_text(encoding="utf-8"))
+    except ValueError:
+        raise ValueError(f"candidate mismatch for {target}: its record is damaged") from None
+    if item != kept:
+        other = [key for key in item if kept.get(key) != item[key]]
+        raise ValueError(f"candidate mismatch for {target}: its record has another "
+                         f"{', '.join(other) or 'form'}")
     return item
 
 
-def index(out, sha, status="unsigned-rehearsal"):
+def index(out, sha, run_id, status="unsigned-rehearsal"):
+    """List the complete set, whichever attempts of this run built it. Nothing
+    else may be there, since the draft takes its files by pattern."""
     check_revision(sha)
-    assets = [verify(out, target, sha) for target in ASSETS]
+    assets = [verify(out, target, sha, run_id) for target in ASSETS]
+    known = {name for target in ASSETS for name in (filename(target), f"{target}.json")}
+    extra = sorted(path.name for path in out.iterdir() if path.name not in known)
+    if extra:
+        raise ValueError(f"unexpected files beside the candidate: {', '.join(extra)}")
     manifest = dict(schema=1, repository=REPOSITORY, tag=f"v{VERSION}", commit=sha,
                     status=status, prerelease=True, assets=assets)
     (out / "release.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -279,10 +291,11 @@ if __name__ == "__main__":
     if revision != os.environ["GITHUB_SHA"]:
         raise SystemExit("The checkout is not the dispatched commit.")
     check_version()
+    run_id = int(os.environ["GITHUB_RUN_ID"])
     if args.action == "index":
-        index(args.out, revision)
+        index(args.out, revision, run_id)
     elif args.action == "desktop":
-        evidence = desktop(ROOT / "target/ship" / TARGETS[MAC], args.out, revision,
+        evidence = desktop(ROOT / "target/ship" / TARGETS[MAC], args.out, revision, run_id,
                            args.check_launch)
         print("Verified the Mac app, the axio inside it and their licences")
         print(json.dumps(evidence, sort_keys=True))
@@ -293,6 +306,6 @@ if __name__ == "__main__":
         subprocess.run(["cargo", "build", "--locked", "--profile", "ship", "--bin", "axio"],
                        check=True, env=dict(os.environ, AXIO_REVISION=revision))
         built = ROOT / "target/ship" / TARGETS[host]
-        evidence = command(built, args.out, host, revision)
+        evidence = command(built, args.out, host, revision, run_id)
         print("Verified licences, version, help, offline task, side-by-side continuation and recovery")
         print(json.dumps(evidence, sort_keys=True))
