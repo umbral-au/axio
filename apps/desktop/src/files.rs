@@ -152,6 +152,26 @@ pub struct Here;
 impl areas::Area for Here {}
 
 impl Axio {
+    /// Whether there is no editor location to go to that way, and says so. Asked
+    /// once the list and the page have closed, before anything else ends.
+    pub fn lacks_location(&mut self, cmd: &crate::Command, cx: &mut Context<Self>) -> bool {
+        let forward = match cmd {
+            crate::Command::Files(Command::LocationBack) => false,
+            crate::Command::Files(Command::LocationForward) => true,
+            _ => return false,
+        };
+        if self.project().navigation.can_go(forward) {
+            return false;
+        }
+        self.tell(if forward {
+            "No later editor location."
+        } else {
+            "No earlier editor location."
+        });
+        cx.notify();
+        true
+    }
+
     /// Whether the file has to be shown again. Nothing if the command stopped before its end.
     pub fn run_files(
         &mut self,
