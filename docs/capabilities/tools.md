@@ -1014,7 +1014,10 @@ the target architecture.
 
 - **Need.** Finished work often ends in a pull request.
 - **Behaviour.** Not planned now. Publishing is an outward action, and
-  the shell tool can run a hosting command under approval.
+  the shell tool can run a hosting command under approval. In the desktop
+  application a person can open one themselves, see
+  [AUT-037](automation.md#aut-037--native-desktop-application), item 74.
+  The agent has no part in that.
 - **Scope.** —
 - **Depends on.** —
 - **Acceptance.**

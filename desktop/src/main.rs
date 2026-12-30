@@ -1609,6 +1609,7 @@ impl Axio {
                 .into_iter()
                 .chain(self.replacement.iter())
                 .chain(self.output.iter())
+                .chain(self.pulls.editors())
             {
                 editor.set_scale(size.factor());
             }
@@ -1744,6 +1745,7 @@ impl Axio {
             cx.notify();
             return;
         }
+        let cmd = self.pull_key(cmd, window, cx);
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         self.file_offer.take();
