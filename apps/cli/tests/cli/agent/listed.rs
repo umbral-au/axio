@@ -476,6 +476,26 @@ fn a_repository_at_home_does_not_hide_an_installed_agent() {
 }
 
 #[test]
+fn a_worktree_of_the_home_repository_can_use_the_persons_programs() {
+    let w = Workspace::new();
+    w.put("work/.git", "gitdir: ../.git/worktrees/work\n");
+    w.put(".git/worktrees/work/gitdir", "../../../work/.git\n");
+    w.put(".git/worktrees/two/gitdir", "../../../two/.git\n");
+    w.put("two/.git", "gitdir: ../.git/worktrees/two\n");
+    let two = w.0.join("two");
+    marked_program(&w, &two, "codex");
+    none_asked(&w, &two, &w.0, &["codex"]);
+    install(&w, "claude", &[]);
+    let shown = ok(&quiet(&w, &["agents", "--json"])
+        .env("HOME", &w.0)
+        .env("USERPROFILE", &w.0)
+        .output()
+        .unwrap());
+    let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    assert_eq!(row["version"], "9.8.7", "{row}");
+}
+
+#[test]
 fn a_turn_explains_why_it_skipped_a_program_in_the_project() {
     let w = Workspace::new();
     let bin = w.work().join("bin");

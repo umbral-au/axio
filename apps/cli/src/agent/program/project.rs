@@ -14,8 +14,9 @@ impl Project {
             return Self(Vec::new());
         }
         let mut roots = vec![folder.to_owned()];
+        let holds_home = |root: &Path| home.as_ref().is_some_and(|home| home.starts_with(root));
         for top in folder.ancestors() {
-            if top != folder && home.as_ref().is_some_and(|home| home.starts_with(top)) {
+            if top != folder && holds_home(top) {
                 break;
             }
             let git = top.join(".git");
@@ -33,6 +34,7 @@ impl Project {
                 linked_checkouts(&common, &mut roots);
                 if common.file_name().is_some_and(|name| name == ".git")
                     && let Some(main) = common.parent()
+                    && !holds_home(main)
                 {
                     roots.push(main.to_owned());
                 }
