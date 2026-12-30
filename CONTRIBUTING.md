@@ -143,6 +143,11 @@ it from the project's repository as the message says. If the licence is
 not approved, ask before changing the list in
 [`scripts/notices.py`](docs/alpha.md#licences).
 
+Dependabot proposes updates once a week, for the engine and for Desktop
+in pull requests of their own. An update can bring packages that were not
+there before. Look for new names in the lockfile and get approval for
+them as for any other new package.
+
 `just check` runs the formatting, lint and test commands from CI in
 order, with the pinned toolchain, and stops at the first failure:
 
@@ -462,7 +467,9 @@ Axio install uses, and points Axio's own folders at a temporary folder
 for each run, so neither it nor its tests touch anything there.
 
 The check's own tests run offline in CI with
-`python -B -m unittest discover -s scripts`. They drive a fake `axio`,
+`python -B .github/ci/side_by_side.py scripts`. It gives each test class
+a process of its own and runs up to four at once, so classes must not
+share a port, folder or file. They drive a fake `axio`,
 and the built one against loopback servers, with synthetic keys and a
 temporary record. The past-fixes tests use a tiny invented Rust project
 in a temporary Git repository instead of Axio's source.
