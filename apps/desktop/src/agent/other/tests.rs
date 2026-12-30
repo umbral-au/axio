@@ -1541,18 +1541,33 @@ fn a_saved_chat_leaves_out_only_what_the_turn_below_it_shows() {
             ask("word 1"),
             say("High."),
             ask(&format!("word 4{lost}")),
-            Part::Interrupted,
         ]
     };
     assert_eq!(left(&mut turn, saved()), 2);
     // Anything else in between is not shown below, so all of it stays.
     let mut more = saved();
     more.insert(3, ask("word 0"));
-    assert_eq!(left(&mut turn, more), 9);
+    assert_eq!(left(&mut turn, more), 8);
+    // One of them that spans pages is not shown below either.
+    let mut more = saved();
+    more.insert(
+        3,
+        Part::Fragment {
+            question: true,
+            text: "a long one".into(),
+            continued: false,
+            continues: true,
+        },
+    );
+    assert_eq!(left(&mut turn, more), 8);
     // Nobody can tell whether this one is from the turn below.
     let mut more = saved();
     more.insert(4, ask(&format!("word 3{refused}")));
-    assert_eq!(left(&mut turn, more), 9);
+    assert_eq!(left(&mut turn, more), 8);
+    // The turn below has not stopped.
+    let mut more = saved();
+    more.push(Part::Interrupted);
+    assert_eq!(left(&mut turn, more), 8);
     assert_eq!(turn.chat.answers(), "Harbour");
 }
 
