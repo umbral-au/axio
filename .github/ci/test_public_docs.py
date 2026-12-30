@@ -38,7 +38,7 @@ class PublicDocs(unittest.TestCase):
         self.assertIn(f"the file needs glibc {newest} or later", guide)
 
     def test_candidate_version(self):
-        cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        cargo = (ROOT / "apps/cli/Cargo.toml").read_text(encoding="utf-8")
         version = re.search(r'^version = "([^"]+)"', cargo, re.M)[1]
         notes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertRegex(notes, rf"(?m)^## {re.escape(version)}(?: |$)")

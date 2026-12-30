@@ -75,15 +75,15 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
 RISKY = {
     "sign-in and keys": (
         "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
-        "desktop/src/api_key.rs", "desktop/src/sign_in.rs", "src/auth", "src/redact",
-        "src/saved.rs",
+        "desktop/src/api_key.rs", "desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",
+        "apps/cli/src/saved.rs",
     ),
     "starting and stopping processes": (
         "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
         "crates/axio-runtime/src/process/", "crates/axio-runtime/src/shell/",
         "desktop/src/changes/worktrees/setup/group.rs", "desktop/src/local/output.rs",
         "desktop/src/shell", "desktop/src/terminal",
-        "desktop/src/work/terminals.rs", "src/interactive/external.rs", "src/interrupt",
+        "desktop/src/work/terminals.rs", "apps/cli/src/interactive/external.rs", "apps/cli/src/interrupt",
     ),
     "moving to the Trash": ("desktop/src/changes/worktrees/trash.rs",),
     "the release": (
@@ -103,7 +103,7 @@ MANIFESTS = {"Cargo.lock", "Cargo.toml"}
 # Everything else, such as a manifest, a lockfile or a new folder, is unknown.
 KNOWN = (".github/", "AGENTS.md", "crates/", "desktop/Nocturne/", "desktop/dictation/src/",
          "desktop/dictation/tests/", "desktop/src/", "desktop/tests/", "docs/", "scripts/",
-         "src/", "tests/")
+         "apps/cli/src/", "apps/cli/tests/")
 # The label that asks for every check. No label can ask for fewer.
 FULL = "full"
 

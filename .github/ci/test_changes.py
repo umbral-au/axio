@@ -46,7 +46,7 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(changes.needs_full_ci([]), "No files changed.")
 
     def test_a_file_that_is_not_markdown_runs_full_ci(self):
-        for path in ("src/main.rs", "Cargo.lock", "LICENSE", "docs/diagram.svg", "README.MD",
+        for path in ("apps/cli/src/main.rs", "Cargo.lock", "LICENSE", "docs/diagram.svg", "README.MD",
                      "docs/guide.markdown", "docs/md", ".md.rs"):
             with self.subTest(path=path):
                 self.assertEqual(self.full(path), f"`{path}` is not a Markdown file.")
@@ -58,7 +58,7 @@ class RuleTests(unittest.TestCase):
                 self.assertIn(f"`{path}` is under `", self.full(path))
 
     def test_markdown_in_a_test_directory_runs_full_ci(self):
-        for path in ("tests/notes.md", "crates/axio-term/tests/notes.md", "docs/tests/notes.md",
+        for path in ("apps/cli/tests/notes.md", "crates/axio-term/tests/notes.md", "docs/tests/notes.md",
                      "docs/Test/notes.md"):
             with self.subTest(path=path):
                 self.assertIn(f"`{path}` is under `", self.full(path))
@@ -70,7 +70,7 @@ class RuleTests(unittest.TestCase):
                 self.assertIn(f"`{path}` is under `", self.full(path))
 
     def test_markdown_where_code_or_builds_read_runs_full_ci(self):
-        for path in ("src/notes.md", "crates/axio-core/README.md", "docs/src/a.md",
+        for path in ("apps/cli/src/notes.md", "crates/axio-core/README.md", "docs/src/a.md",
                      "scripts/README.md", "benches/README.md", "examples/README.md"):
             with self.subTest(path=path):
                 self.assertIn(f"`{path}` is under `", self.full(path))
@@ -99,8 +99,8 @@ class RuleTests(unittest.TestCase):
     def test_every_added_modified_or_deleted_file_counts(self):
         for status in ("A", "M", "D"):
             with self.subTest(status=status):
-                reason = changes.needs_full_ci([change("docs/a.md"), change("src/lib.rs", status)])
-                self.assertEqual(reason, "`src/lib.rs` is not a Markdown file.")
+                reason = changes.needs_full_ci([change("docs/a.md"), change("apps/cli/src/lib.rs", status)])
+                self.assertEqual(reason, "`apps/cli/src/lib.rs` is not a Markdown file.")
 
     def test_raw_output_is_parsed_with_both_paths_of_a_rename(self):
         raw = (
@@ -160,7 +160,7 @@ class AreaTests(unittest.TestCase):
 
     def test_an_engine_change_needs_the_engine_on_windows_too(self):
         # None of these has any code for Windows.
-        for path in ("src/usage.rs", "crates/axio-term/src/text.rs", "tests/cli/help.rs",
+        for path in ("apps/cli/src/usage.rs", "crates/axio-term/src/text.rs", "apps/cli/tests/cli/help.rs",
                      "scripts/live.py", "docs/public.json", "AGENTS.md"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"engine", "windows"})
@@ -172,7 +172,7 @@ class AreaTests(unittest.TestCase):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"desktop", "windows"})
 
     def test_a_change_to_both_needs_both(self):
-        self.assertEqual(self.areas("desktop/src/theme.rs", "src/usage.rs"),
+        self.assertEqual(self.areas("desktop/src/theme.rs", "apps/cli/src/usage.rs"),
                          {"engine", "desktop", "windows"})
 
     def test_everything_but_documentation_needs_windows(self):
@@ -196,13 +196,13 @@ class AreaTests(unittest.TestCase):
 
     def test_a_crate_that_desktop_depends_on_needs_both_whatever_changes_in_it(self):
         def needed(path):
-            found = changes.areas([change(path)], (), {"crates/tide/", "src/wave.rs"}, ())
+            found = changes.areas([change(path)], (), {"crates/tide/", "apps/cli/src/wave.rs"}, ())
             return {name for name, reason in found.items() if reason}
 
-        for path in ("crates/tide/src/lib.rs", "crates/tide/src/deep/reef.rs", "src/wave.rs"):
+        for path in ("crates/tide/src/lib.rs", "crates/tide/src/deep/reef.rs", "apps/cli/src/wave.rs"):
             with self.subTest(path=path):
                 self.assertEqual(needed(path), {"engine", "desktop", "windows"})
-        for path in ("crates/tides/src/lib.rs", "src/wave.rs.txt", "src/wave/reef.rs"):
+        for path in ("crates/tides/src/lib.rs", "apps/cli/src/wave.rs.txt", "apps/cli/src/wave/reef.rs"):
             with self.subTest(path=path):
                 self.assertEqual(needed(path), {"engine", "windows"})
 
@@ -214,21 +214,21 @@ class AreaTests(unittest.TestCase):
 
     def test_risky_changes_need_a_mac(self):
         for path in (
-            "crates/axio-runtime/src/credentials/file.rs", "src/auth/chatgpt.rs",
+            "crates/axio-runtime/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
             "desktop/src/api_key.rs", "crates/axio-runtime/src/process/unix.rs",
             "desktop/src/terminal.rs", "desktop/src/local/output.rs",
             ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
             "desktop/build.sh", "desktop/build.rs", "desktop/check.sh",
         ):
             with self.subTest(path=path):
-                self.assertIn("mac", self.areas("src/usage.rs", path))
+                self.assertIn("mac", self.areas("apps/cli/src/usage.rs", path))
         # Its reason names the file and the area.
-        reason = changes.areas([change("src/auth.rs")], (), (), ())["mac"]
-        self.assertIn("`src/auth.rs`", reason)
+        reason = changes.areas([change("apps/cli/src/auth.rs")], (), (), ())["mac"]
+        self.assertIn("`apps/cli/src/auth.rs`", reason)
         self.assertIn("sign-in and keys", reason)
 
     def test_a_deleted_risky_file_counts(self):
-        self.assertTrue(changes.areas([change("src/auth.rs", "D")], (), (), ())["mac"])
+        self.assertTrue(changes.areas([change("apps/cli/src/auth.rs", "D")], (), (), ())["mac"])
 
     def test_other_changes_need_a_mac_only_with_code_for_it(self):
         for path in ("crates/axio-core/src/permission.rs", "desktop/src/question.rs",
@@ -241,7 +241,7 @@ class AreaTests(unittest.TestCase):
     def test_tests_of_risky_code_do_not_need_a_mac(self):
         # Also where they have code for the Mac, as the test with Git shows.
         for path in ("crates/axio-runtime/src/process/unix/tests.rs", "desktop/src/terminal/tests.rs",
-                     "scripts/test_release.py", "tests/cli/agent.rs"):
+                     "scripts/test_release.py", "apps/cli/tests/cli/agent.rs"):
             with self.subTest(path=path):
                 self.assertNotIn("mac", self.areas(path))
 
@@ -250,8 +250,8 @@ class AreaTests(unittest.TestCase):
                      "desktop/src/Match.h", "desktop/tests/window/Accessibility.m"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path) - {"variants"}, {"desktop", "mac", "windows"})
-        self.assertIn("mac", self.areas("src/usage.rs", mac=["src/usage.rs"]))
-        self.assertNotIn("mac", self.areas("src/usage.rs", mac=["src/help.rs"]))
+        self.assertIn("mac", self.areas("apps/cli/src/usage.rs", mac=["apps/cli/src/usage.rs"]))
+        self.assertNotIn("mac", self.areas("apps/cli/src/usage.rs", mac=["apps/cli/src/help.rs"]))
 
     def test_only_voice_and_what_builds_it_need_the_second_variant(self):
         for path in ("desktop/dictation/src/listen.rs", "desktop/dictation/tests/text.rs",
@@ -265,7 +265,7 @@ class AreaTests(unittest.TestCase):
         # On a Mac, too, a change to its voice code runs the second round.
         self.assertLessEqual({"mac", "variants"}, self.areas("desktop/src/LocalSpeech.swift"))
         # Risky code and code for the Mac need a Mac, not the other variant.
-        for path in ("desktop/src/terminal.rs", "desktop/src/TextView.m", "src/auth.rs"):
+        for path in ("desktop/src/terminal.rs", "desktop/src/TextView.m", "apps/cli/src/auth.rs"):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas(path))
                 self.assertNotIn("variants", self.areas(path))
@@ -317,20 +317,20 @@ class AreaTests(unittest.TestCase):
                 self.assertEqual(self.areas(path), EVERYTHING - {"mac"})
         # Both variants get their verdict from the same script.
         self.assertEqual(self.areas(".github/ci/verdict.py"), {"engine", "desktop", "windows"})
-        self.assertNotIn("variants", self.areas("desktop/src/project.rs", "src/auth.rs"))
+        self.assertNotIn("variants", self.areas("desktop/src/project.rs", "apps/cli/src/auth.rs"))
         # These only call the Desktop workflow.
         for path in (".github/workflows/ci.yml", ".github/workflows/full.yml"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path), {"engine", "windows"})
 
     def test_a_label_adds_and_never_removes(self):
-        for path in ("src/usage.rs", "desktop/src/theme.rs", "docs/guide.md"):
+        for path in ("apps/cli/src/usage.rs", "desktop/src/theme.rs", "docs/guide.md"):
             self.assertEqual(self.areas(path, labels=["full"]), EVERYTHING)
         for labels in ((), ["bug"], ["Full check"], ["docs"], ["skip"]):
             with self.subTest(labels=labels):
                 self.assertEqual(self.areas("docs/guide.md", labels=labels), set())
-                self.assertEqual(self.areas("src/usage.rs", labels=labels), {"engine", "windows"})
-                self.assertEqual(self.areas("src/saved.rs", labels=labels),
+                self.assertEqual(self.areas("apps/cli/src/usage.rs", labels=labels), {"engine", "windows"})
+                self.assertEqual(self.areas("apps/cli/src/saved.rs", labels=labels),
                                  {"engine", "mac", "windows"})
                 self.assertEqual(self.areas("desktop/src/theme.rs", labels=labels),
                                  {"desktop", "windows"})
@@ -371,10 +371,10 @@ class AreaTests(unittest.TestCase):
     def test_the_mac_files_of_this_repository_are_found(self):
         found = changes.mac_code("HEAD", ROOT)
         # Built only on a Mac, for a Mac among others, and the other way round.
-        for path in ("desktop/src/editor.rs", "desktop/src/keys.rs", "src/auth/chatgpt.rs",
+        for path in ("desktop/src/editor.rs", "desktop/src/keys.rs", "apps/cli/src/auth/chatgpt.rs",
                      "crates/axio-runtime/Cargo.toml"):
             self.assertIn(path, found)
-        self.assertNotIn("src/usage.rs", found)
+        self.assertNotIn("apps/cli/src/usage.rs", found)
 
 
 class Repository:
@@ -395,7 +395,7 @@ class Repository:
         self.git("init", "-q", "-b", "main")
         self.write("README.md", "Axio\n")
         self.write("docs/guide.md", "Guide\n")
-        self.write("src/lib.rs", "pub fn f() {}\n")
+        self.write("apps/cli/src/lib.rs", "pub fn f() {}\n")
         self.base = self.commit()
 
     def git(self, *args):
@@ -481,8 +481,8 @@ class GitTests(unittest.TestCase):
                          {("D", "docs/guide.md"), ("A", "docs/manual.md")})
         self.assertIsNone(changes.needs_full_ci(found))
         for source, target, reason in (
-            ("docs/guide.md", "src/guide.md", "`src/guide.md` is under `src/`"),
-            ("src/lib.rs", "docs/lib.md", "`src/lib.rs` is not a Markdown file."),
+            ("docs/guide.md", "apps/cli/src/guide.md", "`apps/cli/src/guide.md` is under `src/`"),
+            ("apps/cli/src/lib.rs", "docs/lib.md", "`apps/cli/src/lib.rs` is not a Markdown file."),
         ):
             with self.subTest(source=source):
                 repo = self.repo = Repository(self)
@@ -492,7 +492,7 @@ class GitTests(unittest.TestCase):
 
     def test_a_link_is_seen_as_a_link(self):
         def link(repo):
-            os.symlink("../src/lib.rs", repo.root / "docs/lib.md")
+            os.symlink("../apps/cli/src/lib.rs", repo.root / "docs/lib.md")
 
         env = self.repo.pull_request(link)
         found = changes.changed(changes.merge_base(env, self.repo.root), self.repo.root)
@@ -505,11 +505,11 @@ class GitTests(unittest.TestCase):
         self.assertIn("### Documentation-only change", read(env["GITHUB_STEP_SUMMARY"]))
 
         repo = self.repo = Repository(self)
-        env = repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
+        env = repo.pull_request(lambda r: r.write("apps/cli/src/lib.rs", "pub fn g() {}\n"))
         self.run_command(changes.classify, env)
         self.assertEqual(read(env["GITHUB_OUTPUT"]), ENGINE)
         summary = read(env["GITHUB_STEP_SUMMARY"])
-        self.assertIn("- **Engine:** `src/lib.rs`", summary)
+        self.assertIn("- **Engine:** `apps/cli/src/lib.rs`", summary)
         self.assertIn("- **Desktop:** not needed.", summary)
 
         repo = self.repo = Repository(self)
@@ -567,7 +567,7 @@ class GitTests(unittest.TestCase):
     def test_mac_code_is_found_on_both_sides_of_a_change(self):
         code = '#[cfg(target_os = "macos")]\nfn f() {}\n'
         # A test with code for the Mac does not count.
-        paths = ("src/mac.rs", "tests/mac.rs")
+        paths = ("apps/cli/src/mac.rs", "apps/cli/tests/mac.rs")
 
         def written(text):
             def write(repo):
@@ -587,17 +587,17 @@ class GitTests(unittest.TestCase):
                 repo.base = repo.commit()
                 output, summary = self.classified(repo.pull_request(after))
                 self.assertEqual(output, answers("engine", "mac", "windows"))
-                self.assertIn("- **Mac:** `src/mac.rs`", summary)
-                self.assertEqual(changes.mac_code(repo.base, repo.root), {"src/mac.rs"})
+                self.assertIn("- **Mac:** `apps/cli/src/mac.rs`", summary)
+                self.assertEqual(changes.mac_code(repo.base, repo.root), {"apps/cli/src/mac.rs"})
 
     def test_what_desktop_reads_is_found_on_both_sides_of_a_change(self):
-        includes = '#[path = "../../src/lib.rs"]\nmod shared;\n'
+        includes = '#[path = "../../apps/cli/src/lib.rs"]\nmod shared;\n'
 
         def desktop(text):
             return lambda repo: repo.write("desktop/src/main.rs", text)
 
         def gone(repo):
-            repo.git("rm", "-q", "src/lib.rs")
+            repo.git("rm", "-q", "apps/cli/src/lib.rs")
 
         for why, before, after in (("read since this change", "fn main() {}\n", desktop(includes)),
                                    ("read until this change", includes, desktop("fn main() {}\n")),
@@ -607,21 +607,21 @@ class GitTests(unittest.TestCase):
                 desktop(before)(repo)
                 repo.base = repo.commit()
                 repo.pull_request(after)
-                self.assertEqual(changes.read_by_desktop(repo.base, repo.root), {"src/lib.rs"})
+                self.assertEqual(changes.read_by_desktop(repo.base, repo.root), {"apps/cli/src/lib.rs"})
 
     def test_an_engine_file_runs_desktops_checks_once_desktop_reads_it(self):
         def write(repo):
-            repo.write("desktop/src/main.rs", 'include_str!("../../src/lib.rs");\n')
+            repo.write("desktop/src/main.rs", 'include_str!("../../apps/cli/src/lib.rs");\n')
             repo.write("desktop/Cargo.toml", '[dependencies]\ntide = { path = "../crates/tide" }\n')
             # What a document names is not read.
-            repo.write("desktop/README.md", "See [the start](../src/other.rs).\n")
+            repo.write("desktop/README.md", "See [the start](../apps/cli/src/other.rs).\n")
             repo.write("crates/tide/Cargo.toml", "[package]\n")
             repo.write("crates/tide/src/lib.rs", "")
-            repo.write("src/other.rs", "")
+            repo.write("apps/cli/src/other.rs", "")
 
         both = answers("engine", "desktop", "windows")
-        for path, expected in (("src/lib.rs", both), ("crates/tide/src/lib.rs", both),
-                               ("crates/tide/src/new.rs", both), ("src/other.rs", ENGINE)):
+        for path, expected in (("apps/cli/src/lib.rs", both), ("crates/tide/src/lib.rs", both),
+                               ("crates/tide/src/new.rs", both), ("apps/cli/src/other.rs", ENGINE)):
             with self.subTest(path=path):
                 repo = self.repo = Repository(self)
                 write(repo)
@@ -636,14 +636,14 @@ class GitTests(unittest.TestCase):
         for search in (changes.mac_code, changes.read_by_desktop):
             with self.subTest(search=search), self.assertRaises(subprocess.CalledProcessError):
                 search("no-such-commit", self.repo.root)
-        env = self.repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
+        env = self.repo.pull_request(lambda r: r.write("apps/cli/src/lib.rs", "pub fn g() {}\n"))
         with patch.object(changes, "MAC_CODE", "("):
             output, summary = self.classified(env)
         self.assertEqual(output, FULL)
         self.assertIn("Could not classify", summary)
 
     def test_the_full_label_runs_everything_even_for_documentation(self):
-        for path, without in (("docs/guide.md", DOCS), ("src/lib.rs", ENGINE)):
+        for path, without in (("docs/guide.md", DOCS), ("apps/cli/src/lib.rs", ENGINE)):
             for labels, expected in ((["bug", "full"], FULL), (["bug"], without)):
                 with self.subTest(path=path, labels=labels):
                     repo = self.repo = Repository(self)
@@ -677,8 +677,8 @@ class GitTests(unittest.TestCase):
         self.assertNotIn("ocumentation", summary + printed)
 
     def test_the_report_fails_if_the_engine_changed(self):
-        env = self.repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
-        with self.assertRaisesRegex(SystemExit, "`src/lib.rs`"):
+        env = self.repo.pull_request(lambda r: r.write("apps/cli/src/lib.rs", "pub fn g() {}\n"))
+        with self.assertRaisesRegex(SystemExit, "`apps/cli/src/lib.rs`"):
             self.run_command(changes.report, env)
         self.assertIn("so it fails", read(env["GITHUB_STEP_SUMMARY"]))
         with self.assertRaises(SystemExit):
@@ -703,7 +703,7 @@ class MarkdownReadTests(unittest.TestCase):
             'const README: &str = env!("CARGO_PKG_README");',
         ):
             with self.subTest(text=text):
-                self.assertNotEqual(changes.markdown_reads("src/lib.rs", text), [])
+                self.assertNotEqual(changes.markdown_reads("apps/cli/src/lib.rs", text), [])
 
     def test_a_build_script_naming_markdown_is_found(self):
         self.assertNotEqual(changes.markdown_reads(
@@ -717,10 +717,10 @@ class MarkdownReadTests(unittest.TestCase):
 
     def test_other_reads_and_mentions_are_not(self):
         for path, text in (
-            ("src/tests.rs", 'const T: &[u8] = include_bytes!("../tests/fixtures/text.sse");'),
-            ("tests/cli.rs", 'workspace.put("work/AGENTS.md", "Indent with tabs.\\n");'),
-            ("src/lib.rs", '//! See `docs/architecture.md`.\nfn f() {}'),
-            ("tests/usage.rs",
+            ("apps/cli/src/tests.rs", 'const T: &[u8] = include_bytes!("../tests/fixtures/text.sse");'),
+            ("apps/cli/tests/cli.rs", 'workspace.put("work/AGENTS.md", "Indent with tabs.\\n");'),
+            ("apps/cli/src/lib.rs", '//! See `docs/architecture.md`.\nfn f() {}'),
+            ("apps/cli/tests/usage.rs",
              'Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/models.json")'),
             (".github/ci/x.py", "import hashlib\nhashlib.md5(b'')"),
             (".github/ci/changes.py", 'SUFFIX = ".md"'),

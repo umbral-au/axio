@@ -31,7 +31,8 @@ class DependencyTests(unittest.TestCase):
         self.target = Path(temp.name) / "target"
         for path, text in {
             "Cargo.toml": "[workspace]\n", "Cargo.lock": LOCK + OWN,
-            "rust-toolchain.toml": "1", "crates/axio-core/Cargo.toml": "[package]\n",
+            "rust-toolchain.toml": "1", "apps/cli/Cargo.toml": "[package]\n",
+            "crates/axio-core/Cargo.toml": "[package]\n",
             "desktop/Cargo.toml": "[profile.dev]\ndebug = 0\n",
             "desktop/Cargo.lock": LOCK + '[[package]]\nname = "dictation"\nversion = "0.1.0"\n',
             "desktop/rust-toolchain.toml": "2", "desktop/dictation/Cargo.toml": "[package]\n",
@@ -57,7 +58,7 @@ class DependencyTests(unittest.TestCase):
         first = self.key()
         self.assertEqual(first, self.key())
         self.assertTrue(first.startswith("dependencies-tests-win25-"))
-        for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+        for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "apps/cli/Cargo.toml",
                      "crates/axio-core/Cargo.toml", "desktop/Cargo.toml", "desktop/Cargo.lock",
                      "desktop/rust-toolchain.toml", "desktop/dictation/Cargo.toml",
                      "desktop/.cargo/config.toml", ".github/ci/linux_packages.sh",
@@ -101,7 +102,7 @@ class DependencyTests(unittest.TestCase):
             self.put(path, before)
             return changed
 
-        for name in ("Cargo.toml", "Cargo.lock", "crates/axio-core/Cargo.toml",
+        for name in ("Cargo.toml", "Cargo.lock", "apps/cli/Cargo.toml", "crates/axio-core/Cargo.toml",
                      "desktop/Cargo.toml", "desktop/Cargo.lock", "desktop/dictation/Cargo.toml"):
             with self.subTest(name):
                 self.assertEqual(change(name), first)
