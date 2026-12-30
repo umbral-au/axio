@@ -307,6 +307,7 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
         press.mouse.down(event, to_front, Instant::now());
     })
     .capture_any_mouse_up(mouse::came_up)
+    .on_mouse_move(mouse::moved)
     // After a key, GPUI says that the pointer is over nothing.
     .on_mouse_up_out(MouseButton::Left, mouse::came_up)
     .on_modifiers_changed(|event, _, cx| {

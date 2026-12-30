@@ -114,10 +114,15 @@ fn comes_up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is
 }
 
 // After a key, GPUI takes no click until the pointer moves.
-fn drag(handle: WindowHandle<Axio>, cx: &mut AsyncApp, position: Point<Pixels>) {
+fn pointer(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    position: Point<Pixels>,
+    pressed_button: Option<MouseButton>,
+) {
     let moved = MouseMoveEvent {
         position,
-        pressed_button: Some(MouseButton::Left),
+        pressed_button,
         ..Default::default()
     };
     send(handle, cx, PlatformInput::MouseMove(moved));
@@ -140,7 +145,7 @@ fn key_and_mouse(
         down(handle, cx, "space", false);
     }
     up(handle, cx, "space");
-    drag(handle, cx, place);
+    pointer(handle, cx, place, Some(MouseButton::Left));
     mouse(handle, cx, place, false, 1);
     draw(handle, cx);
 }
@@ -515,7 +520,7 @@ impl Presses {
             ready(self.handle, cx).await;
             let place = self.place(cx, &id);
             if held {
-                drag(self.handle, cx, place);
+                pointer(self.handle, cx, place, Some(MouseButton::Left));
             } else {
                 mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
             }
@@ -593,13 +598,15 @@ impl Presses {
 
     // The keyboard stays in the message box, whose draft Return sends. So a
     // press on an answer that came too early holds Return back too: while it is
-    // down, and for a moment after it came up, wherever that was.
+    // down, and for a moment after it came up, wherever that was. If the release
+    // is lost, the pointer says it with its next move.
     async fn then_return(&mut self, cx: &mut AsyncApp) {
-        for (name, held) in [
-            ("approve-", false),
-            ("approve-", true),
-            ("choice-", false),
-            ("no-answer-", false),
+        for (name, held, lost) in [
+            ("approve-", false, false),
+            ("approve-", true, false),
+            ("approve-", true, true),
+            ("choice-", false, false),
+            ("no-answer-", false, false),
         ] {
             self.draft("once the tide is out", cx);
             std::thread::sleep(READ);
@@ -620,11 +627,16 @@ impl Presses {
                 std::thread::sleep(READ);
                 self.returns(&format!("{name} is still down"), false, cx);
             }
-            mouse(self.handle, cx, place, false, 1);
-            draw(self.handle, cx);
-            self.returns(&format!("{name} came up, held: {held}"), false, cx);
+            if lost {
+                pointer(self.handle, cx, point(px(4.), px(4.)), None);
+            } else {
+                mouse(self.handle, cx, place, false, 1);
+                draw(self.handle, cx);
+            }
+            let how = format!("held: {held}, release lost: {lost}");
+            self.returns(&format!("{name} came up, {how}"), false, cx);
             std::thread::sleep(READ);
-            self.returns(&format!("{name} is long over"), true, cx);
+            self.returns(&format!("{name} is long over, {how}"), true, cx);
             self.draft("", cx);
             self.finish(name, &id, cx).await;
         }

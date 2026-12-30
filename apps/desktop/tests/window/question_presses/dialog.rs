@@ -2,6 +2,7 @@
 //! program has the system's for one that deletes nothing and gives no rights.
 use super::super::front::{self, LOOKED};
 use super::*;
+use crate::decision;
 use crate::window_trial::interaction::{self, Answer, BUTTONS};
 
 struct Dialog {
@@ -102,6 +103,14 @@ pub fn presses(handle: WindowHandle<Axio>, wrong: Vec<String>, cx: &mut AsyncApp
     list_key(handle, cx, "up");
     list_key(handle, cx, "tab");
     for (what, key_first) in AT_ONCE {
+        // Right after another Space, a new one is no answer anyway.
+        std::thread::sleep(Duration::from_millis(150));
+        let state = AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| decision::latest_state(w, cx))
+            .unwrap();
+        if !state.ends_with("with the keyboard on \"Discard and close\".") {
+            it.wrong.push(format!("{what}: {state}"));
+        }
         key_and_mouse(handle, cx, place, key_first);
         if it.expect(what, &mut answer, None) {
             answer = it.ask(cx);
