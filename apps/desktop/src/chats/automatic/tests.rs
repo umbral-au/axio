@@ -189,3 +189,41 @@ while [ ! -f folded ]; do /bin/sleep 0.01; done
         "read\n"
     );
 }
+
+#[test]
+fn deleting_one_of_fifty_one_chats_reads_again_only_after_the_outcome() {
+    let root = fixture();
+    for (in_flight, kept) in [(false, false), (false, true), (true, false), (true, true)] {
+        let rows = |count| {
+            let lines = (0..count)
+                .map(|n| format!(r#"{{"id":"chat-{n}","turns":1,"state":"ready"}}"#))
+                .collect::<Vec<_>>()
+                .join("\n");
+            page(&lines, 0, None).unwrap()
+        };
+        let mut projects = [Project::default(), Project::open(&root).unwrap()];
+        let original = Listing::begin(&mut projects, 1).unwrap();
+        if !in_flight {
+            projects[1].history.listed(rows(51));
+            assert_eq!(projects[1].visible_saved("", false).len(), 50);
+        }
+        projects[1].history.invalidate_page();
+        projects[1].history.loading = true;
+        assert!(Listing::begin(&mut projects, 1).is_none());
+        assert!(!original.read(None).apply(&mut projects[1]));
+        if !kept {
+            projects[1].history.invalidate_page();
+        }
+        projects[1].history.deletion_finished();
+        let job = Listing::begin(&mut projects, 1).expect("read the changed page");
+        Found {
+            job,
+            page: Some(rows(if kept { 51 } else { 50 })),
+            organized: Some(vec![]),
+        }
+        .apply(&mut projects[1]);
+        assert_eq!(projects[1].visible_saved("", false).len(), 50);
+        assert_eq!(projects[1].history.catalog.as_ref().unwrap().paged(), kept);
+        assert!(!projects[1].history.offer_retry());
+    }
+}

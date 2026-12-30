@@ -45,9 +45,14 @@ impl History {
         self.catalog = Some(page);
     }
 
+    pub fn deletion_finished(&mut self) {
+        self.loading = false;
+        self.retry = false;
+    }
+
     // Deletion moves the boundaries of every page, including one in flight.
     pub fn invalidate_page(&mut self) {
-        if self.listing.take().is_some() || self.catalog.as_ref().is_some_and(saved::Page::paged) {
+        if self.listing.take().is_some() || self.catalog.as_ref().is_none_or(saved::Page::paged) {
             self.catalog = None;
             self.retry = true;
         }
