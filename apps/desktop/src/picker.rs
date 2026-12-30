@@ -7,11 +7,7 @@ use std::sync::Arc;
 mod activity_list;
 #[path = "worktrees/branches.rs"]
 pub mod branches;
-#[path = "changes/lines.rs"]
-mod changed_lines;
 mod decline;
-#[path = "voice/dictionary.rs"]
-mod dictionary;
 #[path = "worktrees/launch.rs"]
 mod launch;
 pub mod list;
@@ -99,7 +95,6 @@ pub struct Picker {
     destination: Option<paths::Destination>,
     pub activity: Option<Filter>,
     pub settings: bool,
-    pub dictionary: Option<Vec<dictation::text::Entry>>,
     /// What new worktrees get, to choose from.
     pub setup: Option<setup::Chooser>,
     /// The steps of the newest set-up are shown above the list.
@@ -107,10 +102,6 @@ pub struct Picker {
     pub shortcuts: bool,
     pub queue: bool,
     pub moving_draft: bool,
-    pub changed_lines: bool,
-    pub choosing: Option<models::List>,
-    catalogue: Option<Arc<choice::Catalogue>>,
-    listed: usize,
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
@@ -151,10 +142,6 @@ impl Picker {
 }
 
 impl Picker {
-    pub fn is_dictionary(&self) -> bool {
-        self.dictionary.is_some()
-    }
-
     fn follow_ups(chat: &project::Chat) -> Self {
         let mut picker = Self {
             queue: true,
@@ -525,11 +512,6 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        if let Some(words) = self.dictionary.take() {
-            self.search_dictionary(&words, query);
-            self.dictionary = Some(words);
-            return;
-        }
         if let Some(chooser) = self.setup.take() {
             self.search_setup(&chooser, query);
             self.setup = Some(chooser);
@@ -617,7 +599,6 @@ impl Picker {
             self.matches = (0..self.total).collect();
             return;
         }
-        self.offer_typed(query);
         let query = if self.symbols.is_some() || self.worktrees || self.branches.is_some() {
             outline::folded(query)
         } else {
@@ -710,12 +691,12 @@ impl Picker {
                                 || (word.len() >= 4 && at.row.head.starts_with(word))
                         })
                         .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.shortcuts || self.choosing.is_some() {
+                } else if self.shortcuts {
                     search
                         .split_whitespace()
                         .all(|word| e.searchable.contains(word))
                         .then_some(quick::Score::default())
-                } else if self.activity.is_some() || self.changed_lines || self.queue {
+                } else if self.activity.is_some() || self.queue {
                     e.searchable
                         .contains(search)
                         .then_some(quick::Score::default())
@@ -843,12 +824,6 @@ impl Axio {
         let activity = matches!(kind, Command::Activity(activity::Command::Filter(_)));
         let creating = matches!(kind, Command::Files(files::Command::New));
         let naming = files::Naming::from_command(&kind, self.index);
-        let snapshot = self
-            .project()
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.as_ref().ok())
-            .filter(|s| !self.project().comparing && s.files.iter().any(|f| f.added > 0));
         let mut picker = if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
             if !self.project().can_commit() {
                 let reason = self.project().commit_refusal();
@@ -867,12 +842,6 @@ impl Axio {
                 decline: Some((run, request)),
                 ..Default::default()
             }
-        } else if matches!(kind, Command::Changes(changes::Command::Lines)) {
-            let Some(snapshot) = snapshot else {
-                self.tell("Open Changes and select a comparison with added lines first.");
-                return;
-            };
-            Picker::changes(self.index, snapshot)
         } else if outline {
             let Some(target) = self.line_target() else {
                 return;
@@ -949,8 +918,6 @@ impl Axio {
             Picker::shortcuts()
         } else if matches!(kind, Command::Settings(settings::Command::Open)) {
             self.settings()
-        } else if matches!(kind, Command::Voice(voice::Command::Words)) {
-            Picker::dictionary(&self.writing.words)
         } else if activity {
             Picker::activity(&self.projects, &self.returned)
         } else if files_only {
@@ -1220,7 +1187,7 @@ impl Axio {
                     ));
                 }
             }
-            if snapshot.is_some() {
+            if self.project().has_changed_lines() {
                 picker.entries.push(Entry::new(
                     "Jump to changed line".into(),
                     "",
@@ -1247,7 +1214,6 @@ impl Axio {
             .as_ref()
             .map(|at| at.initial(&self.editor.text()))
             .unwrap_or_default();
-        let words = picker.is_dictionary();
         self.picker = Some(picker);
         if jumping {
             initial = format!("{}:{}", self.document.line(), self.document.column());
@@ -1289,16 +1255,12 @@ impl Axio {
                 (24, "Branch, folder or commit")
             } else if outline {
                 (23, "Search symbols in this file")
-            } else if matches!(kind, Command::Changes(changes::Command::Lines)) {
-                (16, "Search changed lines")
             } else if creating {
                 (14, "New file path")
             } else if matches!(naming, Some(files::Naming::Folder(_))) {
                 (20, "New folder path")
             } else if naming.is_some() {
                 (21, "New path for this file")
-            } else if words {
-                (31, "Dictation words")
             } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
                 (34, "What new worktrees get")
             } else if matches!(
@@ -2336,15 +2298,6 @@ mod tests {
         assert!(p.choice().is_some());
         p.search("main");
         assert!(p.choice().is_some());
-    }
-
-    #[test]
-    fn jumping_to_a_line_leaves_out_lines_hidden_for_credentials() {
-        for (held, listed) in [(false, 900), (true, changes::PREVIEW_LINES - 1)] {
-            let picker = Picker::changes(1, &changes::long_snapshot(held));
-            assert_eq!(picker.entries.len(), listed);
-            assert_eq!(picker.partial, held);
-        }
     }
 
     #[test]
