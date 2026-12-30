@@ -259,7 +259,7 @@ def verify(out, target, sha, run_id):
         raise ValueError(f"candidate mismatch for {target}: its record is damaged") from None
     if item != kept:
         other = [key for key in item if kept.get(key) != item[key]]
-        raise ValueError(f"candidate mismatch for {target}: its record has another "
+        raise ValueError(f"candidate mismatch for {target}: its record differs in "
                          f"{', '.join(other) or 'form'}")
     return item
 
