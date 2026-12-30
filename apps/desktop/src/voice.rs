@@ -9,6 +9,7 @@ mod controls;
 pub mod conversation;
 pub mod dictate;
 pub mod dictation_key;
+pub mod dictionary;
 mod row;
 #[cfg(feature = "voice-local")]
 pub mod speech;

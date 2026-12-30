@@ -39,8 +39,6 @@ impl Axio {
             }
         } else if let Some(purpose) = picker.branches {
             purpose.title()
-        } else if picker.is_dictionary() {
-            "Dictation words"
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
@@ -94,7 +92,6 @@ impl Axio {
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
             }
-            _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
             } else if self.git_check.is_some() {
@@ -131,8 +128,6 @@ impl Axio {
             } else {
                 "Enter a line or a line and column, such as 42 or 42:8."
             }
-        } else if picker.is_dictionary() {
-            "Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze."
         } else if picker.commit {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
@@ -540,7 +535,6 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
-                                    && !picker.is_dictionary()
                                     && !picker.commit
                                     && picker.task.is_none()
                                     && picker.branches.is_none()
