@@ -629,7 +629,7 @@ the target architecture.
   `dropping_the_handles_stops_their_commands`,
   `cancelling_a_wait_returns_at_once_and_leaves_the_command_running`
   and `a_cut_poll_says_so_and_the_end_names_the_saved_output`.
-  `crates/axio-runtime/src/process/tests.rs` forces an exit during a poll
+  `crates/axio-runtime/src/background/tests.rs` forces an exit during a poll
   and verifies the last bytes remain available exactly once in
   `an_exit_just_after_a_poll_leaves_the_final_bytes_for_the_next_poll`.
   Other checks include `crates/axio-runtime/tests/children/watcher.rs` (Unix)
