@@ -231,8 +231,10 @@ impl Axio {
 
 #[test]
 fn a_follow_up_names_its_agent_and_the_one_the_chat_uses_now() {
-    let mut chat = project::Chat::default();
-    chat.note = "message".into();
+    let mut chat = project::Chat {
+        note: "message".into(),
+        ..Default::default()
+    };
     chat.queue().unwrap();
     chat.agent.choice.agent = Some(crate::agents::Other {
         id: "codex".into(),
