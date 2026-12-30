@@ -3,6 +3,7 @@
 use crate::markdown;
 use crate::pictures::{Message, Picture};
 use axio_protocol::event::EventName;
+use axio_protocol::item;
 use axio_protocol::tool;
 use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
@@ -560,7 +561,7 @@ impl Answer {
                 self.session = Some(session(&v).ok_or(())?);
                 self.status = "Thinking";
             }
-            EventName::ItemDelta if v["kind"] == "message" => {
+            EventName::ItemDelta if v["kind"] == item::MESSAGE => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -581,7 +582,7 @@ impl Answer {
                 }
                 self.status = "Responding";
             }
-            EventName::ItemCompleted if v["item"]["type"] == "message" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::MESSAGE => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -596,7 +597,7 @@ impl Answer {
                     self.join();
                 }
             }
-            EventName::ItemStarted if v["item"]["type"] == "tool_call" => {
+            EventName::ItemStarted if v["item"]["type"] == item::TOOL_CALL => {
                 let name = match v["item"]["name"].as_str() {
                     Some(tool::READ_FILE) => "Read file",
                     Some(tool::FIND_FILES) => "Find files",
@@ -617,7 +618,7 @@ impl Answer {
                     self.unlisted.push(id);
                 }
             }
-            EventName::ItemStarted if v["item"]["type"] == "web_search" => {
+            EventName::ItemStarted if v["item"]["type"] == item::WEB_SEARCH => {
                 self.status = "Searching the web";
                 let id = v["id"].as_u64().ok_or(())?;
                 if self.tools.len() < STEPS {
@@ -630,7 +631,7 @@ impl Answer {
                     self.unlisted.push(id);
                 }
             }
-            EventName::ItemCompleted if v["item"]["type"] == "web_search" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::WEB_SEARCH => {
                 let (id, item) = (v["id"].as_u64().ok_or(())?, &v["item"]);
                 // It runs in the next reply, which has a step for it.
                 if item["status"] == "later" {
@@ -658,7 +659,7 @@ impl Answer {
                 self.status = "Thinking";
             }
             // The arguments are complete only once the call is.
-            EventName::ItemCompleted if v["item"]["type"] == "tool_call" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::TOOL_CALL => {
                 let id = v["id"].as_u64().ok_or(())?;
                 let name = v["item"]["name"].as_str().unwrap_or_default();
                 let arguments: Value =
@@ -699,7 +700,7 @@ impl Answer {
                 self.last_request = next;
                 self.status = "Needs you";
             }
-            EventName::ItemCompleted if v["item"]["type"] == "tool_result" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::TOOL_RESULT => {
                 let item = &v["item"];
                 let call = item["call_id"].as_str().ok_or(())?;
                 if matches!(

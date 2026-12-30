@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use axio_protocol::event::EventName;
+use axio_protocol::item;
 use axio_protocol::tool;
 use axio_runtime::places::Places;
 use axio_runtime::runs::{self, Seen, State};
@@ -103,11 +104,11 @@ const TOOLS: &[(&str, &str, &str)] = &[
 
 /// The kinds of steps that another agent takes.
 const KINDS: &[(&str, &str, &str)] = &[
-    ("run", "running a command", "asks to run a command"),
-    ("edit", "editing files", "asks to edit files"),
-    ("read", "reading files", "asks to read files"),
-    ("search", "searching files", "asks to search files"),
-    ("web", "using the web", "asks to use the web"),
+    (item::RUN, "running a command", "asks to run a command"),
+    (item::EDIT, "editing files", "asks to edit files"),
+    (item::READ, "reading files", "asks to read files"),
+    (item::SEARCH, "searching files", "asks to search files"),
+    (item::WEB, "using the web", "asks to use the web"),
 ];
 
 fn tool(name: &Value) -> Option<Tool> {
@@ -166,21 +167,21 @@ fn read(record: impl BufRead) -> Read {
             event["type"].as_str().map(EventName::parse),
             item["type"].as_str(),
         ) {
-            (Some(EventName::ItemStarted | EventName::ItemCompleted), Some("tool_call")) => {
+            (Some(EventName::ItemStarted | EventName::ItemCompleted), Some(item::TOOL_CALL)) => {
                 names.insert(call(), tool(&item["name"]));
                 read.doing = Doing::Model;
             }
-            (Some(EventName::ItemStarted), Some("tool_result")) => calls.push(call()),
-            (Some(EventName::ItemCompleted), Some("tool_result")) => {
+            (Some(EventName::ItemStarted), Some(item::TOOL_RESULT)) => calls.push(call()),
+            (Some(EventName::ItemCompleted), Some(item::TOOL_RESULT)) => {
                 let call = call();
                 calls.retain(|other| *other != call);
             }
-            (Some(EventName::ItemStarted), Some("agent_step")) => {
+            (Some(EventName::ItemStarted), Some(item::AGENT_STEP)) => {
                 let step = event["id"].to_string();
                 names.insert(step.clone(), kind(&item["kind"]));
                 calls.push(step);
             }
-            (Some(EventName::ItemCompleted), Some("agent_step")) => {
+            (Some(EventName::ItemCompleted), Some(item::AGENT_STEP)) => {
                 let step = event["id"].to_string();
                 calls.retain(|other| *other != step);
             }

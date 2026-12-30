@@ -248,3 +248,42 @@ fn the_tool_names_are_stable() {
         ]
     );
 }
+
+#[test]
+fn the_item_names_are_stable() {
+    use super::item;
+    assert_eq!(
+        [
+            item::STEER,
+            item::MESSAGE,
+            item::REASONING,
+            item::WEB_SEARCH,
+            item::TOOL_CALL,
+            item::TOOL_RESULT,
+            item::UNKNOWN,
+            item::AGENT_STEP,
+            item::READ,
+            item::SEARCH,
+            item::EDIT,
+            item::RUN,
+            item::WEB,
+            item::OTHER
+        ],
+        [
+            "steer",
+            "message",
+            "reasoning",
+            "web_search",
+            "tool_call",
+            "tool_result",
+            "unknown",
+            "agent_step",
+            "read",
+            "search",
+            "edit",
+            "run",
+            "web",
+            "other"
+        ]
+    );
+}

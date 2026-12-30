@@ -6,6 +6,7 @@ use std::path::Path;
 
 use axio_core::{Event, Item, Kind, Reason, Status, Stop};
 use axio_protocol::event::EventName;
+use axio_protocol::item;
 use axio_runtime::files::ResumeSummary;
 use axio_runtime::instructions::Instructions;
 use axio_runtime::provider::{self, Retry};
@@ -41,13 +42,13 @@ pub(super) fn outcome_name(outcome: Result<(), Stop>) -> &'static str {
 
 fn kind_name(kind: Kind) -> &'static str {
     match kind {
-        Kind::Steer => "steer",
-        Kind::Message => "message",
-        Kind::Reasoning => "reasoning",
-        Kind::Search => "web_search",
-        Kind::ToolCall => "tool_call",
-        Kind::ToolResult => "tool_result",
-        _ => "unknown",
+        Kind::Steer => item::STEER,
+        Kind::Message => item::MESSAGE,
+        Kind::Reasoning => item::REASONING,
+        Kind::Search => item::WEB_SEARCH,
+        Kind::ToolCall => item::TOOL_CALL,
+        Kind::ToolResult => item::TOOL_RESULT,
+        _ => item::UNKNOWN,
     }
 }
 
@@ -227,9 +228,9 @@ pub(super) fn status_names(status: Status) -> (&'static str, Option<&'static str
 
 fn item(item: &Item) -> Value {
     match item {
-        Item::Steer { text } => json!({ "type": "steer", "text": text }),
-        Item::Message { text } => json!({ "type": "message", "text": text }),
-        Item::Reasoning { text } => json!({ "type": "reasoning", "text": text }),
+        Item::Steer { text } => json!({ "type": item::STEER, "text": text }),
+        Item::Message { text } => json!({ "type": item::MESSAGE, "text": text }),
+        Item::Reasoning { text } => json!({ "type": item::REASONING, "text": text }),
         Item::Search {
             query,
             found,
@@ -239,7 +240,7 @@ fn item(item: &Item) -> Value {
                 .map(|page| json!({ "url": page.url(), "title": page.title() }))
                 .collect();
             json!({
-                "type": "web_search",
+                "type": item::WEB_SEARCH,
                 "query": query,
                 "status": found.name(),
                 "sources": sources,
@@ -250,7 +251,7 @@ fn item(item: &Item) -> Value {
             name,
             arguments,
         } => json!({
-            "type": "tool_call",
+            "type": item::TOOL_CALL,
             "call_id": call_id,
             "name": name,
             "arguments": arguments,
@@ -262,7 +263,7 @@ fn item(item: &Item) -> Value {
         } => {
             let (name, reason) = status_names(*status);
             let mut value = json!({
-                "type": "tool_result",
+                "type": item::TOOL_RESULT,
                 "call_id": call_id,
                 "status": name,
                 "output": output,
@@ -275,7 +276,7 @@ fn item(item: &Item) -> Value {
             }
             value
         }
-        _ => json!({ "type": "unknown" }),
+        _ => json!({ "type": item::UNKNOWN }),
     }
 }
 

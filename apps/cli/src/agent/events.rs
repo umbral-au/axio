@@ -7,6 +7,7 @@ use axio_agents::{
     Answer, Approval, Cause, Command, Event, Helper, Kind, Questions, Raw, Ready, Status,
 };
 use axio_core::Item;
+use axio_protocol::item;
 use axio_runtime::runs::Mode;
 use serde_json::Value;
 
@@ -162,8 +163,8 @@ impl Turn {
                 self.running = true;
                 self.ended = None;
             }
-            Event::Text { item, delta } => self.piece(&item, "message", &delta),
-            Event::Reasoning { item, delta } => self.piece(&item, "reasoning", &delta),
+            Event::Text { item, delta } => self.piece(&item, item::MESSAGE, &delta),
+            Event::Reasoning { item, delta } => self.piece(&item, item::REASONING, &delta),
             Event::TextDone { item, text } => self.whole(&item, &text),
             Event::Step(step) => self.step(&step),
             // The whole output comes with the end of the step.
@@ -285,7 +286,7 @@ impl Turn {
     /// A message as the agent ended it, which replaces its pieces.
     fn whole(&mut self, theirs: &str, text: &str) {
         let mut texts = self.items.texts.iter();
-        let known = texts.position(|it| it.theirs == theirs && it.kind == "message");
+        let known = texts.position(|it| it.theirs == theirs && it.kind == item::MESSAGE);
         if known.is_none() && text.trim().is_empty() {
             return;
         }
@@ -294,7 +295,10 @@ impl Turn {
             None => {
                 self.end_thoughts();
                 let number = self.items.number();
-                self.tell(&record::item_started(number, &record::text("message", "")));
+                self.tell(&record::item_started(
+                    number,
+                    &record::text(item::MESSAGE, ""),
+                ));
                 number
             }
         };
@@ -303,7 +307,7 @@ impl Turn {
 
     fn said(&mut self, number: u64, text: &str, stopped: bool) {
         let text = self.filter.whole(text);
-        let item = record::text("message", &text);
+        let item = record::text(item::MESSAGE, &text);
         self.tell(&record::item_completed(number, &item, stopped));
         if !text.is_empty() {
             self.log.item(&Item::Message { text: text.clone() });
@@ -314,7 +318,10 @@ impl Turn {
     /// A thought has no end of its own, so it ends when something else
     /// begins.
     fn end_thoughts(&mut self) {
-        let thoughts = self.items.texts.extract_if(.., |it| it.kind == "reasoning");
+        let thoughts = self
+            .items
+            .texts
+            .extract_if(.., |it| it.kind == item::REASONING);
         for thought in thoughts.collect::<Vec<_>>() {
             self.end_thought(&thought, false);
         }
@@ -529,7 +536,7 @@ impl Turn {
     pub(super) fn settle(&mut self, stopped: bool) {
         for text in std::mem::take(&mut self.items.texts) {
             match text.kind {
-                "message" => self.said(text.number, text.stream.text(), stopped),
+                item::MESSAGE => self.said(text.number, text.stream.text(), stopped),
                 _ => self.end_thought(&text, stopped),
             }
         }

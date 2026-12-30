@@ -5,6 +5,7 @@ use std::io::{self, Write};
 
 use axio_agents::{Abilities, Cause, Kind, Limit, Model, State, Usage};
 use axio_protocol::event::EventName;
+use axio_protocol::item;
 use axio_protocol::{LINE_LIMIT as LINE, exit};
 use serde_json::{Value, json};
 
@@ -180,12 +181,12 @@ pub(super) fn text(kind: &str, text: &str) -> Value {
 
 pub(super) fn kind(kind: Kind) -> &'static str {
     match kind {
-        Kind::Read => "read",
-        Kind::Search => "search",
-        Kind::Edit => "edit",
-        Kind::Run => "run",
-        Kind::Web => "web",
-        Kind::Other => "other",
+        Kind::Read => item::READ,
+        Kind::Search => item::SEARCH,
+        Kind::Edit => item::EDIT,
+        Kind::Run => item::RUN,
+        Kind::Web => item::WEB,
+        Kind::Other => item::OTHER,
     }
 }
 
@@ -231,7 +232,7 @@ pub(super) struct End<'a> {
 
 pub(super) fn step(step: &Step<'_>) -> Value {
     let mut item = json!({
-        "type": "agent_step",
+        "type": item::AGENT_STEP,
         "kind": kind(step.kind),
         "title": step.title,
         "target": step.target,

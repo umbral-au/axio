@@ -4,6 +4,7 @@
 pub mod answer;
 pub mod event;
 pub mod folder;
+pub mod item;
 pub mod model;
 pub mod picture;
 pub mod provider;
