@@ -6,7 +6,7 @@ use crate::*;
 use changes::worktrees::lost::{self, Way};
 use changes::worktrees::remove::{self, Kind, MISSING, Plan, Reason, Verdict};
 use changes::worktrees::trash::Trash;
-use changes::worktrees::{Worktree, list, same, within};
+use changes::worktrees::{Worktree, list, own_data, same, within};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -385,7 +385,7 @@ impl Axio {
                     here.ok_or("Git does not list this folder as a worktree.")?
                 }
             };
-            remove::prepare(&from, &row)
+            remove::prepare(&from, &row, &own_data)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = check.await;
@@ -528,7 +528,7 @@ impl Axio {
             let (result, gone) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = remove::remove(&plan, lose, &trash);
+                    let result = remove::remove(&plan, lose, &own_data, &trash);
                     // The folder can be in the Trash without its record.
                     (result, !plan.row.path.exists())
                 })

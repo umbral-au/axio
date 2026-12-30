@@ -30,6 +30,12 @@ const TOP: &str = "Open the top folder of a Git working tree to see its worktree
 const FAILED: &str = "Git could not list the worktrees.";
 const CHANGED: &str = "This worktree changed. Refresh the list and choose it again.";
 
+/// Where Axio's own data is now, for the checks of a removal.
+pub(crate) fn own_data() -> remove::OwnData {
+    use remove::OwnData;
+    crate::places::data_root().map_or(OwnData::Unavailable, OwnData::At)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Worktree {
     pub path: PathBuf,

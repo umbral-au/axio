@@ -226,13 +226,26 @@ fn no_trash() -> Trash {
     Trash::Folder("/no such trash".into())
 }
 
+/// Axio's own data, which is in none of the folders here.
+fn elsewhere() -> OwnData {
+    OwnData::At("/no such data".into())
+}
+
+pub fn prepare(root: &Path, row: &Worktree) -> Result<Plan, &'static str> {
+    super::prepare(root, row, &elsewhere)
+}
+
+fn check(root: &Path, row: &Worktree, limits: &Limits) -> Result<Plan, &'static str> {
+    super::check(root, row, &elsewhere, limits)
+}
+
 fn remove(plan: &Plan, lose: bool) -> Result<(), String> {
-    super::remove(plan, lose, &no_trash())
+    super::remove(plan, lose, &elsewhere, &no_trash())
 }
 
 /// Does `act` at one step of a removal and returns how that went.
 fn during(plan: &Plan, lose: bool, step: Step, mut act: impl FnMut()) -> Result<(), String> {
-    carry_out(plan, lose, &no_trash(), &mut |now| {
+    carry_out(plan, lose, &elsewhere, &no_trash(), &mut |now| {
         if now == step {
             act();
         }
@@ -693,7 +706,7 @@ fn a_removal_that_is_killed() {
     let rows = list(main).unwrap().rows;
     let row = rows.iter().find(|row| row.path.ends_with("fix")).unwrap();
     let plan = prepare(main, row).unwrap();
-    let _ = carry_out(&plan, true, &trash, &mut |now| {
+    let _ = carry_out(&plan, true, &elsewhere, &trash, &mut |now| {
         if format!("{now:?}") == step {
             // SAFETY: the signal goes to this program alone.
             unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };

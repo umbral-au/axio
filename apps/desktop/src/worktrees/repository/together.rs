@@ -1,13 +1,33 @@
 //! What worktrees do with the app's own set-up, data folder and Trash. The rest
 //! is tested where it is made.
-use super::setup;
-use super::task::{self, fixture::fixture};
+use super::made::Made;
+use super::remove::{self, Verdict};
+use super::task::{self, fixture::*};
+use super::{own_data, setup, trash::Trash};
 use crate::drafts::setup::Setup;
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
 const THERE: &str = "This project’s own Axio settings changed in the new folder.";
 const HERE: &str = "This project’s own Axio settings changed after you agreed.";
+const HOLDS: &str =
+    "This folder also holds the repository itself or Axio's own data, so Axio never removes it.";
+
+/// A project, and a worktree of it that Axio has just made.
+fn made() -> (Fixture, Made) {
+    let repo = fixture();
+    let made = task::create(&task::prepare(&repo.main(), "fix", "").unwrap()).unwrap();
+    (repo, made)
+}
+
+/// A folder of the test, never the Trash of this computer.
+fn trash(repo: &Fixture) -> Trash {
+    let folder = repo.0.join("trash");
+    fs::create_dir(&folder).unwrap();
+    Trash::Folder(folder)
+}
 
 #[test]
 fn only_what_axio_copied_becomes_a_part_of_the_answer() {
@@ -52,4 +72,60 @@ fn only_what_axio_copied_becomes_a_part_of_the_answer() {
     assert_eq!(made.unchanged(), Err(HERE));
     fs::remove_file(main.join(RULE)).unwrap();
     assert_eq!(made.unchanged(), Ok(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_axio_data_is_checked_again_after_review_and_on_undo() {
+    // The child alone gets a different data folder. The link starts outside
+    // the worktree and later points into it without changing a file there.
+    const CHILD: &str = "AXIO_TEST_DATA_LINK";
+    if std::env::var_os(CHILD).is_none() {
+        let temp = crate::project::fixture();
+        let (_, here) = module_path!().split_once("::").unwrap();
+        let test = "a_link_to_axio_data_is_checked_again_after_review_and_on_undo";
+        let name = format!("{here}::{test}");
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name])
+            .env("AXIO_DIR", temp.join("data"))
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && out.contains("1 passed;"), "{run:?}");
+        return;
+    }
+    let (repo, made) = made();
+    let trash = trash(&repo);
+    let data = crate::places::data_dir().unwrap();
+    symlink(repo.main(), &data).unwrap();
+    let plan = remove::prepare(&repo.main(), &made.row, &own_data).unwrap();
+    assert_eq!(plan.verdict, Verdict::Saved);
+    fs::remove_file(&data).unwrap();
+    symlink(made.folder.join("folder"), &data).unwrap();
+    let before = repo.files();
+    let again = remove::prepare(&repo.main(), &made.row, &own_data);
+    assert_eq!(again.unwrap_err(), HOLDS);
+    let done = remove::remove(&plan, false, &own_data, &trash);
+    assert_eq!(done, Err(HOLDS.into()));
+    assert_eq!(remove::undo(&made, &own_data, &trash), None);
+    assert!(repo.files() == before);
+}
+
+/// It opens like any folder, and nothing of it changes.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_git_no_longer_knows_still_opens() {
+    let (repo, made) = made();
+    let trash = trash(&repo);
+    let plan = remove::prepare(&repo.main(), &made.row, &own_data).unwrap();
+    assert_eq!(remove::remove(&plan, false, &own_data, &trash), Ok(()));
+    let mut there = fs::read_dir(repo.0.join("trash")).unwrap();
+    fs::rename(there.next().unwrap().unwrap().path(), &made.folder).unwrap();
+    let before = repo.files();
+    let project = crate::project::Project::open(&made.folder).unwrap();
+    assert_eq!(project.root, made.folder);
+    let looked = crate::changes::inspect(&made.folder);
+    assert_eq!(looked.err(), Some(axio_git::changes::link::LOST));
+    assert!(repo.files() == before);
 }

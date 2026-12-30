@@ -43,6 +43,18 @@ pub const MISSING: Option<&str> = if cfg!(windows) {
     None
 };
 
+/// Where Axio keeps its own data. A worktree that holds it is never removed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OwnData {
+    At(PathBuf),
+    /// Nobody can say, so a removal goes on without this one check.
+    Unavailable,
+}
+
+/// Finds Axio's own data. It is asked anew at every check, since a link can
+/// lead somewhere else by then.
+pub type FindData<'a> = &'a dyn Fn() -> OwnData;
+
 struct Limits {
     time: Duration,
     files: usize,
@@ -383,11 +395,16 @@ impl Plan {
 }
 
 /// Finds out what removing a listed worktree would lose. It only reads.
-pub fn prepare(root: &Path, selected: &Worktree) -> Result<Plan, &'static str> {
-    check(root, selected, &LIMITS)
+pub fn prepare(root: &Path, selected: &Worktree, data: FindData) -> Result<Plan, &'static str> {
+    check(root, selected, data, &LIMITS)
 }
 
-fn check(root: &Path, selected: &Worktree, limits: &Limits) -> Result<Plan, &'static str> {
+fn check(
+    root: &Path,
+    selected: &Worktree,
+    data: FindData,
+    limits: &Limits,
+) -> Result<Plan, &'static str> {
     if selected.gone {
         let common = repository(root, Instant::now() + TIME)?.common;
         return left_over(&common, selected, limits);
@@ -397,8 +414,10 @@ fn check(root: &Path, selected: &Worktree, limits: &Limits) -> Result<Plan, &'st
     if place.admin == place.common {
         return Err(MAIN);
     }
-    let data = crate::drafts::data_root();
-    if place.common.starts_with(&real) || data.is_some_and(|data| data.starts_with(&real)) {
+    let data = data();
+    if place.common.starts_with(&real)
+        || matches!(data, OwnData::At(data) if data.starts_with(&real))
+    {
         return Err(HOLDS);
     }
     look(&real, &place, selected, limits)
@@ -459,16 +478,18 @@ fn look(
 /// Moves the worktree of a confirmed plan to `trash` and removes Git's record
 /// of it. Work that is only there goes just if `lose` says that the user
 /// agreed to exactly that.
-pub fn remove(plan: &Plan, lose: bool, trash: &Trash) -> Result<(), String> {
-    carry_out(plan, lose, trash, &mut |_| {})
+pub fn remove(plan: &Plan, lose: bool, data: FindData, trash: &Trash) -> Result<(), String> {
+    carry_out(plan, lose, data, trash, &mut |_| {})
 }
 
 /// Removes a new worktree again if it still holds just what Git checked out,
 /// and nothing else can use it. `None` means that it stays.
-pub fn undo(made: &Made, trash: &Trash) -> Option<Result<(), String>> {
-    let plan = prepare(&made.folder, &made.row).ok().filter(untouched)?;
+pub fn undo(made: &Made, data: FindData, trash: &Trash) -> Option<Result<(), String>> {
+    let plan = prepare(&made.folder, &made.row, data)
+        .ok()
+        .filter(untouched)?;
     made.stands().ok()?;
-    let done = remove(&plan, false, trash);
+    let done = remove(&plan, false, data, trash);
     // After an error the folder is either as it was, or in the Trash.
     (done.is_ok() || made.stands().is_err()).then_some(done)
 }
@@ -492,6 +513,7 @@ enum Step {
 fn carry_out(
     plan: &Plan,
     lose: bool,
+    data: FindData,
     trash: &Trash,
     at: &mut dyn FnMut(Step),
 ) -> Result<(), String> {
@@ -503,7 +525,7 @@ fn carry_out(
     let row = &plan.row;
     let now = match row.gone {
         true => left_over(&plan.common, row, &LIMITS),
-        false => check(&row.path, row, &LIMITS),
+        false => check(&row.path, row, data, &LIMITS),
     };
     if now? != *plan {
         return Err(REVIEW.into());

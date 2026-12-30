@@ -7,7 +7,7 @@ use super::steps::Steps;
 use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, list};
 use crate::*;
 use changes::worktrees::setup::{self, CANCELLED, Plan, Run};
-use changes::worktrees::{made::Made, remove, trash::Trash, within};
+use changes::worktrees::{made::Made, own_data, remove, trash::Trash, within};
 use drafts::setup::{Choices, FILES, Setup, load, named, refused};
 use drafts::unfinished;
 use std::borrow::Cow;
@@ -730,7 +730,7 @@ impl Axio {
         // running, so nothing else can start in the folder.
         self.creating_worktree = true;
         cx.spawn_in(window, async move |this, cx| {
-            let undo = async move { remove::undo(&made, &Trash::of_the_user()) };
+            let undo = async move { remove::undo(&made, &own_data, &Trash::of_the_user()) };
             let done = cx.background_executor().spawn(undo).await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.creating_worktree = false;
