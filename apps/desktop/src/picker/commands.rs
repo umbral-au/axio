@@ -6,6 +6,10 @@ use worktrees::branches;
 
 pub struct Commands;
 
+fn visit(label: &str) -> Command {
+    Command::Settings(settings::Command::Visit(label.into()))
+}
+
 impl List for Commands {
     fn title(&self, _: &Axio) -> Cow<'static, str> {
         "Commands".into()
@@ -24,7 +28,7 @@ impl Commands {
     /// Those that are always there, and those for any open project.
     fn rows(project: bool) -> Rows {
         let mut choices = vec![
-            ("Keyboard shortcuts…", "", Command::Shortcuts),
+            ("Keyboard shortcuts…", "", visit("Keyboard shortcuts…")),
             (
                 "Settings…",
                 keys::hint("⌘,", "Ctrl+,"),
@@ -43,19 +47,19 @@ impl Commands {
             (
                 "Larger text",
                 keys::hint("⌘+", "Ctrl++"),
-                Command::LargerText,
+                visit("Larger text"),
             ),
             (
                 "Smaller text",
                 keys::hint("⌘−", "Ctrl+−"),
-                Command::SmallerText,
+                visit("Smaller text"),
             ),
             (
                 "Actual size (100%)",
                 keys::hint("⌘0", "Ctrl+0"),
-                Command::DefaultText,
+                visit("Actual size (100%)"),
             ),
-            ("Reset window layout", "", Command::ResetLayout),
+            ("Reset window layout", "", visit("Reset window layout")),
             (
                 "Open project…",
                 keys::hint("⌘O", "Ctrl+O"),
@@ -109,7 +113,7 @@ impl Commands {
             (
                 "Toggle sidebar",
                 keys::hint("⌘B", "Ctrl+B"),
-                Command::Sidebar,
+                visit("Toggle sidebar"),
             ),
             terminal::TOGGLE,
             (
@@ -147,11 +151,7 @@ impl Commands {
                         "",
                         Command::Prompt(prompt::Command::SendQueued),
                     ),
-                    (
-                        "Toggle line wrapping",
-                        "",
-                        Command::Files(files::Command::ToggleWrap),
-                    ),
+                    ("Toggle line wrapping", "", visit("Wrap editor lines")),
                     (
                         "Close Other Saved Tabs",
                         "",
@@ -174,7 +174,7 @@ impl Commands {
                         } else {
                             "Files to copy"
                         },
-                        Command::Worktrees(crate::worktrees::Command::SetUp),
+                        visit("Set up new worktrees…"),
                     ),
                     (
                         "New task worktree…",
@@ -235,26 +235,14 @@ impl Commands {
                         "",
                         Command::Prompt(prompt::Command::Recover),
                     ),
-                    (
-                        "Draft recovery…",
-                        "",
-                        Command::Prompt(prompt::Command::DraftRecovery),
-                    ),
-                    (
-                        "Names and pins…",
-                        "",
-                        Command::Chats(chats::Command::ChatOrganization),
-                    ),
+                    ("Draft recovery…", "", visit("Project recovery…")),
+                    ("Names and pins…", "", visit("Names and pins…")),
                     (
                         "Close project…",
                         "",
                         Command::Chats(chats::Command::CloseProject),
                     ),
-                    (
-                        "Follow-up recovery…",
-                        "",
-                        Command::Prompt(prompt::Command::FollowUpRecovery),
-                    ),
+                    ("Follow-up recovery…", "", visit("Follow-up recovery…")),
                     (
                         "Remove project…",
                         "",
@@ -548,9 +536,14 @@ impl Axio {
                 Command::Changes(changes::Command::Lines),
             ));
         }
-        for entry in self.setting_rows() {
-            if !rows.entries.iter().any(|e| e.label == entry.label) {
-                rows.entries.push(entry);
+        for section in self.setting_sections() {
+            for setting in section.rows {
+                if rows.entries.iter().any(|e| e.label == setting.label) {
+                    continue;
+                }
+                let cmd = visit(&setting.label);
+                rows.entries
+                    .push(Entry::new(setting.label, section.title, cmd));
             }
         }
         rows.add_places(&self.projects, &self.recent);
@@ -673,7 +666,7 @@ mod tests {
             let setup = count(|command| {
                 matches!(
                     command,
-                    Command::Worktrees(crate::worktrees::Command::SetUp)
+                    Command::Settings(settings::Command::Visit(name)) if name == "Set up new worktrees…"
                 )
             });
             assert_eq!([switch, remove, setup], [usize::from(active); 3]);

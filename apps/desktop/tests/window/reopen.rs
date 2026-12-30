@@ -1373,6 +1373,31 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
     };
     check_focus(cx, "");
+    // Opening Commands over a changed Settings page must keep the file
+    // selected before both, even when a different file is open.
+    key(cx, "end");
+    let chosen = handle
+        .update(cx, |app, w, cx| {
+            let row = app.focused_row(w, cx).unwrap();
+            assert!(!row.1);
+            assert_ne!(app.project().active.as_ref(), Some(&row.0));
+            row
+        })
+        .unwrap();
+    key(cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    key(cx, crate::keys::hint("cmd-=", "ctrl-="));
+    key(cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.focused_row(w, cx).as_ref(), Some(&chosen));
+            app.act(Command::Files(files::Command::Move), w, cx);
+            assert_eq!(app.field.text(), chosen.0);
+        })
+        .unwrap();
+    draw(cx);
+    key(cx, "escape");
+    key(cx, crate::keys::hint("cmd-0", "ctrl-0"));
+    check_focus(cx, "");
     key(cx, "home");
     key(cx, crate::keys::hint("cmd-alt-n", "ctrl-alt-n"));
     handle

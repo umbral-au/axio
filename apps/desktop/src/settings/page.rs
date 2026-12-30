@@ -1,0 +1,201 @@
+//! A search field of its own survives a picker opened over the page.
+use super::*;
+use crate::page::{Open, Page};
+
+pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
+
+pub(crate) struct SettingsPage {
+    pub section: &'static str,
+    pub sections: ui::Browser,
+    pub file_row: Option<(String, bool)>,
+    pub search: Editor,
+    pub setup: String,
+    _changes: gpui::Task<()>,
+    _read: Option<gpui::Task<()>>,
+}
+
+impl SettingsPage {
+    fn new(app: &Axio, window: &mut Window, cx: &mut Context<Axio>) -> Self {
+        let search = Editor::new(window, cx);
+        search.set("", SEARCH, 0, "", cx);
+        #[cfg(axio_appkit)]
+        {
+            Axio::reserve(areas::Text::Other, &search.view);
+            search.view.reserve_action::<FocusSettingsResults>();
+            search.set_scale(app.text_size.factor());
+        }
+        let changes = search.changes.clone();
+        let watch = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let edited = changes.next().await;
+                if this
+                    .update_in(cx, |app, _, cx| {
+                        if edited && let Some(open) = &app.page {
+                            open.list.scroll.set_offset(Default::default());
+                        }
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        // Read only the saved choices. Opening the page must not enumerate files
+        // or start Git, and a late read belongs to this page alone.
+        let read = (app.index != 0).then(|| {
+            let main = app.projects[group::home(&app.projects, app.index)]
+                .root
+                .clone();
+            let load = cx.background_executor().spawn(async move {
+                if !main.join(".git").is_dir() {
+                    return "Not checked".into();
+                }
+                match drafts::data_dir().and_then(|data| drafts::setup::load(&data, &main)) {
+                    Ok(choices) => setup_value(&choices),
+                    Err(_) => "Unavailable".into(),
+                }
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let value = load.await;
+                let _ = this.update_in(cx, |app, _, cx| {
+                    if let Some(Open {
+                        page: Page::Settings(state),
+                        ..
+                    }) = &mut app.page
+                    {
+                        state.setup = value;
+                        cx.notify();
+                    }
+                });
+            })
+        });
+        Self {
+            section: list::SECTIONS[0].0,
+            sections: ui::Browser::new(cx),
+            file_row: app.focused_row(window, cx),
+            search,
+            setup: "Checking…".into(),
+            _changes: watch,
+            _read: read,
+        }
+    }
+}
+
+fn setup_value(setup: &drafts::setup::Setup) -> String {
+    match (setup.files.len(), setup.command.is_empty()) {
+        (0, true) => "None".into(),
+        (0, false) => "Command".into(),
+        (n, no_command) => {
+            let files = if n == 1 {
+                "1 file".into()
+            } else {
+                format!("{n} files")
+            };
+            if no_command {
+                files
+            } else {
+                format!("{files} + command")
+            }
+        }
+    }
+}
+
+impl Axio {
+    pub(crate) fn settings_page(&self) -> Option<&SettingsPage> {
+        match &self.page.as_ref()?.page {
+            Page::Settings(state) => Some(state),
+            Page::Activity => None,
+        }
+    }
+
+    pub fn settings_open(&self) -> bool {
+        self.picker.is_none() && self.settings_page().is_some()
+    }
+
+    // Rows now read their values on each draw. No picker snapshot to rebuild.
+    pub fn refresh_settings(&mut self) {}
+
+    pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirming {
+            return;
+        }
+        if self.settings_page().is_none() {
+            let state = SettingsPage::new(self, window, cx);
+            self.toggle_page(Page::Settings(Box::new(state)), window, cx);
+        } else {
+            self.finish_picker();
+        }
+        let Some(state) = self.settings_page() else {
+            return;
+        };
+        window.focus(&state.search.view.focus_handle(cx), cx);
+        // The native field attaches on the next frame.
+        let this = cx.weak_entity();
+        window.on_next_frame(move |window, cx| {
+            let _ = this.update(cx, |app, cx| {
+                if let Some(state) = app.settings_page()
+                    && state.search.focused(window, cx)
+                {
+                    state.search.focus_text();
+                }
+            });
+        });
+        cx.notify();
+    }
+
+    pub(super) fn visit_setting(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_settings(window, cx);
+        if !self.settings_open() || self.confirming {
+            return;
+        }
+        for section in self.setting_sections() {
+            if let Some(row) = section.rows.iter().find(|r| {
+                r.label == name
+                    || (name == "Toggle sidebar" && matches!(r.command, crate::Command::Sidebar))
+            }) {
+                self.choose_section(section.title, window, cx);
+                if let Some(open) = &self.page {
+                    open.list.focus_row(row.id());
+                }
+                return;
+            }
+        }
+        self.tell("That setting is no longer available.");
+    }
+
+    pub(super) fn choose_section(
+        &mut self,
+        title: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Open {
+            page: Page::Settings(state),
+            list,
+            ..
+        }) = &mut self.page
+        else {
+            return;
+        };
+        state.section = title;
+        state.search.set("", SEARCH, 0, "", cx);
+        list.scroll.set_offset(Default::default());
+        window.focus(&list.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn focus_settings_results(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = &self.page
+            && self.settings_open()
+        {
+            window.focus(&open.list.focus, cx);
+            cx.notify();
+        }
+    }
+}

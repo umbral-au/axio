@@ -2,15 +2,16 @@
 //! goes back to the same chat, draft and panes.
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Activity,
+    Settings(Box<settings::SettingsPage>),
 }
 
 impl Page {
-    pub fn title(self) -> &'static str {
+    pub fn title(&self) -> &'static str {
         match self {
             Self::Activity => "Activity",
+            Self::Settings(_) => "Settings",
         }
     }
 }
@@ -35,7 +36,11 @@ impl Axio {
         if self.confirming {
             return;
         }
-        if self.page.as_ref().is_some_and(|open| open.page == page) {
+        if self
+            .page
+            .as_ref()
+            .is_some_and(|open| std::mem::discriminant(&open.page) == std::mem::discriminant(&page))
+        {
             if self.picker.is_some() {
                 self.dismiss_picker(window, cx);
             } else {
@@ -43,10 +48,14 @@ impl Axio {
             }
             return;
         }
-        let restore = self
-            .finish_picker()
-            .or_else(|| self.file_browser.keyboard(window, cx))
-            .or_else(|| window.focused(cx));
+        let picker = self.finish_picker();
+        // Switching pages still returns to the original chat or pane.
+        let restore = match self.page.take() {
+            Some(open) => open.restore,
+            None => picker
+                .or_else(|| self.file_browser.keyboard(window, cx))
+                .or_else(|| window.focused(cx)),
+        };
         self.page = Some(Open {
             page,
             list: ui::Browser::new(cx),

@@ -70,6 +70,7 @@ const PLACES: &[&str] = &[
     "Axio > Terminal TerminalGrid",
     "Axio > TerminalReader",
     "Axio > Page",
+    "Axio > Page > SettingsSearch",
     "Axio > Picker",
     "Axio > Picker FollowUps",
     "Axio > Picker ProjectFind",

@@ -386,7 +386,7 @@ impl Render for Axio {
         let mut grid = None;
         let open = self.page.as_ref();
         if let Some(open) = open {
-            head = self.page_head(open, fit.head, cx);
+            head = self.page_head(open, fit.head, window, cx);
         }
         let page = column()
             .flex_1()
@@ -406,8 +406,9 @@ impl Render for Axio {
             })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
             .when_some(open.filter(|_| self.picker.is_none()), |d, open| {
-                d.child(match open.page {
+                d.child(match &open.page {
                     Page::Activity => self.activity_page(open, window, cx),
+                    Page::Settings(state) => self.settings_view(open, state, space, window, cx),
                 })
             })
             // Above the terminal, because the shell keeps Tab once it has focus.

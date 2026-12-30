@@ -41,6 +41,8 @@ ProjectEdit.Apply: list stays; click not the second of two
 ProjectEdit.Undo: list stays
 Commands: list stays; page stays
 Settings: list stays; page stays
+VisitSetting: list stays; page stays
+SettingsSection: page stays
 Shortcuts: list stays; page stays
 RecentProjects: list stays; page stays
 SwitchWorktree: list stays

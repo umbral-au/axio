@@ -218,12 +218,12 @@ impl Axio {
                     cx,
                 )
                 .aria_label(format!("Activity{}", counted(&states)))
-                .aria_toggled(if self.page.is_some() {
+                .aria_toggled(if self.lists_activity() {
                     Toggled::True
                 } else {
                     Toggled::False
                 })
-                .when(self.page.is_some(), |s| s.bg(SURFACE_SELECTED))
+                .when(self.lists_activity(), |s| s.bg(SURFACE_SELECTED))
                 .child(div().flex_1())
                 .child(match states.into_iter().next() {
                     Some((label, state)) => parts::marked(state, label),
@@ -658,6 +658,12 @@ impl Axio {
                                     Command::Settings(settings::Command::Open),
                                     cx,
                                 )
+                                .aria_toggled(if self.settings_open() {
+                                    Toggled::True
+                                } else {
+                                    Toggled::False
+                                })
+                                .when(self.settings_open(), |s| s.bg(SURFACE_SELECTED))
                                 .aria_label(keys::hint(
                                     "Settings · Command comma",
                                     "Settings · Control comma",

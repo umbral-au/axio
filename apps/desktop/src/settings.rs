@@ -2,6 +2,11 @@
 use super::*;
 pub mod api_key;
 mod list;
+mod page;
+mod view;
+pub(crate) use page::SettingsPage;
+
+actions!(axio, [FocusSettingsResults]);
 pub mod sign_in;
 
 use rules::{OnList, OnPage, Rules};
@@ -12,6 +17,8 @@ pub enum Command {
     ClearPreferences,
     KeepPlace,
     Open,
+    Visit(String),
+    Section(&'static str),
     ApiKey(api_key::Provider),
     MissingKey,
     SignIn,
@@ -22,13 +29,15 @@ impl areas::Act for Command {
     fn rules(&self, _: &rules::Open) -> Rules {
         Rules {
             list: match self {
-                Command::Open => OnList::Stays,
+                Command::Open | Command::Visit(_) => OnList::Stays,
                 _ => OnList::Closes,
             },
             page: match self {
-                Command::Open | Command::SavePreferences | Command::ClearPreferences => {
-                    OnPage::Stays
-                }
+                Command::Open
+                | Command::Visit(_)
+                | Command::Section(_)
+                | Command::SavePreferences
+                | Command::ClearPreferences => OnPage::Stays,
                 _ => OnPage::Closes,
             },
             ..Rules::default()
@@ -37,7 +46,7 @@ impl areas::Act for Command {
 
     fn icon(&self) -> ui::Icon {
         match self {
-            Command::Open => ui::Icon::Settings,
+            Command::Open | Command::Visit(_) | Command::Section(_) => ui::Icon::Settings,
             _ => ui::Icon::Search,
         }
     }
@@ -45,12 +54,49 @@ impl areas::Act for Command {
 
 pub struct Here;
 
-impl areas::Area for Here {}
+impl areas::Area for Here {
+    fn turn(&self, cmd: crate::Command, app: &Axio, _: &Window, _: &App) -> crate::Command {
+        if matches!(cmd, crate::Command::Find(find::Command::Show)) && app.settings_open() {
+            return crate::Command::Settings(Command::Open);
+        }
+        cmd
+    }
+
+    fn keys(&self) -> Vec<KeyBinding> {
+        ["down", "enter"]
+            .map(|key| keys::bind(key, FocusSettingsResults, Some("SettingsSearch")))
+            .into()
+    }
+
+    fn title(&self, name: &str) -> Option<&'static str> {
+        match name {
+            "SettingsSearch" => Some("Search settings"),
+            "FocusSettingsResults" => Some("Go to matching settings"),
+            _ => None,
+        }
+    }
+
+    fn hear(&self, root: gpui::Div, cx: &mut Context<Axio>) -> gpui::Div {
+        root.on_action(cx.listener(|app, _: &FocusSettingsResults, window, cx| {
+            app.focus_settings_results(window, cx);
+        }))
+    }
+
+    #[cfg(axio_appkit)]
+    fn texts<'a>(&self, app: &'a Axio) -> Vec<&'a Editor> {
+        app.settings_page()
+            .map(|state| &state.search)
+            .into_iter()
+            .collect()
+    }
+}
 
 impl Axio {
     pub fn run_settings(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {
             Command::Open => self.open_settings(window, cx),
+            Command::Visit(name) => self.visit_setting(&name, window, cx),
+            Command::Section(title) => self.choose_section(title, window, cx),
             Command::SavePreferences | Command::ClearPreferences => {
                 self.save_preferences(matches!(cmd, Command::ClearPreferences))
             }
