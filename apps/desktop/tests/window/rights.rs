@@ -183,15 +183,23 @@ fn menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle.update(cx, focus_prompt).unwrap();
     draw(handle, cx);
     reach(cx, false);
-    let before = handle
-        .read_with(cx, |app, _| (app.index, app.project().selected))
-        .unwrap();
+    let shown = |app: &Axio| {
+        (
+            app.index,
+            app.project().selected,
+            app.project().chat().added,
+        )
+    };
+    let before = handle.read_with(cx, |app, _| shown(app)).unwrap();
+    let new_chat = super::clicks::drawn(handle, cx, &"new".into()).unwrap();
     ask(handle, cx);
     reach(cx, true);
+    super::output::click(handle, cx, new_chat);
+    list_key(handle, cx, crate::keys::hint("cmd-n", "ctrl-n"));
     handle
         .update(cx, |app, w, _| {
             assert!(app.confirming && w.has_active_prompt() && app.picker.is_none());
-            assert_eq!((app.index, app.project().selected), before);
+            assert!(shown(app) == before, "New chat reached past the question");
         })
         .unwrap();
 }
