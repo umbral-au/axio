@@ -584,7 +584,7 @@ fn model_detail(status: Status, supported: bool) -> String {
 #[cfg(axio_apple_voice)]
 mod system {
     use super::*;
-    use dictation::Heard;
+    use dictation::{Ended, Heard};
     use std::{ffi::c_char, time::Instant};
 
     unsafe extern "C" {

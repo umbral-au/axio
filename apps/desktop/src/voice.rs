@@ -10,12 +10,14 @@ pub mod conversation;
 pub mod dictate;
 pub mod dictation_key;
 pub mod dictionary;
+mod input;
 mod row;
 #[cfg(feature = "voice-local")]
 pub mod speech;
 pub mod speech_model;
 pub mod writing;
 pub use commands::Here;
+pub(crate) use input::VoiceMessage;
 
 use dictation::Ended;
 use std::time::{Duration, Instant};
