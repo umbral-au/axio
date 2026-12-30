@@ -15,6 +15,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut Async
     }
 }
 
+fn lists_shortcuts(app: &Axio) -> bool {
+    let picker = app.picker.as_ref().unwrap();
+    app.picker_title(picker) == "Keyboard shortcuts"
+}
+
 async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap())
         .canonicalize()
@@ -519,7 +524,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, "enter");
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.picker.as_ref().unwrap().shortcuts && app.field.focused(w, cx));
+            assert!(lists_shortcuts(app) && app.field.focused(w, cx));
             app.field.set(
                 "close window",
                 (18, "Search keyboard shortcuts"),
@@ -533,7 +538,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     key(cx, "enter");
     handle
-        .read_with(cx, |app, _| assert!(app.picker.as_ref().unwrap().shortcuts))
+        .read_with(cx, |app, _| assert!(lists_shortcuts(app)))
         .unwrap();
     key(cx, "escape");
     handle
@@ -648,7 +653,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(
                 app.picker
                     .as_ref()
-                    .is_some_and(|picker| picker.changed_lines)
+                    .and_then(|picker| picker.shown::<changes::lines::Lines>())
+                    .is_some()
             );
             assert!(app.field.focused(w, cx));
             assert_eq!(app.field.text(), "wave.txt:2");
@@ -1091,7 +1097,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let enter_path = |cx: &mut AsyncApp, path: &str| {
         handle
             .update(cx, |app, w, cx| {
-                assert_eq!(app.picker.as_ref().unwrap().creating, Some(app.index));
+                assert_eq!(app.picker.as_ref().unwrap().creating(), Some(app.index));
                 app.field.set(
                     path,
                     (14, "New file path"),
@@ -1957,7 +1963,11 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(cx, Command::Find(find::Command::Show));
     handle
         .read_with(cx, |app, _| {
-            assert!(app.picker.as_ref().is_some_and(|p| p.activity.is_some()));
+            assert!(
+                app.picker
+                    .as_ref()
+                    .is_some_and(|p| p.activity_filter().is_some())
+            );
         })
         .unwrap();
     list_key(handle, cx, "escape");

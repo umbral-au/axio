@@ -1,11 +1,12 @@
 //! Send the open prompt in a new worktree after one review. The prompt stays
 //! in its chat until the engine has started, so a failure never moves it. One
 //! that waited for a set-up stays until the engine says that its turn began.
-use super::branches::{CHECKOUT, Choice};
-use super::models::{Check, Purpose};
-use super::*;
+use super::branches::CHECKOUT;
+use crate::models::list::{Check, Purpose};
 use crate::pictures::Message;
+use crate::*;
 use changes::worktrees::{made::Made, setup, task};
+use std::sync::Arc;
 
 const KEPT: &str = "Nothing sent. Your prompt is still in this chat.";
 const WAIT: &str = "Wait for Git to finish with the other worktree.";
@@ -316,26 +317,6 @@ impl Axio {
             });
         })
         .detach();
-        cx.notify();
-    }
-
-    fn name_launch(
-        &mut self,
-        launch: Arc<Launch>,
-        name: String,
-        error: Option<&'static str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut picker = Picker {
-            task: Some(Choice::current(&self.project().root)),
-            launch: Some(launch),
-            task_error: error.map(|message| (name.clone(), message)),
-            ..Default::default()
-        };
-        picker.search(&name);
-        self.focus_editor(window, cx);
-        self.show_choice(picker, &name, (27, "New branch name"), window, cx);
         cx.notify();
     }
 

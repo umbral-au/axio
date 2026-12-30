@@ -106,16 +106,6 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("/"), ToggleLineComment, Some("FileEditor")),
         bind(shortcut!("p"), QuickOpen, None),
         bind(shortcut!("shift-m"), InsertPath, Some("AgentComposer")),
-        bind(
-            shortcut!("alt-f"),
-            PreviewProjectReplace,
-            Some("ProjectFind"),
-        ),
-        bind(
-            shortcut!("enter"),
-            ApplyProjectReplace,
-            Some("ProjectReplace"),
-        ),
         bind(shortcut!("shift-o"), GoToLine, Some("!Terminal && !Picker")),
         bind(
             shortcut!("shift-x"),

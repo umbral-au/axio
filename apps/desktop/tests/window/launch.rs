@@ -264,7 +264,7 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
         })
         .unwrap();
     until(handle, cx, "no name error", |app| {
-        let error = app.picker.as_ref().and_then(|p| p.task_error.as_ref());
+        let error = app.picker.as_ref().and_then(|p| p.task_error());
         error.is_some_and(|(name, why)| name == "shore-main" && why.contains("exists"))
     })
     .await;

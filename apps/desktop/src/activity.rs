@@ -3,10 +3,12 @@ use super::*;
 use rules::{OnList, OnPage, Rules};
 
 pub(crate) mod attention;
+mod list;
 pub(crate) mod notify;
 pub(crate) mod row;
 pub(crate) mod state;
 mod waiting;
+pub(crate) use list::{Filter, chat_title, in_activity, turn_chat};
 
 #[derive(Clone)]
 pub enum Command {
@@ -18,7 +20,7 @@ pub enum Command {
     Notify(notify::Kind),
     ChooseNotifications,
     List,
-    Filter(picker::Filter),
+    Filter(Filter),
 }
 
 impl areas::Act for Command {
@@ -33,6 +35,15 @@ impl areas::Act for Command {
             ..Rules::default()
         }
     }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Returned(_) | Command::NextUnread => ui::Icon::Chat,
+            Command::List | Command::Filter(_) => ui::Icon::History,
+            Command::NextReview => ui::Icon::Diff,
+            _ => ui::Icon::Search,
+        }
+    }
 }
 
 pub struct Here;
@@ -42,14 +53,14 @@ impl areas::Area for Here {}
 impl Axio {
     pub fn run_activity(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {
-            Command::Filter(_) => self.open_picker(crate::Command::Activity(cmd), window, cx),
+            Command::Filter(filter) => self.open_activity(filter, window, cx),
             Command::List => self.toggle_page(page::Page::Activity, window, cx),
             Command::Returned(turn) => self.open_returned(turn, window, cx),
             Command::ToggleAttention => self.quiet = !self.quiet,
             Command::Notify(kind) => self.press_notifications(kind, window, cx),
             Command::ChooseNotifications => self.choose_notifications(window, cx),
-            Command::NextReview => self.next_activity(picker::Filter::Review, window, cx),
-            Command::NextUnread => self.next_activity(picker::Filter::Unread, window, cx),
+            Command::NextReview => self.next_activity(Filter::Review, window, cx),
+            Command::NextUnread => self.next_activity(Filter::Unread, window, cx),
         }
     }
 }

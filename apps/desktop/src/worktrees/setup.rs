@@ -2,15 +2,19 @@
 //! far it is while Axio does it. A prompt goes out only when all of it worked,
 //! or when the user says so.
 use super::launch::Waiting;
-use super::*;
+use super::steps::Steps;
+use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, list, removal};
+use crate::*;
 use changes::worktrees::setup::{self, CANCELLED, Plan, Run};
 use changes::worktrees::{made::Made, remove, trash::Trash, within};
 use drafts::setup::{Choices, FILES, Setup, load, named, refused};
 use drafts::unfinished;
+use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Duration;
 
-pub const NOTE: &str = "Every new worktree of this project gets these. Axio keeps the names and the command, not what the files hold.";
-pub const NOTHING: &str = if cfg!(unix) {
+const NOTE: &str = "Every new worktree of this project gets these. Axio keeps the names and the command, not what the files hold.";
+const NOTHING: &str = if cfg!(unix) {
     "Git ignores no single file here. Type the path of an ignored file, or a command such as npm install."
 } else {
     "Git ignores no single file here. Type the path of an ignored file."
@@ -87,22 +91,60 @@ fn apply(data: &Path, main: &Path, change: Change) -> Result<Setup, String> {
     Ok(chosen)
 }
 
-impl Picker {
-    pub(super) fn search_setup(&mut self, chooser: &Chooser, query: &str) {
+impl List for Chooser {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Set up new worktrees".into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (34, "What new worktrees get")
+    }
+
+    fn count(&self, rows: &Rows, _: &Axio) -> Option<Cow<'static, str>> {
+        rows.loading.is_some().then_some("Reading choices…".into())
+    }
+
+    fn nothing(&self, _: &Rows, app: &Axio) -> &'static str {
+        if app.field.text().trim().is_empty() {
+            NOTHING
+        } else {
+            "No ignored file with this name. Type its path in the main folder."
+        }
+    }
+
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Choose")
+    }
+
+    fn fill(&self) -> Option<list::Fill> {
+        Some(|app, _, _| {
+            if let Some((chooser, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
+                chooser.search(rows, &app.field.text());
+            }
+        })
+    }
+
+    fn add(&self, place: Place, to: gpui::Div, _: &Axio, _: &mut Context<Axio>) -> gpui::Div {
+        to.when(place == Place::Note, |s| s.child(ui::muted(NOTE)))
+    }
+}
+
+impl Chooser {
+    fn search(&self, rows: &mut Rows, query: &str) {
         let query = query.trim();
-        if self.loading.is_some() || self.query.as_deref() == Some(query) {
+        if rows.loading.is_some() || rows.query.as_deref() == Some(query) {
             return;
         }
-        self.query = Some(query.to_owned());
-        self.entries.clear();
+        rows.query = Some(query.to_owned());
+        rows.entries.clear();
         let mut add = |label: String, hint: &str, change: Change| {
-            self.entries.push(Entry::new(
+            rows.entries.push(Entry::new(
                 label,
                 hint,
                 Command::Worktrees(crate::worktrees::Command::ChangeSetUp(change)),
             ));
         };
-        if chooser.damaged {
+        if self.damaged {
             add(
                 "Forget what was chosen before".into(),
                 "It can’t be read",
@@ -111,7 +153,7 @@ impl Picker {
         } else {
             let search = query.to_lowercase();
             let found = |text: &str| text.to_lowercase().contains(&search);
-            let Setup { files, command } = &chooser.chosen;
+            let Setup { files, command } = &self.chosen;
             if !command.is_empty() && found(command) {
                 add(
                     format!("Don’t run {command}"),
@@ -123,13 +165,13 @@ impl Picker {
                 let change = Change::Skip(name.clone());
                 add(format!("Don’t copy {name}"), "Copied now", change);
             }
-            let more = chooser.offered.iter().filter(|name| !files.contains(name));
+            let more = self.offered.iter().filter(|name| !files.contains(name));
             for name in more.filter(|name| found(name)) {
                 let change = Change::Copy(name.clone());
                 add(format!("Copy {name}"), "Ignored by Git", change);
             }
-            let listed = files.iter().chain(&chooser.offered).any(|n| n == query);
-            if !listed && named(query) && chooser.main.join(query).is_file() {
+            let listed = files.iter().chain(&self.offered).any(|n| n == query);
+            if !listed && named(query) && self.main.join(query).is_file() {
                 add(format!("Copy {query}"), "", Change::Copy(query.to_owned()));
             }
             if cfg!(unix) && !listed && !query.is_empty() && query != command {
@@ -144,11 +186,11 @@ impl Picker {
                 );
             }
         }
-        self.selected = 0;
-        self.total = self.entries.len();
-        self.entries.truncate(ROW_LIMIT);
-        self.matches = (0..self.entries.len()).collect();
-        self.scroll.scroll_to_item(0);
+        rows.selected = 0;
+        rows.total = rows.entries.len();
+        rows.entries.truncate(ROW_LIMIT);
+        rows.matches = (0..rows.entries.len()).collect();
+        rows.scroll.scroll_to_item(0);
     }
 }
 
@@ -210,7 +252,7 @@ fn carry(
 }
 
 /// Whoever decided to go on with a worktree as it is knows about its set-up.
-pub(super) fn settle(folder: PathBuf, cx: &gpui::App) {
+pub(crate) fn settle(folder: PathBuf, cx: &gpui::App) {
     let settle = async move {
         if let (Ok(data), Ok(main)) = (drafts::data_dir(), setup::main_folder(&folder)) {
             let _ = unfinished::note(&data, &main, &folder, false);
@@ -366,7 +408,7 @@ impl SetUp {
         actions
     }
 
-    pub(super) fn command(&self) -> Entry {
+    pub(crate) fn command(&self) -> Entry {
         Entry::new(
             format!("{}…", self.title()),
             self.doing(),
@@ -374,26 +416,19 @@ impl SetUp {
         )
     }
 
-    fn panel(&self) -> Picker {
+    fn panel(&self) -> Rows {
         let actions = self.actions().into_iter();
-        let mut picker = Picker {
-            setting_up: true,
-            rows: Rows {
-                entries: actions
-                    .map(|(label, hint, act)| {
-                        Entry::new(
-                            label.into(),
-                            hint,
-                            Command::Worktrees(crate::worktrees::Command::SetUpAct(act)),
-                        )
-                    })
-                    .collect(),
-                ..Default::default()
-            },
-            ..Picker::default()
-        };
-        picker.search("");
-        picker
+        let mut rows = Rows::default();
+        rows.entries = actions
+            .map(|(label, hint, act)| {
+                Entry::new(
+                    label.into(),
+                    hint,
+                    Command::Worktrees(crate::worktrees::Command::SetUpAct(act)),
+                )
+            })
+            .collect();
+        rows
     }
 
     /// Where it stands, once it is over without having worked.
@@ -414,7 +449,10 @@ impl SetUp {
 }
 
 impl Axio {
-    pub(super) fn setup_picker(&self, window: &mut Window, cx: &mut Context<Self>) -> Picker {
+    pub(super) fn setup_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(back) = self.leave_list(window, cx) else {
+            return;
+        };
         let root = self.project().root.clone();
         let token = Arc::new(());
         let owner = Arc::downgrade(&token);
@@ -438,11 +476,13 @@ impl Axio {
                 }
                 match result {
                     Ok((chooser, more)) => {
-                        if let Some(picker) = &mut app.picker {
-                            picker.setup = Some(chooser);
-                            picker.partial = more;
+                        if let Some((shown, rows)) =
+                            app.picker.as_mut().and_then(|p| p.shown_mut::<Chooser>())
+                        {
+                            *shown = chooser;
+                            rows.partial = more;
+                            app.refresh_choices();
                         }
-                        app.refresh_choices();
                     }
                     Err(message) => {
                         app.dismiss_picker(w, cx);
@@ -453,22 +493,16 @@ impl Axio {
             });
         })
         .detach();
-        Picker {
-            setup: Some(Chooser::default()),
-            rows: Rows {
-                loading: Some(token),
-                ..Default::default()
-            },
-            ..Picker::default()
-        }
+        let mut rows = Rows::default();
+        rows.loading = Some(token);
+        self.show_rows(Chooser::default(), rows, "", back, window, cx);
     }
 
     fn refresh_choices(&mut self) {
-        let text = self.field.text();
-        if let Some(picker) = &mut self.picker {
-            picker.loading = None;
-            picker.query = None;
-            picker.search(&text);
+        if let Some((chooser, rows)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Chooser>()) {
+            rows.loading = None;
+            rows.query = None;
+            chooser.search(rows, &self.field.text());
         }
     }
 
@@ -479,19 +513,17 @@ impl Axio {
             self.fail(why);
             return;
         }
-        let Some(picker) = &mut self.picker else {
+        let Some((chooser, rows)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Chooser>())
+        else {
             return;
         };
-        let Some(chooser) = &picker.setup else {
-            return;
-        };
-        if picker.loading.is_some() {
+        if rows.loading.is_some() {
             return;
         }
         let main = chooser.main.clone();
         let token = Arc::new(());
         let owner = Arc::downgrade(&token);
-        picker.loading = Some(token);
+        rows.loading = Some(token);
         let done = match &change {
             Change::Copy(name) => format!("New worktrees get a copy of {name}."),
             Change::Skip(name) => format!("New worktrees no longer get {name}."),
@@ -510,12 +542,13 @@ impl Axio {
                 match result {
                     Ok(chosen) => {
                         app.tell(done);
-                        if open && let Some(picker) = &mut app.picker {
-                            if let Some(chooser) = &mut picker.setup {
-                                chooser.chosen = chosen;
-                                chooser.damaged = false;
-                            }
-                            app.field.set("", (34, "What new worktrees get"), 0, "", cx);
+                        if open
+                            && let Some((chooser, _)) =
+                                app.picker.as_mut().and_then(|p| p.shown_mut::<Chooser>())
+                        {
+                            chooser.chosen = chosen;
+                            chooser.damaged = false;
+                            app.field.set("", chooser.field(), 0, "", cx);
                             app.field.focus_text();
                         }
                     }
@@ -556,14 +589,9 @@ impl Axio {
             window.focus(&restore, cx);
         }
         if let Some(set_up) = &self.setting_up {
-            let panel = set_up.panel();
-            self.show_choice(
-                panel,
-                "",
-                (35, "Search choices for this set-up"),
-                window,
-                cx,
-            );
+            let mut panel = Picker::with(Steps, set_up.panel());
+            panel.search("");
+            self.show_choice(panel, "", Steps.field(), window, cx);
         }
         cx.notify();
     }
@@ -572,11 +600,11 @@ impl Axio {
         let Some(set_up) = &self.setting_up else {
             return;
         };
-        if let Some(old) = self.picker.take_if(|p| p.setting_up) {
-            let mut panel = set_up.panel();
-            panel.restore = old.restore;
-            panel.search(&self.field.text());
-            self.picker = Some(panel);
+        if let Some(picker) = &mut self.picker
+            && let Some((_, rows)) = picker.shown_mut::<Steps>()
+        {
+            *rows = set_up.panel();
+            picker.search(&self.field.text());
         }
     }
 
@@ -664,7 +692,11 @@ impl Axio {
         let mut text = set_up.stopped(&why);
         let cancelled = why == CANCELLED;
         set_up.state = State::Failed(why);
-        if !self.picker.as_ref().is_some_and(|p| p.setting_up) {
+        if !self
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.shown::<Steps>().is_some())
+        {
             let title = set_up.title();
             text.push_str(&format!(" Choose {title}… in Commands to go on."));
         }
@@ -706,7 +738,11 @@ impl Axio {
                 let Some(set_up) = app.setting_up.take() else {
                     return;
                 };
-                if app.picker.as_ref().is_some_and(|p| p.setting_up) {
+                if app
+                    .picker
+                    .as_ref()
+                    .is_some_and(|p| p.shown::<Steps>().is_some())
+                {
                     app.dismiss_picker(w, cx);
                 }
                 let still = set_up.waiting.as_ref().map(|waiting| app.still(waiting));
@@ -726,7 +762,11 @@ impl Axio {
     }
 
     fn finish_set_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.as_ref().is_some_and(|p| p.setting_up) {
+        if self
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.shown::<Steps>().is_some())
+        {
             self.dismiss_picker(window, cx);
         }
         let Some(set_up) = &mut self.setting_up else {
@@ -871,7 +911,11 @@ impl Axio {
         cx.notify();
         if began {
             self.setting_up = None;
-            if self.picker.as_ref().is_some_and(|p| p.setting_up) {
+            if self
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.shown::<Steps>().is_some())
+            {
                 self.dismiss_picker(window, cx);
             }
             self.sent(waiting, cx);
@@ -950,13 +994,13 @@ impl Axio {
     }
 
     /// Whether this window's own set-up is in the folder and not decided yet.
-    pub(super) fn sets_up(&self, folder: &Path) -> bool {
+    pub(crate) fn sets_up(&self, folder: &Path) -> bool {
         let made = self.setting_up.as_ref().map(|s| &s.made);
         made.is_some_and(|made| within(&made.folder, folder))
     }
 
     /// Drops what can't go on after its folder is gone.
-    pub(super) fn forget_set_up(&mut self, folder: &Path) {
+    pub(crate) fn forget_set_up(&mut self, folder: &Path) {
         self.setting_up
             .take_if(|s| !s.running() && within(&s.made.folder, folder));
     }
@@ -1014,12 +1058,14 @@ mod tests {
     }
 
     fn list(chooser: Chooser) -> Picker {
-        let mut picker = Picker {
-            setup: Some(chooser),
-            ..Picker::default()
-        };
-        picker.search("");
-        picker
+        let mut rows = Rows::default();
+        chooser.search(&mut rows, "");
+        Picker::with(chooser, rows)
+    }
+
+    fn search(picker: &mut Picker, text: &str) {
+        let (chooser, rows) = picker.shown_mut::<Chooser>().unwrap();
+        chooser.search(rows, text);
     }
 
     fn labels(picker: &Picker) -> Vec<&str> {
@@ -1048,17 +1094,17 @@ mod tests {
                 Change::RunNothing
             )))
         ));
-        picker.search("notes");
+        search(&mut picker, "notes");
         let run = |command: &str| format!("Run {command} in each new worktree");
         let mut wanted = vec!["Copy notes.local".to_owned()];
         wanted.extend(cfg!(unix).then(|| run("notes")));
         assert_eq!(labels(&picker), wanted);
         // What is typed in full is not offered a second time.
-        picker.search(".env.local");
+        search(&mut picker, ".env.local");
         assert_eq!(labels(&picker), ["Don’t copy .env.local"]);
-        picker.search("npm ci");
+        search(&mut picker, "npm ci");
         assert_eq!(labels(&picker), ["Don’t run npm ci"]);
-        picker.search("npm install");
+        search(&mut picker, "npm install");
         let wanted: Vec<_> = cfg!(unix).then(|| run("npm install")).into_iter().collect();
         assert_eq!(labels(&picker), wanted);
     }
@@ -1073,10 +1119,10 @@ mod tests {
             main,
             ..Chooser::default()
         });
-        picker.search("built/deep.local");
+        search(&mut picker, "built/deep.local");
         assert_eq!(labels(&picker)[0], "Copy built/deep.local");
         for name in ["../../outside.local", "/etc/hosts", "built", "gone.local"] {
-            picker.search(name);
+            search(&mut picker, name);
             assert!(
                 !labels(&picker).iter().any(|l| l.starts_with("Copy")),
                 "{name}"
@@ -1241,7 +1287,8 @@ mod tests {
         assert_eq!(acts(&one), [Act::Hide, Act::Again, Act::Leave]);
         one.state = State::Ready;
         assert_eq!(acts(&one), [Act::Hide, Act::Leave]);
-        let panel = one.panel();
+        let mut panel = Picker::with(Steps, one.panel());
+        panel.search("");
         assert!(matches!(
             panel.choice(),
             Some(Command::Worktrees(crate::worktrees::Command::SetUpAct(

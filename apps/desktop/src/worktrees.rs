@@ -1,8 +1,14 @@
 //! Worktrees: switch to one, make one for a task, set new ones up, remove them.
 use super::*;
 use rules::{OnList, OnPage, Rules};
+use setup::{Act, Change};
 
+pub(crate) mod branches;
 pub(crate) mod group;
+mod launch;
+pub(crate) mod setup;
+pub(crate) mod steps;
+mod task;
 
 #[derive(Clone)]
 pub enum Command {
@@ -13,9 +19,9 @@ pub enum Command {
     RemoveThis,
     GetBack,
     SetUp,
-    ChangeSetUp(picker::setup::Change),
+    ChangeSetUp(setup::Change),
     ShowSetUp,
-    SetUpAct(picker::setup::Act),
+    SetUpAct(setup::Act),
     Branches(picker::branches::Purpose),
     PickBase(std::sync::Arc<picker::branches::Choice>),
     ReviewTask(std::sync::Arc<picker::branches::Choice>, String),
@@ -36,10 +42,34 @@ impl areas::Act for Command {
             },
             page: match self {
                 // Starting shows the chat that the prompt goes to.
-                Command::SetUpAct(act) if *act != picker::setup::Act::Start => OnPage::Stays,
+                Command::SetUpAct(act) if *act != setup::Act::Start => OnPage::Stays,
                 _ => OnPage::Closes,
             },
             ..Rules::default()
+        }
+    }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Switch
+            | Command::Visit(_)
+            | Command::ReviewRemoval(_)
+            | Command::Branches(_)
+            | Command::PickBase(_)
+            | Command::SetUp
+            | Command::ShowSetUp
+            | Command::ReviewTask(..) => ui::Icon::Branch,
+            Command::GetBack => ui::Icon::Folder,
+            Command::Remove
+            | Command::RemoveThis
+            | Command::ChangeSetUp(Change::Skip(_) | Change::RunNothing | Change::Forget)
+            | Command::SetUpAct(Act::Cancel) => ui::Icon::Close,
+            Command::ChangeSetUp(Change::Copy(_)) => ui::Icon::File,
+            Command::ChangeSetUp(Change::Run(_)) => ui::Icon::Terminal,
+            Command::SetUpAct(Act::Again) => ui::Icon::Reload,
+            Command::SetUpAct(Act::Start) => ui::Icon::Chat,
+            Command::SetUpAct(_) => ui::Icon::Check,
+            _ => ui::Icon::Search,
         }
     }
 
@@ -129,7 +159,9 @@ impl Axio {
             | Command::ReviewRemoval(_)
             | Command::PickBase(_)
             | Command::ReviewTask(..) => unreachable!(),
-            Command::Switch | Command::Remove | Command::SetUp | Command::Branches(_) => {
+            Command::SetUp => self.setup_picker(window, cx),
+            Command::Branches(purpose) => self.open_branches(purpose, window, cx),
+            Command::Switch | Command::Remove => {
                 self.open_picker(crate::Command::Worktrees(cmd), window, cx)
             }
         }
@@ -139,7 +171,7 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use picker::setup::Act;
+    use setup::Act;
 
     #[test]
     fn the_steps_of_a_set_up_lie_above_a_page() {

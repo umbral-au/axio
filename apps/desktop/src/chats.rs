@@ -1,10 +1,13 @@
 //! Projects and their chats, also the saved ones.
 mod history;
+pub(crate) mod move_draft;
 pub(crate) mod names;
+mod recent;
 pub(crate) mod sidebar;
 mod switch;
 use super::*;
 pub use history::SavedRead;
+pub use move_draft::DraftTarget;
 use rules::{OnField, OnList, OnPage, Rules};
 
 #[derive(Clone)]
@@ -96,6 +99,22 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::RecentProjects
+            | Command::Pick
+            | Command::Resume(_)
+            | Command::RememberProject(_) => ui::Icon::Folder,
+            Command::ForgetRecent(_) => ui::Icon::Close,
+            Command::New | Command::NewHere => ui::Icon::Note,
+            Command::Show(..) => ui::Icon::Chat,
+            Command::Latest => ui::Icon::Down,
+            Command::Rename => ui::Icon::Pen,
+            Command::Archived | Command::ChatOrganization => ui::Icon::Archive,
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, _: &mut Window, _: &mut Context<Axio>) -> Option<Held> {
         let search = (matches!(
             self,
@@ -141,7 +160,7 @@ impl Axio {
                     self.transcript.latest();
                 }
             }
-            Command::RecentProjects => self.open_picker(crate::Command::Chats(cmd), window, cx),
+            Command::RecentProjects => self.open_recent(window, cx),
             Command::Pick => self.pick(false, window, cx),
             Command::RememberProject(owner) => self.remember_project(owner, window, cx),
             Command::ResumeAll(entries) => self.resume_all(entries, window, cx),

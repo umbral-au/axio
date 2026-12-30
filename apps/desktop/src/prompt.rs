@@ -16,7 +16,7 @@ pub enum Command {
     SendQueued,
     FollowUps,
     MoveDraft,
-    MoveDraftTo(std::sync::Arc<picker::DraftTarget>),
+    MoveDraftTo(std::sync::Arc<chats::DraftTarget>),
     LoadFollowUp(project::Queued),
     MakeNext(project::Queued),
     RemoveFollowUp(project::Queued),
@@ -43,6 +43,15 @@ impl areas::Act for Command {
             #[cfg(any(test, feature = "voice-local"))]
             stops_reply: matches!(self, Command::DraftRecovery | Command::FollowUpRecovery),
             ..Rules::default()
+        }
+    }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::InsertPath | Command::PlacePath(_) => ui::Icon::File,
+            Command::MoveDraft | Command::MoveDraftTo(_) | Command::Draft => ui::Icon::Chat,
+            Command::DraftRecovery => ui::Icon::History,
+            _ => ui::Icon::Search,
         }
     }
 
@@ -116,9 +125,9 @@ impl Axio {
             Command::AddPicture => self.choose_pictures(window, cx),
             Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
-            Command::MoveDraft | Command::InsertPath | Command::FollowUps => {
-                self.open_picker(crate::Command::Prompt(cmd), window, cx)
-            }
+            Command::FollowUps => self.open_follow_ups(window, cx),
+            Command::MoveDraft => self.choose_draft_target(window, cx),
+            Command::InsertPath => self.open_picker(crate::Command::Prompt(cmd), window, cx),
             Command::AddSelection => self.add_selection(window, cx),
             Command::QueueFollowUp | Command::NextFollowUp | Command::SendQueued
                 if self.index == 0 =>

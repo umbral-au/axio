@@ -5,6 +5,7 @@ use picker::{Entry, Rows, files};
 use rules::{OnList, OnPage, Rules};
 use std::sync::Arc;
 mod list;
+pub mod replace;
 mod results;
 mod scan;
 mod view;
@@ -13,7 +14,16 @@ pub use results::Results;
 pub use scan::{Hit, Location};
 pub(crate) use scan::{Scan, newline, valid_query};
 
-actions!(axio, [ProjectSearch, NextResult, PreviousResult]);
+actions!(
+    axio,
+    [
+        ProjectSearch,
+        NextResult,
+        PreviousResult,
+        PreviewProjectReplace,
+        ApplyProjectReplace
+    ]
+);
 
 #[derive(Clone)]
 pub enum Command {
@@ -22,6 +32,8 @@ pub enum Command {
     Previous,
     /// A row of the list.
     Hit(Hit),
+    /// Replacing what the list shows, or taking that back.
+    Edit(replace::Action),
 }
 
 pub const FIND: areas::Row = (
@@ -46,6 +58,11 @@ impl areas::Act for Command {
             Command::Open => Rules {
                 list: OnList::Stays,
                 page: OnPage::Stays,
+                ..Rules::default()
+            },
+            Command::Edit(action) => Rules {
+                list: OnList::Stays,
+                once: matches!(action, replace::Action::Apply(_)),
                 ..Rules::default()
             },
             _ => Rules {
@@ -78,6 +95,16 @@ impl areas::Area for Here {
             bind(shortcut!("shift-f"), ProjectSearch, None),
             bind("f4", NextResult, Some("!Terminal && !Picker")),
             bind("shift-f4", PreviousResult, Some("!Terminal && !Picker")),
+            bind(
+                shortcut!("alt-f"),
+                PreviewProjectReplace,
+                Some("ProjectFind"),
+            ),
+            bind(
+                shortcut!("enter"),
+                ApplyProjectReplace,
+                Some("ProjectReplace"),
+            ),
         ]
     }
 
@@ -85,7 +112,10 @@ impl areas::Area for Here {
         Some(match name {
             "NextResult" => "Next project search result",
             "PreviousResult" => "Previous project search result",
+            "PreviewProjectReplace" => "Preview replacements",
+            "ApplyProjectReplace" => "Review selected edits",
             "ProjectFind" => "Find in project",
+            "ProjectReplace" => "Project replacement preview",
             _ => return None,
         })
     }
@@ -101,6 +131,14 @@ impl areas::Area for Here {
         root.on_action(handle!(ProjectSearch, Open))
             .on_action(handle!(NextResult, Next))
             .on_action(handle!(PreviousResult, Previous))
+            .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
+                app.request_replace(window, cx);
+            }))
+            .on_action(cx.listener(|app, _: &ApplyProjectReplace, window, cx| {
+                if let Some(panel) = app.picker.as_ref().and_then(|p| p.preview.as_ref()) {
+                    app.act(panel.review(), window, cx);
+                }
+            }))
     }
 
     #[cfg(axio_appkit)]
@@ -122,6 +160,7 @@ impl Axio {
             Command::Next => self.open_result(1, window, cx),
             Command::Previous => self.open_result(-1, window, cx),
             Command::Hit(_) => self.open_result(0, window, cx),
+            Command::Edit(action) => self.project_edit(action, window, cx),
         }
     }
 }

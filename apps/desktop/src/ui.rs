@@ -7,8 +7,6 @@ mod dock;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
-#[path = "worktrees/steps.rs"]
-mod steps;
 mod turn;
 use super::*;
 pub(crate) use crate::chats::names::project_label;
@@ -16,7 +14,7 @@ use crate::chats::sidebar;
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
 use terminal::grid_size;
-pub(super) use terminal::{TerminalPress, terminal_cell};
+use terminal::terminal_cell;
 use turn::question_width;
 pub(super) fn dock_width(
     wanted: Option<gpui::Pixels>,
@@ -1402,14 +1400,6 @@ impl Render for Axio {
                 InsertPath,
                 Command::Prompt(prompt::Command::InsertPath)
             ))
-            .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
-                app.request_replace(window, cx);
-            }))
-            .on_action(cx.listener(|app, _: &ApplyProjectReplace, window, cx| {
-                if let Some(panel) = app.picker.as_ref().and_then(|p| p.preview.as_ref()) {
-                    app.act(panel.review(), window, cx);
-                }
-            }))
             .on_action(handle!(Commands, Command::Commands))
             .on_action(handle!(
                 Settings,

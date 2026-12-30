@@ -639,7 +639,7 @@ impl Axio {
     // The page, or the list with its search and filters.
     pub fn lists_activity(&self) -> bool {
         match (&self.picker, &self.page) {
-            (Some(picker), _) => picker.activity.is_some(),
+            (Some(picker), _) => picker.activity_filter().is_some(),
             (None, page) => page
                 .as_ref()
                 .is_some_and(|open| open.page == page::Page::Activity),
