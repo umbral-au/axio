@@ -181,6 +181,7 @@ impl Kept {
 // change a file, follow a link selected before or answer the request that came
 // instead.
 pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+    let start = Instant::now();
     room(handle, target, cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     turn.says(json!({"type":"item.completed","id":1,"stop":null,
@@ -235,6 +236,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
         })
         .unwrap();
     draw(handle, cx);
+    eprintln!("{} s in all.", start.elapsed().as_secs());
     eprintln!("Keyboard after questions passed.");
 }
 
@@ -694,7 +696,8 @@ async fn narrow(
     turn.says(command(number));
     until(handle, cx, "the command", asked(Some(number))).await;
     write_note(handle, cx, number);
-    let small = gpui::size(px(700.), target.height);
+    // No window gets narrower than this.
+    let small = gpui::size(px(730.), target.height);
     prepare_viewport(handle.into(), small, cx).await;
     handle
         .update(cx, |app, w, cx| {
@@ -756,19 +759,23 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, m
     handle
         .update(cx, |app, w, cx| app.show_terminal(w, cx))
         .unwrap();
-    // What is typed before the shell reads it is on screen twice for a while.
+    // What is typed before the shell reads it is on screen twice for a while,
+    // and some shells say something long before that. So one command runs first.
+    let types = |cx: &mut AsyncApp, keys: &[u8]| {
+        handle
+            .update(cx, |app, w, cx| app.send_keys(keys, w, cx))
+            .unwrap()
+    };
+    types(cx, b"echo low-tide\r");
     until(handle, cx, "the shell", |app| {
-        Kept::now(app)
-            .shell
-            .is_some_and(|text| !text.trim().is_empty())
+        let shell = Kept::now(app).shell;
+        shell.is_some_and(|text| text.lines().any(|line| line.trim() == "low-tide"))
     })
     .await;
-    let run = handle
-        .update(cx, |app, w, cx| {
-            app.send_keys(b"echo high-tide", w, cx);
-            app.project().chat().agent.target().unwrap()
-        })
-        .unwrap();
+    settled(handle, cx).await;
+    types(cx, b"echo high-tide");
+    let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
+    let run = run.unwrap().unwrap();
     until(handle, cx, "the typed command", |app| {
         let shell = Kept::now(app).shell;
         shell.is_some_and(|text| text.contains("high-tide"))
