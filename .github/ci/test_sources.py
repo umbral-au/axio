@@ -22,6 +22,7 @@ SAME_ON_A_MAC = {
     "apps/cli/src/sessions.rs",
     "apps/desktop/dictation/src/model.rs",
     "apps/desktop/src/agent.rs",
+    "apps/desktop/src/agent/lifetime.rs",
     "apps/desktop/src/agent/run.rs",
     "apps/desktop/src/agent/run/folder.rs",
     "apps/desktop/src/agent/run/left.rs",
