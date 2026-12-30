@@ -3,7 +3,7 @@ use super::*;
 use crate::Command;
 use crate::picker::{List, Rows, list::Fill};
 use crate::theme::{FOCUS_RING, PRIMARY, STATUS_WARNING_FG, SURFACE_INPUT};
-use crate::ui::{button, button_in, column, muted, row};
+use crate::ui::{button, button_in, column, muted, only_to_front, row};
 use gpui::{Div, FontWeight, div};
 use std::borrow::Cow;
 
@@ -102,14 +102,15 @@ impl Axio {
                             cx,
                         ))
                         .when(error.is_none(), |s| {
-                            s.child(button_in(
+                            let send = button_in(
                                 PRIMARY,
                                 "confirm-note",
                                 "Review note…",
                                 None,
                                 Command::Turns(turns::Command::SendDecline(run, request)),
                                 cx,
-                            ))
+                            );
+                            s.child(send.capture_any_mouse_down(only_to_front))
                         }),
                 ),
         )

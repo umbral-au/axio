@@ -39,20 +39,21 @@ fn tap(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
         down(handle, cx, key, false);
         return up(handle, cx, key);
     }
-    for shift in [true, false] {
-        let event = gpui::ModifiersChangedEvent {
-            modifiers: gpui::Modifiers {
-                shift,
-                ..Default::default()
-            },
-            capslock: Default::default(),
-        };
-        gpui::AnyWindowHandle::from(handle)
-            .update(cx, |_, w, cx| {
-                w.dispatch_event(gpui::PlatformInput::ModifiersChanged(event), cx);
-            })
-            .unwrap();
+    for now in [gpui::Modifiers::shift(), gpui::Modifiers::none()] {
+        modifiers(handle, cx, now);
     }
+}
+
+fn modifiers(handle: WindowHandle<Axio>, cx: &mut AsyncApp, modifiers: gpui::Modifiers) {
+    let event = gpui::ModifiersChangedEvent {
+        modifiers,
+        capslock: Default::default(),
+    };
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(gpui::PlatformInput::ModifiersChanged(event), cx);
+        })
+        .unwrap();
 }
 
 fn said(handle: WindowHandle<Axio>, cx: &AsyncApp, start: &str) {
@@ -700,6 +701,8 @@ async fn dictation(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     draw(handle, cx);
+    // A keyboard sends Ctrl on its own before Space.
+    modifiers(handle, cx, gpui::Modifiers::control());
     down(handle, cx, "ctrl-space", false);
     handle
         .update(cx, |app, _, _| {
@@ -709,6 +712,7 @@ async fn dictation(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     up(handle, cx, "ctrl-space");
+    modifiers(handle, cx, gpui::Modifiers::none());
     until(handle, cx, "Space to come up", |app| !app.space.down()).await;
     wait(cx, 800).await;
 }

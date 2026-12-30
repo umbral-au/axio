@@ -396,7 +396,8 @@ impl Axio {
 }
 
 /// Whether the command sends or queues a message, or says which one goes next,
-/// so that a button for it takes only a key that was pressed anew.
+/// so that a button for it takes only a key that was pressed anew, and not the
+/// click that brings the window to the front.
 pub(crate) fn sends(cmd: &crate::Command) -> bool {
     takes_draft(cmd, true)
         || matches!(

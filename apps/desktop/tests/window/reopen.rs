@@ -1023,6 +1023,38 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         Command::Turns(turns::Command::DeclineNote(other_run, other_request)),
     );
     let note = "Please show alternatives instead 🐚";
+    for marked in [true, false] {
+        handle
+            .update(cx, |app, _, cx| {
+                app.field.set(note, (25, "Note for the agent"), 0, "", cx);
+            })
+            .unwrap();
+        interaction::draw(handle, cx);
+        let button = |cx: &mut AsyncApp, id: &'static str| {
+            crate::runner::drawn(handle, cx, &id.into()).expect(id)
+        };
+        let send = button(cx, "confirm-note").center();
+        super::access::click_to_the_front(handle, cx, send, marked);
+        handle
+            .update(cx, |app, w, _| {
+                let asks = app.confirming || w.has_active_prompt();
+                assert!(!asks, "a click to the front would send the note");
+                assert_eq!(app.field.text(), note);
+            })
+            .unwrap();
+        let cancel = button(cx, "cancel-note").center();
+        super::access::click_to_the_front(handle, cx, cancel, marked);
+        handle
+            .read_with(cx, |app, _| {
+                assert!(app.picker.is_none(), "Cancel needs a second click");
+                assert!(app.project().chat().agent.pending_review().is_some());
+            })
+            .unwrap();
+        act(
+            cx,
+            Command::Turns(turns::Command::DeclineNote(other_run, other_request)),
+        );
+    }
     for attempt in 0..3 {
         handle
             .update(cx, |app, w, cx| {

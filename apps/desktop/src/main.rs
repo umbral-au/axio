@@ -428,8 +428,7 @@ impl Axio {
             if !window.is_window_active() {
                 app.drop_voice();
                 // The other window receives these keys coming up.
-                app.space.reset();
-                app.modifiers = Default::default();
+                app.leave_keys();
                 #[cfg(feature = "voice-local")]
                 app.interrupt_reply();
                 cx.notify();
@@ -438,7 +437,7 @@ impl Axio {
         .detach();
         cx.observe_window_activation(window, Self::switched_window)
             .detach();
-        Self::end_with_other_keys(cx);
+        Self::end_with_other_keys(&editor, window, cx);
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {
