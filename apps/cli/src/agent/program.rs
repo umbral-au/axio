@@ -1,5 +1,7 @@
 //! Which program an agent is and what it gets from Axio.
 
+mod project;
+
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -42,16 +44,9 @@ pub(crate) fn find(name: &str, project: Option<&Path>) -> Option<Program> {
     } else {
         &[""]
     };
-    let outside = |path: &Path| {
-        path.ancestors()
-            .take_while(|p| p.is_absolute())
-            .all(|part| {
-                part.canonicalize()
-                    .is_ok_and(|real| project.is_none_or(|p| !real.starts_with(p)))
-            })
-    };
+    let project = project::Project::new(project);
     let entries: Vec<_> = std::env::split_paths(&std::env::var_os("PATH")?)
-        .filter(|entry| entry.is_absolute() && entry.is_dir() && outside(entry))
+        .filter(|entry| entry.is_absolute() && entry.is_dir() && project.outside(entry))
         .collect();
     let path = entries
         .iter()
@@ -59,7 +54,7 @@ pub(crate) fn find(name: &str, project: Option<&Path>) -> Option<Program> {
             ends.iter()
                 .map(move |end| entry.join(format!("{name}{end}")))
         })
-        .find(|program| executable(program) && outside(program))?;
+        .find(|program| executable(program) && project.outside(program))?;
     Some(Program {
         path,
         search: std::env::join_paths(entries).ok()?,

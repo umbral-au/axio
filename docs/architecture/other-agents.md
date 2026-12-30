@@ -43,7 +43,12 @@ The process takes the turn's lock, opens the log and writes `turn.started`
 before it looks for the agent. It then locks the project folder alone, finds
 the [program](../../apps/cli/src/agent/program.rs) on the search path, passing over one
 that the project brings along, and refuses it if it is not the one the user
-agreed to. A turn may use the person's own programs if the project contains
+agreed to. The search skips relative entries, the whole repository and
+a linked worktree's main checkout. It follows at most 16 links, checking
+each step. The same search path goes to the program for its version,
+sign-in status and turn, since a launcher can look up its interpreter
+by name. On Windows Axio also disables the default current directory
+lookup. A turn may use the person's own programs if the project contains
 their whole home folder. The user's consent holds for the path that was
 found. Axio checks where a link leads at every start. Its target can
 change outside the project, since agents update that way. The agent

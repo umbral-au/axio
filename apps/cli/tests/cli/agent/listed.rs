@@ -133,7 +133,12 @@ fn marked_program(w: &Workspace, dir: &Path, name: &str) {
 }
 
 fn none_asked(w: &Workspace, path: &Path, home: &Path, inside: &[&str]) {
+    none_asked_from(w, &w.work(), path, home, inside)
+}
+
+fn none_asked_from(w: &Workspace, project: &Path, path: &Path, home: &Path, inside: &[&str]) {
     let output = quiet(w, &["agents", "--json"])
+        .current_dir(project)
         .env("PATH", path)
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -155,6 +160,12 @@ fn none_asked(w: &Workspace, path: &Path, home: &Path, inside: &[&str]) {
         assert_eq!(row["version"], Value::Null);
         let next = row["next"].as_str().unwrap();
         assert_eq!(next.starts_with("Install"), !inside, "{next}");
+        if inside {
+            assert!(
+                next.starts_with("Axio does not ask programs inside this project."),
+                "{next}"
+            );
+        }
     }
 }
 
@@ -297,4 +308,73 @@ fn a_read_only_turn_filters_the_path_for_version_and_dialogue() {
         assert!(!w.0.join("asked").exists(), "{events:?}");
         assert_eq!(result(&events)["outcome"], "completed", "{events:?}");
     }
+}
+
+#[test]
+fn opening_a_subfolder_also_skips_the_repositorys_programs() {
+    let w = Workspace::new();
+    let sub = w.work().join("src");
+    fs::create_dir(&sub).unwrap();
+    fs::create_dir(w.work().join(".git")).unwrap();
+    marked_program(&w, &w.work().join("bin"), "claude");
+    none_asked_from(&w, &sub, &w.work().join("bin"), &w.0, &["claude"]);
+}
+
+#[test]
+fn a_worktree_also_skips_the_main_checkouts_programs() {
+    let w = Workspace::new();
+    w.put("work/.git", "gitdir: ../main/.git/worktrees/branch\n");
+    w.put("main/.git/worktrees/branch/commondir", "../..\n");
+    let bin = w.0.join("main/bin");
+    marked_program(&w, &bin, "codex");
+    none_asked(&w, &bin, &w.0, &["codex"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_middle_of_a_link_chain_must_stay_outside_the_project() {
+    use std::os::unix::fs::symlink;
+    let w = Workspace::new();
+    let bin = w.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let far = w.0.join("far");
+    marked_program(&w, &far, "claude");
+    marked_program(&w, &far, "codex");
+    symlink("../work/claude", bin.join("claude")).unwrap();
+    symlink("../far/claude", w.work().join("claude")).unwrap();
+    symlink("work/bridge", w.0.join("linked")).unwrap();
+    symlink("../far", w.work().join("bridge")).unwrap();
+    none_asked(&w, &bin, &w.0, &["claude"]);
+    none_asked(&w, &w.0.join("linked"), &w.0, &["claude", "codex"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn listing_accepts_a_short_link_outside_and_stops_at_a_long_chain() {
+    use std::os::unix::fs::symlink;
+    let w = Workspace::new();
+    install(&w, "claude", &[]);
+    let bin = w.0.join("bin");
+    let front = w.0.join("front");
+    fs::create_dir(&front).unwrap();
+    symlink("../bin/claude", front.join("claude")).unwrap();
+    let shown = ok(&quiet(&w, &["agents", "--json"])
+        .env("PATH", &front)
+        .output()
+        .unwrap());
+    let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    assert_eq!(row["version"], "9.8.7");
+    marked_program(&w, &bin, "codex");
+    let mut last = String::from("../bin/codex");
+    for n in 0..16 {
+        let next = format!("link-{n}");
+        symlink(last, front.join(&next)).unwrap();
+        last = next;
+    }
+    symlink(last, front.join("codex")).unwrap();
+    quiet(&w, &["agents", "--json"])
+        .env("PATH", &front)
+        .output()
+        .unwrap();
+    assert!(!w.0.join("asked").exists());
 }

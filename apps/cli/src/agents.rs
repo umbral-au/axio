@@ -1,9 +1,9 @@
 //! `axio agents --json`: tells Axio Desktop which other coding agents it can
 //! run here, one JSON object on each line. For each it finds the program on
 //! the search path and asks it, in the home folder and side by side, for its
-//! version and whether someone is signed in. It skips programs in the
-//! working directory and its subfolders. It reads none of the agents' own
-//! files, starts no conversation and signs nobody in.
+//! version and whether someone is signed in. It skips the project, its
+//! repository and main checkout, even along links. It reads none of the
+//! agents' own files, starts no conversation and signs nobody in.
 //!
 //! | Field | What it holds |
 //! | --- | --- |
