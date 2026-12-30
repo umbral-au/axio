@@ -20,6 +20,11 @@ root, above the app’s own handlers. `keep_keyboard` in
 It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
 
+`brings_to_front` in [ui.rs](../../../apps/desktop/src/ui.rs) says whether a press
+only brings the window to the front. A list ignores such a press, and so does
+one of Axio’s own questions. Windows sends the press before it says that the
+window is in front, so both are checked.
+
 ## How a command runs
 
 Keys, menus, buttons and the rows of a list send a `Command` to `act` in

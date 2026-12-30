@@ -21,8 +21,8 @@ use crate::chats::sidebar;
 pub(crate) use buttons::{button, button_in};
 use buttons::{face, row_action};
 use gpui::{
-    AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, rgb,
+    AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
+    WindowControlArea, canvas, div, rgb,
 };
 pub(crate) use icons::{Icon, icon};
 use messages::Said;
@@ -44,6 +44,12 @@ pub(crate) fn in_front(window: &Window) -> bool {
     #[cfg(not(feature = "navigation-trial"))]
     let front = Window::is_window_active;
     front(window)
+}
+
+/// Whether a press only brings the window to the front. Windows sends it before
+/// it says that the window is there.
+pub(crate) fn brings_to_front(press: &MouseDownEvent, window: &Window) -> bool {
+    press.first_mouse || !in_front(window)
 }
 
 /// Runs `then` when the window comes to the front or goes behind another one.
@@ -465,7 +471,13 @@ impl Render for Axio {
             .children(self.replace_bar(fit.row, cx))
             .when(self.manage && self.index != 0, |s| s.child(tools))
             .when_some(self.picker.as_ref(), |d, picker| {
-                d.child(self.picker_panel(picker, cx))
+                let panel = self.picker_panel(picker, cx);
+                // Nobody chose a row with the click that brings the window back.
+                d.child(panel.capture_any_mouse_down(|press, window, cx| {
+                    if brings_to_front(press, window) {
+                        cx.stop_propagation();
+                    }
+                }))
             })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
             .when_some(open.filter(|_| self.picker.is_none()), |d, open| {

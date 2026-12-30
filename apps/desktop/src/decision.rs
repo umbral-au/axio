@@ -196,11 +196,9 @@ impl Decision {
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.prevent_default();
         let shown = self.since.elapsed();
-        // Windows sends the press before it says that the window is in front.
         let counts = event.button == MouseButton::Left
             && event.click_count == 1
-            && !event.first_mouse
-            && super::ui::in_front(window)
+            && !super::ui::brings_to_front(event, window)
             && shown >= question::READ;
         self.pressed = counts.then_some(shown);
         if !counts {
