@@ -6,7 +6,9 @@ use crate::agent::Mode;
 use crate::choice::Catalogue;
 use crate::runner::shipped;
 use crate::work::queue::Flow;
-use crate::{chats, prompt, settings, terminal, turns};
+use crate::{chats, prompt, turns};
+#[cfg(unix)]
+use crate::{settings, terminal};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
