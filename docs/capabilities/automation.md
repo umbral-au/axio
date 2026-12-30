@@ -1287,9 +1287,10 @@ permission modes keep working names until the first terminal release.
   steps and what each state offers. The
   [window trial](../../desktop/tests/window/worktree_setup.rs) sends a
   prompt after a set-up, after one that failed and from another chat, but
-  not into a folder on another branch. It keeps the prompt when the engine
-  cannot start, and cancels one set-up before and after it wrote a file.
-  It finds the mark of an unfinished one in the list.
+  not into a folder on another branch or one that took its place, which it
+  doesn't open either. It keeps the prompt when the engine cannot start,
+  and cancels one set-up before and after it wrote a file. It finds the
+  mark of an unfinished one in the list.
 - **Verification for 75.** Tests for [folders](../../desktop/src/changes/worktrees/remove/tests/folder.rs)
   and [records](../../desktop/src/changes/worktrees/remove/tests.rs) use
   real repositories. They cover each kind of work that either can hold

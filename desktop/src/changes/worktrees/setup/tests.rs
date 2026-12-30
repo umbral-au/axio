@@ -257,10 +257,18 @@ fn a_copy_takes_away_only_what_it_wrote_itself() {
         mine(made)?;
         Err(ErrorKind::StorageFull.into())
     };
+    // Windows can refuse to remove a file with this mark.
+    let marked = |made: &mut File| {
+        mine(made)?;
+        let mut mode = made.metadata()?.permissions();
+        mode.set_readonly(true);
+        made.set_permissions(mode)
+    };
     let before = names(&f.fix()).len();
     for (done, why) in [
         (arrive(&path, full), ErrorKind::StorageFull),
         (arrive(&path, mine), ErrorKind::AlreadyExists),
+        (arrive(&path, marked), ErrorKind::AlreadyExists),
     ] {
         assert_eq!(done.unwrap_err().kind(), why);
         assert_eq!(fs::read_to_string(&path).unwrap(), "mine");

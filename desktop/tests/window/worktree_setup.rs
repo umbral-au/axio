@@ -57,10 +57,11 @@ async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path, prompt
     root.with_file_name(prompt.to_lowercase().replace(' ', "-"))
 }
 
+/// Waits until the command runs. Every file was copied before that.
 async fn under_way(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    until(handle, cx, "the set-up", |app| {
-        let running = app.setting_up.as_ref().is_some_and(|s| s.running());
-        running && !app.creating_worktree
+    until(handle, cx, "the command", |app| {
+        let steps = app.setting_up.as_ref().map(|s| s.steps());
+        steps.is_some_and(|steps| steps.last().is_some_and(|(_, word)| *word == "Now…"))
     })
     .await;
     draw(handle, cx);
@@ -209,6 +210,50 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap()
     );
     git(&made, &["switch", "-q", "watch-the-seals"]);
+    // Another folder that takes its place right after that look isn't opened.
+    let aside = made.with_file_name("aside");
+    std::fs::rename(&made, &aside).unwrap();
+    std::fs::create_dir(&made).unwrap();
+    handle
+        .update(cx, |app, w, cx| app.start_looked_at(w, cx))
+        .unwrap();
+    says(handle, cx, "was moved or replaced").await;
+    kept(handle, cx, prompt);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(
+                !app.projects.iter().any(|p| p.root == made),
+                "it was opened"
+            );
+        })
+        .unwrap();
+    std::fs::remove_dir(&made).unwrap();
+    std::fs::rename(&aside, &made).unwrap();
+    // If no turn starts there, the chat keeps no right from the answer.
+    let there = |app: &mut Axio| app.projects.iter().position(|p| p.root == made).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.capture();
+            assert!(app.open(&made, w, cx));
+            app.display(w, cx);
+            let there = there(app);
+            app.projects[there].git_writing = true;
+        })
+        .unwrap();
+    act(handle, cx, Command::Chat(1, 0));
+    act(handle, cx, Command::SetUpAct(Act::Start));
+    says(handle, cx, "Another turn is running there").await;
+    kept(handle, cx, prompt);
+    handle
+        .update(cx, |app, _, _| {
+            let there = there(app);
+            let project = &mut app.projects[there];
+            project.git_writing = false;
+            let agent = &project.chat().agent;
+            let rights = (agent.access.is_some(), agent.consent.is_some());
+            assert_eq!(rights, (false, false), "it kept a right");
+        })
+        .unwrap();
     act(handle, cx, Command::SetUpAct(Act::Start));
     sent(handle, cx, &made, prompt).await;
 

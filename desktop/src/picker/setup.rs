@@ -750,6 +750,14 @@ impl Axio {
         cx.notify();
     }
 
+    /// Goes on as if the folder had just been looked at, so that a trial can
+    /// change it in between.
+    #[cfg(feature = "window-trial")]
+    pub fn start_looked_at(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let waiting = self.setting_up.as_ref().unwrap().waiting.clone().unwrap();
+        self.start_set_up(waiting, Ok(()), window, cx);
+    }
+
     /// The set-up is over only once the agent runs, or the prompt is gone.
     fn start_set_up(
         &mut self,

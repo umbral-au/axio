@@ -464,6 +464,11 @@ impl Axio {
         let name = &facts.task.branch;
         let from = self.index;
         let choice = self.project().chat().agent.choice.clone();
+        // Another folder can have taken its place meanwhile. That one is not
+        // opened, and the user agreed to nothing in it.
+        if let Err(why) = made.open() {
+            return Err(format!("Created {name}, but it did not open. {why} {KEPT}"));
+        }
         self.prepare(&Command::Pick);
         self.end_composition();
         if !self.open(&made.folder, window, cx) {
@@ -488,7 +493,7 @@ impl Axio {
         let provider = launch.plan.as_ref().map_or("", choice::Plan::provider);
         agent.consent = Some(provider.into());
         self.display(window, cx);
-        // The prompt must not go to a folder that took its place meanwhile.
+        // The same once more, right before the prompt goes there.
         let same = made.open();
         if same.is_ok() && self.project().allows_turn(mode) {
             self.start_turn(
@@ -500,6 +505,7 @@ impl Axio {
             );
         }
         if !self.project().chat().agent.running() {
+            self.project_mut().chat_mut().agent.forget_rights();
             let why = same.err().map(str::to_owned);
             let why = why.or_else(|| self.notice.problem.take());
             let why = why.unwrap_or_else(|| "Another turn is running there.".into());
