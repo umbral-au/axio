@@ -3,10 +3,10 @@
 `classify` runs before the check jobs. It compares the pull request's
 merge commit with its first parent, the base, in Git. `areas` answers
 whether the added, modified and deleted files need the engine's checks,
-Desktop's, Desktop's second variant and a Mac. For the rest, Linux checks privacy and the CI
-scripts and confirms in Git that the engine did not change. Any doubt and
-the label `full` run everything. A merge to main and the daily run always
-check everything.
+Desktop's, Desktop's second variant and a Mac. For the rest, Linux checks
+privacy and the CI scripts and confirms in Git that the engine did not
+change. Any doubt and the label `full` run everything. A merge to main and
+the daily run always check everything.
 
 Documentation is regular Markdown that no skipped step reads.
 The public guide checks run in the privacy step even on docs-only PRs.
@@ -68,10 +68,33 @@ VARIANTS = (".github/ci/linux_packages.sh", ".github/workflows/desktop.yml",
             "desktop/src/ui/dictation.rs", "desktop/src/voice.rs", "desktop/src/writing.rs",
             "desktop/tests/ConversationTrial.swift", "desktop/tests/SpeechTrial.swift",
             "desktop/tests/window/dictation.rs", "desktop/tests/window/voice_trials.py")
-# A fault here can cost someone their files, keys or say, so it also needs a
-# Mac before the merge. A path covers everything that starts with it.
-# test_sources.py finds files that belong here and are missing.
+# These need a Mac before the merge whatever changes in them, except tests: a
+# Mac does them in its own way, or the release depends on them. A path covers
+# everything that starts with it.
 RISKY = {
+    "sign-in and keys": (
+        "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
+        "desktop/src/api_key.rs", "desktop/src/sign_in.rs", "src/auth", "src/redact",
+        "src/saved.rs",
+    ),
+    "starting and stopping processes": (
+        "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
+        "crates/axio-runtime/src/process/", "crates/axio-runtime/src/shell/",
+        "desktop/src/local/output.rs", "desktop/src/shell", "desktop/src/terminal",
+        "desktop/src/work/terminals.rs", "src/interactive/external.rs", "src/interrupt",
+    ),
+    "the release": (
+        ".github/workflows/rehearse.yml", ".github/workflows/release.yml", "desktop/build.rs",
+        "desktop/build.sh", "desktop/check.sh", "desktop/fetch.sh", "desktop/package",
+        "scripts/mac_app.py", "scripts/notices.py", "scripts/rehearse.py", "scripts/release.py",
+        "scripts/sign.py",
+    ),
+}
+# A fault here can cost someone their files or say, but a Mac does nothing in
+# its own way unless the file has code for it. So the Mac checks these after
+# the merge. test_sources.py finds files that belong in one of the two lists
+# and are in none.
+LATER = {
     "approvals and questions": (
         "crates/axio-core/src/permission.rs", "crates/axio-core/src/step.rs",
         "crates/axio-core/src/tool.rs", "crates/axio-runtime/src/settings/trust.rs",
@@ -92,31 +115,17 @@ RISKY = {
         "desktop/src/turn_files.rs", "src/interactive/undo.rs", "src/sessions",
         "src/speech_model.rs",
     ),
-    "sign-in and keys": (
-        "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
-        "desktop/src/api_key.rs", "desktop/src/sign_in.rs", "src/auth", "src/redact",
-        "src/saved.rs",
-    ),
-    "starting and stopping processes": (
-        "crates/axio-agents/",
-        "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
-        "crates/axio-runtime/src/lib.rs",
-        "crates/axio-runtime/src/process/", "crates/axio-runtime/src/runs.rs",
-        "crates/axio-runtime/src/shell/", "desktop/src/local/output.rs",
-        "desktop/src/shell", "desktop/src/terminal",
-        "desktop/src/work", "src/agent", "src/interactive/external.rs", "src/interrupt",
-        "src/runs.rs",
-    ),
-    "workflows and release scripts": (
-        ".github/", "desktop/build.sh", "desktop/check.sh", "desktop/fetch.sh",
-        "desktop/package", "scripts/mac_app.py", "scripts/notices.py", "scripts/rehearse.py",
-        "scripts/release.py", "scripts/sign.py",
+    "agents and running work": (
+        "crates/axio-agents/", "crates/axio-runtime/src/lib.rs", "crates/axio-runtime/src/runs.rs",
+        "desktop/src/work", "src/agent", "src/runs.rs",
     ),
 }
 # Code that only a Mac builds, or builds differently.
 MAC_SUFFIXES = {".entitlements", ".h", ".m", ".plist", ".swift"}
 MAC_SOURCE = (r'target_os *= *"macos"|target_vendor *= *"apple"|axio_app(kit|le_voice)'
               r'|extern "C" \{')
+# These choose what gets built, so they need a Mac too.
+MANIFESTS = {"Cargo.lock", "Cargo.toml"}
 # Everything else, such as a manifest, a lockfile or a new folder, is unknown.
 KNOWN = (".github/", "AGENTS.md", "crates/", "desktop/Nocturne/", "desktop/dictation/src/",
          "desktop/dictation/tests/", "desktop/src/", "desktop/tests/", "docs/", "scripts/",
@@ -194,6 +203,11 @@ def needs_full_ci(changes):
     return None
 
 
+def is_test(path):
+    source = PurePosixPath(path)
+    return source.name == "tests.rs" or source.name.startswith("test_") or "tests" in source.parts
+
+
 def areas(changes, mac_sources, labels):
     """Why these changes need each of ANSWERS. None is no need."""
     needed = dict.fromkeys(ANSWERS)
@@ -222,10 +236,13 @@ def areas(changes, mac_sources, labels):
         if path.startswith(VARIANTS):
             need("variants", f"`{path}` has or builds voice code.")
         for area, starts in RISKY.items():
-            if path.startswith(starts):
+            if path.startswith(starts) and not is_test(path):
                 need("mac", f"`{path}` belongs to {area}.")
-        if path in mac_sources or PurePosixPath(path).suffix in MAC_SUFFIXES:
+        source = PurePosixPath(path)
+        if source.suffix in MAC_SUFFIXES or path in mac_sources and not is_test(path):
             need("mac", f"`{path}` has code for the Mac.")
+        if source.name in MANIFESTS:
+            need("mac", f"`{path}` chooses what gets built.")
         if not path.startswith(KNOWN):
             need_all(f"`{path}` can affect anything.")
     return needed
@@ -265,6 +282,15 @@ def mac_sources(base, cwd):
         listed = run.stdout.decode("utf-8", "surrogateescape").split("\0")
         found |= {name.removeprefix(f"{commit}:") for name in listed if name}
     return found
+
+
+def later(changes):
+    """The first risky file that a Mac checks only after the merge, with its area."""
+    for change in changes:
+        for area, starts in LATER.items():
+            if change.path.startswith(starts) and not is_test(change.path):
+                return f"`{change.path}` belongs to {area}, so read that run on the Mac."
+    return ""
 
 
 def balanced(text, start):
@@ -319,7 +345,8 @@ def classify(env, cwd=ROOT):
         base = merge_base(env, cwd)
         event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         labels = [label["name"] for label in event["pull_request"]["labels"]]
-        needed = areas(changed(base, cwd), mac_sources(base, cwd), labels)
+        found = changed(base, cwd)
+        needed = areas(found, mac_sources(base, cwd), labels)
     except Exception as error:
         reason = str(error)
         if not isinstance(error, Unsure):
@@ -337,8 +364,9 @@ def classify(env, cwd=ROOT):
             f"- **Engine:** {needed['engine'] or 'not needed.'}\n"
             f"- **Desktop:** {needed['desktop'] or 'not needed.'}\n"
             f"- **Its second variant and voice trial:** {needed['variants'] or 'not needed.'}\n"
-            f"- **Mac:** {needed['mac'] or 'not needed.'}\n\n"
-            "Everything runs after the merge.\n"
+            f"- **Mac:** {needed['mac'] or 'after the merge.'}\n\n"
+            f"Everything runs after the merge. {'' if needed['mac'] else later(found)}".rstrip()
+            + "\n"
         )
     print(summary)
     append(env, "GITHUB_STEP_SUMMARY", summary)
