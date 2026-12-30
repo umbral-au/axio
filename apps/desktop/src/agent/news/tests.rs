@@ -80,6 +80,34 @@ fn a_file_that_changed_is_named_once_until_axio_writes_it_again() {
     }
 }
 
+#[test]
+fn a_file_is_named_again_once_a_command_may_have_changed_it() {
+    let turn = |own: &[&str]| [files(&["a.txt"], &["b.txt"], own)];
+    let mut first = next(&mut begun(), &turn(&[]));
+    assert_eq!(shown(&first), ["a.txt", "b.txt (removed)"]);
+
+    let own = turn(&["a.txt", "b.txt"]);
+    let mut second = next(&mut first, &own);
+    let by = "perhaps by one of its commands)";
+    let both = [format!("a.txt ({by}"), format!("b.txt (removed, {by}")];
+    assert_eq!(shown(&second), both);
+
+    // The engine goes on naming what its commands ever changed.
+    let mut third = next(&mut second, &own);
+    assert!(shown(&third).is_empty());
+    assert!(shown(&next(&mut third, &own)).is_empty());
+    // Less than before is no news.
+    assert!(shown(&next(&mut third, &turn(&["b.txt"]))).is_empty());
+
+    // Once Axio wrote it, the next change is new, whoever made it.
+    let mut wrote = next(&mut second, &own);
+    let edit = call(1, tool::EDIT_FILE, json!({"path":"a.txt"}));
+    feed(&mut wrote, &edit);
+    let result = json!({"type":"item.completed","id":2,"item":{"type":"tool_result","call_id":"c1","status":"done","output":""}});
+    feed(&mut wrote, &[result]);
+    assert_eq!(shown(&next(&mut wrote, &own)), both[..1]);
+}
+
 // A link is cut at `#` and `?`, and loses the spaces at its ends.
 #[test]
 #[cfg(unix)]

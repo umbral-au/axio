@@ -468,9 +468,11 @@ show:
 
 A turn can begin with a quiet line about:
 
-- files that changed since Axio’s last edit. Each change is named once.
-  If a command of the agent changed the file before, the line says that it
-  may have been the command. Click a name to open the file.
+- files that changed since Axio’s last edit. A file is named once, and
+  again after Axio has edited it or when one of its own commands may have
+  changed it since. If a command of the agent changed the file before, the
+  line says that it may have been the command. Click a name to open the
+  file.
 - the `AGENTS.md` files that Axio follows, in the first turn and when they
   are no longer the same files. If one is too long or cannot be used, a
   warning says what is missing. It comes again when that changes.

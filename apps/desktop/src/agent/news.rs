@@ -25,8 +25,9 @@ pub struct Note {
 // What the engine said last. It says all of it again in every turn.
 #[derive(Clone, Default)]
 struct Facts {
-    // Each file, and whether it is gone.
-    changed: BTreeSet<(String, bool)>,
+    // Each file, and whether it is gone. Then whether one of Axio's commands
+    // may have changed it.
+    changed: BTreeMap<(String, bool), bool>,
     // Each instruction file, and how much of it was used or why it was left out.
     instructions: Vec<(String, String)>,
 }
@@ -88,7 +89,7 @@ impl Answer {
         }
         let wrote = |step: &&Step| step.name == "File change" && step.result == "Done";
         for step in self.tools.iter().filter(wrote) {
-            now.changed.retain(|(name, _)| {
+            now.changed.retain(|(name, _), _| {
                 let written = step.target.trim_start_matches("./");
                 name != written && step.file.as_ref() != Some(name)
             });
@@ -109,10 +110,12 @@ impl Answer {
                 let mut new = Vec::new();
                 for (name, gone) in changed.chain(removed) {
                     let key = (name.to_owned(), gone);
-                    if !before.is_some_and(|known| known.changed.contains(&key)) {
+                    let command = own.contains(name);
+                    let known = before.and_then(|known| known.changed.get(&key));
+                    if known.is_none_or(|&known| command && !known) {
                         new.push((name, gone));
                     }
-                    self.known.now.changed.insert(key);
+                    self.known.now.changed.insert(key, command);
                 }
                 let named = |&(name, gone): &(&str, bool)| {
                     let mut file = named(&self.root, name, gone);
