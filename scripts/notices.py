@@ -22,7 +22,7 @@ import textwrap
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "THIRD-PARTY-NOTICES.txt"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
-FOLDERS = {"axio": ROOT, "axio-desktop": ROOT / "desktop"}
+FOLDERS = {"axio": ROOT, "axio-desktop": ROOT / "apps/desktop"}
 # Each lets a program that includes the code ship under Axio's own licence.
 # MPL-2.0 also asks for a link to the unchanged source, which every entry has.
 APPROVED = {"0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0", "ISC",

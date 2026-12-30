@@ -37,7 +37,7 @@ TICKET = "Contents/CodeResources"
 SEALS = {TICKET, "Contents/_CodeSignature/CodeResources"}
 # The hardened runtime keeps the microphone from an app without this. Only the
 # app asks for it, so the commands that `axio` runs get nothing from Axio.
-ENTITLEMENTS = rehearse.ROOT / "desktop/Release.entitlements"
+ENTITLEMENTS = rehearse.ROOT / "apps/desktop/Release.entitlements"
 # Apple's approval can take a while to reach the server that hands it out.
 TRIES, PAUSE = 5, 30
 

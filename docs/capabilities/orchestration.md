@@ -554,15 +554,15 @@ ORC-029 is about coding agents that are not Axio's own.
 - **Verification.** Command test with a made-up agent; unit test; fault
   injection
 - **Stage.** 14 · **Status.** Partially implemented: statements 1 to 7.
-  Evidence, in `tests/cli/agent/`: 1 `list.rs`; 2 `turn.rs` with the record
-  of a whole turn in `tests/fixtures/agent-record.jsonl`, and
+  Evidence, in `apps/cli/tests/cli/agent/`: 1 `list.rs`; 2 `turn.rs` with the record
+  of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`, and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
   `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on` and
   `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
   4 `turn.rs` and
   `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
   `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
-  `tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
+  `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
   tests there that name what only Unix has. No turn with a real agent is
   recorded. Statements 8 and 9 are open.
   **Docs.** [Turns of other agents](../architecture.md#turns-of-other-agents)

@@ -5,7 +5,7 @@ API sends when `stream` is on, written by hand from its public
 [streaming documentation](https://platform.claude.com/docs/en/build-with-claude/streaming).
 The codec's [tests](../../src/tests.rs), the runtime's
 [provider tests](../../../axio-runtime/src/provider/tests/anthropic.rs)
-and the [command tests](../../../../tests/cli.rs) of `axio ask` use them;
+and the [command tests](../../../../apps/cli/tests/cli.rs) of `axio ask` use them;
 the last two serve them from a loopback server. None was captured from a
 live provider, and they hold no real identifiers, keys, signatures or
 output. Each event has its name line, and some carry fields the decoder

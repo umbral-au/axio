@@ -3,7 +3,7 @@
 Synthetic server-sent event streams in the shape the Responses API
 sends, for the codec's [item tests](../../src/tests/items.rs), the
 runtime's [provider tests](../../../axio-runtime/src/provider/tests.rs)
-and the [command tests](../../../../tests/cli.rs) of `axio ask`. The
+and the [command tests](../../../../apps/cli/tests/cli.rs) of `axio ask`. The
 last two serve them from a loopback server. They were written for these
 tests, not captured from a live provider, and hold no real identifiers,
 keys or output. Each event has its name line and consecutive sequence
@@ -33,7 +33,7 @@ tokens are subsets, and the total is input plus output.
 Completions-compatible server sends, for the
 [chat codec tests](../../src/chat/tests.rs), the runtime's
 [Chat provider tests](../../../axio-runtime/src/provider/tests/chat.rs)
-and the [endpoint tests](../../../../tests/cli/endpoints.rs) of `axio
+and the [endpoint tests](../../../../apps/cli/tests/cli/endpoints.rs) of `axio
 ask`. Each chunk is a `data:` line without an event name. The first
 chunk of each reply carries the assistant role, usage arrives in a chunk with no choices after the
 finish reason unless noted, and `data: [DONE]` ends the stream. Tool

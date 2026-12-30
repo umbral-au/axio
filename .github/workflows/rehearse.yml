@@ -45,7 +45,7 @@ jobs:
       - name: Package the Mac app, test it offline and open it
         if: runner.os == 'macOS'
         run: |
-          ./desktop/fetch.sh
+          ./apps/desktop/fetch.sh
           python3 -B scripts/rehearse.py desktop candidate --check-launch
       - name: Measure terminal latency offline
         if: inputs.terminal_latency && runner.os != 'Windows'
