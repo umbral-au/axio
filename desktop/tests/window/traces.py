@@ -1,6 +1,5 @@
 """A Linux window trial. A second copy of this file stands in for the engine."""
 import ctypes
-import difflib
 import hashlib
 import json
 import os
@@ -11,13 +10,15 @@ import subprocess
 import sys
 import tempfile
 import time
+from difflib import SequenceMatcher
 
 
 CASES = {
     "queue": [
         "wrong grant", "right grant", "another project", "change access", "change provider",
         "web", "archive", "close", "pause", "dialog", "failed start", "recall",
-        "direct switch", "direct edit", "direct picture", "direct during",
+        "edit queued", "direct switch", "direct edit", "direct cancel", "direct undecided",
+        "direct picture", "direct during", "direct blocked",
     ],
 }
 
@@ -53,7 +54,7 @@ def engine():
         (data / "listing").touch()
         wait(data / "release")
         for spec in ("bay:green", "reef:blue"):
-            emit(spec=spec, credentials="none", default=spec == "bay:green",
+            emit(spec=spec, credentials="none", default=spec == "bay:green" and case != "direct undecided",
                  pictures=True, web_search=True)
         return
     if args == ["config", "get", "reasoning", "--json"]:
@@ -85,9 +86,14 @@ def engine():
         lock.flush()
         session = about["session"] or "new"
         emit(type="turn.started", session=session, version=1)
-        if case == "direct during" and about["prompt"] == "A message":
+        if case in ("direct during", "direct blocked") and about["prompt"] == "A message":
             (data / "running").touch()
             wait(data / "finish")
+            if case == "direct blocked":
+                emit(type="turn.ended", outcome="failed")
+                emit(type="result", session=session, version=1, outcome="failed",
+                     turn_outcome="failed", exit_code=1, cleanup="complete")
+                return
         emit(type="item.completed", id=1, item={"type": "message", "text": "done"})
         emit(type="turn.ended", outcome="completed")
         emit(type="result", session=session, version=1, outcome="completed",
@@ -98,7 +104,9 @@ def engine():
 # renames and removals, even for a turn created and discarded in one callback.
 class Effects:
     def __init__(self, data):
-        self.data = data
+        desktop = data / "desktop"
+        for path in (desktop, desktop / "queues", desktop / "drafts"):
+            path.mkdir(mode=0o700)
         libc = ctypes.CDLL(None, use_errno=True)
         self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         self.watches = {}
@@ -106,7 +114,7 @@ class Effects:
         project = hashlib.sha256(os.fsencode(data.parent / "shore")).hexdigest()
         for path in (data / "runs", data / "seen",
                      data / "desktop/queues" / project, data / "desktop/drafts" / project):
-            path.mkdir(mode=0o700, parents=True)
+            path.mkdir(mode=0o700)
             # IN_MOVED_TO, IN_CREATE, IN_DELETE
             wd = libc.inotify_add_watch(self.fd, os.fsencode(path), 0x80 | 0x100 | 0x200)
             if wd == -1:
@@ -185,10 +193,17 @@ def compare(area, lines):
             file.write(now)
     if stored == now and not out:
         return True
-    print(f"traces/{path.name}: review what happened before changing the stored trace.")
-    for line in difflib.unified_diff(stored.splitlines(keepends=True), now.splitlines(keepends=True),
-                                     fromfile="stored", tofile="now", n=2):
-        print(line, end="")
+    print(f"traces/{path.name} differs. Change it only if the effects should change.")
+    old = stored.splitlines(keepends=True)
+    new = now.splitlines(keepends=True)
+    for tag, i, j, a, b in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        section = next((s for s in reversed(new[:a+1]) if s.startswith("[")), "")
+        print(f"  line {i+1} {section.rstrip()}")
+        for label, rows in (("stored", old[i:j]), ("now   ", new[a:b])):
+            for line in rows or ["<absent>"]:
+                print(f"    {label}  {line.rstrip()}")
     return False
 
 

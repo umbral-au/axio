@@ -24,14 +24,22 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             grant(
                 p,
                 "A",
-                if case == "wrong grant" { "reef" } else { "bay" },
+                if matches!(case, "wrong grant" | "direct cancel") {
+                    "reef"
+                } else {
+                    "bay"
+                },
                 Mode::ReadOnly,
             );
             p.new_chat();
             grant(
                 p,
                 "B",
-                if case == "wrong grant" { "bay" } else { "reef" },
+                if matches!(case, "wrong grant" | "direct blocked") {
+                    "bay"
+                } else {
+                    "reef"
+                },
                 Mode::Alone,
             );
             p.chat_mut().note = "B draft".into();
@@ -40,7 +48,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             grant(&mut other, "C", "reef", Mode::Review);
             other.chat_mut().note = "C draft".into();
             app.projects.push(other);
-            if case == "recall" {
+            if matches!(case, "recall" | "edit queued") {
                 app.begin_recovery(data, false, false, w, cx);
             }
             app.focus_editor(w, cx);
@@ -110,9 +118,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                     }
                     "close" => app.act(Command::CloseProject, w, cx),
                     "pause" => app.act(Command::Stop, w, cx),
+                    "edit queued" => {
+                        app.act(Command::NextFollowUp, w, cx);
+                        app.editor.raw.borrow_mut().insert(" revised");
+                    }
                     "direct edit" => app.editor.raw.borrow_mut().insert(" revised"),
                     "web" => app.project_mut().chat_mut().agent.set_web_search(true),
-                    "failed start" | "direct picture" | "direct during" => (),
+                    "failed start" | "direct picture" | "direct during" | "direct blocked"
+                    | "direct cancel" | "direct undecided" => (),
                     _ => panic!("unknown queue case {case}"),
                 }
                 token
@@ -137,14 +150,28 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             draw(handle, cx);
             answer(handle, cx, 0).await;
         }
-        if case == "direct during" {
+        if case == "direct cancel" {
+            assert!(handle.read_with(cx, |app, _| app.confirming).unwrap());
+            draw(handle, cx);
+            answer(handle, cx, 0).await;
+        }
+        if case == "direct undecided" {
+            assert!(handle.read_with(cx, |app, _| app.picker.is_some()).unwrap());
+        }
+        if matches!(case, "direct during" | "direct blocked") {
             until(handle, cx, "first turn", |_| data.join("running").exists()).await;
             handle
                 .update(cx, |app, w, cx| {
-                    app.editor.raw.borrow_mut().insert("A follow-up");
-                    app.act(Command::Ask, w, cx);
-                    assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
-                    app.act(Command::Chat(1, 1), w, cx);
+                    if case == "direct blocked" {
+                        app.act(Command::Chat(1, 1), w, cx);
+                        app.act(Command::QueueFollowUp, w, cx);
+                        assert_eq!(app.project().chat().queue_state(), "Waiting to send");
+                    } else {
+                        app.editor.raw.borrow_mut().insert("A follow-up");
+                        app.act(Command::Ask, w, cx);
+                        assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
+                        app.act(Command::Chat(1, 1), w, cx);
+                    }
                 })
                 .unwrap();
             fs::write(data.join("finish"), "").unwrap();
@@ -156,16 +183,21 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
     }
     handle.update(cx, |app, _, _| {
         app.capture();
-        let mut lines = vec![format!("showing {:?} draft {:?}", app.project().chat().agent.session, app.editor.text())];
+        let visible = app.project().chat().agent.session.as_deref().unwrap_or("-");
+        let mut lines = vec![format!("showing {visible} draft {:?}", app.editor.text())];
         for p in &app.projects[1..] {
             for chat in &p.work.chats {
                 let a = &chat.agent;
                 let session = a.session.as_deref().unwrap_or("-");
                 let queued: Vec<_> = chat.follow_ups.iter().map(|f| &*f.text).collect();
                 let turns: Vec<_> = a.history.iter().map(|r| (&*r.prompt, r.status)).collect();
-                lines.push(format!("{session} {} {} web={} queue={queued:?} {} turns={turns:?} draft={:?} pictures={}",
-                    a.consent.as_deref().unwrap_or("-"), a.access.map_or("-", Mode::label),
-                    a.web_search(), chat.queue_state(), chat.note, chat.pictures.len()));
+                let provider = a.consent.as_deref().unwrap_or("-");
+                let mode = a.access.map_or("-", Mode::label);
+                let state = if queued.is_empty() { "empty" } else { chat.queue_state() };
+                lines.push(format!(
+                    "{session} {provider} {mode} web={} queue={queued:?} {state} turns={turns:?} draft={:?} pictures={}",
+                    a.web_search(), chat.note, chat.pictures.len()
+                ));
             }
         }
         if let Some(problem) = &app.notice.problem {
