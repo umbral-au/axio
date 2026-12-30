@@ -91,5 +91,5 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   the buttons with and without messages and presses the empty part of the
   prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)
   opens one long file after another. [Agent tests](../../../apps/desktop/src/agent/tests.rs)
-  cover blocked steps and [picker tests](../../../apps/desktop/src/picker.rs) what
+  cover blocked steps and [command tests](../../../apps/desktop/src/picker/commands.rs) what
   Commands finds.

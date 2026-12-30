@@ -120,13 +120,13 @@ A folder in this table includes the file of the same name beside it.
 | [`activity/`](../apps/desktop/src/activity.rs) | What the agents are doing, the Activity page, its list and notifications |
 | [`agent/`](../apps/desktop/src/agent.rs) | Starting the bundled `axio` for a turn, reading the turn's record and hiding secrets in it |
 | [`changes/`](../apps/desktop/src/changes.rs) | Comparisons, the questions before Git writes something, and pull requests |
-| [`chats/`](../apps/desktop/src/chats.rs) | The sidebar, saved chats in the window and names of projects and chats |
-| [`drafts/`](../apps/desktop/src/drafts.rs) | Recovery copies, recent projects, closing projects and opening the last window again |
-| [`files/`](../apps/desktop/src/files.rs) | Creating, moving and deleting files, file tabs and refreshing the open file |
+| [`chats/`](../apps/desktop/src/chats.rs) | The sidebar, saved chats in the window, names of projects and chats, recent projects and moving a prompt to another chat |
+| [`drafts/`](../apps/desktop/src/drafts.rs) | Recovery copies, remembering recent projects, closing projects and opening the last window again |
+| [`files/`](../apps/desktop/src/files.rs) | Creating, moving and deleting files, file tabs, refreshing the open file, Quick Open, going to a line or symbol, and file names in a prompt |
 | [`find/`](../apps/desktop/src/find.rs) | Find and Replace in what is on screen |
 | [`local/`](../apps/desktop/src/local/mod.rs) | Conversations by voice without Apple's speech services, in voice builds only |
 | [`models/`](../apps/desktop/src/models.rs) | The model and reasoning level of a chat |
-| [`picker/`](../apps/desktop/src/picker.rs) | The frame around every list, the list of commands, and lists that are not with their area |
+| [`picker/`](../apps/desktop/src/picker.rs) | The frame around the list that is open, and the lists of commands and shortcuts |
 | [`pictures/`](../apps/desktop/src/pictures.rs) | Pictures that wait above a prompt |
 | [`portable/`](../apps/desktop/src/portable/mod.rs) | The text views on Linux and Windows |
 | [`project/`](../apps/desktop/src/project.rs) | An open project: its folder, chats, open files, edits and places in the editor |
@@ -138,12 +138,13 @@ A folder in this table includes the file of the same name beside it.
 | [`terminal/`](../apps/desktop/src/terminal.rs) | Shells, their tabs and panes, and what a person takes from their output |
 | [`transcript/`](../apps/desktop/src/transcript.rs) | The view of a conversation and the place in it |
 | [`turn_files/`](../apps/desktop/src/turn_files.rs) | Reviewing and undoing the file edits of the latest turn |
+| [`turns/`](../apps/desktop/src/turns.rs) | The commands of a turn, declining with a note, the list of queued follow-ups and the plan of another agent |
 | [`ui/`](../apps/desktop/src/ui.rs) | The layout of the window, icons, buttons and views that are not with their area |
 | [`voice/`](../apps/desktop/src/voice.rs) | Dictation, its key, the speech model, the user's words and the controls of voice builds |
 | [`work/`](../apps/desktop/src/work.rs) | Starting and stopping turns, answering their questions and sending queued follow-ups |
 | [`worktrees/`](../apps/desktop/src/worktrees.rs) | Switching to worktrees, and making, setting up and removing them |
 | `main.rs`, `areas.rs`, `rules.rs`, `keys.rs` | The state of the window, its commands, what each of them closes, and keyboard shortcuts |
-| `prompt.rs`, `turns.rs`, `commits.rs` | The commands of the message box, of a turn and of the list of commits |
+| `prompt.rs`, `commits.rs` | The commands of the message box, and the list of commits |
 | `workspace.rs`, `page.rs` | The chat on screen, and pages that take its place |
 | `ask.rs`, `decision.rs`, `question.rs` | Questions from the system, from Axio and from an agent |
 | `editor.rs`, `markdown.rs`, `symbols.rs`, `syntax.rs`, `theme.rs` | The native text view, Markdown, the outline of a file, and colours |
@@ -152,6 +153,13 @@ A folder in this table includes the file of the same name beside it.
 
 The Objective-C and Swift files beside them are the native text views, Find,
 notifications, Trash and speech on macOS.
+
+One list is open at a time. `picker/` does what is the same for all of them,
+such as moving through the rows and remembering where the keyboard was. It
+asks the open list for the rest through
+[`List`](../apps/desktop/src/picker/list.rs). Each list is with its area, such
+as [follow-ups](../apps/desktop/src/turns/queue.rs) in `turns/` and
+[Quick Open](../apps/desktop/src/files/open.rs) in `files/`.
 
 Desktop uses AppKit text views on macOS and Rust text views on Linux and
 Windows. Each caller passes the text field's spoken name with its numeric

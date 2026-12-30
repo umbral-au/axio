@@ -24,7 +24,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   runs with both the portable editor and native macOS text views.
   It checks Return during a scan, cancelling by editing or moving focus,
   mouse clicks on old rows, replacement across files, Undo and page keys.
-  [Picker tests](../../../apps/desktop/src/picker.rs) check positions and ranking.
+  [Quick Open tests](../../../apps/desktop/src/files/open.rs) check positions and ranking.
   [Project search tests](../../../apps/desktop/src/search/scan.rs) check the
   retained buffer after Undo, and [step tests](../../../apps/desktop/src/search/results.rs)
   the next match after an edit.
