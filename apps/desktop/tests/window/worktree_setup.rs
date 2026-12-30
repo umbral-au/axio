@@ -206,12 +206,33 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 
     // A failure sends nothing. The user may start the agent all the same.
-    run_in_each(handle, cx, "echo last words; exit 3").await;
+    run_in_each(handle, cx, "sleep 2; echo last words; exit 3").await;
     let prompt = "Count the gulls";
     let made = send(handle, cx, &root, prompt).await;
+    under_way(handle, cx).await;
+    let cancel = row(handle, cx, "Cancel the set-up");
+    mouse(handle, cx, cancel, true);
     says(handle, cx, "exit code 3").await;
-    kept(handle, cx, prompt);
-    draw(handle, cx);
+    // The press was for Cancel. The second row is another action by now, and
+    // the reason above the list has moved it down.
+    let again = row(handle, cx, "Try again");
+    mouse(handle, cx, again, false);
+    let still = |cx: &AsyncApp, what: &str| {
+        let set_up = |app: &Axio, _: &gpui::App| {
+            let set_up = app.setting_up.as_ref().unwrap();
+            (set_up.running(), set_up.problem().is_some())
+        };
+        let now = handle.read_with(cx, set_up).unwrap();
+        assert_eq!(now, (false, true), "{what}");
+    };
+    still(cx, "a press on Cancel ran the set-up again");
+    // Nor does the click that only brings the window back start anything.
+    for label in ["Try again", "Start the agent anyway"] {
+        let place = row(handle, cx, label);
+        click_to_the_front(handle, cx, place, true);
+        still(cx, label);
+        kept(handle, cx, prompt);
+    }
     handle
         .read_with(cx, |app, _| {
             let set_up = app.setting_up.as_ref().unwrap();
@@ -276,31 +297,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
     act(handle, cx, Command::Chats(chats::Command::New));
-    act(
-        handle,
-        cx,
-        Command::Worktrees(worktrees::Command::ShowSetUp),
-    );
-    let place = row(handle, cx, "Cancel the set-up");
-    mouse(handle, cx, place, true);
     until(handle, cx, "the end", |app| {
         app.setting_up.as_ref().is_some_and(|s| !s.running())
     })
     .await;
-    // The press was for Cancel, which has given its place to another action.
-    // Nor does the click that only brings the window back start the agent.
-    assert_eq!(row(handle, cx, "Start the agent now"), place);
-    mouse(handle, cx, place, false);
-    let waits = |cx: &AsyncApp, what: &str| {
-        let steps = |app: &Axio, _: &gpui::App| app.setting_up.as_ref().map(|s| s.steps());
-        let last = handle.read_with(cx, steps).unwrap();
-        let last = last.and_then(|mut steps| steps.pop());
-        assert_eq!(last, Some(("Start the agent".into(), "Waiting")), "{what}");
-    };
-    waits(cx, "a press on Cancel started the agent");
-    click_to_the_front(handle, cx, place, true);
-    waits(cx, "the click to the front started the agent");
-    act(handle, cx, Command::CancelField);
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.project().root, root);

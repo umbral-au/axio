@@ -107,7 +107,9 @@ impl Command {
                 | Command::Changes(changes::Command::PullRequest(Action::Stop))
                 | Command::Settings(settings::Command::StopSignIn)
                 | Command::Terminal(terminal::Command::Interrupt(_))
-                | Command::Voice(voice::Command::Input(voice::Input::Cancel))
+                | Command::Voice(
+                    voice::Command::Input(voice::Input::Cancel) | voice::Command::FetchModel(false)
+                )
         )
     }
 
@@ -172,6 +174,7 @@ mod tests {
             Command::Settings(settings::Command::StopSignIn),
             Command::Terminal(terminal::Command::Interrupt(1)),
             Command::Voice(voice::Command::Input(voice::Input::Cancel)),
+            Command::Voice(voice::Command::FetchModel(false)),
         ] {
             assert!(stops.stops());
         }
@@ -184,6 +187,7 @@ mod tests {
             pull(Action::Send),
             pull(Action::Cancel),
             Command::Terminal(terminal::Command::Restart(1)),
+            Command::Voice(voice::Command::FetchModel(true)),
             Command::CancelField,
         ] {
             assert!(!other.stops());
