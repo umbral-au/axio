@@ -300,8 +300,11 @@ Replies render Markdown, including headings, emphasis, lists, quotes,
 tables and code. Select any part of the conversation and copy it with
 **⌘C**. **Copy** beside a reply or a code block copies just that text.
 The link shows **Copied** until your next action. Long code lines wrap.
-Tables are simplified to plain rows of text, and
-HTML in a reply is shown as text.
+Tables become plain rows of text. HTML in a reply is shown as text.
+
+The time beside the agent’s name shows how long the turn has been running.
+If a reply pauses for two seconds, **Thinking** appears below its last
+words or finished step. A question or a running step takes priority.
 
 A turn shows its text and tool steps in the order they arrived, while it
 runs and afterwards. Each step has a line that names what it acted on,

@@ -61,6 +61,8 @@ struct State {
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
     copied: Cell<Option<(usize, usize)>>,
+    clock: Cell<Option<usize>>,
+    elapsed: RefCell<Option<String>>,
     messages: RefCell<Vec<(Range<usize>, bool)>>,
     links: Rc<Signal<Vec<String>>>,
     changes: Rc<Signal<bool>>,
@@ -364,6 +366,7 @@ impl Transcript {
         let mut text = String::new();
         let mut spans = vec![];
         let mut messages = vec![];
+        self.state.clock.set(None);
         for block in blocks {
             if !text.is_empty() {
                 text.push_str("\n\n");
@@ -393,7 +396,10 @@ impl Transcript {
             let body = text.len();
             for run in &block.runs {
                 let start = text.len();
-                text.push_str(&run.text);
+                if run.style == crate::markdown::CLOCK {
+                    self.state.clock.set(Some(start));
+                }
+                text.push_str(run.display());
                 spans.push(Span {
                     prompt: block.kind == Kind::Prompt,
                     range: start..text.len(),
@@ -535,6 +541,9 @@ impl Transcript {
         d.top_row = None;
         d.scroll = 0;
         d.reveal = false;
+    }
+    pub fn time(&self, time: Option<String>) {
+        *self.state.elapsed.borrow_mut() = time;
     }
     pub fn copied(&self, href: Option<&str>) {
         self.state.mark_copy(href);

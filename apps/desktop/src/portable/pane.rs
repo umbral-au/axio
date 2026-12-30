@@ -589,6 +589,23 @@ impl Pane {
                 line,
             });
         }
+        if let Some(index) = self.state.clock.get()
+            && let Some(at) = self.position(index)
+            && let Some(elapsed) = self.state.elapsed.borrow().as_ref()
+        {
+            let run = TextRun {
+                len: elapsed.len(),
+                font: w.text_style().font(),
+                color: TEXT_MUTED.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let time =
+                w.text_system()
+                    .shape_line(elapsed.clone().into(), px(12.) * scale, &[run], None);
+            let _ = time.paint(at, self.line_height, TextAlign::Left, None, w, cx);
+        }
         // Paint on the Copy link without changing selectable text or wraps.
         if let Some((start, end)) = self.state.copied.get()
             && let (Some(at), Some(to)) = (self.position(start), self.position(end))

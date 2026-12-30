@@ -102,6 +102,22 @@ int main(void) {
         expect([[text.textStorage attribute:NSLinkAttributeName atIndex:link.location effectiveRange:NULL]
             isEqual:@"src/tide.rs"], "a link lost its destination");
 
+        NSString *timed=block(@"head",@[run(@"Axio   Responding ",0,nil),
+            run(@"\u2007\u2007\u2007\u2007\u2007\u2007",128,nil)],nil);
+        show(view,"timed",@[prompt,timed,body]);
+        text.selectedRange=[text.string rangeOfString:@"tide.rs"];
+        NSRange choice=text.selectedRange;
+        NSString *timedText=[text.string copy];
+        CGFloat heldTop=top(view);
+        axio_transcript_time(view,"0:59");
+        expect(!NSIsEmptyRect([text clockRect]), "no room for the reply clock");
+        axio_transcript_time(view,"1:00");
+        expect([text.elapsed isEqual:@"1:00"] && [text.string isEqual:timedText] &&
+            NSEqualRanges(text.selectedRange,choice) && top(view)==heldTop,
+            "the clock edited the reply, moved it or lost a selection");
+        show(view,"chat 1 0",@[prompt,head,heading,body,code]);
+        expect(NSIsEmptyRect([text clockRect]), "a new chat inherited a timer");
+
         // A reply that grows must leave everything above it alone.
         NSRange picked = [shown rangeOfString:@"tide set"];
         text.selectedRange = picked;

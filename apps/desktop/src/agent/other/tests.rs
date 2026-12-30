@@ -2499,3 +2499,60 @@ fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
     }
     std::fs::remove_dir(root.join("reef.")).unwrap();
 }
+
+#[test]
+fn a_running_clock_does_not_redraw_the_reply_between_words() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.answer_mut().text = "The tide is rising.".into();
+    turn.answer_mut().status = "Responding";
+    turn.chat.agent.last_update = 59;
+    turn.chat.agent.elapsed_seconds = 60;
+    let before = drawn(&turn);
+    assert!(turn.shown().contains("Responding 1:00"));
+    assert!(!turn.shown().ends_with("\nThinking"));
+    turn.chat.agent.elapsed_seconds = 61;
+    assert!(turn.shown().ends_with("\nThinking"));
+    let waiting = drawn(&turn);
+    assert_ne!(before, waiting);
+    let layout = |turn: &Turn| {
+        crate::transcript::blocks(&turn.chat, false)
+            .iter()
+            .map(|b| b.line())
+            .collect::<Vec<_>>()
+    };
+    let lines = layout(&turn);
+    turn.chat.agent.elapsed_seconds = 62;
+    assert_eq!(drawn(&turn), waiting);
+    assert_eq!(layout(&turn), lines);
+    assert!(turn.shown().contains("Responding 1:02"));
+    turn.chat.agent.last_update = 62;
+    assert!(!turn.shown().ends_with("\nThinking"));
+    assert_eq!(drawn(&turn), before);
+    turn.chat.agent.elapsed_seconds = 70;
+    turn.answer_mut().tools.push(crate::agent::Step::default());
+    assert!(
+        !turn.shown().ends_with("\nThinking"),
+        "a step is still running"
+    );
+    turn.answer_mut().tools.clear();
+    for status in [
+        "Stopping",
+        "Waiting for approval",
+        "Running a command",
+        "Failed",
+    ] {
+        turn.answer_mut().status = status;
+        assert!(!turn.shown().ends_with("\nThinking"), "{status}");
+    }
+}
+
+#[test]
+fn the_seconds_of_a_slow_start_do_not_rebuild_the_conversation() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.chat.agent.elapsed_seconds = 12;
+    let before = drawn(&turn);
+    turn.chat.agent.elapsed_seconds = 13;
+    assert!(turn.shown().contains("Starting… 13 s"));
+    assert_eq!(drawn(&turn), before);
+}
