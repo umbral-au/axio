@@ -21,9 +21,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let title = if let Some(list) = picker.choosing {
-            list.title()
-        } else if picker.go_to.is_some() {
+        let title = if picker.go_to.is_some() {
             "Go to line and column"
         } else if picker.symbols.is_some() {
             "Go to symbol in file"
@@ -34,14 +32,6 @@ impl Axio {
                 files::Naming::Folder(_) => "New folder",
                 files::Naming::Move(..) => "Rename or move file",
             }
-        } else if picker.changed_lines {
-            "Jump to changed line"
-        } else if let Some(purpose) = picker.branches {
-            purpose.title()
-        } else if picker.is_dictionary() {
-            "Dictation words"
-        } else if picker.terminal_name.is_some() {
-            "Rename terminal"
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
@@ -60,8 +50,6 @@ impl Axio {
             "Keyboard shortcuts"
         } else if picker.settings {
             "Settings"
-        } else if picker.activity.is_some() {
-            "Agent activity"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -90,11 +78,6 @@ impl Axio {
             }
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.branches.is_some() && picker.loading.is_some() => {
-                "Reading branches…".into()
-            }
-            _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
-            _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
             } else if self.git_check.is_some() {
@@ -130,16 +113,10 @@ impl Axio {
             } else {
                 "Enter a line or a line and column, such as 42 or 42:8."
             }
-        } else if picker.is_dictionary() {
-            "Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze."
-        } else if picker.terminal_name.is_some() {
-            "Use up to 24 visible characters on one line."
         } else if picker.commit {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
             "Name the new branch. Git will use the same name for a folder beside this project."
-        } else if picker.branches.is_some() && picker.entries.is_empty() {
-            "No local branches yet. Make a commit first."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
@@ -161,20 +138,6 @@ impl Axio {
             "Open another idle chat with an empty prompt in this project."
         } else if picker.queue && picker.entries.is_empty() {
             "No queued follow-ups in this chat."
-        } else if picker.activity.is_some() && picker.entries.is_empty() {
-            "No agent turns in this window yet."
-        } else if let Some(filter) = picker.activity
-            && self.field.text().trim().is_empty()
-        {
-            use crate::picker::Filter;
-            match filter {
-                Filter::Queued => "No chats with queued follow-ups.",
-                Filter::All => "No agent turns in this window yet.",
-                Filter::Unread => "All replies have been read.",
-                Filter::Failed => "No failed or blocked turns.",
-                Filter::Running => "No agents are running.",
-                Filter::Review => "Nothing needs you.",
-            }
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -201,8 +164,6 @@ impl Axio {
             Some("↵  Move draft")
         } else if picker.queue {
             Some("↵  Load draft")
-        } else if picker.choosing.is_some() {
-            Some("↵  Choose")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
                 files::Naming::Folder(_) => "↵  Create",
@@ -328,7 +289,7 @@ impl Axio {
             let chat = match e.command {
                 Command::Chats(chats::Command::Show(i, n)) => Some(&self.projects[i].work.chats[n]),
                 Command::Activity(crate::activity::Command::Returned(turn)) => {
-                    crate::picker::turn_chat(&self.returned, turn)
+                    crate::activity::turn_chat(&self.returned, turn)
                 }
                 _ => None,
             };
@@ -392,7 +353,6 @@ impl Axio {
                 Command::Worktrees(worktrees::Command::SetUpAct(Act::Again)) => Icon::Reload,
                 Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)) => Icon::Chat,
                 Command::Worktrees(worktrees::Command::SetUpAct(_)) => Icon::Check,
-                Command::Terminal(terminal::Command::Toggle) => Icon::Terminal,
                 Command::Turns(turns::Command::WebSearch) => Icon::Search,
                 Command::Models(models::Command::Choose(_))
                 | Command::Turns(turns::Command::Access) => Icon::Chat,
@@ -412,8 +372,6 @@ impl Axio {
                 Command::Narrower | Command::Wider => Icon::Sidebar,
                 Command::Activity(crate::activity::Command::NextReview)
                 | Command::Changes(changes::Command::CompareScope(_)) => Icon::Diff,
-                Command::Terminal(terminal::Command::Taller)
-                | Command::Terminal(terminal::Command::Shorter) => Icon::Terminal,
                 Command::Sidebar => Icon::Sidebar,
                 Command::Prompt(prompt::Command::Draft) => Icon::Chat,
                 Command::Chats(chats::Command::Latest) => Icon::Down,
@@ -539,11 +497,8 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
-                                    && picker.terminal_name.is_none()
-                                    && !picker.is_dictionary()
                                     && !picker.commit
                                     && picker.task.is_none()
-                                    && picker.branches.is_none()
                                     && !picker.queue
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
@@ -593,7 +548,6 @@ impl Axio {
                             "Finish or queue the current draft before loading another."
                         }))
                     })
-                    .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
                     .when_some(
                         picker
                             .commit_error
@@ -615,34 +569,6 @@ impl Axio {
                         )
                     })
                     .map(|s| add(Place::Note, s, cx))
-                    .when_some(picker.activity, |s, active| {
-                        use crate::picker::Filter;
-                        let mut filters = row().gap(px(4.)).flex_shrink_0().flex_wrap();
-                        for (filter, label, glyph) in [
-                            (Filter::All, "All", Icon::History),
-                            (Filter::Running, "Running", Icon::Chat),
-                            (Filter::Review, "Needs you", Icon::Diff),
-                            (Filter::Unread, "Unread", Icon::Down),
-                            (Filter::Failed, "Failed", Icon::Stop),
-                            (Filter::Queued, "Queued", Icon::History),
-                        ] {
-                            let selected = active == filter;
-                            filters = filters.child(
-                                button(
-                                    label,
-                                    label,
-                                    glyph,
-                                    Command::Activity(crate::activity::Command::Filter(filter)),
-                                    cx,
-                                )
-                                .aria_selected(selected)
-                                .when(selected, |s| {
-                                    s.bg(SURFACE_ACTIVE).border_color(BORDER_STRONG)
-                                }),
-                            );
-                        }
-                        s.child(filters)
-                    })
                     .child(
                         column()
                             .min_h_0()
@@ -680,192 +606,5 @@ impl Axio {
                             ),
                     ),
             )
-    }
-}
-
-impl Axio {
-    fn project_replace_panel(
-        &self,
-        picker: &crate::picker::Picker,
-        panel: &crate::picker::search::replace::Panel,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let mut rows = column()
-            .id("replacement-rows")
-            .track_scroll(&picker.scroll)
-            .min_h_0()
-            .overflow_y_scroll()
-            .gap(px(3.))
-            .p(px(5.))
-            .rounded(px(9.))
-            .bg(SURFACE_SUNKEN);
-        for (n, line) in panel.rows.iter().enumerate() {
-            let entry = &picker.entries[n];
-            let cmd = entry.command.clone();
-            let diff = |sign: &'static str, text: &str, color| {
-                row()
-                    .gap(px(8.))
-                    .text_color(if line.included { color } else { TEXT_MUTED })
-                    .child(sign)
-                    .child(div().min_w_0().truncate().child(text.to_owned()))
-            };
-            rows = rows.child(
-                column()
-                    .id(("replace-line", n))
-                    .flex_shrink_0()
-                    .px(px(10.))
-                    .py(px(6.))
-                    .gap(px(3.))
-                    .rounded(px(6.))
-                    .role(Role::Button)
-                    .aria_label(entry.label.clone())
-                    .aria_toggled(if line.included {
-                        Toggled::True
-                    } else {
-                        Toggled::False
-                    })
-                    .aria_selected(picker.selected == n)
-                    .when(picker.selected == n, |s| s.bg(SURFACE_SELECTED))
-                    .when(!panel.confirming(), |s| {
-                        s.cursor_pointer()
-                            .hover(|s| s.bg(SURFACE_HOVER))
-                            .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-                            .on_click(cx.listener(move |app, _, w, cx| app.act(cmd.clone(), w, cx)))
-                    })
-                    .child(
-                        row()
-                            .gap(px(7.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(line.path.clone()),
-                            )
-                            .child(muted(if line.included {
-                                "✓ Included"
-                            } else {
-                                "Excluded"
-                            })),
-                    )
-                    .child(diff("−", &line.before, STATUS_DANGER_FG))
-                    .child(diff("+", &line.after, STATUS_SUCCESS_FG)),
-            );
-        }
-        let (toggle, all) = panel.toggle_all();
-        let empty = self.field.text().is_empty();
-        let helper = if panel.confirming() {
-            if empty {
-                "Delete matches from unsaved buffers?"
-            } else {
-                "Edits stay unsaved."
-            }
-        } else if empty {
-            "Empty text deletes matches."
-        } else {
-            "↵  Include or exclude a file"
-        };
-        let submit = if let Some(cmd) = panel.apply() {
-            button_in(
-                PRIMARY,
-                "apply-project",
-                if empty {
-                    "Delete matches ↵"
-                } else {
-                    "Apply edits ↵"
-                },
-                None,
-                cmd,
-                cx,
-            )
-        } else {
-            let review = panel.review();
-            button_in(PRIMARY, "review-project", "Review", None, review, cx)
-                .child(keys::hint("⌘↵", "Ctrl+Enter"))
-        };
-        let footer = row()
-            .gap(px(8.))
-            .flex_shrink_0()
-            .child(
-                muted(panel.error.unwrap_or(helper))
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .when(empty || panel.error.is_some(), |m| {
-                        m.text_color(STATUS_WARNING_FG)
-                    }),
-            )
-            .when(!panel.confirming(), |s| {
-                s.child(button("toggle-replacements", toggle, None, all, cx))
-            })
-            .when(panel.confirming(), |s| {
-                s.child(button(
-                    "change-replacement",
-                    "Back",
-                    None,
-                    Command::CancelField,
-                    cx,
-                ))
-            })
-            .child(submit.on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default()));
-        #[cfg(feature = "navigation-trial")]
-        let footer = footer.on_children_prepainted(runner::replace_controls);
-        column().flex_1().items_center().p(px(18.)).child(
-            column()
-                .w_full()
-                .max_w(px(670.))
-                .max_h(px(520.))
-                .min_h_0()
-                .gap(px(9.))
-                .child(
-                    row()
-                        .gap(px(8.))
-                        .flex_shrink_0()
-                        .child(button("back-to-find", "Find", Icon::Back, panel.back(), cx))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("Replace “{}”", panel.query())),
-                        )
-                        .child(div().flex_1())
-                        .child(muted(panel.summary()).flex_shrink_0())
-                        .child(
-                            button("close-preview", "", Icon::Close, Command::Close, cx)
-                                .aria_label("Cancel replacement"),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(px(10.))
-                        .px(px(10.))
-                        .h(px(44.))
-                        .flex_shrink_0()
-                        .border_2()
-                        .border_color(FOCUS_RING)
-                        .rounded(px(9.))
-                        .bg(SURFACE_INPUT)
-                        .child(muted("With"))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .h(px(32.))
-                                .key_context("Picker ProjectReplace")
-                                .child(self.field.view.clone()),
-                        ),
-                )
-                .when_some(panel.warning(picker.partial), |s, warning| {
-                    s.child(
-                        muted(warning)
-                            .truncate()
-                            .text_color(STATUS_WARNING_FG)
-                            .flex_shrink_0(),
-                    )
-                })
-                .child(rows)
-                .child(footer),
-        )
     }
 }

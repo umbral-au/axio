@@ -71,7 +71,7 @@ impl Axio {
             Command::ToggleKey => self.toggle_dictation_key(),
             Command::ToggleStyle => self.toggle_dictation_style(),
             Command::NextSpelling => self.next_spelling(),
-            Command::Words => self.open_picker(crate::Command::Voice(cmd), window, cx),
+            Command::Words => self.open_words(window, cx),
             Command::EditWord(word) => self.edit_word(&word, cx),
             Command::AddWord(word) => self.change_word(&word, true, cx),
             Command::RemoveWord(word) => self.change_word(&word, false, cx),

@@ -68,7 +68,7 @@ impl Row {
         project: String,
         cmd: Command,
     ) -> Self {
-        let title = crate::picker::chat_title(chat);
+        let title = crate::activity::chat_title(chat);
         let states = state::all(chat);
         let word = state.word();
         let mut facts: Vec<_> = (word != group.title())
@@ -116,7 +116,7 @@ pub(crate) fn groups(
 ) -> Vec<(Group, Vec<Row>)> {
     let mut rows = Vec::new();
     let mut add = |chat: &project::Chat, project: String, cmd: Command| {
-        if let Some(at) = Group::of(chat).filter(|_| crate::picker::in_activity(chat)) {
+        if let Some(at) = Group::of(chat).filter(|_| crate::activity::in_activity(chat)) {
             let order = (at.0, !chat.unread, std::cmp::Reverse(chat.agent.latest_id));
             rows.push((order, Row::new(chat, at, project, cmd)));
         }

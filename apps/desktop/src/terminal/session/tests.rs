@@ -735,14 +735,14 @@ fn output_keeps_logical_lines_across_pages_without_moving_the_shell() {
     parser.process("top\r\n12345678λ界\r\n\r\nline 4\r\nline 5\r\nend".as_bytes());
     parser.screen_mut().set_scrollback(1);
     assert_eq!(
-        output(parser.screen()),
+        retained_text(parser.screen()),
         "top\n12345678λ界\n\nline 4\nline 5\nend"
     );
     assert_eq!(parser.screen().scrollback(), 1);
     for n in 0..2100 {
         parser.process(format!("\r\n{n}").as_bytes());
     }
-    let copy = output(parser.screen());
+    let copy = retained_text(parser.screen());
     assert_eq!(copy.lines().count(), 2003);
     assert_eq!(copy.lines().next(), Some("97"));
     assert_eq!(copy.lines().last(), Some("2099"));
@@ -987,9 +987,9 @@ fn output_without_a_selection_reads_nothing_and_leaves_the_view_alone() {
 fn output_never_includes_main_history_while_in_alternate_screen() {
     let mut parser = vt100::Parser::new(3u16.try_into().unwrap(), 8u16.try_into().unwrap(), 8);
     parser.process(b"main\r\nrows\r\n3\r\n4\x1b[?1049h\x1b[Halt");
-    assert_eq!(output(parser.screen()), "alt");
+    assert_eq!(retained_text(parser.screen()), "alt");
     parser.process(b"\x1b[?1049l");
-    assert!(output(parser.screen()).starts_with("main"));
+    assert!(retained_text(parser.screen()).starts_with("main"));
 }
 
 #[cfg(windows)]

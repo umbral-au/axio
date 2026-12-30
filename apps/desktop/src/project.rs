@@ -84,7 +84,7 @@ pub struct Project {
     pub recent: Vec<String>,
     pub navigation: navigation::History,
     pub results: Option<crate::search::Results>,
-    pub undo_replace: Option<Arc<crate::picker::search::replace::Batch>>,
+    pub undo_replace: Option<Arc<crate::search::replace::Batch>>,
     pub last_replace: Option<(String, String)>,
     pub selected: usize,
     pub collapsed: bool,

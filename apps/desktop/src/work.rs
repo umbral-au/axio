@@ -3,7 +3,6 @@ mod review;
 mod turn;
 use super::*;
 pub use crate::process::{default_interrupt, own_session};
-pub use crate::terminal::OutputTarget;
 use crate::{
     pictures::Message,
     project::{Buffer, Chat},
@@ -299,7 +298,7 @@ impl Axio {
                     }
                     if redraw {
                         if let Some(picker) = &mut app.picker
-                            && let Some(filter) = picker.activity
+                            && let Some(filter) = picker.activity_filter()
                             && filter != picker::Filter::All
                         {
                             picker.filter_activity(filter, &app.projects, &app.returned);

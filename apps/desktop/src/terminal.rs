@@ -2,6 +2,7 @@
 //! Its private parts start and end programs, so nothing else is written there.
 mod click;
 mod commands;
+mod list;
 mod output;
 mod panel;
 mod panes;
@@ -11,13 +12,14 @@ mod view;
 use super::*;
 pub(crate) use click::{Frame, TerminalPress};
 pub use commands::Here;
+pub use list::TOGGLE;
 pub use output::OutputTarget;
 #[cfg(all(unix, any(test, feature = "window-trial")))]
 pub use panel::doctor;
 use panes::split_width;
 pub use session::*;
 pub use tabs::Terminals;
-pub(crate) use tabs::terminal_label;
+use tabs::terminal_label;
 use view::terminal_line;
 pub(crate) use view::{grid_size, terminal_cell};
 use work::Work;
@@ -38,9 +40,9 @@ pub enum Command {
     Close(u64),
     Interrupt(u64),
     Restart(u64),
-    AddOutput(crate::work::OutputTarget),
-    OpenOutput(crate::work::OutputTarget),
-    OpenOutputAt(crate::work::OutputTarget, String),
+    AddOutput(OutputTarget),
+    OpenOutput(OutputTarget),
+    OpenOutputAt(OutputTarget, String),
     Doctor,
     #[cfg(unix)]
     ToggleStartup,
