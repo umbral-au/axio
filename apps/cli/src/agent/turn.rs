@@ -318,12 +318,21 @@ impl Turn {
         });
         quit.cancel();
         let version = started?.and_then(|it| self.filter.name(&it));
-        if let Some(old) = version.as_deref().filter(|it| known.is_too_old(it)) {
-            let lowest = known.lowest_version();
+        let lowest = known.lowest_version();
+        // An older one may not know the options that keep the user's choice.
+        let Some(read) = version.as_deref() else {
+            return Err(Over {
+                cause: Cause::Protocol,
+                said: Some(format!(
+                    "Axio could not read the version of {name}. It needs {lowest} or later."
+                )),
+            });
+        };
+        if known.is_too_old(read) {
             return Err(Over {
                 cause: Cause::TooOld,
                 said: Some(format!(
-                    "This is version {old}. Axio needs {lowest} or later."
+                    "This is version {read}. Axio needs {lowest} or later."
                 )),
             });
         }
