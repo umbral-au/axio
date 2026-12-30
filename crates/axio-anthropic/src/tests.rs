@@ -665,3 +665,54 @@ fn a_rate_limit_or_overload_before_any_block_is_busy() {
         json!({"type":"error", "error":{"type":"invalid_request_error", "message":"Synthetic."}});
     assert_eq!(decoded(&wire(&[start, other])).0, Err(Error::Failed));
 }
+
+#[test]
+fn bounds_a_single_frame_even_without_data() {
+    let mut comment = vec![b':'; 256 * 1024];
+    assert_eq!(decoded(&comment).0, Err(Error::EarlyEof));
+    comment.push(b'\n');
+    assert_eq!(decoded(&comment).0, Err(Error::Limit));
+    assert_eq!(decoded(b": \xff\n").0, Err(Error::Protocol));
+}
+
+#[test]
+fn requires_an_object_for_message_usage() {
+    let mut entries = events(TEXT);
+    entries[0]["message"]["usage"] = json!([12, 1, 0, 0, null]);
+    assert_eq!(decoded(&wire(&entries)).0, Err(Error::Protocol));
+}
+
+#[test]
+fn a_pending_stop_precedes_a_comment_only_chunk() {
+    let (turn, cancel) = axio_core::turn();
+    let result = turn.run(
+        "prompt",
+        |_, stream| {
+            cancel.request();
+            assert_eq!(
+                Decoder::new().push(b": ping\n\n", stream),
+                Err(Error::Stopped(Stop::Cancelled))
+            );
+            Ok(())
+        },
+        |_| panic!("unexpected output"),
+    );
+    assert_eq!(result, Err(Stop::Cancelled));
+}
+
+#[test]
+fn counts_the_first_byte_past_the_body_limit_across_chunks() {
+    let chunk = vec![b'\n'; 8192];
+    let body = std::iter::repeat_n(chunk.as_slice(), 512);
+    assert_eq!(run(body.clone()).0, Err(Error::EarlyEof));
+    assert_eq!(run(body.chain([b":".as_slice()])).0, Err(Error::Limit));
+}
+
+#[test]
+fn bounds_the_message_id_at_256_bytes() {
+    let mut entries = events(TEXT);
+    entries[0]["message"]["id"] = json!("a".repeat(256));
+    assert!(decoded(&wire(&entries)).0.is_ok());
+    entries[0]["message"]["id"] = json!("a".repeat(257));
+    assert_eq!(decoded(&wire(&entries)).0, Err(Error::Protocol));
+}

@@ -3,10 +3,11 @@
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use axio_core::{Item as Core, ItemId};
+use axio_wire::fields::{Object, Str, get, optional};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer};
 
-use crate::fields::{ITEM_LIMIT, Object, Str, nullable, optional};
+use crate::fields::{ITEM_LIMIT, nullable};
 use crate::{Busy, Error, Reply, Stream, Usage, valid_id};
 
 /// Streamed output of one reply, counting text, reasoning and call
@@ -129,10 +130,6 @@ where
     T: Deserialize<'de>,
 {
     nullable::<ITEM_LIMIT, _, _>(deserializer)
-}
-
-fn get<'b>(field: &'b Option<Str<'_>>) -> Option<&'b str> {
-    field.as_ref().map(|value| value.0.as_ref())
 }
 
 /// A tool call, by its index in the reply.

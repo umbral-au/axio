@@ -10,7 +10,9 @@ compaction. The separate
 [axio-openai](../crates/axio-openai/src/lib.rs) and
 [axio-anthropic](../crates/axio-anthropic/src/lib.rs) packages own
 offline wire encoding and decoding: OpenAI Responses and Chat
-Completions, and Anthropic Messages.
+Completions, and Anthropic Messages. Both use
+[axio-wire](../crates/axio-wire/src/lib.rs) to read server-sent events,
+check fields and identifiers, and bound request and response sizes.
 [axio-runtime](../crates/axio-runtime/src/lib.rs) owns the I/O thread,
 the HTTPS transport, the Responses, Messages and Chat Completions
 providers, the built-in
@@ -21,7 +23,7 @@ The [interactive CLI](../apps/cli/src/interactive.rs) uses
 [axio-term](../crates/axio-term/src/lib.rs) for inline rendering and
 terminal input. The CLI depends on Core and the runtime, and reaches
 the codecs through the runtime's providers. Core depends only on
-`serde_json` to check tool arguments. All seven packages share one
+`serde_json` to check tool arguments. The workspace packages share one
 lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
@@ -930,7 +932,7 @@ during long chunks and before each event, and returns the reply at the
 terminal event without reading further. `decode` replays chunks that
 are already available the same way.
 
-- The [SSE framer](../crates/axio-openai/src/sse.rs) accepts a single
+- The [SSE framer](../crates/axio-wire/src/sse.rs) accepts a single
   initial BOM, LF, CR and CRLF, comments and joined data lines. It
   validates UTF-8 even on ignored lines. Limit each frame to 256 KiB
   including ignored input. A blank CR dispatches immediately. Its
@@ -987,11 +989,10 @@ decode each one at many chunk sizes and reorder and corrupt them.
 The [axio-anthropic](../crates/axio-anthropic/src/lib.rs) package
 supports a subset of the Anthropic Messages
 [stream](https://platform.claude.com/docs/en/build-with-claude/streaming)
-the same way, without I/O, endpoint or credentials. It has the same
-dependencies as the Responses codec and its own copy of the SSE framer;
-the two packages are meant to merge into one wire package with a shared
-framer. Message and call identifiers are nonempty, at most 256 visible
-ASCII bytes, and tool names follow the API's rule.
+the same way, without I/O, endpoint or credentials. It shares the SSE
+framer with the Responses codec. Message and call identifiers are
+nonempty, at most 256 visible ASCII bytes, and tool names follow the
+API's rule.
 
 **Requests.** `encode` takes the model, an optional system prompt, an
 output token limit, optional thinking settings, the tool declarations
@@ -1069,7 +1070,7 @@ every refusal.
 The [chat module](../crates/axio-openai/src/chat/mod.rs) of axio-openai
 supports the streaming subset of the Chat Completions API that
 compatible servers share, without I/O, endpoint or credentials. It uses
-the package's SSE framer, limits, identifier rules and usage type.
+the same SSE framer, limits, identifier rules and usage type as Responses.
 
 **Requests.** `encode` takes the model, an optional output token limit,
 an optional `reasoning_effort`, one lowercase word that follows the

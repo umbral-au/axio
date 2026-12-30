@@ -7,9 +7,8 @@
 //! function call, and returns what Core has no place for: usage and the
 //! opaque reasoning needed to send reasoning back in the next request.
 
-use std::ops::ControlFlow;
-
 use axio_core::{Stop, Stream};
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, feed, sse, valid_id};
 use serde_json::Value;
 
 pub mod chat;
@@ -17,9 +16,10 @@ mod events;
 mod fields;
 mod request;
 mod search;
-mod sse;
 
-pub use request::{Function, Image, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
+pub use axio_wire::Busy;
+pub use axio_wire::request::REQUEST_LIMIT;
+pub use request::{Function, Image, Input, Options, encode, encode_chatgpt};
 
 const TOOL_NAMESPACE: &str = "axio";
 
@@ -62,13 +62,14 @@ pub enum Error {
     Stopped(Stop),
 }
 
-/// Why the provider could not take the request for now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Busy {
-    RateLimit,
-    Overloaded,
-    /// An error of the provider's own, such as an internal server error.
-    Server,
+impl From<axio_wire::Error> for Error {
+    fn from(error: axio_wire::Error) -> Self {
+        match error {
+            axio_wire::Error::Limit => Self::Limit,
+            axio_wire::Error::Protocol => Self::Protocol,
+            axio_wire::Error::Stopped(stop) => Self::Stopped(stop),
+        }
+    }
 }
 
 impl From<Error> for Stop {
@@ -142,11 +143,6 @@ pub struct Reply {
     /// its Core item started.
     pub searches: Vec<Value>,
 }
-
-/// The most consumed body bytes of one response.
-const BODY_LIMIT: usize = 4 * 1024 * 1024;
-/// The same for a reply that could search the web.
-const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Reads one response stream into a turn. Feed it the body's chunks as
 /// they arrive, and stop reading once it returns the reply.
@@ -232,35 +228,6 @@ impl Decoder {
     }
 }
 
-/// Frames one chunk of a body and hands each event to `accept`, within the
-/// body limit, until `accept` returns the reply. It checks for a stop
-/// during long chunks and before each event.
-fn feed<R>(
-    frame: &mut sse::Frame,
-    remaining: &mut usize,
-    chunk: &[u8],
-    stream: &mut Stream<'_>,
-    mut accept: impl FnMut(&str, &str, &mut Stream<'_>) -> Result<ControlFlow<R>, Error>,
-) -> Result<Option<R>, Error> {
-    // Even a large comment-only chunk must yield to a pending stop.
-    for block in chunk.chunks(8192) {
-        stream.check().map_err(Error::Stopped)?;
-        for &byte in block {
-            if *remaining == 0 {
-                return Err(Error::Limit);
-            }
-            *remaining -= 1;
-            if let Some((name, data)) = frame.push(byte)? {
-                stream.check().map_err(Error::Stopped)?;
-                if let ControlFlow::Break(reply) = accept(name, data, stream)? {
-                    return Ok(Some(reply));
-                }
-            }
-        }
-    }
-    Ok(None)
-}
-
 /// Encode a single bounded text request. Model approval belongs to the caller.
 pub fn request(model: &str, prompt: &str) -> Result<Vec<u8>, Error> {
     #[derive(serde::Serialize)]
@@ -307,12 +274,6 @@ pub fn decode<'a>(
             return Ok(reply.usage);
         }
     }
-}
-
-/// Response, item and call identifiers: nonempty, at most 256 visible
-/// ASCII bytes.
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 256 && id.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 #[cfg(test)]

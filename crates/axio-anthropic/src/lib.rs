@@ -8,15 +8,17 @@
 //! search the web, that is every block of the reply.
 
 use axio_core::{ItemId, Stop, Stream};
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, feed, sse, valid_id, valid_name};
 use serde_json::Value;
 
 mod events;
 mod fields;
 mod request;
 mod search;
-mod sse;
 
-pub use request::{Image, Input, MIN_BUDGET, Options, REQUEST_LIMIT, Reasoning, Tool, encode};
+pub use axio_wire::Busy;
+pub use axio_wire::request::REQUEST_LIMIT;
+pub use request::{Image, Input, MIN_BUDGET, Options, Reasoning, Tool, encode};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -48,13 +50,14 @@ pub enum Error {
     Stopped(Stop),
 }
 
-/// Why the provider could not take the request for now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Busy {
-    RateLimit,
-    Overloaded,
-    /// An error of the provider's own, such as an internal server error.
-    Server,
+impl From<axio_wire::Error> for Error {
+    fn from(error: axio_wire::Error) -> Self {
+        match error {
+            axio_wire::Error::Limit => Self::Limit,
+            axio_wire::Error::Protocol => Self::Protocol,
+            axio_wire::Error::Stopped(stop) => Self::Stopped(stop),
+        }
+    }
 }
 
 impl From<Error> for Stop {
@@ -146,11 +149,6 @@ impl Waiting {
     }
 }
 
-/// The most consumed body bytes of one response.
-const BODY_LIMIT: usize = 4 * 1024 * 1024;
-/// The same for a reply that could search the web.
-const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;
-
 /// Reads one response stream into a turn. Feed it the body's chunks as
 /// they arrive, and stop reading once it returns the reply.
 pub struct Decoder {
@@ -196,25 +194,14 @@ impl Decoder {
     /// still open after an error are Core's to complete. Discard usage if
     /// Core rejects the turn.
     pub fn push(&mut self, chunk: &[u8], stream: &mut Stream<'_>) -> Result<Option<Reply>, Error> {
-        // Even a large comment-only chunk must yield to a pending stop.
-        for block in chunk.chunks(8192) {
-            stream.check().map_err(Error::Stopped)?;
-            for &byte in block {
-                if self.remaining == 0 {
-                    return Err(Error::Limit);
-                }
-                self.remaining -= 1;
-                if let Some((name, data)) = self.frame.push(byte)? {
-                    stream.check().map_err(Error::Stopped)?;
-                    if let std::ops::ControlFlow::Break(reply) =
-                        self.state.accept(name, data, stream)?
-                    {
-                        return Ok(Some(reply));
-                    }
-                }
-            }
-        }
-        Ok(None)
+        let state = &mut self.state;
+        feed(
+            &mut self.frame,
+            &mut self.remaining,
+            chunk,
+            stream,
+            |name, data, stream| state.accept(name, data, stream),
+        )
     }
 }
 
@@ -233,19 +220,6 @@ pub fn decode<'a>(
             return Ok(reply);
         }
     }
-}
-
-/// Message and call identifiers: nonempty, at most 256 visible ASCII bytes.
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 256 && id.bytes().all(|byte| byte.is_ascii_graphic())
-}
-
-/// The API's rule for tool names.
-fn valid_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 #[cfg(test)]

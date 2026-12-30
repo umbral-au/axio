@@ -1,15 +1,12 @@
 //! Request encoding for a whole transcript and its tool declarations.
 
-use std::io;
-
+use axio_wire::request::Bounded;
+use axio_wire::valid_name;
 use serde::Serialize;
 use serde::ser::{SerializeSeq, Serializer};
 use serde_json::Value;
 
 use super::{Error, Reasoning, TOOL_NAMESPACE, valid_id};
-
-/// The largest encoded request body.
-pub const REQUEST_LIMIT: usize = 16 * 1024 * 1024;
 
 /// Request settings that stay the same for every step of a turn. Model
 /// approval belongs to the caller.
@@ -267,14 +264,6 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
     Ok(())
 }
 
-/// The API's rule for function names.
-pub(super) fn valid_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
 impl Serialize for Function<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
@@ -480,24 +469,6 @@ impl Serialize for Parts<'_> {
             })?;
         }
         seq.end()
-    }
-}
-
-/// Fails the write that would pass the request limit, so an oversized
-/// transcript is refused without building the whole body.
-pub(super) struct Bounded(pub(super) Vec<u8>);
-
-impl io::Write for Bounded {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > REQUEST_LIMIT - self.0.len() {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        self.0.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 

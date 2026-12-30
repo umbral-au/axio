@@ -46,7 +46,7 @@ the renderer.
 | `axio` (root) | Arguments, hosts (terminal, headless, RPC, ACP), signals, exit codes | Everything below | Exists |
 | `crates/axio-term` | Inline renderer, keyboard and paste decoding, text width and layout. No dependency on the engine | Standard library and Unicode tables ([decision 17](decisions.md#17--terminal-text-tables-and-test-emulator)) | Developed alongside Stage 04 and wired in Stage 05 |
 | `crates/axio-core` | Session, turn and item model; commands and events; cancellation scopes; turn step machine; pure planners for retry, compaction triggers, tool scheduling and permission evaluation; context projection from the session log | Standard library, plus `serde` derives for protocol and storage types | Exists; grows in Stage 04 |
-| `crates/axio-wire` | Provider wire formats without I/O: request encoding, stream framing, event normalisation, error classification | `serde`, `serde_json` | `axio-openai` and `axio-anthropic` today, one per wire format; merged under this name, with one shared stream framer, once both have settled |
+| `crates/axio-wire` | Stream framing, chunk decoding, field checks, identifiers and size limits without I/O | `axio-core`, `serde` | Shared by `axio-openai` and `axio-anthropic`, which own the formats, usage counts and provider errors |
 | `crates/axio-agents` | Protocols of other coding agents without I/O: messages, requests for approval, steps and causes of an end, in neutral terms | `serde_json` | Exists; the CLI runs their turns for Desktop |
 | `crates/axio-runtime` | The I/O thread and everything it owns: HTTP transport, credentials, model registry data, built-in tools, process door, sandbox launchers, session store, MCP client, extension processes | Runtime, HTTP and TLS stack ([decision 1](decisions.md#1--foundation-dependencies-and-size-budget)) | Stage 03, with the transport |
 
@@ -434,7 +434,8 @@ The owner's recorded decisions, including the data location, are in
 1. `axio-core` keeps its turn primitive and gains scopes, items and the
    step machine. The demo provider becomes a scripted test provider that
    can return text and tool calls.
-2. `axio-openai` becomes the first module of `axio-wire`.
+2. `axio-openai` and `axio-anthropic` use `axio-wire` for the parts of
+   their streams and requests that they share.
 3. The interruptible stdio layer stays as the headless host's input and
    output and becomes the base of the terminal host.
 4. `axio-runtime` arrives with the transport and the first tool.
