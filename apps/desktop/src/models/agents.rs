@@ -61,6 +61,7 @@ fn visible(text: &Value) -> Option<String> {
 pub enum State {
     Ready,
     NotInstalled,
+    InsideProject,
     NotSignedIn,
     TooOld,
     CantTell,
@@ -84,6 +85,7 @@ impl Found {
             state: match doc["state"].as_str()? {
                 "ready" => State::Ready,
                 "not_installed" => State::NotInstalled,
+                "inside_project" => State::InsideProject,
                 "not_signed_in" => State::NotSignedIn,
                 "too_old" => State::TooOld,
                 _ => State::CantTell,
@@ -107,6 +109,7 @@ impl Found {
             (State::Ready, Some(version)) => format!("Ready · {version}"),
             (State::Ready, None) => "Ready".into(),
             (State::NotInstalled, _) => "Not installed".into(),
+            (State::InsideProject, _) => "Inside this project".into(),
             (State::NotSignedIn, _) => "Not signed in".into(),
             (State::TooOld, Some(version)) => format!("Version {version} is too old"),
             (State::TooOld, None) => "Too old".into(),
@@ -125,7 +128,9 @@ impl Found {
     pub fn limits(&self) -> Option<&'static str> {
         match self.agent.id.as_str() {
             "codex" => Some("Commands allowed in Codex run without asking, outside its sandbox."),
-            "claude" => Some("Starts without this project’s Claude Code settings and CLAUDE.md."),
+            "claude" => Some(
+                "Starts without your hooks, and without this project’s Claude Code settings and CLAUDE.md.",
+            ),
             _ => None,
         }
     }
@@ -138,6 +143,9 @@ impl Found {
             State::Ready => return self.limits().map(Into::into),
             State::NotInstalled => format!(
                 "{name} isn’t on this computer. Install it the way its makers describe, then check again."
+            ),
+            State::InsideProject => format!(
+                "Axio doesn’t ask programs inside this project. To use {name}, open a folder that it isn’t in."
             ),
             State::NotSignedIn => "Axio never handles this sign-in.".into(),
             State::TooOld => {

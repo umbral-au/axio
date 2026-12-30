@@ -42,6 +42,14 @@ fn each_state_has_its_words_and_one_thing_to_do() {
             Some("Install it the way its makers describe"),
         ),
         (
+            "inside_project",
+            State::InsideProject,
+            "Inside this project",
+            Some(
+                "Axio doesn’t ask programs inside this project. To use Reef, open a folder that it isn’t in.",
+            ),
+        ),
+        (
             "not_signed_in",
             State::NotSignedIn,
             "Not signed in",
@@ -73,7 +81,8 @@ fn each_state_has_its_words_and_one_thing_to_do() {
 #[test]
 fn an_agent_that_can_be_chosen_says_what_it_does_its_own_way() {
     let codex = "Commands allowed in Codex run without asking, outside its sandbox.";
-    let claude = "Starts without this project’s Claude Code settings and CLAUDE.md.";
+    let claude =
+        "Starts without your hooks, and without this project’s Claude Code settings and CLAUDE.md.";
     for (id, name, limits) in [("codex", "Codex", codex), ("claude", "Claude Code", claude)] {
         assert_eq!(found(id, name, "ready").note().unwrap(), limits);
         let tried = found(id, name, "unknown").note().unwrap();
@@ -81,7 +90,12 @@ fn an_agent_that_can_be_chosen_says_what_it_does_its_own_way() {
             tried,
             format!("{name} didn’t say whether it is ready. {limits}")
         );
-        for state in ["not_installed", "not_signed_in", "too_old"] {
+        for state in [
+            "not_installed",
+            "inside_project",
+            "not_signed_in",
+            "too_old",
+        ] {
             assert!(!found(id, name, state).note().unwrap().contains(limits));
         }
     }

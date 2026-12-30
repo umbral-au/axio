@@ -240,7 +240,7 @@ impl Everyone {
                     self.add_below(rows, entry);
                 }
             }
-            State::NotInstalled | State::TooOld | State::CantTell => {}
+            State::NotInstalled | State::InsideProject | State::TooOld | State::CantTell => {}
         }
         self.add_check(rows);
     }
