@@ -496,8 +496,8 @@ impl Axio {
             mode,
         } = waiting;
         let mode = *mode;
-        let plan = check.map_err(|why| format!("{why} {KEPT}"))?;
         let name = &facts.task.branch;
+        let plan = check.map_err(|why| not_started(name, &why))?;
         let from = self.index;
         let choice = self.project().chat().agent.choice.clone();
         // Another folder can have taken its place meanwhile. That one is not
@@ -530,9 +530,7 @@ impl Axio {
             let why = why.unwrap_or_else(|| "Another turn is running there.".into());
             self.index = from;
             self.display(window, cx);
-            return Err(format!(
-                "Created {name}, but the agent did not start. {why} {KEPT}"
-            ));
+            return Err(not_started(name, &why));
         }
         // Copy the running prompt before its first chat's copy goes.
         if facts.recovery
@@ -545,6 +543,10 @@ impl Axio {
         cx.notify();
         Ok(self.project().chat().agent.latest_id)
     }
+}
+
+fn not_started(name: &str, why: &str) -> String {
+    format!("Created {name}, but the agent did not start. {why} {KEPT}")
 }
 
 // A project that was open at this path before may hold other work.
@@ -560,6 +562,14 @@ fn agent_for_launch(project: &mut Project) -> &mut agent::Agent {
 mod tests {
     use super::*;
     use agent::Mode;
+
+    #[test]
+    fn a_failed_check_after_creation_names_the_new_worktree_and_keeps_the_prompt() {
+        assert_eq!(
+            not_started("fix-the-tide", "Codex isn’t signed in."),
+            "Created fix-the-tide, but the agent did not start. Codex isn’t signed in. Nothing sent. Your prompt is still in this chat."
+        );
+    }
 
     #[test]
     fn a_worktree_launch_preserves_a_chat_the_user_set_up() {
