@@ -18,13 +18,13 @@ pub(super) fn shape(state: State) -> Option<Div> {
 }
 
 /// The mark of a state and its word.
-pub(super) fn state_mark(state: State) -> Div {
+pub(crate) fn state_mark(state: State) -> Div {
     marked(state, state.word())
 }
 
 /// The mark of a state beside other words for it, such as a count. Both keep
 /// their size, so what stands next to them is cut first.
-pub(super) fn marked(state: State, label: String) -> Div {
+pub(crate) fn marked(state: State, label: String) -> Div {
     row()
         .gap(px(6.))
         .flex_shrink_0()

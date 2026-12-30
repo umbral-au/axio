@@ -1,20 +1,21 @@
 #[path = "activity/page.rs"]
 pub(crate) mod activity;
-mod browse;
+pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod changes_view;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod dictation;
 mod dock;
-mod parts;
+pub(crate) mod parts;
 mod picker;
 mod pictures;
-mod sidebar;
 #[path = "worktrees/steps.rs"]
 mod steps;
 mod turn;
 use super::*;
+pub(crate) use crate::chats::names::project_label;
+use crate::chats::sidebar;
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
 use terminal::grid_size;
@@ -29,7 +30,7 @@ pub(super) fn dock_width(
 }
 use gpui::{
     AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, linear_color_stop, linear_gradient, rgb,
+    canvas, div, rgb,
 };
 
 use page::Page;
@@ -305,7 +306,7 @@ pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
 pub(crate) fn dot(color: gpui::Rgba) -> Div {
     div().size(px(7.)).flex_shrink_0().rounded_full().bg(color)
 }
-fn mark(d: f32) -> impl IntoElement {
+pub(crate) fn mark(d: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -743,26 +744,7 @@ fn only_matching_filenames_need_their_distinguishing_parent_folders() {
     assert_eq!(tab_titles(&tabs), ["readme", "main.rs"]);
 }
 
-// Show enough of a checkout path to distinguish same-named projects. A
-// worktree listed under its project has that project's name and its branch.
-pub(super) fn project_label(projects: &[Project], index: usize) -> String {
-    if let Some(branch) = group::branch(projects, index) {
-        let home = project_label(projects, group::home(projects, index));
-        return format!("{home} · {}", group::short(branch, 60));
-    }
-    let root = &projects[index].root;
-    for parent in root.ancestors().skip(1) {
-        let suffix = root.strip_prefix(parent).unwrap();
-        if !projects.iter().enumerate().any(|(i, p)| {
-            i != index && p.root.ends_with(suffix) && group::branch(projects, i).is_none()
-        }) {
-            return suffix.to_string_lossy().into_owned();
-        }
-    }
-    root.display().to_string()
-}
-
-fn drag() -> Div {
+pub(crate) fn drag() -> Div {
     row()
         .min_w_0()
         .flex_1()
@@ -2045,54 +2027,6 @@ fn side_by_side_never_squeezes_the_composer_or_file_actions() {
     // Until somebody chooses, both sides get the same.
     assert_eq!(dock_width(None, px(1182.)), Some(px(591.)));
     assert_eq!(dock_width(None, px(802.)), Some(px(386.)));
-}
-
-#[test]
-fn identical_folders_on_different_checkouts_get_distinct_labels() {
-    let roots = ["/alpha/work/clock", "/beta/work/clock", "/beta/work/docs"].map(|p| Project {
-        root: p.into(),
-        ..Default::default()
-    });
-    assert_eq!(project_label(&roots, 0), "alpha/work/clock");
-    assert_eq!(project_label(&roots, 1), "beta/work/clock");
-    assert_eq!(project_label(&roots, 2), "docs");
-}
-
-#[test]
-fn a_worktree_is_named_by_its_project_and_branch_while_that_is_open() {
-    let open = |root: &str, linked| Project {
-        root: root.into(),
-        linked,
-        ..Default::default()
-    };
-    let linked = |name| Some(group::tests::linked("/alpha/clock", name));
-    let mut projects = [
-        Project::default(),
-        // The folder of a worktree often repeats the name of the project.
-        open("/trees/clock", linked("fix-tide")),
-        open("/alpha/clock", None),
-        open("/beta/clock", None),
-        open("/trees/loose", linked("loose (detached)")),
-    ];
-    let labels = |projects: &[Project]| {
-        (1..5)
-            .map(|i| project_label(projects, i))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        labels(&projects),
-        [
-            "alpha/clock · fix-tide",
-            "alpha/clock",
-            "beta/clock",
-            "alpha/clock · loose (detached)"
-        ]
-    );
-    projects[2] = Project::default();
-    assert_eq!(
-        labels(&projects),
-        ["trees/clock", "", "beta/clock", "loose"]
-    );
 }
 
 #[test]

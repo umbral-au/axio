@@ -1,8 +1,15 @@
 use super::*;
+use crate::Command;
 use crate::state::{self, State};
+use crate::theme::*;
+use crate::ui::{
+    Icon, browse, button, button_in, column, dot, drag, icon, mark, muted, project_label, row,
+};
+use gpui::{AnyElement, Div, FontWeight, Role, Toggled, div, linear_color_stop, linear_gradient};
+use ui::parts;
 
 impl Axio {
-    pub(super) fn navigation(
+    pub(crate) fn navigation(
         &self,
         width: gpui::Pixels,
         short: bool,
@@ -663,7 +670,7 @@ impl Axio {
 }
 
 // A row with a second line grows with the text.
-pub(super) fn row_height(two_lines: bool, scale: f32) -> gpui::Pixels {
+pub(crate) fn row_height(two_lines: bool, scale: f32) -> gpui::Pixels {
     px(if two_lines { 51. * scale.max(1.) } else { 32. })
 }
 
@@ -709,7 +716,7 @@ fn project_states<'a>(
     states
 }
 
-pub(super) fn counted(states: &[(String, State)]) -> String {
+pub(crate) fn counted(states: &[(String, State)]) -> String {
     states
         .iter()
         .map(|(label, _)| format!(" · {label}"))
