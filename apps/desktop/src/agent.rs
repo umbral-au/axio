@@ -1032,6 +1032,15 @@ fn grouped(count: u64) -> String {
     out
 }
 
+/// The name of the other agent that a saved chat belongs to, if it does.
+pub fn named(agent: &Value) -> Option<String> {
+    let name = agent["name"].as_str().unwrap_or_default();
+    let name = Some(one_line(name, run::NAME)).filter(|name| !name.is_empty());
+    agent
+        .is_object()
+        .then(|| name.unwrap_or_else(|| "Another agent".into()))
+}
+
 // Untrusted text as one line of at most `limit` characters, with nothing
 // that could hide, reorder or restyle it.
 fn one_line(text: &str, limit: usize) -> String {

@@ -19,7 +19,7 @@ mod scripts {
     const ROWS: &str = concat!(
         r#"{"first":"Fix the\nclock","id":"a-1","modified":"2026-01-01T00:00:00Z","partial":false,"state":"ready","turns":2}"#,
         "\n",
-        r#"{"first":null,"id":"b_2","modified":"2026-01-01T00:00:00Z","partial":false,"state":"newer_format","turns":0}"#,
+        r#"{"agent":{"id":"harbour-1","kind":"acp","name":"Har\u202ebour"},"first":null,"id":"b_2","modified":"2026-01-01T00:00:00Z","partial":false,"state":"newer_format","turns":0}"#,
         "\n"
     );
 
@@ -82,6 +82,7 @@ mod scripts {
                     turns: 2,
                     state: "ready",
                     modified: "2026-01-01T00:00:00Z".into(),
+                    agent: None,
                 },
                 Saved {
                     id: "b_2".into(),
@@ -90,6 +91,7 @@ mod scripts {
                     turns: 0,
                     state: "newer_format",
                     modified: "2026-01-01T00:00:00Z".into(),
+                    agent: Some("Harbour".into()),
                 },
             ]
         );

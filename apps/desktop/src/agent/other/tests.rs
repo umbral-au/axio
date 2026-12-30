@@ -1347,6 +1347,67 @@ fn an_end_that_nobody_asked_for_gives_its_reason_and_is_no_failure() {
 }
 
 #[test]
+fn a_saved_chat_leaves_out_only_what_the_turn_below_it_shows() {
+    use crate::saved::{Cursor, Part};
+    let ask = |text: &str| Part::Question(text.into());
+    let say = |text: &str| Part::Reply(text.into());
+    let last = || Cursor {
+        page: 1,
+        pages: 1,
+        snapshot: "s".into(),
+    };
+    let left = |turn: &mut Turn, after: Vec<Part>| {
+        let mut saved = vec![ask("check the tide"), say("Low.")];
+        saved.extend(after);
+        turn.chat.repeats = 1;
+        turn.chat.show_saved(saved, last());
+        turn.chat.transcript.as_ref().unwrap().len()
+    };
+    let lost = "\n\n(Nobody knows whether this message arrived.)";
+    let refused = "\n\n(This message did not arrive.)";
+
+    let mut turn = Turn::new(Mode::Review);
+    // Nothing was sent, so the same question above is an earlier one.
+    assert_eq!(left(&mut turn, vec![]), 2);
+    // The turn's process went away before it could tell. The same words can be
+    // from this turn or an earlier one, whose reply nothing else would show.
+    let unknown = || ask(&format!("check the tide{lost}"));
+    assert_eq!(left(&mut turn, vec![unknown()]), 3);
+    assert_eq!(left(&mut turn, vec![unknown(), say("High.")]), 4);
+
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
+    let folder = run::Run::attach(&turn.dir).unwrap().0;
+    for (number, state) in [
+        (1, "arrived"),
+        (2, "not_arrived"),
+        (3, "not_arrived"),
+        (4, "unknown"),
+    ] {
+        let word = format!("word {number}");
+        assert_eq!(folder.steer(SENT, &word).unwrap(), number);
+        turn.says(json!({"type":"agent.delivery","steer":number,"state":state}));
+    }
+    // The second word never left Axio, so the saved chat does not have it.
+    let saved = || {
+        vec![
+            ask("check the tide"),
+            say("Wait."),
+            ask("word 1"),
+            say("High."),
+            ask(&format!("word 3{refused}")),
+            ask(&format!("word 4{lost}")),
+            Part::Interrupted,
+        ]
+    };
+    assert_eq!(left(&mut turn, saved()), 2);
+    // Anything else in between is not shown below, so all of it stays.
+    let mut more = saved();
+    more.insert(3, ask("word 0"));
+    assert_eq!(left(&mut turn, more), 10);
+    assert_eq!(turn.chat.answers(), "Harbour");
+}
+
+#[test]
 fn a_second_request_never_looks_like_a_first_one() {
     const SAID: &str = "This may already have run in part.";
     let again = |more: Value| {

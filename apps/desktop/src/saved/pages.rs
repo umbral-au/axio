@@ -20,6 +20,8 @@ pub struct Saved {
     pub state: &'static str,
     /// When it was last written, only to put lists of several folders in order.
     pub modified: String,
+    /// The other agent that answers in it. Axio does if there is none.
+    pub agent: Option<String>,
 }
 
 const PAGE: usize = 50;
@@ -186,6 +188,7 @@ fn parse_rows(out: &str, limit: usize) -> Result<Vec<Saved>, &'static str> {
             turns,
             state,
             modified: row["modified"].as_str().unwrap_or_default().to_owned(),
+            agent: crate::agent::named(&row["agent"]),
         });
     }
     Ok(saved)

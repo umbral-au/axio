@@ -625,7 +625,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     out.push(Block::new(Kind::Prompt, vec![Run::new(text.clone(), 0)]))
                 }
                 Part::Reply(text) => {
-                    out.push(head("Axio", "", 0, Vec::new()));
+                    out.push(head(chat.answers(), "", 0, Vec::new()));
                     out.extend(reply(text, |n| chat.saved_code_link(i, n)));
                 }
                 Part::Fragment {
@@ -634,7 +634,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     continued,
                     continues,
                 } => {
-                    let who = if *question { "You" } else { "Axio" };
+                    let who = if *question { "You" } else { chat.answers() };
                     let status = if *continued {
                         "continued"
                     } else {
@@ -963,6 +963,28 @@ mod tests {
                 .iter()
                 .all(|href| chat.saved_cursor.as_ref().unwrap().target(href).is_none())
         );
+    }
+
+    #[test]
+    fn saved_messages_of_another_agent_have_its_name() {
+        let long = Part::Fragment {
+            question: false,
+            text: "High".into(),
+            continued: true,
+            continues: false,
+        };
+        let mut chat = Chat {
+            transcript: Some(vec![long, Part::Reply("Low.".into())]),
+            ..Default::default()
+        };
+        let names = |chat: &Chat, name: &str| {
+            let shown: Vec<_> = blocks(chat, false).iter().map(Block::text).collect();
+            assert!(shown.contains(&format!("{name} · continued")), "{shown:?}");
+            assert!(shown.contains(&name.to_owned()), "{shown:?}");
+        };
+        names(&chat, "Axio");
+        chat.saved_agent = Some("Harbour".into());
+        names(&chat, "Harbour");
     }
 
     #[test]

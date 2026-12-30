@@ -107,6 +107,25 @@ pub struct Word {
     pub(super) after: u64,
 }
 
+/// What a saved chat should have of a turn.
+pub struct Said {
+    pub text: String,
+    /// It can also be missing there.
+    pub maybe: bool,
+    /// The turn left no word of it, so the same text there can be from an
+    /// earlier turn.
+    pub unclear: bool,
+}
+
+// What the engine's export adds to such a message.
+fn saved_as(state: Delivery) -> &'static str {
+    match state {
+        Delivery::Arrived => "",
+        Delivery::NotArrived => "\n\n(This message did not arrive.)",
+        Delivery::Unknown => "\n\n(Nobody knows whether this message arrived.)",
+    }
+}
+
 /// A helper that the agent gave some of its work.
 #[derive(Clone, Debug, Hash, PartialEq)]
 pub struct Helper {
@@ -429,6 +448,34 @@ impl Answer {
     /// Who answers.
     pub fn who(&self) -> &str {
         self.other.as_ref().map_or("Axio", |other| &other.name)
+    }
+
+    /// What the user said in this turn, in order and in the words of a saved
+    /// chat, which also tells what did not arrive for sure.
+    pub fn said(&self) -> Vec<Said> {
+        let message = self.prompt.trim_end().to_owned() + &crate::pictures::line(&self.shown);
+        let Some(other) = &self.other else {
+            return vec![Said {
+                text: message,
+                maybe: false,
+                unclear: false,
+            }];
+        };
+        // Nobody can tell what came of a message without news of it, and one
+        // that never left is not saved.
+        let message = Said {
+            text: message + saved_as(other.message.unwrap_or(Delivery::Unknown)),
+            maybe: other.message.is_none(),
+            unclear: other.message.is_none(),
+        };
+        let mut words: Vec<_> = other.words.iter().collect();
+        words.sort_by_key(|word| word.number);
+        let words = words.into_iter().map(|word| Said {
+            text: word.text.trim_end().to_owned() + saved_as(word.state),
+            maybe: word.state == Delivery::NotArrived,
+            unclear: false,
+        });
+        [message].into_iter().chain(words).collect()
     }
 
     /// Takes in one line of another agent's record. Unlike a turn of Axio's

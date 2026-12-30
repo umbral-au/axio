@@ -130,6 +130,8 @@ pub struct Chat {
     pub repeats: usize,
     pub saved_cursor: Option<crate::saved::Cursor>,
     pub saved_recall: Vec<String>,
+    // The other agent that a chat opened from the saved ones belongs to.
+    pub saved_agent: Option<String>,
 }
 
 /// When a chat came to this window, counted up. Chats of one folder keep that
@@ -345,23 +347,40 @@ impl Chat {
         self.earlier_parts = 0;
     }
 
-    // Leaves nothing out unless the page ends with exactly those questions.
+    // Leaves nothing out unless the page ends with exactly what was said here.
     fn repeated(&self, parts: &[crate::saved::Part]) -> Option<usize> {
         let turns = self.agent.history.get(..self.repeats)?;
-        let asked: Vec<_> = parts
+        let mut asked = parts
             .iter()
             .enumerate()
+            .rev()
             .filter_map(|(at, part)| match part {
                 crate::saved::Part::Question(text) => Some((at, text.trim())),
                 _ => None,
             })
-            .collect();
-        let last = asked.get(asked.len().checked_sub(turns.len())?..)?;
-        let same = turns
-            .iter()
-            .zip(last)
-            .all(|(turn, (_, text))| turn.recorded() && turn.prompt.trim() == *text);
-        last.first().filter(|_| same).map(|(at, _)| *at)
+            .peekable();
+        let mut from = None;
+        for turn in turns.iter().rev() {
+            if !turn.recorded() {
+                return None;
+            }
+            for said in turn.said().iter().rev() {
+                match asked.next_if(|(_, text)| *text == said.text.trim()) {
+                    // A reply that goes with it would be lost.
+                    Some(_) if said.unclear => return None,
+                    Some((at, _)) => from = Some(at),
+                    None if said.maybe => {}
+                    None => return None,
+                }
+            }
+        }
+        from
+    }
+
+    /// Who the saved messages are from. A chat stays with one agent.
+    pub fn answers(&self) -> &str {
+        let known = self.saved_agent.as_deref();
+        known.unwrap_or_else(|| self.agent.history.last().map_or("Axio", |turn| turn.who()))
     }
 
     pub fn saved_start(&self) -> usize {
@@ -738,6 +757,7 @@ impl Project {
         let mut chat = Chat {
             title: row.title,
             transcript: Some(parts),
+            saved_agent: row.agent,
             ..Default::default()
         };
         // Its transcript does not say which model it had.
@@ -1517,6 +1537,14 @@ mod tests {
             chat.show_saved(saved(), page(2));
             assert_eq!(chat.transcript.unwrap()[..], saved()[..]);
         }
+        // The saved message also says which pictures it had.
+        let mut chat = recorded(&["go on"]);
+        chat.agent.history[0].shown = vec![(40, 30)];
+        let ask = |text: &str| vec![Part::Question(text.into())];
+        chat.show_saved(ask("go on\n\n(With 1 picture: 40 × 30)"), page(2));
+        assert!(chat.transcript.as_ref().unwrap().is_empty());
+        chat.show_saved(ask("go on"), page(2));
+        assert_eq!(chat.transcript.unwrap(), ask("go on"));
     }
 
     #[test]
@@ -2038,6 +2066,7 @@ fn reopening_a_saved_chat_leaves_a_draft_in_its_original_chat() {
         state: "ready",
         turns: 2,
         modified: String::new(),
+        agent: None,
     };
     let i = p.restore(
         row.clone(),
@@ -2655,6 +2684,7 @@ fn every_new_chat_of_a_project_starts_with_the_model_chosen_there() {
         turns: 1,
         state: "ready",
         modified: String::new(),
+        agent: None,
     };
     p.restore(row("saved"), Vec::new());
     p.place_turn(Chat::default());

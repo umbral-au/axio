@@ -523,4 +523,54 @@ mod tests {
             assert!(dir.join("answer-2").exists(), "it stopped working alone");
         }
     }
+
+    #[test]
+    fn a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped() {
+        use crate::agent::tests::left_by_other;
+        let started = json!({"type":"turn.started","session":"bay","version":1});
+        let review = json!({"type":"desktop.review","request":1,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","outside":false,"repeat":false,"note":false});
+        let data = project::fixture();
+        let (dir, engine) =
+            left_by_other(&data, Mode::Review, Some("bay"), &[started, review]);
+        // The user quit with the choice that it may go on.
+        std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
+        let (mut found, unreadable) = find(&data).unwrap();
+        assert_eq!((found.len(), unreadable), (1, 0));
+        let mut turn = found.remove(0);
+        turn.catch_up(Instant::now() + Duration::from_secs(5));
+        assert!(turn.chat.earlier == Earlier::Waits);
+        assert!(turn.chat.agent.asks().is_some());
+        assert_eq!(turn.chat.answers(), "Harbour");
+        assert_eq!(
+            summary([&turn.chat].into_iter()),
+            "While Axio was closed: 1 waiting for your answer."
+        );
+        assert!(!dir.join("answer-1").exists(), "it answered for the user");
+
+        // It goes to its chat, which this window opened from the saved ones.
+        let mut p = project::Project::default();
+        let row = saved::Saved {
+            id: "bay".into(),
+            key: drafts::fingerprint(b"bay"),
+            title: String::new(),
+            turns: 1,
+            state: "ready",
+            modified: String::new(),
+            agent: Some("Harbour".into()),
+        };
+        let at = p.restore(row, Vec::new());
+        assert_eq!(p.place_turn(turn.chat), at);
+        let agent = &mut p.work.chats[at].agent;
+        assert!(agent.running() && agent.asks().is_some());
+        let run = agent.target().unwrap();
+        assert!(agent.stop_target(run) && dir.join("stop").exists());
+        drop(engine);
+        let end = Instant::now() + Duration::from_secs(5);
+        while agent.running() {
+            agent.catch_up(end);
+            assert!(Instant::now() < end, "it did not end");
+        }
+        assert!(agent.asks().is_none());
+        assert!(!dir.join("answer-1").exists());
+    }
 }

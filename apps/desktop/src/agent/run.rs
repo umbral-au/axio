@@ -21,7 +21,7 @@ mod lock;
 mod record;
 
 use about::about;
-pub use about::{About, Who};
+pub use about::{About, NAME, Who};
 pub use folder::data;
 use folder::{clear, folder, make, new_id, renew, runs};
 pub use left::{expire, left};
