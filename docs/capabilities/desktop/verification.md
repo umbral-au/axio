@@ -127,7 +127,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   For 8, PTY, layout and native tests check selection,
   wrapped rows, scrollback and read-only output. For 9, picker and
   agent tests check ordering, exact chat targeting and elapsed time.
-  For 10, [project search tests](../../../apps/desktop/src/picker/search.rs)
+  For 10, [project search tests](../../../apps/desktop/src/search/scan.rs)
   and the native undo test cover edited text, Unicode, file boundaries,
   indentation, rendering and undo. The [window trial](../../../apps/desktop/tests/window/reopen.rs)
   steps through results across tabs, checks stale clicks and deleted

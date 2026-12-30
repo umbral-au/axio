@@ -507,7 +507,7 @@ impl Axio {
             && !self.decision_pending(window)
             && !self.covered()
             && self.input.is_none()
-            && self.find.is_none()
+            && self.find.surface.is_none()
             && self.editor.text().is_empty()
         {
             self.index = slot;

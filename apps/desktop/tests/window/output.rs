@@ -1,6 +1,6 @@
 //! Both text renderers, with a disposable shell and synthetic terminal rows.
 use super::list_key;
-use crate::{Axio, Command, keys, terminal::Terminal};
+use crate::{Axio, Command, find, keys, terminal::Terminal};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput,
     WindowHandle,
@@ -145,7 +145,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     "missing or overbroad terminal excerpt"
                 );
                 assert_eq!(app.project().chat().note, want);
-                assert!(app.output.is_none() && app.find.is_none() && !app.work().expanded);
+                assert!(
+                    app.find.output.is_none() && app.find.surface.is_none() && !app.work().expanded
+                );
                 assert!(app.work().panel && app.editor.focused(w, cx));
                 assert!(!app.confirming && !app.work().running());
                 let shell = app.work().shell().unwrap();
@@ -173,23 +175,23 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             shell
                 .parser
                 .process("other\r\npassword=example\r\ncompiler 🪸\r\n".as_bytes());
-            app.act(Command::FindOutput, w, cx);
-            app.find_box.set("example", (6, "Find"), 0, "", cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
+            app.find.field.set("example", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
         })
         .unwrap();
     draw(cx);
     add(cx);
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.output.is_some() && app.find_box.focused(w, cx));
+            assert!(app.find.output.is_some() && app.find.field.focused(w, cx));
             assert_eq!(app.editor.text(), "Explain", "unsafe output was added");
-            app.find_box.set("compiler 🪸", (6, "Find"), 0, "", cx);
+            app.find.field.set("compiler 🪸", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             let stale = app.output_target(cx);
-            app.act(Command::FindOutput, w, cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
             app.update_find(0);
             app.act(Command::AddOutput(stale), w, cx);
             assert_eq!(
@@ -197,9 +199,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 "Explain",
                 "a stale snapshot added a new match"
             );
-            app.find_box.set("not present", (6, "Find"), 0, "", cx);
+            app.find.field.set("not present", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "No matches");
+            assert_eq!(app.find.count, "No matches");
         })
         .unwrap();
     draw(cx);
@@ -211,17 +213,17 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 "Explain",
                 "a previous search hit was added after a miss"
             );
-            assert!(app.output.is_some() && app.find_box.focused(w, cx));
-            app.find_box.set("compiler 🪸", (6, "Find"), 0, "", cx);
+            assert!(app.find.output.is_some() && app.find.field.focused(w, cx));
+            app.find.field.set("compiler 🪸", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            app.find_box.set("something else", (6, "Find"), 0, "", cx);
+            app.find.field.set("something else", (6, "Find"), 0, "", cx);
             app.act(Command::AddOutput(app.output_target(cx)), w, cx);
             assert_eq!(
                 app.editor.text(),
                 "Explain",
                 "a field edit arrived before the query"
             );
-            app.find_box.set("compiler 🪸", (6, "Find"), 0, "", cx);
+            app.find.field.set("compiler 🪸", (6, "Find"), 0, "", cx);
             app.update_find(0);
             let shell = app.work_mut().shell_mut().unwrap();
             shell.parser.process(b"\x1b[2J\x1b[Hlatest");
@@ -396,29 +398,29 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
     handle
         .update(cx, |app, w, cx| {
             select(app, "other.txt:1:8");
-            app.act(Command::FindOutput, w, cx);
-            app.find_box.set("other.txt:1:8", (6, "Find"), 0, "", cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
+            app.find.field.set("other.txt:1:8", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             let old = app.output_target(cx);
-            app.act(Command::FindOutput, w, cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
             app.update_find(0);
             app.act(Command::OpenOutput(old), w, cx);
-            assert!(app.output.is_some());
-            app.find_box.set("absent", (6, "Find"), 0, "", cx);
+            assert!(app.find.output.is_some());
+            app.find.field.set("absent", (6, "Find"), 0, "", cx);
             app.act(Command::OpenOutput(app.output_target(cx)), w, cx);
-            assert!(app.output.is_some());
+            assert!(app.find.output.is_some());
             app.update_find(0);
-            assert_eq!(app.find_count, "No matches");
+            assert_eq!(app.find.count, "No matches");
         })
         .unwrap();
     draw(cx);
     open(cx);
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.output.is_some() && app.find_box.focused(w, cx));
+            assert!(app.find.output.is_some() && app.find.field.focused(w, cx));
             assert_eq!(app.project().active.as_deref(), Some("book.txt"));
-            app.find_box.set("other.txt:1:8", (6, "Find"), 0, "", cx);
+            app.find.field.set("other.txt:1:8", (6, "Find"), 0, "", cx);
             app.update_find(0);
             select(app, "book.txt:42:1");
             cx.notify();
@@ -430,7 +432,7 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
     draw(cx);
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.output.is_none() && app.find.is_none());
+            assert!(app.find.output.is_none() && app.find.surface.is_none());
             assert_eq!(app.project().active.as_deref(), Some("other.txt"));
             assert_eq!((app.document.line(), app.document.column()), (1, 8));
             assert!(app.document.focused(w, cx));
@@ -1050,8 +1052,8 @@ async fn exercise_pair(
             );
             app.choose(w, cx);
             assert_eq!(app.work().terminals.current(), Some(second));
-            app.act(Command::FindOutput, w, cx);
-            assert!(app.output.is_some());
+            app.act(Command::Find(find::Command::Output), w, cx);
+            assert!(app.find.output.is_some());
         })
         .unwrap();
     PANES.take();
@@ -1059,7 +1061,7 @@ async fn exercise_pair(
     assert!(PANES.take().is_empty(), "snapshot must replace both panes");
     let new = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             app.work().terminals.partner().unwrap()
         })
         .unwrap();

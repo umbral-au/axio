@@ -2,7 +2,7 @@
 
 For navigation after a file opens, see [the editor](editor.md).
 
-[Project search](../../../apps/desktop/src/picker/search.rs) includes open edits.
+[Project search](../../../apps/desktop/src/search/scan.rs) includes open edits.
 It runs locally and bounds both the directory walk and the text it reads.
 Opening a result keeps one query and up to 80 locations with content
 fingerprints per project in memory. The picker drops its previews on

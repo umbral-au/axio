@@ -20,7 +20,7 @@ impl SymbolJump {
     }
 }
 
-pub(super) fn folded(name: &str) -> String {
+pub fn folded(name: &str) -> String {
     let lower = name.trim().to_lowercase();
     icu_normalizer::ComposingNormalizer::new_nfc()
         .normalize(&lower)

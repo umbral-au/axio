@@ -110,10 +110,13 @@ fn snippet(text: &str, start: usize) -> String {
 
 impl Picker {
     pub fn start_replace(&self) -> Option<Command> {
-        if !self.project_search || self.loading.is_some() {
+        self.shown::<Found>()?;
+        if self.loading.is_some() {
             return None;
         }
-        let Command::OpenHit(hit) = &self.entries.first()?.command else {
+        let Command::ProjectSearch(crate::search::Command::Hit(hit)) =
+            &self.entries.first()?.command
+        else {
             return None;
         };
         Some(Command::ProjectEdit(Action::Start(hit.at.clone())))
@@ -183,7 +186,11 @@ impl Picker {
 impl Axio {
     pub fn request_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_picker(0, window, cx);
-        let Some(picker) = self.picker.as_mut().filter(|p| p.project_search) else {
+        let Some(picker) = self
+            .picker
+            .as_mut()
+            .filter(|p| p.shown::<Found>().is_some())
+        else {
             return;
         };
         if let Some(cmd) = picker.start_replace() {
@@ -204,6 +211,12 @@ impl Axio {
         }
     }
 
+    fn refuse_replace(&mut self, reason: Option<&'static str>) {
+        if let Some((found, _)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Found>()) {
+            found.problem = reason;
+        }
+    }
+
     fn start_project_replace(
         &mut self,
         first: &Arc<Location>,
@@ -211,13 +224,18 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let query = self.field.text();
-        let Some(picker) = self.picker.as_ref().filter(|p| p.current_search(&query)) else {
+        let Some((found, rows)) = self
+            .picker
+            .as_ref()
+            .and_then(|p| p.shown::<Found>())
+            .filter(|(_, rows)| rows.answer(&query))
+        else {
             return;
         };
         let Some(Entry {
-            command: Command::OpenHit(hit),
+            command: Command::ProjectSearch(crate::search::Command::Hit(hit)),
             ..
-        }) = picker.entries.first()
+        }) = rows.entries.first()
         else {
             return;
         };
@@ -227,9 +245,9 @@ impl Axio {
         let request = Request::new(
             self.project(),
             &query,
-            picker.search_options,
-            picker.entries.iter().filter_map(|e| {
-                if let Command::OpenHit(hit) = &e.command {
+            found.options,
+            rows.entries.iter().filter_map(|e| {
+                if let Command::ProjectSearch(crate::search::Command::Hit(hit)) = &e.command {
                     Some(&hit.at)
                 } else {
                     None
@@ -239,14 +257,14 @@ impl Axio {
         let request = match request {
             Ok(request) => request,
             Err(reason) => {
-                self.picker.as_mut().unwrap().replace_error = Some(reason);
+                self.refuse_replace(Some(reason));
                 return;
             }
         };
         let lease = Arc::new(());
         let owner = Arc::downgrade(&lease);
+        self.refuse_replace(None);
         let picker = self.picker.as_mut().unwrap();
-        picker.replace_error = None;
         picker.loading = Some(lease);
         picker.pending_open = None;
         picker.entries.clear();
@@ -277,7 +295,6 @@ impl Axio {
                 }
                 match result {
                     Ok(preview) if preview.root == app.projects[app.index].root => {
-                        p.project_search = false;
                         p.selected = 0;
                         p.scroll.scroll_to_item(0);
                         p.preview = Some(Panel {
@@ -296,7 +313,7 @@ impl Axio {
                     Err(reason) => {
                         p.query = None;
                         app.update_picker(0, window, cx);
-                        app.picker.as_mut().unwrap().replace_error = Some(reason);
+                        app.refuse_replace(Some(reason));
                     }
                     _ => app.dismiss_picker(window, cx),
                 }
@@ -352,7 +369,6 @@ impl Axio {
             Action::Back(_) => {
                 let query = panel.preview.query.clone();
                 picker.preview = None;
-                picker.project_search = true;
                 picker.query = None;
                 self.field.set(
                     &query,

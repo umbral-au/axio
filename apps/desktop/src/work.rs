@@ -369,7 +369,9 @@ impl Axio {
                         .is_some_and(|asked| asked.ripens(std::time::Instant::now()));
                     app.read_earlier(window, cx);
                     // Output on the other side does not change the hovered location.
-                    if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
+                    if partner_changed
+                        && app.find.output.is_none()
+                        && app.fits_terminal_pair(window, cx)
                     {
                         redraw = true;
                     }
@@ -717,7 +719,11 @@ impl Axio {
             project: self.index,
             chat: self.project().selected,
             terminal: self.work().terminals.current(),
-            snapshot: self.output.as_ref().map(|view| view.view.focus_handle(cx)),
+            snapshot: self
+                .find
+                .output
+                .as_ref()
+                .map(|view| view.view.focus_handle(cx)),
         }
     }
 
@@ -736,7 +742,7 @@ impl Axio {
     ) {
         let text = if let Some(token) = location {
             Ok(token)
-        } else if let Some(reader) = &self.output {
+        } else if let Some(reader) = &self.find.output {
             reader
                 .selection()
                 .and_then(|range| reader.text().get(range).map(str::to_owned))
@@ -773,7 +779,7 @@ impl Axio {
 
     pub fn add_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = self.project().chat().note.len();
-        let block = if let Some(reader) = &self.output {
+        let block = if let Some(reader) = &self.find.output {
             reader
                 .selection()
                 .ok_or("Select text in the terminal snapshot first.")

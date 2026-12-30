@@ -71,16 +71,20 @@ impl Axio {
     /// Closes the page for a command that needs what it covers. Returns whether
     /// that is all the command does, because it would act on something the user
     /// could not see, or close a pane that only now is on screen again.
-    pub fn uncover(&mut self, cmd: &Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.page.is_none() || keeps_page(cmd, self.index) {
+    pub fn uncover(
+        &mut self,
+        rule: rules::OnPage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.page.is_none() || matches!(rule, rules::OnPage::Stays) {
             return false;
         }
         self.close_page(window, cx);
-        let dock = self.project().dock;
-        let pane = match rules::uncovers(cmd, dock, self.work().panel) {
-            rules::Covered::Runs => return false,
-            rules::Covered::Ends => return true,
-            rules::Covered::Focuses(pane) => pane,
+        let pane = match rule {
+            rules::OnPage::Closes | rules::OnPage::Stays => return false,
+            rules::OnPage::Ends => return true,
+            rules::OnPage::Focuses(pane) => pane,
         };
         self.focus_region(pane, window, cx);
         true
@@ -95,7 +99,7 @@ pub fn keeps_page(cmd: &Command, index: usize) -> bool {
         // Folds the project whose chat is under the page.
         Project(i) => *i == index && *i != 0,
         ActivityList | ActivityFilter(_) | Commands | Settings | Shortcuts | QuickOpen
-        | ProjectSearch | RecentProjects | DictationWords => true,
+        | RecentProjects | DictationWords => true,
         Sidebar | Narrower | Wider | Search | CancelField | SearchSaved | SearchMessages
         | SavedPage(..) | LoadSaved | Archived | Step(_) | Region(_) => true,
         Dismiss | ToggleAttention | Notify(_) | ChooseNotifications | SavePreferences

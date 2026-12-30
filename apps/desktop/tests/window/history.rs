@@ -2,6 +2,7 @@
 // The Python fixture supplies a bundled CLI, project and private data folder.
 use super::access::until;
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle};
+use crate::find;
 use crate::saved::{Direction::Older, Part};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ pub(super) async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let deadline = Instant::now() + Duration::from_secs(25);
     while handle
         .read_with(cx, |app, _| {
-            app.projects.iter().any(|p| p.loading) || app.page_find.busy()
+            app.projects.iter().any(|p| p.loading) || app.find.pages.busy()
         })
         .unwrap()
     {
@@ -189,8 +190,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             )
             .unwrap();
             assert!(p.chat().prompt_preview("spoofed").is_none());
-            assert_eq!(app.find_count, "1 of 1");
-            app.act(Command::CloseFind, w, cx);
+            assert_eq!(app.find.count, "1 of 1");
+            app.act(Command::Find(find::Command::Close), w, cx);
             let parts = (0..205)
                 .flat_map(|i| {
                     [
@@ -221,7 +222,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.follow("axio:earlier/210", w, cx);
             assert_eq!(app.project().chat().saved_start(), 10);
             app.find_saved_prompt("Tide 3 ☃", w, cx);
-            assert_eq!(app.find_count, "2 of 2");
+            assert_eq!(app.find.count, "2 of 2");
             let view = app.transcript.raw.borrow();
             assert_eq!(&view.text[view.range()], "Tide 3 ☃");
             assert_eq!(view.range().start, view.text.rfind("Tide 3 ☃").unwrap());
@@ -231,7 +232,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             app.act(Command::Rename, w, cx);
             app.field.set("Lagoon 山", (5, "Chat name"), 8, "", cx);
             app.act(Command::ApplyTitle, w, cx);
@@ -297,12 +298,12 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
             assert_eq!(p.chat().agent.session.as_deref(), Some("day-51"));
             assert!(p.saved_matches.is_none(), "an excerpt outlived its search");
             assert_eq!(app.find_pages().unwrap().page, 2);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             let text = app.transcript.raw.borrow();
             assert_eq!(&text.text[text.range()], "Far tide");
             drop(text);
             let selected = app.project().selected;
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             selected
         })
         .unwrap();
@@ -326,7 +327,7 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
             let text = app.transcript.raw.borrow();
             assert_eq!(&text.text[text.range()], "Near tide");
             drop(text);
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
         })
         .unwrap();
     search(cx, "far tide");
@@ -664,8 +665,8 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.act(Command::Restore(index, "day-50".into()), w, cx);
             assert!(app.project().loading);
-            app.act(Command::ShowFind, w, cx);
-            assert!(app.find.is_some());
+            app.act(Command::Find(find::Command::Show), w, cx);
+            assert!(app.find.surface.is_some());
         })
         .unwrap();
     wait_loaded(handle, cx).await;
@@ -683,8 +684,8 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .iter()
                     .any(|chat| chat.agent.session.as_deref() == Some("day-50"))
             );
-            assert!(app.find_box.focused(w, cx));
-            app.act(Command::CloseFind, w, cx);
+            assert!(app.find.field.focused(w, cx));
+            app.act(Command::Find(find::Command::Close), w, cx);
         })
         .unwrap();
     browse_pages(handle, cx, index).await;
@@ -800,11 +801,11 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
     wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             let text = app.transcript.raw.borrow();
             assert_eq!(&text.text[text.range()], "Old question 山");
             drop(text);
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             assert_eq!(app.editor.text(), "my pending edits");
             let latest = link(app, "Jump to latest");
             app.follow(&latest, w, cx);
@@ -863,11 +864,13 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 app.editor
                     .insert(app.editor.draft_stamp(), "my pending edits")
             );
-            app.act(Command::ShowFind, w, cx);
-            app.find_box.set("cafe\u{301} tide", (6, "Find"), 0, "", cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
+            app.find
+                .field
+                .set("cafe\u{301} tide", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "Enter to search all");
-            app.act(Command::FindNext, w, cx);
+            assert_eq!(app.find.count, "Enter to search all");
+            app.act(Command::Find(find::Command::Next), w, cx);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
@@ -880,10 +883,10 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 "Find must reach visible reply text on earlier pages"
             );
             drop(view);
-            assert_eq!(app.find_count, "1 of 1");
-            app.find_box.set("tide", (6, "Find"), 4, "", cx);
+            assert_eq!(app.find.count, "1 of 1");
+            app.find.field.set("tide", (6, "Find"), 4, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 2");
+            assert_eq!(app.find.count, "1 of 2");
         })
         .unwrap();
     AnyWindowHandle::from(handle)
@@ -901,8 +904,8 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         wait_loaded(handle, cx).await;
         handle
             .update(cx, |app, w, cx| {
-                assert!(app.find_box.focused(w, cx), "Find lost keyboard focus");
-                assert_eq!(app.find_count, count);
+                assert!(app.find.field.focused(w, cx), "Find lost keyboard focus");
+                assert_eq!(app.find.count, count);
                 assert_eq!(app.find_pages().unwrap().page, page);
                 let d = app.transcript.raw.borrow();
                 assert_eq!(&d.text[d.range()], "tide");
@@ -914,15 +917,15 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The text field can change just before its asynchronous edit signal.
     handle
         .update(cx, |app, w, cx| {
-            app.find_box.set("Last reply", (6, "Find"), 0, "", cx);
-            app.act(Command::FindNext, w, cx);
+            app.find.field.set("Last reply", (6, "Find"), 0, "", cx);
+            app.act(Command::Find(find::Command::Next), w, cx);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(
-                app.find_count, "1 of 1",
+                app.find.count, "1 of 1",
                 "a changed query cannot borrow cached counts"
             );
             let d = app.transcript.raw.borrow();
@@ -933,9 +936,9 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             turn.status = "Complete";
             app.project_mut().chat_mut().agent.history.push(turn);
             app.sync_transcript();
-            app.find_box.set("tide", (6, "Find"), 4, "", cx);
+            app.find.field.set("tide", (6, "Find"), 4, "", cx);
             app.update_find(0);
-            app.act(Command::FindNext, w, cx);
+            app.act(Command::Find(find::Command::Next), w, cx);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
@@ -947,7 +950,7 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         wait_loaded(handle, cx).await;
         handle
             .read_with(cx, |app, _| {
-                assert_eq!(app.find_count, count);
+                assert_eq!(app.find.count, count);
                 let d = app.transcript.raw.borrow();
                 assert!(d.text[..d.range().start].ends_with(near));
             })
@@ -957,14 +960,14 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.project_mut().chat_mut().agent.history.pop();
             app.sync_transcript();
-            app.find_box.set("Far tide", (6, "Find"), 0, "", cx);
+            app.find.field.set("Far tide", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            app.act(Command::FindNext, w, cx);
-            assert!(app.page_find.busy());
-            app.find_box.set("invisible", (6, "Find"), 0, "", cx);
+            app.act(Command::Find(find::Command::Next), w, cx);
+            assert!(app.find.pages.busy());
+            app.find.field.set("invisible", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            assert!(!app.page_find.busy());
-            app.act(Command::FindNext, w, cx);
+            assert!(!app.find.pages.busy());
+            app.act(Command::Find(find::Command::Next), w, cx);
             let d = app.transcript.raw.borrow();
             (d.scroll, d.range())
         })
@@ -973,19 +976,19 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(
-                app.find_count, "No matches",
+                app.find.count, "No matches",
                 "a hidden URL must not change the page"
             );
             assert_eq!(app.find_pages().unwrap().page, 1);
             let d = app.transcript.raw.borrow();
             assert_eq!((d.scroll, d.range()), position);
             drop(d);
-            app.find_box.set("Far tide", (6, "Find"), 0, "", cx);
+            app.find.field.set("Far tide", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            app.act(Command::FindNext, w, cx);
-            assert!(app.page_find.busy());
-            app.act(Command::CloseFind, w, cx);
-            assert!(!app.page_find.busy());
+            app.act(Command::Find(find::Command::Next), w, cx);
+            assert!(app.find.pages.busy());
+            app.act(Command::Find(find::Command::Close), w, cx);
+            assert!(!app.find.pages.busy());
 
             app.act(Command::Latest, w, cx);
         })

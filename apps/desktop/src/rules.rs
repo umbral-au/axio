@@ -1,21 +1,149 @@
-//! Which commands are exceptions to what happens before every command: the list,
-//! the page and Find close, the text field clears and a spoken reply stops.
+//! What happens to the things that are open when a command comes: the list, the
+//! page and Find close, the text field clears and a spoken reply goes on. Here is
+//! what each command does differently.
+use crate::keys::Region;
 use crate::project::Dock;
-use crate::{Command, keys, picker};
+use crate::{Axio, Command, page, picker};
 
-/// What happens to a page that covers the rest when a command needs that rest.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Covered {
-    /// The page closes and the command runs.
-    Runs,
+/// The defaults are what most commands do.
+#[derive(Default)]
+pub struct Rules {
+    pub list: OnList,
+    pub page: OnPage,
+    #[cfg(any(test, feature = "voice-local"))]
+    pub stops_reply: bool,
+    pub before: Before,
+    pub keeps_find: bool,
+    pub field: OnField,
+    pub keeps_manage: bool,
+    /// Goes somewhere else in the files, so Back returns from there.
+    pub records_place: bool,
+    /// Can show a file again that changed meanwhile.
+    pub reveals_editor: bool,
+    /// The second click of a double click does not count. Another button can be
+    /// in the same place by then.
+    pub once: bool,
+}
+
+#[derive(Default, PartialEq)]
+pub enum OnList {
+    #[default]
+    Closes,
+    /// The list closes, and that is all the command does.
+    Ends,
+    Stays,
+    /// Settings stay open and show the change.
+    Refreshes,
+}
+
+/// A page covers the chat and the panes.
+#[derive(Default)]
+pub enum OnPage {
+    #[default]
+    Closes,
     /// The page closes, and that is all the command does.
     Ends,
     /// The page closes and this region gets the keyboard instead.
-    Focuses(keys::Region),
+    Focuses(Region),
+    Stays,
+}
+
+/// What ends before the command runs.
+#[derive(Default, PartialEq)]
+pub enum Before {
+    /// Dictation, Find, the text field, the menu of the chats and the last message.
+    #[default]
+    All,
+    Dictation,
+    Nothing,
+}
+
+#[derive(Default)]
+pub enum OnField {
+    #[default]
+    Clears,
+    /// It clears, but the search in it goes on until the command is done.
+    KeepsSearch,
+    Stays,
+}
+
+/// What is open, as far as a rule asks for it.
+pub struct Open {
+    pub settings: bool,
+    pub project: usize,
+    pub dock: Option<Dock>,
+    pub terminal: bool,
+    /// Find looks through the text of a terminal.
+    pub reader: bool,
+    pub editing: bool,
+    pub review: bool,
+}
+
+impl Open {
+    pub fn now(app: &Axio) -> Self {
+        let project = app.project();
+        Self {
+            settings: app.picker.as_ref().is_some_and(|p| p.settings),
+            project: app.index,
+            dock: project.dock,
+            terminal: app.work().panel,
+            reader: app.find.output.is_some(),
+            editing: project.editing(),
+            review: project.review,
+        }
+    }
+}
+
+impl Command {
+    pub fn rules(&self, open: &Open) -> Rules {
+        if let Some(own) = self.of() {
+            return own.rules(open);
+        }
+        let refreshes = open.settings && keeps_settings(self);
+        let words = keeps_words(self);
+        Rules {
+            list: if refreshes {
+                OnList::Refreshes
+            } else if words || self.changes_text_size() || keeps_list(self) {
+                OnList::Stays
+            } else if matches!(self, Command::CancelField | Command::Close) {
+                OnList::Ends
+            } else {
+                OnList::Closes
+            },
+            page: if refreshes || words || page::keeps_page(self, open.project) {
+                OnPage::Stays
+            } else {
+                uncovers(self, open)
+            },
+            #[cfg(any(test, feature = "voice-local"))]
+            stops_reply: stops_reply(self),
+            before: if quiet(self) {
+                Before::Nothing
+            } else {
+                Before::All
+            },
+            keeps_find: keeps_find(self, open),
+            field: if keeps_field(self) {
+                OnField::Stays
+            } else if matches!(self, Command::Chat(..) | Command::Restore(..)) {
+                OnField::KeepsSearch
+            } else {
+                OnField::Clears
+            },
+            keeps_manage: matches!(self, Command::Manage | Command::Pin),
+            records_place: records_place(self),
+            reveals_editor: matches!(
+                self,
+                Command::Editor | Command::FocusFile | Command::CloseFile
+            ),
+            once: once(self),
+        }
+    }
 }
 
 /// Settings stay open to show the change, and so does a page below them.
-pub fn keeps_settings(cmd: &Command) -> bool {
+fn keeps_settings(cmd: &Command) -> bool {
     match cmd {
         Command::ToggleWrap | Command::ToggleAttention | Command::Notify(_) => true,
         #[cfg(unix)]
@@ -28,7 +156,7 @@ pub fn keeps_settings(cmd: &Command) -> bool {
 }
 
 /// These work on the list of dictation words, which stays with a page below it.
-pub fn keeps_words(cmd: &Command) -> bool {
+fn keeps_words(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::DictationWords
@@ -39,7 +167,7 @@ pub fn keeps_words(cmd: &Command) -> bool {
 }
 
 /// These open another list, work on this one or close it themselves.
-pub fn keeps_list(cmd: &Command) -> bool {
+fn keeps_list(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::Commands
@@ -59,8 +187,6 @@ pub fn keeps_list(cmd: &Command) -> bool {
             | Command::FollowUps
             | Command::MoveDraft
             | Command::MoveDraftTo(_)
-            | Command::MatchCase
-            | Command::WholeWord
             | Command::ProjectEdit(_)
             | Command::RemoveFollowUp(_)
             | Command::SwitchWorktree
@@ -75,44 +201,35 @@ pub fn keeps_list(cmd: &Command) -> bool {
             | Command::QuickOpen
             | Command::InsertPath
             | Command::PlacePath(_)
-            | Command::ProjectSearch
             | Command::ActivityList
             | Command::ActivityFilter(_)
     )
 }
 
-/// With a list open, these close it and do nothing else.
-pub fn only_closes(cmd: &Command) -> bool {
-    matches!(cmd, Command::CancelField | Command::Close)
-}
-
-/// `dock` and `panel` are the side pane and the terminal that the page covers.
-pub fn uncovers(cmd: &Command, dock: Option<Dock>, panel: bool) -> Covered {
+fn uncovers(cmd: &Command, open: &Open) -> OnPage {
     match cmd {
-        Command::Close | Command::Ask | Command::CloseFile => Covered::Ends,
-        Command::Terminal if panel => Covered::Focuses(keys::Region::Terminal),
-        Command::Files if dock == Some(Dock::Files) => Covered::Focuses(keys::Region::Dock),
-        Command::Changes if dock == Some(Dock::Changes) => Covered::Focuses(keys::Region::Dock),
-        _ => Covered::Runs,
+        Command::Close | Command::Ask | Command::CloseFile => OnPage::Ends,
+        Command::Terminal if open.terminal => OnPage::Focuses(Region::Terminal),
+        Command::Files if open.dock == Some(Dock::Files) => OnPage::Focuses(Region::Dock),
+        Command::Changes if open.dock == Some(Dock::Changes) => OnPage::Focuses(Region::Dock),
+        _ => OnPage::Closes,
     }
 }
 
-/// These leave everything as it is.
-pub fn quiet(cmd: &Command) -> bool {
-    cmd.changes_text_size() || matches!(cmd, Command::MatchCase | Command::WholeWord)
-}
-
-/// These handle the spoken reply and the recording themselves.
-#[cfg(feature = "voice-local")]
-pub fn own_voice(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::ToggleReplies | Command::StartConversation | Command::SpeakNow
-    )
+/// The first ones leave everything as it is. The others handle the spoken reply
+/// and the recording themselves.
+fn quiet(cmd: &Command) -> bool {
+    cmd.changes_text_size()
+        || match cmd {
+            Command::Voice(_) => true,
+            #[cfg(feature = "voice-local")]
+            Command::ToggleReplies | Command::StartConversation | Command::SpeakNow => true,
+            _ => false,
+        }
 }
 
 #[cfg(any(test, feature = "voice-local"))]
-pub fn stops_reply(cmd: &Command) -> bool {
+fn stops_reply(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::Chat(..)
@@ -135,32 +252,17 @@ pub fn stops_reply(cmd: &Command) -> bool {
     )
 }
 
-/// These belong to Find itself.
-pub fn is_find(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::FindOutput
-            | Command::SelectOutput
-            | Command::ShowReplace
-            | Command::ReplaceOne
-            | Command::ReplaceAll
-            | Command::ShowFind
-            | Command::FindSelection
-            | Command::FindNext
-            | Command::FindPrevious
-            | Command::CloseFind
-    )
-}
-
-/// `reader` is the text of a terminal, `editing` a file that is not in `review`.
-pub fn keeps_find(cmd: &Command, reader: bool, editing: bool, review: bool) -> bool {
-    matches!(cmd, Command::Sidebar | Command::EditLines(..))
-        || (matches!(cmd, Command::AddOutput(_) | Command::OpenOutput(_)) && reader)
-        || (matches!(cmd, Command::Save | Command::SaveAll) && editing && !review)
+fn keeps_find(cmd: &Command, open: &Open) -> bool {
+    match cmd {
+        Command::Sidebar | Command::EditLines(..) => true,
+        Command::AddOutput(_) | Command::OpenOutput(_) => open.reader,
+        Command::Save | Command::SaveAll => open.editing && !open.review,
+        _ => false,
+    }
 }
 
 /// These use what the text field in the sidebar holds.
-pub fn keeps_field(cmd: &Command) -> bool {
+fn keeps_field(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::Ask
@@ -174,17 +276,7 @@ pub fn keeps_field(cmd: &Command) -> bool {
     )
 }
 
-/// These clear the field, but the search in it goes on until they are done.
-pub fn keeps_search(cmd: &Command) -> bool {
-    matches!(cmd, Command::Chat(..) | Command::Restore(..))
-}
-
-pub fn keeps_manage(cmd: &Command) -> bool {
-    matches!(cmd, Command::Manage | Command::Pin)
-}
-
-/// These go somewhere else in the files, so Back returns from there.
-pub fn records_place(cmd: &Command) -> bool {
+fn records_place(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::File(_)
@@ -196,23 +288,10 @@ pub fn records_place(cmd: &Command) -> bool {
             | Command::JumpToSymbol(_)
             | Command::CreateFile(..)
             | Command::OpenChange(..)
-            | Command::OpenHit(_)
-            | Command::NextResult
-            | Command::PreviousResult
     )
 }
 
-/// These can show a file again that changed meanwhile.
-pub fn reveals_editor(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::Editor | Command::FocusFile | Command::CloseFile
-    )
-}
-
-/// The second click of a double click does not count for these. Another button
-/// can be in the same place by then.
-pub fn once(cmd: &Command) -> bool {
+fn once(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::DecideAction(..)

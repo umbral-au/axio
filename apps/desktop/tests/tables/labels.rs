@@ -5,6 +5,7 @@
 //! what the label means now and, for a command that carries data, one of it.
 use crate::picker::{Filter, branches::Purpose, search::replace::Action as Edit, setup::Act};
 use crate::{Command, changes::Scope, notify::Kind, project::lines, turn_files};
+use crate::{commits, find, search};
 #[cfg(test)]
 use sample::*;
 
@@ -46,10 +47,10 @@ labels! {
     "DropPaths" [Command::DropPaths(_)] => Command::DropPaths(vec![]);
     "AddPicture" [Command::AddPicture];
     "RemovePicture" [Command::RemovePicture(_)] => Command::RemovePicture(String::new());
-    "ProjectSearch" [Command::ProjectSearch];
-    "NextResult" [Command::NextResult];
-    "PreviousResult" [Command::PreviousResult];
-    "OpenHit" [Command::OpenHit(_)] => Command::OpenHit(hit());
+    "ProjectSearch" [Command::ProjectSearch(search::Command::Open)];
+    "NextResult" [Command::ProjectSearch(search::Command::Next)];
+    "PreviousResult" [Command::ProjectSearch(search::Command::Previous)];
+    "OpenHit" [Command::ProjectSearch(search::Command::Hit(_))] => Command::ProjectSearch(search::Command::Hit(hit()));
     "ProjectEdit.Start" [Command::ProjectEdit(Edit::Start(_))] => Command::ProjectEdit(Edit::Start(Arc::new(Location::sample())));
     "ProjectEdit.Toggle" [Command::ProjectEdit(Edit::Toggle(..))] => Command::ProjectEdit(Edit::Toggle(Arc::default(), 0));
     "ProjectEdit.All" [Command::ProjectEdit(Edit::All(_))] => Command::ProjectEdit(Edit::All(Arc::default()));
@@ -77,8 +78,8 @@ labels! {
     "SetUpAct.Leave" [Command::SetUpAct(Act::Leave)];
     "Branches.NewTask" [Command::Branches(Purpose::NewTask)];
     "Branches.Compare" [Command::Branches(Purpose::Compare)];
-    "Branches.History" [Command::Branches(Purpose::History)];
-    "PickBase" [Command::PickBase(_)] => Command::PickBase(Arc::new(Choice::sample()));
+    "Branches.History" [Command::Commits(commits::Command::Open)];
+    "PickBase" [Command::PickBase(_) | Command::Commits(commits::Command::Pick(_))] => Command::PickBase(Arc::new(Choice::sample()));
     "IndexFile" [Command::IndexFile(_)] => Command::IndexFile(Arc::new(IndexTarget::sample()));
     "CommitStaged" [Command::CommitStaged];
     "ReviewCommit" [Command::ReviewCommit(_)] => Command::ReviewCommit(String::new());
@@ -117,22 +118,22 @@ labels! {
     #[cfg(feature = "voice-local")] "ToggleReplies" [Command::ToggleReplies];
     #[cfg(feature = "voice-local")] "StartConversation" [Command::StartConversation];
     #[cfg(feature = "voice-local")] "SpeakNow" [Command::SpeakNow];
-    "FindOutput" [Command::FindOutput];
-    "SelectOutput" [Command::SelectOutput];
-    "ShowReplace" [Command::ShowReplace];
-    "ReplaceOne" [Command::ReplaceOne];
-    "ReplaceAll" [Command::ReplaceAll];
-    "ShowFind" [Command::ShowFind];
-    "MatchCase" [Command::MatchCase];
-    "WholeWord" [Command::WholeWord];
-    "FindSelection" [Command::FindSelection];
+    "FindOutput" [Command::Find(find::Command::Output)];
+    "SelectOutput" [Command::Find(find::Command::SelectOutput)];
+    "ShowReplace" [Command::Find(find::Command::ShowReplace)];
+    "ReplaceOne" [Command::Find(find::Command::ReplaceOne)];
+    "ReplaceAll" [Command::Find(find::Command::ReplaceAll)];
+    "ShowFind" [Command::Find(find::Command::Show)];
+    "MatchCase" [Command::Find(find::Command::MatchCase)];
+    "WholeWord" [Command::Find(find::Command::WholeWord)];
+    "FindSelection" [Command::Find(find::Command::Selection)];
     "EditLines.Up" [Command::EditLines(lines::Action::Up, _)] => Command::EditLines(lines::Action::Up, lines());
     "EditLines.Down" [Command::EditLines(lines::Action::Down, _)] => Command::EditLines(lines::Action::Down, lines());
     "EditLines.Duplicate" [Command::EditLines(lines::Action::Duplicate, _)] => Command::EditLines(lines::Action::Duplicate, lines());
     "EditLines.Comment" [Command::EditLines(lines::Action::Comment, _)] => Command::EditLines(lines::Action::Comment, lines());
-    "FindNext" [Command::FindNext];
-    "FindPrevious" [Command::FindPrevious];
-    "CloseFind" [Command::CloseFind];
+    "FindNext" [Command::Find(find::Command::Next)];
+    "FindPrevious" [Command::Find(find::Command::Previous)];
+    "CloseFind" [Command::Find(find::Command::Close)];
     "Pick" [Command::Pick];
     "Terminal" [Command::Terminal];
     "TallerTerminal" [Command::TallerTerminal];
@@ -290,9 +291,10 @@ mod sample {
     pub(super) use crate::changes::{CommentTarget, PageTarget, PatchTarget, pull_request};
     pub(super) use crate::drafts::recent;
     pub(super) use crate::picker::branches::Choice;
-    pub(super) use crate::picker::search::{Location, replace::Batch};
+    pub(super) use crate::picker::search::replace::Batch;
     pub(super) use crate::picker::worktrees::Destination;
     pub(super) use crate::picker::{DraftTarget, SymbolJump, setup};
+    pub(super) use crate::search::Location;
     pub(super) use crate::work::OutputTarget;
     pub(super) use crate::{choice, dictate, project, saved, voice};
     pub(super) use std::sync::Arc;
@@ -325,8 +327,8 @@ mod sample {
         }
     }
 
-    pub fn hit() -> crate::picker::search::Hit {
-        crate::picker::search::Hit {
+    pub fn hit() -> crate::search::Hit {
+        crate::search::Hit {
             at: Arc::new(Location::sample()),
             preview: String::new(),
         }

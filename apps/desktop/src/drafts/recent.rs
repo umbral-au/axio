@@ -354,7 +354,7 @@ impl Axio {
                         && !app.covered()
                         && app.input.is_none()
                         && !app.archived
-                        && app.find.is_none()
+                        && app.find.surface.is_none()
                         && (own || app.editor.text().is_empty()));
                 if visible && own {
                     app.capture_prompt();

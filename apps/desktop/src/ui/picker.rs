@@ -1,4 +1,5 @@
 use super::*;
+use crate::picker::Place;
 use crate::picker::setup::{Act, Change, SetUp};
 use crate::state::{self, State};
 
@@ -35,10 +36,10 @@ fn activity(chat: &project::Chat) -> Row {
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
-        if picker.queue {
+        if let Some(list) = picker.list() {
+            list.keys()
+        } else if picker.queue {
             "Picker FollowUps"
-        } else if picker.project_search {
-            "Picker ProjectFind"
         } else if picker.inserting_path() || picker.moving_draft {
             "Picker DraftPicker"
         } else {
@@ -47,6 +48,9 @@ impl Axio {
     }
 
     pub(crate) fn picker_title(&self, picker: &crate::picker::Picker) -> String {
+        if let Some(list) = picker.list() {
+            return list.title(self).into_owned();
+        }
         let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
         let set_up_title = set_up.map(|s| s.title());
         let title = if let Some(title) = &set_up_title {
@@ -92,8 +96,6 @@ impl Axio {
             "Keyboard shortcuts"
         } else if picker.settings {
             "Settings"
-        } else if picker.project_search {
-            "Find in project"
         } else if picker.activity.is_some() {
             "Agent activity"
         } else if picker.inserting_path() {
@@ -107,6 +109,7 @@ impl Axio {
     }
 
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
+        let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
             _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
                 String::new()
@@ -122,13 +125,7 @@ impl Axio {
                 "Preview when ready…".to_owned()
             }
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
-            _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
-            _ if picker.project_search && self.field.text().is_empty() => String::new(),
-            _ if picker.branches == Some(crate::picker::branches::Purpose::History)
-                && picker.loading.is_some() =>
-            {
-                "Reading commits…".into()
-            }
+            _ if let Some(own) = &own => own.to_string(),
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
             }
@@ -162,7 +159,9 @@ impl Axio {
     }
 
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
-        if picker.go_to.is_some() {
+        if let Some(list) = picker.list() {
+            list.nothing(picker, self)
+        } else if picker.go_to.is_some() {
             if crate::picker::line_column(&self.field.text()).is_some() {
                 "That line or column is outside this file."
             } else {
@@ -176,8 +175,6 @@ impl Axio {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
             "Name the new branch. Git will use the same name for a folder beside this project."
-        } else if picker.branches == Some(crate::picker::branches::Purpose::History) {
-            "No match in the most recent 100 commits. Search by title, date or ID."
         } else if picker.branches.is_some() && picker.entries.is_empty() {
             "No local branches yet. Make a commit first."
         } else if picker.setup.is_some() && self.field.text().trim().is_empty() {
@@ -201,10 +198,6 @@ impl Axio {
                     "Enter a new name, or a project path in an existing folder."
                 }
             }
-        } else if picker.project_search && self.field.text().is_empty() {
-            "Search visible files and unsaved edits in this project."
-        } else if picker.project_search {
-            "Try another phrase on one line, up to 1 KiB."
         } else if picker.moving_draft && picker.entries.is_empty() {
             "Open another idle chat with an empty prompt in this project."
         } else if picker.queue && picker.entries.is_empty() {
@@ -323,8 +316,9 @@ impl Axio {
         let revision = self.field.revision();
         for (n, i) in picker.matches.iter().enumerate() {
             let e = &picker.entries[*i];
-            let (dir, title) = if let Command::OpenHit(hit) = &e.command {
-                (hit.at.path.as_str(), hit.preview.as_str())
+            let own = picker.list().map(|list| list.look(e));
+            let (dir, title) = if let Some(own) = &own {
+                (own.folder, own.title)
             } else if let Command::VisitWorktree(at) | Command::ReviewRemoval(at) = &e.command {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
             } else if let Command::Resume(entry) = &e.command
@@ -351,8 +345,8 @@ impl Axio {
             let activity = chat.map(activity);
             let mut state = None;
             let mut heard = None;
-            let hint = if let Command::OpenHit(hit) = &e.command {
-                format!("Line {}", hit.at.line)
+            let hint = if let Some(own) = &own {
+                own.hint.to_string()
             } else if let Some(row) = activity {
                 state = row.state;
                 if state.is_none() && row.detail.is_empty() {
@@ -376,7 +370,6 @@ impl Axio {
                 | Command::File(_)
                 | Command::InsertPath
                 | Command::PlacePath(_)
-                | Command::OpenHit(_)
                 | Command::FocusFile => Icon::File,
                 Command::SwitchWorktree
                 | Command::VisitWorktree(_)
@@ -434,7 +427,7 @@ impl Axio {
                 Command::Rename | Command::MoveFile | Command::MoveTo(..) => Icon::Pen,
                 Command::Changes | Command::ChangedLines | Command::OpenChange(..) => Icon::Diff,
                 Command::Archived | Command::ChatOrganization => Icon::Archive,
-                _ => Icon::Search,
+                _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();
             results = results.child(
@@ -486,6 +479,10 @@ impl Axio {
                     }),
             );
         }
+        let add = |place, to, cx: &mut Context<Self>| match picker.list() {
+            Some(list) => list.add(place, to, self, cx),
+            None => to,
+        };
         let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
         let (other, shortcut, cmd) = if picker.files {
             (
@@ -541,7 +538,7 @@ impl Axio {
                                     && picker.branches.is_none()
                                     && !picker.queue
                                     && !picker.moving_draft
-                                    && !picker.project_search,
+                                    && picker.list().is_none_or(|list| list.leads_on()),
                                 |s| {
                                     s.child(
                                         button("mode", other, Icon::Search, cmd, cx)
@@ -579,14 +576,7 @@ impl Axio {
                                     .key_context(Self::picker_keys(picker))
                                     .child(self.field.view.clone()),
                             )
-                            .when(picker.project_search, |r| {
-                                let r = search_filters(r, picker.search_options, true, cx);
-                                #[cfg(feature = "navigation-trial")]
-                                let r = r.on_children_prepainted(|items, w, _| {
-                                    runner::measure_find(items, 1, w)
-                                });
-                                r
-                            }),
+                            .map(|r| add(Place::Field, r, cx)),
                     )
                     .when(picker.moving_draft && !picker.entries.is_empty(), |s| {
                         s.child(
@@ -626,15 +616,7 @@ impl Axio {
                             muted(hint).when(error.is_some(), |s| s.text_color(STATUS_WARNING_FG)),
                         )
                     })
-                    .when_some(picker.replace_error, |s, msg| {
-                        s.child(muted(msg).text_color(STATUS_WARNING_FG))
-                    })
-                    .when(picker.outdated, |s| {
-                        s.child(
-                            muted("That result changed. Choose a line from the new search.")
-                                .text_color(STATUS_WARNING_FG),
-                        )
-                    })
+                    .map(|s| add(Place::Note, s, cx))
                     .when_some(picker.activity, |s, active| {
                         use crate::picker::Filter;
                         let mut filters = row().gap(px(4.)).flex_shrink_0().flex_wrap();
@@ -704,18 +686,7 @@ impl Axio {
                                         "Esc  Cancel"
                                     }))
                                     .child(div().flex_1())
-                                    .when(picker.project_search, |s| {
-                                        s.child(
-                                            button(
-                                                "project-quick-open",
-                                                "Quick open",
-                                                Icon::Search,
-                                                Command::QuickOpen,
-                                                cx,
-                                            )
-                                            .child(muted(keys::hint("⌘P", "Ctrl+P"))),
-                                        )
-                                    })
+                                    .map(|s| add(Place::Foot, s, cx))
                                     .when_some(picker.prioritize(), |s, cmd| {
                                         s.child(
                                             button("make-next", "Make next", Icon::Up, cmd, cx)
