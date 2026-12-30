@@ -1,6 +1,6 @@
+use super::super::{drive, list, same};
 use super::*;
-use crate::changes::git_command;
-use crate::changes::worktrees::{drive, list, same};
+use axio_git::run::git_command;
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -484,7 +484,7 @@ fn only_the_first_names_show_and_none_can_hide_what_it_is() {
         staged(&["a\nb", "c\u{1b}[31m", "\u{202e}txt.exe", &long]);
         let line = line(&f);
         assert!(
-            !line.contains(crate::agent::review_text::hidden),
+            !line.contains(axio_protocol::review_text::hidden),
             "{line:?}"
         );
         assert!(line.len() < 300, "{line}");
@@ -710,9 +710,10 @@ fn a_removal_that_is_killed() {
 #[cfg(unix)]
 fn killed(f: &Fixture, step: Step) {
     use std::os::unix::process::ExitStatusExt;
-    let name = "changes::worktrees::remove::tests::a_removal_that_is_killed";
+    let (_, here) = module_path!().split_once("::").unwrap();
+    let name = format!("{here}::a_removal_that_is_killed");
     let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--test-threads=1"])
+        .args(["--exact", &name, "--test-threads=1"])
         .env(VICTIM, format!("{step:?} {}", f.main().display()))
         .output()
         .unwrap();

@@ -9,8 +9,9 @@ use super::{
     BRANCH, FAILED, OUTPUT, Place, Worktree, absent, folder, key, network, repository, same, scan,
     verify, visible,
 };
-use crate::changes::{LISTING, TIME, git, line};
 pub(super) use axio_files::identity::{identity, number};
+use axio_git::changes::LISTING;
+use axio_git::run::{TIME, git, line};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -332,7 +333,7 @@ fn portable(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-        && crate::disk::windows_name(name)
+        && axio_files::disk::windows_name(name)
         && !name.contains("..")
         && !lower.ends_with(".lock")
         && lower != "head"
@@ -457,7 +458,7 @@ pub(crate) use tests::{Fixture, fixture};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::changes::git_command;
+    use axio_git::run::git_command;
     use std::fs;
 
     pub(crate) struct Fixture(pub(crate) PathBuf);

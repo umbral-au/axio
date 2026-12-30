@@ -9,12 +9,11 @@ pub mod remove;
 pub mod setup;
 pub mod task;
 pub mod trash;
-pub(crate) use super::link::{PATH, network};
-use super::link::{absent, backlink, drive, made_for};
-pub(crate) use super::storage::Place;
-use super::storage::{FOREIGN, NETWORK, key};
-pub use super::storage::{same, within};
-use super::{Run, TIME, git};
+pub use axio_git::changes::link::{PATH, network};
+use axio_git::changes::link::{absent, backlink, drive, made_for};
+use axio_git::changes::storage::{FOREIGN, NETWORK, key};
+pub use axio_git::changes::storage::{Place, same, within};
+use axio_git::run::{Run, TIME, git};
 use std::io::ErrorKind;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::time::Instant;
@@ -22,7 +21,7 @@ use std::time::Instant;
 const SHOWN: usize = 128;
 const OUTPUT: usize = 1024 * 1024;
 
-pub(crate) const BRANCH: usize = 1024;
+pub const BRANCH: usize = 1024;
 
 const TOP: &str = "Open the top folder of a Git working tree to see its worktrees.";
 
@@ -79,7 +78,7 @@ fn registered(root: &Path, selected: &Worktree) -> Result<PathBuf, &'static str>
     let real = path
         .symlink_metadata()
         .ok()
-        .filter(|m| m.is_dir() && crate::disk::plain(m))
+        .filter(|m| m.is_dir() && axio_files::disk::plain(m))
         .and_then(|_| path.canonicalize().ok())
         .filter(|real| same(real, path))
         .ok_or("This worktree folder is missing or linked to another place.")?;
@@ -277,7 +276,7 @@ fn folder(path: &[u8]) -> Option<PathBuf> {
     let path = &drive(path)?;
     let plain = |name: &str| {
         #[cfg(windows)]
-        if !crate::disk::windows_name(name) {
+        if !axio_files::disk::windows_name(name) {
             return false;
         }
         !matches!(name, "" | "." | "..")
@@ -287,7 +286,7 @@ fn folder(path: &[u8]) -> Option<PathBuf> {
 }
 
 fn visible(text: &str) -> bool {
-    crate::agent::review_text::visible(text, false)
+    axio_protocol::review_text::visible(text, false)
 }
 
 #[cfg(test)]
@@ -330,7 +329,7 @@ mod tests {
             self.0.join("main")
         }
         fn git(&self, folder: &str, args: &[&str]) {
-            let out = crate::changes::git_command()
+            let out = axio_git::run::git_command()
                 .current_dir(self.0.join(folder))
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .args(["-c", "user.name=Test", "-c", "commit.gpgsign=false"])

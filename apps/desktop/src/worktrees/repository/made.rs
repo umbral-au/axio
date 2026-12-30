@@ -3,7 +3,7 @@
 //! again, something else can stand in its place.
 use super::task::{OwnSettings, SETTINGS, differ, number, own_settings, text};
 use super::{Place, Worktree, registered, repository, same, scan, setup};
-use crate::changes::TIME;
+use axio_git::run::TIME;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
@@ -19,7 +19,7 @@ const HOME_RULES: &str = "This project’s own Axio settings changed after you a
 pub(super) type Mark = ((u64, u64), Option<SystemTime>);
 
 pub(super) fn mark(folder: &Path) -> Option<Mark> {
-    of(&crate::disk::read(folder).ok()?)
+    of(&axio_files::disk::read(folder).ok()?)
 }
 
 fn of(folder: &File) -> Option<Mark> {
@@ -75,7 +75,7 @@ impl Made {
 
     /// Opens the folder, if its path still leads to the one that Axio made.
     pub fn open(&self) -> Result<File, &'static str> {
-        let folder = crate::disk::read(&self.folder).ok();
+        let folder = axio_files::disk::read(&self.folder).ok();
         let folder = folder.filter(|there| of(there).is_some_and(|mark| self.stands_in(mark)));
         folder.ok_or(REPLACED)
     }
@@ -141,7 +141,7 @@ mod tests {
         let main = repo.0.join("two words").join("main");
         let make = |name: &str| create(&prepare(&main, name, "").unwrap()).unwrap();
         let git = |folder: &Path, args: &[&str]| {
-            let mut git = crate::changes::git_command();
+            let mut git = axio_git::run::git_command();
             let id = [
                 "-c",
                 "user.name=Test",

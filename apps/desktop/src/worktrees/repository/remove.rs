@@ -20,7 +20,7 @@ use super::{
     BRANCH, FOREIGN, Place, Worktree, absent, aside, drive, main_of, quoted, record, registered,
     repository, same, within,
 };
-use crate::changes::{Run, TIME, git, line};
+use axio_git::run::{Run, TIME, git, line};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
@@ -1044,7 +1044,10 @@ impl Look<'_> {
         if !file.regular || !meta.is_file() || meta.len() != file.bytes {
             return Ok(false);
         }
-        let (Ok(mut a), Ok(mut b)) = (crate::disk::read(&here), crate::disk::read(&there)) else {
+        let (Ok(mut a), Ok(mut b)) = (
+            axio_files::disk::read(&here),
+            axio_files::disk::read(&there),
+        ) else {
             return Ok(false);
         };
         let (mut one, mut two) = (vec![0; 128 * 1024], vec![0; 128 * 1024]);
@@ -1143,7 +1146,7 @@ impl Look<'_> {
             "rebase-apply/autostash",
         ] {
             let mut id = String::new();
-            let read = crate::disk::read(&admin.join(file))
+            let read = axio_files::disk::read(&admin.join(file))
                 .and_then(|file| file.take(80).read_to_string(&mut id));
             let id = id.trim();
             if read.is_ok()
@@ -1304,7 +1307,7 @@ fn walk(
                 return Err(SLOW);
             }
             let path = folder.join(name);
-            if meta.is_dir() && crate::disk::plain(&meta) {
+            if meta.is_dir() && axio_files::disk::plain(&meta) {
                 if disk(&meta) != home {
                     return Err(MOUNT);
                 }
@@ -1320,7 +1323,7 @@ fn walk(
                 path,
                 bytes: meta.len(),
                 regular: meta.is_file(),
-                link: !crate::disk::plain(&meta),
+                link: !axio_files::disk::plain(&meta),
                 #[cfg(unix)]
                 runs: Some(meta.mode() & 0o100 != 0),
                 #[cfg(windows)]
@@ -1349,7 +1352,7 @@ fn again(root: &Path, folder: &Path) -> bool {
         });
     }
     let mut head = Vec::new();
-    crate::disk::read(&root.join(folder).join("CACHEDIR.TAG"))
+    axio_files::disk::read(&root.join(folder).join("CACHEDIR.TAG"))
         .and_then(|file| file.take(TAG.len() as u64).read_to_end(&mut head))
         .is_ok_and(|_| head == TAG)
 }
@@ -1408,7 +1411,7 @@ fn written(name: &[u8]) -> String {
         for c in part.valid().chars() {
             match c {
                 '\\' if cfg!(unix) => text.push_str(r"\\"),
-                c if crate::agent::review_text::hidden(c) => text.extend(c.escape_default()),
+                c if axio_protocol::review_text::hidden(c) => text.extend(c.escape_default()),
                 c => text.push(c),
             }
         }

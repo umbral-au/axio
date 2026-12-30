@@ -1,7 +1,7 @@
 //! A worktree whose folder is there: it goes to the Trash, and then its record
 //! goes as the tests beside this one show.
+use super::super::super::remove;
 use super::*;
-use crate::changes::worktrees::remove;
 
 /// A fixture whose folder `fix` stays where it is until it is removed.
 pub struct Folder(Fixture);
