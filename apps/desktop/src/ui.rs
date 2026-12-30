@@ -5,7 +5,9 @@ pub(crate) use browse::Browser;
 mod buttons;
 mod changes_view;
 mod dock;
+mod head;
 mod icons;
+mod messages;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
@@ -21,6 +23,7 @@ use gpui::{
     canvas, div, rgb,
 };
 pub(crate) use icons::{Icon, icon};
+use messages::Said;
 use parts::diff_colors;
 pub(crate) use parts::{column, dot, drag, input, mark, mono_family, muted, name, row};
 #[cfg(test)]
@@ -44,11 +47,6 @@ fn in_front(window: &Window) -> bool {
     #[cfg(not(feature = "window-trial"))]
     let front = Window::is_window_active;
     front(window)
-}
-
-struct Said {
-    problem: Option<Stateful<Div>>,
-    notice: Option<Stateful<Div>>,
 }
 
 // The empty conversation has a title and a hint, plus a mark on tall layouts.
@@ -93,56 +91,6 @@ fn only_matching_filenames_need_their_distinguishing_parent_folders() {
 }
 
 impl Axio {
-    fn head(&self, height: gpui::Pixels, cx: &mut Context<Self>) -> Div {
-        row()
-            .flex_shrink_0()
-            .h(height)
-            .border_b_1()
-            .border_color(BORDER_SUBTLE)
-            .px(px(11.))
-            .gap(px(4.))
-            .when(!self.layout.sidebar, |h| {
-                h.pl(px(82.)).child(
-                    button("reopen", "", Icon::Sidebar, Command::Sidebar, cx)
-                        .aria_label("Show sidebar"),
-                )
-            })
-    }
-
-    fn page_head(&self, open: &page::Open, height: gpui::Pixels, cx: &mut Context<Self>) -> Div {
-        let title = open.page.title();
-        self.head(height, cx)
-            .child(
-                drag().pl(px(6.)).child(
-                    div()
-                        .id("page-title")
-                        .role(Role::Heading)
-                        .aria_level(1)
-                        .aria_label(title)
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                ),
-            )
-            .child(match open.page {
-                Page::Activity => button(
-                    "page-search",
-                    "Search…",
-                    Icon::Search,
-                    Command::Activity(crate::activity::Command::Filter(
-                        crate::activity::Filter::All,
-                    )),
-                    cx,
-                )
-                .aria_label("Search and filter activity"),
-            })
-            .child(
-                button("page-close", "", Icon::Close, Command::Close, cx)
-                    .aria_label(format!("Close {title}")),
-            )
-    }
-
     fn draft(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.project();
         let action = if self.index == 0 {
@@ -992,89 +940,6 @@ impl Axio {
         {
             false
         }
-    }
-
-    /// What Axio last did and what it could not do. `near` puts them beside
-    /// the composer. Both places take the height that `fit` counts, so the gap
-    /// to the composer comes out of the padding.
-    fn messages(&self, fit: &Fit, near: bool, cx: &mut Context<Self>) -> Said {
-        let gap = |pad: gpui::Pixels| {
-            if near { (pad * 2.).min(px(6.)) } else { px(0.) }
-        };
-        let text = || {
-            div()
-                .id("notice-text")
-                .role(Role::Status)
-                .aria_label(self.notice.text.clone())
-                .overflow_y_scroll()
-                .bg(STATUS_INFO_BG)
-                .child(self.notice.text.clone())
-        };
-        let problem = self.notice.problem.as_ref().map(|problem| {
-            let gap = gap(fit.problem_pad);
-            row()
-                .id("error")
-                .role(Role::Alert)
-                .flex_shrink_0()
-                .pl(px(if near { 12. } else { 18. }))
-                .pr(px(8.))
-                .py(fit.problem_pad - gap / 2.)
-                .mb(gap)
-                .gap(px(10.))
-                .bg(STATUS_DANGER_BG)
-                .border_color(STATUS_DANGER_FG)
-                .map(|s| {
-                    if near {
-                        s.border_1().rounded(px(9.))
-                    } else {
-                        s.border_t_1()
-                    }
-                })
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .id("error-text")
-                        .max_h(fit.problem)
-                        .overflow_y_scroll()
-                        .text_color(STATUS_DANGER_FG)
-                        .child(problem.clone()),
-                )
-                .when(fit.beside, |s| {
-                    s.child(text().flex_1().min_w_0().max_h(fit.problem).px(px(8.)))
-                })
-                .child(
-                    button("dismiss", "Dismiss", Icon::Close, Command::Dismiss, cx)
-                        .aria_label("Dismiss error"),
-                )
-        });
-        let notice = (!self.notice.text.is_empty() && !fit.beside).then(|| {
-            let gap = gap(fit.notice_pad);
-            let said = text()
-                .flex_shrink_0()
-                .max_h(fit.notice - gap)
-                .py(fit.notice_pad - gap / 2.)
-                .px(px(if near { 12. } else { 18. }))
-                .when(near, |s| s.rounded(px(9.)));
-            if !self.notice.offers {
-                return said.mb(gap);
-            }
-            row()
-                .id("notice")
-                .flex_shrink_0()
-                .mb(gap)
-                .bg(STATUS_INFO_BG)
-                .when(near, |s| s.rounded(px(9.)))
-                .child(said.flex_1().min_w_0())
-                .child(button(
-                    "choose-notifications",
-                    "Choose…",
-                    None,
-                    Command::Activity(crate::activity::Command::ChooseNotifications),
-                    cx,
-                ))
-        });
-        Said { problem, notice }
     }
 
     fn conversation(
