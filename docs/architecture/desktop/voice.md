@@ -3,7 +3,7 @@
 For the builds and their controls, see [the voice guide](../../../apps/desktop/docs/voice.md).
 
 Local voice setup reads existing configuration and grants without opening
-an input. The speaker uses [rendered dialogue](../../../apps/desktop/src/conversation.rs)
+an input. The speaker uses [rendered dialogue](../../../apps/desktop/src/voice/conversation.rs)
 with a bounded length, skips fenced source and keeps link labels. The
 underlying conversation stays intact. Short playback and the preference
 to wait for a reply to finish can be saved for new windows. Each hands-free session
@@ -22,7 +22,7 @@ dictation can finish as an edit. The Apple adapter stops capture as soon
 as the button or key comes up and waits up to 250 ms for the matching release
 event if the hardware state changed first.
 
-The [dictation key](../../../apps/desktop/src/dictation_key.rs) belongs to the prompt
+The [dictation key](../../../apps/desktop/src/voice/dictation_key.rs) belongs to the prompt
 and the scratchpad and works in every build. A modifier counts only when
 it goes down alone. Any other key ends the hold, also one bound to a
 command, without a message when it was brief. macOS and Windows report
@@ -57,14 +57,14 @@ about Axio, opens no window and uses no network, so another app can use it.
   both match.
 
 Desktop itself opens no connection for this. After the user asks for the
-model, the [store](../../../apps/desktop/src/speech_model.rs) starts the bundled helper, which
+model, the [store](../../../apps/desktop/src/voice/speech_model.rs) starts the bundled helper, which
 [fetches that one address](../../../apps/cli/src/speech_model.rs) over HTTPS and writes it
 to a pipe. A redirect can't leave HTTPS. Stopping the download or closing
 the window ends the helper and removes the part that arrived. One window at
 a time can work on the folder. An address in the helper that differs from
 the crate's fails a test.
 
-[Desktop](../../../apps/desktop/src/dictate.rs) starts a recording only after the row
+[Desktop](../../../apps/desktop/src/voice/dictate.rs) starts a recording only after the row
 under the prompt has been drawn, and asks the system whether the key is
 still down in case the release went to another window. On macOS the system's
 own recogniser takes over until the model is there.
@@ -73,7 +73,7 @@ Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
 confirmation as the Stop button.
 
-[Local conversation](../../../apps/desktop/src/conversation.rs)
+[Local conversation](../../../apps/desktop/src/voice/conversation.rs)
 has no tool access. Generated replies cannot authorize an action.
 The [Apple speech adapter](../../../apps/desktop/src/LocalSpeech.swift) and
 [portable adapter](../../../apps/desktop/src/local/mod.rs) use generated input in

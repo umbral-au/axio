@@ -58,18 +58,13 @@ DESKTOP = ("apps/desktop/", ".github/workflows/desktop.yml", ".github/ci/depende
 # test_changes.py finds voice code that is missing. On a Mac the variant is a
 # second round of the tests with the interface of the other systems. The voice
 # trial runs there whenever a Mac does.
-VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
-            ".github/workflows/desktop.yml",
+VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh", ".github/workflows/desktop.yml",
             "apps/desktop/dictation/", "apps/desktop/src/Conversation.swift",
-            "apps/desktop/src/LocalSpeech.swift", "apps/desktop/src/conversation.rs",
-            "apps/desktop/src/dictate.rs", "apps/desktop/src/dictation_key.rs",
-            "apps/desktop/src/storage/speech.rs", "apps/desktop/src/local/", "apps/desktop/src/speech.rs",
-            "apps/desktop/src/speech_model.rs", "apps/desktop/src/ui/conversation.rs",
-            "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/ui/turn.rs",
-            "apps/desktop/src/voice.rs", "apps/desktop/src/voice/", "apps/desktop/src/writing.rs",
-            "apps/desktop/tests/ConversationTrial.swift", "apps/desktop/tests/SpeechTrial.swift",
-            "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py",
-            "apps/desktop/tests/window/voice_settings.rs")
+            "apps/desktop/src/LocalSpeech.swift", "apps/desktop/src/storage/speech.rs",
+            "apps/desktop/src/local/", "apps/desktop/src/ui/turn.rs", "apps/desktop/src/voice.rs",
+            "apps/desktop/src/voice/", "apps/desktop/tests/ConversationTrial.swift",
+            "apps/desktop/tests/SpeechTrial.swift", "apps/desktop/tests/window/dictation.rs",
+            "apps/desktop/tests/window/voice_trials.py", "apps/desktop/tests/window/voice_settings.rs")
 # These need a Mac before the merge whatever changes in them, except tests: each
 # system does them in its own way, or the release depends on them. A path covers
 # everything that starts with it. test_sources.py finds files that delete,

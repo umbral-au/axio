@@ -10,6 +10,7 @@ pub mod branches;
 #[path = "changes/lines.rs"]
 mod changed_lines;
 mod decline;
+#[path = "voice/dictionary.rs"]
 mod dictionary;
 #[path = "worktrees/launch.rs"]
 mod launch;

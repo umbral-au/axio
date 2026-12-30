@@ -3,9 +3,6 @@ pub(crate) mod activity;
 pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod changes_view;
-#[cfg(feature = "voice-local")]
-mod conversation;
-mod dictation;
 mod dock;
 pub(crate) mod parts;
 mod picker;
@@ -34,7 +31,7 @@ use gpui::{
 };
 
 use page::Page;
-use theme::*;
+pub(crate) use theme::*;
 
 // Window padding, the page border and the header above the workspace.
 const CHROME: f32 = 68.;
@@ -1617,7 +1614,7 @@ fn terminal_leaves_the_composer_and_some_transcript_visible() {
 
 impl Axio {
     /// Whether the prompt has little room beside it.
-    fn narrow_prompt(&self, window: &Window) -> bool {
+    pub(crate) fn narrow_prompt(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
         let sidebar = if self.sidebar {
             sidebar_width(self.sidebar_width, width)
