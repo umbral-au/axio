@@ -379,7 +379,7 @@ fn read_input(sender: &Sender<Option<Vec<u8>>>) {
 }
 
 #[test]
-fn the_saved_key_providers_keep_their_names() {
+fn desktop_key_providers_keep_their_names_and_variables() {
     assert_eq!(
         PROVIDERS.map(|p| (p.id, p.name, p.variable)),
         [

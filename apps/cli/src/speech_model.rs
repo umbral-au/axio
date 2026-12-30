@@ -105,6 +105,14 @@ mod tests {
     const TIDE: &str = "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\ntide";
 
     #[test]
+    fn desktop_download_keeps_the_published_model_revision() {
+        assert_eq!(
+            ADDRESS,
+            "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf"
+        );
+    }
+
+    #[test]
     fn the_model_arrives_through_a_redirect_without_naming_the_user() {
         let (address, served) = serve(vec![redirect("/near?part=1"), TIDE.into()]);
         let mut out = Vec::new();

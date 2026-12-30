@@ -297,14 +297,22 @@ mod tests {
     #[test]
     fn the_command_line_tool_knows_the_same_providers() {
         let auth = include_str!("../../cli/src/auth.rs");
-        assert_eq!(
-            PROVIDERS.map(|p| (p.id, p.name, p.variable)),
-            [
-                ("openai", "OpenAI", "OPENAI_API_KEY"),
-                ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
-                ("opencode-go", "OpenCode Go", "OPENCODE_GO_API_KEY"),
-            ]
-        );
+        let expected = [
+            ("openai", "OpenAI", "OPENAI_API_KEY"),
+            ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
+            ("opencode-go", "OpenCode Go", "OPENCODE_GO_API_KEY"),
+        ];
+        assert_eq!(PROVIDERS.map(|p| (p.id, p.name, p.variable)), expected);
+        for (id, _, variable) in expected {
+            let line = format!("{id:<10} available  {variable}");
+            assert_eq!(
+                provider(id).unwrap().found(&line),
+                Found {
+                    saved: Some(false),
+                    variable: true
+                }
+            );
+        }
         for p in PROVIDERS {
             assert_eq!(provider(p.id), Some(p));
         }

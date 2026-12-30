@@ -1911,20 +1911,23 @@ fn a_turn_without_a_sign_in_offers_one_and_names_no_command() {
         runs.any(|r| r.href.as_deref() == Some("axio:chatgpt"))
     };
     let engine = include_str!("../../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
-    for (said, shared, producer) in [
+    for (said, shared, producer, shown) in [
         (
             "Sign in with axio auth login chatgpt before using a chatgpt: model.",
             axio_protocol::words::LOGIN,
             "ok_or(LOGIN)",
+            "You are not signed in to ChatGPT. Sign in, then send your message again.",
         ),
         (
             "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
             axio_protocol::words::UNLISTED,
             "Err(UNLISTED)",
+            "This ChatGPT account does not list the chosen model. Choose another, or sign in again to refresh the list.",
         ),
     ] {
         assert_eq!(said, shared);
         assert!(engine.contains(producer), "{said}");
+        assert_eq!(hint(said), Some(shown));
         assert!(offers("chatgpt", said));
         assert!(!offers("openai", said));
     }
@@ -2077,13 +2080,13 @@ fn each_setup_problem_names_its_own_fix() {
             "It had searched the web, so Axio did not send the request again.",
             axio_protocol::words::SEARCHED.trim_start(),
             "words::SEARCHED",
-            "searches cost money or use up your plan",
+            "The reply broke off after it searched the web. Axio did not send your message again, because searches cost money or use up your plan. Send it again if you want to.",
         ),
         (
             "The model began another web search",
             axio_protocol::words::SEARCH_LIMIT,
             "words::SEARCH_LIMIT",
-            "Axio stopped the reply",
+            "The model began more than the 5 web searches that one message may use, so Axio stopped the reply. Ask again with a narrower question, or switch web search off for this chat.",
         ),
         (
             "This account or model may not offer web search",
@@ -2093,13 +2096,13 @@ fn each_setup_problem_names_its_own_fix() {
                 .unwrap()
                 .0,
             "words::SEARCH_UNAVAILABLE",
-            "Switch it off",
+            "The provider refused the request. This account or model may not offer web search. Switch it off for this chat, or choose another model.",
         ),
     ] {
         assert_eq!(said, shared);
         assert!(provider.contains(producer), "{said}");
         let text = format!("The conversation is too long for the model (status 400). {said}");
-        assert!(says(&text).contains(shown), "{}", says(&text));
+        assert_eq!(says(&text), shown);
     }
 }
 

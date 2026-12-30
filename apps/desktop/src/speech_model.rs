@@ -424,6 +424,10 @@ mod tests {
         assert_eq!(address, axio_protocol::speech::ADDRESS);
         assert!(tool.contains("use axio_protocol::speech::ADDRESS;"));
         assert!(tool.contains("copy(&runtime, ADDRESS,"));
+        #[cfg(not(feature = "navigation-trial"))]
+        assert_eq!(MODEL.address, address);
+        let shared = include_str!("../../../crates/axio-protocol/src/speech.rs");
+        assert!(shared.contains(&format!("\"{address}\"")));
         let main = include_str!("../../cli/src/main.rs");
         assert!(main.contains("\"--desktop-speech-model\""));
     }

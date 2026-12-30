@@ -411,13 +411,13 @@ mod tests {
                 "The ChatGPT account changed. Select the model again before sending.",
                 axio_protocol::words::CHANGED,
                 "Err(CHANGED)",
-                DIFFERENT,
+                "The ChatGPT account changed, so nothing was saved. For a second account, choose “Use another account”.",
             ),
             (
                 "That ChatGPT account is unavailable. Check axio auth list.",
                 axio_protocol::words::MISSING,
                 "Err(MISSING)",
-                UNFINISHED,
+                "ChatGPT sign-in did not finish. Nothing was changed. Try again.",
             ),
         ] {
             assert_eq!(said, shared);

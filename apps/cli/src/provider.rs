@@ -1171,13 +1171,28 @@ mod tests {
     fn a_failed_search_says_what_the_user_can_do() {
         use super::{Class, Failure, PLAN_UNSUPPORTED, about_search};
         let over = super::explain_plan(Failure::Searches, 1);
+        assert_eq!(
+            over,
+            "The model began another web search after the 5 that one message may use, so \
+             Axio stopped the reply. Ask again with a narrower question, or switch web search off \
+             for this chat."
+        );
         assert!(over.contains("another web search after the 5"), "{over}");
         assert_eq!(about_search(Failure::Searches, true, true, true), "");
         let sent = about_search(Failure::Truncated, true, true, true);
+        assert_eq!(
+            sent,
+            " It had searched the web, so Axio did not send the request again."
+        );
         assert!(sent.contains("did not send the request again"), "{sent}");
 
         let status = |status, class| Failure::Status { status, class };
         let invalid = status(400, Class::Invalid);
+        assert_eq!(
+            about_search(invalid, true, false, false),
+            " This account or model may not offer web search: switch it off for this chat, or choose \
+             another model."
+        );
         let forbidden = status(403, Class::Authentication);
         let unsupported = Failure::ChatGpt(PLAN_UNSUPPORTED);
         let off = |failure, offered, plan| {
