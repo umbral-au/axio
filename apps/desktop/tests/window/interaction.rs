@@ -92,7 +92,53 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     typing(handle, cx);
     hasty(handle, cx);
     from_another_app(handle, cx);
+    held_tab(handle, cx);
     eprintln!("Keyboard decisions passed.");
+}
+
+// A Tab that is still down from before moves nothing, so the Return after it
+// chooses nothing either.
+fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let down = |cx: &mut AsyncApp, key, is_held| {
+        let event = gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        };
+        let event = PlatformInput::KeyDown(event);
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+        draw(handle, cx);
+    };
+    for key in ["tab", "shift-tab"] {
+        // Not every system marks a press that repeats.
+        for marked in [true, false] {
+            if !marked {
+                down(cx, key, false);
+            }
+            let answers = vec![("Discard and close", 1)];
+            let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+            draw(handle, cx);
+            for _ in 0..3 {
+                down(cx, key, marked);
+            }
+            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            let up = PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke });
+            AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| w.dispatch_event(up, cx))
+                .unwrap();
+            list_key(handle, cx, "enter");
+            let why = format!("a held {key} moved the keyboard, marked {marked}");
+            assert_eq!(answered(&mut answer), Some(None), "{why}");
+        }
+        let answers = vec![("Discard and close", 1)];
+        let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+        draw(handle, cx);
+        list_key(handle, cx, key);
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(Some(1)), "a fresh {key}");
+    }
 }
 
 // The click that brings the window to the front was not made on a question that

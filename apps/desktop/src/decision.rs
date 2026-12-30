@@ -1,6 +1,6 @@
 //! Every question that Axio asks, drawn in the window. It has its own focus
 //! order, so Tab cannot leave a pending decision and reach a control behind it.
-use super::{FocusNext, FocusPrevious, question, theme::*};
+use super::{question, theme::*};
 use gpui::{
     App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke,
     Modifiers, MouseButton, MouseDownEvent, Pixels, PromptButton, PromptHandle, PromptLevel,
@@ -185,7 +185,6 @@ impl Decision {
         });
 
         window.focus(&self.buttons[next].1, cx);
-        cx.stop_propagation();
     }
 }
 
@@ -367,8 +366,6 @@ impl Render for Decision {
             .items_center()
             .justify_center()
             .child(panel)
-            .on_action(cx.listener(|view, _: &FocusNext, w, cx| view.cycle(false, w, cx)))
-            .on_action(cx.listener(|view, _: &FocusPrevious, w, cx| view.cycle(true, w, cx)))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
                 if writes(key) {
@@ -379,6 +376,15 @@ impl Render for Decision {
                     if !(key.modifiers.platform || key.modifiers.control) {
                         cx.stop_propagation();
                     }
+                    return;
+                }
+                if key.key == "tab" {
+                    // One that is down since before the question was not meant
+                    // for it.
+                    if !e.is_held && !question::tab_repeats(cx) {
+                        view.cycle(key.modifiers.shift, window, cx);
+                    }
+                    cx.stop_propagation();
                     return;
                 }
                 if key.modifiers != Default::default() {
