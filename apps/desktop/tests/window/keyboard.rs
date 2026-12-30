@@ -146,7 +146,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
             app.capture();
         })
         .unwrap();
-    let mut number = answers(handle, cx, &mut turn, 9).await;
+    // The requests of a turn are numbered from one, without a gap.
+    let mut number = answers(handle, cx, &mut turn, 1).await;
     // The file beside the chat would be the next place for the keyboard.
     let sidebar = handle
         .update(cx, |app, _, _| std::mem::take(&mut app.layout.sidebar))
