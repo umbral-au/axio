@@ -10,10 +10,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) mod speech;
 mod store;
-pub(crate) use store::{Store, Version};
 #[cfg(windows)]
 pub(crate) mod windows;
+pub(crate) use store::{Store, Version};
 
 pub(crate) const TTL: u64 = 7 * 24 * 3600;
 

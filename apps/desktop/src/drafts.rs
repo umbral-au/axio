@@ -6,7 +6,7 @@ use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
 use crate::storage::{Location, Store, TTL, Version, apart, session_key};
-pub(crate) use crate::storage::{now, private};
+pub(crate) use crate::storage::{now, private, speech};
 pub(crate) use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
@@ -34,7 +34,6 @@ mod queues;
 pub use queues::Queues;
 pub mod recent;
 pub mod setup;
-pub mod speech;
 pub mod unfinished;
 pub(crate) use layout::Layout;
 pub use layout::Panes;
