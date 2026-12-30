@@ -7,10 +7,14 @@ use super::pictures::act;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::question::READ;
 use crate::{chats, models, settings};
-use gpui::{Context, Focusable, Window};
+use gpui::{AnyWindowHandle, Context, Focusable, Keystroke, Window};
 use std::time::Duration;
 
 const MODEL: &str = "Chat model…";
+
+fn commands() -> &'static str {
+    crate::keys::hint("cmd-shift-p", "ctrl-shift-p")
+}
 
 async fn pause(cx: &mut AsyncApp, time: Duration) {
     cx.background_executor().timer(time).await;
@@ -294,6 +298,7 @@ pub async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         answer(handle, cx, 0).await;
         assert_eq!(row(handle, cx), (name.into(), before));
     }
+    gone(handle, cx).await;
     remembered(handle, cx).await;
     act(
         handle,
@@ -301,6 +306,56 @@ pub async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         Command::Chats(chats::Command::Show(from.0, from.1)),
     );
     eprintln!("Rows of Settings passed.");
+}
+
+// A row can go while a list or a question is over it, such as those of a chat
+// once a turn starts. The keyboard then never goes to the row beside it.
+async fn gone(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    const ROW: &str = "Increase terminal height";
+    let panel = |cx: &mut AsyncApp, there: bool| {
+        handle
+            .update(cx, |app, _, _| app.work_mut().panel = there)
+            .unwrap();
+    };
+    for over in ["a list", "a question", "the answer"] {
+        panel(cx, true);
+        go(handle, cx, ROW).await;
+        if over == "a list" {
+            list_key(handle, cx, commands());
+            assert!(handle.read_with(cx, |app, _| app.picker.is_some()).unwrap());
+            panel(cx, false);
+            list_key(handle, cx, "escape");
+            in_search(handle, cx);
+            continue;
+        }
+        let answer = handle
+            .update(cx, |_, w, cx| {
+                let yes = vec![("Yes", ())];
+                crate::decision::ask("Is the tide in?", "It leaves a row out.", yes, w, cx)
+            })
+            .unwrap();
+        draw(handle, cx);
+        if over == "a question" {
+            panel(cx, false);
+            draw(handle, cx);
+            list_key(handle, cx, "escape");
+        } else {
+            // Nothing is drawn between the answer and what it does.
+            AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| {
+                    let escape = Keystroke::parse("escape").unwrap();
+                    w.dispatch_keystroke(escape, cx);
+                })
+                .unwrap();
+            panel(cx, false);
+        }
+        assert!(answer.await.is_none());
+        in_search(handle, cx);
+    }
+    // It has no row to go back to here either.
+    act(handle, cx, Command::Settings(settings::Command::Open));
+    act(handle, cx, Command::Dismiss);
+    in_search(handle, cx);
 }
 
 // Once a project is forgotten, the row that forgets the next one is under the
@@ -361,6 +416,22 @@ async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     remember(handle, cx).await;
     let kept = handle.read_with(cx, |app, _| app.recent.clone()).unwrap();
+    // The same row gets the keyboard back, also in another place.
+    let last = format!("Resume {}", kept.last().unwrap().path.display());
+    go(handle, cx, &last).await;
+    list_key(handle, cx, commands());
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.picker.is_some());
+            app.recent.remove(0);
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    assert_eq!(row(handle, cx).0, last);
+    handle
+        .update(cx, |app, _, _| app.recent = kept.clone())
+        .unwrap();
+    go(handle, cx, "Update recent project…").await;
     before_a_picture(handle, cx, "Remember this project…", |app, _, _| {
         app.recent.clear();
     });

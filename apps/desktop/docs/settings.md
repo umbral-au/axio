@@ -38,7 +38,8 @@ Activity, release it and wait 700 milliseconds before sending. Axio says
 so if you press it sooner.
 
 A row can open a list or a question above Settings. Once you choose or
-cancel, you are back on that row and see its value. Only **Resume** leaves
+cancel, you are back on that row and see its value. If the row is gone by
+then, the keyboard is in the search field. Only **Resume** leaves
 Settings, as it shows the project. After **Forget**, the row for the next
 project moves up to the same place. For 700 milliseconds no key and no
 click counts there, so a second quick press forgets nothing else, also if

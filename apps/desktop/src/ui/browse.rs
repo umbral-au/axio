@@ -12,6 +12,11 @@ pub(crate) struct Browser {
     previous: std::cell::Cell<Rc<Stops>>,
     keep: std::cell::Cell<bool>,
     requested: std::cell::Cell<Option<gpui::ElementId>>,
+    /// The row that had the keyboard last.
+    row: std::cell::RefCell<Option<gpui::ElementId>>,
+    /// What gets the keyboard once that row is gone. Without it a row nearby
+    /// does.
+    pub otherwise: Option<gpui::FocusHandle>,
     hovered: std::cell::RefCell<Option<String>>,
 }
 
@@ -24,6 +29,8 @@ impl Browser {
             previous: Default::default(),
             keep: Default::default(),
             requested: Default::default(),
+            row: Default::default(),
+            otherwise: None,
             hovered: Default::default(),
         }
     }
@@ -107,6 +114,11 @@ impl Browser {
     pub fn focus_row(&self, key: impl Into<gpui::ElementId>) {
         self.requested.set(Some(key.into()));
     }
+
+    /// The keyboard need not go back to the row that had it.
+    pub fn forget_row(&self) {
+        self.row.take();
+    }
 }
 
 fn same_row<T: Eq>(old: &[(usize, T)], new: &[(usize, T)], top: usize) -> Option<(usize, usize)> {
@@ -148,12 +160,14 @@ impl Rows {
         cx: &mut App,
     ) -> Stateful<Div> {
         let mut stops = Vec::with_capacity(self.count);
+        let mut keys = Vec::with_capacity(self.count);
         let requested = browser.requested.take();
         for (index, item) in self.items.iter().enumerate() {
             if let Row::Button(button) = item {
                 let key = gpui::Element::id(&**button).expect("browser row id");
                 let target = requested.as_ref() == Some(&key);
-                let focus = window.use_keyed_state(key, cx, |_, cx| cx.focus_handle());
+                let focus = window.use_keyed_state(key.clone(), cx, |_, cx| cx.focus_handle());
+                keys.push(key);
                 if target && browser.focus.contains_focused(window, cx) {
                     window.focus(&focus.read(cx).clone(), cx);
                     browser.revealed.set(None);
@@ -163,19 +177,34 @@ impl Rows {
         }
         let stops = Rc::new(stops);
         browser.retain_place(&stops, window);
-        // If a refresh removed the focused row, keep keyboard navigation
-        // inside this list. A refresh must never pull focus from a sibling.
+        // A list that was hidden has new handles, so look for the same row. If
+        // a refresh removed it, keep keyboard navigation inside this list. A
+        // refresh must never pull focus from a sibling.
         if browser.focus.contains_focused(window, cx)
             && !stops.iter().any(|(_, h)| h.is_focused(window))
         {
-            let fallback = browser
-                .revealed
-                .get()
-                .and_then(|i| stops.iter().rev().find(|(row, _)| *row <= i));
-            let target = fallback.or_else(|| stops.get(self.selected));
-            window.focus(target.map_or(&browser.focus, |(_, h)| h), cx);
+            let last = browser.row.take();
+            let same = last
+                .as_ref()
+                .and_then(|last| keys.iter().position(|key| key == last));
+            let nearby = || {
+                let index = browser.revealed.get()?;
+                stops.iter().rev().find(|(row, _)| *row <= index)
+            };
+            let target = match (same, &browser.otherwise) {
+                (Some(at), _) => Some(&stops[at].1),
+                (None, Some(otherwise)) if last.is_some() => Some(otherwise),
+                _ => nearby()
+                    .or_else(|| stops.get(self.selected))
+                    .map(|(_, h)| h),
+            };
+            window.focus(target.unwrap_or(&browser.focus), cx);
         }
         let current = stops.iter().position(|(_, h)| h.is_focused(window));
+        // A question only borrows the keyboard.
+        if current.is_some() || !window.has_active_prompt() {
+            browser.row.replace(current.map(|at| keys[at].clone()));
+        }
         // Tab can return to the selection after someone browsed to the
         // other end. Reveal focus once, then allow manual scrolling.
         let row = current.map(|at| stops[at].0);

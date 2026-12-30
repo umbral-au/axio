@@ -199,6 +199,9 @@ impl Axio {
     /// A row is gone, and the next one has the keyboard or the pointer. The
     /// second of two quick presses was not meant for that one.
     pub(crate) fn settings_moved(&mut self) {
+        if let Some(open) = &self.page {
+            open.list.forget_row();
+        }
         if let Some(state) = self.settings_page_mut() {
             state.came = question::Since::now();
             state.moved = question::Since::now();
@@ -260,6 +263,11 @@ impl Axio {
                 state.opening = Arc::default();
             }
         }
+        self.focus_settings_search(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn focus_settings_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.settings_page() else {
             return;
         };
@@ -275,7 +283,6 @@ impl Axio {
                 }
             });
         });
-        cx.notify();
     }
 
     pub(super) fn visit_setting(
@@ -318,6 +325,7 @@ impl Axio {
         state.came = question::Since::now();
         state.search.set("", SEARCH, 0, "", cx);
         list.scroll.set_offset(Default::default());
+        list.forget_row();
         window.focus(&list.focus, cx);
         cx.notify();
     }

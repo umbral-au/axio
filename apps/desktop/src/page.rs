@@ -30,15 +30,6 @@ impl Open {
         self.restore.as_ref()
     }
 
-    /// Gives the keyboard to the page's list. A row that has it keeps it, for
-    /// after a question the list no longer knows its row and would choose the
-    /// first.
-    pub fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
-        if !self.list.focus.contains_focused(window, cx) {
-            window.focus(&self.list.focus, cx);
-        }
-    }
-
     /// What to focus again once a list over the page has closed.
     pub fn keyboard(&self, window: &Window, cx: &App) -> Option<gpui::FocusHandle> {
         let sections = match &self.page {
@@ -53,6 +44,23 @@ impl Axio {
     /// Whether something else is on screen in place of the chat.
     pub fn covered(&self) -> bool {
         self.picker.is_some() || self.page.is_some()
+    }
+
+    /// Gives the keyboard to the page. What has it there keeps it, for after a
+    /// question the list no longer knows its row. In Settings the keyboard
+    /// never goes to a row that nobody chose.
+    pub fn focus_page(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.page else {
+            return;
+        };
+        if open.list.focus.contains_focused(window, cx) {
+            return;
+        }
+        match &open.page {
+            Page::Activity => window.focus(&open.list.focus, cx),
+            Page::Settings(state) if state.sections.focus.contains_focused(window, cx) => {}
+            Page::Settings(_) => self.focus_settings_search(window, cx),
+        }
     }
 
     /// Opens a page, or closes it if it is what the user sees.
@@ -80,9 +88,13 @@ impl Axio {
                 .or_else(|| self.file_browser.keyboard(window, cx))
                 .or_else(|| window.focused(cx)),
         };
+        let mut list = ui::Browser::new(cx);
+        if let Page::Settings(state) = &page {
+            list.otherwise = Some(state.search.view.focus_handle(cx));
+        }
         self.page = Some(Open {
             page,
-            list: ui::Browser::new(cx),
+            list,
             restore,
         });
         self.focus_surface(window, cx);

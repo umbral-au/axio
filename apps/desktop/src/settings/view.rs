@@ -288,6 +288,12 @@ impl Axio {
             .w_full()
             .max_w(px(760.))
             .overflow_y_scroll();
+        let on_row = open.list.focus.contains_focused(window, cx);
+        let rows = items.render(list, &open.list, window, cx);
+        // Its row is gone.
+        if on_row && state.search.focused(window, cx) {
+            self.focus_settings_search(window, cx);
+        }
         let body = if narrow {
             column()
         } else {
@@ -299,7 +305,7 @@ impl Axio {
             .gap(px(if narrow { 8. } else { 18. }))
             .p(px(18.))
             .child(state.navigation(&sections, selected, narrow, window, cx))
-            .child(items.render(list, &open.list, window, cx))
+            .child(rows)
             .into_any_element()
     }
 }
