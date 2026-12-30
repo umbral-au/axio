@@ -6,6 +6,7 @@ use setup::{Act, Change};
 pub(crate) mod branches;
 pub(crate) mod group;
 mod launch;
+mod removal;
 pub(crate) mod setup;
 pub(crate) mod steps;
 pub(crate) mod switch;
@@ -162,8 +163,8 @@ impl Axio {
             | Command::ReviewTask(..) => unreachable!(),
             Command::SetUp => self.setup_picker(window, cx),
             Command::Branches(purpose) => self.open_branches(purpose, window, cx),
-            Command::Switch => self.open_worktrees(window, cx),
-            Command::Remove => self.open_picker(crate::Command::Worktrees(cmd), window, cx),
+            Command::Switch => self.open_worktrees(switch::Worktrees::Switch, window, cx),
+            Command::Remove => self.open_worktrees(switch::Worktrees::Remove, window, cx),
         }
     }
 }

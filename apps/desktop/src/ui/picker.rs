@@ -18,9 +18,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let title = if picker.removal {
-            "Remove Git worktree"
-        } else if picker.inserting_path() {
+        let title = if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
             "Quick open"
@@ -48,7 +46,6 @@ impl Axio {
                 own.unwrap_or("Opening when ready…").to_owned()
             }
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.removal && picker.loading.is_some() => "Checking worktrees…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
@@ -59,8 +56,6 @@ impl Axio {
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.nothing(picker, self)
-        } else if picker.removal && picker.entries.is_empty() {
-            "No worktree to remove. Axio never removes the main folder."
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -113,10 +108,6 @@ impl Axio {
             let own = picker.list().map(|list| list.look(e));
             let (dir, title) = if let Some(own) = &own {
                 (own.folder, own.title)
-            } else if let Command::Worktrees(worktrees::Command::Visit(at))
-            | Command::Worktrees(worktrees::Command::ReviewRemoval(at)) = &e.command
-            {
-                (at.row.path.to_str().unwrap_or(""), at.title.as_str())
             } else if picker.files {
                 e.label.rsplit_once('/').unwrap_or(("", e.label.as_str()))
             } else {

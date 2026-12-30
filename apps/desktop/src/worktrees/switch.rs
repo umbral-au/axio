@@ -11,7 +11,7 @@ const GONE: &str = "Folder is gone";
 const UNFINISHED: &str = "Its set-up did not finish. Copied files or what its command makes can be missing. Axio doesn’t run the command again by itself.";
 
 pub struct Destination {
-    pub(crate) root: PathBuf,
+    pub(super) root: PathBuf,
     pub row: Worktree,
     pub title: String,
     /// Its set-up was begun and has not ended.
@@ -62,7 +62,7 @@ impl Destination {
     }
 }
 
-pub(crate) fn title(row: &Worktree) -> String {
+pub(super) fn title(row: &Worktree) -> String {
     if row.branch.is_empty() {
         format!(
             "Detached · {}",
@@ -73,11 +73,19 @@ pub(crate) fn title(row: &Worktree) -> String {
     }
 }
 
-pub(crate) struct Switch;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Worktrees {
+    Switch,
+    Remove,
+}
 
-impl List for Switch {
+impl List for Worktrees {
     fn title(&self, _: &Axio) -> Cow<'static, str> {
-        "Switch Git worktree".into()
+        match self {
+            Self::Switch => "Switch Git worktree",
+            Self::Remove => "Remove Git worktree",
+        }
+        .into()
     }
 
     fn field(&self) -> (i32, &'static str) {
@@ -92,7 +100,10 @@ impl List for Switch {
 
     fn nothing(&self, rows: &Rows, _: &Axio) -> &'static str {
         if rows.entries.is_empty() {
-            "No available worktrees for this repository."
+            match self {
+                Self::Switch => "No available worktrees for this repository.",
+                Self::Remove => "No worktree to remove. Axio never removes the main folder.",
+            }
         } else {
             "Try a shorter search or clear the field."
         }
@@ -122,7 +133,7 @@ impl List for Switch {
 }
 
 impl Rows {
-    pub(crate) fn search_worktrees(&mut self, typed: &str) {
+    fn search_worktrees(&mut self, typed: &str) {
         let query = folded(typed);
         if self.query.as_ref() == Some(&query) {
             return;
@@ -161,8 +172,8 @@ impl Rows {
 }
 
 impl Picker {
-    pub(crate) fn shows(&self, at: &Arc<Destination>, query: &str) -> bool {
-        (self.shown::<Switch>().is_some() || self.removal)
+    pub(super) fn shows(&self, at: &Arc<Destination>, query: &str) -> bool {
+        self.shown::<Worktrees>().is_some()
             && self.query.as_ref() == Some(&folded(query))
             && self.matches.iter().any(|&i| {
                 matches!(&self.entries[i].command,
@@ -179,15 +190,19 @@ impl Picker {
         projects: &[Project],
         query: &str,
     ) {
-        self.loading = None;
-        self.partial = list.skipped > 0;
+        let Some((mode, rows)) = self.shown_mut::<Worktrees>() else {
+            return;
+        };
+        let removal = *mode == Worktrees::Remove;
+        rows.loading = None;
+        rows.partial = list.skipped > 0;
         let main = list.main;
         let added = |row: &Worktree| !main.as_ref().is_some_and(|m| worktrees::same(m, &row.path));
         let removable = list.rows.iter().any(added);
-        self.entries = list
+        rows.entries = list
             .rows
             .into_iter()
-            .filter(|row| !self.removal || added(row))
+            .filter(|row| !removal || added(row))
             .map(|row| {
                 let current = worktrees::same(&row.path, root);
                 let open = projects
@@ -197,7 +212,7 @@ impl Picker {
                     "Current"
                 } else if open.is_some() {
                     "In window"
-                } else if self.removal {
+                } else if removal {
                     "Check…"
                 } else {
                     "Open project…"
@@ -221,7 +236,7 @@ impl Picker {
                 }
                 let target = Arc::new(Destination::new(root, row, begun));
                 let label = format!("{} · {}", target.title, target.row.path.display());
-                let command = if self.removal || gone {
+                let command = if removal || gone {
                     Command::Worktrees(crate::worktrees::Command::ReviewRemoval(target.clone()))
                 } else {
                     Command::Worktrees(crate::worktrees::Command::Visit(target.clone()))
@@ -240,15 +255,15 @@ impl Picker {
                 entry
             })
             .collect();
-        if removable && !self.removal {
-            self.entries.push(Entry::new(
+        if removable && !removal {
+            rows.entries.push(Entry::new(
                 "Remove worktree…".into(),
                 "",
                 Command::Worktrees(crate::worktrees::Command::Remove),
             ));
         }
-        self.query = None;
-        self.search_worktrees(query);
+        rows.query = None;
+        rows.search_worktrees(query);
     }
 }
 
@@ -261,15 +276,15 @@ fn begun(list: &worktrees::Listing, root: &Path) -> Option<Vec<PathBuf>> {
 }
 
 impl Axio {
-    pub(super) fn open_worktrees(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_worktrees(
+        &mut self,
+        mode: Worktrees,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(back) = self.leave_list(window, cx) else {
             return;
         };
-        let rows = self.worktree_rows(window, cx);
-        self.show_rows(Switch, rows, "", back, window, cx);
-    }
-
-    pub(crate) fn worktree_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Rows {
         let root = self.project().root.clone();
         let token = Arc::new(());
         let owner = Arc::downgrade(&token);
@@ -303,7 +318,7 @@ impl Axio {
         .detach();
         let mut rows = Rows::default();
         rows.loading = Some(token);
-        rows
+        self.show_rows(mode, rows, "", back, window, cx);
     }
 
     pub fn visit_worktree(
@@ -479,13 +494,12 @@ mod tests {
     }
 
     fn choices(removal: bool) -> Picker {
-        let mut p = if removal {
-            let mut picker = Picker::default();
-            picker.removal = true;
-            picker
+        let mode = if removal {
+            Worktrees::Remove
         } else {
-            Picker::with(Switch, Rows::default())
+            Worktrees::Switch
         };
+        let mut p = Picker::with(mode, Rows::default());
         let rows = [
             ("api-docs", "docs"),
             ("api", "source"),

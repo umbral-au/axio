@@ -11,10 +11,9 @@ pub mod list;
 mod outline;
 mod paths;
 mod quick;
-#[path = "worktrees/removal.rs"]
-pub(crate) mod removal;
 mod shortcuts;
 pub use crate::files::SymbolJump;
+#[cfg(test)]
 pub(crate) use crate::worktrees::switch as worktrees;
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
@@ -65,8 +64,6 @@ pub struct Rows {
 pub struct Picker {
     pub rows: Rows,
     list: Option<Box<dyn List>>,
-    /// The worktrees are listed to remove one.
-    pub removal: bool,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
     active_file: Option<String>,
@@ -448,10 +445,6 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        if self.removal {
-            self.search_worktrees(query);
-            return;
-        }
         let query = query.trim().to_lowercase();
         if self.query.as_ref() == Some(&query) {
             return;
@@ -566,13 +559,7 @@ impl Axio {
         let Back { row, mut restore } = back;
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
-        let mut picker = if matches!(kind, Command::Worktrees(crate::worktrees::Command::Remove)) {
-            Picker {
-                removal: true,
-                rows: self.worktree_rows(window, cx),
-                ..Default::default()
-            }
-        } else if files_only {
+        let mut picker = if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
                     self.focus_editor(window, cx);
@@ -860,9 +847,7 @@ impl Axio {
         self.picker = Some(picker);
         self.field.set(
             &initial,
-            if matches!(kind, Command::Worktrees(crate::worktrees::Command::Remove)) {
-                (24, "Branch, folder or commit")
-            } else if files_only {
+            if files_only {
                 (7, "File name or path, optional line and column")
             } else {
                 (8, "Search commands")
