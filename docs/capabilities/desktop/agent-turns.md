@@ -1,0 +1,57 @@
+# Agent turns and approvals
+
+These acceptance points belong to [AUT-037](README.md). See the [shared checks](verification.md) for points 1 to 32.
+
+- **1.** Stream and interrupt turns, resume the same session and refuse agent
+     shell commands and writes by default.
+
+- **13.** For an explicitly reviewed turn, show the exact command or full
+      hunk, confirm each action separately, reject stale answers and
+      report individual tool outcomes. Respect existing denials. Once the
+      turn was asked to stop, run nothing on a yes, whoever gave it. Refuse
+      a hunk over 1 MiB or with characters that do not show, and give the
+      model and the user each a reason they can act on. In a turn that
+      works without asking, never refuse a hunk for its length. If it has
+      to wait, say how many lines are not shown and confirm it twice.
+     Let the user allow one command in one chat after showing all of it.
+     Run it again only when its text is the same, mark each such run, keep
+     deny rules in force and forget it with the chat.
+
+- **51.** Optionally decline one reviewed action with a confirmed instruction
+      for the agent. Leave the draft and other reviews alone. Reject
+      duplicate fields and refuse notes attached to approvals.
+
+- **52.** Include saved replies only on explicit request. Identify the speaker
+      and show a short redacted excerpt. Discard stale results and
+      navigate to the matching page on the active branch.
+- **Verification for 51 and 52.** [Review tests](../../../apps/cli/tests/cli/desktop.rs)
+  cover decisions and tool results. The [workspace trial](../../../apps/desktop/tests/window/reopen.rs)
+  exercises cancellation and stale confirmations. [Search tests](../../../apps/desktop/src/saved/matches.rs)
+  and the [history trial](../../../apps/desktop/tests/window/history.rs) check
+  excerpts, scope and opening the matching reply.
+
+- **66.** Show a turn's text, steps and command output in the order they
+      arrived, also once it ends. Fold long runs of finished reads and
+      searches into one line and the output of a command that succeeded.
+      Always show a step that did not end well. Never fold where the user
+      reads, and say when more steps ran than are listed.
+- **Verification for 66.** [Agent tests](../../../apps/desktop/src/agent/tests.rs)
+  cover the order during and after a turn, a reply sent again, code
+  block links, folding, output and steps past the limit. [Project tests](../../../apps/desktop/src/project.rs)
+  count Find matches in that order. The [reading trial](../../../apps/desktop/tests/window/reading.rs)
+  ends a read under a reader and opens long output in both renderers. The
+  [native conversation test](../../../apps/desktop/tests/TranscriptView.m) checks
+  that opening output keeps the page and the chosen link.
+
+- **67.** Show why a command failed. Keep indentation, paths, commits and test
+      names, and show the first and last lines of long output with the
+      rest one step away. Hide every shape of secret that the engine or
+      Desktop knows, before shortening, and hide what cannot be told from
+      one.
+- **Verification for 67.** [Output tests](../../../apps/desktop/src/agent/redact/tests.rs)
+  hold a table of lines that must show and one of secret shapes that must
+  not, also behind slashes, file endings and exempt names. Random keys
+  with slashes are never taken for a path there. They also cover private
+  keys across the cut, long lines and the limits. The
+  [reading trial](../../../apps/desktop/tests/window/reading.rs) opens and closes
+  the middle of a long output in both renderers.

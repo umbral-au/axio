@@ -31,6 +31,11 @@ larger part and the new part gets the next free number. A capability
 that is dropped stays listed as **Deferred** with the reason. Numbers
 are never reused.
 
+Keep the existing point numbers in [AUT-037](desktop/README.md).
+New points have no number. Add each to its topic with its verification.
+For a new Desktop capability, use a file of its own in `docs/capabilities/desktop/`.
+Its path is its permanent identifier.
+
 ## Entries
 
 Each capability records:

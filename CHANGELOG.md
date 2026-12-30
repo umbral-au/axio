@@ -36,31 +36,31 @@ has already begun is still finished, and the chat shows it as done
 
 In [the app for Mac](README.md#axio-desktop-on-a-mac):
 
-- **[Speak instead of typing](apps/desktop/README.md#hold-a-key-to-dictate).**
+- **[Speak instead of typing](apps/desktop/docs/voice.md#hold-a-key-to-dictate).**
   Hold right Option, speak and let go. Your Mac recognises the speech
   itself, in English.
-- **[Send pictures](apps/desktop/README.md#send-pictures)** with a question. Axio
+- **[Send pictures](apps/desktop/docs/chats.md#send-pictures)** with a question. Axio
   removes the place where a photo was taken.
-- **[Get a notification](apps/desktop/README.md#get-a-notification-when-an-agent-needs-you)**
+- **[Get a notification](apps/desktop/docs/notifications.md#get-a-notification-when-an-agent-needs-you)**
   when an agent needs you, fails or is done. All three are off until you
   switch them on.
-- **[Activity is a page](apps/desktop/README.md#check-on-a-running-turn)** in place
+- **[Activity is a page](apps/desktop/docs/agent-turns.md#check-on-a-running-turn)** in place
   of the chat (⇧⌘A), with the chats that need you first.
-- **[Let a chat search the web](apps/desktop/README.md#let-a-chat-search-the-web)**
+- **[Let a chat search the web](apps/desktop/docs/chats.md#let-a-chat-search-the-web)**
   through your model's provider. It is off until you switch it on for a chat.
 - **Connect a model without a terminal.** [Sign in with
-  ChatGPT](apps/desktop/README.md#sign-in-with-chatgpt) or [save an API
-  key](apps/desktop/README.md#save-a-providers-key) in the app.
-- **[One state for each chat](apps/desktop/README.md#check-on-a-running-turn)**, with
+  ChatGPT](apps/desktop/docs/settings.md#sign-in-with-chatgpt) or [save an API
+  key](apps/desktop/docs/settings.md#save-a-providers-key) in the app.
+- **[One state for each chat](apps/desktop/docs/agent-turns.md#check-on-a-running-turn)**, with
   the same word and mark in the sidebar, in Activity and in Commands.
-- **[Several worktrees under one project](apps/desktop/README.md#one-project-with-several-worktrees)**,
+- **[Several worktrees under one project](apps/desktop/docs/worktrees.md#one-project-with-several-worktrees)**,
   each with its own chat at work.
-- **[Allow one command in one chat](apps/desktop/README.md#choose-what-the-agent-may-do)**
+- **[Allow one command in one chat](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)**
   and stop being asked for it.
-- **[Open a pull request](apps/desktop/README.md#push-and-open-a-pull-request)**
+- **[Open a pull request](apps/desktop/docs/changes.md#push-and-open-a-pull-request)**
   from the app and follow its checks, through your own `gh`. Axio shows what
   would leave your computer and asks before it sends anything.
-- **[Delete a chat for good](apps/desktop/README.md#delete-a-chat).** The names,
+- **[Delete a chat for good](apps/desktop/docs/chats.md#delete-a-chat).** The names,
   pins and archive choices of the others now stay after a restart.
 
 In the command:
@@ -109,38 +109,38 @@ section says what the earlier alphas leave out.
 
 #### Added
 
-- [Hold a key to dictate](apps/desktop/README.md#hold-a-key-to-dictate) into the
+- [Hold a key to dictate](apps/desktop/docs/voice.md#hold-a-key-to-dictate) into the
   prompt or the scratchpad in Desktop. Hold right Option on a Mac, right
   Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
   recognises the speech. There is no account, no service and nothing to set
   up. If the draft changed before the words arrive, Axio keeps them for you
   to copy. Not tried with a microphone on Windows and Linux yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Get the speech model](apps/desktop/README.md#get-the-speech-model) with one
+- [Get the speech model](apps/desktop/docs/voice.md#get-the-speech-model) with one
   click. Axio downloads its 475 MB once, checks them and keeps them on your
   device until you remove them in Settings. A Mac with macOS 26 can dictate
   without it. The model is by NVIDIA and recognises English
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Dictated words fit your draft](apps/desktop/README.md#how-dictated-words-are-written).
+- [Dictated words fit your draft](apps/desktop/docs/voice.md#how-dictated-words-are-written).
   Axio leaves out "um", adds spaces and capitals to match the text around
   the cursor and writes marks you say by name. "Scratch that" takes back
   the last part. Choose Australian, British or American spelling, list
   names to write your way, or switch to commands and code
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Send pictures](apps/desktop/README.md#send-pictures) with a question in
+- [Send pictures](apps/desktop/docs/chats.md#send-pictures) with a question in
   Desktop. Paste, drop or choose up to five. Each one waits above the
   prompt with its size and a button to remove it. Axio makes a large one
   smaller and leaves out where a photo was taken. A model that isn't
   known to read pictures gets nothing. They stay with the chat, and
   export names them with their size
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Get a notification when an agent needs you](apps/desktop/README.md#get-a-notification-when-an-agent-needs-you),
+- [Get a notification when an agent needs you](apps/desktop/docs/notifications.md#get-a-notification-when-an-agent-needs-you),
   fails or is done while you look elsewhere. Choose each in Desktop's
   Settings. All three are off at first. A notification never names a chat
   or a file and never quotes an agent, and a click on it opens the chat.
   Works on macOS and Linux, not yet on Windows
   ([#313](https://github.com/umbral-au/axio/pull/313)).
-- [Let a chat search the web](apps/desktop/README.md#let-a-chat-search-the-web)
+- [Let a chat search the web](apps/desktop/docs/chats.md#let-a-chat-search-the-web)
   in Desktop with an OpenAI or Anthropic API key. It is off until you
   switch it on for one chat. The provider runs the search, at most 5 times
   for each message, and each search costs extra. The chat shows the words
@@ -148,56 +148,56 @@ section says what the earlier alphas leave out.
   asking cannot search, and while search is on Axio asks before every
   command. Not tried with a real provider yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Let a chat search the web with your ChatGPT plan](apps/desktop/README.md#let-a-chat-search-the-web).
+- [Let a chat search the web with your ChatGPT plan](apps/desktop/docs/chats.md#let-a-chat-search-the-web).
   It follows the same rules as with an API key and uses up your plan. Axio
   allows it only for models that OpenAI's documentation lists for web
   search. If the model starts a sixth search for one message, Axio ends the
   reply and says why. Not tried together with Axio's own tools on a real
   plan yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Push your branch and open a pull request](apps/desktop/README.md#push-and-open-a-pull-request)
+- [Push your branch and open a pull request](apps/desktop/docs/changes.md#push-and-open-a-pull-request)
   from Changes in Desktop. Axio shows what would leave your computer and
   asks before anything goes. Merging stays on GitHub
   ([#310](https://github.com/umbral-au/axio/pull/310)).
-- [Follow the pull request](apps/desktop/README.md#see-a-pull-request) of your
+- [Follow the pull request](apps/desktop/docs/changes.md#see-a-pull-request) of your
   branch in Changes, through your own signed-in `gh`. Axio shows its checks,
   names the failed ones and says what blocks the merge. After your first
   click it reads again on its own, at most once a minute and only while its
   window is in front ([#255](https://github.com/umbral-au/axio/pull/255),
   [#310](https://github.com/umbral-au/axio/pull/310)).
-- [One heading for a project and its worktrees](apps/desktop/README.md#one-project-with-several-worktrees)
+- [One heading for a project and its worktrees](apps/desktop/docs/worktrees.md#one-project-with-several-worktrees)
   in Desktop. Each chat that works in a worktree shows its branch, and
   several can work at once in their own folders. Closing the project
   closes its worktrees after one question. Folders and branches stay on
   disk ([#251](https://github.com/umbral-au/axio/pull/251)).
-- [Sign in with ChatGPT](apps/desktop/README.md#sign-in-with-chatgpt) in Desktop
+- [Sign in with ChatGPT](apps/desktop/docs/settings.md#sign-in-with-chatgpt) in Desktop
   without a terminal. **Open browser** starts it, and Axio then opens the
   model list. The list says which models use your ChatGPT plan and which
   need an API key, and what you can use at once comes first. Sending
   without a model opens the list and keeps your draft
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Save a provider's key](apps/desktop/README.md#save-a-providers-key) in
+- [Save a provider's key](apps/desktop/docs/settings.md#save-a-providers-key) in
   Desktop without a terminal. Copy it and choose **Save from clipboard**.
   Axio also asks when you send to a model whose key is missing. The key
   goes where `axio auth set` keeps it and is never shown
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Keep the last model you chose](apps/desktop/README.md#ask-about-a-project) in
+- [Keep the last model you chose](apps/desktop/docs/chats.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because
   nothing there can bring back what a command changes
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Allow a command in one chat](apps/desktop/README.md#choose-what-the-agent-may-do)
+- [Allow a command in one chat](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
   in Desktop. **Allow in chat…** shows the whole command and then stops
   asking when the agent wants exactly the same one in that chat. Your deny
   rules still apply, file changes still ask, and it ends with the chat
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Delete a chat for good](apps/desktop/README.md#delete-a-chat) in Desktop, or
+- [Delete a chat for good](apps/desktop/docs/chats.md#delete-a-chat) in Desktop, or
   a session with [`axio sessions delete ID`](README.md#sessions). Axio
   first shows what goes with it, such as pictures and saved command
   output, and names the files in which it can no longer undo a change.
   What another chat uses stays, and so do your project files
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Find your chats as you left them](apps/desktop/README.md#open-where-you-left-off)
+- [Find your chats as you left them](apps/desktop/docs/recovery.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
   after a restart without a setting. **Open where I left off…** also lists
   the other chats you had open, with how each ended and what you have not
@@ -217,13 +217,13 @@ section says what the earlier alphas leave out.
 
 #### Changed
 
-- [Activity](apps/desktop/README.md#check-on-a-running-turn) now opens as a page
+- [Activity](apps/desktop/docs/agent-turns.md#check-on-a-running-turn) now opens as a page
   in place of the chat (⇧⌘A), with one list in groups: **Needs you**,
   **Can't tell**, **Failed**, **Running**, **Waiting** and **Done**. Closing
   it brings back the chat, its draft and its panes as they were. Search and
   filters are one step away with **Search…** or ⌘F
   ([#313](https://github.com/umbral-au/axio/pull/313)).
-- [Every chat has one state](apps/desktop/README.md#check-on-a-running-turn), with
+- [Every chat has one state](apps/desktop/docs/agent-turns.md#check-on-a-running-turn), with
   the same word, mark and colour in the sidebar, in Activity and in Commands.
   If several are true, the most urgent one shows. A failure keeps its mark
   until you have seen it. A turn that Axio can't read says **Can't tell** and
@@ -238,7 +238,7 @@ section says what the earlier alphas leave out.
 
 #### Fixed
 
-- [Pressing Stop](apps/desktop/README.md#choose-what-the-agent-may-do) now also
+- [Pressing Stop](apps/desktop/docs/chats.md#choose-what-the-agent-may-do) now also
   wins over a yes that comes at the same moment. Until now an action could
   still run if both came within about a tenth of a second, also when a turn
   that works without asking gave the yes itself. The chat then shows the
@@ -279,7 +279,7 @@ section says what the earlier alphas leave out.
 - Axio no longer signals a command's old process group once everything
   in it has ended
   ([#254](https://github.com/umbral-au/axio/pull/254)).
-- The agent can [make large file changes](apps/desktop/README.md#choose-what-the-agent-may-do)
+- The agent can [make large file changes](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
   in Desktop. Every change with more than 32 KiB of diff was refused, even
   with **Work without asking**, where length no longer matters. **Review
   actions** shows up to 1 MiB in full and asks the agent for smaller parts
@@ -291,19 +291,19 @@ section says what the earlier alphas leave out.
   it. If the folder is taken, the new turn says so and sends nothing
   ([#253](https://github.com/umbral-au/axio/pull/253),
   [#273](https://github.com/umbral-au/axio/pull/273)).
-- [A long file shows only what changed](apps/desktop/README.md#work-beside-a-chat)
+- [A long file shows only what changed](apps/desktop/docs/changes.md#work-beside-a-chat)
   in Desktop. A file of more than about 1,400 lines with changes in
   several places appeared as one removed and one added block with almost
   every line in it. Changes, History, comparing with a branch and the
   editor's own review now find the unchanged lines and count like Git
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Stage and commit a change of any length](apps/desktop/README.md#stage-and-commit)
+- [Stage and commit a change of any length](apps/desktop/docs/changes.md#stage-and-commit)
   in Desktop, as long as you can page through all of it. A change of more
   than 400 lines had no **Stage file…** button and could not be committed.
   Where a file still cannot be staged or committed, such as one with a
   line too long to show whole, Changes says why and names the file
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [A queued follow-up](apps/desktop/README.md#queue-follow-ups) stays in the queue
+- [A queued follow-up](apps/desktop/docs/queues.md#queue-follow-ups) stays in the queue
   until its turn's own folder has it, so a crash in between no longer
   loses it. If the engine doesn't start, the message goes back first. After
   a crash at that moment it can show in Activity as a turn that could not
@@ -334,7 +334,7 @@ who like to try things.
 
 - **[An app for Mac](README.md#axio-desktop-on-a-mac).** Ask, review
   edits, read changes, edit files and use a terminal in one window. Agents
-  can [keep working after you quit it](apps/desktop/README.md#keep-agents-working-after-you-quit).
+  can [keep working after you quit it](apps/desktop/docs/agent-turns.md#keep-agents-working-after-you-quit).
 - **[Sign in with ChatGPT](README.md#sign-in-with-chatgpt)** to use your
   plan instead of an API key.
 - **More in the terminal.** Add a message while Axio works, read the whole
@@ -380,26 +380,26 @@ was working. They return when you update again.
   `THIRD-PARTY-NOTICES.txt` lists the open-source software inside, with
   each licence and a link to the source.
   ([#242](https://github.com/umbral-au/axio/pull/242))
-- [Keep agents working after you quit](apps/desktop/README.md#keep-agents-working-after-you-quit)
+- [Keep agents working after you quit](apps/desktop/docs/agent-turns.md#keep-agents-working-after-you-quit)
   Desktop. Axio lists the agents at work and asks whether to keep them
   working, stop them or cancel. The next launch lists what finished, what
   stopped and what waits for your answer. A question is never approved
   because nobody answered, and a crash does not count as your choice.
   Not tried by hand on Windows yet.
   ([#240](https://github.com/umbral-au/axio/pull/240))
-- [See everything an agent changed](apps/desktop/README.md#work-beside-a-chat)
+- [See everything an agent changed](apps/desktop/docs/changes.md#work-beside-a-chat)
   in one list in Desktop. **All changes** opens first and shows new files
   beside changed and deleted ones. It follows an agent's work by itself
   and keeps the patch you are reading in place. The green tick appears
   only when nothing changed, and changes left out of the list are counted.
   ([#241](https://github.com/umbral-au/axio/pull/241))
-- [Follow an agent's work in order](apps/desktop/README.md#read-a-reply) in
+- [Follow an agent's work in order](apps/desktop/docs/chats.md#read-a-reply) in
   Desktop. A running or finished turn shows its text, steps and command
   output in the order they arrived, one line per step. Long runs of reads
   and searches share a line, and output stays folded unless the command
   failed. The chat says when a turn had more than the 128 steps it shows.
   ([#241](https://github.com/umbral-au/axio/pull/241))
-- [See why a command failed](apps/desktop/README.md#what-is-hidden-in-output)
+- [See why a command failed](apps/desktop/docs/chats.md#what-is-hidden-in-output)
   in Desktop. Output keeps its indentation, ordinary paths, commits and
   test names, and shows its first and last lines with **Show all** for
   the rest. Likely secrets stay hidden, now also whole private keys.
@@ -413,53 +413,53 @@ was working. They return when you update again.
   one, or a command that may run more than one, still opens in full first
   and says why. Such a command then asks twice.
   ([#241](https://github.com/umbral-au/axio/pull/241))
-- [Open where you left off](apps/desktop/README.md#open-where-you-left-off) in
+- [Open where you left off](apps/desktop/docs/recovery.md#open-where-you-left-off) in
   Desktop. Choose it once and each launch returns to your open projects
   with their saved chat, tabs, layout and unsent drafts. It is off until
   you choose it, and Settings can turn it off and delete the copies.
   ([#235](https://github.com/umbral-au/axio/pull/235))
-- [Send a prompt in a new worktree](apps/desktop/README.md#send-a-prompt-in-a-new-worktree)
+- [Send a prompt in a new worktree](apps/desktop/docs/worktrees.md#send-a-prompt-in-a-new-worktree)
   from Desktop. One review shows the suggested branch, starting commit,
   folder and what the agent may do. The prompt stays in its chat until
   the agent starts.
   ([#233](https://github.com/umbral-au/axio/pull/233))
-- [Queued messages now send themselves](apps/desktop/README.md#queue-follow-ups)
+- [Queued messages now send themselves](apps/desktop/docs/queues.md#queue-follow-ups)
   in Desktop when the current turn finishes, one at a time and in order.
   The queue pauses if a turn fails, you stop it or an action is refused.
   Choose Send next to go on.
   ([#232](https://github.com/umbral-au/axio/pull/232))
-- [Use your installed tools](apps/desktop/README.md#find-your-developer-tools)
+- [Use your installed tools](apps/desktop/docs/settings.md#find-your-developer-tools)
   in Desktop, even when you open it from Finder or a launcher. Agent
   commands and Git hooks get the PATH your own shell sets. The macOS and
   Linux terminal now
-  [loads your shell startup files](apps/desktop/README.md#terminal-and-shortcuts)
+  [loads your shell startup files](apps/desktop/docs/terminal.md#terminal-and-shortcuts)
   and can use your SSH agent. Turn that off in Settings for the earlier
   clean shell.
   ([#231](https://github.com/umbral-au/axio/pull/231))
-- [Let an agent work without asking](apps/desktop/README.md#choose-what-the-agent-may-do)
+- [Let an agent work without asking](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
   in Desktop. Choose it once and later prompts in that folder send
   straight away. Deny rules still apply, and Axio stops for you before it
   changes a file with unsaved edits.
   ([#230](https://github.com/umbral-au/axio/pull/230))
-- [Read long patches in pages](apps/desktop/README.md#work-beside-a-chat) in
+- [Read long patches in pages](apps/desktop/docs/changes.md#work-beside-a-chat) in
   Desktop. Comment on any page and keep your place after a refresh.
   ([#229](https://github.com/umbral-au/axio/pull/229))
-- [Review a past commit](apps/desktop/README.md#review-a-commit) in Desktop.
+- [Review a past commit](apps/desktop/docs/changes.md#review-a-commit) in Desktop.
   Search by title, date or ID and add a patch or line to a draft.
   ([#228](https://github.com/umbral-au/axio/pull/228))
-- [Drop project files into the prompt](apps/desktop/README.md#insert-a-file-path)
+- [Drop project files into the prompt](apps/desktop/docs/chats.md#insert-a-file-path)
   to insert their relative paths. Undo removes the whole group in one step.
   ([#227](https://github.com/umbral-au/axio/pull/227))
-- [Review one turn’s file edits](apps/desktop/README.md#review-this-turn) in
+- [Review one turn’s file edits](apps/desktop/docs/chats.md#review-this-turn) in
   Desktop. Check the diff and confirm before restoring earlier contents
   or deleting files the turn created. ([#226](https://github.com/umbral-au/axio/pull/226))
-- [Name terminal tabs and view two shells side by side](apps/desktop/README.md#terminal-and-shortcuts).
+- [Name terminal tabs and view two shells side by side](apps/desktop/docs/terminal.md#terminal-and-shortcuts).
   Click to switch input or scroll either side without switching.
   ([#225](https://github.com/umbral-au/axio/pull/225))
-- [Stage or unstage a file](apps/desktop/README.md#stage-and-commit) in Desktop.
+- [Stage or unstage a file](apps/desktop/docs/changes.md#stage-and-commit) in Desktop.
   Review the branch, author, message and files before committing locally.
   ([#224](https://github.com/umbral-au/axio/pull/224))
-- [Start a task in a new worktree](apps/desktop/README.md#start-a-task-in-a-worktree)
+- [Start a task in a new worktree](apps/desktop/docs/worktrees.md#start-a-task-in-a-worktree)
   from a local branch or the current commit. Review the starting commit
   and folder before creation. Use **Compare with branch** to see tracked
   changes since the branches split. ([#223](https://github.com/umbral-au/axio/pull/223))
@@ -470,68 +470,68 @@ was working. They return when you update again.
 - Decline an agent action with a one-time note in Desktop. Review the
   note before sending it to the provider. Later actions still need
   their own decisions. ([#222](https://github.com/umbral-au/axio/pull/222))
-- [Switch Git worktrees](apps/desktop/README.md#switch-worktrees) with
+- [Switch Git worktrees](apps/desktop/docs/worktrees.md#switch-worktrees) with
   ⇧⌘X or Ctrl+Shift+X. Keep edits, drafts and terminals in each project.
   ([#221](https://github.com/umbral-au/axio/pull/221))
-- [Open up to four terminals](apps/desktop/README.md#terminal-and-shortcuts)
+- [Open up to four terminals](apps/desktop/docs/terminal.md#terminal-and-shortcuts)
   per project. Switch tabs without stopping a job and confirm before
   closing a running shell.
   ([#221](https://github.com/umbral-au/axio/pull/221))
-- [Quote a changed line](apps/desktop/README.md#work-beside-a-chat) in a
+- [Quote a changed line](apps/desktop/docs/changes.md#work-beside-a-chat) in a
   draft with its file and line number. Undo or add a question before sending.
   ([#221](https://github.com/umbral-au/axio/pull/221))
-- [See which chats need attention](apps/desktop/README.md#check-on-a-running-turn)
+- [See which chats need attention](apps/desktop/docs/agent-turns.md#check-on-a-running-turn)
   in the window title and sidebar. Filter failed turns in Activity and
   silence background signals in Settings.
   ([#221](https://github.com/umbral-au/axio/pull/221))
-- [Open a terminal location](apps/desktop/README.md#open-a-location-from-terminal-output)
+- [Open a terminal location](apps/desktop/docs/terminal.md#open-a-location-from-terminal-output)
   with ⌘-click on macOS or Ctrl-click on Windows and Linux. Jump to
   the file and line, then use Back to return to your previous edit.
   ([#221](https://github.com/umbral-au/axio/pull/221))
-- [Go to a symbol](apps/desktop/README.md#go-to-a-symbol) in the open file
+- [Go to a symbol](apps/desktop/docs/editor.md#go-to-a-symbol) in the open file
   with ⌘R or Ctrl+R. Search declarations and Markdown headings in
   unsaved edits, choose a line and use Back to return to your selection.
   ([#221](https://github.com/umbral-au/axio/pull/221))
-- [Preview replacements across files](apps/desktop/README.md#replace-across-files)
+- [Preview replacements across files](apps/desktop/docs/search.md#replace-across-files)
   in Desktop project search. Choose which files to edit, check the count
   and apply to unsaved tabs. Undo in one file or reverse the latest batch.
   The macOS editor now preserves a leading UTF-8 byte order mark so
   Find and Replace use the correct positions.
   ([#220](https://github.com/umbral-au/axio/pull/220))
-- [Move, duplicate or comment lines](apps/desktop/README.md#edit-whole-lines)
+- [Move, duplicate or comment lines](apps/desktop/docs/editor.md#edit-whole-lines)
   in the Desktop editor. Undo and Redo restore the selection. Tab and
   Return now respect the local line endings in the portable editor.
   ([#219](https://github.com/umbral-au/axio/pull/219))
-- [Narrow Desktop searches](apps/desktop/README.md#narrow-a-search) by case
+- [Narrow Desktop searches](apps/desktop/docs/search.md#narrow-a-search) by case
   or whole words in files, reviews and project results. Replace all
   uses the same filters. Undo restores the previous editor selection.
   ([#219](https://github.com/umbral-au/axio/pull/219))
-- [Move an unsent or recovered draft](apps/desktop/README.md#move-a-draft-to-another-chat)
+- [Move an unsent or recovered draft](apps/desktop/docs/chats.md#move-a-draft-to-another-chat)
   into an empty prompt in another chat in the same project. Keep the
   cursor and undo history without sending anything.
   ([#219](https://github.com/umbral-au/axio/pull/219))
-- [Insert a file path](apps/desktop/README.md#insert-a-file-path) in a project
+- [Insert a file path](apps/desktop/docs/chats.md#insert-a-file-path) in a project
   prompt with **@**, ⇧⌘M or Ctrl+Shift+M. Complete a prefix such as
   `@main:42` without attaching the file or sending the draft.
   ([#219](https://github.com/umbral-au/axio/pull/219))
-- [Open a selected terminal location](apps/desktop/README.md#open-a-location-from-terminal-output)
+- [Open a selected terminal location](apps/desktop/docs/terminal.md#open-a-location-from-terminal-output)
   in the editor with ⇧⌘K or Ctrl+Shift+K. Jump from a compiler error
   to the line in your current edits and use Back to return.
   ([#219](https://github.com/umbral-au/axio/pull/219))
-- [Add selected terminal output to a Desktop draft](apps/desktop/README.md#add-terminal-output-to-a-draft)
+- [Add selected terminal output to a Desktop draft](apps/desktop/docs/terminal.md#add-terminal-output-to-a-draft)
   from the live shell or a Find snapshot. Use ⇧⌘J or Ctrl+Shift+J to
   insert the text without changing the clipboard. Undo removes it in
   one step.
   ([#219](https://github.com/umbral-au/axio/pull/219))
-- [Remove a queued follow-up](apps/desktop/README.md#queue-follow-ups) after
+- [Remove a queued follow-up](apps/desktop/docs/queues.md#queue-follow-ups) after
   confirmation, queue a draft before retrying a turn, and refresh a
   restored chat. Find files by word initials in Quick Open. Interrupt a
   hands-free reply from the keyboard. Save or discard edits when closing
   a tab.
   ([#218](https://github.com/umbral-au/axio/pull/218))
-- [Close and resume Desktop projects](apps/desktop/README.md#resume-a-project)
+- [Close and resume Desktop projects](apps/desktop/docs/recovery.md#resume-a-project)
   while keeping recovery copies. Save presentation preferences for new
-  windows and opt into [follow-up recovery](apps/desktop/README.md#queue-follow-ups)
+  windows and opt into [follow-up recovery](apps/desktop/docs/queues.md#queue-follow-ups)
   separately from drafts.
   ([#217](https://github.com/umbral-au/axio/pull/217))
 - Create folders, move or rename files with their unsaved edits and
@@ -541,15 +541,15 @@ was working. They return when you update again.
 - Choose the model and reasoning for each Desktop chat. See retries,
   compaction, usage and estimated costs when reported.
   ([#217](https://github.com/umbral-au/axio/pull/217))
-- [Build Desktop with local voice controls](apps/desktop/README.md#local-voice-in-the-regular-app)
+- [Build Desktop with local voice controls](apps/desktop/docs/voice.md#local-voice-in-the-regular-app)
   and switch back to the agent composer. Create a local development
   archive with the matching CLI and sample project.
   ([#217](https://github.com/umbral-au/axio/pull/217))
-- [Expand multiple folders in Desktop](apps/desktop/README.md#browse-files).
+- [Expand multiple folders in Desktop](apps/desktop/docs/editor.md#browse-files).
   Navigate with the arrow keys, start a file in the focused folder
   and reveal the active file when you return to Files. Use Quick Open
   to switch back to the previous tab. Keep your selection when a scan
-  finishes. [Resume a project search](apps/desktop/README.md#find-in-project)
+  finishes. [Resume a project search](apps/desktop/docs/search.md#find-in-project)
   or use F4 and Shift+F4 to visit matching lines across files.
   Jump to a line or column from the editor and use Back and Forward
   to return to previous selections. Tabs distinguish files with the
@@ -557,7 +557,7 @@ was working. They return when you update again.
   or review with ⌘E or Ctrl+E. Desktop refreshes clean files after
   external changes and preserves unsaved edits on conflict. File
   actions fit narrow panes at larger text sizes.
-  [Resume remembered projects](apps/desktop/README.md#resume-a-project),
+  [Resume remembered projects](apps/desktop/docs/recovery.md#resume-a-project),
   save all edited files, combine separate edits, close saved tabs and
   toggle line wrapping. The editor highlights common source tokens.
   Keep older background saves from replacing newer draft recovery copies.
@@ -566,7 +566,7 @@ was working. They return when you update again.
   trial explains local setup, pauses on clear speech and lets you choose
   shorter spoken replies or wait for playback before listening again.
   ([#216](https://github.com/umbral-au/axio/pull/216))
-- [Review Desktop agent actions](apps/desktop/README.md#ask-about-a-project)
+- [Review Desktop agent actions](apps/desktop/docs/chats.md#ask-about-a-project)
   one at a time. Inspect each proposed edit or command, approve it once
   or decline it. Run two read-only turns in separate chats. Use Activity
   to find waiting reviews and jump to unread replies. ([#214](https://github.com/umbral-au/axio/pull/214))
@@ -576,10 +576,10 @@ was working. They return when you update again.
   to an agent after a separate opt-in and manual confirmation.
   ([#214](https://github.com/umbral-au/axio/pull/214))
 - Navigate projects and files by keyboard, resize text between 85% and
-  150% and optionally [recover tabs and pane sizes](apps/desktop/README.md#opt-in-to-project-recovery).
+  150% and optionally [recover tabs and pane sizes](apps/desktop/docs/recovery.md#opt-in-to-project-recovery).
   The live terminal exposes visible text to accessibility clients.
   ([#214](https://github.com/umbral-au/axio/pull/214))
-- [Reopen long chats](apps/desktop/README.md#return-to-a-chat) beyond 4 MiB.
+- [Reopen long chats](apps/desktop/docs/chats.md#return-to-a-chat) beyond 4 MiB.
   Search saved questions, step through matches in earlier replies and
   recall recent prompts while browsing older pages. Optionally remember
   pinned chats, names and archive choices for seven days per project.
@@ -594,11 +594,11 @@ was working. They return when you update again.
   switch tabs and review disk changes. Find text in replies, reviews and
   terminal scrollback. Recall prompts and follow running turns in Activity.
   ([#213](https://github.com/umbral-au/axio/pull/213))
-- Opt in to [project recovery](apps/desktop/README.md#opt-in-to-project-recovery)
+- Opt in to [project recovery](apps/desktop/docs/recovery.md#opt-in-to-project-recovery)
   to reopen unsent prompts and unsaved edits after a restart. Restoring
   a copy leaves the file on disk untouched.
   ([#213](https://github.com/umbral-au/axio/pull/213))
-- Try [local voice](apps/desktop/README.md#local-voice-in-the-regular-app) in a
+- Try [local voice](apps/desktop/docs/voice.md#local-voice-in-the-regular-app) in a
   separate desktop build. Dictate an editable draft, ask about running
   turns or start a hands-free conversation with spoken replies. With
   echo cancellation available, speak to interrupt a reply. Microphone
@@ -684,7 +684,7 @@ was working. They return when you update again.
 
 #### Fixed
 
-- [A stray key gives an agent nothing](apps/desktop/README.md#choose-what-the-agent-may-do)
+- [A stray key gives an agent nothing](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
   in Desktop. The questions before a first send, about what a chat may do,
   before a longer command runs and about agents at work when you quit now
   open with the keyboard on **Cancel**. In the Mac's own dialog, Space
@@ -694,7 +694,7 @@ was working. They return when you update again.
   question on. A question that already waits stays with you and comes to
   the front. Before, that click approved it too, even if you had not read
   it. ([#245](https://github.com/umbral-au/axio/pull/245))
-- [Letting an agent keep working](apps/desktop/README.md#keep-agents-working-after-you-quit)
+- [Letting an agent keep working](apps/desktop/docs/agent-turns.md#keep-agents-working-after-you-quit)
   as you quit no longer lets it answer a question that Axio had not read
   yet. Axio first reads what each agent has written so far. If that takes
   longer than about a second, it stays open and says so. An agent whose
@@ -709,7 +709,7 @@ was working. They return when you update again.
   command, with the `axio` inside the app. Before, that command did not
   work without a separate install, or saved the key where the app does not
   look. ([#242](https://github.com/umbral-au/axio/pull/242))
-- [Shortcuts keep working after a click](apps/desktop/README.md#terminal-and-shortcuts)
+- [Shortcuts keep working after a click](apps/desktop/docs/terminal.md#terminal-and-shortcuts)
   in Desktop. After Refresh, Stage file, Stop, **Combine separate edits**,
   hiding the sidebar or closing a dialog such as **History…**, they did
   nothing until you clicked into a text field, and an edited file stayed
@@ -726,7 +726,7 @@ was working. They return when you update again.
   interrupt handler". Ctrl+C leaves it running, as it does other
   background jobs.
   ([#236](https://github.com/umbral-au/axio/pull/236))
-- A project's own [ask and deny rules](docs/architecture.md#settings-and-trust)
+- A project's own [ask and deny rules](docs/architecture/engine.md#settings-and-trust)
   now apply before you trust its folder, so a new clone or worktree is no
   longer less strict than the original. They can only make Axio ask or
   refuse more, and a refusal names the file. A project's model and
@@ -736,12 +736,12 @@ was working. They return when you update again.
 - Block undo when a command changed the same file, another edit came
   between two file writes, or the containing folder now points elsewhere.
   ([#226](https://github.com/umbral-au/axio/pull/226))
-- [Combine several independent file edits](apps/desktop/README.md#save-all-files-and-resolve-conflicts)
+- [Combine several independent file edits](apps/desktop/docs/editor.md#save-all-files-and-resolve-conflicts)
   without losing your selection. Undo restores the previous selection
   instead of selecting the whole file on macOS. Desktop recognizes
   matching external saves and refuses ambiguous edits to repeated lines.
   ([#219](https://github.com/umbral-au/axio/pull/219))
-- Keep [your place in a reply](apps/desktop/README.md#read-a-reply) and the
+- Keep [your place in a reply](apps/desktop/docs/chats.md#read-a-reply) and the
   words you selected when switching chats or projects. Keep Find focused
   when a saved chat finishes loading. Respect a scroll or Find jump even
   when a reply changes before the next repaint.
