@@ -763,19 +763,24 @@ mod tests {
     }
 
     #[test]
-    fn a_key_that_was_down_before_tab_moved_the_keyboard_is_no_tap() {
+    fn a_key_that_was_down_before_another_moved_the_keyboard_is_no_tap() {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         for key in ["space", "enter"] {
-            let mut keys = Press::default();
-            keys.down(key, at(0));
-            for ms in [50, 100, 150] {
-                keys.down("tab", at(ms));
-                keys.up("tab", at(ms + 20));
+            for moves in ["tab", "down"] {
+                let mut keys = Press::default();
+                keys.down(key, at(0));
+                for ms in [50, 100, 150] {
+                    keys.down(moves, at(ms));
+                    keys.up(moves, at(ms + 20));
+                }
+                keys.down(key, at(320));
+                keys.up(key, at(330));
+                assert_eq!(keys.tap, None, "{key} was down before {moves}");
+                keys.down(key, at(600));
+                keys.up(key, at(680));
+                assert_eq!(keys.tap, Some(at(600)), "the next {key} was lost");
             }
-            keys.down(key, at(320));
-            keys.up(key, at(330));
-            assert_eq!(keys.tap, None, "{key} was down since before");
         }
     }
 
