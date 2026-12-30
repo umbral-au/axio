@@ -690,6 +690,39 @@ fn a_limit_that_runs_out_keeps_the_folder() {
     assert!(matches!(look(Duration::ZERO, 100), Verdict::Unknown(_)));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_to_axio_data_is_checked_again_after_review_and_on_undo() {
+    // The child alone gets a different data folder. The link starts outside
+    // the worktree and later points into it without changing a file there.
+    const CHILD: &str = "AXIO_TEST_DATA_LINK";
+    if std::env::var_os(CHILD).is_none() {
+        let temp = crate::project::fixture();
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env("AXIO_DIR", temp.join("data"))
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && out.contains("1 passed;"), "{run:?}");
+        return;
+    }
+    let f = Folder::new();
+    let data = crate::places::data_dir().unwrap();
+    symlink(f.main(), &data).unwrap();
+    let made = f.made();
+    let plan = f.saved();
+    fs::remove_file(&data).unwrap();
+    symlink(f.fix().join("a folder"), &data).unwrap();
+    let before = f.files();
+    assert_eq!(prepare(&f.main(), &plan.row).unwrap_err(), HOLDS);
+    assert_eq!(f.remove(&plan, false), Err(HOLDS.into()));
+    assert_eq!(undo(&made, &f.trash()), None);
+    assert!(f.files() == before);
+    f.assert_kept();
+}
+
 #[test]
 fn never_the_main_folder_or_one_that_holds_the_repository() {
     let f = Folder::new();
