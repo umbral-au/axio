@@ -241,7 +241,7 @@ def summary(state, asked):
     faults = [["It did not finish."] if one["seconds"] is None else one["faults"] for one in rounds]
     red = sum(map(bool, faults))
     lines = [f"### {red} of {len(rounds)} rounds failed" if red
-             else f"### All {len(rounds)} rounds passed", ""]
+             else f"### {len(rounds)} of {len(rounds)} rounds passed", ""]
     if len(rounds) < asked["times"]:
         lines += [f"{asked['times'] - len(rounds)} more were not started.", ""]
     lines += ["This is no check of a change. `gate` never counts it.", "",

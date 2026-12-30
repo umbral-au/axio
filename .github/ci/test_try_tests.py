@@ -159,7 +159,7 @@ class TryTests(unittest.TestCase):
         self.assertIsNone(failed, log)
         rounds = [call for call in calls if "--no-run" not in call and "--list" not in call]
         self.assertEqual(rounds, ["test --no-fail-fast --locked --workspace --tests -- reads"] * 3)
-        self.assertIn("All 3 rounds passed", summary)
+        self.assertIn("3 of 3 rounds passed", summary)
         for name in ("files::reads", "tests::reads"):
             self.assertIn(f"`{name}`", summary)
         self.assertNotIn("files::ignored", summary)
