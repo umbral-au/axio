@@ -150,7 +150,8 @@ Keep any `--model` argument to reuse your selection. To switch models,
 use `/model` before the next prompt. The new model receives the earlier
 conversation and a note about the change with that prompt.
 
-In Desktop, open the same project. Its saved chats appear in the sidebar.
+In Desktop, open the same project. Its recent chats appear in the sidebar.
+Choose **Show more** to see the full page of saved chats.
 Use **Search saved** to find a question across chats in that folder.
 Choose **Include saved replies** to search replies as well for this
 request. Results can show excerpts of sensitive text.

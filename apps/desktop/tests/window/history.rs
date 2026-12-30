@@ -89,8 +89,58 @@ pub async fn resume_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.recent.len(), 1);
         })
         .unwrap();
+    three_projects(handle, cx).await;
     keep_place(handle, cx).await;
     eprintln!("Resume all passed.");
+}
+
+// Three projects each have more than five saved chats. Expand only the third.
+async fn three_projects(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            let third = app.project().root.with_file_name("third-project");
+            app.capture();
+            assert!(app.open(&third, w, cx));
+            app.display(w, cx);
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    let (before, sixth) = handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.index, 3);
+            for p in &app.projects[1..] {
+                assert!(!p.history.full && p.visible_saved("", false).len() > 5);
+            }
+            let count = app.chat_browser.scroll.children_count();
+            assert!(count < 30, "too many rows before Show more: {count}");
+            w.focus(&app.chat_browser.focus, cx);
+            w.focus_next(cx);
+            (count, app.project().visible_saved("", false)[5].id.clone())
+        })
+        .unwrap();
+    for _ in 0..6 {
+        super::list_key(handle, cx, "down");
+    }
+    super::list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.projects[1].history.full && !app.projects[2].history.full);
+            assert!(app.projects[3].history.full);
+            assert_eq!(app.chat_browser.scroll.children_count(), before + 1);
+            assert!(app.chat_browser.focus.contains_focused(w, cx));
+            assert_eq!(app.project().selected, 0);
+        })
+        .unwrap();
+    super::list_key(handle, cx, "enter");
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.project().chat().agent.session.as_ref(), Some(&sixth));
+            app.act(Command::Chats(chats::Command::Project(2)), w, cx);
+            assert!(app.projects[3].history.full);
+            assert_eq!(app.editor.text(), "still typing");
+        })
+        .unwrap();
 }
 
 // Let the first project answer again while reading further down the second.
@@ -187,7 +237,21 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             );
         })
         .unwrap();
-    key(cx, "down"); // Selected chat to Older chats
+    // Five rows and Show more. The page controls only arrive afterwards.
+    for _ in 0..6 {
+        key(cx, "down");
+    }
+    key(cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().history.full);
+            assert_eq!(app.editor.text(), "unsent text");
+        })
+        .unwrap();
+    // From the sixth result to Older chats.
+    for _ in 0..6 {
+        key(cx, "up");
+    }
     key(cx, "enter");
     wait_loaded(handle, cx).await;
     handle

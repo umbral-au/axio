@@ -237,7 +237,9 @@ impl Axio {
                 let pending = app.decision_pending(window);
                 let covered = app.covered();
                 let listed = app.folders_here();
-                let on_screen = listed.contains(&index);
+                let home = group::home(&app.projects, index);
+                let on_screen =
+                    listed.contains(&index) || catalog && app.projects[home].history.full;
                 let p = &mut app.projects[index];
                 p.history.message_scan = None;
                 p.history.loading = false;

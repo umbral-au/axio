@@ -200,6 +200,7 @@ labels! {
     "CancelField" [Command::CancelField];
     "PullRequest" [Command::Changes(changes::Command::PullRequest(_))] => Command::Changes(changes::Command::PullRequest(pull_request::Action::Look));
     "LoadSaved" [Command::Chats(chats::Command::LoadSaved(_))] => Command::Chats(chats::Command::LoadSaved(1));
+    "ShowMore" [Command::Chats(chats::Command::ShowMore(..))] => Command::Chats(chats::Command::ShowMore(1, String::new()));
     "SearchSaved" [Command::Chats(chats::Command::SearchSaved)];
     "SearchMessages" [Command::Chats(chats::Command::SearchMessages)];
     "SavedPage" [Command::Chats(chats::Command::SavedPage(..))] => Command::Chats(chats::Command::SavedPage(1, saved::Direction::Newer));

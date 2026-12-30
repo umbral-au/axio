@@ -1,4 +1,5 @@
 use super::*;
+
 use crate::Command;
 use crate::state::{self, State};
 use crate::theme::*;
@@ -7,6 +8,45 @@ use crate::ui::{
 };
 use gpui::{AnyElement, Div, FontWeight, Role, Toggled, div, linear_color_stop, linear_gradient};
 use ui::parts;
+
+#[cfg(test)]
+mod recent;
+
+fn saved_rows<'a>(
+    projects: &'a [Project],
+    home: usize,
+    query: &str,
+    archived: bool,
+    index: usize,
+) -> (Vec<(usize, &'a saved::Saved)>, Option<String>) {
+    let mut rows = group::saved(projects, home, query, archived, index);
+    if archived || !query.is_empty() {
+        return (rows, None);
+    }
+    let other = |&(i, chat): &(usize, &saved::Saved)| {
+        !projects[i].is_pinned(chat) && projects[i].left_open(chat).is_none()
+    };
+    // Keep the group's order within each part, even as further rows appear.
+    rows.sort_by_key(other);
+    if projects[home].history.full {
+        return (rows, None);
+    }
+    let end = rows.partition_point(|row| !other(row)) + 5;
+    let more = rows
+        .get(end)
+        .map(|(i, chat)| format!("saved-{i}-{}", chat.id))
+        .or_else(|| {
+            // Even an entire page can already be open or archived.
+            group::members(projects, home).into_iter().find_map(|i| {
+                projects[i]
+                    .saved_page("")?
+                    .offset_for(saved::Direction::Older)?;
+                Some(page_row("Older chats", i))
+            })
+        });
+    rows.truncate(end);
+    (rows, more)
+}
 
 impl Axio {
     pub(crate) fn navigation(
@@ -248,10 +288,12 @@ impl Axio {
             let rows = group::rows(&self.projects, home, &query, self.archived, shown);
             let load_archives =
                 self.archived && here && member().any(Project::has_archives) && query.is_empty();
-            let saved = group::saved(&self.projects, home, &query, self.archived, self.index);
+            let (saved, more) = saved_rows(&self.projects, home, &query, self.archived, self.index);
+            let full = self.projects[home].history.full;
+            let controls = if query.is_empty() { full } else { here };
             let pages: Vec<_> = members
                 .iter()
-                .filter(|_| here && !self.archived)
+                .filter(|_| !self.archived && controls)
                 .filter_map(|&i| Some((i, self.projects[i].saved_page(&query)?)))
                 .collect();
             if (!query.is_empty() || self.archived)
@@ -554,6 +596,23 @@ impl Axio {
                             Some(state) => parts::state_mark(state),
                             None => muted(file).flex_shrink_0(),
                         }),
+                        false,
+                    );
+                }
+                if let Some(next) = more {
+                    items.push(
+                        button(
+                            format!("more-{home}"),
+                            "Show more",
+                            Icon::Down,
+                            Command::Chats(chats::Command::ShowMore(home, next)),
+                            cx,
+                        )
+                        .aria_label(format!(
+                            "Show more saved chats in {}",
+                            project_label(&self.projects, home)
+                        ))
+                        .ml(px(10.)),
                         false,
                     );
                 }

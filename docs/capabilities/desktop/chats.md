@@ -16,8 +16,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **23.** Remember the pins, archive choices and names that the user gives
       chats, independently of drafts and without a setting to find first.
-      List pins and the first page of saved chats as each project opens
-      or returns. Keep the window usable, the draft, selection, keyboard
+      As each project opens or returns, list its open chats, pins, chats
+      left open and the five newest other saved chats across its worktrees.
+      **Show more** reveals the page until the project closes.
+      Keep the window usable, the draft, selection, keyboard
       and scroll position in place, and the session logs unchanged.
       Skip closed and folded projects. Keep readable chats available
       when one is damaged and offer a retry when the list fails.

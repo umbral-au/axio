@@ -38,6 +38,7 @@ pub enum Command {
     ApplyTitle,
     Search,
     LoadSaved(usize),
+    ShowMore(usize, String),
     SearchSaved,
     SearchMessages,
     SavedPage(usize, saved::Direction),
@@ -69,6 +70,7 @@ impl areas::Act for Command {
                 | Command::SearchMessages
                 | Command::SavedPage(..)
                 | Command::LoadSaved(_)
+                | Command::ShowMore(..)
                 | Command::Archived
                 | Command::Reveal => OnPage::Stays,
                 _ => OnPage::Closes,
@@ -148,6 +150,7 @@ pub struct History {
     // Independent of a transcript or a search the person asked for.
     listing: Option<automatic::Reading>,
     retry: bool,
+    pub full: bool,
     pub catalog: Option<crate::saved::Page>,
     pub saved_matches: Option<(crate::saved::Search, crate::saved::Page)>,
     // Set while a search for replies is open. A late answer to one that ended
@@ -244,8 +247,15 @@ impl Axio {
                     self.load_saved(i, None, None, None, window, cx);
                 }
             }
+            Command::ShowMore(home, next) => {
+                self.projects[home].history.full = true;
+                self.chat_browser.focus_row(next);
+            }
             Command::SavedPage(owner, direction) => {
-                if self.folders_here().contains(&owner) {
+                let home = group::home(&self.projects, owner);
+                if self.folders_here().contains(&owner)
+                    || search.is_none() && self.projects[home].history.full
+                {
                     self.load_saved(owner, None, search, Some(direction), window, cx);
                 }
             }

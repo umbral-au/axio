@@ -1,2 +1,3 @@
-- [Saved chats](apps/desktop/docs/chats.md#return-to-a-chat) appear in the
-  sidebar as each project opens. You can keep typing while they load.
+- Each project opens with its open chats, pins, chats you left open and
+  the five newest other [saved chats](apps/desktop/docs/chats.md#return-to-a-chat).
+  Choose **Show more** to see the full page until you close the project.
