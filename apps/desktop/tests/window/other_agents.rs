@@ -11,14 +11,14 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-struct Turn {
+pub(super) struct Turn {
     dir: PathBuf,
     record: File,
     engine: File,
 }
 
 impl Turn {
-    fn new(handle: WindowHandle<Axio>, mode: &str, cx: &mut AsyncApp) -> Self {
+    pub(super) fn new(handle: WindowHandle<Axio>, mode: &str, cx: &mut AsyncApp) -> Self {
         let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
         let mut folders = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -64,7 +64,7 @@ impl Turn {
         Some(serde_json::from_slice(&bytes).unwrap())
     }
 
-    fn leave(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    pub(super) fn leave(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .update(cx, |app, _, _| {
                 app.project_mut().chat_mut().agent = Default::default();

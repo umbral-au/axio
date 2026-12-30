@@ -4,9 +4,9 @@ pub mod front;
 mod navigation;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
-pub use navigation::clicks::watch;
 #[cfg(feature = "window-trial")]
-pub use navigation::clicks::{answers, drawn, press};
+pub use navigation::clicks::{answers, drawn, drawn_each, press};
+pub use navigation::clicks::{watch, watch_each};
 pub use navigation::output::{grid_controls, snapshot_controls, terminal_panes, terminal_tabs};
 #[cfg(feature = "window-trial")]
 pub use navigation::paths::drawn_controls;
