@@ -92,17 +92,18 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
         .unwrap();
     type On = fn(&Axio) -> bool;
     let rows: [(_, _, _, On); 3] = [
-        ("Local voice controls", "On", "Off", |app| {
-            app.voice_controls
+        // They are on since the first step.
+        ("Local voice controls", "Off", "On", |app| {
+            !app.voice_controls
         }),
         ("Spoken reply length", "Short", "Standard", |app| {
             app.replies.short
         }),
         ("Spoken replies", "Muted", "On", |app| app.replies.muted),
     ];
-    for (query, enabled, disabled, chosen) in rows {
+    for (query, first, second, chosen) in rows {
         super::settings_page::search(handle, cx, query);
-        for (on, expected) in [(true, enabled), (false, disabled)] {
+        for (on, expected) in [(true, first), (false, second)] {
             if !on {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(125))
