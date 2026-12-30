@@ -366,7 +366,7 @@ pub(crate) fn main(choice: Choice, model: Option<String>) -> u8 {
         places,
         workspace,
         trusted: loaded.trusted(),
-        trust_label: crate::config::trust_name(&loaded),
+        trust_label: crate::settings::text::trust_name(&loaded),
     };
     let mut prompts = Vec::new();
     let mut session_id = None;
@@ -1592,7 +1592,7 @@ impl Session {
         } else {
             Standing::Declined
         };
-        self.start.trust_label = crate::config::trust_name(&loaded);
+        self.start.trust_label = crate::settings::text::trust_name(&loaded);
         self.unapplied = permissions::unapplied(&loaded.found.project, loaded.standing);
         if trusted {
             let files: Vec<&str> = loaded
@@ -1834,7 +1834,7 @@ impl Session {
             Name::Permissions => self.show_permissions(),
             Name::Config => {
                 let id = self.transcript.output("Configuration");
-                let lines = crate::config::effective(&self.settings);
+                let lines = crate::settings::text::effective(&self.settings);
                 self.transcript.append(id, &lines.join("\n"));
                 self.transcript
                     .append(id, &format!("\nProject trust: {}", self.start.trust_label));
