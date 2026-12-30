@@ -81,8 +81,6 @@ pub struct Picker {
     pub task: Option<Arc<branches::Choice>>,
     // The prompt that waits for this task's name.
     launch: Option<Arc<launch::Launch>>,
-    pub commit: bool,
-    pub commit_error: Option<(u64, String)>,
     pub task_error: Option<(String, &'static str)>,
     pub decline: Option<(u64, u64)>,
     pub position: Option<(usize, usize)>,
@@ -125,9 +123,7 @@ impl Picker {
 
     /// The field, if its text is something a person writes.
     fn written(&self) -> Option<(i32, &'static str)> {
-        if self.commit {
-            Some((28, "Commit message"))
-        } else if self.decline.is_some() {
+        if self.decline.is_some() {
             Some((25, "Note for the agent"))
         } else {
             self.list().filter(|list| list.writes()).map(List::field)
@@ -506,21 +502,6 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        if self.commit {
-            self.entries.clear();
-            self.matches.clear();
-            self.selected = 0;
-            if !query.trim().is_empty() && !query.chars().any(char::is_control) {
-                self.entries.push(Entry::new(
-                    "Review staged changes…".into(),
-                    "Confirm first",
-                    Command::Changes(changes::Command::ReviewCommit(query.to_owned())),
-                ));
-                self.matches.push(0);
-            }
-            self.total = self.matches.len();
-            return;
-        }
         if let Some(base) = &self.task {
             self.rows.entries.clear();
             if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
@@ -790,20 +771,7 @@ impl Axio {
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
         let creating = matches!(kind, Command::Files(files::Command::New));
         let naming = files::Naming::from_command(&kind, self.index);
-        let mut picker = if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
-            if !self.project().can_commit() {
-                let reason = self.project().commit_refusal();
-                self.tell(reason.unwrap_or_else(|| {
-                    "Open Staged in Changes and review the files first.".into()
-                }));
-                self.focus_surface(window, cx);
-                return;
-            }
-            Picker {
-                commit: true,
-                ..Default::default()
-            }
-        } else if let Command::Turns(turns::Command::DeclineNote(run, request)) = kind {
+        let mut picker = if let Command::Turns(turns::Command::DeclineNote(run, request)) = kind {
             Picker {
                 decline: Some((run, request)),
                 ..Default::default()
@@ -1197,8 +1165,6 @@ impl Axio {
                 (17, "Line and optional column")
             } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
                 (25, "Note for the agent")
-            } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
-                (28, "Commit message")
             } else if matches!(
                 kind,
                 Command::Worktrees(crate::worktrees::Command::Switch)
@@ -1232,12 +1198,6 @@ impl Axio {
             "",
             cx,
         );
-        // Before a message is typed, not only after it is sent.
-        if matches!(kind, Command::Changes(changes::Command::CommitStaged))
-            && let Some(reason) = self.project().commit_refusal()
-        {
-            self.git_error(reason);
-        }
         if jumping || inserting {
             self.update_picker(0, window, cx);
             if !inserting && !initial.is_empty() {
@@ -2246,22 +2206,6 @@ mod tests {
         assert!(p.choice().is_some());
         branches::sift(&mut p.rows, "main");
         assert!(p.choice().is_some());
-    }
-
-    #[test]
-    fn a_commit_subject_only_opens_review() {
-        let mut p = Picker {
-            commit: true,
-            ..Picker::default()
-        };
-        p.search("fix: spare the next draft");
-        assert_eq!(p.matches.len(), 1);
-        assert!(matches!(
-            p.choice(),
-            Some(Command::Changes(changes::Command::ReviewCommit(_)))
-        ));
-        p.search("");
-        assert!(p.choice().is_none());
     }
 
     #[test]
