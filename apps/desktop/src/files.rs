@@ -95,6 +95,24 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Create(..) | Command::New | Command::Open(_) | Command::Focus => {
+                ui::Icon::File
+            }
+            Command::NewFolder | Command::CreateFolder(..) | Command::Toggle => ui::Icon::Folder,
+            Command::Delete => ui::Icon::Close,
+            Command::GoToLine
+            | Command::JumpTo(..)
+            | Command::GoToSymbol
+            | Command::JumpToSymbol(_) => ui::Icon::Location,
+            Command::LocationBack => ui::Icon::Back,
+            Command::LocationForward => ui::Icon::Forward,
+            Command::Move | Command::MoveTo(..) => ui::Icon::Pen,
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         let mut held = Held::default();
         match self {
