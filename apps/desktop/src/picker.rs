@@ -53,7 +53,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn new(label: String, hint: &str, command: Command) -> Self {
+    pub(crate) fn new(label: String, hint: &str, command: Command) -> Self {
         Self {
             searchable: label.to_lowercase(),
             hidden: false,
@@ -82,7 +82,7 @@ pub struct Rows {
     pub scroll: gpui::ScrollHandle,
     pub loading: Option<Arc<()>>,
     pub pending_open: Option<(u64, Pending)>,
-    query: Option<String>,
+    pub query: Option<String>,
 }
 
 #[derive(Default)]
@@ -918,7 +918,7 @@ fn rank(path: &str, query: &str) -> Option<u8> {
 
 // Breadth first so a deep tree cannot hide all top-level files. Inspect
 // metadata only. Project::select rechecks the path before opening any bytes.
-fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, bool) {
+pub(crate) fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, bool) {
     use std::collections::VecDeque;
     let mut dirs = VecDeque::from([PathBuf::new()]);
     let mut partial = false;
@@ -1894,7 +1894,7 @@ impl Axio {
         }
     }
 
-    fn finish_pending_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn finish_pending_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = &mut self.picker else {
             return;
         };

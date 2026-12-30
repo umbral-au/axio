@@ -291,9 +291,10 @@ mod sample {
     pub(super) use crate::changes::{CommentTarget, PageTarget, PatchTarget, pull_request};
     pub(super) use crate::drafts::recent;
     pub(super) use crate::picker::branches::Choice;
-    pub(super) use crate::picker::search::{Location, replace::Batch};
+    pub(super) use crate::picker::search::replace::Batch;
     pub(super) use crate::picker::worktrees::Destination;
     pub(super) use crate::picker::{DraftTarget, SymbolJump, setup};
+    pub(super) use crate::search::Location;
     pub(super) use crate::work::OutputTarget;
     pub(super) use crate::{choice, dictate, project, saved, voice};
     pub(super) use std::sync::Arc;
@@ -326,8 +327,8 @@ mod sample {
         }
     }
 
-    pub fn hit() -> crate::picker::search::Hit {
-        crate::picker::search::Hit {
+    pub fn hit() -> crate::search::Hit {
+        crate::search::Hit {
             at: Arc::new(Location::sample()),
             preview: String::new(),
         }

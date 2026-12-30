@@ -496,7 +496,7 @@ pass preserves exact matches aligned from the start or end, choosing
 the side with more matches. Draft review passes source text and line
 markers separately to both editors. Copy and Find operate on the text.
 
-[Project search](../apps/desktop/src/picker/search.rs) includes open edits.
+[Project search](../apps/desktop/src/search/scan.rs) includes open edits.
 It runs locally and bounds both the directory walk and the text it reads.
 Opening a result keeps one query and up to 80 locations with content
 fingerprints per project in memory. The picker drops its previews on

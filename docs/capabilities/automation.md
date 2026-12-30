@@ -1526,7 +1526,7 @@ permission modes keep working names until the first terminal release.
 - **Verification for 44.** The [window trial](../../apps/desktop/tests/window/precision.rs)
   checks pointer and keyboard input, replacement focus, narrow layout,
   review, undo, stale clicks and pending project searches in both editors.
-  [Project tests](../../apps/desktop/src/picker/search.rs) cover unsaved edits
+  [Project tests](../../apps/desktop/src/search/scan.rs) cover unsaved edits
   and disk. [AppKit](../../apps/desktop/tests/TextViewReview.m) and
   [portable](../../apps/desktop/src/portable/model.rs) tests check Unicode,
   identifier boundaries, overlapping candidates and replacement size.
@@ -1585,7 +1585,7 @@ permission modes keep working names until the first terminal release.
   It checks Return during a scan, cancelling by editing or moving focus,
   mouse clicks on old rows, replacement across files, Undo and page keys.
   [Picker tests](../../apps/desktop/src/picker.rs) check positions and ranking.
-  [Project search tests](../../apps/desktop/src/picker/search.rs) check the
+  [Project search tests](../../apps/desktop/src/search/scan.rs) check the
   retained buffer after Undo and the next match after an edit.
 - **Verification for 36.** The [editor trial](../../apps/desktop/tests/window/editor.rs)
   checks scrolling, double-click selection, word deletion, Undo, Save All
@@ -1738,7 +1738,7 @@ permission modes keep working names until the first terminal release.
   For 8, PTY, layout and native tests check selection,
   wrapped rows, scrollback and read-only output. For 9, picker and
   agent tests check ordering, exact chat targeting and elapsed time.
-  For 10, [project search tests](../../apps/desktop/src/picker/search.rs)
+  For 10, [project search tests](../../apps/desktop/src/search/scan.rs)
   and the native undo test cover edited text, Unicode, file boundaries,
   indentation, rendering and undo. The [window trial](../../apps/desktop/tests/window/trial.rs)
   steps through results across tabs, checks stale clicks and deleted

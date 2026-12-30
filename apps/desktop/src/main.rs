@@ -41,6 +41,7 @@ mod question;
 mod recovery;
 mod rules;
 mod saved;
+mod search;
 #[cfg(unix)]
 mod shell;
 mod sign_in;
@@ -190,7 +191,7 @@ enum Command {
     ProjectSearch,
     NextResult,
     PreviousResult,
-    OpenHit(picker::search::Hit),
+    OpenHit(search::Hit),
     ProjectEdit(picker::search::replace::Action),
     Commands,
     Settings,

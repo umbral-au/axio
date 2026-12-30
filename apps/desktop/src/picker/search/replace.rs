@@ -373,6 +373,7 @@ impl Batch {
 mod tests {
     use super::*;
     use crate::project::fixture;
+    use crate::search::Scan;
     use std::fs;
 
     fn scan(p: &Project, query: &str, opts: find::Options) -> Preview {
