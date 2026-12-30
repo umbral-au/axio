@@ -197,6 +197,7 @@ impl Axio {
             .then(std::sync::Arc::<std::sync::atomic::AtomicBool>::default);
         self.projects[index].history.message_scan = cancel.clone();
         let scan = cancel.clone();
+        let selection = self.transcript.selection_stamp();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
             match requested {
@@ -305,6 +306,7 @@ impl Axio {
                         let current = app.index == index
                             && app.archived == archived
                             && p.selected == selected
+                            && !app.transcript.chosen_since(selection)
                             && app.input.is_none()
                             && !covered
                             && app.find.surface.is_none()
@@ -394,6 +396,7 @@ impl Axio {
         self.project_mut().history.loading = true;
         self.close_find();
         self.tell("Reading saved messages…");
+        let selection = self.transcript.selection_stamp();
         cx.notify();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
@@ -416,6 +419,7 @@ impl Axio {
                 }
                 if app.index != index
                     || p.selected != selected
+                    || app.transcript.chosen_since(selection)
                     || pending
                     || app.input.is_some()
                     || covered

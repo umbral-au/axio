@@ -59,6 +59,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.
+  It selects words while the last page loads and checks that only a
+  second jump clears them. The [agent trial](../../../apps/desktop/tests/window/agents.rs)
+  chooses Jump to latest reply in Commands over a pending approval and
+  checks that the question stays put and the message box stays unfocused.
 
 - **42.** Insert a project-relative file name at the prompt caret, over
       selected text or in place of an explicit `@prefix`. Accept an

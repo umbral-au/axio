@@ -394,8 +394,13 @@ Choose **Latest** or press ⇧⌘L (Ctrl+Shift+L on Windows and Linux) to
 clear the selection, follow the reply again and put the keyboard in the
 message box. **New below** means more words have arrived since you
 scrolled up. **Needs you** means a question is waiting. Find and open
-questions take priority. An action
+questions hide the button. While a question is on screen, **Jump to
+latest reply** in Commands and its shortcut leave it in view. An action
 review opens at its beginning and keeps its selection separate from chat.
+
+If you select words while a saved page or a preview of file edits
+loads, the selection stays in place. Choose **Latest** again when
+you’re ready to move on.
 If you open Find while a saved chat loads, the chat opens in the
 background and Find stays with the conversation you were reading.
 

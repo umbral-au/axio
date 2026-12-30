@@ -62,6 +62,8 @@ static const CGFloat kPad=12;
 @property(nonatomic) BOOL searching;
 @property(nonatomic) BOOL hold;
 @property(nonatomic) BOOL pressed;
+@property(nonatomic) BOOL updating;
+@property(nonatomic) uint64_t selectionStamp;
 @end
 
 @implementation AxioTranscript {
@@ -81,6 +83,9 @@ static const CGFloat kPad=12;
 - (void)setPressed:(BOOL)pressed {
     _pressed=pressed;
     if (!pressed) [self positionChanged:nil];
+}
+- (void)textViewDidChangeSelection:(NSNotification *)notification {
+    if (!_updating) _selectionStamp++;
 }
 - (BOOL)selecting {
     return _pressed || self.selectedRange.length;
@@ -241,7 +246,7 @@ static const CGFloat kPad=12;
     return NSMaxY(clip.bounds)>=NSHeight(self.frame)-0.5;
 }
 - (void)positionChanged:(NSNotification *)note {
-    if (_context && !_pressed) axio_transcript_position(_context, ![self atEnd]);
+    if (_context && !_pressed && !_updating) axio_transcript_position(_context, ![self atEnd]);
 }
 - (BOOL)following {
     BOOL pausedHere=_resume && _pausedTop==NSMinY(self.enclosingScrollView.contentView.bounds);
@@ -259,7 +264,6 @@ static const CGFloat kPad=12;
 - (void)show:(NSArray<NSString *> *)lines key:(NSString *)key {
     BOOL reset=![key isEqualToString:_key];
     if (reset) {
-        self.minSize=NSZeroSize;
         _key=[key copy];
         _lines=[NSMutableArray array];
         _starts=[NSMutableArray array];
@@ -267,6 +271,9 @@ static const CGFloat kPad=12;
     NSUInteger same=0;
     while (same<_lines.count && same<lines.count && [_lines[same] isEqualToString:lines[same]]) same++;
     if (!reset && same==_lines.count && same==lines.count) return;
+    // Frame changes during layout are not scrolls. Publish only the final edge.
+    _updating=YES;
+    if (reset) self.minSize=NSZeroSize;
     BOOL hold=_hold && !reset;
     _hold=NO;
     BOOL follow=!hold && (reset || [self following]);
@@ -325,6 +332,7 @@ static const CGFloat kPad=12;
     } else if (follow) {
         [self latest];
     }
+    _updating=NO;
     [self positionChanged:nil];
 }
 
@@ -439,6 +447,7 @@ void *axio_transcript_create(void *context,const char *palette) {
 void axio_transcript_scale(void *view,double scale) {
     AxioTranscript *text=transcript(view);
     if (scale==text.textScale) return;
+    text.updating=YES;
     CGFloat ratio=scale/text.textScale;
     BOOL follow=!text.searching && ![text selecting] && [text atEnd];
     AxioReadingPosition at=readingPosition(text);
@@ -456,6 +465,8 @@ void axio_transcript_scale(void *view,double scale) {
     [storage endEditing];
     if (follow) [text latest];
     else restoreReadingPosition(text,at);
+    text.updating=NO;
+    [text positionChanged:nil];
 }
 
 bool axio_transcript_reading(void *view, size_t *at, double *clipped, size_t *start, size_t *end) {
@@ -477,7 +488,10 @@ const char *axio_transcript_text(void *view, size_t *length) {
 void axio_transcript_restore(void *view, size_t at, double clipped, size_t start, size_t end) {
     AxioTranscript *text=transcript(view);
     if (end<start || end>text.string.length) return;
+    // Restoring the reader's old words is not a new choice.
+    text.updating=YES;
     text.selectedRange=NSMakeRange(start,end-start);
+    text.updating=NO;
     if (at<text.string.length) restoreReadingPosition(text,(AxioReadingPosition){at,clipped});
 }
 
@@ -509,6 +523,13 @@ void axio_transcript_hold(void *view) {
 // Whether the reader only waits for what comes next.
 bool axio_transcript_following(void *view) {
     return [transcript(view) following];
+}
+uint64_t axio_transcript_stamp(void *view) {
+    return transcript(view).selectionStamp;
+}
+bool axio_transcript_chosen_since(void *view,uint64_t stamp) {
+    AxioTranscript *text=transcript(view);
+    return text.pressed || (text.selectedRange.length && text.selectionStamp!=stamp);
 }
 void axio_transcript_start(void *view) {
     AxioTranscript *text=transcript(view);

@@ -72,6 +72,10 @@ impl State {
         self.pressed.get() || d.anchor != d.caret
     }
 
+    fn chosen_since(&self, d: &Document, stamp: u64) -> bool {
+        self.pressed.get() || (d.anchor != d.caret && d.selected_at != stamp)
+    }
+
     fn follows(&self, d: &Document) -> bool {
         (self.at_end.get() || self.resume.get()) && !self.searching.get() && !self.selecting(d)
     }
@@ -533,6 +537,12 @@ impl Transcript {
         d.top_row = None;
         d.select(0, 0);
     }
+    pub fn selection_stamp(&self) -> u64 {
+        self.raw.borrow().selected_at
+    }
+    pub fn chosen_since(&self, stamp: u64) -> bool {
+        self.state.chosen_since(&self.raw.borrow(), stamp)
+    }
     pub fn start(&self) {
         self.state.scroll_away();
         let mut d = self.raw.borrow_mut();
@@ -645,4 +655,22 @@ fn pressing_or_selecting_pauses_following_until_release_unless_scrolled() {
     state.painted(&d, true);
     state.searching.set(true);
     assert!(!state.follows(&d));
+}
+
+#[test]
+fn a_selection_after_a_click_takes_priority_over_its_result() {
+    let state = State::default();
+    let mut d = Document::default();
+    d.select(2, 5);
+    let click = d.selected_at;
+    assert!(!state.chosen_since(&d, click));
+    // Moving focus to the message box invalidates the draft stamp.
+    d.stamp += 1;
+    assert!(!state.chosen_since(&d, click));
+    d.select(4, 1);
+    assert!(state.chosen_since(&d, click));
+    d.select(1, 1);
+    assert!(!state.chosen_since(&d, click));
+    state.pressed.set(true);
+    assert!(state.chosen_since(&d, click));
 }

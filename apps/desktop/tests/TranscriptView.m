@@ -3,8 +3,10 @@
 
 static NSMutableArray<NSString *> *followed;
 static BOOL aboveEnd;
+static int positions;
 void axio_transcript_position(void *context, bool above) {
     aboveEnd = above;
+    positions++;
 }
 void axio_transcript_link(void *context, const char *href) {
     [followed addObject:@(href)];
@@ -117,6 +119,18 @@ int main(void) {
         expect([text.string containsString:@"--offline"] && [text.string containsString:@"Done."],
             "new text did not appear");
 
+        uint64_t readingAtClick=axio_transcript_stamp(view);
+        expect(!axio_transcript_chosen_since(view,readingAtClick), "pre-existing selection blocked the click");
+        show(view, "chat 1 0", @[prompt, head, heading, body, grown]);
+        axio_transcript_restore(view,0,0,picked.location,NSMaxRange(picked));
+        expect(!axio_transcript_chosen_since(view,readingAtClick), "layout counted as a selection");
+        text.selectedRange=[text.string rangeOfString:@"Findings"];
+        expect(axio_transcript_chosen_since(view,readingAtClick), "a later selection would be cleared");
+        text.selectedRange=NSMakeRange(0,0);
+        expect(!axio_transcript_chosen_since(view,readingAtClick), "an empty selection blocked the result");
+        text.pressed=YES;
+        expect(axio_transcript_chosen_since(view,readingAtClick), "a press did not protect a new selection");
+        text.pressed=NO;
         // Tab walks links in order and Return follows the one selected.
         axio_transcript_enter(view, true);
         expect(!axio_transcript_activate(view), "activated with no link selected");
@@ -165,12 +179,16 @@ int main(void) {
         expect(aboveEnd, "Latest went away during a drag");
         text.pressed=NO;
         expect(!aboveEnd, "Latest did not go away on release");
+        positions=0;
         [many addObject:block(@"p", @[run(@"And more.", 0, nil)], nil)];
         show(view, "chat 1 1", many);
         expect(top(view) > end, "the view did not follow new text at the end");
+        expect(positions==1 && !aboveEnd, "reported intermediate positions while adding a line");
 
         NSSize full=scroll.frame.size;
+        positions=0;
         axio_transcript_scale(view,1.5);
+        expect(positions==1 && !aboveEnd, "reported intermediate positions while zooming");
         expect([text following] && !aboveEnd, "zoom stopped following");
         [scroll setFrameSize:NSMakeSize(full.width-200,full.height)];
         expect([text following] && !aboveEnd, "a wider side panel stopped following");

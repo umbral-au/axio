@@ -12,6 +12,7 @@ pub fn latest_strip(height: f32, scale: f32) -> usize {
 #[derive(Default)]
 pub struct Events {
     pending: RefCell<(Option<Vec<String>>, Option<Waker>)>,
+    question: Cell<Option<(u64, u64)>>,
     above: Cell<bool>,
     new: Cell<bool>,
     reply: Cell<(u64, usize)>,
@@ -44,6 +45,16 @@ impl Events {
             }
         })
         .await
+    }
+
+    // Commands covers the card and stops its reading time. Keep its
+    // visibility for navigation separate from any permission to answer.
+    pub fn question(&self, request: Option<(u64, u64)>, shown: bool) {
+        self.question.set(request.filter(|_| shown));
+    }
+
+    pub fn covers_question(&self, request: Option<(u64, u64)>) -> bool {
+        request.is_some() && request == self.question.get()
     }
 
     pub fn new_turn(&self, turn: u64) -> bool {
@@ -126,4 +137,15 @@ fn latest_leaves_two_lines_even_with_large_text() {
     assert_eq!(latest_strip(72., 1.), 32);
     assert_eq!(latest_strip(91., 1.5), 0);
     assert_eq!(latest_strip(92., 1.5), 32);
+}
+
+#[test]
+fn latest_respects_the_request_behind_commands() {
+    let events = Events::default();
+    events.question(Some((18, 2)), true);
+    assert!(events.covers_question(Some((18, 2))));
+    assert!(!events.covers_question(Some((18, 3))));
+    assert!(!events.covers_question(None));
+    events.question(Some((18, 2)), false);
+    assert!(!events.covers_question(Some((18, 2))));
 }
