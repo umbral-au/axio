@@ -621,19 +621,16 @@ impl Axio {
             root.display(),
             target.path
         );
-        let answer = window.prompt(
-            PromptLevel::Warning,
+        let answer = decision::ask(
             "Move this file?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Move file"),
-            ],
+            &detail,
+            vec![("Move file", ())],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(answer.await, Ok(1));
+            let accepted = answer.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let cmd = Command::MoveTo(owner, target, to);

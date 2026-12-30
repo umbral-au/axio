@@ -312,7 +312,7 @@ pub(super) fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>
 // begins, said plainly with what to do. The first match wins: a missing model
 // also mentions signing in, and a used-up quota is not a missing key.
 pub(super) fn hint(text: &str) -> Option<&'static str> {
-    const HINTS: [(&str, &str); 22] = [
+    const HINTS: [(&str, &str); 23] = [
         (
             "It had searched the web",
             "The reply broke off after it searched the web. Axio did not send your message again, because searches cost money or use up your plan. Send it again if you want to.",
@@ -356,6 +356,10 @@ pub(super) fn hint(text: &str) -> Option<&'static str> {
         (
             "no quota left",
             "The provider account has no quota left. Check its billing or choose another model.",
+        ),
+        (
+            "spending limit of your Anthropic account",
+            "The spending limit of your Anthropic account is reached. Axio will not try again by itself. Ask for a higher limit in the Claude Console, wait for the next month, or choose another model.",
         ),
         (
             "rate limit was reached",

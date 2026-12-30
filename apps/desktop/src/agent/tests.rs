@@ -2205,6 +2205,10 @@ fn each_setup_problem_names_its_own_fix() {
             "The provider account has no quota left.",
         ),
         (
+            "The spending limit of your Anthropic account is reached (status 429). Axio will not try again by itself.",
+            "The spending limit of your Anthropic account is reached. Axio will not try again by itself.",
+        ),
+        (
             "The provider's rate limit was reached (status 429) after 4 attempts. Try again later.",
             "The provider limited the request rate.",
         ),
@@ -2221,7 +2225,10 @@ fn each_setup_problem_names_its_own_fix() {
     }
     assert_eq!(hint("Provider failed."), None);
     // The engine's own words, whatever else the message says.
-    let provider = include_str!("../../../../crates/axio-engine/src/provider.rs");
+    let provider = concat!(
+        include_str!("../../../../crates/axio-engine/src/provider.rs"),
+        include_str!("../../../../crates/axio-engine/src/provider/explain.rs"),
+    );
     for (said, shared, producer, shown) in [
         (
             "It had searched the web, so Axio did not send the request again.",
@@ -2957,6 +2964,19 @@ fn an_allowed_command_never_passes_a_deny_rule() {
     assert!(asks_until_done(&mut a).is_empty());
     assert_eq!(a.last().tools[0].result, "Blocked");
     assert!(!dir.join("denied").exists());
+}
+
+#[test]
+fn a_command_allowed_or_taken_back_changes_what_a_chat_may_do() {
+    let mut agent = Agent::default();
+    let _ = agent.agree(Mode::Review);
+    let before = agent.rights();
+    agent.allowed.push("cargo test".into());
+    let more = agent.rights();
+    assert!(before != more);
+    // Choosing the same again takes it back.
+    let _ = agent.agree(Mode::Review);
+    assert!(agent.rights() == before && agent.rights() != more);
 }
 
 #[test]

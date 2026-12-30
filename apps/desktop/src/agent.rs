@@ -289,6 +289,15 @@ struct Stood {
     ended: bool,
 }
 
+/// What the user agreed to in a chat.
+#[derive(PartialEq)]
+pub struct Rights {
+    access: Option<Mode>,
+    consent: Option<String>,
+    web: bool,
+    allowed: Vec<asks::Allowed>,
+}
+
 #[derive(Default)]
 pub struct Agent {
     pub latest_id: u64,

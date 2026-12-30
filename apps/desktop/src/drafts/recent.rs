@@ -2,7 +2,7 @@
 use super::*;
 pub use crate::storage::recent::*;
 
-use crate::{Axio, Context, PromptButton, PromptLevel, Window, saved, work};
+use crate::{Axio, Context, Window, decision, saved, work};
 
 // Only the explicitly chosen shortcuts may be probed. Visit the newest
 // project last so the workspace opens on it.
@@ -59,21 +59,19 @@ impl Axio {
         }
         #[cfg(unix)]
         detail.push_str(" The owner-only file is unencrypted.");
-        let answer = window.prompt(
-            PromptLevel::Info,
+        let answer = decision::ask(
             "Remember this project?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Remember"),
-            ],
+            &detail,
+            vec![("Remember", ())],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let allow = matches!(answer.await, Ok(1));
+            let allow = answer.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
+                cx.notify();
                 if !allow
                     || app.index != owner
                     || app.project().root != root
@@ -91,7 +89,6 @@ impl Axio {
                         app.fail("Could not remember this project. Check the local data folder.")
                     }
                 }
-                cx.notify();
             });
         })
         .detach();

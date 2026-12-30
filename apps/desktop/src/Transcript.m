@@ -1,5 +1,6 @@
 #import "TextScale.h"
 
+extern void axio_transcript_position(void *context, bool above);
 extern void axio_transcript_link(void *context, const char *href);
 
 // Marks the characters of one block that has a filled shape behind it. The
@@ -74,7 +75,11 @@ static const CGFloat kPad=12;
 - (void)mouseDown:(NSEvent *)event {
     _pressed=YES;
     @try { [super mouseDown:event]; }
-    @finally { _pressed=NO; }
+    @finally { self.pressed=NO; }
+}
+- (void)setPressed:(BOOL)pressed {
+    _pressed=pressed;
+    if (!pressed) [self positionChanged:nil];
 }
 - (BOOL)selecting {
     return _pressed || self.selectedRange.length;
@@ -234,6 +239,9 @@ static const CGFloat kPad=12;
     NSClipView *clip=self.enclosingScrollView.contentView;
     return NSMaxY(clip.bounds)>=NSHeight(self.frame)-0.5;
 }
+- (void)positionChanged:(NSNotification *)note {
+    if (_context && !_pressed) axio_transcript_position(_context, ![self atEnd]);
+}
 - (BOOL)following {
     BOOL pausedHere=_resume && _pausedTop==NSMinY(self.enclosingScrollView.contentView.bounds);
     return _follow || (!_searching && ![self selecting] && (pausedHere || [self atEnd]));
@@ -297,6 +305,21 @@ static const CGFloat kPad=12;
     } else if (follow) {
         [self latest];
     }
+    [self positionChanged:nil];
+}
+
+// Both Tab and Find use this path. The lower strip masks the last
+// 32 points without changing the document or its scroll limit.
+- (void)scrollRangeToVisible:(NSRange)range {
+    [super scrollRangeToVisible:range];
+    if (!range.length || [self atEnd]) return;
+    NSLayoutManager *layout=self.layoutManager;
+    NSRange glyphs=[layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];
+    NSRect hit=[layout boundingRectForGlyphRange:glyphs inTextContainer:self.textContainer];
+    NSRect visible=self.enclosingScrollView.contentView.bounds;
+    CGFloat bottom=NSMaxY(hit)+self.textContainerOrigin.y+32;
+    if (NSHeight(hit)+32<=NSHeight(visible) && bottom>NSMaxY(visible))
+        [self scrollPoint:NSMakePoint(NSMinX(visible),ceil(bottom-NSHeight(visible)))];
 }
 
 // Tab walks the links of a focused conversation, as it would on a page.
@@ -381,6 +404,16 @@ void *axio_transcript_create(void *context,const char *palette) {
     text.selectedTextAttributes=@{NSBackgroundColorAttributeName:colors[@"selection"]};
     text.accessibilityLabel=@"Conversation";
     scroll.documentView=text;
+    scroll.contentView.postsBoundsChangedNotifications=YES;
+    [NSNotificationCenter.defaultCenter addObserver:text selector:@selector(positionChanged:)
+        name:NSViewBoundsDidChangeNotification object:scroll.contentView];
+    // Growing to fit, zooming or shrinking around a selection can change
+    // the distance to the end without moving the clip view's origin.
+    for (NSView *view in @[scroll.contentView,text]) {
+        view.postsFrameChangedNotifications=YES;
+        [NSNotificationCenter.defaultCenter addObserver:text selector:@selector(positionChanged:)
+            name:NSViewFrameDidChangeNotification object:view];
+    }
     return (__bridge_retained void *)scroll;
 }
 void axio_transcript_scale(void *view,double scale) {
@@ -429,7 +462,13 @@ void axio_transcript_restore(void *view, size_t at, double clipped, size_t start
 }
 
 void axio_transcript_release(void *view) {
-    transcript(view).context=NULL;
+    [NSNotificationCenter.defaultCenter removeObserver:transcript(view)
+        name:NSViewBoundsDidChangeNotification object:((__bridge NSScrollView *)view).contentView];
+    AxioTranscript *text=transcript(view);
+    for (NSView *observed in @[((__bridge NSScrollView *)view).contentView,text])
+        [NSNotificationCenter.defaultCenter removeObserver:text
+            name:NSViewFrameDidChangeNotification object:observed];
+    text.context=NULL;
     CFRelease(view);
 }
 // `lines` holds one JSON block per line. `key` names the conversation.
@@ -457,7 +496,9 @@ void axio_transcript_start(void *view) {
     [text scrollPoint:NSZeroPoint];
 }
 void axio_transcript_latest(void *view) {
-    [transcript(view) latest];
+    AxioTranscript *text=transcript(view);
+    text.selectedRange=NSMakeRange(0,0);
+    [text latest];
 }
 bool axio_transcript_step(void *view,bool forward) {
     return [transcript(view) step:forward];

@@ -51,7 +51,7 @@ impl Axio {
                 )
                 .into_any_element()
             });
-        let actions = self.dictation_row(actions, cx);
+        let actions = self.dictation_row(actions, px(editor::TEXT_LEFT), cx);
         column()
             .flex_1()
             .w_full()

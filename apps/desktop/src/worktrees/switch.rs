@@ -357,19 +357,16 @@ impl Axio {
             self.check_worktree(at, open, window, cx);
             return;
         }
-        let answer = window.prompt(
-            PromptLevel::Info,
+        let answer = decision::ask(
             "Open this worktree?",
-            Some(&at.review()),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Open project"),
-            ],
+            &at.review(),
+            vec![("Open project", ())],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let allowed = matches!(answer.await, Ok(1));
+            let allowed = answer.await.is_some();
             let _ = this.update_in(cx, |app, w, cx| {
                 app.confirming = false;
                 if allowed

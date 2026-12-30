@@ -6,7 +6,7 @@ mod pane;
 
 use crate::markdown::{BOLD, Block, CODE, Kind};
 use crate::pictures::Source;
-use crate::transcript::Reading;
+use crate::transcript::{Events, Reading};
 use gpui::{App, Entity, Focusable, Pixels, Window, px};
 use model::Document;
 use pane::Pane;
@@ -16,6 +16,9 @@ use std::{
     rc::Rc,
     task::{Poll, Waker},
 };
+
+/// Where the text of a draft starts, from the left edge of its view.
+pub const TEXT_LEFT: f32 = 6.;
 
 #[derive(Default)]
 pub struct Signal<T>(RefCell<(Option<T>, Option<Waker>)>);
@@ -61,7 +64,7 @@ struct State {
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
     messages: RefCell<Vec<(Range<usize>, bool)>>,
-    links: Rc<Signal<Vec<String>>>,
+    events: Rc<Events>,
     changes: Rc<Signal<bool>>,
     pictures: RefCell<Vec<Source>>,
 }
@@ -80,6 +83,15 @@ impl State {
         let paused = self.resume.get() || (self.at_end.get() && self.selecting(d));
         self.resume.set(!at_end && !self.searching.get() && paused);
         self.at_end.set(at_end);
+        if !self.pressed.get() {
+            self.events.position(!at_end);
+        }
+    }
+
+    fn released(&self) {
+        if self.pressed.replace(false) {
+            self.events.position(!self.at_end.get());
+        }
     }
 
     fn scroll_away(&self) {
@@ -328,7 +340,7 @@ impl Editor {
 pub struct Transcript {
     pub view: Entity<Pane>,
     pub raw: Rc<RefCell<Document>>,
-    pub links: Rc<Signal<Vec<String>>>,
+    pub events: Rc<Events>,
     state: Rc<State>,
 }
 impl Transcript {
@@ -343,7 +355,7 @@ impl Transcript {
         Self {
             view,
             raw,
-            links: state.links.clone(),
+            events: state.events.clone(),
             state,
         }
     }
@@ -568,7 +580,7 @@ impl Transcript {
             .find(|s| s.range == range)
             .and_then(|s| s.link.clone())
         {
-            self.links.send(vec![url]);
+            self.events.link(url);
             true
         } else {
             false
@@ -612,7 +624,9 @@ fn pressing_or_selecting_pauses_following_until_release_unless_scrolled() {
     state.pressed.set(true);
     assert!(!state.follows(&d));
     state.painted(&d, false);
-    state.pressed.set(false);
+    assert_eq!(state.events.latest(), None);
+    state.released();
+    assert_eq!(state.events.latest(), Some(false));
     d.select(3, 1);
     assert!(!state.follows(&d));
     state.painted(&d, false);

@@ -830,13 +830,13 @@ With `--json`, `step.retrying` names the discarded items. Ctrl+C during the
 wait ends the run at once with exit code 130. A failed request ends the
 run with exit code 1 and one stderr line, which is also the result's
 `error`. A rejected key (401 or 403) names the provider's key variable.
-A rate limit, a used-up quota, a too-long conversation, a rejected
-request, an overload and a server error each name their status, and say
-whether trying again later may help. Other failures, such as a lost
-connection or a broken stream, name their kind. A request sent more
-than once says how many attempts were made, as in `The provider is
-overloaded (status 529) after 4 attempts. Try again later.` No line
-holds the key, a header or the response body.
+A rate limit, a used-up quota, a reached spending limit, a too-long
+conversation, a rejected request, an overload and a server error each
+name their status, and say whether trying again later may help. Other
+failures, such as a lost connection or a broken stream, name their kind.
+A request sent more than once says how many attempts were made, as in
+`The provider is overloaded (status 529) after 4 attempts. Try again
+later.` No line holds the key, a header or the response body.
 
 **Session.** The run is recorded through the [session store](sessions.md#session-log)
 with its prompt and every item, refusals included. A step that cannot

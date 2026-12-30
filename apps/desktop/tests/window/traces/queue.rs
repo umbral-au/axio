@@ -165,7 +165,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             app.checking.is_none() && token.as_ref().is_none_or(|t| t.upgrade().is_none())
         })
         .await;
-        if case == "direct model" {
+        if matches!(case, "direct model" | "direct access" | "direct web") {
             let notice = handle
                 .read_with(cx, |app, _| app.notice.text.clone())
                 .unwrap();

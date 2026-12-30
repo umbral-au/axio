@@ -61,6 +61,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   [Native view tests](../../../apps/desktop/tests/TranscriptView.m) and the
   [portable tests](../../../apps/desktop/src/portable/mod.rs) check the press
   before a drag, resuming at the end and staying put after a scroll.
+  [Conversation events](../../../apps/desktop/src/transcript/events.rs)
+  check that new words below the view belong to the current chat. The
+  reading trial clicks Latest, checks the keyboard is in the message box
+  and checks that Find and the end of the reply hide the button. Both
+  renderers check that Tab brings a link above the button. The native test
+  also resizes and zooms with a selection and with Find open.
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.
