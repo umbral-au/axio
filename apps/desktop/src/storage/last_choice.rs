@@ -16,7 +16,7 @@ fn open(data: &Path) -> io::Result<Option<(Store, Value)>> {
     Ok(doc.map(|doc| (store, doc)))
 }
 
-pub(super) fn read(data: &Path) -> io::Result<Choice> {
+pub(crate) fn read(data: &Path) -> io::Result<Choice> {
     match open(data)? {
         None => Ok(Choice::default()),
         Some((_, doc)) => Choice::read(&doc).ok_or_else(reject),
@@ -24,7 +24,7 @@ pub(super) fn read(data: &Path) -> io::Result<Choice> {
 }
 
 /// Following the CLI's settings is what happens without the file.
-pub(super) fn save(data: &Path, choice: &Choice) -> io::Result<()> {
+pub(crate) fn save(data: &Path, choice: &Choice) -> io::Result<()> {
     let dir = data.join(FILE.0).join("local");
     if *choice == Choice::default() {
         return match dir.join(FILE.1).try_exists()? {

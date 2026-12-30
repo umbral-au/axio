@@ -1,6 +1,6 @@
 //! What the app keeps in Axio's data folder. Here is where each file lies and who may
 //! open it.
-use crate::places::reject;
+use crate::places::{data_dir, reject};
 use axio_files::digest::fingerprint;
 use serde_json::{Value, json};
 use std::fs;
@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) mod dictionary;
+pub(crate) mod last_choice;
 pub(crate) mod speech;
 mod store;
 #[cfg(windows)]

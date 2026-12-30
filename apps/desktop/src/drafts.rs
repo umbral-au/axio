@@ -5,7 +5,7 @@ pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
-use crate::storage::{Location, Store, TTL, Version, apart, session_key};
+use crate::storage::{Location, Store, TTL, Version, apart, last_choice, session_key};
 pub(crate) use crate::storage::{dictionary, now, private, speech};
 pub(crate) use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, tokens};
@@ -23,7 +23,6 @@ mod chats;
 pub use chats::Organization;
 mod controls;
 mod forget;
-mod last_choice;
 mod layout;
 pub mod notifications;
 mod place;
