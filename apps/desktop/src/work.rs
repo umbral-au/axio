@@ -204,15 +204,9 @@ impl Axio {
                                 p.changes.stale |= outdates(Activity::TurnEnded);
                                 #[cfg(axio_appkit)]
                                 if let Some(answer) = chat.agent.history.last() {
-                                    transcript::announce(
-                                        format!(
-                                            "{}: reply {}. {}",
-                                            chat.label(),
-                                            answer.status.to_lowercase(),
-                                            answer.cause
-                                        )
-                                        .trim_end_matches(['.', ' ']),
-                                    );
+                                    transcript::announce(&transcript::reply_announcement(
+                                        chat, answer,
+                                    ));
                                 }
                             }
                             signal |= attention::needed(active, before, chat.waiting());

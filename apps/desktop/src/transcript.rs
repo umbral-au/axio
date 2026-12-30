@@ -519,6 +519,20 @@ fn plan(out: &mut Vec<Block>, answer: usize, other: &Other) {
     out.push(Block::new(Kind::Label, runs));
 }
 
+#[cfg(any(axio_appkit, test))]
+pub(crate) fn reply_announcement(chat: &Chat, answer: &Answer) -> String {
+    let mut words = format!("{}: reply {}.", chat.label(), answer.status.to_lowercase());
+    if let Some(state) = answer.delivery_label() {
+        words.push(' ');
+        words.push_str(&delivery(state, ""));
+    }
+    if !answer.cause.is_empty() {
+        words.push(' ');
+        words.push_str(&answer.cause);
+    }
+    words.trim_end_matches(['.', ' ']).to_owned()
+}
+
 // What became of something the user said, when that is not plain from the
 // rest. The agent's name says who has it.
 fn delivery(state: Delivery, name: &str) -> String {

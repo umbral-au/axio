@@ -540,6 +540,33 @@ fn nothing_was_sent_does_not_outlast_a_later_word() {
     }
 }
 
+#[test]
+fn the_spoken_end_of_a_turn_mentions_delivery_once() {
+    for (state, outcome) in [
+        ("unknown", "completed"),
+        ("unknown", "failed"),
+        ("not_arrived", "failed"),
+        ("arrived", "completed"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":state}));
+        turn.end(outcome, json!({}));
+        let answer = turn.answer();
+        let spoken = crate::transcript::reply_announcement(&turn.chat, answer);
+        assert!(spoken.contains(&answer.status.to_lowercase()), "{spoken}");
+        assert_eq!(
+            spoken.matches("can’t tell whether").count(),
+            usize::from(state == "unknown"),
+            "{spoken}"
+        );
+        assert_eq!(
+            spoken.matches("Didn’t arrive").count(),
+            usize::from(state == "not_arrived"),
+            "{spoken}"
+        );
+    }
+}
+
 const OUTLIVES: &str = "A command of this agent may still be running.";
 
 #[test]
