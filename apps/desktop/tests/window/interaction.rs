@@ -90,7 +90,182 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
     }
     typing(handle, cx);
+    hasty(handle, cx);
+    from_another_app(handle, cx);
+    held_tab(handle, cx);
     eprintln!("Keyboard decisions passed.");
+}
+
+// A Tab that is still down from before moves nothing, so the Return after it
+// chooses nothing either.
+fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let down = |cx: &mut AsyncApp, key, is_held| {
+        let event = gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        };
+        let event = PlatformInput::KeyDown(event);
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+        draw(handle, cx);
+    };
+    for key in ["tab", "shift-tab"] {
+        // Not every system marks a press that repeats.
+        for marked in [true, false] {
+            if !marked {
+                down(cx, key, false);
+            }
+            let answers = vec![("Discard and close", 1)];
+            let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+            draw(handle, cx);
+            for _ in 0..3 {
+                down(cx, key, marked);
+            }
+            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            let up = PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke });
+            AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| w.dispatch_event(up, cx))
+                .unwrap();
+            list_key(handle, cx, "enter");
+            let why = format!("a held {key} moved the keyboard, marked {marked}");
+            assert_eq!(answered(&mut answer), Some(None), "{why}");
+        }
+        let answers = vec![("Discard and close", 1)];
+        let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+        draw(handle, cx);
+        list_key(handle, cx, key);
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(Some(1)), "a fresh {key}");
+    }
+}
+
+// The click that brings the window to the front was not made on a question that
+// somebody reads, however long it has been there.
+fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let detail = "Its edits are lost.";
+    let answers = vec![("Discard and close", 1)];
+    let mut answer = question(handle, cx, "Keep open", "Close it?", detail, answers);
+    draw(handle, cx);
+    let discard = BUTTONS.take()[1].center();
+    let read = || std::thread::sleep(crate::question::READ);
+    read();
+    let down = gpui::MouseDownEvent {
+        position: discard,
+        click_count: 1,
+        first_mouse: true,
+        ..Default::default()
+    };
+    let up = gpui::MouseUpEvent {
+        position: discard,
+        click_count: 1,
+        ..Default::default()
+    };
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(PlatformInput::MouseDown(down), cx);
+            w.dispatch_event(PlatformInput::MouseUp(up), cx);
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+    let first = answered(&mut answer);
+    assert!(first.is_none(), "the click to the front answered");
+    list_key(handle, cx, "enter");
+    assert!(answered(&mut answer).is_none(), "it took the keyboard");
+    // A press can come in before the window is told that it is in front, or stay
+    // down while the window goes behind another one and comes back.
+    for behind in [true, false] {
+        read();
+        FRONT.set(!behind);
+        mouse(handle, cx, discard, true, 1);
+        if !behind {
+            FRONT.set(false);
+            draw(handle, cx);
+        }
+        FRONT.set(true);
+        draw(handle, cx);
+        read();
+        mouse(handle, cx, discard, false, 1);
+        let why = format!("a press from another app answered, behind {behind}");
+        assert!(answered(&mut answer).is_none(), "{why}");
+    }
+    // Its time starts again when the window is back.
+    read();
+    FRONT.set(false);
+    draw(handle, cx);
+    FRONT.set(true);
+    draw(handle, cx);
+    click(handle, cx, discard, 1);
+    let soon = answered(&mut answer);
+    assert!(soon.is_none(), "it counted time behind another app");
+    read();
+    click(handle, cx, discard, 1);
+    assert_eq!(answered(&mut answer), Some(Some(1)));
+}
+
+// A press that begins too soon, or the second of two, leaves nothing behind: no
+// answer, and the keyboard is on the button that does nothing.
+fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let ask = |cx: &mut AsyncApp| {
+        let detail = "Its edits are lost.";
+        let answers = vec![("Discard and close", 1)];
+        let answer = question(handle, cx, "Keep open", "Close it?", detail, answers);
+        draw(handle, cx);
+        (answer, BUTTONS.take()[1].center())
+    };
+    let read = || std::thread::sleep(crate::question::READ);
+    for (tab, clicks) in [(false, 1), (true, 1), (false, 2)] {
+        let (mut answer, discard) = ask(cx);
+        if tab {
+            list_key(handle, cx, "tab");
+        }
+        if clicks == 2 {
+            read();
+        }
+        click(handle, cx, discard, clicks);
+        assert!(answered(&mut answer).is_none(), "a hasty click answered");
+        // Nor does a key that follows it press what it had refused.
+        for key in ["enter", "space"] {
+            list_key(handle, cx, key);
+            let why = format!("{key} answered after {clicks} clicks, tab {tab}");
+            assert_eq!(answered(&mut answer), None, "{why}");
+        }
+        read();
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(None), "the keyboard moved");
+    }
+    // However long the mouse stays down, and whatever is pressed meanwhile.
+    for key in [None, Some("enter"), Some("space")] {
+        let (mut answer, discard) = ask(cx);
+        mouse(handle, cx, discard, true, 1);
+        if let Some(key) = key {
+            list_key(handle, cx, key);
+            // Nothing is under the pointer after a key until it moves.
+            let moved = PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                position: discard + point(px(1.), px(0.)),
+                pressed_button: Some(gpui::MouseButton::Left),
+                ..Default::default()
+            });
+            AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| w.dispatch_event(moved, cx))
+                .unwrap();
+            draw(handle, cx);
+        }
+        read();
+        mouse(handle, cx, discard, false, 1);
+        draw(handle, cx);
+        let early = answered(&mut answer);
+        assert!(early.is_none(), "an early press answered after {key:?}");
+        click(handle, cx, discard, 1);
+        assert_eq!(answered(&mut answer), Some(Some(1)));
+    }
+    // The button that does nothing need not wait.
+    let (mut answer, _) = ask(cx);
+    draw(handle, cx);
+    let keep = BUTTONS.take()[0].center();
+    click(handle, cx, keep, 1);
+    assert_eq!(answered(&mut answer), Some(None));
 }
 
 // A question that opens in the middle of a sentence is not answered by it.
@@ -113,6 +288,32 @@ fn typing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::thread::sleep(crate::question::READ);
     list_key(handle, cx, "enter");
     assert_eq!(answered(&mut answer), Some(None));
+    // Nor does what somebody pastes, although a shortcut can take that key.
+    let bound = |_: &mut Axio, w: &mut gpui::Window, _: &mut gpui::Context<Axio>| {
+        w.bindings_for_action(&crate::Paste).len()
+    };
+    assert_ne!(handle.update(cx, bound).unwrap(), 0);
+    // Left and Right look as if they went back to the other button.
+    for key in [
+        "x",
+        "cmd-v",
+        "ctrl-v",
+        "backspace",
+        "shift-enter",
+        "left",
+        "right",
+    ] {
+        let answers = vec![("Save from clipboard", 1)];
+        let mut answer = question(handle, cx, "Cancel", title, detail, answers);
+        draw(handle, cx);
+        for key in ["tab", key, "enter"] {
+            list_key(handle, cx, key);
+            assert!(answered(&mut answer).is_none(), "{key} answered");
+        }
+        std::thread::sleep(crate::question::READ);
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(None), "after {key}");
+    }
 }
 
 pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -220,6 +421,20 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     eprintln!("Precise terminal scrolling passed.");
+}
+
+/// Clicks the button that says `label` in the question on screen.
+pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
+    draw(handle, cx);
+    let at = handle
+        .read_with(cx, |_, cx| {
+            let labels = decision::latest_buttons(cx);
+            labels.iter().position(|it| it == label)
+        })
+        .unwrap();
+    let place = BUTTONS.take()[at.expect("no such button")].center();
+    std::thread::sleep(crate::question::READ);
+    click(handle, cx, place, 1);
 }
 
 pub async fn wait_for_answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -606,6 +821,16 @@ pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
 /// Presses or lets go of the button that approves the question on screen.
 pub fn press_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool, count: usize) {
     let position = REVIEW.with_borrow(|items| items.last().unwrap().center());
+    mouse(handle, cx, position, down, count);
+}
+
+fn mouse(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    position: gpui::Point<Pixels>,
+    down: bool,
+    count: usize,
+) {
     let event = if down {
         gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
             position,

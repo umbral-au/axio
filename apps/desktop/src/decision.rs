@@ -1,24 +1,31 @@
 //! Every question that Axio asks, drawn in the window. It has its own focus
 //! order, so Tab cannot leave a pending decision and reach a control behind it.
-use super::{FocusNext, FocusPrevious, question, theme::*};
+use super::{question, theme::*};
 use gpui::{
-    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke, Pixels,
-    PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
-    ScrollHandle, Window, div, prelude::*, px, rgba,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke,
+    Modifiers, MouseButton, MouseDownEvent, Pixels, PromptButton, PromptHandle, PromptLevel,
+    PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*,
+    px, rgba,
 };
 use std::time::{Duration, Instant};
 
-/// The title of the latest question in a window.
+/// The title and the buttons of the latest question in a window.
 #[cfg(feature = "window-trial")]
-struct Title(String);
+struct Latest(String, Vec<String>);
 
 #[cfg(feature = "window-trial")]
-impl gpui::Global for Title {}
+impl gpui::Global for Latest {}
 
 /// So that a trial can tell a question from the one before it.
 #[cfg(feature = "window-trial")]
 pub fn latest_title(cx: &App) -> &str {
-    cx.try_global::<Title>().map_or("", |title| &title.0)
+    cx.try_global::<Latest>().map_or("", |latest| &latest.0)
+}
+
+/// What its buttons say, in the order in which they are drawn.
+#[cfg(feature = "window-trial")]
+pub fn latest_buttons(cx: &App) -> &[String] {
+    cx.try_global::<Latest>().map_or(&[], |latest| &latest.1)
 }
 
 /// Asks something in the window, with the keyboard on the button that does
@@ -75,7 +82,10 @@ fn prompt(
         return gpui::fallback_prompt_renderer(level, title, detail, buttons, handle, window, cx);
     };
     #[cfg(feature = "window-trial")]
-    cx.set_global(Title(title.to_owned()));
+    cx.set_global(Latest(
+        title.to_owned(),
+        buttons.iter().map(|b| b.label().to_string()).collect(),
+    ));
     let view = cx.new(|cx| Decision {
         since: Instant::now(),
         title: title.to_owned(),
@@ -85,12 +95,15 @@ fn prompt(
             .map(|b| (b.label().clone(), cx.focus_handle()))
             .collect(),
         cancel,
-        typed: None,
+        pressed: None,
+        astray: None,
         scroll: ScrollHandle::new(),
     });
     #[cfg(axio_appkit)]
     let words = format!("{title} {}", detail.unwrap_or_default());
     view.update(cx, |_, cx| {
+        cx.observe_window_activation(window, |view, _, _| view.start_again())
+            .detach();
         cx.on_next_frame(window, move |_, _, cx| {
             // VoiceOver may name only the button that has the keyboard, and it
             // says this after that.
@@ -105,14 +118,25 @@ fn prompt(
 
 /// Whether a click was meant for the question. It can come up under a pointer
 /// that still clicks what was there before, like the question before this one.
-fn meant(event: &ClickEvent, shown: Duration) -> bool {
-    event.is_keyboard() || (event.click_count() == 1 && shown >= question::READ)
+/// The click that brings the window to the front was meant for the window.
+fn meant(event: &ClickEvent, shown: Option<Duration>) -> bool {
+    let first = event.first_focus();
+    let read = shown.is_some_and(|shown| shown >= question::READ);
+    event.is_keyboard() || (event.click_count() == 1 && !first && read)
 }
 
-/// Whether the key writes something, other than Space.
+/// Whether a key belongs to somebody who still writes elsewhere. Those that
+/// move, scroll and answer are for the question. Every other one is not, and
+/// neither is a shortcut, which can paste.
 fn writes(key: &Keystroke) -> bool {
-    let held = key.modifiers;
-    key.key.chars().count() == 1 && !(held.control || held.platform || held.function)
+    let shift = Modifiers::shift();
+    match key.key.as_str() {
+        "tab" => key.modifiers != shift && key.modifiers.modified(),
+        "enter" | "space" | "escape" | "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
+            key.modifiers.modified()
+        }
+        _ => true,
+    }
 }
 
 struct Decision {
@@ -121,8 +145,12 @@ struct Decision {
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
     cancel: usize,
-    /// When a letter last came in from somebody who still writes elsewhere.
-    typed: Option<Instant>,
+    /// How long the question had been there when the mouse went down on an
+    /// answer. A press that does not count leaves nothing here, however long it
+    /// is held.
+    pressed: Option<Duration>,
+    /// When a key or a press last came in that was not meant for the question.
+    astray: Option<Instant>,
     scroll: ScrollHandle,
 }
 
@@ -135,6 +163,37 @@ impl Focusable for Decision {
 }
 
 impl Decision {
+    // The mouse went down on an answer. That would take the keyboard along, and
+    // the next Return would give the answer that the click did not.
+    fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.prevent_default();
+        let shown = self.since.elapsed();
+        // Windows sends the press before it says that the window is in front.
+        let counts = event.button == MouseButton::Left
+            && event.click_count == 1
+            && !event.first_mouse
+            && super::ui::in_front(window)
+            && shown >= question::READ;
+        self.pressed = counts.then_some(shown);
+        if !counts {
+            self.go_astray(window, cx);
+        }
+    }
+
+    // Nobody read it behind another window, and a press from there was not made
+    // on it either.
+    fn start_again(&mut self) {
+        self.since = Instant::now();
+        self.pressed = None;
+    }
+
+    // The keyboard goes back to the button that does nothing, and keys that come
+    // right after are not meant for the question either.
+    fn go_astray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.astray = Some(Instant::now());
+        window.focus(&self.buttons[self.cancel].1, cx);
+    }
+
     fn cycle(&self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.buttons.len();
         let current = self
@@ -146,7 +205,6 @@ impl Decision {
         });
 
         window.focus(&self.buttons[next].1, cx);
-        cx.stop_propagation();
     }
 }
 
@@ -193,6 +251,9 @@ fn keys_reach_both_ends_of_a_list_and_no_further() {
 
 impl Render for Decision {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !super::ui::in_front(window) {
+            self.start_again();
+        }
         // A completed load behind the dialog may have moved keyboard focus.
         if !self
             .buttons
@@ -243,15 +304,24 @@ impl Render for Decision {
                     .px(px(12.))
                     .py(px(7.))
                     .child(label.clone())
+                    .when(index != self.cancel, |button| {
+                        button.on_any_mouse_down(cx.listener(|view, event, window, cx| {
+                            view.press(event, window, cx);
+                        }))
+                    })
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
                         // A key held since before the button had the keyboard
                         // was not meant for it.
-                        let held = event.is_keyboard() && !question::tapped(cx);
-                        let meant = meant(event, view.since.elapsed());
+                        let keyboard = event.is_keyboard();
+                        let held = keyboard && !question::tapped(cx);
+                        // A press counts from when it went down. A key leaves it
+                        // alone, because the mouse can still be down.
+                        let pressed = if keyboard { None } else { view.pressed.take() };
+                        let meant = meant(event, pressed);
                         // The space between two words is no answer either.
-                        let typing = event.is_keyboard()
-                            && view.typed.is_some_and(|at| at.elapsed() < question::READ);
-                        if !typing && (index == view.cancel || (meant && !held)) {
+                        let astray =
+                            keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
+                        if !astray && (index == view.cancel || (meant && !held)) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -318,15 +388,24 @@ impl Render for Decision {
             .items_center()
             .justify_center()
             .child(panel)
-            .on_action(cx.listener(|view, _: &FocusNext, w, cx| view.cycle(false, w, cx)))
-            .on_action(cx.listener(|view, _: &FocusPrevious, w, cx| view.cycle(true, w, cx)))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
                 if writes(key) {
                     // A question can open after a look at the disk, in the middle
                     // of a word. A Tab from there chose no button.
-                    view.typed = Some(Instant::now());
-                    window.focus(&view.buttons[view.cancel].1, cx);
+                    view.go_astray(window, cx);
+                    // The system may still want a shortcut, such as ⌘H.
+                    if !(key.modifiers.platform || key.modifiers.control) {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                if key.key == "tab" {
+                    // One that is down since before the question was not meant
+                    // for it.
+                    if !e.is_held && !question::tab_repeats(cx) {
+                        view.cycle(key.modifiers.shift, window, cx);
+                    }
                     cx.stop_propagation();
                     return;
                 }
@@ -395,9 +474,28 @@ mod tests {
     }
 
     #[test]
-    fn only_a_key_that_writes_something_counts_as_typing() {
+    fn every_key_that_is_not_for_the_question_counts_as_writing() {
         let writes = |key| writes(&Keystroke::parse(key).unwrap());
-        for key in ["x", "shift-x", "7", "é", "alt-q"] {
+        for key in [
+            "x",
+            "shift-x",
+            "7",
+            "é",
+            "alt-q",
+            "cmd-v",
+            "ctrl-v",
+            "cmd-z",
+            "backspace",
+            "shift-left",
+            "shift-down",
+            "shift-space",
+            "shift-enter",
+            "cmd-enter",
+            "ctrl-tab",
+            "f5",
+            "left",
+            "right",
+        ] {
             assert!(writes(key), "{key}");
         }
         for key in [
@@ -406,8 +504,12 @@ mod tests {
             "tab",
             "shift-tab",
             "escape",
+            "up",
+            "down",
+            "pageup",
             "pagedown",
-            "ctrl-c",
+            "home",
+            "end",
         ] {
             assert!(!writes(key), "{key}");
         }
@@ -426,10 +528,18 @@ mod tests {
             })
         };
         let read = question::READ;
-        assert!(!meant(&click(2), read * 2), "a double click answered");
-        assert!(!meant(&click(1), read / 2), "it was not read yet");
-        assert!(meant(&click(1), read));
+        assert!(!meant(&click(2), Some(read * 2)), "a double click answered");
+        assert!(!meant(&click(1), Some(read / 2)), "it was not read yet");
+        assert!(!meant(&click(1), None), "a click without a press answered");
+        assert!(meant(&click(1), Some(read)));
+        let mut first = MouseClickEvent::default();
+        (first.down.first_mouse, first.up.click_count) = (true, 1);
+        let first = ClickEvent::Mouse(first);
+        assert!(
+            !meant(&first, Some(read * 2)),
+            "the click to the front answered"
+        );
         // The keyboard starts on the button that does nothing.
-        assert!(meant(&ClickEvent::default(), Duration::ZERO));
+        assert!(meant(&ClickEvent::default(), None));
     }
 }

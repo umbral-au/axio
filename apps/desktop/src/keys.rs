@@ -8,7 +8,9 @@ pub use names::{named, said};
 
 // Tab belongs to the shell and to a file being edited. Everywhere else,
 // the prompt included, it moves focus. In a picker it steps through results.
-const MOVES_FOCUS: &str = "!Terminal && !FileEditor && !Picker";
+// A question moves the keyboard itself, because a shortcut does not say whether
+// its key repeats.
+const MOVES_FOCUS: &str = "!Terminal && !FileEditor && !Picker && !Decision";
 
 const HOLDING: &str = "Holding";
 
@@ -884,7 +886,11 @@ mod tests {
             assert_eq!(bound("tab", place), action("FocusNext"));
             assert_eq!(bound("shift-tab", place), action("FocusPrevious"));
         }
-        for place in [&["Axio", "Terminal"][..], &["Axio", "FileEditor"]] {
+        for place in [
+            &["Axio", "Terminal"][..],
+            &["Axio", "FileEditor"],
+            &["Decision"],
+        ] {
             assert_eq!(bound("tab", place), None);
             assert_eq!(bound("shift-tab", place), None);
         }

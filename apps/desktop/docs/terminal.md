@@ -214,10 +214,11 @@ the control you used is still there.
 Changes, Files or the chat covers it, and a message names it. Without
 unsaved edits there, ⌘S offers to save your prompt as a new file.
 
-On Linux, confirmations open with the safe choice focused. Tab and
-Shift+Tab move between choices. Enter or Space picks the focused one.
-Escape cancels and returns to the previous control. Read long details
-with the arrow keys, Page Up, Page Down, Home and End.
+Questions open with the safe choice focused. Tab and Shift+Tab move
+between choices. Return or Space picks the focused one. Escape cancels
+and returns to the previous control. Read long details with the up and
+down arrows, Page Up, Page Down, Home and End. Any other key puts the
+keyboard back on the safe choice.
 
 Errors stay in a red strip below the workspace, above any open
 terminal, until you choose **Dismiss**. VoiceOver announces them. A short

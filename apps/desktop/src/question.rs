@@ -275,6 +275,9 @@ struct Press {
     returned: Option<Instant>,
     anew: bool,
     tap: bool,
+    // When Tab last went down, until it comes up, and whether it only repeats.
+    tab: Option<Instant>,
+    tab_repeats: bool,
 }
 
 impl Global for Press {}
@@ -286,7 +289,15 @@ impl Press {
         ["space", "enter"].iter().position(|key| *key == name)
     }
 
+    // Whether a key that went down `before` is down still.
+    fn still_down(before: Option<Instant>, at: Instant) -> bool {
+        before.is_some_and(|before| cfg!(target_os = "linux") || at - before < LOST)
+    }
+
     fn down(&mut self, key: &str, at: Instant) {
+        if key == "tab" {
+            self.tab_repeats = Self::still_down(self.tab.replace(at), at);
+        }
         let Some(key) = Self::key(key) else {
             // A key that is held repeats no more once another goes down.
             self.last = None;
@@ -295,9 +306,7 @@ impl Press {
             return;
         };
         let follows = self.last.is_some_and(|last| at - last < TAP / 4);
-        let again = self.held[key]
-            .replace(at)
-            .is_some_and(|before| cfg!(target_os = "linux") || at - before < LOST);
+        let again = Self::still_down(self.held[key].replace(at), at);
         self.began = (!again && !follows).then_some((key, at));
         // Space can still be coming up when Return ends a message.
         let bounced = self.returned.is_some_and(|last| at - last < TAP / 4);
@@ -312,6 +321,9 @@ impl Press {
     }
 
     fn up(&mut self, key: &str, at: Instant) {
+        if key == "tab" {
+            self.tab = None;
+        }
         let Some(key) = Self::key(key) else { return };
         self.last = Some(at);
         self.held[key] = None;
@@ -361,6 +373,12 @@ pub fn pressed_anew(cx: &mut App) -> bool {
         return true;
     }
     press.anew
+}
+
+/// Whether the Tab that goes down now has been down since before.
+pub fn tab_repeats(cx: &App) -> bool {
+    cx.try_global::<Press>()
+        .is_some_and(|press| press.tab_repeats)
 }
 
 /// Whether the Space or Return that came up last was tapped, not held.
@@ -684,5 +702,24 @@ mod tests {
         keys.up("space", at(3050));
         keys.down("enter", at(3080));
         assert!(keys.anew, "Return was lost right after Space");
+    }
+
+    #[test]
+    fn a_tab_repeats_until_it_comes_up() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = Press::default();
+        keys.down("tab", at(0));
+        assert!(!keys.tab_repeats);
+        for ms in [500, 530, 560] {
+            keys.down("tab", at(ms));
+            assert!(keys.tab_repeats, "at {ms}");
+        }
+        keys.up("tab", at(570));
+        for ms in [600, 640] {
+            keys.down("tab", at(ms));
+            assert!(!keys.tab_repeats, "a new press at {ms}");
+            keys.up("tab", at(ms + 20));
+        }
     }
 }
