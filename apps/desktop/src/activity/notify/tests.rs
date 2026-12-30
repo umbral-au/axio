@@ -446,7 +446,8 @@ fn a_recovered_turn_counts_from_where_its_record_ended() {
     let mut turn = Left::new(&data, &[begun[0].clone(), question(1)]).attach();
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(turn.tells(asks(1)), None);
-    std::fs::write(turn.dir.join("answer-1"), "{\"allow\":true}\n").unwrap();
+    let yes = "{\"request\":1,\"allow\":true}\n";
+    std::fs::write(turn.dir.join("answer-1"), yes).unwrap();
     turn.until(|agent| agent.pending_review().is_none());
     turn.writes(&[question(2)]);
     assert_eq!(turn.tells(asks(2)), Some(Kind::Needs));
@@ -504,6 +505,24 @@ fn a_turn_somebody_asked_to_stop_is_never_told_about() {
     std::fs::write(turn.dir.join("stop"), "").unwrap();
     turn.chat.agent.pump();
     assert_eq!(turn.tells(asks(1)), None);
+}
+
+// A link to itself can be read by nobody, whatever they may do.
+#[cfg(unix)]
+#[test]
+fn a_stop_that_nobody_can_check_is_none_that_somebody_asked_for() {
+    let data = project::fixture();
+    let whole = agent::tests::whole_turn("reef", "High.");
+    let mut turn = Left::new(&data, &whole[..1]).attach();
+    std::os::unix::fs::symlink("stop", turn.dir.join("stop")).unwrap();
+    turn.writes(&[question(1)]);
+    assert_eq!(turn.tells(asks(1)), Some(Kind::Needs));
+    turn.chat.agent.pump();
+    assert_eq!(turn.tells(asks(1)), Some(Kind::Needs));
+    turn.writes(&whole[1..]);
+    turn.engine.unlock().unwrap();
+    turn.until(over);
+    assert!(!turn.chat.agent.stopped());
 }
 
 fn tells(now: Permission) -> TellMe<Made> {

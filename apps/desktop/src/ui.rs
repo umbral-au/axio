@@ -655,6 +655,13 @@ pub(crate) fn button_in(
 ) -> Stateful<Div> {
     face(id, label, glyph, fill.into()).on_click(cx.listener(
         move |app, event: &gpui::ClickEvent, window, cx| {
+            // The same guard as on the button beside it, which allows less.
+            if matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)))
+                && event.is_keyboard()
+                && !question::tapped(cx)
+            {
+                return;
+            }
             // Review and Apply occupy the same space after a repaint.
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
@@ -1036,7 +1043,11 @@ impl Render for Axio {
             .filter(|(_, r)| whole && (r.open || card.is_some()))
             .map(|(turn, r)| {
                 let folder = project_label(&self.projects, self.index);
-                let text = format!("{}\n{folder}\n{}\n{}", r.open, r.path, r.preview);
+                // Another agent can ask for the same as somebody else.
+                let text = format!(
+                    "{}\n{folder}\n{}\n{}\n{:?}",
+                    r.open, r.path, r.preview, r.other
+                );
                 (turn, r.request, text)
             });
         question::Shown::note(&mut self.asked, asked, std::time::Instant::now());

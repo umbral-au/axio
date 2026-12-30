@@ -7,6 +7,7 @@ pub mod history;
 pub mod interaction;
 pub mod launch;
 pub mod notify;
+pub mod other_agents;
 pub mod pictures;
 pub mod place;
 pub mod pull_requests;

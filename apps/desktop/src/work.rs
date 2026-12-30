@@ -8,7 +8,7 @@ use crate::{
     project::{Buffer, Chat},
 };
 #[cfg(test)]
-pub(super) use review::ready_action;
+pub(super) use review::{foreign_again, ready_action};
 use std::{collections::BTreeMap, time::Duration};
 #[cfg(test)]
 use turn::{access, consent_detail, searching};
@@ -54,6 +54,34 @@ pub(super) fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, targ
                 .as_ref()
                 .is_some_and(|file| path.canonicalize().is_ok_and(|actual| &actual == file))
     })
+}
+
+/// Whether an action that waits can change a file that has unsaved edits.
+/// Another agent only has a text for it, so each file that it names counts.
+pub(super) fn meets_edits(
+    root: &Path,
+    buffers: &BTreeMap<String, Buffer>,
+    review: &agent::Review,
+) -> bool {
+    if !review.changes() {
+        return false;
+    }
+    if review.other.is_none() {
+        return pending_edit(root, buffers, &root.join(&review.path));
+    }
+    let flat = |text: &str| text.replace('\\', "/").to_lowercase();
+    let text = flat(&review.preview);
+    // A name like this is not written as it is.
+    let coded = |c: char| agent::review_text::hidden(c) || c.is_whitespace() && c != ' ';
+    // An edit starts with its path, which can lead to the file through a link.
+    let first = review.preview.lines().next().unwrap_or_default();
+    pending_edit(root, buffers, &root.join(first))
+        || buffers.iter().any(|(name, buffer)| {
+            (buffer.dirty() || buffer.conflict.is_some())
+                && (review.missing().is_some()
+                    || name.contains(coded)
+                    || text.contains(&flat(name)))
+        })
 }
 
 impl Project {
@@ -192,9 +220,9 @@ impl Axio {
                                 refresh |= i == app.index && p.dock == Some(Dock::Changes);
                             }
                             // Before anything counts or announces a review.
-                            let approved = chat.agent.approve_unasked(|path| {
-                                pending_edit(&p.root, &p.buffers, &p.root.join(path))
-                            });
+                            let approved = chat
+                                .agent
+                                .approve_unasked(|review| meets_edits(&p.root, &p.buffers, review));
                             if changed || approved {
                                 if chat.remember_pending && chat.agent.session.is_some() {
                                     assigned.push(n);

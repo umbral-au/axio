@@ -144,8 +144,12 @@ impl Run {
     }
 
     /// Answers a question once. The answer appears whole, and only the first
-    /// one counts, whichever window it comes from.
+    /// one counts, whichever window it comes from. A turn that has to stop
+    /// takes none.
     pub fn answer(&self, request: u64, reply: &Value) -> io::Result<()> {
+        if self.may_be_stopping() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         let draft = self.file(&format!("answer-{request}.{}", new_id()));
         let sent = disk::create(&draft)
             .and_then(|mut file| writeln!(file, "{reply}"))
@@ -156,16 +160,22 @@ impl Run {
         sent
     }
 
-    /// Whether question `request` was answered, and if so whether the action
-    /// may run. An answer that cannot be read may have been a yes.
-    pub fn answered(&self, request: u64) -> Option<bool> {
-        let file = match disk::read(&self.file(&format!("{ANSWER_PREFIX}{request}"))) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
-            Err(_) => return Some(true),
-            Ok(file) => file,
+    /// The answer to question `request`, if there is one: a yes or a no. The
+    /// engine allows nothing for anything else in its place, so that is none.
+    pub fn answered(&self, request: u64) -> io::Result<Option<bool>> {
+        let mut text = String::new();
+        let read = disk::read(&self.file(&format!("{ANSWER_PREFIX}{request}")))
+            .and_then(|file| file.take(ANSWER_LIMIT).read_to_string(&mut text));
+        match read {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Ok(None),
+            read => read?,
         };
-        let reply: Value = serde_json::from_reader(file.take(ANSWER_LIMIT)).unwrap_or_default();
-        Some(reply["allow"] != false)
+        let reply: Value = serde_json::from_str(&text).unwrap_or_default();
+        let ends = text.ends_with('\n');
+        let yes = ends && reply == json!({"request":request,"allow":true});
+        let no = ends && reply["request"] == request && reply["allow"] == false;
+        Ok((yes || no).then_some(yes))
     }
 
     /// Hands the agent at work a word from the user, under the next number
@@ -212,6 +222,12 @@ impl Run {
     /// Whether anybody asked for that.
     pub fn stopping(&self) -> bool {
         self.file(names::STOP).exists()
+    }
+
+    /// Whether that may be so. If nobody can tell, a yes is not worth the
+    /// risk.
+    pub fn may_be_stopping(&self) -> bool {
+        self.file(names::STOP).try_exists().unwrap_or(true)
     }
 
     /// Records that the user lets the turn work on without an app. It may

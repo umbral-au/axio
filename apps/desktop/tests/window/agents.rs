@@ -82,7 +82,7 @@ async fn send(
     answer(handle, cx, choice).await;
 }
 
-async fn asks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) async fn asks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "a question", |app| {
         app.project().chat().agent.pending_review().is_some()
     })
@@ -328,7 +328,7 @@ fn question(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<(u64, u64)> {
         .unwrap()
 }
 
-async fn ready(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) async fn ready(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     until(handle, cx, "time to read it", |app| {
         app.asked.as_ref().is_some_and(|asked| asked.ready)
@@ -582,14 +582,40 @@ async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     asks(handle, cx).await;
     draw(handle, cx);
-    press(handle, cx, "allow-command");
+    let (turn, request) = question(handle, cx).unwrap();
+    let allow = gpui::ElementId::Name(format!("allow-command-{turn}-{request}").into());
+    press(handle, cx, allow.clone());
     assert!(
         handle.read_with(cx, |app, _| !app.confirming).unwrap(),
         "allowed before it was read"
     );
     ready(handle, cx).await;
+    // The button is the fourth control after the prompt.
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            for _ in 0..4 {
+                w.focus_next(cx);
+            }
+        })
+        .unwrap();
+    draw(handle, cx);
+    let confirming = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.confirming).unwrap();
+    for key in ["enter", "space"] {
+        super::interaction::hold(handle, cx, key, 5);
+        assert!(!confirming(cx), "a held {key} counted");
+    }
+    cx.background_executor()
+        .timer(Duration::from_millis(150))
+        .await;
+    super::interaction::hold(handle, cx, "enter", 0);
+    assert!(confirming(cx), "a tap of Enter was lost");
+    draw(handle, cx);
+    answer(handle, cx, 0).await;
+    wait_for_answer(handle, cx).await;
+    ready(handle, cx).await;
     for accept in [false, true] {
-        press(handle, cx, "allow-command");
+        press(handle, cx, allow.clone());
         handle
             .update(cx, |app, w, _| {
                 assert!(app.confirming && w.has_active_prompt())

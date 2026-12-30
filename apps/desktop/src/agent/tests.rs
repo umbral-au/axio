@@ -2729,7 +2729,7 @@ pub(crate) fn alone_turn(dir: &Path, data: &Path, calls: Value, flags: &[&str]) 
     a
 }
 
-pub(crate) fn finish_alone(a: &mut Agent, unsaved: impl Fn(&str) -> bool) {
+pub(crate) fn finish_alone(a: &mut Agent, unsaved: impl Fn(&Review) -> bool) {
     let end = Instant::now() + Duration::from_secs(8);
     while a.running() {
         a.pump();
@@ -2785,7 +2785,7 @@ fn working_alone_keeps_deny_rules_and_waits_for_unsaved_edits() {
     let end = Instant::now() + Duration::from_secs(6);
     while a.pending_review().is_none() {
         a.pump();
-        assert!(!a.approve_unasked(|path| path == "open.txt"));
+        assert!(!a.approve_unasked(|it| it.path == "open.txt"));
         assert!(a.running() && Instant::now() < end, "{}", a.last().status);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -2818,7 +2818,7 @@ fn working_alone_changes_a_file_of_any_length() {
         &[],
     );
     wait_review(&mut a);
-    let blocked = |path: &str| path == "long.txt";
+    let blocked = |it: &Review| it.path == "long.txt";
     assert!(!a.approve_unasked(blocked), "it has unsaved edits");
     assert!(a.approve_unasked(|_| false));
     finish_alone(&mut a, |_| false);

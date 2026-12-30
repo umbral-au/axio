@@ -806,12 +806,12 @@ fn the_first_answer_counts_and_silence_is_not_one() {
     let run = made(&data);
     let (other, ..) = Run::attach(run.dir()).unwrap();
     let reply = |allow: bool| json!({"request":1,"allow":allow});
-    assert_eq!(run.answered(1), None);
+    assert_eq!(run.answered(1).unwrap(), None);
     other.answer(1, &reply(false)).unwrap();
     let second = run.answer(1, &reply(true)).unwrap_err();
     assert_eq!(second.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(run.answered(1), Some(false));
-    assert_eq!(run.answered(2), None);
+    assert_eq!(run.answered(1).unwrap(), Some(false));
+    assert_eq!(run.answered(2).unwrap(), None);
     assert_eq!(
         fs::read_to_string(run.file("answer-1")).unwrap(),
         "{\"request\":1,\"allow\":false}\n"
@@ -824,11 +824,30 @@ fn the_first_answer_counts_and_silence_is_not_one() {
             .contains("answer-1.")),
         "a losing answer was left behind"
     );
-    // An answer nobody can read may have let the action run.
-    fs::write(run.file("answer-2"), "{").unwrap();
-    assert_eq!(run.answered(2), Some(true));
+    // The engine allows nothing for what is no answer.
+    for (n, damaged) in [
+        "",
+        "{",
+        "{\"request\":2}",
+        "{\"request\":9,\"allow\":true}\n",
+        "{\"request\":6,\"allow\":true,\"note\":\"go\"}\n",
+        "{\"request\":7,\"allow\":\"true\"}\n",
+        "{\"request\":8,\"allow\":true}",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let request = n as u64 + 2;
+        fs::write(run.file(&format!("answer-{request}")), damaged).unwrap();
+        assert_eq!(run.answered(request).unwrap(), None, "{damaged}");
+    }
+    // It may have read what this window cannot.
+    fs::create_dir(run.file("answer-9")).unwrap();
+    assert!(run.answered(9).is_err());
     run.stop().unwrap();
     other.stop().unwrap();
+    assert!(run.answer(10, &json!({"request":10,"allow":true})).is_err());
+    assert!(!run.file("answer-10").exists(), "written after the stop");
 }
 
 #[test]
