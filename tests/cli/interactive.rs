@@ -454,7 +454,9 @@ impl Session {
         self.until_screen("the cursor to hide", |_, screen| screen.hide_cursor());
     }
 
-    /// Waits for the turn to end: the footer's stop hint goes away.
+    /// Waits for the turn to end: the footer's stop hint goes away. It is
+    /// away before the turn starts too, and a prompt shows while it is still a
+    /// draft, so wait for something of the turn itself first.
     fn idle(&mut self) {
         self.until("the turn to end", |contents| {
             !contents.contains("Esc stops")
@@ -1097,7 +1099,10 @@ fn summary_fold_preserves_the_draft_and_only_shows_provider_summaries() {
     session.send(b"\x14");
     session.until("fold summary", |s| !s.contains("Weighing the question."));
     session.type_until(b"\x14", "Answering briefly.");
-    session.type_until(b"\x15Second\r", "› Second");
+    session.send(b"\x15Second\r");
+    session.until("the second answer", |contents| {
+        contents.matches("Short answer.").count() == 2
+    });
     session.idle();
     session.shows("Weighing the question.");
     session.send(b"\x04");

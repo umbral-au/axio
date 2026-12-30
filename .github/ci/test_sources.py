@@ -6,7 +6,7 @@ import changes
 import sources
 
 ROOT = Path(__file__).resolve().parents[2]
-# Files with such a call that still need no Mac before the merge.
+# Files with such a call that are not risky.
 EXCEPTIONS = {
     "crates/axio-runtime/src/environment/mod.rs":
         "It only asks Git what changed. How that process starts and ends is in process/.",
@@ -20,8 +20,16 @@ def repository():
             for path in listed.split("\0") if path}
 
 
-def runs_on_a_mac(path):
-    return changes.areas([changes.Change("M", "100644", "100644", path)], set(), ())["mac"]
+def is_risky(path):
+    """Whether a list in changes.py names this file, for a Mac before the merge or after it."""
+    return any(path.startswith(starts) for risky in (changes.RISKY, changes.LATER)
+               for starts in risky.values())
+
+
+def unlisted(files):
+    """The lines with such a call in files that no list and no exception names."""
+    return [line for path, lines in sources.calls(files).items()
+            if path not in EXCEPTIONS and not is_risky(path) for line in lines]
 
 
 class SourceTests(unittest.TestCase):
@@ -147,19 +155,25 @@ class SourceTests(unittest.TestCase):
             self.assertIn(path, ended)
 
     def test_risky_code_is_on_the_risky_list(self):
-        found = sources.calls(repository())
-        self.assertGreater(len(found), 30)
-        missing = [line for path, lines in found.items()
-                   if path not in EXCEPTIONS and not runs_on_a_mac(path) for line in lines]
-        self.assertEqual(missing, [], "Add each file to RISKY in changes.py, or to EXCEPTIONS "
-                                      "here with the reason why it needs no Mac.")
+        files = repository()
+        self.assertGreater(len(sources.calls(files)), 30)
+        self.assertEqual(unlisted(files), [], "Add each file to RISKY in changes.py if a Mac does "
+                                              "it in its own way, to LATER if not, or to EXCEPTIONS "
+                                              "here with the reason why it is not risky.")
+
+    def test_a_risky_file_on_no_list_is_noticed(self):
+        for call in ("fs::remove_file(path)", "Command::new(git)", "child.kill()"):
+            with self.subTest(call=call):
+                text = f"fn f() {{ {call} }}"
+                self.assertEqual(len(unlisted({"src/new_tide.rs": text})), 1)
+                self.assertEqual(unlisted({"src/sessions.rs": text, "src/interrupt.rs": text}), [])
 
     def test_no_exception_is_out_of_date(self):
         found = sources.calls(repository())
         for path, reason in EXCEPTIONS.items():
             with self.subTest(path=path):
                 self.assertIn(path, found)
-                self.assertFalse(runs_on_a_mac(path))
+                self.assertFalse(is_risky(path))
                 self.assertGreater(len(reason.split()), 5)
 
 

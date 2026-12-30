@@ -37,7 +37,10 @@ fn the_environment_is_gathered_once_and_kept_through_compaction_and_resume() {
     workspace.put("work/.git/HEAD", "ref: refs/heads/other\n");
     let mut resumed = Session::responses(&workspace, &server, &["--continue"]);
     resumed.shows("Resumed session");
-    resumed.type_until(b"Third\r", "› Third");
+    resumed.send(b"Third\r");
+    resumed.until("the answer after resuming", |contents| {
+        contents.matches("Hello, world.").count() == 2
+    });
     resumed.idle();
     resumed.send(b"\x04");
     assert!(resumed.exit().success());

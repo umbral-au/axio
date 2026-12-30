@@ -31,6 +31,15 @@ if [[ $source == "tests/${FAIL_NATIVE:-}.m" ]]; then exit 5; fi
 printf '#!/bin/sh\\necho "System Quit passed."\\n' > "${*: -1}"
 chmod 755 "${*: -1}"
 """
+# Stands in for the two scripts that drive the app.
+TRIALS = """
+import os, sys
+from pathlib import Path
+name = Path(__file__).name
+with open(os.environ["CALLS"], "a") as calls:
+    calls.write(f"{name} {Path(sys.argv[1]).is_dir()} {sys.argv[2:]} {sys.stdin.read()!r}\\n")
+sys.exit(os.environ.get("FAIL_TRIALS"))
+"""
 
 
 @unittest.skipUnless(os.name == "posix", "requires Unix shell scripts")
@@ -43,6 +52,10 @@ class CheckTests(unittest.TestCase):
             desktop = home / "desktop"
             desktop.mkdir()
             shutil.copy2(DESKTOP / "check.sh", desktop)
+            window = desktop / "tests/window"
+            window.mkdir(parents=True)
+            for name in ("trials.py", "voice_trials.py"):
+                (window / name).write_text(TRIALS)
             (home / "scripts").mkdir()
             (home / "scripts/notices.py").touch()
             for path, text in ((tools / "cargo", CARGO), (desktop / "build.sh", BUILD),
@@ -54,7 +67,7 @@ class CheckTests(unittest.TestCase):
             env.update(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}", TMPDIR=str(home),
                        CALLS=str(home / "calls"), **extra)
             run = subprocess.run(["bash", str(desktop / "check.sh"), *args], env=env,
-                                 capture_output=True, text=True)
+                                 input="typed by a person", capture_output=True, text=True)
             return run, (home / "calls").read_text().splitlines()
 
     def test_every_check_runs_and_passes(self):
@@ -107,12 +120,27 @@ class CheckTests(unittest.TestCase):
                          window | {"default", "voice-local"})
         self.assertEqual(variants(self.check(system="Darwin")[1]),
                          window | {"default", "navigation-trial", "portable-ui,voice-local"})
-        # The stand-in builds no app, so a trial ends early here.
+        # The stand-in builds no app, so the Mac's trial ends early here.
         for system in ("Linux", "Darwin"):
             for option in ("--window", "--voice-window"):
                 calls = self.check(option, system=system)[1]
                 self.assertEqual(variants(calls), set())
                 self.assertIn("cargo build", " ".join(calls))
+
+    def test_each_window_check_drives_the_app_with_its_own_script(self):
+        for option, name in (("--window", "trials.py"), ("--voice-window", "voice_trials.py")):
+            with self.subTest(option=option):
+                run, calls = self.check(option)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertTrue(calls[0].startswith("cargo build "))
+                # It gets the scratch folder, and no program reads what a person types.
+                self.assertEqual(calls[-1], f"{name} True [] ''")
+                self.assertEqual(sum("trials.py" in call for call in calls), 1)
+                self.assertTrue((DESKTOP / "tests/window" / name).is_file())
+                for going in ({}, {"AXIO_KEEP_GOING": "1"}):
+                    run, _ = self.check(option, FAIL_TRIALS="A trial did not finish.", **going)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn("A trial did not finish.", run.stderr)
 
     def test_an_ordinary_run_is_the_full_one_without_local_voice(self):
         run, calls = self.check()
