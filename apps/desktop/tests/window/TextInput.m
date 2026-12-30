@@ -64,6 +64,12 @@ double axio_trial_question(void *view) {
     return NSMinY(line) + text.textContainerOrigin.y - NSMinY(scroll.contentView.bounds);
 }
 
+// The wheel of somebody who reads, which a hidden window never gets.
+void axio_trial_scroll(void *view, double up) {
+    NSScrollView *scroll = (__bridge NSScrollView *)view;
+    [scroll.documentView scrollPoint:NSMakePoint(0, NSMinY(scroll.contentView.bounds) - up)];
+}
+
 // GPUI moves its native views when a frame is shown, which a trial never does.
 void axio_trial_resize(void *view, double width, double height) {
     NSScrollView *scroll = (__bridge NSScrollView *)view;

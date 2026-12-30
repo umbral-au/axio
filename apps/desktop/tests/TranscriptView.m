@@ -19,14 +19,20 @@ static void expect(BOOL condition, const char *message) {
     }
 }
 
-static NSString *block(NSString *kind, NSArray *runs, NSString *action) {
+static NSString *ofTurn(int turn, NSString *kind, NSArray *runs, NSString *action) {
     NSDictionary *value = @{@"k": kind, @"n": @1, @"q": @NO, @"r": runs, @"l": @"sh",
-        @"a": action ?: NSNull.null};
+        @"a": action ?: NSNull.null, @"t": @(turn)};
     NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:NULL];
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
+static NSString *block(NSString *kind, NSArray *runs, NSString *action) {
+    return ofTurn(0, kind, runs, action);
+}
 static NSArray *run(NSString *text, int style, NSString *href) {
     return @[text, @(style), href ?: NSNull.null];
+}
+static NSString *asked(int turn) {
+    return ofTurn(turn, @"prompt", @[run(@"Where is the tide set?", 0, nil)], nil);
 }
 static void show(void *view, const char *key, NSArray<NSString *> *lines) {
     const char *joined = [lines componentsJoinedByString:@"\n"].UTF8String;
@@ -51,13 +57,16 @@ static void checkRow(void *view, AxioReadingPosition was) {
     expect(into>-1 && into<NSHeight(row), "a change of room lost the line being read");
 }
 
-static void checkPromptGap(void *view) {
+// Where the last message starts, with the space above its fill.
+static CGFloat sentTop(void *view) {
     AxioTranscript *text=transcript(view);
     NSUInteger you=[text.string rangeOfString:@"You\n" options:NSBackwardsSearch].location;
     NSUInteger titleGlyph=[text.layoutManager glyphIndexForCharacterAtIndex:you];
     NSRect label=[text.layoutManager lineFragmentUsedRectForGlyphAtIndex:titleGlyph effectiveRange:NULL];
-    CGFloat gap=NSMinY(label)+text.textContainerOrigin.y-8-top(view);
-    expect(fabs(gap-12*text.textScale)<1, "sent message lacks the scaled space above its fill");
+    return NSMinY(label)+text.textContainerOrigin.y-8-12*text.textScale;
+}
+static void checkPromptGap(void *view) {
+    expect(fabs(sentTop(view)-top(view))<1, "sent message lacks the scaled space above its fill");
 }
 
 int main(void) {
@@ -464,9 +473,9 @@ int main(void) {
         // fills the space left for the reply.
         show(view, "outgoing", many);
         CGFloat oldEnd = top(view);
-        [many addObject:prompt];
+        [many addObject:asked(1)];
         [many addObject:head];
-        axio_transcript_follow(view, true);
+        axio_transcript_follow(view, 1);
         show(view, "outgoing", many);
         CGFloat sent = top(view);
         expect(sent > oldEnd+250, "the new prompt did not start a fresh screen");
@@ -478,8 +487,8 @@ int main(void) {
         show(view, "outgoing", many);
         expect(top(view) > sent && [text atEnd], "following did not resume as the answer filled the screen");
         axio_transcript_scale(view, 1.5);
-        [many addObject:prompt];
-        axio_transcript_follow(view, true);
+        [many addObject:asked(2)];
+        axio_transcript_follow(view, 2);
         show(view, "outgoing", many);
         checkPromptGap(view);
         [text scrollPoint:NSMakePoint(0, top(view)-35)];
@@ -497,8 +506,8 @@ int main(void) {
         for (int i = 0; i < 60; i++)
             [sending addObject:block(@"p", @[run([NSString stringWithFormat:@"Line %d %@", i, paragraph], 0, nil)], nil)];
         show(view, "room", sending);
-        [sending addObjectsFromArray:@[prompt, head]];
-        axio_transcript_follow(view, true);
+        [sending addObjectsFromArray:@[asked(3), head]];
+        axio_transcript_follow(view, 3);
         show(view, "room", sending);
         checkPromptGap(view);
         NSSize rooms[] = {{full.width, full.height-150}, full, {full.width, full.height+180}, {430, full.height},
@@ -524,6 +533,19 @@ int main(void) {
         show(view, "room", sending);
         checkPromptGap(view);
         [scroll setFrameSize:rooms[2]];
+        checkPromptGap(view);
+        [scroll setFrameSize:full];
+
+        // Messages from before this window come above it, and the oldest turn
+        // makes room for a new one. It is still the question that was sent.
+        NSArray *saved = @[asked(0), head, body, asked(0), head, body];
+        [sending insertObjects:saved atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 6)]];
+        show(view, "room", sending);
+        checkPromptGap(view);
+        [sending removeObjectsInRange:NSMakeRange(0, 3)];
+        show(view, "room", sending);
+        checkPromptGap(view);
+        [scroll setFrameSize:rooms[0]];
         checkPromptGap(view);
         [scroll setFrameSize:full];
 
@@ -560,8 +582,8 @@ int main(void) {
         [scroll setFrameSize:rooms[2]];
         expect(fabs(plain-top(view)-180) < 1 && [text atEnd], "Latest kept space below the reply");
         [scroll setFrameSize:full];
-        [sending addObjectsFromArray:@[prompt, head]];
-        axio_transcript_follow(view, true);
+        [sending addObjectsFromArray:@[asked(4), head]];
+        axio_transcript_follow(view, 4);
         show(view, "room", sending);
         checkPromptGap(view);
         [sending addObject:block(@"p", @[run(paragraph, 0, nil)], nil)];
@@ -570,6 +592,43 @@ int main(void) {
         [scroll setFrameSize:rooms[2]];
         expect(fabs(filled-top(view)-180) < 1 && [text atEnd], "space came back below a reply that filled the view");
         [scroll setFrameSize:full];
+
+        // In a lower view only new words end it. The same words in another
+        // style don't.
+        NSSize low = NSMakeSize(full.width, 90);
+        [sending addObjectsFromArray:@[asked(5), head, body]];
+        axio_transcript_follow(view, 5);
+        show(view, "room", sending);
+        checkPromptGap(view);
+        [scroll setFrameSize:low];
+        expect(NSHeight(text.frame) > sentTop(view)+90, "the low view has room for the whole reply");
+        sending[sending.count-2] = block(@"head", @[run(@"Axio", 1, nil), run(@"  Responding", 32, nil),
+            run(@"Copy", 0, @"axio:copy/0")], nil);
+        show(view, "room", sending);
+        [scroll setFrameSize:full];
+        checkPromptGap(view);
+        [scroll setFrameSize:low];
+        [sending addObject:body];
+        show(view, "room", sending);
+        [scroll setFrameSize:full];
+        expect([text atEnd] && top(view) < sentTop(view)-20, "words that needed more room left space below them");
+
+        // It lets go of a question that is gone, and when the start is shown.
+        for (int gone = 0; gone < 2; gone++) {
+            NSArray *before = [sending copy];
+            [sending addObjectsFromArray:@[asked(6+gone), head]];
+            axio_transcript_follow(view, 6+gone);
+            show(view, "room", sending);
+            checkPromptGap(view);
+            if (gone) show(view, "room", before);
+            else axio_transcript_start(view);
+            expect(gone || top(view) == 0, "the start is not shown");
+            [text scrollPoint:NSMakePoint(0, NSHeight(text.frame))];
+            CGFloat end = top(view);
+            axio_transcript_latest(view);
+            expect(fabs(top(view)-end) < 1, "space stayed for a question that is not held");
+            [sending setArray:before];
+        }
 
         axio_transcript_release(view);
     }

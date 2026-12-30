@@ -24,8 +24,8 @@ impl Axio {
             (*project, *chat) == (self.index, self.project().selected)
         });
         let turn = self.project().chat().agent.latest_id;
-        self.transcript
-            .follow(here && self.transcript.events.new_turn(turn));
+        let sent = here && self.transcript.events.new_turn(turn);
+        self.transcript.follow(if sent { turn } else { 0 });
     }
 
     // Hand the chat on screen to the conversation view when it has changed.

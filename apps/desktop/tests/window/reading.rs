@@ -2,7 +2,10 @@
 use super::clicks::drawn;
 #[cfg(not(axio_appkit))]
 use crate::terminal;
-use crate::{Axio, Command, agent::Answer, chats, find, runner::prepare_viewport, theme::TextSize};
+use crate::{
+    Axio, Command, agent::Answer, chats, find, runner::prepare_viewport, saved::Part,
+    theme::TextSize,
+};
 use gpui::{AsyncApp, Pixels, Size, WindowHandle, px, size};
 
 #[cfg(axio_appkit)]
@@ -10,6 +13,7 @@ unsafe extern "C" {
     fn axio_trial_reply(view: *mut std::ffi::c_void, select: bool, selected: *mut i32) -> f64;
     fn axio_trial_resize(view: *mut std::ffi::c_void, width: f64, height: f64);
     fn axio_trial_question(view: *mut std::ffi::c_void) -> f64;
+    fn axio_trial_scroll(view: *mut std::ffi::c_void, up: f64);
 }
 
 fn reading(app: &Axio, select: bool) -> (f64, i32) {
@@ -736,6 +740,7 @@ pub async fn after_sending(handle: WindowHandle<Axio>, available: Size<Pixels>, 
                 let agent = &mut app.project_mut().chat_mut().agent;
                 let mut answer = Answer::default();
                 answer.prompt = QUESTION.into();
+                answer.id = id;
                 agent.latest_id = id;
                 agent.history.push(answer);
                 app.editor.set("", (3, "Agent prompt"), 0, "", cx);
@@ -830,32 +835,76 @@ pub async fn after_sending(handle: WindowHandle<Axio>, available: Size<Pixels>, 
     stays(cx, false).await;
     grow(cx, "At high water");
     stays(cx, false).await;
-    #[cfg(not(axio_appkit))]
-    {
-        use gpui::{PlatformInput, ScrollDelta, ScrollEvent, point};
-        let view = drawn(handle, cx, &"conversation".into()).unwrap();
-        let wheel = |cx: &mut AsyncApp, delta| {
+    let wheel = |cx: &mut AsyncApp, up: f32| {
+        #[cfg(axio_appkit)]
+        handle
+            .update(cx, |app, _, _| {
+                // SAFETY: the window owns the hidden native view on the main thread.
+                unsafe { axio_trial_scroll(app.transcript.raw.as_ptr(), up.into()) }
+            })
+            .unwrap();
+        #[cfg(not(axio_appkit))]
+        {
+            use gpui::{PlatformInput, ScrollDelta, ScrollEvent, point};
+            let view = drawn(handle, cx, &"conversation".into()).unwrap();
             gpui::AnyWindowHandle::from(handle)
                 .update(cx, |_, w, cx| {
                     w.dispatch_event(
                         PlatformInput::Scroll(ScrollEvent {
                             position: view.center(),
-                            delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                            delta: ScrollDelta::Pixels(point(px(0.), px(up))),
                             ..Default::default()
                         }),
                         cx,
                     );
                 })
                 .unwrap();
-            draw(cx);
-        };
-        wheel(cx, 90.);
-        stays(cx, true).await;
-        // The end is where the question stands at the top again.
-        wheel(cx, -9000.);
-        assert!(following(cx));
-        stays(cx, false).await;
+        }
+        draw(cx);
+    };
+    wheel(cx, 90.);
+    stays(cx, true).await;
+    // The end is where the question stands at the top again.
+    wheel(cx, -9000.);
+    assert!(following(cx));
+    stays(cx, false).await;
+    let held = |cx: &mut AsyncApp| {
+        let now = question(handle, cx).zip(first);
+        now.is_some_and(|(now, first)| (now - first).abs() <= 2.)
+    };
+    // Messages from before this window come above it, and the oldest turn makes
+    // room for a new one.
+    let saved = vec![
+        Part::Question("Where is the ebb?".into()),
+        Part::Reply("Below the pier.".into()),
+    ];
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().transcript = Some(saved);
+        })
+        .unwrap();
+    draw(cx);
+    assert!(held(cx), "earlier messages took the question's place");
+    let oldest = handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent.history.remove(0)
+        })
+        .unwrap();
+    draw(cx);
+    assert!(held(cx), "a dropped turn took the question's place");
+    // Words that need more than a lower view has end it.
+    room(cx, Room::TerminalOpens);
+    for _ in 0..200 {
+        if !held(cx) {
+            break;
+        }
+        grow(cx, " The channel is deep here.");
     }
+    room(cx, Room::TerminalCloses);
+    assert!(
+        following(cx) && !held(cx),
+        "space came back below the reply"
+    );
     let top = draw(cx);
     assert!(grow(cx, &" there is more room.".repeat(600)) > top);
     for change in [Room::TerminalOpens, Room::TerminalCloses] {
@@ -866,6 +915,9 @@ pub async fn after_sending(handle: WindowHandle<Axio>, available: Size<Pixels>, 
         .update(cx, |app, _, _| {
             app.layout.sidebar_width = sidebar;
             app.work_mut().terminals = Default::default();
+            let chat = app.project_mut().chat_mut();
+            chat.transcript = None;
+            chat.agent.history.insert(0, oldest);
             app.transcript.start();
         })
         .unwrap();

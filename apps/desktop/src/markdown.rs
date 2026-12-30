@@ -77,6 +77,8 @@ pub struct Block {
     pub label: String,
     // The action that copies a code block.
     pub href: Option<String>,
+    // The turn that a message started, or 0. The view finds it again by this.
+    pub turn: u64,
 }
 impl Block {
     pub fn new(kind: Kind, runs: Vec<Run>) -> Self {
@@ -87,6 +89,7 @@ impl Block {
             runs,
             label: String::new(),
             href: None,
+            turn: 0,
         }
     }
     pub fn text(&self) -> String {
@@ -118,6 +121,7 @@ impl Block {
             "r": runs,
             "l": self.label,
             "a": self.href,
+            "t": self.turn,
         })
         .to_string()
     }

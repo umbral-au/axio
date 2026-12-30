@@ -58,7 +58,7 @@ static const CGFloat kPad=12;
 @property(nonatomic) NSDictionary<NSString *, NSColor *> *palette;
 @property(nonatomic) CGFloat textScale;
 @property(nonatomic) BOOL follow;
-@property(nonatomic) BOOL sent;
+@property(nonatomic) uint64_t sent;
 @property(nonatomic) BOOL searching;
 @property(nonatomic) BOOL hold;
 @property(nonatomic) BOOL pressed;
@@ -73,10 +73,10 @@ static const CGFloat kPad=12;
     NSString *_key;
     NSMutableArray<NSString *> *_lines;
     NSMutableArray<NSNumber *> *_starts;
-    NSMutableArray<NSNumber *> *_prompts;
-    // Which prompt was just sent, counted from the first, or NSNotFound, and
-    // the least height that lets it stand at the top.
-    NSUInteger _question;
+    NSMutableArray<NSNumber *> *_turns;
+    // The turn whose question was just sent, or 0, and the least height that
+    // lets it stand at the top.
+    uint64_t _question;
     CGFloat _room;
     NSUInteger _shapes;
     NSRange _clock;
@@ -182,9 +182,9 @@ static const CGFloat kPad=12;
         [self latest];
         return;
     }
-    if (_question!=NSNotFound) [self fit];
+    if (_question) [self fit];
     if (NSWidth(self.frame)!=width) restoreReadingPosition(self,at);
-    else if (_question!=NSNotFound) [self scrollPoint:NSMakePoint(0,top)];
+    else if (_question) [self scrollPoint:NSMakePoint(0,top)];
 }
 - (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
     if (_context && [link isKindOfClass:NSString.class]) axio_transcript_link(_context,[link UTF8String]);
@@ -342,8 +342,9 @@ static const CGFloat kPad=12;
 - (void)fit {
     NSLayoutManager *layout=self.layoutManager;
     [layout ensureLayoutForTextContainer:self.textContainer];
-    if (_question<_prompts.count) {
-        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:_prompts[_question].unsignedIntegerValue];
+    if (_question) {
+        NSUInteger start=_starts[[_turns indexOfObject:@(_question)]].unsignedIntegerValue;
+        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:start];
         NSRect row=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
         // The line before “You” is as tall as the fill's top padding.
         CGFloat top=NSMinY(row)+self.textContainerOrigin.y-round(12*_textScale);
@@ -358,7 +359,7 @@ static const CGFloat kPad=12;
     [super setMinSize:NSMakeSize(size.width,MAX(size.height,_room))];
 }
 - (void)forgetQuestion {
-    _question=NSNotFound;
+    _question=0;
     _room=0;
     self.minSize=NSZeroSize;
 }
@@ -375,7 +376,7 @@ static const CGFloat kPad=12;
         _key=[key copy];
         _lines=[NSMutableArray array];
         _starts=[NSMutableArray array];
-        _prompts=[NSMutableArray array];
+        _turns=[NSMutableArray array];
     }
     NSUInteger same=0;
     while (same<_lines.count && same<lines.count && [_lines[same] isEqualToString:lines[same]]) same++;
@@ -393,36 +394,33 @@ static const CGFloat kPad=12;
     _pausedTop=origin.y;
     NSRange selected=self.selectedRange;
     NSString *match=selecting && selected.length ? [self.string substringWithRange:selected] : nil;
-    BOOL sent=_sent && !reset && follow;
-    _sent=NO;
+    if (_sent && !reset && follow) _question=_sent;
+    _sent=0;
     _follow=NO;
     NSTextStorage *storage=self.textStorage;
     NSUInteger start=same<_starts.count?_starts[same].unsignedIntegerValue:storage.length;
     if (reset) start=0;
     if (start<NSMaxRange(_clock)) _clock=NSMakeRange(0,0);
     if (start<NSMaxRange(_pause)) _pause=NSMakeRange(0,0);
+    NSString *was=[storage.string substringFromIndex:start];
     [storage beginEditing];
     [storage deleteCharactersInRange:NSMakeRange(start,storage.length-start)];
     [_lines removeObjectsInRange:NSMakeRange(same,_lines.count-same)];
     [_starts removeObjectsInRange:NSMakeRange(same,_starts.count-same)];
-    while (_prompts.count && _prompts.lastObject.unsignedIntegerValue>=start) [_prompts removeLastObject];
-    BOOL asked=NO;
+    [_turns removeObjectsInRange:NSMakeRange(same,_turns.count-same)];
     for (NSUInteger i=same;i<lines.count;i++) {
         NSDictionary *block=[NSJSONSerialization JSONObjectWithData:
             [lines[i] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
         [_starts addObject:@(storage.length)];
         [_lines addObject:lines[i]];
-        if ([block isKindOfClass:NSDictionary.class]) {
-            if ([block[@"k"] isEqualToString:@"prompt"]) {
-                [_prompts addObject:@(storage.length)];
-                asked=YES;
-            }
-            [storage appendAttributedString:[self build:block]];
-        }
+        BOOL read=[block isKindOfClass:NSDictionary.class];
+        [_turns addObject:read?@([block[@"t"] unsignedLongLongValue]):@0];
+        if (read) [storage appendAttributedString:[self build:block]];
     }
     [storage endEditing];
     if (reset) self.selectedRange=NSMakeRange(0,0);
-    if (sent && asked) _question=_prompts.count-1;
+    // Messages can come above it and old turns go, itself included.
+    if (_question && ![_turns containsObject:@(_question)]) [self forgetQuestion];
     if (hold) {
         if (NSMaxRange(selected)<=storage.length) self.selectedRange=selected;
         [self fit];
@@ -435,7 +433,8 @@ static const CGFloat kPad=12;
     } else if (follow) {
         [self latest];
         // The end takes over once new words need more than that room.
-        if (NSHeight(self.frame)>_room) [self forgetQuestion];
+        if (NSHeight(self.frame)>_room && ![[storage.string substringFromIndex:start] isEqualToString:was])
+            [self forgetQuestion];
     }
     _updating=NO;
     [self positionChanged:nil];
@@ -639,7 +638,7 @@ void axio_transcript_set(void *view,const char *key,const char *lines,size_t len
     [transcript(view) show:split key:@(key)];
 }
 // A prompt was just sent, so its reply is what the reader wants next.
-void axio_transcript_follow(void *view, bool sent) {
+void axio_transcript_follow(void *view, uint64_t sent) {
     transcript(view).sent=sent;
     transcript(view).follow=YES;
 }
@@ -661,8 +660,11 @@ bool axio_transcript_chosen_since(void *view,uint64_t stamp) {
 void axio_transcript_start(void *view) {
     AxioTranscript *text=transcript(view);
     text.follow=NO;
+    text.sent=0;
     text.selectedRange=NSMakeRange(0,0);
     [text scrollPoint:NSZeroPoint];
+    [text forgetQuestion];
+    [text fit];
 }
 void axio_transcript_latest(void *view) {
     AxioTranscript *text=transcript(view);

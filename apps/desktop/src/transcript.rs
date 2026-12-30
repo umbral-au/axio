@@ -51,7 +51,7 @@ mod apple {
         fn axio_transcript_stamp(view: *mut c_void) -> u64;
         fn axio_transcript_chosen_since(view: *mut c_void, stamp: u64) -> bool;
         fn axio_transcript_start(view: *mut c_void);
-        fn axio_transcript_follow(view: *mut c_void, sent: bool);
+        fn axio_transcript_follow(view: *mut c_void, sent: u64);
         fn axio_transcript_hold(view: *mut c_void);
         fn axio_transcript_following(view: *mut c_void) -> bool;
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
@@ -190,7 +190,8 @@ mod apple {
             unsafe { axio_transcript_following(self.raw.as_ptr()) }
         }
         /// Shows the end at the next change, wherever the view is scrolled to.
-        pub fn follow(&self, sent: bool) {
+        /// The question of the turn `sent` stays at the top meanwhile. 0 is none.
+        pub fn follow(&self, sent: u64) {
             unsafe { axio_transcript_follow(self.raw.as_ptr(), sent) }
         }
         pub fn selection_stamp(&self) -> u64 {
@@ -718,13 +719,11 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     for (i, answer) in chat.agent.history.iter().enumerate() {
         #[cfg(feature = "voice-local")]
         local(&mut out, i);
-        out.push(Block::new(
-            Kind::Prompt,
-            vec![Run::new(
-                answer.prompt.clone() + &crate::pictures::line(&answer.shown),
-                0,
-            )],
-        ));
+        let prompt = answer.prompt.clone() + &crate::pictures::line(&answer.shown);
+        out.push(Block {
+            turn: answer.id,
+            ..Block::new(Kind::Prompt, vec![Run::new(prompt, 0)])
+        });
         let mut actions = Vec::new();
         if !answer.text.is_empty() {
             actions.push(Run::link("Copy", format!("axio:copy/{}", answer.id)));

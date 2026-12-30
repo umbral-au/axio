@@ -459,8 +459,9 @@ impl Pane {
         let mut rows = std::collections::VecDeque::new();
         let mut max = 0;
         let follow = d.scroll == usize::MAX;
-        if self.state.sent.take() && follow {
-            self.state.question.set(self.state.last_prompt());
+        let sent = self.state.sent.take();
+        if sent != 0 && follow {
+            self.state.ask(sent);
         }
         let question = self.state.question_at();
         let mut question_top = None;
@@ -527,7 +528,7 @@ impl Pane {
         // smaller window or larger text can be taken back, so they don't.
         if let Some(top) = question_top {
             if grew && follow && max > top {
-                self.state.question.set(None);
+                self.state.question.set(0);
             }
             max = max.max(top);
         }

@@ -60,9 +60,10 @@ struct State {
     at_end: Cell<bool>,
     pressed: Cell<bool>,
     resume: Cell<bool>,
-    sent: Cell<bool>,
-    // Which prompt was just sent, counted from the first.
-    question: Cell<Option<usize>>,
+    // The turn whose question was just sent, or 0. The first is asked for and
+    // the second is held at the top until its reply needs the room.
+    sent: Cell<u64>,
+    question: Cell<u64>,
     hold: Cell<bool>,
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
@@ -72,6 +73,8 @@ struct State {
     thinking: Cell<bool>,
     elapsed: RefCell<Option<String>>,
     messages: RefCell<Vec<(Range<usize>, bool)>>,
+    // Each turn of this window, and where its question starts.
+    turns: RefCell<Vec<(u64, usize)>>,
     events: Rc<Events>,
     changes: Rc<Signal<bool>>,
     pictures: RefCell<Vec<Source>>,
@@ -116,22 +119,93 @@ impl State {
     }
 
     fn scroll_away(&self) {
-        self.sent.set(false);
+        self.sent.set(0);
         self.at_end.set(false);
         self.resume.set(false);
     }
 
-    fn last_prompt(&self) -> Option<usize> {
-        let messages = self.messages.borrow();
-        let prompts = messages.iter().filter(|(_, prompt)| *prompt).count();
-        prompts.checked_sub(1)
+    /// Holds the question of this turn, if the text has it.
+    fn ask(&self, turn: u64) {
+        self.question.set(turn);
+        if self.question_at().is_none() {
+            self.question.set(0);
+        }
     }
 
     /// Where the question just sent starts in the text.
     fn question_at(&self) -> Option<usize> {
-        let messages = self.messages.borrow();
-        let mut prompts = messages.iter().filter(|(_, prompt)| *prompt);
-        prompts.nth(self.question.get()?).map(|(at, _)| at.start)
+        let turns = self.turns.borrow();
+        let sent = turns
+            .iter()
+            .find(|(turn, _)| *turn == self.question.get())?;
+        Some(sent.1)
+    }
+
+    /// Lays the blocks out as one text and notes where each part of it is.
+    fn read(&self, blocks: &[Block]) -> String {
+        let mut text = String::new();
+        let mut spans = vec![];
+        let mut messages = vec![];
+        let mut turns = vec![];
+        self.clock.set(None);
+        self.pause.set(None);
+        for block in blocks {
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            if block.kind == Kind::Code && block.href.is_none() && !block.label.is_empty() {
+                text.push_str(&block.label);
+                text.push('\n');
+            }
+            if let Some(href) = &block.href {
+                text.push_str(&block.label);
+                text.push(' ');
+                let start = text.len();
+                text.push_str("Copy code");
+                spans.push(Span {
+                    prompt: block.kind == Kind::Prompt,
+                    range: start..text.len(),
+                    style: 0,
+                    link: Some(href.clone()),
+                });
+                text.push('\n');
+            }
+            let extra = match block.kind {
+                Kind::Heading | Kind::Head | Kind::Label => BOLD,
+                Kind::Code | Kind::Table => CODE,
+                _ => 0,
+            };
+            let body = text.len();
+            if block.turn != 0 {
+                turns.push((block.turn, body));
+            }
+            for run in &block.runs {
+                let start = text.len();
+                if run.style == crate::markdown::LIVE {
+                    if block.kind == Kind::Label {
+                        self.pause.set(Some(start));
+                    } else {
+                        self.clock.set(Some(start));
+                    }
+                }
+                text.push_str(run.display());
+                spans.push(Span {
+                    prompt: block.kind == Kind::Prompt,
+                    range: start..text.len(),
+                    style: run.style | extra,
+                    link: run.href.clone(),
+                });
+            }
+            if !matches!(block.kind, Kind::Head | Kind::Label | Kind::Rule) && body < text.len() {
+                messages.push((body..text.len(), block.kind == Kind::Prompt));
+            }
+        }
+        *self.messages.borrow_mut() = messages;
+        *self.spans.borrow_mut() = spans;
+        *self.turns.borrow_mut() = turns;
+        // Messages can come above it and old turns go, itself included.
+        self.ask(self.question.get());
+        text
     }
 
     fn changed(&self, edited: bool) {
@@ -398,61 +472,7 @@ impl Transcript {
         self.view.focus_handle(cx).is_focused(w)
     }
     pub fn set(&self, key: &str, blocks: &[Block]) {
-        let mut text = String::new();
-        let mut spans = vec![];
-        let mut messages = vec![];
-        self.state.clock.set(None);
-        self.state.pause.set(None);
-        for block in blocks {
-            if !text.is_empty() {
-                text.push_str("\n\n");
-            }
-            if block.kind == Kind::Code && block.href.is_none() && !block.label.is_empty() {
-                text.push_str(&block.label);
-                text.push('\n');
-            }
-            if let Some(href) = &block.href {
-                text.push_str(&block.label);
-                text.push(' ');
-                let start = text.len();
-                text.push_str("Copy code");
-                spans.push(Span {
-                    prompt: block.kind == Kind::Prompt,
-                    range: start..text.len(),
-                    style: 0,
-                    link: Some(href.clone()),
-                });
-                text.push('\n');
-            }
-            let extra = match block.kind {
-                Kind::Heading | Kind::Head | Kind::Label => BOLD,
-                Kind::Code | Kind::Table => CODE,
-                _ => 0,
-            };
-            let body = text.len();
-            for run in &block.runs {
-                let start = text.len();
-                if run.style == crate::markdown::LIVE {
-                    if block.kind == Kind::Label {
-                        self.state.pause.set(Some(start));
-                    } else {
-                        self.state.clock.set(Some(start));
-                    }
-                }
-                text.push_str(run.display());
-                spans.push(Span {
-                    prompt: block.kind == Kind::Prompt,
-                    range: start..text.len(),
-                    style: run.style | extra,
-                    link: run.href.clone(),
-                });
-            }
-            if !matches!(block.kind, Kind::Head | Kind::Label | Kind::Rule) && body < text.len() {
-                messages.push((body..text.len(), block.kind == Kind::Prompt));
-            }
-        }
-        *self.state.messages.borrow_mut() = messages;
-        *self.state.spans.borrow_mut() = spans;
+        let text = self.state.read(blocks);
         let mut d = self.raw.borrow_mut();
         let switched = d.key != key;
         let hold = self.state.hold.take() && !switched;
@@ -461,8 +481,8 @@ impl Transcript {
             self.state.scroll_away();
         }
         if switched {
-            self.state.sent.set(false);
-            self.state.question.set(None);
+            self.state.sent.set(0);
+            self.state.question.set(0);
             d.key = key.to_owned();
             d.select(0, 0);
             d.scroll = usize::MAX;
@@ -569,7 +589,7 @@ impl Transcript {
         let d = self.raw.borrow();
         self.state.follows(&d)
     }
-    pub fn follow(&self, sent: bool) {
+    pub fn follow(&self, sent: u64) {
         self.state.sent.set(sent);
         self.state.resume.set(false);
         self.state.at_end.set(true);
@@ -585,6 +605,7 @@ impl Transcript {
     }
     pub fn start(&self) {
         self.state.scroll_away();
+        self.state.question.set(0);
         let mut d = self.raw.borrow_mut();
         d.select(0, 0);
         d.top_row = None;
@@ -599,8 +620,8 @@ impl Transcript {
         self.state.mark_copy(href);
     }
     pub fn latest(&self) {
-        self.follow(false);
-        self.state.question.set(None);
+        self.follow(0);
+        self.state.question.set(0);
         let mut d = self.raw.borrow_mut();
         d.scroll = usize::MAX;
         d.reveal = false;
@@ -746,20 +767,36 @@ fn a_selection_after_a_click_takes_priority_over_its_result() {
 }
 
 #[test]
-fn a_sent_question_is_found_again_when_the_text_around_it_changes() {
+fn a_sent_question_is_found_again_by_its_turn() {
+    use crate::markdown::Run;
     let state = State::default();
-    let prompts = |all: &[(usize, bool)]| {
-        let all = all.iter().map(|&(at, prompt)| (at..at + 5, prompt));
-        *state.messages.borrow_mut() = all.collect();
+    let asked = |turn, text: &str| Block {
+        turn,
+        ..Block::new(Kind::Prompt, vec![Run::new(text, 0)])
     };
-    assert_eq!(state.last_prompt(), None);
-    prompts(&[(0, true), (10, false), (20, true)]);
-    assert_eq!(state.question_at(), None);
-    state.question.set(state.last_prompt());
-    assert_eq!(state.question_at(), Some(20));
+    let said = |text: &str| Block::new(Kind::Paragraph, vec![Run::new(text, 0)]);
+    let held = |blocks: &[Block]| {
+        let text = state.read(blocks);
+        let at = state.question_at()?;
+        text[at..].lines().next().map(str::to_owned)
+    };
+    let first = [asked(7, "How high?"), said("Two metres.")];
+    let sent = [asked(8, "How deep?"), said("Four")];
+    assert_eq!(held(&[&first[..], &sent].concat()), None);
+    state.ask(9);
+    assert_eq!(state.question_at(), None, "its turn is not in the text");
+    state.ask(8);
+    let deep = Some("How deep?".to_owned());
     // A longer reply above moves it, and a queued message comes below.
-    prompts(&[(0, true), (10, false), (90, true), (99, false), (120, true)]);
-    assert_eq!(state.question_at(), Some(90));
-    prompts(&[]);
-    assert_eq!(state.question_at(), None);
+    let more = [asked(7, "How high?"), said("Two metres and a half.")];
+    let queued = [asked(9, "And at noon?")];
+    assert_eq!(held(&[&more[..], &sent, &queued].concat()), deep);
+    // Messages from before this window belong to no turn of it.
+    let saved = [asked(0, "How deep?"), said("Three."), asked(0, "Where?")];
+    assert_eq!(held(&[&saved[..], &more, &sent].concat()), deep);
+    // The oldest turn makes room for a new one.
+    assert_eq!(held(&[&sent[..], &queued].concat()), deep);
+    // Once it is gone it is not held again.
+    assert_eq!(held(&queued), None);
+    assert_eq!(held(&sent), None);
 }
