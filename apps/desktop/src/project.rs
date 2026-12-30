@@ -355,7 +355,9 @@ impl Chat {
             .enumerate()
             .rev()
             .filter_map(|(at, part)| match part {
-                crate::saved::Part::Question(text) => Some((at, text.trim())),
+                crate::saved::Part::Question(text) => Some((at, Some(text.trim()))),
+                // Part of a longer one, so nobody can tell whose it is.
+                crate::saved::Part::Fragment { question: true, .. } => Some((at, None)),
                 _ => None,
             })
             .peekable();
@@ -365,7 +367,7 @@ impl Chat {
                 return None;
             }
             for said in turn.said().iter().rev() {
-                match asked.next_if(|(_, text)| *text == said.text.trim()) {
+                match asked.next_if(|(_, text)| *text == Some(said.text.trim())) {
                     // A reply that goes with it would be lost.
                     Some(_) if said.unclear => return None,
                     Some((at, _)) => from = Some(at),
@@ -1537,6 +1539,23 @@ mod tests {
             chat.show_saved(saved(), page(2));
             assert_eq!(chat.transcript.unwrap()[..], saved()[..]);
         }
+        // A message of another window that spans pages matches no turn here.
+        let long = || {
+            let mut parts = saved();
+            parts.insert(
+                2,
+                Part::Fragment {
+                    question: true,
+                    text: "a long one".into(),
+                    continued: false,
+                    continues: true,
+                },
+            );
+            parts
+        };
+        let mut chat = recorded(&["go on", "go on"]);
+        chat.show_saved(long(), page(2));
+        assert_eq!(chat.transcript.unwrap()[..], long()[..]);
         // The saved message also says which pictures it had.
         let mut chat = recorded(&["go on"]);
         chat.agent.history[0].shown = vec![(40, 30)];
