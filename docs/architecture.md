@@ -11,17 +11,19 @@ compaction. The separate
 [axio-anthropic](../crates/axio-anthropic/src/lib.rs) packages own
 offline wire encoding and decoding: OpenAI Responses and Chat
 Completions, and Anthropic Messages.
-[axio-runtime](../crates/axio-runtime/src/lib.rs) owns the I/O thread,
-the HTTPS transport, the Responses, Messages and Chat Completions
-providers, the built-in
+[axio-io](../crates/axio-io/src/lib.rs) owns the I/O thread, the HTTPS
+transport, the process door, the lock on a folder, the data folders and
+the helpers for private files.
+[axio-runtime](../crates/axio-runtime/src/lib.rs) owns the Responses,
+Messages and Chat Completions providers, the built-in
 file tools, the session store, the instruction file loader, the
-settings files and trust record, the process door and the shell tool.
+settings files and trust record and the shell tool.
 
 The [interactive CLI](../apps/cli/src/interactive.rs) uses
 [axio-term](../crates/axio-term/src/lib.rs) for inline rendering and
 terminal input. The CLI depends on Core and the runtime, and reaches
 the codecs through the runtime's providers. Core depends only on
-`serde_json` to check tool arguments. All seven packages share one
+`serde_json` to check tool arguments. All eight packages share one
 lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
@@ -148,7 +150,7 @@ Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
 The engine holds the same rule across windows. Before it sends anything it
-[locks the folder](../crates/axio-runtime/src/folders.rs) it works in, by
+[locks the folder](../crates/axio-io/src/folders.rs) it works in, by
 its real path, with a file in `folders` in the data folder. A turn that may
 change files holds the lock alone, and so does every turn of another agent.
 Axio's own turns that only read share it. If
@@ -818,7 +820,7 @@ all of it: the agent is asked to stop, its process group ends 2 seconds
 later, and the log and the result follow. Whatever the agent left running
 ends with the turn and is named in a notice. Agents give each command a
 process group of its own, so on Unix this process also
-[looks for those](../crates/axio-runtime/src/process/strays.rs), ten times a
+[looks for those](../crates/axio-io/src/process/strays.rs), ten times a
 second and before each end, and ends them with the turn. That can also be a
 helper that a command leaves running on purpose, such as a key agent or a
 build server. A process whose parent ended between two looks is not found. If
@@ -1978,7 +1980,7 @@ when that variable is unset or relative, on Linux and macOS, and in
 `%LOCALAPPDATA%\axio\sessions` on Windows. `AXIO_HOME` and `~/.axio` are
 never consulted
 ([decision 8](decisions.md#8--data-location-and-earlier-data)). Nothing
-is created until the first session is. [Places](../crates/axio-runtime/src/places.rs)
+is created until the first session is. [Places](../crates/axio-io/src/places.rs)
 resolves this data folder and the configuration folder once, for
 sessions, instruction files, settings and trust decisions.
 
@@ -2562,7 +2564,7 @@ accepts explicit ids.
 ## Process door and shell tool
 
 Every child process starts through the
-[process door](../crates/axio-runtime/src/process/mod.rs). Its caller
+[process door](../crates/axio-io/src/process/mod.rs). Its caller
 names the program, arguments, working directory and the complete
 environment; nothing is inherited from Axio. Standard input is empty,
 except for a [background command](#background-commands)'s.
@@ -2581,21 +2583,21 @@ child writes, and a slow caller delays only its next report. What it
 sees changes nothing about the outcome.
 
 `Runtime::start_dialogue` starts a [child to talk
-with](../crates/axio-runtime/src/process/dialogue.rs). Its standard output
+with](../crates/axio-io/src/process/dialogue.rs). Its standard output
 reaches the caller whole and apart from its standard error, of which the
 last 64 KiB are kept. Up to 256 KiB of output wait for the caller, and then
 the pipe is left alone, so a child that never stops writing waits too.
 Up to 16 MiB of input wait for the child, and writing it never holds up
 reading. Such a child has no timeout. It ends as every other does.
 
-- [Unix](../crates/axio-runtime/src/process/unix.rs): the child calls
+- [Unix](../crates/axio-io/src/process/unix.rs): the child calls
   `setsid` before it executes, so it and everything it starts share a
   new process group and have no controlling terminal. A command that
   prompts on the terminal fails instead of stopping, and cannot write
   over Axio's display. It also starts with the default action for SIGINT,
   which it would otherwise inherit as ignored when a script runs Axio in
   the background.
-- [Windows](../crates/axio-runtime/src/process/windows.rs): the child
+- [Windows](../crates/axio-io/src/process/windows.rs): the child
   starts suspended and without a window, joins a job object that kills
   every process in it when its handle closes, and only then runs. Its
   descendants are born in the job and cannot leave it. The tree has a
@@ -2629,7 +2631,7 @@ without shutting its runtime down, no command it started keeps running.
 On Windows the job objects already give this guarantee: when Axio
 exits, however it exits, the system closes its handle to each job, and
 a job kills its processes when its last handle closes. On Unix a
-[watcher](../crates/axio-runtime/src/process/unix/watcher.rs) does that
+[watcher](../crates/axio-io/src/process/unix/watcher.rs) does that
 work. The I/O thread forks it when it starts a command and none is
 running, through a short-lived child that exits at once, so the system
 reaps the watcher and Axio never leaves a zombie. Before it runs its

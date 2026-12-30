@@ -366,7 +366,7 @@ impl Runtime {
         self.run_child(spec, Some(keep), cancel, None)
     }
 
-    pub(crate) fn run_child(
+    pub fn run_child(
         &self,
         spec: Spec,
         keep: Option<Box<dyn Keep>>,
@@ -614,7 +614,7 @@ impl Background {
     }
 
     /// A bounded preview that leaves the next poll and saved output intact.
-    pub(crate) fn recent(&self, limit: usize) -> Vec<u8> {
+    pub fn recent(&self, limit: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
         self.handoff
             .capture
@@ -624,7 +624,7 @@ impl Background {
         bytes
     }
 
-    pub(crate) fn stopping(&self) -> bool {
+    pub fn stopping(&self) -> bool {
         self.stop.is_cancelled()
     }
 
@@ -1280,4 +1280,5 @@ impl<'a, F: Future> Once<'a, F> {
 }
 
 #[cfg(test)]
+#[path = "../../../axio-runtime/src/process/tests.rs"]
 mod tests;

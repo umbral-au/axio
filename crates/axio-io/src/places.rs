@@ -13,6 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
+#[path = "../../axio-runtime/src/places/tests.rs"]
 mod tests;
 
 /// The environment variable that moves all of Axio's user data into one
@@ -37,7 +38,7 @@ impl Places {
         Self::from_lookup(&|name| std::env::var_os(name))
     }
 
-    pub(crate) fn from_lookup(var: &dyn Fn(&str) -> Option<OsString>) -> io::Result<Places> {
+    pub fn from_lookup(var: &dyn Fn(&str) -> Option<OsString>) -> io::Result<Places> {
         let absolute = |name: &str| {
             var(name)
                 .map(PathBuf::from)
@@ -89,7 +90,7 @@ impl Places {
 
 /// The nearest folder from `workspace` up that holds a `.git`, `.hg` or
 /// `.jj` entry.
-pub(crate) fn repository(workspace: &Path) -> Option<&Path> {
+pub fn repository(workspace: &Path) -> Option<&Path> {
     workspace.ancestors().find(|folder| {
         [".git", ".hg", ".jj"]
             .iter()

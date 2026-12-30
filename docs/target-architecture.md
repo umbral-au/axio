@@ -48,7 +48,8 @@ the renderer.
 | `crates/axio-core` | Session, turn and item model; commands and events; cancellation scopes; turn step machine; pure planners for retry, compaction triggers, tool scheduling and permission evaluation; context projection from the session log | Standard library, plus `serde` derives for protocol and storage types | Exists; grows in Stage 04 |
 | `crates/axio-wire` | Provider wire formats without I/O: request encoding, stream framing, event normalisation, error classification | `serde`, `serde_json` | `axio-openai` and `axio-anthropic` today, one per wire format; merged under this name, with one shared stream framer, once both have settled |
 | `crates/axio-agents` | Protocols of other coding agents without I/O: messages, requests for approval, steps and causes of an end, in neutral terms | `serde_json` | Exists; the CLI runs their turns for Desktop |
-| `crates/axio-runtime` | The I/O thread and everything it owns: HTTP transport, credentials, model registry data, built-in tools, process door, sandbox launchers, session store, MCP client, extension processes | Runtime, HTTP and TLS stack ([decision 1](decisions.md#1--foundation-dependencies-and-size-budget)) | Stage 03, with the transport |
+| `crates/axio-io` | The I/O thread, HTTP transport, process door, sandbox launchers, private files and data folders | Runtime, HTTP and TLS stack ([decision 1](decisions.md#1--foundation-dependencies-and-size-budget)) | Exists |
+| `crates/axio-runtime` | Credentials, model registry data, built-in tools, session store, MCP client, extension processes | `axio-io` | Exists |
 
 Five packages carry Axio through the first usable release. The renderer
 is separate from the start so that it can be built and tested in

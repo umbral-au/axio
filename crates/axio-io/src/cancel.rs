@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use tokio::sync::Notify;
 
-pub(crate) type Wake = dyn Fn() + Send + Sync;
+pub type Wake = dyn Fn() + Send + Sync;
 
 /// A sticky cancellation signal. Clones share one state, so a signal
 /// dispatcher, the caller and the I/O thread can each hold one.
@@ -55,7 +55,7 @@ impl Cancel {
     /// Returns false, without registering, if cancellation already happened.
     /// `wake` runs on the thread that cancels and holds it up, so it may only
     /// set a flag and wake somebody.
-    pub(crate) fn register(&self, wake: &Arc<Wake>) -> bool {
+    pub fn register(&self, wake: &Arc<Wake>) -> bool {
         let mut wakes = self.0.wakes.lock().unwrap();
         if self.is_cancelled() {
             return false;

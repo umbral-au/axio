@@ -554,7 +554,7 @@ the target architecture.
      started run, no process from its group is alive 3 seconds later.
 - **Verification.** Unit test; scripted provider fixture; PTY script
 - **Stage.** 04 · **Status.** Implemented, without the PTY script: the
-  process door in `crates/axio-runtime/src/process` gives every child a
+  process door in `crates/axio-io/src/process` gives every child a
   process group (a job object on Windows) and ends it after a timeout,
   a cancellation, a normal exit and shutdown. On Unix a watcher ends
   the groups when the process that started them is killed or exits
