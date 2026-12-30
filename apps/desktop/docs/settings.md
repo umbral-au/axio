@@ -17,8 +17,10 @@ then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
 back to search. In **Commands**, text size, sidebar visibility and sidebar
 width change immediately. Other settings take you to their row.
 Return changes nothing in the first 700 milliseconds after it took you to
-a row, so pressing it twice is safe. A click that only brings the window
-to the front changes nothing either.
+a row, so pressing it twice is safe. The same goes for Return and Space
+right after you come back to the window, and for a key you were already
+holding. A click that only brings the window to the front changes nothing
+either.
 At 85% and 150%, the text size control at its limit stays in place
 and explains why the size cannot change further.
 

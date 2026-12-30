@@ -737,6 +737,7 @@ impl Axio {
     fn switched_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // One behind another may not draw, so start again here.
         self.asked = None;
+        self.back_to_settings(cx);
         if window.is_window_active() {
             self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);

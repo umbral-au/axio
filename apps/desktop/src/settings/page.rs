@@ -130,6 +130,19 @@ impl Axio {
             .is_some_and(|at| at.elapsed() < question::READ)
     }
 
+    /// A key that is down when the window comes to the front was not pressed
+    /// on a setting, but X11 doesn't mark its repeats.
+    pub(crate) fn back_to_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some(Open {
+            page: Page::Settings(state),
+            ..
+        }) = &mut self.page
+        {
+            state.came = Some(Instant::now());
+            question::wait_for_press(cx);
+        }
+    }
+
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.confirming {
             return;
