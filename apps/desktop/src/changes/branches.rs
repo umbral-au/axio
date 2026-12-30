@@ -90,7 +90,7 @@ fn branch(row: &[u8]) -> Option<Branch> {
         && head.bytes().all(|b| b.is_ascii_hexdigit())
         && !name.is_empty()
         && name.len() <= NAME
-        && crate::agent::review_text::visible(name, false))
+        && axio_protocol::review_text::visible(name, false))
     .then(|| Branch {
         name: name.into(),
         head: head.into(),
@@ -237,7 +237,7 @@ mod tests {
         let repo = diverged();
         let snap = inspect_since(&repo.0, &pick(&repo, "main")).unwrap();
         let at = find(&snap, "shared.txt").location(2).unwrap();
-        assert_eq!(at.stamp, crate::drafts::fingerprint(b"one\n2\n"));
+        assert_eq!(at.stamp, axio_files::digest::fingerprint(b"one\n2\n"));
         assert!(find(&snap, "gone.txt").location(1).is_none());
     }
 

@@ -41,7 +41,7 @@ impl Pages {
             later,
             held: false,
             wide,
-            digest: crate::drafts::fingerprint(patch.as_bytes()),
+            digest: axio_files::digest::fingerprint(patch.as_bytes()),
         }
     }
 

@@ -80,7 +80,7 @@ pub struct Snapshot {
 impl Snapshot {
     // A changed file that the list has no place for.
     fn leave_out(&mut self, path: &str) {
-        if crate::project::visible(Path::new(path)) {
+        if axio_files::names::visible(Path::new(path)) {
             self.truncated = true;
             self.beyond += 1;
         } else {
@@ -90,7 +90,7 @@ impl Snapshot {
 
     // A file that was not compared. Hidden ones leave the list complete.
     fn pass_over(&mut self, path: &str) {
-        if crate::project::visible(Path::new(path)) {
+        if axio_files::names::visible(Path::new(path)) {
             self.leave_out(path);
         } else {
             self.unchecked += 1;
@@ -392,7 +392,7 @@ fn compare(
     paths.dedup();
     // Hidden files are only counted. They come last, so that they never use
     // up a limit that a file in the list needs.
-    let shown = |p: &str| crate::project::visible(Path::new(p));
+    let shown = |p: &str| axio_files::names::visible(Path::new(p));
     paths.sort_by_cached_key(|p| !shown(p));
 
     // Use object IDs from this listing throughout, even if the index changes.
@@ -520,13 +520,13 @@ fn patches(
             && [text(&before), text(&disk)]
                 .into_iter()
                 .flatten()
-                .any(|content| crate::drafts::sensitive(&format!("f:{path}"), content))
+                .any(|content| axio_files::secrets::sensitive(&format!("f:{path}"), content))
         {
             snapshot.withheld += 1;
             continue;
         }
         let kind = Kind::of(&before, &disk);
-        if !crate::project::visible(Path::new(&path)) || full {
+        if !axio_files::names::visible(Path::new(&path)) || full {
             let same = match (&before, &disk) {
                 (Side::Bytes(a), Side::Bytes(b)) if a == b => true,
                 _ => {
@@ -564,14 +564,14 @@ fn patches(
                     && scope.is_some()
                     && [a, b]
                         .into_iter()
-                        .any(|text| crate::drafts::sensitive(&format!("f:{path}"), text))
+                        .any(|text| axio_files::secrets::sensitive(&format!("f:{path}"), text))
                 {
                     pages.hold();
                 }
                 Change {
                     kind,
                     stamp: (scope.is_some() && matches!(disk, Side::Bytes(_)))
-                        .then(|| crate::drafts::fingerprint(b.as_bytes())),
+                        .then(|| axio_files::digest::fingerprint(b.as_bytes())),
                     path,
                     added,
                     removed,
@@ -675,11 +675,11 @@ fn untracked(
         {
             continue;
         }
-        if !crate::project::visible(Path::new(name)) {
+        if !axio_files::names::visible(Path::new(name)) {
             snapshot.hidden += 1;
             continue;
         }
-        if crate::drafts::sensitive_path(name) {
+        if axio_files::secrets::sensitive_path(name) {
             snapshot.withheld += 1;
             continue;
         }
@@ -712,7 +712,7 @@ fn untracked(
             snapshot.unsupported += 1;
             continue;
         };
-        if crate::drafts::sensitive(&format!("f:{name}"), content) {
+        if axio_files::secrets::sensitive(&format!("f:{name}"), content) {
             snapshot.withheld += 1;
             continue;
         }
@@ -724,7 +724,7 @@ fn untracked(
         }
         snapshot.files.push(Change {
             kind: Kind::Untracked,
-            stamp: Some(crate::drafts::fingerprint(content.as_bytes())),
+            stamp: Some(axio_files::digest::fingerprint(content.as_bytes())),
             path: name.into(),
             added,
             removed,
@@ -887,13 +887,13 @@ fn read(root: &Path, name: &str) -> Side {
     };
     // A linked folder on the way could lead outside the project.
     if meta.is_dir()
-        && crate::disk::plain(&meta)
+        && axio_files::disk::plain(&meta)
         && file.canonicalize().ok().as_deref() == Some(&file)
     {
         return Side::Missing;
     }
     if !meta.is_file()
-        || !crate::disk::plain(&meta)
+        || !axio_files::disk::plain(&meta)
         || file.canonicalize().ok().as_deref() != Some(&file)
     {
         return Side::Other;
@@ -902,7 +902,9 @@ fn read(root: &Path, name: &str) -> Side {
         return Side::Large(meta.len() as usize);
     }
     let mut data = Vec::new();
-    match crate::disk::read(&file).and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut data)) {
+    match axio_files::disk::read(&file)
+        .and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut data))
+    {
         Ok(n) if n > LIMIT => Side::Large(n),
         Ok(_) => Side::Bytes(data),
         Err(_) => Side::Other,
