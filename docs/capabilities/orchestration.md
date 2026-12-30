@@ -548,7 +548,9 @@ ORC-029 is about coding agents that are not Axio's own.
      what it says reaches the record or the session log.
   5. However a turn ends, nothing that the agent was seen to start keeps
      running, also what has a process group of its own. When Axio is killed
-     at any step, this holds for the agent and its group.
+     at any step, this holds for the agent and its group. On macOS and
+     Linux, Desktop then says that a command of the agent may still be
+     running.
   6. After a crash the session log tells whether a message or an action got
      through or that nobody knows, and Axio repeats neither by itself. The
      next turn goes on with the agent's own conversation.
@@ -576,7 +578,8 @@ ORC-029 is about coding agents that are not Axio's own.
   `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
   `a_codex_warning_reaches_the_turn_as_a_notice_only`,
-  `settings_warnings_are_quoted_once_without_configuration_details` and
+  `settings_warnings_are_quoted_once_without_configuration_details`,
+  `an_agent_that_ends_before_it_got_the_message_is_told_as_such` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
   `only_read_only_turns_override_the_git_instructions_setting`,
   `a_turn_that_may_only_read_declines_every_request_unseen`,
@@ -584,7 +587,9 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
   4 `turn.rs`, `a_cut_warning_drops_the_entire_last_word_before_filtering` and
   `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
-  `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
+  `a_crash_of_the_turn_leaves_nothing_running`, and in Desktop
+  `a_turn_that_ends_without_its_own_report_says_what_may_still_run` and
+  `an_engine_ended_by_force_says_what_another_agent_may_have_left`; 6 `kept.rs`; 7
   `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
   tests there that name what only Unix has. No turn with a real agent is
   recorded. Of statement 9, Desktop shows a turn and what came of it, also

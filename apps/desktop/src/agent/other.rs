@@ -32,6 +32,8 @@ pub struct Other {
     pub(super) id: String,
     /// Which program it is, such as `codex`.
     pub(super) kind: String,
+    /// The turn's process was about to start it.
+    pub(super) begun: bool,
     /// What the agent can do, which is all that Axio goes by.
     pub can: Can,
     pub models: Vec<Model>,
@@ -65,8 +67,6 @@ pub struct Other {
     last: u64,
     // Text that found no more room.
     cut: bool,
-    // The turn's process was about to start the agent.
-    pub(super) begun: bool,
     failure: Option<Failure>,
 }
 

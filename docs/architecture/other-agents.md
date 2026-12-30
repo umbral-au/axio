@@ -145,7 +145,10 @@ second and before each end, and ends them with the turn. That can also be a
 helper that a command leaves running on purpose, such as a key agent or a
 build server. A process whose parent ended between two looks is not found. If
 this process is killed, the [watcher](tools.md#process-door-and-shell-tool) ends the
-agent and its group. A command in a group of its own can go on then.
+agent and its group. A command in a group of its own can go on then, so
+Desktop says that one may still be running if the record has no result.
+It does so once the record has `agent.starting`, and not on Windows, where
+the job ends them all.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not

@@ -595,4 +595,22 @@ async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
         })
         .unwrap();
     assert!(turn.answer(9).is_none());
+
+    // The turn's process is gone and left no result.
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.engine.unlock().unwrap();
+    until(handle, cx, "the end", |app| {
+        !app.project().chat().agent.running()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            let shown = &app.transcript.raw.borrow().text;
+            let outlives = shown.contains("A command of this agent may still be running.");
+            assert_eq!(outlives, cfg!(unix), "{shown}");
+        })
+        .unwrap();
+    // The app has removed the folder by now, and `run` does so too.
+    std::fs::create_dir_all(&turn.dir).unwrap();
+    eprintln!("What may still run passed.");
 }
