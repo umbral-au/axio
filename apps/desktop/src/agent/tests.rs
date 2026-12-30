@@ -124,6 +124,7 @@ pub(crate) fn whole(own: bool, run: &str, prompt: &str) -> Answer {
     Answer {
         run: run.into(),
         outcome: Some("Complete"),
+        numbered: Some(0),
         text: format!("Reply of {run}."),
         other: (!own).then(|| Other::new(&harbour())),
         ..recorded(prompt)
@@ -138,7 +139,7 @@ pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
         json!({"type":"item.started","id":1,"item":{"type":"message","text":""}}),
         json!({"type":"item.completed","id":1,"item":{"type":"message","text":reply}}),
         json!({"type":"turn.ended","outcome":"completed"}),
-        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}),
+        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete","items":1}),
     ]
 }
 
@@ -3613,6 +3614,11 @@ fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
     assert!(!came_back(None, &events).whole());
 
     let result = events.pop().unwrap();
+    let of = |items: usize| {
+        let mut result = result.clone();
+        result["items"] = items.into();
+        result
+    };
     let cut_off = came_back(Some(Mode::Review), &events);
     assert!(cut_off.recorded() && !cut_off.whole());
 
@@ -3631,7 +3637,7 @@ fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
             ]
         };
         events.splice(1..1, (1..=last).flat_map(step));
-        events.push(result.clone());
+        events.push(of(2 * last + 1));
         came_back(Some(Mode::Review), &events)
     };
     assert!(steps(STEPS).whole());
@@ -3642,7 +3648,7 @@ fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
     let call = json!({"type":"tool_call","call_id":"c","name":"read_file","arguments":"{}"});
     let done = json!({"type":"tool_result","call_id":"c","status":"done","output":""});
     let mut all = events.clone();
-    all.push(result.clone());
+    all.push(of(3));
     all.splice(
         1..1,
         [
@@ -3658,10 +3664,21 @@ fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
         let line = some.remove(lost);
         assert!(!came_back(Some(Mode::Review), &some).whole(), "{line}");
     }
+    for lost in [1, 3, 5] {
+        let mut some = all.clone();
+        let both: Vec<_> = some.drain(lost..lost + 2).collect();
+        assert!(!came_back(Some(Mode::Review), &some).whole(), "{both:?}");
+    }
+    let nothing = [events[0].clone(), events[3].clone(), result.clone()];
+    assert!(!came_back(Some(Mode::Review), &nothing).whole());
+    let mut unsaid = whole_turn("bay", "Low.");
+    unsaid[4].as_object_mut().unwrap().remove("items");
+    assert!(!came_back(Some(Mode::Review), &unsaid).whole());
     // A reply that is sent again names the items it gives up.
     let again = json!({"type":"step.retrying","attempt":1,"discarded":[4],"delay_ms":1});
     let broke = json!({"type":"item.started","id":4,"item":{"type":"message","text":""}});
     all.splice(5..5, [broke.clone(), again]);
+    *all.last_mut().unwrap() = of(4);
     assert!(came_back(Some(Mode::Review), &all).whole());
     all.remove(6);
     assert!(!came_back(Some(Mode::Review), &all).whole());

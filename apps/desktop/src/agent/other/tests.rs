@@ -14,6 +14,8 @@ struct Turn {
     dir: PathBuf,
     // Unlocked, the turn's process is gone.
     engine: Option<File>,
+    // The last number that the process gave an item, also if its lines are lost.
+    items: u64,
     _data: crate::project::Fixture,
 }
 
@@ -40,6 +42,7 @@ impl Turn {
             record,
             dir,
             engine: Some(engine),
+            items: 0,
             _data: data,
         };
         turn.says(json!({"type":"turn.started","session":"bay","version":1}));
@@ -57,6 +60,7 @@ impl Turn {
     }
 
     fn item(&mut self, kind: &str, id: u64, item: Value) {
+        self.items = self.items.max(id);
         self.says(json!({"type":format!("item.{kind}"),"id":id,"item":item}));
     }
 
@@ -87,7 +91,7 @@ impl Turn {
             "interrupted" => 130,
             _ => 1,
         };
-        let mut result = json!({"type":"result","version":1,"session":"bay","turn_outcome":outcome,"outcome":outcome,"exit_code":code,"cleanup":"complete","error":null,"cause":null,"next":null,"text":"","usage":null,"cost":null,"stop":null});
+        let mut result = json!({"type":"result","version":1,"session":"bay","turn_outcome":outcome,"outcome":outcome,"exit_code":code,"cleanup":"complete","error":null,"cause":null,"next":null,"text":"","usage":null,"cost":null,"stop":null,"items":self.items});
         for (key, value) in more.as_object().unwrap() {
             result[key] = value.clone();
         }
@@ -151,6 +155,7 @@ fn the_record_that_the_turns_process_writes_is_understood_whole() {
     assert_eq!(other.models[0].efforts, ["low", "high"]);
     assert_eq!(other.message, Some(Delivery::Arrived));
     assert_eq!(answer.used, "Harbour · Default");
+    assert!(answer.whole());
     let shown = turn.shown();
     for part in [
         "I tidy up.",
@@ -2649,6 +2654,7 @@ fn a_turn_whose_record_lacks_a_line_is_not_whole_here() {
     ];
     let without = |lost: &[usize]| {
         over(|turn| {
+            turn.items = 3;
             for (at, (kind, id, item)) in lines.iter().enumerate() {
                 if !lost.contains(&at) {
                     turn.item(kind, *id, item.clone());
@@ -2657,16 +2663,27 @@ fn a_turn_whose_record_lacks_a_line_is_not_whole_here() {
         })
     };
     assert!(without(&[]).answer().whole());
-    // The last one is the step with both of its lines.
-    for lost in [&[0][..], &[1], &[2], &[3], &[4], &[5], &[2, 3]] {
+    for lost in [&[0][..], &[1], &[2], &[3], &[4], &[5]] {
         assert!(!without(lost).answer().whole(), "{lost:?}");
     }
+    // An item with both of its lines, also the last and the only one.
+    for lost in [&[0, 1][..], &[2, 3], &[4, 5], &[2, 3, 4, 5]] {
+        assert!(!without(lost).answer().whole(), "{lost:?}");
+    }
+    let nothing = over(|turn| turn.items = 1);
+    assert!(!nothing.answer().whole(), "its only reply is lost");
+    // Where the end does not say how many there were, nobody knows.
+    let mut unsaid = Turn::new(Mode::Review);
+    unsaid.item("started", 1, message(""));
+    unsaid.item("completed", 1, message("Low."));
+    unsaid.end("completed", json!({"items":null}));
+    assert!(!unsaid.answer().whole());
     // What an agent still does after the turn is in the saved chat alone.
     let mut late = Turn::new(Mode::Review);
     late.says(json!({"type":"turn.ended","outcome":"completed","stop":null}));
     late.item("started", 1, message(""));
     late.item("completed", 1, message("Low."));
-    late.says(json!({"type":"result","version":1,"session":"bay","turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}));
+    late.says(json!({"type":"result","version":1,"session":"bay","turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete","items":1}));
     late.gone();
     assert!(!late.shown().contains("Low.") && !late.answer().whole());
 }

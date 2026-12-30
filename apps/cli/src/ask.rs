@@ -600,6 +600,8 @@ struct Host<'t> {
     ended: bool,
     /// The assistant text of the latest request.
     text: String,
+    /// The id of the latest item, which is how many there were.
+    items: u32,
     calls: Vec<Called>,
     /// How many of `calls` came before the latest request.
     step_calls: usize,
@@ -646,6 +648,7 @@ impl Run {
             ended: false,
             text: String::new(),
             calls: Vec::new(),
+            items: 0,
             step_calls: 0,
             discarded: Vec::new(),
             refusals: Vec::new(),
@@ -1071,6 +1074,7 @@ impl Host<'_> {
                 self.discarded.extend(ids.iter().map(|id| id.get()));
                 self.out.discard_reply();
             }
+            Event::ItemStarted { id, .. } => self.items = id.get(),
             Event::ItemCompleted { item, .. } => match item {
                 Item::Message { text } => self.text.push_str(text),
                 Item::ToolCall { call_id, name, .. } => self.calls.push(Called {
@@ -1260,6 +1264,7 @@ impl Host<'_> {
             "exit_code": code,
             "text": self.text,
             "steps": steps,
+            "items": self.items,
             "tool_calls": calls,
             "refusals": refusals,
             "session": self.session.id(),

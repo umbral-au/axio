@@ -55,38 +55,56 @@ fn shown(chat: &Chat) -> String {
     lines.join("\n")
 }
 
+/// A chat with one turn that came back from its folder with `events`, below a
+/// saved page that has this turn and one before it.
+fn came_back(own: bool, events: &[serde_json::Value]) -> Chat {
+    let data = fixture();
+    let (dir, engine) = if own {
+        left_behind(&data, Some(Mode::Review), None, events)
+    } else {
+        left_by_other(&data, Mode::Review, None, events)
+    };
+    engine.unlock().unwrap();
+    let mut chat = Chat::default();
+    chat.agent.attach(&dir).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while chat.agent.running() {
+        chat.agent.catch_up(end);
+        assert!(Instant::now() < end, "it did not end");
+    }
+    let run = dir.file_name().unwrap().to_str().unwrap();
+    chat.put_page(page(
+        (1, 1),
+        vec![
+            (None, ask("check the tide")),
+            (None, say("High.")),
+            (Some(run), ask("check the tide")),
+            (Some(run), say("Low.")),
+        ],
+    ));
+    chat
+}
+
 #[test]
 fn a_turn_that_came_back_stands_once_with_all_before_it() {
     for own in [true, false] {
-        let data = fixture();
-        let events = whole_turn("bay", "Low.");
-        let (dir, engine) = if own {
-            left_behind(&data, Some(Mode::Review), None, &events)
-        } else {
-            left_by_other(&data, Mode::Review, None, &events)
-        };
-        engine.unlock().unwrap();
-        let mut chat = Chat::default();
-        chat.agent.attach(&dir).unwrap();
-        let end = Instant::now() + Duration::from_secs(10);
-        while chat.agent.running() {
-            chat.agent.catch_up(end);
-            assert!(Instant::now() < end, "it did not end");
-        }
-        let run = dir.file_name().unwrap().to_str().unwrap();
-        chat.put_page(page(
-            (1, 1),
-            vec![
-                (None, ask("check the tide")),
-                (None, say("High.")),
-                (Some(run), ask("check the tide")),
-                (Some(run), say("Low.")),
-            ],
-        ));
+        let chat = came_back(own, &whole_turn("bay", "Low."));
         assert_eq!(above(&chat), [&ask("check the tide"), &say("High.")]);
         let shown = shown(&chat);
         assert_eq!(shown.matches("check the tide").count(), 2, "{shown}");
         assert_eq!(shown.matches("High.").count(), 1, "{shown}");
+        assert_eq!(shown.matches("Low.").count(), 1, "{shown}");
+    }
+}
+
+#[test]
+fn a_reply_that_the_record_lacks_is_read_in_the_saved_chat() {
+    for own in [true, false] {
+        let mut events = whole_turn("bay", "Low.");
+        events.drain(1..3);
+        let chat = came_back(own, &events);
+        assert_eq!(above(&chat).len(), 4);
+        let shown = shown(&chat);
         assert_eq!(shown.matches("Low.").count(), 1, "{shown}");
     }
 }

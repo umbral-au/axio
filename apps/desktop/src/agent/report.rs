@@ -15,21 +15,22 @@ impl Answer {
     /// Whether nothing of the turn is missing here, so that its copy in the
     /// saved chat can be left out. Only the result, the last line of a record,
     /// proves that all of it was read: the chat's log can have more than the
-    /// record of a turn that was cut off. Its items count from 1, so a line of
-    /// one that is lost shows. The question is not in the record, and a window
-    /// keeps only so many steps and so much text.
+    /// record of a turn that was cut off. It also says how many items there
+    /// were, which count from 1, so a line of any of them that is lost shows.
+    /// The question is not in the record, and a window keeps only so many
+    /// steps and so much text.
     pub fn whole(&self) -> bool {
         let short = |other: &Other| {
             let unread = |word: &other::Word| word.text.is_empty();
             other.cut || other.words.iter().any(unread)
         };
-        let last = self.items.last_key_value().map_or(0, |(id, _)| *id);
+        let items = |last| self.items.keys().copied().eq(1..=last);
         self.recorded()
             && self.outcome.is_some()
             && !self.prompt.trim().is_empty()
             && self.unlisted.is_empty()
             && self.items.values().all(|whole| *whole)
-            && last == self.items.len() as u64
+            && self.numbered.is_some_and(items)
             && !self.other.as_ref().is_some_and(short)
     }
 

@@ -911,6 +911,7 @@ completes.
 | `exit_code` | The process's exit code |
 | `text` | The assistant text of the last request |
 | `steps` | The number of requests sent |
+| `items` | How many items there were, which is the id of the last one, so that a reader notices when it lacks some |
 | `max_steps` | The step limit that applied: the most requests the turn could send |
 | `tool_calls` | Each call's `call_id`, `name`, `status` and, when not run, `reason` |
 | `refusals` | Each refusal's `call_id`, `tool`, `decision` and `reason` |

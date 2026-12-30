@@ -170,6 +170,8 @@ pub struct Answer {
     // The items of the record by id, and whether each has its start and its
     // end there.
     items: BTreeMap<u64, bool>,
+    // How many there were by the result, which the turn's process counted.
+    numbered: Option<u64>,
     pub review: Option<Review>,
     /// What another agent wants to know. Only one of the two waits at once.
     pub questions: Option<Questions>,

@@ -726,6 +726,7 @@ impl Turn {
             error: error.as_deref(),
             next: next.as_deref(),
             text: self.items.last(),
+            items: self.items.count(),
             session: self.log.id(),
             cleanup: match cleanup {
                 Cleanup::Complete => status::COMPLETE,

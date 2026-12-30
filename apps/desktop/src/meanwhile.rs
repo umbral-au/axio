@@ -550,6 +550,7 @@ mod tests {
                 json!({"type":"item.completed","id":3,"item":result}),
             ],
         );
+        events.last_mut().unwrap()["items"] = 3.into();
         let data = project::fixture();
         let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &events);
         engine.unlock().unwrap();

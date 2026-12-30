@@ -441,6 +441,8 @@ pub(super) struct Result<'a> {
     pub(super) next: Option<&'a str>,
     /// The last message of the agent.
     pub(super) text: &'a str,
+    /// How many items it had, by which a reader knows that it lacks none.
+    pub(super) items: u64,
     pub(super) session: &'a str,
     pub(super) cleanup: &'a str,
 }
@@ -458,6 +460,7 @@ pub(super) fn result(result: &Result<'_>) -> Value {
         "cause": cause(result.cause),
         "next": result.next,
         "text": result.text,
+        "items": result.items,
         "session": result.session,
         // What the agent says about both is in `agent.usage`.
         "usage": null,
