@@ -80,7 +80,11 @@ fn put(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
 }
 
 /// Every step starts and ends with `text` in the message box of an idle chat.
-pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let text = "lagoon draft two";
+    super::history::wait_loaded(handle, cx).await;
+    put(handle, cx, text);
+    wait(cx, 800).await;
     choice(handle, cx).await;
     new_line(handle, cx, text).await;
     switch(handle, cx).await;
@@ -96,8 +100,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     recovered(handle, cx, text).await;
     pictures(handle, cx, text).await;
     new_chats(handle, cx).await;
-    put(handle, cx, text);
-    wait(cx, 800).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.editor.text(), text);
+            assert!(!app.confirming && app.notice.problem.is_none());
+            assert!(!app.projects.iter().any(|p| p.work.running()));
+        })
+        .unwrap();
     eprintln!("Presses passed.");
 }
 
