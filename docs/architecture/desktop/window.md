@@ -32,11 +32,12 @@ request is still the same. A whole click can come between two draws, so
 `lost_card` first when a control is gone.
 
 After a key the keyboard then goes to the conversation, where a link is
-unselected. After a whole click on a button it goes to the message box. The button itself tells which of the two it was. A mouse that
+unselected. After a whole click on a button it goes to the message box, if that
+is on screen. The button itself tells which of the two it was. A mouse that
 only comes up somewhere is no click, and a click while Return or Space is down
 counts as a key. The next Return in the message box is a press of its own. An
 answer to a question goes the same way. Behind a terminal that fills the window
-the keyboard goes to the window's own
+or a file that covers the chat, the keyboard goes to the window's own
 container, where Return does nothing.
 
 ## How a command runs

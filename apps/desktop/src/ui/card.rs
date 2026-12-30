@@ -133,12 +133,13 @@ impl Axio {
         lost
     }
 
-    /// Whoever clicks goes on writing the message. After a key the next one
-    /// must do nothing. An open file or the terminal is never the next place.
+    /// Whoever clicks goes on writing the message, if it is on screen. After a
+    /// key the next one must do nothing. An open file or the terminal is never
+    /// the next place.
     pub(crate) fn leave_card(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.page.is_some() {
             self.focus_surface(window, cx);
-        } else if question::clicked(cx) && !self.work().expanded {
+        } else if question::clicked(cx) && self.has_chat(window) {
             self.focus_editor(window, cx);
         } else {
             self.focus_conversation(window, cx);
@@ -147,10 +148,7 @@ impl Axio {
 
     /// Takes the keyboard where Return does nothing by itself.
     pub(super) fn focus_conversation(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let chat = !self.covered()
-            && !self.work().expanded
-            && (self.project().dock.is_none() || !self.compact(window));
-        if chat {
+        if self.has_chat(window) {
             self.transcript.leave_link();
             window.focus(&self.transcript.view.focus_handle(cx), cx);
         } else {

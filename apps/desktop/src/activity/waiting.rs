@@ -32,8 +32,12 @@ impl Axio {
     /// Whether the user can see the selected chat, so that a reply there needs
     /// no mark.
     pub fn shows_chat(&self, window: &Window) -> bool {
-        window.is_window_active()
-            && !self.covered()
+        window.is_window_active() && self.has_chat(window)
+    }
+
+    /// Whether the chat is in the window. In a narrow one a side pane covers it.
+    pub fn has_chat(&self, window: &Window) -> bool {
+        !self.covered()
             && !self.work().expanded
             && (self.project().dock.is_none() || !self.compact(window))
     }
