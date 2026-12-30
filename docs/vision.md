@@ -6,7 +6,7 @@ changes, runs your checks and shows you exactly what it did. It should be
 fast enough to feel like a native command, careful enough to trust with
 real work and open enough to fit the tools you already use.
 
-The terminal agent comes first. [Axio Desktop](../desktop/README.md)
+The terminal agent comes first. [Axio Desktop](../apps/desktop/README.md)
 uses the same engine on macOS, Linux and Windows. Editors, scripts, CI
 and remote clients should be able to use it too.
 
@@ -84,8 +84,8 @@ the capability specification and earns its place with evidence.
 
 ## Desktop voice trial
 
-[Dictation](../desktop/README.md#dictate-into-a-prompt) is part of every
-desktop build. The [offline voice experiment](../desktop/README.md#local-voice-in-the-regular-app)
+[Dictation](../apps/desktop/README.md#dictate-into-a-prompt) is part of every
+desktop build. The [offline voice experiment](../apps/desktop/README.md#local-voice-in-the-regular-app)
 adds local agent status, hands-free conversation and spoken replies in a
 separate development build. The trial starts with generated speech.
 Microphone use requires explicit opt-in. A user must still confirm an

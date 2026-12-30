@@ -558,7 +558,7 @@ separately installed library.
 - **Scope.** The approval covers Axio Desktop. The CLI links neither
   package. Another engine, version line or model is a new decision.
 
-- **Microphone in the signed app.** `desktop/Release.entitlements` lets the
+- **Microphone in the signed app.** `apps/desktop/Release.entitlements` lets the
   app record, which the hardened runtime otherwise refuses. The `axio`
   inside gets no permission. macOS still asks the user first.
 
@@ -577,7 +577,7 @@ message with `image` 0.25, and writes the file that goes to the provider
 itself.
 
 - **Already there.** GPUI brings the same version of `image` along, so
-  the lockfile gains no package. `desktop/Cargo.toml` names it with
+  the lockfile gains no package. `apps/desktop/Cargo.toml` names it with
   default features off and six formats: PNG, JPEG, WebP, GIF, BMP and
   TIFF. The last two are what some apps copy. GPUI turns on more readers,
   and Desktop refuses their formats before it opens a file.
@@ -703,7 +703,7 @@ required, a skipped one counts as passed, and `gate` has been required with them
   second round follows the rule for the second variant: it runs after a
   merge, daily, with the label `full`, in the rehearsal and the release,
   and in a pull request that needs a Mac and changes voice code. By hand
-  `./desktop/check.sh` still runs both rounds. The window trials, the
+  `./apps/desktop/check.sh` still runs both rounds. The window trials, the
   voice trial and the launch check run whenever a Mac does.
 - **One gate.** The job `gate` reports on every pull request. GitHub counts
   a skipped job as passed, so the gate compares each job with what

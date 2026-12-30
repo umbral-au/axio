@@ -2,7 +2,8 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing. This standalone
 Rust workspace contains the `axio` CLI in `apps/cli` and the engine, runtime,
-terminal renderer and provider codecs under `crates/`. See
+terminal renderer and provider codecs under `crates/`. Desktop in
+`apps/desktop` is a workspace of its own. See
 [architecture](docs/architecture.md) for ownership and interruption
 limits. CLI tests are in `apps/cli/tests/cli.rs`.
 

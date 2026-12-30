@@ -1322,8 +1322,8 @@ router is set out in
   `chatgpt_callback_clears_the_query_without_claiming_success` checks
   the return page sent to the browser. Axio Desktop starts the same
   sign-in from a click. `apps/cli/tests/cli/auth.rs` checks that nothing opens
-  without the word that the click sends, `desktop/src/sign_in.rs` that a
-  closed window ends the attempt, and `desktop/tests/window/sign_in.rs`
+  without the word that the click sends, `apps/desktop/src/sign_in.rs` that a
+  closed window ends the attempt, and `apps/desktop/tests/window/sign_in.rs`
   goes through the dialogs with a made-up tool.
   `crates/axio-runtime/src/provider/tests/plan/completion.rs` covers a
   final event without repeated output, empty text deltas, annotations,

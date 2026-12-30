@@ -20,41 +20,41 @@ repository does not install it or replace an existing executable.
 Start with [your first task](docs/guides/first-task.md) or
 [troubleshooting](docs/guides/troubleshooting.md).
 
-On macOS, Linux and Windows, you can also [build Axio Desktop](desktop/README.md)
-to [browse folders](desktop/README.md#browse-files), create files,
-[step through search results across files](desktop/README.md#find-in-project),
+On macOS, Linux and Windows, you can also [build Axio Desktop](apps/desktop/README.md)
+to [browse folders](apps/desktop/README.md#browse-files), create files,
+[step through search results across files](apps/desktop/README.md#find-in-project),
 jump from a Git patch to a line and return to your previous selection.
-[Start a task in a worktree](desktop/README.md#start-a-task-in-a-worktree)
-and compare your work with a local branch. [Review a past commit](desktop/README.md#review-a-commit)
+[Start a task in a worktree](apps/desktop/README.md#start-a-task-in-a-worktree)
+and compare your work with a local branch. [Review a past commit](apps/desktop/README.md#review-a-commit)
 without checking it out. Review a whole file before
-[staging it and committing locally](desktop/README.md#stage-and-commit), then
-[push your branch and open a pull request](desktop/README.md#push-and-open-a-pull-request).
-[Split the terminal](desktop/README.md#terminal-and-shortcuts) to watch
+[staging it and committing locally](apps/desktop/README.md#stage-and-commit), then
+[push your branch and open a pull request](apps/desktop/README.md#push-and-open-a-pull-request).
+[Split the terminal](apps/desktop/README.md#terminal-and-shortcuts) to watch
 one shell while you work in another.
 Add a patch or selection to a draft, or [drop project files into the
-prompt](desktop/README.md#insert-a-file-path) to insert their names.
+prompt](apps/desktop/README.md#insert-a-file-path) to insert their names.
 Run two read-only turns in
-separate chats or [review individual edits and commands](desktop/README.md#ask-about-a-project)
-in one chat. [Review and undo the latest turn’s file edits](desktop/README.md#review-this-turn)
-before asking the next question. Try the [sample project](desktop/README.md#try-it-without-a-provider)
+separate chats or [review individual edits and commands](apps/desktop/README.md#ask-about-a-project)
+in one chat. [Review and undo the latest turn’s file edits](apps/desktop/README.md#review-this-turn)
+before asking the next question. Try the [sample project](apps/desktop/README.md#try-it-without-a-provider)
 without signing in.
 
-[Find](desktop/README.md#find-in-a-file-review-or-conversation) can reach
+[Find](apps/desktop/README.md#find-in-a-file-review-or-conversation) can reach
 earlier questions and replies across pages of a long chat. You can opt
-into [draft and layout recovery](desktop/README.md#opt-in-to-project-recovery)
-per project, [resume a remembered project](desktop/README.md#resume-a-project)
-and [remember pins, custom names and archived chats](desktop/README.md#return-to-a-chat)
-separately. [Save all edited files](desktop/README.md#save-all-files-and-resolve-conflicts)
-or [review, reorder and remove follow-ups](desktop/README.md#queue-follow-ups)
+into [draft and layout recovery](apps/desktop/README.md#opt-in-to-project-recovery)
+per project, [resume a remembered project](apps/desktop/README.md#resume-a-project)
+and [remember pins, custom names and archived chats](apps/desktop/README.md#return-to-a-chat)
+separately. [Save all edited files](apps/desktop/README.md#save-all-files-and-resolve-conflicts)
+or [review, reorder and remove follow-ups](apps/desktop/README.md#queue-follow-ups)
 before sending. After a failed turn, you can queue the current draft
 and bring the previous prompt back for editing in one step.
-Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
+Find [keyboard shortcuts](apps/desktop/README.md#navigate-from-the-keyboard)
 in Settings. On macOS and Linux you can switch on
-[notifications for when an agent needs you](desktop/README.md#get-a-notification-when-an-agent-needs-you)
+[notifications for when an agent needs you](apps/desktop/README.md#get-a-notification-when-an-agent-needs-you)
 there too.
-[Hold a key to dictate](desktop/README.md#dictate-into-a-prompt) a prompt on
-your device. For [local conversations and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
-build with `--with-voice`. You can [package a local build](desktop/README.md#local-development-packages)
+[Hold a key to dictate](apps/desktop/README.md#dictate-into-a-prompt) a prompt on
+your device. For [local conversations and spoken replies](apps/desktop/README.md#local-voice-in-the-regular-app),
+build with `--with-voice`. You can [package a local build](apps/desktop/README.md#local-development-packages)
 with its matching CLI. The first alpha's archives contain only the CLI.
 From `0.1.0-alpha.2` there is also [an app for Mac](#axio-desktop-on-a-mac).
 
@@ -182,16 +182,16 @@ curl -fLO "$url/$name" &&
 Open the new `Axio Alpha` folder and move **Axio Alpha** to your
 Applications folder. It replaces an earlier Axio Alpha, but no other Axio
 app or command, and uses the `axio` inside it. To connect a model, open the
-app and [sign in with ChatGPT](desktop/README.md#sign-in-with-chatgpt) or
-[save an API key](desktop/README.md#save-a-providers-key).
+app and [sign in with ChatGPT](apps/desktop/README.md#sign-in-with-chatgpt) or
+[save an API key](apps/desktop/README.md#save-a-providers-key).
 
 The app's settings and chats are in Axio's usual folders,
 `~/.config/axio` and `~/.local/share/axio`, apart from the folder that the
 alias above gives the command. So the app does not list chats you made
-with that alias, and you connect a model in each. [Axio Desktop](desktop/README.md)
+with that alias, and you connect a model in each. [Axio Desktop](apps/desktop/README.md)
 describes the newest source, which can have more than the download. The
 download has no spoken replies, voice conversations or sample project. For
-those, [build it from source](desktop/README.md#local-voice-in-the-regular-app).
+those, [build it from source](apps/desktop/README.md#local-voice-in-the-regular-app).
 
 ### Update, go back or remove
 
@@ -302,7 +302,7 @@ axio models --provider chatgpt
 Continue with ChatGPT in your browser and approve plan access for Axio.
 Return to your terminal to confirm which account is active. Keep the
 callback URL private. Ctrl+C cancels the sign-in. From `0.1.0-alpha.3`, a
-[button in Axio Desktop](desktop/README.md#sign-in-with-chatgpt) does all of
+[button in Axio Desktop](apps/desktop/README.md#sign-in-with-chatgpt) does all of
 this.
 
 Choose a listed `chatgpt:ID` with `/model` or pass the full name to
@@ -564,7 +564,7 @@ changed since or is in use. What another session uses stays, and Axio
 never touches your project files. Your provider can still have a copy of
 what you sent. Axio Desktop keeps a chat's name, draft and queued
 follow-ups, so delete a chat
-[there](desktop/README.md#delete-a-chat) if you use it.
+[there](apps/desktop/README.md#delete-a-chat) if you use it.
 
 `axio runs` lists the turns that Axio Desktop started and that have not
 ended, in every project, also after you closed it. Each row shows how

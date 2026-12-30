@@ -134,9 +134,9 @@ the target architecture.
   pictures from Desktop, with one limit for every model. Acceptance 1 is
   met. For 2, Desktop makes the picture smaller until it fits instead of
   refusing it. The setting that blocks pictures is not built. Tests in
-  `desktop/src/pictures/tests.rs` cover each format, damaged and falsely
+  `apps/desktop/src/pictures/tests.rs` cover each format, damaged and falsely
   large files and camera data, and one runs the real engine on what
-  Desktop makes · **Docs.** [Send pictures](../../desktop/README.md#send-pictures)
+  Desktop makes · **Docs.** [Send pictures](../../apps/desktop/README.md#send-pictures)
 
 ## TOOL-004 · List directory contents
 

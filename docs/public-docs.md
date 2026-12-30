@@ -51,7 +51,7 @@ stable-only importer.
 | Settings, environment and permissions | `crates/axio-runtime/src/settings/mod.rs`, `places.rs` in that crate, `apps/cli/src/settings.rs` and `crates/axio-core/src/permission.rs` | Generate field and environment references from the owning definitions |
 | Sessions, usage and failures | `apps/cli/src/sessions.rs`, `apps/cli/src/sessions/pages.rs`, `apps/cli/src/ask/json.rs` and CLI tests | Keep experimental JSON Lines version 1 separate from the storage format. Document event variants and error categories before treating them as stable |
 
-The [Desktop guide](../desktop/README.md) remains a repository link from
+The [Desktop guide](../apps/desktop/README.md) remains a repository link from
 the overview. A source build includes a matching CLI helper. A published
 CLI archive does not include the Desktop app. Keep Desktop's private
 review messages out of public API examples.

@@ -59,7 +59,7 @@ Write each entry in a new file in `changelog.d`, not in
 words, such as `changelog.d/added-find-a-chat.md`:
 
 ```markdown
-- [Find a chat](desktop/README.md#find-a-chat) by any word in it, also in
+- [Find a chat](apps/desktop/README.md#find-a-chat) by any word in it, also in
   chats you archived.
 ```
 
@@ -117,7 +117,7 @@ A new worktree needs no setup. It builds into its own ignored `target`
 folder; do not share one build folder between checkouts (see
 [local checks](#local-checks)). Let the tool that created it handle
 cleanup. Once its work is handed off or its pull request merges, run
-`cargo clean` in the worktree and in its `desktop` folder: each
+`cargo clean` in the worktree and in its `apps/desktop` folder: each
 checkout's build output can take gigabytes, and as ignored local files
 it can stop the tool from removing the worktree. For a manual worktree,
 follow the [merge checks](#merging) and confirm no one is using it and no
@@ -126,21 +126,21 @@ local work remains, including ignored files, before running
 
 ### Local checks
 
-The [desktop app](desktop/README.md) has its own Rust workspace. For app
-changes, run `./desktop/fetch.sh` and then `./desktop/check.sh` in Bash
-in addition to the root checks. Use `./desktop/check.sh --voice-local`
+The [desktop app](apps/desktop/README.md) has its own Rust workspace. For app
+changes, run `./apps/desktop/fetch.sh` and then `./apps/desktop/check.sh` in Bash
+in addition to the root checks. Use `./apps/desktop/check.sh --voice-local`
 for local speech changes. For Rust editor changes, also run
-`./desktop/check.sh --window` in a graphical session. The
-[desktop checks](desktop/README.md#check-the-build) describe how to run
-that test on a virtual X server. The [Linux audio checks](desktop/README.md#windows-and-linux-local-voice-trial)
+`./apps/desktop/check.sh --window` in a graphical session. The
+[desktop checks](apps/desktop/README.md#check-the-build) describe how to run
+that test on a virtual X server. The [Linux audio checks](apps/desktop/README.md#windows-and-linux-local-voice-trial)
 use generated speech and a dummy output driver. Run the voice controls
-trial with `./desktop/check.sh --voice-window`. All of them build in the
-ignored `desktop/target`, keep it for the next run and refuse a build
+trial with `./apps/desktop/check.sh --voice-window`. All of them build in the
+ignored `apps/desktop/target`, keep it for the next run and refuse a build
 folder outside the checkout, as described below. The
-[dictation crate](desktop/dictation/src/lib.rs) has tests with made-up
+[dictation crate](apps/desktop/dictation/src/lib.rs) has tests with made-up
 sound. No check downloads the speech model. For packaging changes run
-`python3 -B -m unittest discover -s desktop/tests` and
-`./desktop/package.sh --check-launch`. With `AXIO_KEEP_GOING=1`,
+`python3 -B -m unittest discover -s apps/desktop/tests` and
+`./apps/desktop/package.sh --check-launch`. With `AXIO_KEEP_GOING=1`,
 `check.sh` runs the remaining checks after one fails and still fails at
 the end. On GitHub the [Desktop workflow](.github/workflows/desktop.yml)
 runs the tests beside the window trials and packaging, in two jobs for
@@ -149,7 +149,7 @@ Linux and Windows. [Voice code](#verification) and every run after a
 merge add local voice and the voice window trial there. Changes that need
 a Mac and every run after a merge add the Mac, with its AppKit text
 views. On a Mac an ordinary pull request runs
-`./desktop/check.sh --shipped`, which leaves out a second round of the
+`./apps/desktop/check.sh --shipped`, which leaves out a second round of the
 tests with the interface of Linux and Windows. Without the option the
 command runs both rounds.
 Each system runs the editor in a real window and opens a development
@@ -157,7 +157,7 @@ package. Linux uses Xvfb. Packages stay on the runner and are never
 attached to the release.
 CLI builds on all platforms remain independent of GPUI.
 
-A new or updated dependency may stop the tests or `./desktop/check.sh`
+A new or updated dependency may stop the tests or `./apps/desktop/check.sh`
 with a message about its licence. If the package leaves the text out, copy
 it from the project's repository as the message says. If the licence is
 not approved, ask before changing the list in
@@ -261,7 +261,7 @@ Linux checks repository privacy and the CI scripts on every PR.
 | Change | Runs |
 | --- | --- |
 | Documentation only | Nothing else |
-| The engine: anything outside `desktop/` | The engine's checks on Linux and Windows |
+| The engine: anything outside `apps/desktop/` | The engine's checks on Linux and Windows |
 | Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
 | An engine file that Desktop compiles or reads | Both |
 | Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, a file with code for the Mac | The same on a Mac too |
@@ -354,7 +354,7 @@ gh workflow run try.yml --ref my-branch -f system=Windows -f part=desktop \
 | --- | --- |
 | `engine` | The workspace's tests, by all or part of a name as in Cargo |
 | `desktop` | The same for the app and its dictation crate, in the variant that ships |
-| `window` | [Window trials](desktop/tests/window/trials.py), by whole names. A wrong one lists the right ones |
+| `window` | [Window trials](apps/desktop/tests/window/trials.py), by whole names. A wrong one lists the right ones |
 
 It stops at the first red round. With `-f go_on=true` it runs them all.
 The summary lists what ran, each round and how long everything took. A

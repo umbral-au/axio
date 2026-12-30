@@ -46,12 +46,12 @@ lines and start no agent.
 
 ## Desktop
 
-[Axio Desktop](../desktop/README.md) builds in a separate Cargo workspace.
+[Axio Desktop](../apps/desktop/README.md) builds in a separate Cargo workspace.
 GPUI owns the window on all three platforms. macOS uses AppKit text
-views. Linux and Windows share [Rust text views](../desktop/src/portable/mod.rs)
+views. Linux and Windows share [Rust text views](../apps/desktop/src/portable/mod.rs)
 for the composer, editor, review and conversation.
 
-For each confirmed agent turn the [agent adapter](../desktop/src/agent.rs) starts the bundled
+For each confirmed agent turn the [agent adapter](../apps/desktop/src/agent.rs) starts the bundled
 CLI in the project directory and reads its versioned JSON Lines stream.
 The CLI owns credentials, tool permissions and session storage. By
 default the adapter denies `shell`, `write_file` and `edit_file`. It
@@ -68,7 +68,7 @@ error output to `errors`. The
 format and one that was used before, and on macOS and Linux one that
 others can open. It then holds `lock` for as long as it lives. The system
 releases a lock however its process ends, so a turn that died never looks
-alive. Desktop [reads the record](../desktop/src/agent/run.rs) from its
+alive. Desktop [reads the record](../apps/desktop/src/agent/run.rs) from its
 start, whether or not this app started the turn, and ignores a last line
 that was never finished. It deletes the folder once it has read the
 result and no other window is reading it.
@@ -82,7 +82,7 @@ says that it may still be working and leaves the folder for the next
 launch. Quitting waits no longer than that either.
 
 A turn does not need the app that started it. [Closing the
-window](../desktop/src/closing.rs) asks whether to keep the turns at work
+window](../apps/desktop/src/closing.rs) asks whether to keep the turns at work
 going, stop them or cancel. It names up to eight and counts the rest. The
 answer covers only the turns it counted. One that ends before the answer
 keeps its folder for the next launch, unless the window stays open and
@@ -93,12 +93,12 @@ ask, the app tells its turns to stop. After a crash or a forced quit they
 carry on, but nobody chose that, so none of them changes anything by
 itself. A turn of another agent that works without asking
 [ends](#turns-of-other-agents) then. On Windows the tests and the [window
-trial](../desktop/tests/window/agents.rs)
+trial](../apps/desktop/tests/window/agents.rs)
 cover this, but nobody has tried it by hand. A turn started inside a job
 that ends its children would end with the app, a log-out may end it
 without a result, and nothing checks who else can open its folder.
 
-The next launch [finds each turn](../desktop/src/meanwhile.rs) that no
+The next launch [finds each turn](../apps/desktop/src/meanwhile.rs) that no
 window follows, reads it from the start and lists it in Activity with how
 it ended or what it waits for. A turn returns to its chat, or opens its
 project when chosen. The earlier messages load once its engine has let go
@@ -110,12 +110,12 @@ and goes with the turn. A turn's folder that still cannot be followed stays
 for a week, and for as long as its engine works or its lock cannot be
 checked.
 
-While Desktop is open, it can [notify the user](../desktop/src/notify.rs)
-about a turn. The [watch](../desktop/src/notify/watch.rs) compares each
+While Desktop is open, it can [notify the user](../apps/desktop/src/notify.rs)
+about a turn. The [watch](../apps/desktop/src/notify/watch.rs) compares each
 chat's state with the last look and gets no text of a chat, so none can
 reach a notification. GPUI shows it. On macOS GPUI would ask for the
 permission with the first notification, so [Desktop asks
-itself](../desktop/src/Notify.m) after a press in Settings and shows
+itself](../apps/desktop/src/Notify.m) after a press in Settings and shows
 nothing before the answer. It takes clicks from launch on, as one can have
 started it, and that asks for nothing. macOS ends a program that calls its
 notifications without being an app, so Desktop checks that first.
@@ -140,7 +140,7 @@ and waits up to 10 seconds for the lock. It exits 1 if the turn still works
 then or cannot be checked, or had already ended, and 2 for an empty ID. The
 command cannot answer a question or write `keep`.
 
-The [desktop coordinator](../desktop/src/work.rs) checks the selected
+The [desktop coordinator](../apps/desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
 read-only turns can share a project in separate chats. A turn that can
 request changes runs alone in that project until its child exits.
@@ -193,7 +193,7 @@ controls, fillers and variation selectors in paths, diffs and commands.
 The adapter checks the active run, open review and editor state. An
 approval counts only for a request that has been on screen for at least
 700 milliseconds, either whole [above its
-button](../desktop/src/question.rs) or open in the full view. Above the
+button](../apps/desktop/src/question.rs) or open in the full view. Above the
 button goes a command of up to six rows, or a change of up to twelve lines
 that fit without wrapping, in printable ASCII only. A command there also
 has no two spaces in a row and no `;`, `&`, `|`, backtick, `$(`, `<(` or
@@ -209,7 +209,7 @@ invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
 their existing stdin and refusal behaviour.
 
-A user can allow a command in one chat. The [chat](../desktop/src/agent.rs)
+A user can allow a command in one chat. The [chat](../apps/desktop/src/agent.rs)
 then keeps its text in memory. When a later question of that chat has the
 same text, Desktop writes the approval itself, before it counts or
 announces the question. The engine still checks deny rules before it asks,
@@ -225,7 +225,7 @@ ends the turn with a reason of its own.
 
 The adapter keeps each message and step of a turn with the item id the
 engine gave it. Ids increase in start order, so the
-[conversation](../desktop/src/transcript.rs) merges both lists by id, and
+[conversation](../apps/desktop/src/transcript.rs) merges both lists by id, and
 keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
 opens or closes a line. Only scrolling or a selection ends following. A
@@ -233,7 +233,7 @@ change in the view's size does not, and otherwise keeps the top row.
 
 A question whose answer gives an agent rights, sends to a provider or
 deletes work goes through `ask` in
-[decision.rs](../desktop/src/decision.rs). It is drawn in the window on
+[decision.rs](../apps/desktop/src/decision.rs). It is drawn in the window on
 every system and starts on the button that does nothing, because a
 system's dialog can start on another one. Its answers carry what they
 mean, so a list that varies cannot shift them. Other questions use the
@@ -243,14 +243,14 @@ edits, whose last button saves or reviews them.
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
 known tokens and private keys in [token.rs](../apps/cli/src/redact/token.rs).
-[Desktop's rules](../desktop/src/agent/redact.rs) also hide every other
+[Desktop's rules](../apps/desktop/src/agent/redact.rs) also hide every other
 long value and then except paths, commits and test names. They first
 remove whole terminal sequences, which could split a name, and run on the
 whole output, before the chat leaves out its middle.
 
 A saved review turn with file edits can return a digest of the complete
 committed session log. Desktop keeps it with the run in memory. Its
-[turn review](../desktop/src/turn_files.rs) sends the session ID and
+[turn review](../apps/desktop/src/turn_files.rs) sends the session ID and
 digest to the bundled [engine](../apps/cli/src/ask/turn_files.rs) on a private
 pipe. The engine checks the workspace and last prompt on the active
 branch, then builds the preview from verified before and after blobs.
@@ -294,13 +294,13 @@ started if that takes over 3.5 seconds, and an engine ends itself after
 five. On macOS and Linux a log-out stops a turn in the same way.
 
 Each project owns its chats, file buffers and terminal. On request the
-[history reader](../desktop/src/saved.rs) runs the bundled CLI's
+[history reader](../apps/desktop/src/saved.rs) runs the bundled CLI's
 `sessions` and `sessions export` commands in that folder. It checks the
 exact session ID and ready state before export. It checks the returned
 ID, format, damage flag and message roles before display. The reader
 keeps a 51st ID to check the boundary between adjacent 50-session pages.
 It rejects a moved boundary or repeated ID and asks for a refresh.
-[Conversation Find](../desktop/src/find/pages.rs) initially searches
+[Conversation Find](../apps/desktop/src/find/pages.rs) initially searches
 the visible messages in a paged chat. On an explicit step, a worker
 reads the redacted page stream and counts matches on the rendered text
 of each question, reply block and fragment using the platform matcher.
@@ -309,10 +309,10 @@ query is open. New turns follow the saved matches once, even though
 the same new turns are visible below each page. Changing pages reads
 the destination with the same snapshot. A changed query, different
 chat, new review or cancelled search cannot navigate on a late result.
-The [workspace](../desktop/src/workspace.rs) keeps background results
+The [workspace](../apps/desktop/src/workspace.rs) keeps background results
 with their original project and discards obsolete searches.
 
-The [file tree](../desktop/src/project/tree.rs) lists names in the
+The [file tree](../apps/desktop/src/project/tree.rs) lists names in the
 project root and expanded folders. It stores paths relative to that
 project. A background refresh walks the same folders from the root,
 so a removed folder drops out with its children. A new refresh,
@@ -320,16 +320,16 @@ a folder toggle or removing the project cancels delivery of the old
 listing. The tree owns no editor text. A buffer stays accessible even
 if its path no longer appears in the listing.
 
-The read-only [change inspector](../desktop/src/changes.rs) compares stored Git blobs
+The read-only [change inspector](../apps/desktop/src/changes.rs) compares stored Git blobs
 from HEAD or the index with each other or with files on disk. A
-[branch comparison](../desktop/src/changes/branches.rs) instead reads
+[branch comparison](../apps/desktop/src/changes/branches.rs) instead reads
 the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
 Changed hidden files are compared last, so they never use up a limit that
 a listed file needs, and are only counted.
 
-The [workspace](../desktop/src/workspace.rs) lets one worker per project
+The [workspace](../apps/desktop/src/workspace.rs) lets one worker per project
 read Git for Changes. Opening the pane, a finished tool step that may have
 written and the end of a turn mark the snapshot out of date and ask for
 a refresh. No timer does. A request made during a read starts when it
@@ -338,7 +338,7 @@ swaps the snapshot behind the list and moves the scroll offset with the
 file being read. If that file's patch changed, the old snapshot stays,
 marked out of date, and nothing in it can be staged or quoted.
 
-[Commit history](../desktop/src/changes/history.rs) lists up to 100
+[Commit history](../apps/desktop/src/changes/history.rs) lists up to 100
 commits reachable from HEAD and rechecks the selected full ID. For a
 subfolder, both the log and the diff are scoped to that folder. A raw
 commit header distinguishes an initial commit from a missing parent.
@@ -347,20 +347,20 @@ object IDs and the inspector’s bounded blob reads. A historical patch
 and its comments carry their commit identity. They have no working
 file stamp and cannot become staging or commit targets.
 
-The [Git confirmation flow](../desktop/src/changes/review.rs) checks
+The [Git confirmation flow](../apps/desktop/src/changes/review.rs) checks
 a fresh comparison against the project, scope and file contents on
-screen. [Staging](../desktop/src/changes/stage.rs) changes one index
-entry. A [local commit](../desktop/src/changes/commit.rs) covers the
+screen. [Staging](../apps/desktop/src/changes/stage.rs) changes one index
+entry. A [local commit](../apps/desktop/src/changes/commit.rs) covers the
 entire staged set, including paths the inspector could have omitted.
 It refuses a set that cannot be shown. Both operations repeat their
-checks on a worker before calling the [writer](../desktop/src/changes/write.rs).
+checks on a worker before calling the [writer](../apps/desktop/src/changes/write.rs).
 No agent action or speech command can confirm them. Unlike comparison,
 confirmed Git operations allow normal hooks, filters and signing.
 These programs are trusted. Git takes its own locks after the final
 check, so a concurrent edit is still possible. Check the result,
 report uncertainty and never retry a write automatically.
 
-[Task creation](../desktop/src/changes/worktrees/task.rs) runs only
+[Task creation](../apps/desktop/src/changes/worktrees/task.rs) runs only
 after the user confirms a new branch, resolved commit and sibling
 folder. It repeats the plan before writing, verifies the new Git
 registration and fills the worktree separately. A Git lock marks an
@@ -371,13 +371,13 @@ create a checkout merely by selecting a branch.
 
 Each open worktree stays a project of its own in the window, with one
 folder, one writer and its own saved state. The
-[group module](../desktop/src/group.rs) only says which open projects a
+[group module](../apps/desktop/src/group.rs) only says which open projects a
 person sees as one. It reads Git's records without starting Git, follows
 them back to the folder they were made for and compares the main folder
 with those already open. The sidebar, the keyboard and the lists take
 their order and names from there. Nothing saved holds the relation.
 
-[Removing a worktree](../desktop/src/changes/worktrees/remove.rs) starts
+[Removing a worktree](../apps/desktop/src/changes/worktrees/remove.rs) starts
 with a plan that only reads. It accounts for every file on disk against
 Git's index, its status and the main folder, and for every commit that
 the worktree's own records reach. The plan ends in a verdict and a digest
@@ -390,7 +390,7 @@ The removal makes the plan again and goes on only if both the verdict and
 the digest are the same. It never deletes a file in the folder:
 
 1. Axio looks for programs in the folder a last time. The folder then goes
-   to the [system's Trash](../desktop/src/changes/worktrees/trash.rs) in
+   to the [system's Trash](../apps/desktop/src/changes/worktrees/trash.rs) in
    one move on the same disk. If that fails, everything stays. A write
    that arrives after the last look is in the Trash with the rest. Axio
    compares the identity of what it moved with the folder that it
@@ -399,7 +399,7 @@ the digest are the same. It never deletes a file in the folder:
    that look worked, blocks nothing and finds what the user agreed to,
    and if nothing is at the old place. Commits count by their full IDs,
    and everything in the record but the index by its bytes.
-3. The record goes [aside](../desktop/src/changes/worktrees/aside.rs) with
+3. The record goes [aside](../apps/desktop/src/changes/worktrees/aside.rs) with
    one rename, into Axio's own folder beside Git's records. There Axio
    compares its bytes with the last look. If they differ it renames the
    record back, and otherwise it marks it as done and deletes it. `git
@@ -418,7 +418,7 @@ under the same checks.
 
 Before a record goes, Axio notes its branch and commit in the same place.
 If the folder comes back, its `.git` file names a record that is missing.
-Axio [says so](../desktop/src/changes/worktrees/lost.rs) and shows a
+Axio [says so](../apps/desktop/src/changes/worktrees/lost.rs) and shows a
 command that makes it a worktree again: Git registers a new worktree
 without files, and its `.git` file goes to the folder. The command never
 checks out a file, so none in the folder changes.
@@ -433,7 +433,7 @@ in place of the Trash, and an assertion stops one that forgets to.
 Axio makes the empty folder of a new worktree itself and fails if it
 exists. Only then does Git fill it, so a folder that somebody else made
 never counts as Axio's. Creating a worktree returns a
-[record](../desktop/src/changes/worktrees/made.rs) of it: the identity and
+[record](../apps/desktop/src/changes/worktrees/made.rs) of it: the identity and
 birth time of the folder and of Git's entry, the branch, the commit and
 the project's own Axio settings, there and in the main folder. A set-up
 compares it before each step and before the waiting prompt goes out. What
@@ -446,7 +446,7 @@ Axio compares the folder again right before that. A cancel
 moves the folder to the Trash by itself only if the record still fits,
 the plan is clean and the system can say which programs work there.
 
-The [set-up command](../desktop/src/changes/worktrees/setup/group.rs)
+The [set-up command](../apps/desktop/src/changes/worktrees/setup/group.rs)
 leads a session of its own. Its output goes through a pipe and its input
 is empty. The session still has a controlling terminal, and Axio holds
 the other end. The system therefore hangs up on the command's process
@@ -457,13 +457,13 @@ fails instead of waiting. A cancel and the start of the command take the
 same lock, and so do quitting and the start. Either the command never
 starts, or it has started and is stopped.
 
-Before the first copy, Axio [notes](../desktop/src/drafts/unfinished.rs)
+Before the first copy, Axio [notes](../apps/desktop/src/drafts/unfinished.rs)
 in its own data that the set-up was begun, by the number and birth time of
 the folder. The note goes when the set-up worked or the user decided to go
 on, so whatever ended Axio in between leaves it for the lists of
 worktrees. If the note can't be written, the set-up doesn't begin.
 
-[Sending in a new worktree](../desktop/src/picker/launch.rs) joins the
+[Sending in a new worktree](../apps/desktop/src/picker/launch.rs) joins the
 model check, task creation and the turn under one confirmation. The
 source chat owns the prompt until the engine process has started, or,
 after a set-up, until the engine has reported that the turn began. Each
@@ -478,7 +478,7 @@ can be told to pass over them. It compares again once the worktree
 exists, before anything is sent. A difference it did not state, or a
 file it cannot read, stops the send there.
 
-The [patch navigator](../desktop/src/changes/navigation.rs) maps Git's
+The [patch navigator](../apps/desktop/src/changes/navigation.rs) maps Git's
 line numbers to the editor's line breaks and verifies the file contents
 before switching tabs. Adding an expanded patch to a draft checks the
 project, chat, comparison, path and patch digest again before insertion.
@@ -496,7 +496,7 @@ pass preserves exact matches aligned from the start or end, choosing
 the side with more matches. Draft review passes source text and line
 markers separately to both editors. Copy and Find operate on the text.
 
-[Project search](../desktop/src/picker/search.rs) includes open edits.
+[Project search](../apps/desktop/src/picker/search.rs) includes open edits.
 It runs locally and bounds both the directory walk and the text it reads.
 Opening a result keeps one query and up to 80 locations with content
 fingerprints per project in memory. The picker drops its previews on
@@ -504,19 +504,19 @@ close and accepts clicks only from the current scan. Stepping across
 files checks the selected buffer or the freshly read disk text before
 changing tabs. A stale result reopens the search without moving the
 editor. Quick Open orders open files by recent visits separately from
-the tab strip. Its [filename ranking](../desktop/src/picker/quick.rs)
+the tab strip. Its [filename ranking](../apps/desktop/src/picker/quick.rs)
 prefers exact paths and word starts and keeps recent order for ties.
 The background walk preserves manual selection by entry
 identity when it appends more candidates. Neither list is saved.
 
-[Editor navigation](../desktop/src/project/navigation.rs) keeps up to
+[Editor navigation](../apps/desktop/src/project/navigation.rs) keeps up to
 64 locations per project in memory. A jump records the path, a content
 fingerprint and the selection in the editor's own offsets (UTF-16 for
 AppKit, UTF-8 for Rust). Back and Forward verify the unsaved buffer or
 freshly read file before changing tabs. Closing a file drops its history.
 Go to Line works directly on the current buffer without a directory scan.
 
-[Visible file checks](../desktop/src/workspace.rs) read the active path
+[Visible file checks](../apps/desktop/src/workspace.rs) read the active path
 off the UI thread. A newer check, a save or a file switch cancels pending
 delivery. On return, the window verifies the project and path and reads
 the editor directly in case a keystroke is ahead of its notification.
@@ -525,26 +525,26 @@ take new disk text automatically. A draft keeps its text and undo stack.
 In review the new disk text becomes the comparison baseline. Save still
 checks the file synchronously before replacing it.
 
-[File commands](../desktop/src/project.rs) preflight all edited files in
+[File commands](../apps/desktop/src/project.rs) preflight all edited files in
 the selected project for Save All. Each replacement repeats the single-file
 checks. The batch reports partial success if a later replacement fails.
 Combining changes compares contiguous line intervals against the original
 text. A shared boundary, overlapping edits or missing original prevents
 combining. The combined draft uses the usual undoable recovery edit and the
 new disk baseline. Only a later save writes it. The
-[syntax scanner](../desktop/src/syntax.rs) returns bounded ordered UTF-8
+[syntax scanner](../apps/desktop/src/syntax.rs) returns bounded ordered UTF-8
 ranges. AppKit converts to UTF-16 temporary attributes. The portable pane
 colours text runs on a revision change. Wrapping is a window preference.
 
-[Draft recovery](../desktop/src/drafts.rs) is off by default. When enabled,
+[Draft recovery](../apps/desktop/src/drafts.rs) is off by default. When enabled,
 it stores unsent prompts and unsaved file edits separately from CLI sessions.
 Restoring a copy opens an unsent draft or an unsaved buffer. Optional
-[layout metadata](../desktop/src/drafts/layout.rs) shares the same lease,
+[layout metadata](../apps/desktop/src/drafts/layout.rs) shares the same lease,
 atomic write and deletion rules. It expires independently and contains
 relative paths, positions, pane dimensions and text size. Restoring
 a layout cannot start a command. Restoring clean
 tabs rechecks them against the open project. See the
-[recovery guide](../desktop/README.md#opt-in-to-project-recovery) for retention,
+[recovery guide](../apps/desktop/README.md#opt-in-to-project-recovery) for retention,
 storage protections and deletion. A sequence number assigned at capture
 keeps a delayed worker from replacing a newer recovery snapshot, even
 when the layout preference has changed back to its previous value.
@@ -553,11 +553,11 @@ cannot replace it. The native macOS editor routes system Quit through
 the workspace window's close check before AppKit begins termination.
 Window close and application quit flush the latest capture. Closing a
 project keeps the stores, while removing it erases the local project
-records. [Presentation preferences](../desktop/src/drafts/preferences.rs)
+records. [Presentation preferences](../apps/desktop/src/drafts/preferences.rs)
 have their own explicit save and clear actions. They contain no paths,
 credentials, transcript or microphone grants.
 
-[Recent projects](../desktop/src/drafts/recent.rs) keeps at most eight
+[Recent projects](../apps/desktop/src/drafts/recent.rs) keeps at most eight
 explicitly requested paths and optional saved session hashes for seven
 days. This separate index uses the same protected store under
 `desktop/recent/index`. Listing reads only the index. Selecting a shortcut
@@ -566,7 +566,7 @@ folder. Existing recovery keeps its scope. History loads through the
 bounded saved-session protocol. A delayed result cannot replace a draft,
 take focus from a file or start an agent.
 
-[Opening where the last window stopped](../desktop/src/drafts/place.rs)
+[Opening where the last window stopped](../apps/desktop/src/drafts/place.rs)
 is one separate opt-in. The file under `desktop/recent/open` is the
 choice, and holds the ordered open projects, what to keep for each and up
 to 64 of its open chats: a hash of the session, how the last turn ended and
@@ -585,7 +585,7 @@ most ten seconds. A skipped folder keeps its entry until it expires. A
 flag written before opening and cleared by the next save stops a project
 that crashes the app from doing so at every launch.
 
-The [project prompt](../desktop/src/picker/paths.rs) accepts file names
+The [project prompt](../apps/desktop/src/picker/paths.rs) accepts file names
 from a file picker or a drop. AppKit intercepts file drags before the
 text view can insert an absolute path. The portable view checks the
 release position even after keyboard input. During a file drag, metadata
@@ -594,7 +594,7 @@ rechecks the project, chat, editor revision and selection before a single
 undoable replacement. No content enters the draft from these files.
 
 Each open chat can hold eight follow-ups of up to 64 KiB each in memory.
-The [queue picker](../desktop/src/picker.rs) searches only the open chat’s
+The [queue picker](../apps/desktop/src/picker.rs) searches only the open chat’s
 entries. Each mutation replaces a shared identity token. Loading or
 reordering checks that token and the visible result before changing the
 chat. Removal rechecks the selection after confirmation and rolls back
@@ -603,13 +603,13 @@ unfinished turn by its run ID. Loading also requires an empty draft.
 Activity can filter on queue
 presence without indexing pending messages.
 
-A [page](../desktop/src/page.rs) such as Activity takes the place of the
+A [page](../apps/desktop/src/page.rs) such as Activity takes the place of the
 chat and its panes without changing them. While one is open the chat counts
 as not seen, so replies there stay unread and no question can be answered.
 A command that needs the chat closes the page first. One that would act on
 something the user could not see, such as sending, does no more than that.
 
-The work loop [sends the first follow-up](../desktop/src/work/queue.rs)
+The work loop [sends the first follow-up](../apps/desktop/src/work/queue.rs)
 of a chat after a turn that finished, on screen or not. A failed or
 stopped turn, a refused action or one with an unknown outcome pauses the
 queue. So does Stop while a message waits, or any reason one cannot go.
@@ -621,14 +621,14 @@ starts, and returns to both if the engine cannot start. After a crash it
 can be lost but not sent twice. A message loaded for editing holds back
 those behind it.
 
-[Follow-up recovery](../desktop/src/drafts/queues.rs) has separate consent,
+[Follow-up recovery](../apps/desktop/src/drafts/queues.rs) has separate consent,
 a separate lease and a seven-day lifetime per item. A saved session hash
 associates pending messages with their chat. Recovery checks capacity
 before merging, leaves the composer alone and keeps the queue paused
 until the user starts it. Unsaved queues return in new chats. Draft
 snapshots exclude the queue.
 
-The [model chooser](../desktop/src/choice.rs) reads the CLI's offline
+The [model chooser](../apps/desktop/src/choice.rs) reads the CLI's offline
 catalogue. A chat's model and reasoning choice are checked for the send
 confirmation. An agent reply keeps message boundaries across retries.
 The result distinguishes a declined request from a failed turn and
@@ -637,35 +637,35 @@ displays usage and estimated cost only when the engine supplies them.
 The latest finished agent turn can link to all project changes after
 a successful write. The conversation rechecks its run ID and opens the
 existing project comparison on request, including other saved edits.
-The [shortcut guide](../desktop/src/picker/shortcuts.rs) renders the active
+The [shortcut guide](../apps/desktop/src/picker/shortcuts.rs) renders the active
 build’s GPUI bindings. The picker provides no executable choice in this
 view.
 
 GPUI sends keys and menu commands along the path from the root to the
 focused element. If that element is no longer drawn, they stop at the
 root, above the app’s own handlers. `keep_keyboard` in
-[main.rs](../desktop/src/main.rs) runs only when GPUI reports that loss.
+[main.rs](../apps/desktop/src/main.rs) runs only when GPUI reports that loss.
 It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
 
-Each project owns up to four [terminal tabs](../desktop/src/work/terminals.rs).
-A tab keeps its name in memory and owns one [shell](../desktop/src/terminal.rs).
+Each project owns up to four [terminal tabs](../apps/desktop/src/work/terminals.rs).
+A tab keeps its name in memory and owns one [shell](../apps/desktop/src/terminal.rs).
 A split records two shell IDs in display order. Restart replaces the ID on
 the same side and invalidates commands for the previous shell. Both panes
 drain output and can scroll independently. Only the selected grid handles
-keys, composition and selection. The [pane layout](../desktop/src/ui/terminal_panes.rs)
+keys, composition and selection. The [pane layout](../apps/desktop/src/ui/terminal_panes.rs)
 falls back to one grid below 36 columns per side.
 macOS and Linux use a pseudoterminal with the user's login shell, or a
 clean zsh or Bash if the user turns startup files off. Both start from a
-cleared environment. Only the login shell gets the user's SSH agent. The [shell lookup](../desktop/src/shell.rs) also
+cleared environment. Only the login shell gets the user's SSH agent. The [shell lookup](../apps/desktop/src/shell.rs) also
 supplies PATH to agent turns and confirmed Git writes when the app
 inherits only system folders. It runs once on its own thread and takes
-nothing else from the shell. [Windows](../desktop/src/terminal/windows.rs)
+nothing else from the shell. [Windows](../apps/desktop/src/terminal/windows.rs)
 uses ConPTY with cmd.exe. All three use vt100 for the screen. Terminal output and
 unsaved buffers stay out of agent prompts unless the user adds them.
 
 Local voice setup reads existing configuration and grants without opening
-an input. The speaker uses [rendered dialogue](../desktop/src/conversation.rs)
+an input. The speaker uses [rendered dialogue](../apps/desktop/src/conversation.rs)
 with a bounded length, skips fenced source and keeps link labels. The
 underlying conversation stays intact. Short playback and the preference
 to wait for a reply to finish can be saved for new windows. Each hands-free session
@@ -674,7 +674,7 @@ during that session. While playback overlaps recognition
 the foreground poll interval drops from 24 to 8 ms. Reversible pausing
 and final transcript acceptance remain separate decisions.
 
-The optional [voice controls](../desktop/src/voice.rs) separate dictation
+The optional [voice controls](../apps/desktop/src/voice.rs) separate dictation
 from questions. A final transcript can edit the original draft only
 while its selection and destination still match. Otherwise the window
 keeps the words in memory for the user to copy and inserts nothing. Once
@@ -684,7 +684,7 @@ dictation can finish as an edit. The Apple adapter stops capture as soon
 as the button or key comes up and waits up to 250 ms for the matching release
 event if the hardware state changed first.
 
-The [dictation key](../desktop/src/dictation_key.rs) belongs to the prompt
+The [dictation key](../apps/desktop/src/dictation_key.rs) belongs to the prompt
 and the scratchpad and works in every build. A modifier counts only when
 it goes down alone. Any other key ends the hold, also one bound to a
 command, without a message when it was brief. macOS and Windows report
@@ -693,40 +693,40 @@ Space. X11 repeats a held key as releases and presses, so there a release
 counts only when no press follows within 30 ms. Axio asks macOS for the
 microphone only from the button that a refused hold shows.
 
-The [dictation crate](../desktop/dictation/src/lib.rs) records, recognises
+The [dictation crate](../apps/desktop/dictation/src/lib.rs) records, recognises
 speech and turns what was heard into the text to insert. It knows nothing
 about Axio, opens no window and uses no network, so another app can use it.
 
-- **[Recording](../desktop/dictation/src/listen.rs)** runs on its own thread
+- **[Recording](../apps/desktop/dictation/src/listen.rs)** runs on its own thread
   from the hold until the release, for at most five minutes. Sound and
   words stay in memory. A cancelled recording is never recognised.
-- **[The engine](../desktop/dictation/src/engine.rs)** loads while the user
+- **[The engine](../apps/desktop/dictation/src/engine.rs)** loads while the user
   starts to speak and is freed after five idle minutes. It runs on the
   processor alone. Long recordings are
-  [split at pauses](../desktop/dictation/src/sound.rs). Each part gets a
+  [split at pauses](../apps/desktop/dictation/src/sound.rs). Each part gets a
   second of silence at its end, because from less than about a second of
   sound the model makes up a word.
-- **[The text rules](../desktop/dictation/src/text.rs)** receive the text on
+- **[The text rules](../apps/desktop/dictation/src/text.rs)** receive the text on
   both sides of the cursor and decide on capitals, spaces and the last full
   stop from that. They can't tell a name from the first word of a sentence
   by themselves. In the middle of a sentence they keep a capital for the
   user's own words, dates and words that the draft already writes that way,
   and lower the others. Desktop keeps the
-  [choices and the user's words](../desktop/src/drafts/dictionary.rs).
-- **[The model](../desktop/dictation/src/model.rs)** is a constant with one
+  [choices and the user's words](../apps/desktop/src/drafts/dictionary.rs).
+- **[The model](../apps/desktop/dictation/src/model.rs)** is a constant with one
   address, a size and a SHA-256 checksum. The crate installs the bytes it
   is handed under a temporary name, syncs them and renames the file only if
   both match.
 
 Desktop itself opens no connection for this. After the user asks for the
-model, the [store](../desktop/src/speech_model.rs) starts the bundled helper, which
+model, the [store](../apps/desktop/src/speech_model.rs) starts the bundled helper, which
 [fetches that one address](../apps/cli/src/speech_model.rs) over HTTPS and writes it
 to a pipe. A redirect can't leave HTTPS. Stopping the download or closing
 the window ends the helper and removes the part that arrived. One window at
 a time can work on the folder. An address in the helper that differs from
 the crate's fails a test.
 
-[Desktop](../desktop/src/dictate.rs) starts a recording only after the row
+[Desktop](../apps/desktop/src/dictate.rs) starts a recording only after the row
 under the prompt has been drawn, and asks the system whether the key is
 still down in case the release went to another window. On macOS the system's
 own recogniser takes over until the model is there.
@@ -735,10 +735,10 @@ Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
 confirmation as the Stop button.
 
-[Local conversation](../desktop/src/conversation.rs)
+[Local conversation](../apps/desktop/src/conversation.rs)
 has no tool access. Generated replies cannot authorize an action.
-The [Apple speech adapter](../desktop/src/LocalSpeech.swift) and
-[portable adapter](../desktop/src/local/mod.rs) use generated input in
+The [Apple speech adapter](../apps/desktop/src/LocalSpeech.swift) and
+[portable adapter](../apps/desktop/src/local/mod.rs) use generated input in
 the separate trial unless the launch settings enable the microphone.
 The `voice-integrated` build starts in agent mode. Entering local voice
 shows the controls. A foreground hold or a conversation gesture is still
@@ -1383,7 +1383,7 @@ Anthropic runs itself, with an API key or a ChatGPT plan.
 [Decision 33](decisions.md#33--web-search-in-axio-desktop) says why it is
 off by default and what risk stays. Axio opens no page.
 
-- **The switch.** Desktop keeps it [with the chat](../desktop/src/agent.rs),
+- **The switch.** Desktop keeps it [with the chat](../apps/desktop/src/agent.rs),
   in memory only, and writes `web_search` into the turn's `about`. The
   engine takes it from nowhere else: no flag, setting or project file
   offers it. A turn with mode `alone` and `web_search` is refused before
@@ -1440,7 +1440,7 @@ off by default and what risk stays. Axio opens no page.
 
 The tests use made-up replies: [both providers](../crates/axio-runtime/src/provider/tests/web_search.rs),
 [the engine](../apps/cli/tests/cli/runs/web_search.rs) and
-[Desktop](../desktop/src/agent/tests.rs). With an API key, no search has run
+[Desktop](../apps/desktop/src/agent/tests.rs). With an API key, no search has run
 against a live provider. With a ChatGPT plan, one request with this search
 and no other tool ran on 30 December 2026: OpenAI accepted the index setting
 and searched once. The search next to Axio's own tools, and a request that
