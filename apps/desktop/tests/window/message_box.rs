@@ -4,7 +4,7 @@ use super::interaction::draw;
 use super::other_agents::Turn;
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::agent::Answer;
-use crate::runner::{drawn, drawn_each, list_key, prepare_viewport, press};
+use crate::runner::{drawn, drawn_controls, drawn_each, list_key, prepare_viewport, press};
 use crate::theme::TextSize;
 use crate::{files, keys::hint};
 use gpui::{
@@ -95,9 +95,20 @@ pub(super) fn held_until_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp,
     assert!(covered, "{id} is on screen with Settings");
     mouse(handle, cx, at.center(), false);
     list_key(handle, cx, "escape");
-    let at = drawn(handle, cx, &id.into()).unwrap();
-    mouse(handle, cx, point(at.left() - px(3.), at.center().y), true);
-    mouse(handle, cx, at.center(), false);
+    drawn_controls();
+    let icon = drawn(handle, cx, &id.into()).unwrap().center();
+    // `drawn` knows only what is in the button, and its padding belongs to it.
+    let controls = drawn_controls();
+    let button = controls.last().unwrap();
+    let beside = point(button.left() - px(3.), icon.y);
+    assert!(
+        button.contains(&icon),
+        "{id} is not the last of {controls:?}"
+    );
+    let free = !controls.iter().any(|at| at.contains(&beside));
+    assert!(free, "{beside:?} is not beside {id}: {controls:?}");
+    mouse(handle, cx, beside, true);
+    mouse(handle, cx, icon, false);
 }
 
 async fn stop(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -105,7 +116,7 @@ async fn stop(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     let asks = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.confirming).unwrap();
     held_until_settings(handle, cx, "stop");
-    assert!(!asks(cx), "a press from before Settings stops the turn");
+    assert!(!asks(cx), "a press from before Settings asked to stop");
     press(handle, cx, "stop");
     assert!(asks(cx), "Stop did nothing");
     list_key(handle, cx, "escape");
