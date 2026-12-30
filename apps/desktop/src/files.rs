@@ -45,7 +45,7 @@ pub enum Command {
     GoToLine,
     JumpTo(usize, String, usize, usize),
     GoToSymbol,
-    JumpToSymbol(picker::SymbolJump),
+    JumpToSymbol(SymbolJump),
     LocationBack,
     LocationForward,
     Next,
@@ -165,7 +165,7 @@ impl areas::Act for Command {
                         .picker
                         .as_ref()
                         .is_some_and(|p| p.shown::<GoTo>().is_some())
-                    || picker::line_column(&app.field.text()) != Some((*line, *column)) =>
+                    || quick::line_column(&app.field.text()) != Some((*line, *column)) =>
             {
                 return None;
             }

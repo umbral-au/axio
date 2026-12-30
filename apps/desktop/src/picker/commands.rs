@@ -1,6 +1,8 @@
 //! Everything Axio can do now, then projects and chats by name.
 use super::*;
+use activity::Filter;
 use std::borrow::Cow;
+use worktrees::branches;
 
 pub struct Commands;
 

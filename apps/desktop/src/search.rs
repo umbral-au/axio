@@ -1,7 +1,8 @@
 //! Finds a phrase across the files of a project.
 use super::*;
+use files::quick::files;
 use keys::{bind, shortcut};
-use picker::{Entry, Rows, files};
+use picker::{Entry, Rows};
 use rules::{OnList, OnPage, Rules};
 use std::sync::Arc;
 mod list;

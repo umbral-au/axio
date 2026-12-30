@@ -785,7 +785,9 @@ impl Axio {
                     "page-search",
                     "Search…",
                     Icon::Search,
-                    Command::Activity(crate::activity::Command::Filter(crate::picker::Filter::All)),
+                    Command::Activity(crate::activity::Command::Filter(
+                        crate::activity::Filter::All,
+                    )),
                     cx,
                 )
                 .aria_label("Search and filter activity"),

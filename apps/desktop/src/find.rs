@@ -106,7 +106,7 @@ impl areas::Area for Here {
         match cmd {
             // The text of a chat is not on screen, so Find looks through the page.
             crate::Command::Find(Command::Show) if app.page.is_some() && app.picker.is_none() => {
-                crate::Command::Activity(activity::Command::Filter(picker::Filter::All))
+                crate::Command::Activity(activity::Command::Filter(activity::Filter::All))
             }
             cmd => cmd,
         }

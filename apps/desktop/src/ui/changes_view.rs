@@ -105,7 +105,7 @@ impl Axio {
                 cx,
             ));
         }
-        use crate::picker::branches::Purpose;
+        use crate::worktrees::branches::Purpose;
         let controls = row()
             .flex_wrap()
             .gap(px(6.))

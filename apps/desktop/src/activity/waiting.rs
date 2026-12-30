@@ -1,3 +1,4 @@
+use super::Filter;
 use crate::project::Chat;
 use crate::*;
 
@@ -37,12 +38,7 @@ impl Axio {
             && (self.project().dock.is_none() || !self.compact(window))
     }
 
-    pub fn next_activity(
-        &mut self,
-        filter: picker::Filter,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn next_activity(&mut self, filter: Filter, window: &mut Window, cx: &mut Context<Self>) {
         let here = (self.index, self.project().selected);
         let waits = |&(i, n): &(usize, usize)| filter.includes(&self.projects[i].work.chats[n]);
         let Some((i, n)) = group::after(&self.projects, here).into_iter().find(waits) else {
@@ -50,7 +46,7 @@ impl Axio {
             if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
                 return self.open_returned(turn, window, cx);
             }
-            self.tell(if filter == picker::Filter::Unread {
+            self.tell(if filter == Filter::Unread {
                 "No unread replies."
             } else {
                 "Nothing needs you."
@@ -58,7 +54,7 @@ impl Axio {
             return;
         };
         let agent = &mut self.projects[i].work.chats[n].agent;
-        if filter == picker::Filter::Review
+        if filter == Filter::Review
             && let Some((run, r)) = agent.pending_review()
         {
             agent.show_review(run, r.request, true);

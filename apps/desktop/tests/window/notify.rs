@@ -3,9 +3,9 @@
 use super::access::until;
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle};
+use crate::activity::Filter;
 use crate::find;
 use crate::notify::{Kind, Permission};
-use crate::picker::Filter;
 use crate::saved::Part;
 use crate::voice::Mode;
 use crate::{activity, chats, files};

@@ -1,19 +1,11 @@
 //! Keyboard navigation in the current window. A picker owns its directory
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
-pub(crate) use crate::activity::Filter;
-pub(crate) use crate::files::quick::{files, line_column};
-pub(crate) use crate::worktrees::branches;
-#[cfg(any(test, feature = "window-trial"))]
-pub(crate) use crate::worktrees::setup;
 use std::sync::Arc;
 mod commands;
 pub mod list;
 mod outline;
 mod shortcuts;
-pub use crate::files::SymbolJump;
-#[cfg(test)]
-pub(crate) use crate::worktrees::switch as worktrees;
 pub use commands::Commands;
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;

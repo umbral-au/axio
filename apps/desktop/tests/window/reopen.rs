@@ -776,7 +776,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     act(
         cx,
-        Command::Activity(activity::Command::Filter(crate::picker::Filter::Queued)),
+        Command::Activity(activity::Command::Filter(crate::activity::Filter::Queued)),
     );
     handle
         .read_with(cx, |app, _| {
@@ -828,7 +828,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert_ne!(run, other_run);
-    use crate::picker::Filter;
+    use crate::activity::Filter;
     act(
         cx,
         Command::Activity(activity::Command::Filter(Filter::Review)),
