@@ -338,45 +338,14 @@ impl Chat {
     /// page can end with turns that are shown there too, which it leaves out.
     pub fn show_saved(&mut self, mut parts: Vec<crate::saved::Part>, page: crate::saved::Cursor) {
         if page.page == page.pages
-            && let Some(at) = self.repeated(&parts)
+            && let Some(below) = self.agent.history.get(..self.repeats)
+            && let Some(at) = crate::saved::repeated(&parts, below)
         {
             parts.truncate(at);
         }
         self.transcript = Some(parts);
         self.saved_cursor = Some(page);
         self.earlier_parts = 0;
-    }
-
-    // Leaves nothing out unless the page ends with exactly what was said here.
-    fn repeated(&self, parts: &[crate::saved::Part]) -> Option<usize> {
-        let turns = self.agent.history.get(..self.repeats)?;
-        let mut asked = parts
-            .iter()
-            .enumerate()
-            .rev()
-            .filter_map(|(at, part)| match part {
-                crate::saved::Part::Question(text) => Some((at, Some(text.trim()))),
-                // Part of a longer one, so nobody can tell whose it is.
-                crate::saved::Part::Fragment { question: true, .. } => Some((at, None)),
-                _ => None,
-            })
-            .peekable();
-        let mut from = None;
-        for turn in turns.iter().rev() {
-            if !turn.recorded() {
-                return None;
-            }
-            for said in turn.said().iter().rev() {
-                match asked.next_if(|(_, text)| *text == Some(said.text.trim())) {
-                    // A reply that goes with it would be lost.
-                    Some(_) if said.unclear => return None,
-                    Some((at, _)) => from = Some(at),
-                    None if said.maybe => {}
-                    None => return None,
-                }
-            }
-        }
-        from
     }
 
     /// Who the saved messages are from. A chat stays with one agent.
@@ -1509,10 +1478,15 @@ mod tests {
         };
         let recorded = |prompts: &[&str]| {
             let mut chat = Chat::default();
-            for prompt in prompts {
-                chat.agent
-                    .history
-                    .push(crate::agent::tests::recorded(prompt));
+            // The last of them has the last reply.
+            let replies = ["", "One.", "Two."];
+            for (prompt, reply) in prompts.iter().zip(&replies[3 - prompts.len()..]) {
+                let mut turn = crate::agent::tests::recorded(prompt);
+                turn.text = (*reply).into();
+                if *reply == "Two." {
+                    turn.status = "Stopped";
+                }
+                chat.agent.history.push(turn);
             }
             chat.repeats = prompts.len();
             chat
@@ -1559,6 +1533,7 @@ mod tests {
         // The saved message also says which pictures it had.
         let mut chat = recorded(&["go on"]);
         chat.agent.history[0].shown = vec![(40, 30)];
+        chat.agent.history[0].text.clear();
         let ask = |text: &str| vec![Part::Question(text.into())];
         chat.show_saved(ask("go on\n\n(With 1 picture: 40 × 30)"), page(2));
         assert!(chat.transcript.as_ref().unwrap().is_empty());

@@ -1376,6 +1376,7 @@ fn a_saved_chat_leaves_out_only_what_the_turn_below_it_shows() {
     assert_eq!(left(&mut turn, vec![unknown(), say("High.")]), 4);
 
     turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
+    turn.item("completed", 1, json!({"type":"message","text":"Wait."}));
     let folder = run::Run::attach(&turn.dir).unwrap().0;
     for (number, state) in [
         (1, "arrived"),
@@ -1386,15 +1387,17 @@ fn a_saved_chat_leaves_out_only_what_the_turn_below_it_shows() {
         let word = format!("word {number}");
         assert_eq!(folder.steer(SENT, &word).unwrap(), number);
         turn.says(json!({"type":"agent.delivery","steer":number,"state":state}));
+        if number == 1 {
+            turn.item("completed", 2, json!({"type":"message","text":"High."}));
+        }
     }
-    // The second word never left Axio, so the saved chat does not have it.
+    // Two words never left Axio, so the saved chat does not have them.
     let saved = || {
         vec![
             ask("check the tide"),
             say("Wait."),
             ask("word 1"),
             say("High."),
-            ask(&format!("word 3{refused}")),
             ask(&format!("word 4{lost}")),
             Part::Interrupted,
         ]
@@ -1403,7 +1406,11 @@ fn a_saved_chat_leaves_out_only_what_the_turn_below_it_shows() {
     // Anything else in between is not shown below, so all of it stays.
     let mut more = saved();
     more.insert(3, ask("word 0"));
-    assert_eq!(left(&mut turn, more), 10);
+    assert_eq!(left(&mut turn, more), 9);
+    // Nobody can tell whether this one is from the turn below.
+    let mut more = saved();
+    more.insert(4, ask(&format!("word 3{refused}")));
+    assert_eq!(left(&mut turn, more), 9);
     assert_eq!(turn.chat.answers(), "Harbour");
 }
 
@@ -1436,7 +1443,8 @@ fn a_message_that_never_left_does_not_show_the_turn_before_it_twice() {
     use crate::saved::{Cursor, Part};
     let mut turn = Turn::new(Mode::Review);
     turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
-    let earlier = crate::agent::tests::recorded("is it high?");
+    let mut earlier = crate::agent::tests::recorded("is it high?");
+    earlier.text = "No.".into();
     turn.chat.agent.history.insert(0, earlier);
     turn.chat.repeats = 2;
     let last = || Cursor {
@@ -1448,11 +1456,73 @@ fn a_message_that_never_left_does_not_show_the_turn_before_it_twice() {
     let earlier = || vec![ask("is it high?"), Part::Reply("No.".into())];
     turn.chat.show_saved(earlier(), last());
     assert_eq!(turn.chat.transcript.as_ref().unwrap().len(), 0);
-    // It can be there as well.
+    // Nobody can tell this one from an earlier one with the same words.
     let mut saved = earlier();
     saved.push(ask("check the tide\n\n(This message did not arrive.)"));
     turn.chat.show_saved(saved, last());
-    assert_eq!(turn.chat.transcript.as_ref().unwrap().len(), 0);
+    assert_eq!(turn.chat.transcript.as_ref().unwrap().len(), 3);
+}
+
+// What a saved page still has above the turns below it.
+fn above(turn: &mut Turn, saved: Vec<crate::saved::Part>) -> usize {
+    turn.chat.repeats = turn.chat.agent.history.len();
+    let last = crate::saved::Cursor {
+        page: 1,
+        pages: 1,
+        snapshot: "s".into(),
+    };
+    turn.chat.show_saved(saved, last);
+    turn.chat.transcript.as_ref().unwrap().len()
+}
+
+#[test]
+fn the_same_question_from_another_window_keeps_its_reply() {
+    use crate::saved::Part;
+    let ask = || Part::Question("check the tide".into());
+    let say = |text: &str| Part::Reply(text.into());
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
+    turn.step(1, json!({}));
+    turn.step(1, json!({"status":"done"}));
+    turn.item("completed", 2, json!({"type":"message","text":"Low."}));
+    let row = "- `run` `make` · done\n\nLow.";
+    assert_eq!(above(&mut turn, vec![ask(), say(row)]), 0);
+    // Another window went on with the same words.
+    for other in [
+        "High.",
+        "Low.",
+        "- `run` `make` · done\n\nLow.\n\nOr high.",
+        "- `run` `make` · failed\n\nLow.",
+        "- `run` `make low` · done\n\nLow.",
+        "- `read` `make` · done\n\nLow.",
+        "- `run` `make` · done\n\n- `run` `make` · done\n\nLow.",
+        "Low.\n\n- `run` `make` · done",
+    ] {
+        let saved = vec![ask(), say(row), ask(), say(other)];
+        assert_eq!(above(&mut turn, saved), 4, "{other}");
+    }
+    let stopped = vec![ask(), say(row), ask(), Part::Interrupted];
+    assert_eq!(above(&mut turn, stopped), 4);
+}
+
+#[test]
+fn a_word_that_never_left_does_not_pass_for_what_was_asked() {
+    use crate::saved::Part;
+    let same = "Wait\n\n(This message did not arrive.)";
+    let ask = || Part::Question(same.into());
+    let say = |text: &str| Part::Reply(text.into());
+    let mut turn = Turn::new(Mode::Review);
+    turn.chat.agent.history[0].prompt = same.into();
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
+    turn.item("completed", 1, json!({"type":"message","text":"High."}));
+    let folder = run::Run::attach(&turn.dir).unwrap().0;
+    assert_eq!(folder.steer(SENT, "Wait").unwrap(), 1);
+    turn.says(json!({"type":"agent.delivery","steer":1,"state":"not_arrived"}));
+    let saved = vec![ask(), say("Low."), ask(), say("High.")];
+    assert_eq!(above(&mut turn, saved), 2);
+    // Nobody can tell whose the last one is.
+    let saved = vec![ask(), say("Low."), ask(), say("High."), ask()];
+    assert_eq!(above(&mut turn, saved), 5);
 }
 
 #[test]

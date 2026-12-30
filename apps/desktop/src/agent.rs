@@ -29,7 +29,7 @@ mod asks;
 mod other;
 mod run;
 pub use asks::{Asks, Review};
-pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
+pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Said, Task};
 pub use run::{expire, left};
 
 pub(crate) mod redact;

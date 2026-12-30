@@ -6,6 +6,7 @@ mod decode;
 pub mod delete;
 mod matches;
 mod pages;
+mod same;
 mod transcript;
 
 pub(crate) use command::{base, run};
@@ -13,6 +14,7 @@ pub use matches::{Hit, Match, Scope, Search};
 #[cfg(test)]
 pub(crate) use pages::page;
 pub use pages::{Direction, Page, Saved, list, listing_until, selected};
+pub use same::repeated;
 pub use transcript::{
     Cursor, Part, Transcript, find_counts, transcript, transcript_selected, turn_page,
 };
