@@ -111,7 +111,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   `finished_lines_are_committed_once_in_order`,
   `the_live_region_folds_to_half_the_window`,
   `resizing_redraws_only_the_live_region`). · **Docs.** [Surfaces](../interaction.md#surfaces),
-  [Inline renderer](../architecture.md#inline-renderer)
+  [Inline renderer](../architecture/cli.md#inline-renderer)
 
 ## TUI-002 · Full-screen transcript mode
 
@@ -321,7 +321,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   and output where available and restores console modes and code pages
   on exit.
 - **Scope.** Interactive mode. The current headless CLI changes no
-  terminal modes, as described under [Interruption](../architecture.md#interruption).
+  terminal modes, as described under [Interruption](../architecture/engine.md#interruption).
 - **Depends on.** —
 - **Acceptance.**
   1. After exit by Ctrl+D, Ctrl+C twice, SIGTERM, SIGHUP, panic, a
@@ -523,7 +523,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   (`ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on`,
   `escape_stops_a_running_command_and_the_turn_goes_on`,
   `an_edit_waits_for_approval_with_its_diff_and_yes_applies_it`),
-  `apps/cli/src/interactive/worker/tests.rs`
+  `apps/tui/src/worker/tests.rs`
   (`escape_while_a_command_is_prepared_stops_it_before_it_starts`,
   `a_command_stopped_by_the_turn_before_launch_never_starts`,
   `escape_while_a_command_runs_stops_it_and_says_the_user_did`),
@@ -648,7 +648,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   (`finishing_a_turn_does_not_move_an_open_search`). A recalled prompt
   only fills the draft. Menus, pickers and prompts keep
   their keys. History is not yet kept per repository or deletable, so
-  statements 1 and 3 do not hold. Evidence: `apps/cli/src/interactive/history`
+  statements 1 and 3 do not hold. Evidence: `apps/tui/src/history`
   tests and the `axio-term` control and editor tests.
   See `setup_history_search_only_fills_the_draft_and_cancel_preserves_it`
   in the interactive CLI tests for recall and cancellation. · **Docs.**
@@ -775,7 +775,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   `palette_finds_actions_by_description_and_only_inserts_them` and
   `picker_navigation_is_bounded_even_for_an_empty_list`. Statement 2 holds: an unknown command stays in
   the editor, is never sent and names the closest known one
-  (`apps/cli/src/interactive/commands/tests.rs`
+  (`apps/tui/src/commands/tests.rs`
   `an_unknown_command_names_the_closest_known_one`;
   `apps/cli/tests/cli/interactive/commands.rs`
   `unknown_commands_stay_local_and_name_the_closest` and
@@ -821,7 +821,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   Changes during a scan wait for one follow-up scan. Opening the picker
   triggers one refresh for changes by external editors or background
   commands. See `refresh_only_when_the_file_list_opens_or_reopens` in
-  `apps/cli/src/interactive/mentions/tests.rs`, plus
+  `apps/tui/src/mentions/tests.rs`, plus
   `reopening_the_picker_finds_external_changes_and_keeps_read_rules` and
   `the_picker_follows_files_that_tools_commands_and_undo_create_or_delete`
   in `apps/cli/tests/cli/interactive/mentions.rs`.
@@ -832,7 +832,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   and non-Latin names
   (`a_quoted_mention_names_a_path_with_spaces_quotes_or_a_colon`,
   `the_cursor_token_can_be_quoted_and_unicode_queries_match`;
-  `apps/cli/src/interactive/mentions/tests.rs`
+  `apps/tui/src/mentions/tests.rs`
   `a_path_that_needs_quotes_is_inserted_quoted_and_then_sends`;
   `apps/cli/tests/cli/interactive/mentions.rs`
   `a_spaced_unicode_path_is_quoted_and_a_large_paste_survives_completion`,
@@ -887,7 +887,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   3. Deleting the placeholder removes the attachment.
 - **Verification.** Unit test; scripted provider fixture; PTY script.
 - **Stage.** 08 · **Status.** Planned for the terminal.
-  [Desktop](../../apps/desktop/README.md#send-pictures) has it in progress on
+  [Desktop](../../apps/desktop/docs/chats.md#send-pictures) has it in progress on
   `send-a-picture` · **Docs.** [Files and images](../interaction.md#the-prompt-editor)
 
 ## TUI-028 · Copy replies and code
@@ -909,7 +909,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   previews selectable blocks and requests a copy only on Enter. See
   `copy_picker_waits_for_enter_and_copies_only_the_selected_block`,
   `copy_uses_only_finished_replies_from_this_session` and the byte
-  tests in `apps/cli/src/interactive/copy.rs`. Terminal acceptance, table
+  tests in `apps/tui/src/copy.rs`. Terminal acceptance, table
   selection and native clipboard access remain unverified or absent. · **Docs.** [Slow links, SSH and tmux](../interaction.md#accessibility-and-terminal-compatibility)
 
 ## TUI-029 · Markdown in replies
@@ -1075,9 +1075,10 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   `an_applied_diff_folds_after_twenty_rows_and_its_details_hold_the_rest`),
   `crates/axio-runtime/src/files/tests.rs`
   (`review_keeps_the_complete_hunk_and_the_original_preview`)
-  and `apps/cli/src/interactive/wording/tests.rs`
-  (`diff_rows_number_each_line_and_keep_its_sign` and
-  `applied_diffs_over_twenty_lines_fold_after_their_first_hunk`).
+  `crates/axio-engine/src/turn/wording/tests.rs`
+  (`diff_rows_number_each_line_and_keep_its_sign`) and
+  `apps/tui/src/wording/tests.rs`
+  (`applied_diffs_over_twenty_lines_fold_after_their_first_hunk`).
   · **Docs.** [Review and permission](../interaction.md#review-and-permission)
 
 ## TUI-035 · Activity rows in plain sentences
@@ -1104,7 +1105,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   message below it. `axio ask` writes the same rows to stderr without
   `--json`, and running rows count their seconds (TUI-044). Grouping,
   the next key in failure rows and the redacted local record are not
-  built. Evidence: `apps/cli/src/interactive/wording/tests.rs`
+  built. Evidence: `crates/axio-engine/src/turn/wording/tests.rs`
   (`each_tool_has_running_done_and_approval_wording`) and `apps/cli/tests/cli.rs`
   (`ask_runs_a_task_that_its_rules_allow`).
   · **Docs.** [Activity rows](../interaction.md#showing-work)
@@ -1169,7 +1170,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   (`a_running_command_shows_its_latest_lines_and_time_and_its_details_open_later`),
   `crates/axio-term/src/control/tests.rs`
   (`ctrl_o_asks_for_details_unless_a_picker_or_prompt_is_open`) and
-  `apps/cli/src/interactive/wording/tests.rs`
+  `crates/axio-engine/src/turn/wording/tests.rs`
   (`details_name_the_call_and_hold_what_the_model_received`).
   · **Docs.** [Surfaces](../interaction.md#surfaces)
 
@@ -1347,7 +1348,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   `each_layout_restores_a_draft_across_full_screen_and_resize`. Evidence: `apps/cli/tests/cli/interactive.rs`
   (`a_running_command_shows_its_latest_lines_and_time_and_its_details_open_later`
   and `a_retry_wait_counts_down_and_escape_stops_the_turn`),
-  `apps/cli/src/interactive/wording/tests.rs`
+  `apps/tui/src/wording/tests.rs`
   (`a_running_row_counts_whole_seconds_then_minutes`) and
   `crates/axio-term/src/inline/tests.rs`
   (`replaced_output_shows_its_last_lines_live_and_folds_when_cleared`).
@@ -1383,7 +1384,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   show one pending request at 40 columns when height permits. Named
   modes remain open. See `status_fields_preview_cancel_and_save_without_hiding_approval_state`,
   `minimal_status_keeps_configured_rules_and_sandbox_at_forty_columns`,
-  `narrow_status_keeps_the_setup_command_next_to_the_policy`, `apps/cli/src/interactive/status.rs` and
+  `narrow_status_keeps_the_setup_command_next_to_the_policy`, `apps/tui/src/status.rs` and
   `apps/cli/tests/cli/interactive.rs` (`first_frame_shows_active_model_and_folder_without_a_request`,
   `focused_reviews_and_pickers_replace_the_empty_composer`,
   `daily_menus_keep_the_workspace_and_prompt_in_view`,
@@ -1782,4 +1783,4 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   The usage line and exit report show the total. The editor can
   also show estimated spend after a turn. Evidence: `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it` · **Docs.** [Directions beyond the baseline](../vision.md#directions-beyond-the-baseline),
-  [Interactive session](../architecture.md#interactive-session)
+  [Interactive session](../architecture/cli.md#interactive-session)

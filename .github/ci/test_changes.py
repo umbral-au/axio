@@ -2,9 +2,11 @@ import contextlib
 import io
 import json
 import os
+import posixpath
 import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -128,9 +130,10 @@ EVERYTHING = {"engine", "desktop", "variants", "mac", "windows"}
 # These hold some code of the variant with local voice, but far more of both. A
 # change to them waits for the merge to see that variant.
 MOSTLY_BOTH = {f"apps/desktop/{name}.rs" for name in (
-    "src/drafts/preferences", "src/keys", "src/main", "src/picker", "src/picker/models",
-    "src/picker/paths", "src/project", "src/transcript", "src/ui", "src/work", "src/work/queue",
-    "src/workspace", "tests/window/trial")}
+    "src/storage/preferences", "src/keys", "src/main", "src/picker", "src/picker/models",
+    "src/picker/paths", "src/project", "src/rules", "src/transcript", "src/ui", "src/work",
+    "src/work/queue", "src/workspace", "tests/tables/compare", "tests/tables/keys",
+    "tests/tables/labels", "tests/window/trial")}
 
 
 def repository():
@@ -144,6 +147,61 @@ def repository():
             with contextlib.suppress(UnicodeDecodeError):
                 files[path] = (ROOT / path).read_text(encoding="utf-8")
     return files, set(listed)
+
+
+def hidden_dependencies(manifests):
+    """Local packages need a direct path for the search in changes.py."""
+    packages = {data["package"]["name"]: folder for folder, data in manifests.items()
+                if "package" in data}
+    missing = []
+    for folder, data in manifests.items():
+        workspace = data.get("workspace", {})
+        for table in (data, workspace, *data.get("target", {}).values()):
+            for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                for name, entry in table.get(kind, {}).items():
+                    spec = entry if isinstance(entry, dict) else {}
+                    package = spec.get("package", name)
+                    if package in packages:
+                        path = posixpath.relpath(packages[package] or ".", folder or ".")
+                        if table is workspace or spec.get("path") != path:
+                            missing.append((folder, package))
+    return missing
+
+
+class PackageTests(unittest.TestCase):
+    def test_protocol_has_no_dependencies(self):
+        manifest = ROOT / "crates/axio-protocol/Cargo.toml"
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        for table in (data, data.get("workspace", {}), *data.get("target", {}).values()):
+            for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                self.assertFalse(table.get(kind), kind)
+
+    def test_every_local_dependency_has_its_own_path(self):
+        files, _ = repository()
+        manifests = {posixpath.dirname(path): tomllib.loads(data) for path, data in files.items()
+                     if posixpath.basename(path) == "Cargo.toml"}
+        self.assertEqual(hidden_dependencies(manifests), [])
+
+    def test_local_dependencies_cannot_hide_behind_the_workspace(self):
+        for table in ("dependencies", "dev-dependencies", "build-dependencies",
+                      "target.'cfg(unix)'.dependencies", "target.'cfg(unix)'.dev-dependencies",
+                      "target.'cfg(unix)'.build-dependencies", "workspace.dependencies"):
+            for entry in ('wave = { workspace = true }', 'other = { package = "wave", version = "1" }'):
+                with self.subTest(table=table, entry=entry):
+                    manifests = {"crates/wave": tomllib.loads('[package]\nname = "wave"'),
+                                 "crates/foam": tomllib.loads(f"[{table}]\n{entry}")}
+                    self.assertEqual(hidden_dependencies(manifests), [("crates/foam", "wave")])
+
+    def test_a_renamed_local_dependency_needs_the_right_relative_path(self):
+        manifests = {
+            "crates/wave": tomllib.loads('[package]\nname = "wave"'),
+            "crates/foam": tomllib.loads('[dependencies]\nother = { package = "wave", path = "../wave" }'),
+            "": tomllib.loads('[workspace.dependencies]\nother = { package = "wave", path = "crates/wave" }'),
+        }
+        self.assertEqual(hidden_dependencies(manifests), [("", "wave")])
+        del manifests[""]
+        manifests["crates/foam"]["dependencies"]["other"]["path"] = "wave"
+        self.assertEqual(hidden_dependencies(manifests), [("crates/foam", "wave")])
 
 
 class AreaTests(unittest.TestCase):
@@ -160,7 +218,7 @@ class AreaTests(unittest.TestCase):
 
     def test_an_engine_change_needs_the_engine_on_windows_too(self):
         # None of these has any code for Windows.
-        for path in ("apps/cli/src/usage.rs", "crates/axio-term/src/text.rs", "apps/cli/tests/cli/help.rs",
+        for path in ("crates/axio-engine/src/usage.rs", "crates/axio-term/src/text.rs", "apps/cli/tests/cli/help.rs",
                      "scripts/live.py", "docs/public.json", "AGENTS.md"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"engine", "windows"})
@@ -172,7 +230,7 @@ class AreaTests(unittest.TestCase):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"desktop", "windows"})
 
     def test_a_change_to_both_needs_both(self):
-        self.assertEqual(self.areas("apps/desktop/src/theme.rs", "apps/cli/src/usage.rs"),
+        self.assertEqual(self.areas("apps/desktop/src/theme.rs", "crates/axio-engine/src/usage.rs"),
                          {"engine", "desktop", "windows"})
 
     def test_everything_but_documentation_needs_windows(self):
@@ -188,6 +246,7 @@ class AreaTests(unittest.TestCase):
         # What classify finds in Git is what the files here say.
         self.assertEqual(changes.read_by_desktop("HEAD", ROOT), self.shared)
         self.assertGreater(len(self.shared), 5)
+        self.assertIn("crates/axio-protocol/", self.shared)
         for path in self.shared:
             with self.subTest(path=path):
                 # A folder is a crate that Desktop depends on.
@@ -214,14 +273,15 @@ class AreaTests(unittest.TestCase):
 
     def test_risky_changes_need_a_mac(self):
         for path in (
-            "crates/axio-runtime/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
-            "apps/desktop/src/api_key.rs", "crates/axio-runtime/src/process/unix.rs",
+            "crates/axio-protocol/src/token.rs", "crates/axio-protocol/src/tool.rs",
+            "crates/axio-providers/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
+            "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",
             ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
             "apps/desktop/build.sh", "apps/desktop/build.rs", "apps/desktop/check.sh",
         ):
             with self.subTest(path=path):
-                self.assertIn("mac", self.areas("apps/cli/src/usage.rs", path))
+                self.assertIn("mac", self.areas("crates/axio-engine/src/usage.rs", path))
         # Its reason names the file and the area.
         reason = changes.areas([change("apps/cli/src/auth.rs")], (), (), ())["mac"]
         self.assertIn("`apps/cli/src/auth.rs`", reason)
@@ -240,7 +300,7 @@ class AreaTests(unittest.TestCase):
 
     def test_tests_of_risky_code_do_not_need_a_mac(self):
         # Also where they have code for the Mac, as the test with Git shows.
-        for path in ("crates/axio-runtime/src/process/unix/tests.rs", "apps/desktop/src/terminal/tests.rs",
+        for path in ("crates/axio-io/src/process/unix/tests.rs", "apps/desktop/src/terminal/tests.rs",
                      "scripts/test_release.py", "apps/cli/tests/cli/agent.rs"):
             with self.subTest(path=path):
                 self.assertNotIn("mac", self.areas(path))
@@ -250,8 +310,8 @@ class AreaTests(unittest.TestCase):
                      "apps/desktop/src/Match.h", "apps/desktop/tests/window/Accessibility.m"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path) - {"variants"}, {"desktop", "mac", "windows"})
-        self.assertIn("mac", self.areas("apps/cli/src/usage.rs", mac=["apps/cli/src/usage.rs"]))
-        self.assertNotIn("mac", self.areas("apps/cli/src/usage.rs", mac=["apps/cli/src/help.rs"]))
+        self.assertIn("mac", self.areas("crates/axio-engine/src/usage.rs", mac=["crates/axio-engine/src/usage.rs"]))
+        self.assertNotIn("mac", self.areas("crates/axio-engine/src/usage.rs", mac=["apps/cli/src/help.rs"]))
 
     def test_only_voice_and_what_builds_it_need_the_second_variant(self):
         for path in ("apps/desktop/dictation/src/listen.rs", "apps/desktop/dictation/tests/text.rs",
@@ -324,13 +384,13 @@ class AreaTests(unittest.TestCase):
                 self.assertEqual(self.areas(path), {"engine", "windows"})
 
     def test_a_label_adds_and_never_removes(self):
-        for path in ("apps/cli/src/usage.rs", "apps/desktop/src/theme.rs", "docs/guide.md"):
+        for path in ("crates/axio-engine/src/usage.rs", "apps/desktop/src/theme.rs", "docs/guide.md"):
             self.assertEqual(self.areas(path, labels=["full"]), EVERYTHING)
         for labels in ((), ["bug"], ["Full check"], ["docs"], ["skip"]):
             with self.subTest(labels=labels):
                 self.assertEqual(self.areas("docs/guide.md", labels=labels), set())
-                self.assertEqual(self.areas("apps/cli/src/usage.rs", labels=labels), {"engine", "windows"})
-                self.assertEqual(self.areas("apps/cli/src/saved.rs", labels=labels),
+                self.assertEqual(self.areas("crates/axio-engine/src/usage.rs", labels=labels), {"engine", "windows"})
+                self.assertEqual(self.areas("crates/axio-engine/src/saved.rs", labels=labels),
                                  {"engine", "mac", "windows"})
                 self.assertEqual(self.areas("apps/desktop/src/theme.rs", labels=labels),
                                  {"desktop", "windows"})
@@ -372,9 +432,9 @@ class AreaTests(unittest.TestCase):
         found = changes.mac_code("HEAD", ROOT)
         # Built only on a Mac, for a Mac among others, and the other way round.
         for path in ("apps/desktop/src/editor.rs", "apps/desktop/src/keys.rs", "apps/cli/src/auth/chatgpt.rs",
-                     "crates/axio-runtime/Cargo.toml"):
+                     "crates/axio-providers/Cargo.toml"):
             self.assertIn(path, found)
-        self.assertNotIn("apps/cli/src/usage.rs", found)
+        self.assertNotIn("crates/axio-engine/src/usage.rs", found)
 
 
 class Repository:
@@ -631,6 +691,21 @@ class GitTests(unittest.TestCase):
                 self.assertEqual(output, expected)
                 if expected == both:
                     self.assertIn(f"- **Desktop:** Desktop reads `{path}`.", summary)
+
+    def test_desktop_reads_path_dependencies_of_its_dependencies(self):
+        repo = self.repo
+        repo.write("apps/desktop/Cargo.toml", '[dependencies]\ntide = { path = "../../crates/tide" }\n')
+        repo.write("crates/tide/Cargo.toml", '[dependencies]\nwave = { path = "../wave" }\n')
+        repo.write("crates/wave/Cargo.toml", '[dependencies]\nfoam = { path = "../foam" }\n')
+        repo.write("crates/foam/Cargo.toml", '[dev-dependencies]\ntide = { path = "../tide" }\n')
+        repo.write("crates/sand/Cargo.toml", "[package]\n")
+        base = repo.commit()
+        shared = {"crates/tide/", "crates/wave/", "crates/foam/"}
+        self.assertEqual(changes.read_by_desktop(repo.base, repo.root), shared)
+        repo.write("crates/tide/Cargo.toml", "[package]\n")
+        head = repo.commit()
+        self.assertEqual(changes.read_by_desktop(base, repo.root), shared)
+        self.assertEqual(changes.read_by_desktop(head, repo.root), {"crates/tide/"})
 
     def test_a_search_that_fails_is_a_doubt(self):
         for search in (changes.mac_code, changes.read_by_desktop):

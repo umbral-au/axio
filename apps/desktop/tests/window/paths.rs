@@ -118,7 +118,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.picker.as_ref().unwrap().inserting_path());
-            app.field.set("domain.rs", 7, 9, "", cx);
+            app.field.set(
+                "domain.rs",
+                (7, "File name or path, optional line and column"),
+                9,
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -148,7 +154,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     show(cx);
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("domain.rs", 7, 9, "", cx);
+            app.field.set(
+                "domain.rs",
+                (7, "File name or path, optional line and column"),
+                9,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert!(app.editor.append_context(" later"));
         })
@@ -174,10 +186,22 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(crate::Command::Commands, w, cx);
-            app.field.set("insert file path", 7, 16, "", cx);
+            app.field.set(
+                "insert file path",
+                (7, "File name or path, optional line and column"),
+                16,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert!(app.picker.as_ref().unwrap().inserting_path());
-            app.field.set("vanishing", 7, 9, "", cx);
+            app.field.set(
+                "vanishing",
+                (7, "File name or path, optional line and column"),
+                9,
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
         })
         .unwrap();

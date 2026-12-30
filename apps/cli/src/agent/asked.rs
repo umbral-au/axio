@@ -5,6 +5,7 @@ use std::collections::{HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use axio_agents::{Kind, Reply};
+use axio_protocol::answer::{AGENT_LIMIT as ANSWER_LIMIT, WORDS};
 use axio_runtime::runs::{Mode, Run as Folder};
 use serde_json::{Value, json};
 
@@ -16,10 +17,6 @@ use crate::review_text::visible;
 /// The most questions that wait at once, and the most bytes of them.
 const WAITING: usize = 64;
 const ROOM: usize = 8 * 1024 * 1024;
-/// The longest answer in the user's own words, in bytes.
-const WORDS: usize = 4096;
-/// Room for four answers with every byte escaped.
-const ANSWER_LIMIT: usize = 4 * 2 * WORDS + 1024;
 /// How often the same thing is asked again after answers that are none.
 const TRIES: usize = 100;
 

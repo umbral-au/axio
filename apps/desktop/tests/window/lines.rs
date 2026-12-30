@@ -1,5 +1,6 @@
 //! Exercise the same file shortcuts in AppKit and the portable editor.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::find;
 use crate::{keys::hint, project::Selection};
 
 pub(super) fn history(app: &Axio, redo: bool) {
@@ -88,7 +89,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.capture();
             let duplicate = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
                 app.act(Command::Commands, w, cx);
-                app.field.set("duplicate lines", 8, 15, "", cx);
+                app.field
+                    .set("duplicate lines", (8, "Search commands"), 15, "", cx);
                 app.update_picker(0, w, cx);
                 assert_eq!(app.picker.as_ref().unwrap().total, 1);
             };
@@ -108,10 +110,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             check(app, DOUBLE);
             assert!(app.picker.is_none() && app.document.focused(w, cx));
             history(app, false);
-            app.act(Command::ShowFind, w, cx);
-            app.find_box.set("tide", 6, 4, "", cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
+            app.find.field.set("tide", (6, "Find"), 4, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             app.focus_surface(w, cx);
         })
         .unwrap();
@@ -125,12 +127,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.document.focused(w, cx));
-            assert!(app.find.is_some());
-            assert_eq!(app.find_count, "2 of 2");
+            assert!(app.find.surface.is_some());
+            assert_eq!(app.find.count, "2 of 2");
             let chosen = app.document.selection().unwrap();
             assert_eq!(&app.document.text()[chosen], "tide");
             history(app, false);
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             app.capture();
             assert_eq!(app.document.text(), SOURCE);
             assert_eq!(std::fs::read_to_string(path).unwrap(), SOURCE);

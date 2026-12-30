@@ -1,6 +1,7 @@
 pub mod queue;
 mod terminals;
 use super::*;
+pub use crate::process::{default_interrupt, own_session};
 use crate::{
     pictures::Message,
     project::{Buffer, Chat},
@@ -27,6 +28,18 @@ pub struct OutputTarget {
     chat: usize,
     terminal: Option<u64>,
     snapshot: Option<gpui::FocusHandle>,
+}
+
+#[cfg(test)]
+impl OutputTarget {
+    pub fn sample() -> Self {
+        Self {
+            project: 1,
+            chat: 0,
+            terminal: None,
+            snapshot: None,
+        }
+    }
 }
 
 pub struct Work {
@@ -189,58 +202,6 @@ pub fn own_data() -> Option<PathBuf> {
     data.map(PathBuf::from)
 }
 
-/// Gives a child the default SIGINT. An ignored signal stays ignored across
-/// exec, and a script's background job starts the app that way. The engine
-/// would then go on ignoring it, and Stop could not end a turn cleanly.
-#[cfg(unix)]
-pub fn default_interrupt(cmd: &mut std::process::Command) {
-    use std::os::unix::process::CommandExt;
-    // SAFETY: signal is async-signal-safe, as code between fork and exec must be.
-    unsafe {
-        cmd.pre_exec(|| {
-            if libc::signal(libc::SIGINT, libc::SIG_DFL) == libc::SIG_ERR {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-}
-
-/// Gives the engine a session of its own, so closing the app, or the terminal
-/// that started it, does not end the turn.
-#[cfg(unix)]
-pub fn own_session(cmd: &mut std::process::Command) {
-    use std::os::unix::process::CommandExt;
-    // SAFETY: setsid is async-signal-safe.
-    unsafe {
-        cmd.pre_exec(|| match libc::setsid() {
-            -1 => Err(std::io::Error::last_os_error()),
-            _ => Ok(()),
-        });
-    }
-}
-
-/// A Windows process already outlives the one that started it, but it also
-/// gets every handle that is marked for children. Unmark the app's own output,
-/// or whoever reads it would wait until the turn ends.
-#[cfg(windows)]
-pub fn own_session(_cmd: &mut std::process::Command) {
-    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
-    use windows_sys::Win32::System::Console::{
-        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-    };
-    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // SAFETY: this changes a flag of the app's own handle and is refused
-        // if the app has no such stream.
-        unsafe { SetHandleInformation(GetStdHandle(stream), HANDLE_FLAG_INHERIT, 0) };
-    }
-}
-
-#[cfg(windows)]
-pub fn default_interrupt(cmd: &mut std::process::Command) {
-    use std::os::windows::process::CommandExt;
-    cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-}
 pub fn scripted() -> bool {
     std::env::var_os("AXIO_DEV_SCRIPT").is_some_and(|p| !p.is_empty())
 }
@@ -408,7 +369,9 @@ impl Axio {
                         .is_some_and(|asked| asked.ripens(std::time::Instant::now()));
                     app.read_earlier(window, cx);
                     // Output on the other side does not change the hovered location.
-                    if partner_changed && app.output.is_none() && app.fits_terminal_pair(window, cx)
+                    if partner_changed
+                        && app.find.output.is_none()
+                        && app.fits_terminal_pair(window, cx)
                     {
                         redraw = true;
                     }
@@ -756,7 +719,11 @@ impl Axio {
             project: self.index,
             chat: self.project().selected,
             terminal: self.work().terminals.current(),
-            snapshot: self.output.as_ref().map(|view| view.view.focus_handle(cx)),
+            snapshot: self
+                .find
+                .output
+                .as_ref()
+                .map(|view| view.view.focus_handle(cx)),
         }
     }
 
@@ -775,7 +742,7 @@ impl Axio {
     ) {
         let text = if let Some(token) = location {
             Ok(token)
-        } else if let Some(reader) = &self.output {
+        } else if let Some(reader) = &self.find.output {
             reader
                 .selection()
                 .and_then(|range| reader.text().get(range).map(str::to_owned))
@@ -812,7 +779,7 @@ impl Axio {
 
     pub fn add_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = self.project().chat().note.len();
-        let block = if let Some(reader) = &self.output {
+        let block = if let Some(reader) = &self.find.output {
             reader
                 .selection()
                 .ok_or("Select text in the terminal snapshot first.")

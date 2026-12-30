@@ -60,7 +60,10 @@ from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parent.parent
-BUNDLED = ROOT / "crates" / "axio-runtime" / "src" / "models" / "catalogue.json"
+BUNDLED = ROOT / "crates/axio-models/src/models/catalogue.json"
+if not BUNDLED.exists():
+    # Older checkouts keep the catalogue in the runtime.
+    BUNDLED = ROOT / "crates/axio-runtime/src/models/catalogue.json"
 
 # Axio counts money in picodollars (10^-12 US dollars), and so does this.
 DOLLAR = 10**12

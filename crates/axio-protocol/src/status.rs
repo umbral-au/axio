@@ -1,0 +1,19 @@
+pub const RUNNING: &str = "running";
+pub const DONE: &str = "done";
+pub const FAILED: &str = "failed";
+pub const INTERRUPTED: &str = "interrupted";
+pub const NOT_RUN: &str = "not_run";
+pub const LATER: &str = "later";
+pub const DECLINED: &str = "declined";
+pub const COMPLETED: &str = "completed";
+
+pub const COMPLETE: &str = "complete";
+pub const INCOMPLETE: &str = "incomplete";
+pub const LINGERING: &str = "lingering";
+pub const UNKNOWN: &str = "unknown";
+pub const ACTIVE: &str = "active";
+pub const PENDING: &str = "pending";
+pub const COMPACTED: &str = "compacted";
+pub const UNCHANGED: &str = "unchanged";
+pub const ARRIVED: &str = "arrived";
+pub const NOT_ARRIVED: &str = "not_arrived";

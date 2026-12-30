@@ -9,7 +9,18 @@ pub struct SymbolJump {
     pub range: Range<usize>,
 }
 
-pub(super) fn folded(name: &str) -> String {
+#[cfg(test)]
+impl SymbolJump {
+    pub fn sample(source: Target) -> Self {
+        Self {
+            source: Arc::new(source),
+            line: 1,
+            range: 0..0,
+        }
+    }
+}
+
+pub fn folded(name: &str) -> String {
     let lower = name.trim().to_lowercase();
     icu_normalizer::ComposingNormalizer::new_nfc()
         .normalize(&lower)
@@ -22,7 +33,10 @@ impl Picker {
         let source = Arc::new(target);
         let mut picker = Self {
             symbols: Some(source.clone()),
-            partial,
+            rows: Rows {
+                partial,
+                ..Default::default()
+            },
             ..Default::default()
         };
         for symbol in symbols {

@@ -5,9 +5,7 @@ use std::io::{self, IsTerminal, Write};
 
 use axio_runtime::{Cancel, Config, Request, Runtime};
 
-/// The only address this can fetch. It names a commit, so the bytes behind it
-/// don't change.
-const ADDRESS: &str = "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf";
+use axio_protocol::speech::ADDRESS;
 /// The host answers with the address of a server nearby.
 const HOPS: usize = 5;
 
@@ -105,6 +103,14 @@ mod tests {
     }
 
     const TIDE: &str = "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\ntide";
+
+    #[test]
+    fn desktop_download_keeps_the_published_model_revision() {
+        assert_eq!(
+            ADDRESS,
+            "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf"
+        );
+    }
 
     #[test]
     fn the_model_arrives_through_a_redirect_without_naming_the_user() {

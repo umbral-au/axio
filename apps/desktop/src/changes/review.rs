@@ -1,6 +1,7 @@
 // A confirmation is for one project and one view of its changes. Compare
 // that view with a fresh read before asking, then recheck the Git plan on
 // the worker immediately before writing.
+use super::own::own;
 use super::{Change, Kind, Scope, Snapshot, commit, stage};
 use crate::{Axio, Dock, Project, project};
 use gpui::{Context, PromptButton, PromptLevel, Window};
@@ -53,6 +54,23 @@ impl Target {
 pub struct IndexTarget {
     target: Target,
     pub action: stage::Action,
+}
+
+#[cfg(test)]
+impl IndexTarget {
+    pub fn sample() -> Self {
+        Self {
+            target: Target {
+                owner: 1,
+                root: "tide".into(),
+                scope: Scope::All,
+                branch: String::new(),
+                base: String::new(),
+                files: vec![],
+            },
+            action: stage::Action::Stage,
+        }
+    }
 }
 
 impl IndexTarget {
@@ -229,8 +247,9 @@ impl Request {
         match self {
             Self::File(file) => {
                 let shown = &target.files[0];
-                let plan = stage::prepare(root, &shown.path, file.action)
-                    .map_err(|error| format!("{}: {error}", shown.path))?;
+                let plan =
+                    stage::prepare(root, &shown.path, file.action, &crate::drafts::data_root)
+                        .map_err(|error| format!("{}: {error}", shown.path))?;
                 let read = super::inspect_scope(root, target.scope)?;
                 if read.truncated
                     || read.branch != target.branch
@@ -245,7 +264,7 @@ impl Request {
                 Ok(Plan::File(plan))
             }
             Self::Commit(_, message) => {
-                let plan = commit::prepare(root, message)?;
+                let plan = commit::prepare(root, message, &own)?;
                 if !plan.paths.iter().eq(target.files.iter().map(|f| &f.path))
                     || !target.matches(&super::inspect_scope(root, Scope::Staged)?)
                 {
@@ -303,14 +322,15 @@ impl Plan {
     fn apply(self) -> Result<&'static str, String> {
         match self {
             Self::File(plan) => {
-                stage::apply(&plan).map_err(|error| format!("{}: {error}", plan.path))?;
+                stage::apply(&plan, &crate::drafts::data_root, &own)
+                    .map_err(|error| format!("{}: {error}", plan.path))?;
                 Ok(match plan.action {
                     stage::Action::Stage => "File staged. Review it in Staged.",
                     stage::Action::Unstage => "File unstaged. Working copy kept.",
                 })
             }
             Self::Commit(plan) => {
-                commit::apply(&plan)?;
+                commit::apply(&plan, &own)?;
                 Ok("Committed locally.")
             }
         }

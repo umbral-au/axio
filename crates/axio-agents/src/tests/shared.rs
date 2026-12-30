@@ -8,9 +8,7 @@ use crate::{
 };
 
 // Axio's own review of a change, which the text here must not fall behind.
-#[path = "../../../../apps/cli/src/ask/review_text.rs"]
-#[allow(dead_code)]
-mod review_text;
+use axio_protocol::review_text;
 
 fn whole(text: &str) -> Line {
     Line::Whole(text.into())

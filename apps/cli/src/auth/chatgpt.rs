@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use crate::{print, report};
-use axio_runtime::provider::chatgpt::Store;
+use axio_providers::provider::chatgpt::Store;
 use axio_runtime::{Cancel, Config, Runtime};
 
 #[cfg(not(target_os = "macos"))]
@@ -19,7 +19,7 @@ pub(super) fn storage(_: &[&str]) -> u8 {
 
 #[cfg(target_os = "macos")]
 pub(super) fn storage(args: &[&str]) -> u8 {
-    use axio_runtime::provider::chatgpt::Storage;
+    use axio_providers::provider::chatgpt::Storage;
     use std::io::Read;
     let store = match crate::saved::chatgpt() {
         Ok(store) => store,
@@ -195,7 +195,7 @@ fn sign_in(
         }
         #[cfg(target_os = "macos")]
         let first_file_login =
-            first && store.storage()? == axio_runtime::provider::chatgpt::Storage::File;
+            first && store.storage()? == axio_providers::provider::chatgpt::Storage::File;
         #[cfg(not(target_os = "macos"))]
         let first_file_login = false;
         if print(&browser_prompt(first_file_login)) != 0 {
@@ -254,7 +254,7 @@ fn browser(url: &str, cancel: &Cancel) -> Result<(), &'static str> {
         cmd.arg("url.dll,FileProtocolHandler");
         cmd
     };
-    for key in axio_runtime::provider::CLOUD_KEYS {
+    for key in axio_protocol::provider::CLOUD_KEYS {
         command.env_remove(key);
     }
     let mut child = command

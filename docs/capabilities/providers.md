@@ -109,7 +109,7 @@ router is set out in
   compatibility flags are not recorded yet. Axio has no default model
   (PRV-006), so for statement 4 a unit test checks that every bundled
   entry is complete, with its sources. Overrides wait for PRV-031.
-  Evidence: `crates/axio-runtime/src/models/tests.rs`
+  Evidence: `crates/axio-models/src/models/tests.rs`
   `unknown_fields_and_prices_stay_unknown` and
   `reasoning_levels_are_listed_with_their_source` (statement 2),
   `a_newer_catalogue_format_is_refused` and
@@ -117,7 +117,7 @@ router is set out in
   `every_bundled_entry_is_complete_with_its_sources` (4), and
   `apps/cli/tests/cli/usage.rs` `local_commands_never_load_the_model_catalogue`
   (1 and 3) · **Docs.** [Providers and models](../target-architecture.md#providers-and-models),
-  [Model registry and usage](../architecture.md#model-registry-and-usage)
+  [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 
 ## PRV-002 · Registry updates from a remote catalogue
 
@@ -186,7 +186,7 @@ router is set out in
   conversation, and requests and usage records name the new model
   (`apps/cli/tests/cli/interactive/commands.rs`
   `the_model_picker_changes_the_next_request_and_keeps_the_conversation`;
-  `apps/cli/src/interactive/models/tests.rs`). The next prompt records the choice and
+  `apps/tui/src/models/tests.rs`). The next prompt records the choice and
   carries a model update note without changing the original instructions. Statement 3 holds for built-in providers with `/provider`
   and `/model`. Custom endpoints use environment variables. See
   `browse_providers_add_a_hidden_key_and_select_a_model_without_sending`
@@ -249,10 +249,10 @@ router is set out in
   and `the_openai_prefix_keeps_a_model_id_that_contains_a_colon`,
   `apps/cli/tests/cli/setup.rs`
   `doctor_and_models_refuse_an_unknown_provider_without_a_lookup` and
-  `apps/cli/src/interactive/models/tests.rs`
+  `apps/tui/src/models/tests.rs`
   `resolve_takes_exact_names_unique_parts_and_named_providers` ·
   **Docs.** [Providers and models](../target-architecture.md#providers-and-models),
-  [Headless tasks](../architecture.md#headless-tasks)
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## PRV-006 · Saved default model
 
@@ -276,7 +276,7 @@ router is set out in
   model variable or project settings that still override it
   (`apps/cli/tests/cli/interactive/commands.rs`
   `ctrl_s_saves_the_default_model_and_keeps_every_other_setting`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `saving_the_model_keeps_every_other_setting_and_writes_privately` and
   `saving_the_model_refuses_a_file_it_cannot_keep_whole`). Statement 2
   holds: `--model`, `AXIO_MODEL` and a session choice never write the
@@ -418,7 +418,7 @@ router is set out in
   registry or the endpoint does not say which levels a model has,
   nothing is sent and a notice says so. A change is recorded in the
   session before the request it applies to (statement 3). Evidence: in
-  `crates/axio-runtime/src/reasoning/tests.rs`,
+  `crates/axio-models/src/reasoning/tests.rs`,
   `levels_have_one_name_each_in_increasing_order`,
   `an_unsupported_level_becomes_the_nearest_supported_one` and
   `a_level_is_sent_only_where_the_levels_are_known`; in
@@ -447,8 +447,8 @@ router is set out in
   `reasoning_shows_the_levels_and_a_change_applies_from_the_next_request`,
   `reasoning_waits_for_the_turn_to_end` (2 and 3) and
   `a_level_chosen_mid_session_moves_the_compaction_threshold` ·
-  **Docs.** [Reasoning levels](../architecture.md#reasoning-levels),
-  [Model registry and usage](../architecture.md#model-registry-and-usage)
+  **Docs.** [Reasoning levels](../architecture/providers.md#reasoning-levels),
+  [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 
 ## PRV-013 · Faster service tier
 
@@ -548,7 +548,7 @@ router is set out in
   `the_system_prompt_ends_the_stable_prefix`,
   `a_longer_transcript_extends_the_earlier_request_byte_for_byte` and
   `sends_the_thinking_settings_after_the_output_limit`; in
-  `crates/axio-runtime/src/provider/tests/anthropic.rs`,
+  `crates/axio-providers/src/provider/tests/anthropic.rs`,
   `runs_a_file_task_across_three_requests`,
   `classifies_failures_without_bodies_or_the_key`,
   `cancels_during_name_lookup`,
@@ -560,9 +560,9 @@ router is set out in
   `anthropic_errors_are_reported_in_one_line_with_exit_code_1`; in
   `apps/cli/tests/cli/interactive.rs`,
   `ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on` ·
-  **Docs.** [Offline Messages codec](../architecture.md#offline-messages-codec),
-  [Messages provider](../architecture.md#messages-provider),
-  [Headless tasks](../architecture.md#headless-tasks)
+  **Docs.** [Offline Messages codec](../architecture/providers.md#offline-messages-codec),
+  [Messages provider](../architecture/providers.md#messages-provider),
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## PRV-017 · OpenAI Responses
 
@@ -607,7 +607,7 @@ router is set out in
   `tool_call_arguments_survive_every_split`,
   `rejects_inconsistent_calls_and_reasoning` and
   `the_reply_returns_opaque_reasoning_for_replay`; in
-  `crates/axio-runtime/src/provider/tests.rs`,
+  `crates/axio-providers/src/provider/tests.rs`,
   `runs_a_file_task_across_three_requests`,
   `cancels_during_name_lookup`,
   `cancels_while_waiting_for_the_response_head` and
@@ -618,9 +618,9 @@ router is set out in
   `the_json_result_names_the_model_and_sums_its_usage`,
   `provider_errors_are_reported_in_one_line_with_exit_code_1` and, on
   Linux and macOS, `interrupting_a_streaming_reply_exits_130_with_a_result` ·
-  **Docs.** [Offline Responses codec](../architecture.md#offline-responses-codec),
-  [Responses provider](../architecture.md#responses-provider),
-  [Headless tasks](../architecture.md#headless-tasks)
+  **Docs.** [Offline Responses codec](../architecture/providers.md#offline-responses-codec),
+  [Responses provider](../architecture/providers.md#responses-provider),
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## PRV-018 · Chat Completions-compatible endpoints
 
@@ -657,14 +657,14 @@ router is set out in
   `encodes_a_transcript_with_tools_in_order`,
   `sends_the_reasoning_effort_before_the_tools_and_messages` and
   `sends_reasoning_back_on_its_assistant_message_when_asked_and_with_tools`; in
-  `crates/axio-runtime/src/provider/tests/chat.rs`,
+  `crates/axio-providers/src/provider/tests/chat.rs`,
   `a_keyless_local_server_runs_a_file_task_across_three_requests`,
   `other_endpoints_never_send_reasoning_back` and
   `classifies_failures_without_bodies_or_the_key`; in
   `apps/cli/tests/cli/endpoints.rs`,
   `a_keyless_local_endpoint_edits_a_file_without_any_key` ·
-  **Docs.** [Offline Chat Completions codec](../architecture.md#offline-chat-completions-codec),
-  [Chat Completions provider](../architecture.md#chat-completions-provider),
+  **Docs.** [Offline Chat Completions codec](../architecture/providers.md#offline-chat-completions-codec),
+  [Chat Completions provider](../architecture/providers.md#chat-completions-provider),
   [Providers and models](../target-architecture.md#providers-and-models)
 
 ## PRV-019 · Per-vendor compatibility flags
@@ -860,7 +860,7 @@ router is set out in
   among the user's endpoints and the models they list. Responses and
   Messages formats, helper commands for keys, the picker (statement 1)
   and sessions that stay local (statement 4) are later work. Evidence:
-  in `crates/axio-runtime/src/settings/tests.rs`,
+  in `crates/axio-settings/src/settings/tests.rs`,
   `only_the_user_defines_endpoints_and_a_project_may_choose_among_them`,
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name`
   and `an_endpoint_may_list_the_reasoning_levels_it_accepts`;
@@ -868,7 +868,7 @@ router is set out in
   `a_keyless_local_endpoint_edits_a_file_without_any_key`,
   `a_local_endpoint_sends_only_the_key_configured_for_it` and
   `a_trusted_project_chooses_among_the_user_endpoints_but_cannot_add_one` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust),
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust),
   [Providers and models](../target-architecture.md#providers-and-models)
 
 ## PRV-031 · Per-model overrides
@@ -905,11 +905,11 @@ router is set out in
   connection's peer, is loopback, and refuses otherwise before sending
   anything. Listing models (statement 1) and reading reasoning levels
   (statement 2) are later work. Evidence: in
-  `crates/axio-runtime/src/tests.rs`,
+  `crates/axio-io/src/tests.rs`,
   `a_loopback_request_connects_only_to_loopback_addresses`; in
-  `crates/axio-runtime/src/provider/tests/chat.rs`,
+  `crates/axio-providers/src/provider/tests/chat.rs`,
   `a_local_server_must_be_reached_on_a_loopback_address` ·
-  **Docs.** [HTTPS transport](../architecture.md#https-transport),
+  **Docs.** [HTTPS transport](../architecture/providers.md#https-transport),
   [08 · Providers and context](../roadmap.md#08--providers-and-context)
 
 ## PRV-033 · OpenRouter
@@ -1065,11 +1065,11 @@ router is set out in
   `an_anthropic_model_edits_a_file_through_the_messages_provider`,
   `an_anthropic_model_needs_its_own_key_and_valid_settings` and
   `anthropic_errors_are_reported_in_one_line_with_exit_code_1`, and
-  `crates/axio-runtime/src/provider/tests.rs` and
-  `crates/axio-runtime/src/provider/tests/anthropic.rs` · **Docs.**
+  `crates/axio-providers/src/provider/tests.rs` and
+  `crates/axio-providers/src/provider/tests/anthropic.rs` · **Docs.**
   [Launch and first run](../interaction.md#launch-and-first-run),
-  [Responses provider](../architecture.md#responses-provider),
-  [Messages provider](../architecture.md#messages-provider)
+  [Responses provider](../architecture/providers.md#responses-provider),
+  [Messages provider](../architecture/providers.md#messages-provider)
 
 ## PRV-042 · Credentials from environment references or helper commands
 
@@ -1132,9 +1132,9 @@ router is set out in
   3. Two processes saving credentials for different providers at once
      both persist.
 - **Verification.** Unit test; manual check
-- **Stage.** 07 · **Status.** Partially implemented. `crates/axio-runtime/src/credentials.rs` tests file permissions, locking and native names. ChatGPT grants use an encrypted snapshot and a separate key in that store.
+- **Stage.** 07 · **Status.** Partially implemented. `crates/axio-providers/src/credentials.rs` tests file permissions, locking and native names. ChatGPT grants use an encrypted snapshot and a separate key in that store.
   `concurrent_chatgpt_sessions_rotate_expiring_credentials_once` in
-  `crates/axio-runtime/src/provider/tests/plan.rs` checks private writes
+  `crates/axio-providers/src/provider/tests/plan.rs` checks private writes
   and refusal of damaged snapshots. In the same file,
   `chatgpt_unlocks_once_for_the_picker_selection_and_repeated_turns`
   simulates a single successful Keychain read and sign-out from another
@@ -1150,7 +1150,7 @@ router is set out in
   `apps/cli/tests/cli/auth.rs` and `apps/cli/tests/cli/interactive/commands.rs` check that
   filtering or explicitly selecting another provider skips the ChatGPT
   account store. Native prompts, round trips and separate API key writer
-  processes need platform checks. · **Docs.** [ChatGPT plan access](../architecture.md#chatgpt-plan-access)
+  processes need platform checks. · **Docs.** [ChatGPT plan access](../architecture/providers.md#chatgpt-plan-access)
 
 ## PRV-045 · Credential source precedence
 
@@ -1187,11 +1187,11 @@ router is set out in
 - **Verification.** Unit test; scripted provider fixture
 - **Stage.** 08 · **Status.** Implemented for ChatGPT. Sessions share a
   file lock and reread the latest grant on refresh. In
-  `crates/axio-runtime/src/provider/tests/plan.rs`,
+  `crates/axio-providers/src/provider/tests/plan.rs`,
   `two_chatgpt_processes_share_one_refresh` verifies that two processes
   both get the renewed credential after one refresh. The same suite
   covers rotation on 401, a second 401, loss of scope and rejection of
-  a refresh token. · **Docs.** [Plan access](../architecture.md#chatgpt-plan-access)
+  a refresh token. · **Docs.** [Plan access](../architecture/providers.md#chatgpt-plan-access)
 
 ## PRV-047 · Credential status
 
@@ -1216,7 +1216,7 @@ router is set out in
   The JSON availability value `authenticated` means a key is present
   or a ChatGPT account is signed in. A custom endpoint named `chatgpt`
   is `unavailable` until renamed. See `apps/cli/tests/cli/setup.rs` and
-  `apps/cli/src/interactive/models/tests.rs` for conflicts and plan labels.
+  `apps/tui/src/models/tests.rs` for conflicts and plan labels.
   Separate readiness exit codes and token output remain open. See
   `providers_show_availability_model_count_and_default_without_secrets`,
   `doctor_checks_the_default_model_key_without_printing_it` and
@@ -1311,7 +1311,7 @@ router is set out in
   hosted distribution requires a separate application. See the
   [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
   and [decision 9](../decisions.md#9--subscription-sign-in).
-  `crates/axio-runtime/src/provider/tests/plan.rs` exercises a loopback
+  `crates/axio-providers/src/provider/tests/plan.rs` exercises a loopback
   callback, signed synthetic identity, account-specific model list,
   Axio user agent, renewal, logout, cancellation and a three-request
   edit. In the same suite,
@@ -1325,7 +1325,7 @@ router is set out in
   without the word that the click sends, `apps/desktop/src/sign_in.rs` that a
   closed window ends the attempt, and `apps/desktop/tests/window/sign_in.rs`
   goes through the dialogs with a made-up tool.
-  `crates/axio-runtime/src/provider/tests/plan/completion.rs` covers a
+  `crates/axio-providers/src/provider/tests/plan/completion.rs` covers a
   final event without repeated output, empty text deltas, annotations,
   repeated progress and extra metadata after text is visible. It checks
   that incomplete items, mismatched snapshots and altered tool arguments
@@ -1489,7 +1489,7 @@ router is set out in
   1. Each preset needs only a key to answer a scripted turn.
   2. Its model list comes from the vendor's list endpoint.
 - **Verification.** Scripted provider fixture
-- **Stage.** 13 · **Status.** Partially implemented. OpenCode Go has a fixed endpoint and session header covered by `crates/axio-runtime/src/provider/tests/chat.rs`. Its requests ask for Axio's usual output limit of 32,768 tokens as `max_tokens` (`opencode_go_asks_for_the_output_limit_and_other_endpoints_for_none`; `apps/cli/tests/cli/endpoints.rs` `a_go_request_asks_for_the_usual_output_limit_at_every_level`). Its requests send each assistant message's reasoning back as `reasoning_content` whenever they declare tools, from earlier turns and continued sessions too, as the thinking modes of DeepSeek and Kimi require, and requests without tools send none (`opencode_go_sends_a_tool_reply_reasoning_back_in_the_next_request`, `opencode_go_sends_earlier_reasoning_back_only_with_tools`; `apps/cli/tests/cli/endpoints.rs` `a_go_tool_turn_sends_its_reasoning_back_and_a_user_endpoint_does_not`). The picker includes `deepseek-v4.1-flash`, `deepseek-v4-pro` and `kimi-k3`
+- **Stage.** 13 · **Status.** Partially implemented. OpenCode Go has a fixed endpoint and session header covered by `crates/axio-providers/src/provider/tests/chat.rs`. Its requests ask for Axio's usual output limit of 32,768 tokens as `max_tokens` (`opencode_go_asks_for_the_output_limit_and_other_endpoints_for_none`; `apps/cli/tests/cli/endpoints.rs` `a_go_request_asks_for_the_usual_output_limit_at_every_level`). Its requests send each assistant message's reasoning back as `reasoning_content` whenever they declare tools, from earlier turns and continued sessions too, as the thinking modes of DeepSeek and Kimi require, and requests without tools send none (`opencode_go_sends_a_tool_reply_reasoning_back_in_the_next_request`, `opencode_go_sends_earlier_reasoning_back_only_with_tools`; `apps/cli/tests/cli/endpoints.rs` `a_go_tool_turn_sends_its_reasoning_back_and_a_user_endpoint_does_not`). The picker includes `deepseek-v4.1-flash`, `deepseek-v4-pro` and `kimi-k3`
   (`the_picker_offers_the_checked_go_models_once`). Live model discovery remains open. · **Docs.** [Providers and models](../target-architecture.md#providers-and-models)
 
 ## PRV-061 · Subscription usage limits
@@ -1518,7 +1518,7 @@ router is set out in
   2. The resend is disclosed.
 - **Verification.** Scripted provider fixture
 - **Stage.** 14 · **Status.** Deferred. The one provider-hosted tool Axio
-  sends is [web search](../architecture.md#web-search), and only in a chat
+  sends is [web search](../architecture/providers.md#web-search), and only in a chat
   where the user switched it on (TOOL-024). A provider that refuses such a
   request ends the turn, and the message says that the search may be why
   (`a_refused_request_says_that_the_search_may_be_why`,

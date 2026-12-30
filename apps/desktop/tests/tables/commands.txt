@@ -1,0 +1,265 @@
+# What happens to open things before a command runs. Usually the list, the page,
+# Find, the text field with its search and the chat's menu close, the last message
+# goes, and each click counts. A spoken reply goes on, but stops while speech is
+# hands-free. A line says only what is different, and in brackets when. A command
+# without a line of its own words does all of the usual.
+#
+# "reply" is about a reply without hands-free speech, "hands-free" about one with
+# it. A command that stops the reply does so in both.
+#
+# Not in this table: what a command refuses to do, and why. That most of them need
+# a window, a field or a list to tell. The commands that end before all of this:
+# DropPaths, ReviewCommit, SendDecline, VisitWorktree, ReviewRemoval, PickBase and
+# ReviewTask. The order of the steps, and what comes after a command. For those
+# see act.txt and the other window trials.
+
+SavePreferences: page stays
+ClearPreferences: page stays
+RememberProject: as usual
+Resume: as usual
+ResumeAll: as usual
+ForgetRecent: as usual
+KeepPlace: as usual
+Reopen: as usual
+Latest: as usual
+QuickOpen: list stays; page stays
+InsertPath: list stays
+PlacePath: list stays
+DropPaths: as usual
+AddPicture: as usual
+RemovePicture: as usual
+ProjectSearch: list stays; page stays
+NextResult: after Back returns to the place before
+PreviousResult: after Back returns to the place before
+OpenHit: after Back returns to the place before
+ProjectEdit.Start: list stays
+ProjectEdit.Toggle: list stays
+ProjectEdit.All: list stays
+ProjectEdit.Back: list stays
+ProjectEdit.Review: list stays
+ProjectEdit.Apply: list stays; click not the second of two
+ProjectEdit.Undo: list stays
+Commands: list stays; page stays
+Settings: list stays; page stays
+Shortcuts: list stays; page stays
+RecentProjects: list stays; page stays
+SwitchWorktree: list stays
+VisitWorktree: as usual
+RemoveWorktree: list stays
+ReviewRemoval: as usual
+RemoveThisWorktree: as usual
+GetWorktreeBack: as usual
+SetUpWorktrees: list stays
+ChangeSetUp: list stays
+ShowSetUp: as usual
+SetUpAct.Hide: list stays; page stays
+SetUpAct.Cancel: list stays; page stays
+SetUpAct.Again: list stays; page stays
+SetUpAct.Start: list stays
+SetUpAct.Leave: list stays; page stays
+Branches.NewTask: list stays
+Branches.Compare: list stays
+Branches.History: list stays
+PickBase: as usual
+IndexFile: as usual
+CommitStaged: list stays
+ReviewCommit: as usual
+ReviewTask: as usual
+NewFile: list stays
+CreateFile: list stays; after Back returns to the place before
+NewFolder: list stays
+CreateFolder: list stays
+MoveFile: as usual
+MoveRow: as usual
+MoveTo: list stays
+DeleteFile: as usual
+DeleteRow: as usual
+NextReview: page stays
+NextUnread: page stays
+LargerText: list stays; page stays; hands-free reply goes on; before nothing else closes
+SmallerText: list stays; page stays; hands-free reply goes on; before nothing else closes
+DefaultText: list stays; page stays; hands-free reply goes on; before nothing else closes
+ResetLayout: as usual
+Voice: page stays; hands-free reply goes on; before nothing else closes
+KeptWords: as usual
+AllowMicrophone: as usual
+SpeechModel: as usual
+FetchModel: as usual
+ToggleDictationKey: list stays (settings); page stays (settings)
+ToggleDictationStyle: list stays (settings); page stays (settings)
+NextSpelling: list stays (settings); page stays (settings)
+DictationWords: list stays; page stays
+AddWord: list stays; page stays
+EditWord: list stays; page stays
+RemoveWord: list stays; page stays
+VoiceSetup: as usual  @voice
+ToggleVoice: as usual  @voice
+ToggleInterruption: list stays (settings); page stays (settings)  @voice
+ToggleShortReplies: list stays (settings); page stays (settings)  @voice
+ToggleReplies: list stays (settings); page stays (settings); hands-free reply goes on; before nothing else closes  @voice
+StartConversation: hands-free reply goes on; before nothing else closes  @voice
+SpeakNow: hands-free reply goes on; before nothing else closes  @voice
+FindOutput: before only dictation ends
+SelectOutput: before only dictation ends
+ShowReplace: before only dictation ends
+ReplaceOne: before only dictation ends
+ReplaceAll: before only dictation ends
+ShowFind: before only dictation ends
+MatchCase: list stays; hands-free reply goes on; before nothing else closes
+WholeWord: list stays; hands-free reply goes on; before nothing else closes
+FindSelection: before only dictation ends
+EditLines.Up: find stays
+EditLines.Down: find stays
+EditLines.Duplicate: find stays
+EditLines.Comment: find stays
+FindNext: before only dictation ends
+FindPrevious: before only dictation ends
+CloseFind: before only dictation ends
+Pick: page stays; reply stops
+Terminal: page closes, and only the terminal gets the keyboard (terminal)
+TallerTerminal: as usual
+ShorterTerminal: as usual
+ResetTerminal: as usual
+Expand: as usual
+NewTerminal: click not the second of two
+TurnFiles.Review: as usual
+TurnFiles.Hide: as usual
+TurnFiles.Undo: as usual
+SelectTerminal: as usual
+SplitTerminal: as usual
+SingleTerminal: as usual
+RenameTerminal: list stays
+SetTerminalName: as usual
+CloseTerminal: click not the second of two
+Interrupt: click not the second of two
+Restart: click not the second of two
+Ask: page closes, and nothing else; reply stops; field stays
+AddSelection: as usual
+AddOutput: find stays (reader)
+OpenOutput: find stays (reader); after Back returns to the place before
+OpenOutputAt: after Back returns to the place before
+AddPatch: as usual
+CommentLine: as usual
+ReviewAction: click not the second of two
+DecideAction: click not the second of two
+AllowInChat: click not the second of two
+ForgetAllowed: as usual
+ApiKey: as usual
+MissingKey: as usual
+SignIn: as usual
+StopSignIn: as usual
+DeclineNote: list stays
+SendDecline: as usual
+Stop: reply stops; click not the second of two
+Model: as usual
+Access: as usual
+WebSearch: as usual
+Choose: as usual
+NewChat: reply stops
+NewChatHere: reply stops
+Chat: reply stops; field clears, its search goes on
+Returned: page stays
+GoOn: as usual
+Pin: menu stays
+ChatOrganization: reply stops
+Archive: reply stops
+DeleteChat: reply stops
+Archived: page stays
+Rename: field stays
+ApplyTitle: field stays
+Search: page stays; field stays
+CancelField: list closes, and nothing else; page stays; field stays
+PullRequest: click not the second of two
+LoadSaved: page stays
+SearchSaved: page stays; field stays
+SearchMessages: page stays; field stays
+SavedPage: page stays; field stays
+Restore: reply stops; field clears, its search goes on
+RefreshChat: as usual
+Files: page closes, and only the pane gets the keyboard (files)
+Changes: page closes, and only the pane gets the keyboard (changes)
+Compare: as usual
+CompareScope.All: as usual
+CompareScope.Tracked: as usual
+CompareScope.Staged: as usual
+CompareScope.Unstaged: as usual
+CompareScope.Untracked: as usual
+ChangedLines: list stays
+OpenChange: after Back returns to the place before
+Patch: as usual
+PatchPage: as usual
+ReviewDraft: as usual
+HideDock: as usual
+Editor: after looks at the file again
+Manage: menu stays
+CopyAnswer: as usual
+ReusePrompt: as usual
+QueueFollowUp: as usual
+NextFollowUp: as usual
+SendQueued: as usual
+FollowUps: list stays
+MoveDraft: list stays
+SendInWorktree: as usual
+MoveDraftTo: list stays
+LoadFollowUp: as usual
+MakeNext: as usual
+RemoveFollowUp: list stays
+FollowUpRecovery: reply stops
+CopySession: as usual
+Doctor: as usual
+Dismiss: page stays
+Sample: reply stops
+Project.Scratchpad: reply stops
+Project: page stays (own project); reply stops
+File: after Back returns to the place before
+FileAt: after Back returns to the place before
+Folder: as usual
+Save: find stays (editing, no review)
+SaveAll: find stays (editing, no review)
+CloseOtherSaved: as usual
+ToggleWrap: list stays (settings); page stays (settings)
+ToggleAttention: list stays (settings); page stays
+Notify.Needs: list stays (settings); page stays
+Notify.Failed: list stays (settings); page stays
+Notify.Done: list stays (settings); page stays
+ChooseNotifications: page stays
+ToggleStartup: list stays (settings); page stays (settings)  @unix
+CopyTo: as usual
+ActivityList: list stays; page stays
+ActivityFilter.All: list stays; page stays
+ActivityFilter.Running: list stays; page stays
+ActivityFilter.Review: list stays; page stays
+ActivityFilter.Unread: list stays; page stays
+ActivityFilter.Failed: list stays; page stays
+ActivityFilter.Queued: list stays; page stays
+DraftRecovery: reply stops
+CloseProject: reply stops
+RemoveProject: reply stops
+SaveDraft: as usual
+RecoverDraft: as usual
+Recover: as usual
+GoToLine: list stays
+JumpTo: list stays; after Back returns to the place before
+GoToSymbol: list stays
+JumpToSymbol: list stays; after Back returns to the place before
+LocationBack: as usual
+LocationForward: as usual
+NextFile: as usual
+PreviousFile: as usual
+CloseFile: page closes, and nothing else; after looks at the file again
+ResolveUnavailable: as usual
+ReopenFile: after Back returns to the place before
+Review: as usual
+CombineEdits: as usual
+Draft: as usual
+Sidebar: page stays; find stays
+Narrower: page stays
+Wider: page stays
+Close: list closes, and nothing else; page closes, and nothing else
+CloseWindow: page stays; reply stops
+FocusFile: after looks at the file again
+Step: page stays
+Region: page stays
+Reveal: page stays
+Refresh: as usual
+Reload: as usual

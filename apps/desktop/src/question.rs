@@ -383,6 +383,38 @@ mod tests {
         assert_eq!(change(&"deep".repeat(21), &hunk(1, 4)), None);
     }
 
+    // This checks the timer once it receives a stamp. It cannot tell if
+    // the view left a field out when assembling that stamp in ui.rs.
+    #[test]
+    fn a_change_at_699_ms_needs_another_700_ms_to_read() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let first = "false\nshore\nwave.txt\n+low";
+        for (turn, request, text) in [
+            (2, 1, first),
+            (1, 2, first),
+            (1, 1, "true\nshore\nwave.txt\n+low"),
+            (1, 1, "false\ninlet/shore\nwave.txt\n+low"),
+            (1, 1, "false\nshore\ntide.txt\n+low"),
+            (1, 1, "false\nshore\nwave.txt\n+high"),
+        ] {
+            let mut slot = None;
+            Shown::note(&mut slot, Some((1, 1, first.into())), start);
+            assert!(!slot.as_ref().unwrap().read(1, 1, at(699)));
+            Shown::note(&mut slot, Some((turn, request, text.into())), at(699));
+            let mut shown = slot.unwrap();
+            for ms in [700, 1398] {
+                assert!(!shown.ripens(at(ms)), "ready at {ms} ms for {text}");
+                assert!(
+                    !shown.read(turn, request, at(ms)),
+                    "accepted at {ms} ms for {text}"
+                );
+            }
+            assert!(shown.ripens(at(1399)));
+            assert!(shown.read(turn, request, at(1399)));
+        }
+    }
+
     #[test]
     fn a_click_counts_only_once_the_text_has_been_on_screen() {
         let start = Instant::now();

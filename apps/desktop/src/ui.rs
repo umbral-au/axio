@@ -333,13 +333,13 @@ pub fn mono_family() -> &'static str {
     }
 }
 
-fn row() -> Div {
+pub(crate) fn row() -> Div {
     div().flex().items_center()
 }
 fn column() -> Div {
     div().flex().flex_col().min_h_0().min_w_0()
 }
-fn muted(label: impl Into<gpui::SharedString>) -> Div {
+pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
     div()
         .text_size(type_size(12.))
         .text_color(TEXT_MUTED)
@@ -376,7 +376,7 @@ fn mark(d: f32) -> impl IntoElement {
 }
 
 #[derive(Clone, Copy)]
-enum Icon {
+pub(crate) enum Icon {
     Branch,
     Check,
     History,
@@ -679,7 +679,7 @@ fn face(
             d.child(div().min_w_0().truncate().child(label))
         })
 }
-fn button(
+pub(crate) fn button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
     glyph: impl Into<Option<Icon>>,
@@ -700,21 +700,7 @@ fn button_in(
     face(id, label, glyph, fill.into()).on_click(cx.listener(
         move |app, event: &gpui::ClickEvent, window, cx| {
             // Review and Apply occupy the same space after a repaint.
-            if event.click_count() > 1
-                && matches!(
-                    cmd,
-                    Command::DecideAction(..)
-                        | Command::AllowInChat(..)
-                        | Command::ReviewAction(..)
-                        | Command::Stop
-                        | Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
-                        | Command::NewTerminal(..)
-                        | Command::CloseTerminal(_)
-                        | Command::Restart(_)
-                        | Command::Interrupt(_)
-                        | Command::PullRequest(_)
-                )
-            {
+            if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
             }
             app.act(cmd.clone(), window, cx)
@@ -751,45 +737,6 @@ fn row_action(
         }))
 }
 
-fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<Axio>) -> Div {
-    let on = |active| {
-        if active {
-            Toggled::True
-        } else {
-            Toggled::False
-        }
-    };
-    let toggle =
-        |id: &'static str, label, title: &'static str, active, cmd, cx: &mut Context<Axio>| {
-            button(id, label, None, cmd, cx)
-                .aria_label(title)
-                .aria_toggled(on(active))
-                .px(px(5.))
-                .when(active, |b| {
-                    b.bg(SURFACE_SELECTED)
-                        .underline()
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-        };
-
-    r.child(toggle(
-        "match-case",
-        if short { "Aa" } else { "Match case" },
-        keys::hint("Match case (⇧⌘C)", "Match case (Ctrl+Shift+C)"),
-        options.match_case,
-        Command::MatchCase,
-        cx,
-    ))
-    .child(toggle(
-        "whole-word",
-        if short { "Word" } else { "Whole word" },
-        keys::hint("Whole word (⇧⌘B)", "Whole word (Ctrl+Shift+B)"),
-        options.whole_word,
-        Command::WholeWord,
-        cx,
-    ))
-}
 // The edge of a text input. The ring is a pixel wider than the resting edge
 // and the padding gives that pixel back, so nothing moves when focus arrives.
 fn input(padding: f32, focused: bool) -> Div {
@@ -1255,50 +1202,7 @@ impl Axio {
             .when(self.project().tabs.len() > 1, |d| {
                 d.child(self.file_tabs(cx))
             })
-            .when_some(
-                self.project().results.as_ref().filter(|r| {
-                    self.find == Some(find::Surface::Document)
-                        && !self.project().review
-                        && self.project().active.as_deref() == Some(r.path())
-                        && self.find_box.text() == r.query
-                }),
-                |d, results| {
-                    d.child(
-                        row()
-                            .px(px(7.))
-                            .gap(px(4.))
-                            .h(px(36.))
-                            .flex_shrink_0()
-                            .bg(SURFACE_RAISED)
-                            .child(
-                                button(
-                                    "show-results",
-                                    format!("Project results · {}", results.label()),
-                                    Icon::Search,
-                                    Command::ProjectSearch,
-                                    cx,
-                                )
-                                .min_w_0()
-                                .flex_shrink(1.),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                button(
-                                    "previous-result",
-                                    "",
-                                    Icon::Up,
-                                    Command::PreviousResult,
-                                    cx,
-                                )
-                                .aria_label("Previous project result, Shift F4"),
-                            )
-                            .child(
-                                button("next-result", "F4", Icon::Down, Command::NextResult, cx)
-                                    .aria_label("Next project result, F4"),
-                            ),
-                    )
-                },
-            )
+            .children(self.results_bar(cx))
             .child(
                 actions
                     .flex_wrap()
@@ -1347,7 +1251,7 @@ impl Axio {
                     .key_context(
                         match (
                             self.project().review,
-                            self.find == Some(find::Surface::Document),
+                            self.find.surface == Some(find::Surface::Document),
                         ) {
                             (false, false) => "FileEditor",
                             (false, true) => "FileEditor DocumentFind",
@@ -1463,8 +1367,8 @@ impl Render for Axio {
             self.editor.prompt_height()
         };
         let mut rows = Rows {
-            find: self.find.is_some(),
-            replace: self.replacement.is_some(),
+            find: self.find.surface.is_some(),
+            replace: self.find.replacement.is_some(),
             tools: self.manage && self.index != 0,
             queue: self.index != 0 && !self.work().expanded && self.queue_row(),
             pictures: self.index != 0
@@ -1511,7 +1415,7 @@ impl Render for Axio {
             prompt,
             self.terminal_height,
         );
-        if self.work().panel && self.output.is_none() {
+        if self.work().panel && self.find.output.is_none() {
             self.resize_terminals(area, term_height, terminal_cell(cx, scale));
         }
         let p = self.project();
@@ -1710,132 +1614,8 @@ impl Render for Axio {
             .border_color(BORDER_SUBTLE)
             .when(open.is_some(), |s| s.key_context("Page"))
             .child(head)
-            .when_some(self.find, |s, surface| {
-                let name = match surface {
-                    find::Surface::Document if p.review => "Review",
-                    find::Surface::Document => "File",
-                    find::Surface::Terminal => "Output",
-                    _ if self.find_pages().is_some() && self.page_find.indexed() => "All pages",
-                    _ if self.find_pages().is_some() => "This page",
-                    _ => "Conversation",
-                };
-                let document = surface == find::Surface::Document;
-                let short = area < px(if document { 770. } else { 560. }) * scale;
-                let tight = document && area < px(430.) * scale;
-                let controls = row()
-                    .h(fit.row)
-                    .flex_shrink_0()
-                    .px(px(if tight { 6. } else { 10. }))
-                    .gap(px(if tight { 3. } else { 6. }))
-                    .bg(SURFACE_RAISED)
-                    .when(document, |r| r.key_context("DocumentFind"))
-                    .when(!tight, |r| r.child(muted(name)))
-                    .child(
-                        div()
-                            .key_context(if surface == find::Surface::Terminal {
-                                "FindBar TerminalFind"
-                            } else {
-                                "FindBar"
-                            })
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(30.))
-                            .child(self.find_box.view.clone()),
-                    )
-                    .when(document, |r| {
-                        search_filters(r, self.document_search, short, cx)
-                    })
-                    .child(
-                        muted(if tight {
-                            self.find_count.replace(" of ", "/")
-                        } else {
-                            self.find_count.clone()
-                        })
-                        .id("find-count")
-                        .role(Role::Status)
-                        .aria_label(self.find_count.clone())
-                        .flex_shrink_0(),
-                    )
-                    .when(document && !p.review && self.replacement.is_none(), |s| {
-                        s.child(
-                            button("show-replace", "", Icon::Pen, Command::ShowReplace, cx)
-                                .when(tight, |b| b.px(px(3.)))
-                                .aria_label("Find and replace in file"),
-                        )
-                    })
-                    .child(
-                        button(
-                            "find-prev",
-                            if short { "" } else { "Previous" },
-                            Icon::Up,
-                            Command::FindPrevious,
-                            cx,
-                        )
-                        .when(tight, |b| b.px(px(3.)))
-                        .aria_label("Previous match"),
-                    )
-                    .child(
-                        button(
-                            "find-next",
-                            if short { "" } else { "Next" },
-                            Icon::Down,
-                            Command::FindNext,
-                            cx,
-                        )
-                        .when(tight, |b| b.px(px(3.)))
-                        .aria_label("Next match"),
-                    )
-                    .child(
-                        button(
-                            "find-close",
-                            if short { "" } else { "Done" },
-                            Icon::Close,
-                            Command::CloseFind,
-                            cx,
-                        )
-                        .when(tight, |b| b.px(px(3.)))
-                        .aria_label("Close Find"),
-                    );
-                #[cfg(feature = "navigation-trial")]
-                let controls = controls.when(document, |r| {
-                    r.on_children_prepainted(move |items, w, _| {
-                        runner::measure_find(items, usize::from(!tight), w)
-                    })
-                });
-                s.child(controls)
-            })
-            .when_some(self.replacement.as_ref(), |s, field| {
-                s.child(
-                    row()
-                        .h(fit.row)
-                        .flex_shrink_0()
-                        .px(px(10.))
-                        .gap(px(6.))
-                        .bg(SURFACE_RAISED)
-                        .child(
-                            div()
-                                .key_context("ReplaceBar DocumentFind")
-                                .flex_1()
-                                .min_w_0()
-                                .h(px(30.))
-                                .child(field.view.clone()),
-                        )
-                        .child(button(
-                            "replace",
-                            "Replace",
-                            Icon::Pen,
-                            Command::ReplaceOne,
-                            cx,
-                        ))
-                        .child(button(
-                            "replace-all",
-                            "Replace all",
-                            Icon::Pen,
-                            Command::ReplaceAll,
-                            cx,
-                        )),
-                )
-            })
+            .children(self.find_bar(area, fit.row, cx))
+            .children(self.replace_bar(fit.row, cx))
             .when(self.manage && self.index != 0, |s| s.child(tools))
             .when_some(self.picker.as_ref(), |d, picker| {
                 d.child(self.picker_panel(picker, cx))
@@ -1859,7 +1639,7 @@ impl Render for Axio {
                 cx.listener(|app, _: &$action, window, cx| app.act(Command::$cmd, window, cx))
             };
         }
-        question::followed(row())
+        areas::hear(question::followed(row()), cx)
             .size_full()
             .key_context("Axio")
             // The editor can own keyboard focus while the pointer is over the grid.
@@ -1928,7 +1708,6 @@ impl Render for Axio {
             .on_action(handle!(QuickOpen, QuickOpen))
             .on_action(handle!(SwitchWorktree, SwitchWorktree))
             .on_action(handle!(InsertPath, InsertPath))
-            .on_action(handle!(ProjectSearch, ProjectSearch))
             .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
                 app.request_replace(window, cx);
             }))
@@ -1937,8 +1716,6 @@ impl Render for Axio {
                     app.act(panel.review(), window, cx);
                 }
             }))
-            .on_action(handle!(NextResult, NextResult))
-            .on_action(handle!(PreviousResult, PreviousResult))
             .on_action(handle!(Commands, Commands))
             .on_action(handle!(Settings, Settings))
             .on_action(handle!(Shortcuts, Shortcuts))
@@ -1985,15 +1762,6 @@ impl Render for Axio {
                     app.act(Command::RemoveFollowUp(item), window, cx);
                 }
             }))
-            .on_action(handle!(ShowFind, ShowFind))
-            .on_action(handle!(MatchCase, MatchCase))
-            .on_action(handle!(WholeWord, WholeWord))
-            .on_action(handle!(FindSelection, FindSelection))
-            .on_action(handle!(ShowReplace, ShowReplace))
-            .on_action(handle!(ReplaceOne, ReplaceOne))
-            .on_action(handle!(FindNext, FindNext))
-            .on_action(handle!(FindPrevious, FindPrevious))
-            .on_action(handle!(CloseFind, CloseFind))
             .on_action(handle!(StartChat, NewChat))
             .on_action(handle!(CancelField, CancelField))
             .on_action(handle!(AskAgent, Ask))
@@ -2350,7 +2118,7 @@ impl Axio {
                 .truncate(),
             )
             .child(div().flex_1());
-        if let Some(reader) = &self.output {
+        if let Some(reader) = &self.find.output {
             let controls = row();
             #[cfg(feature = "navigation-trial")]
             let controls = controls.on_children_prepainted(runner::snapshot_controls);
@@ -2383,14 +2151,14 @@ impl Axio {
                             "refresh-output",
                             "Refresh",
                             Icon::Reload,
-                            Command::FindOutput,
+                            Command::Find(find::Command::Output),
                             cx,
                         ))
                         .child(button(
                             "live-output",
                             "Back to shell",
                             Icon::Terminal,
-                            Command::CloseFind,
+                            Command::Find(find::Command::Close),
                             cx,
                         )),
                 )
@@ -2414,7 +2182,7 @@ impl Axio {
                     "find-output",
                     if compact { "" } else { "Find" },
                     Icon::Search,
-                    Command::FindOutput,
+                    Command::Find(find::Command::Output),
                     cx,
                 )
                 .aria_label("Find and copy terminal output"),
@@ -2458,7 +2226,9 @@ impl Axio {
         let cell = terminal_cell(cx, self.text_size.factor());
         let origin = self.grid_origin.clone();
         let live = move |app: &Axio| {
-            app.work().panel && app.output.is_none() && app.work().terminals.current() == Some(id)
+            app.work().panel
+                && app.find.output.is_none()
+                && app.work().terminals.current() == Some(id)
         };
         let app = cx.weak_entity();
         let focus = self.terminal_focus.clone();
@@ -2645,7 +2415,7 @@ impl Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &SelectAll, window, cx| {
-                app.act(Command::SelectOutput, window, cx)
+                app.act(Command::Find(find::Command::SelectOutput), window, cx)
             }))
             .on_action(cx.listener(|app, _: &Paste, window, cx| {
                 let Some(t) = app.work().shell() else {

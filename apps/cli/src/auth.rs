@@ -11,53 +11,23 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use axio_key_entry::{
+    Edited, Failure, NO_DATA, NOT_SAVED, TIMED_OUT, UNKNOWN, checked, edit, find, timeout, too_long,
+};
+use axio_protocol::provider::{self, KEY_LIMIT as MAX_KEY, PROVIDERS, Provider};
 use axio_runtime::places::Places;
-use axio_term::{Decoder, Event, KeyCode, Modifiers, Terminal};
+use axio_term::{Decoder, Event, Terminal};
 
 use crate::saved::Store;
 use crate::{print, report};
 
 mod chatgpt;
-mod entry;
-
-pub(crate) use entry::{Entry, Progress};
-
-/// Longer than any provider's key, short enough to refuse a stray file.
-const MAX_KEY: usize = 4096;
-/// How long the terminal prompt waits for the key.
-const TIMEOUT: Duration = Duration::from_secs(300);
 
 const USAGE: &str = "Usage: axio auth set PROVIDER [--stdin] | axio auth list | \
                      axio auth remove PROVIDER | axio auth login chatgpt [--new | NUMBER] | \
                      axio auth logout chatgpt [NUMBER] | axio auth storage chatgpt [file | keychain] (macOS). \
                      Key providers are openai, anthropic and opencode-go. \
                      A key is never an argument.";
-
-struct Provider {
-    id: &'static str,
-    name: &'static str,
-    variable: &'static str,
-}
-
-const PROVIDERS: [Provider; 3] = [
-    Provider {
-        id: "openai",
-        name: "OpenAI",
-        variable: "OPENAI_API_KEY",
-    },
-    Provider {
-        id: "anthropic",
-        name: "Anthropic",
-        variable: "ANTHROPIC_API_KEY",
-    },
-    Provider {
-        id: "opencode-go",
-        name: "OpenCode Go",
-        variable: "OPENCODE_GO_API_KEY",
-    },
-];
-
-type Failure = (u8, &'static str);
 
 pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     let args: Vec<OsString> = args.collect();
@@ -70,23 +40,13 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
         ["set", provider] => set(provider, false),
         ["set", provider, "--stdin"] | ["set", "--stdin", provider] => set(provider, true),
         ["list"] => list(),
-        ["login", "chatgpt", rest @ ..] => chatgpt::run(true, rest),
-        ["logout", "chatgpt", rest @ ..] => chatgpt::run(false, rest),
-        ["storage", "chatgpt", rest @ ..] => chatgpt::storage(rest),
+        ["login", provider::CHATGPT, rest @ ..] => chatgpt::run(true, rest),
+        ["logout", provider::CHATGPT, rest @ ..] => chatgpt::run(false, rest),
+        ["storage", provider::CHATGPT, rest @ ..] => chatgpt::storage(rest),
         ["remove", provider] => remove(provider),
         // Never echo the arguments: a mistaken one may be a key.
         _ => report(2, &crate::launcher::hint(USAGE)),
     }
-}
-
-const UNKNOWN: &str = "Unknown provider. Choose openai, anthropic or opencode-go.";
-const NO_DATA: &str = "Could not find the data folder. Set HOME, or AXIO_DIR to an absolute path.";
-const NOT_SAVED: &str = "Could not save the key.";
-const TIMED_OUT: &str = "No key was entered in time. Nothing was saved.";
-
-/// The built-in provider named `id`. Custom endpoints have no saved key.
-fn find(id: &str) -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|provider| provider.id == id)
 }
 
 /// The provider named `id`. An unknown name is not repeated, since it
@@ -215,42 +175,6 @@ fn read_piped(input: impl Read) -> Result<String, Failure> {
     checked(bytes)
 }
 
-fn too_long() -> Failure {
-    (2, "The key exceeds 4096 bytes.")
-}
-
-/// The key in `bytes`, without surrounding whitespace, if it is one line
-/// of visible ASCII text.
-fn checked(bytes: Vec<u8>) -> Result<String, Failure> {
-    let key = String::from_utf8(bytes).map_err(|_| (2, "Expected a UTF-8 key."))?;
-    let key = key.trim();
-    if key.len() > MAX_KEY {
-        return Err(too_long());
-    }
-    if key.is_empty() {
-        return Err((2, "Expected a key."));
-    }
-    if key.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err((2, "A key is one line without spaces or control characters."));
-    }
-    if !key.is_ascii() {
-        return Err((2, "Expected a visible ASCII key."));
-    }
-    Ok(key.to_owned())
-}
-
-/// Development builds can shorten the wait, so tests can reach it.
-fn timeout() -> Duration {
-    #[cfg(debug_assertions)]
-    if let Some(millis) = std::env::var("AXIO_DEV_AUTH_TIMEOUT_MS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-    {
-        return Duration::from_millis(millis);
-    }
-    TIMEOUT
-}
-
 /// Asks for the key in raw mode, so nothing typed is echoed. The terminal
 /// is restored on every return, and by [`Terminal`]'s own handlers on a
 /// signal or panic.
@@ -332,57 +256,6 @@ fn entry(
     }
 }
 
-/// What one event did to a key being entered.
-enum Edited {
-    Pending,
-    Cancelled,
-    /// Enter was pressed or the key grew too long. The key is taken.
-    Entered(Result<String, Failure>),
-}
-
-/// Applies a key press or paste to `key`. Enter checks the key; Esc,
-/// Ctrl+C and Ctrl+D on an empty key cancel; Ctrl+U clears it.
-fn edit(key: &mut String, event: Event) -> Edited {
-    match event {
-        // Whitespace around a pasted key is trimmed later, so allow for
-        // a line ending before refusing.
-        Event::Paste(text) if key.len() + text.len() > MAX_KEY + 2 => {
-            key.clear();
-            return Edited::Entered(Err(too_long()));
-        }
-        Event::Paste(text) => key.push_str(&text),
-        Event::Key(pressed) => {
-            let ctrl = pressed.mods.contains(Modifiers::CTRL);
-            match pressed.code {
-                KeyCode::Escape => return Edited::Cancelled,
-                KeyCode::Char('c') if ctrl => return Edited::Cancelled,
-                KeyCode::Char('d') if ctrl && key.is_empty() => return Edited::Cancelled,
-                KeyCode::Char('u') if ctrl => key.clear(),
-                KeyCode::Enter => {
-                    return Edited::Entered(checked(std::mem::take(key).into_bytes()));
-                }
-                KeyCode::Backspace => {
-                    key.pop();
-                }
-                KeyCode::Char(c) if pressed.mods.without(Modifiers::SHIFT).is_empty() => {
-                    key.push(c);
-                }
-                _ => {}
-            }
-        }
-        Event::Focus(_)
-        | Event::Resize(_)
-        | Event::Reply(_)
-        | Event::WheelUp
-        | Event::WheelDown => {}
-    }
-    if key.len() > MAX_KEY + 2 {
-        key.clear();
-        return Edited::Entered(Err(too_long()));
-    }
-    Edited::Pending
-}
-
 /// Passes standard input on until it ends. The thread stays blocked in a
 /// read after the prompt returns; the process exits soon after.
 fn read_input(sender: &Sender<Option<Vec<u8>>>) {
@@ -401,4 +274,16 @@ fn read_input(sender: &Sender<Option<Vec<u8>>>) {
         }
     }
     let _ = sender.send(None);
+}
+
+#[test]
+fn desktop_key_providers_keep_their_names_and_variables() {
+    assert_eq!(
+        PROVIDERS.map(|p| (p.id, p.name, p.variable)),
+        [
+            ("openai", "OpenAI", "OPENAI_API_KEY"),
+            ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
+            ("opencode-go", "OpenCode Go", "OPENCODE_GO_API_KEY"),
+        ]
+    );
 }

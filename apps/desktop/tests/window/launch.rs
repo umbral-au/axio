@@ -54,7 +54,8 @@ async fn review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Commands, w, cx);
-            app.field.set(command, 8, command.len(), "", cx);
+            app.field
+                .set(command, (8, "Search commands"), command.len(), "", cx);
             app.update_picker(0, w, cx);
             let p = app.picker.as_ref().unwrap();
             assert!(
@@ -256,7 +257,8 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.field.text(), "fix-the-tide-table-4");
-            app.field.set("shore-main", 27, 10, "", cx);
+            app.field
+                .set("shore-main", (27, "New branch name"), 10, "", cx);
             app.choose(w, cx);
         })
         .unwrap();
@@ -268,7 +270,8 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
     kept(handle, cx);
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("high-tide", 27, 9, "", cx);
+            app.field
+                .set("high-tide", (27, "New branch name"), 9, "", cx);
             app.choose(w, cx);
         })
         .unwrap();

@@ -63,27 +63,32 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             "apps/desktop/dictation/", "apps/desktop/src/Conversation.swift",
             "apps/desktop/src/LocalSpeech.swift", "apps/desktop/src/conversation.rs",
             "apps/desktop/src/dictate.rs", "apps/desktop/src/dictation_key.rs",
-            "apps/desktop/src/drafts/speech.rs", "apps/desktop/src/local/", "apps/desktop/src/speech.rs",
+            "apps/desktop/src/storage/speech.rs", "apps/desktop/src/local/", "apps/desktop/src/speech.rs",
             "apps/desktop/src/speech_model.rs", "apps/desktop/src/ui/conversation.rs",
             "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/voice.rs", "apps/desktop/src/writing.rs",
             "apps/desktop/tests/ConversationTrial.swift", "apps/desktop/tests/SpeechTrial.swift",
-            "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py")
+            "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py",
+            "apps/desktop/tests/window/voice_settings.rs")
 # These need a Mac before the merge whatever changes in them, except tests: each
 # system does them in its own way, or the release depends on them. A path covers
 # everything that starts with it. test_sources.py finds files that delete,
 # overwrite, start or end something and holds those that a Mac can check later.
 RISKY = {
     "sign-in and keys": (
-        "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
-        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",
-        "apps/cli/src/saved.rs",
+        "crates/axio-protocol/src/provider.rs",
+        "crates/axio-protocol/src/words.rs",
+        "crates/axio-protocol/src/token.rs",
+        "crates/axio-providers/src/credentials", "crates/axio-providers/src/provider/chatgpt/",
+        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/tui/src/key_entry", "crates/axio-key-entry/src/", "crates/axio-engine/src/redact",
+        "crates/axio-engine/src/saved.rs",
     ),
     "starting and stopping processes": (
-        "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
-        "crates/axio-runtime/src/process/", "crates/axio-runtime/src/shell/",
+        "crates/axio-protocol/src/tool.rs",
+        "crates/axio-runtime/src/background/", "crates/axio-io/src/cancel.rs",
+        "crates/axio-io/src/process/", "crates/axio-runtime/src/shell/",
         "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",
         "apps/desktop/src/shell", "apps/desktop/src/terminal",
-        "apps/desktop/src/work/terminals.rs", "apps/cli/src/interactive/external.rs", "apps/cli/src/interrupt",
+        "apps/desktop/src/work/terminals.rs", "apps/tui/src/external.rs", "apps/cli/src/interrupt",
     ),
     "moving to the Trash": ("apps/desktop/src/changes/worktrees/trash.rs",),
     "the release": (
@@ -103,7 +108,7 @@ MANIFESTS = {"Cargo.lock", "Cargo.toml"}
 # Everything else, such as a manifest, a lockfile or a new folder, is unknown.
 KNOWN = (".github/", "AGENTS.md", "crates/", "apps/desktop/Nocturne/", "apps/desktop/dictation/src/",
          "apps/desktop/dictation/tests/", "apps/desktop/src/", "apps/desktop/tests/", "docs/", "scripts/",
-         "apps/cli/src/", "apps/cli/tests/")
+         "apps/cli/src/", "apps/cli/tests/", "apps/tui/src/")
 # The label that asks for every check. No label can ask for fewer.
 FULL = "full"
 
@@ -124,7 +129,7 @@ RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py",
 GUIDE_TESTS = {".github/ci/test_public_docs.py", ".github/ci/test_install.py",
                ".github/ci/test_references.py", ".github/ci/references.py"}
 # This writes Markdown of its own into a scratch folder and reads only that.
-MADE_UP = {"apps/desktop/tests/window/trials.py"}
+MADE_UP = {"apps/desktop/tests/window/trials/reopen.py"}
 
 
 def parse(raw):
@@ -273,7 +278,7 @@ def read_by_desktop(base, cwd):
     for commit in (base, "HEAD"):
         listed = git(cwd, "ls-tree", "-r", "-z", "--name-only", commit)
         run = subprocess.run(["git", "grep", "-Iz", "--no-color", "-F", "-e", "../", commit, "--",
-                              "apps/desktop", ":!*.md"], cwd=cwd, capture_output=True)
+                              ":!*.md"], cwd=cwd, capture_output=True)
         # Git reports 1 when no file matches.
         if run.returncode > 1:
             run.check_returncode()

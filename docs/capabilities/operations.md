@@ -229,11 +229,11 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `crates/axio-anthropic/src/tests.rs` run
   `a_split_at_every_byte_boundary_reports_the_same_events`.
   Statement 4 is partly met. The transport tests in
-  `crates/axio-runtime/src/tests.rs` cover chunked HTTP, private-authority
+  `crates/axio-io/src/tests.rs` cover chunked HTTP, private-authority
   TLS and stalls. Separate loopback fixtures in `apps/cli/tests/cli.rs` and
   `apps/cli/tests/cli/endpoints.rs` exercise Responses, Messages and Chat
   Completions. Coverage of every format over both transports remains
-  open. · **Docs.** [Offline Responses codec](../architecture.md#offline-responses-codec)
+  open. · **Docs.** [Offline Responses codec](../architecture/providers.md#offline-responses-codec)
 
 ## OPS-006 · Terminal end-to-end suite
 
@@ -259,7 +259,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on`.
   The console check `interrupt_terminal_without_another_key_or_mode_change`
   in `apps/cli/src/interrupt/stdio.rs` exercises a test child. The full release
-  suite across platforms and retry reporting remain planned. · **Docs.** [Verification](../architecture.md#verification)
+  suite across platforms and retry reporting remain planned. · **Docs.** [Verification](../architecture/operations.md#verification)
 
 ## OPS-007 · Golden replay fixtures
 
@@ -318,7 +318,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   2. Scheduled runs report crashes, hangs and memory growth.
   3. Every crash found becomes a regression test.
 - **Verification.** Unit test; manual check of scheduled runs.
-- **Stage.** 03 · **Status.** Planned · **Docs.** [Offline Responses codec](../architecture.md#offline-responses-codec)
+- **Stage.** 03 · **Status.** Planned · **Docs.** [Offline Responses codec](../architecture/providers.md#offline-responses-codec)
 
 ## OPS-010 · Formal models of recovery
 
@@ -415,11 +415,11 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   jitter share its caller supplies, with no I/O and no clock of its own,
   and `retry_after` reads a hint against a clock it is given.
   Continuation and resume have no planner yet. Evidence: in
-  `crates/axio-runtime/src/provider/retry/tests.rs`,
+  `crates/axio-providers/src/provider/retry/tests.rs`,
   `every_failure_has_one_decision`, `the_same_inputs_give_the_same_plan`
   and `retry_after_reads_an_http_date_against_the_clock` · **Docs.**
   [Execution model](../target-architecture.md#execution-model),
-  [Responses provider](../architecture.md#responses-provider)
+  [Responses provider](../architecture/providers.md#responses-provider)
 
 ## OPS-016 · Launch budget
 
@@ -1006,4 +1006,4 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `test_a_missing_anthropic_key_is_reported_and_the_go_key_is_not_needed` and
   `test_a_past_fix_is_found_and_fixed_at_its_estimated_cost` ·
   **Docs.** [Live checks](../../CONTRIBUTING.md#live-checks),
-  [design](../architecture.md#live-checks)
+  [design](../architecture/operations.md#live-checks)

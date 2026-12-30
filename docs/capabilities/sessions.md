@@ -110,7 +110,7 @@ Compaction content and the model's view of history are shared with
   `each_step_is_committed_before_the_next_starts_and_before_tools_run`).
   `axio ask` and the interactive session record every turn (`apps/cli/tests/cli.rs`
   `the_run_is_recorded_as_a_session_in_the_data_folder`).
-  · **Docs.** [Session log](../architecture.md#session-log)
+  · **Docs.** [Session log](../architecture/sessions.md#session-log)
 
 ## SES-002 · Crash-safe session opening
 
@@ -138,7 +138,7 @@ Compaction content and the model's view of history are shared with
   (`a_torn_final_record_is_removed_at_every_byte_offset`,
   `damage_before_the_tail_is_reported_and_changes_nothing`,
   `a_fault_at_every_write_and_byte_leaves_exactly_the_written_records`).
-  · **Docs.** [Session log](../architecture.md#session-log)
+  · **Docs.** [Session log](../architecture/sessions.md#session-log)
 
 ## SES-003 · One writer per session
 
@@ -162,7 +162,7 @@ Compaction content and the model's view of history are shared with
   in `apps/cli/tests/cli/interactive/resume.rs`). Showing the lock owner's
   process id and branching from a second process remain open.
   Evidence: `crates/axio-runtime/src/session/tests.rs` (`a_second_writer_is_refused_until_the_first_is_dropped`).
-  · **Docs.** [Session log](../architecture.md#session-log)
+  · **Docs.** [Session log](../architecture/sessions.md#session-log)
 
 ## SES-004 · Private, link-safe storage
 
@@ -192,7 +192,7 @@ Compaction content and the model's view of history are shared with
   Evidence: `crates/axio-runtime/src/session/tests.rs`
   (`storage_is_private_and_refuses_symbolic_links`,
   `the_store_is_refused_in_a_data_folder_that_others_can_write`).
-  · **Docs.** [Session log](../architecture.md#session-log)
+  · **Docs.** [Session log](../architecture/sessions.md#session-log)
 
 ## SES-005 · Large bodies stored as blobs
 
@@ -244,7 +244,7 @@ Compaction content and the model's view of history are shared with
   the reads before it (`crates/axio-runtime/src/session/tests/reads.rs`
   `an_older_log_resumes_with_nothing_read`,
   `a_file_call_an_older_axio_recorded_forgets_the_reads_before_it`).
-  · **Docs.** [Session log](../architecture.md#session-log)
+  · **Docs.** [Session log](../architecture/sessions.md#session-log)
 
 ## SES-007 · Session format upgrades
 
@@ -386,7 +386,7 @@ Compaction content and the model's view of history are shared with
   written before these records existed continues with nothing read
   (`apps/cli/tests/cli/resume.rs` `an_older_log_continues_with_nothing_read`). ·
   **Docs.** [Resume on launch](../interaction.md#sessions-in-the-interface),
-  [Resuming and branching](../architecture.md#resuming-and-branching)
+  [Resuming and branching](../architecture/sessions.md#resuming-and-branching)
 
 ## SES-013 · Session picker and resume
 
@@ -418,7 +418,7 @@ Compaction content and the model's view of history are shared with
   `a_session_open_elsewhere_is_marked_and_listing_leaves_it_open`,
   `a_newer_format_and_damage_are_reported`,
   `each_log_is_read_only_up_to_a_bound`),
-  `apps/cli/src/interactive/sessions/tests.rs` and
+  `apps/tui/src/sessions/tests.rs` and
   `apps/cli/tests/cli/interactive/resume.rs`
   (`resume_lists_this_folders_sessions_and_continues_the_chosen_one`,
   `the_picker_shows_no_sessions_one_in_use_and_a_newer_format_and_esc_keeps_the_session`,
@@ -447,7 +447,7 @@ Compaction content and the model's view of history are shared with
   (`a_session_is_named_by_id_unique_prefix_or_path`) and
   `crates/axio-runtime/src/session/tests/history.rs`
   (`an_id_prefix_names_its_sessions`,
-  `a_chosen_id_is_used_only_when_it_is_free`). · **Docs.** [Resuming and branching](../architecture.md#resuming-and-branching)
+  `a_chosen_id_is_used_only_when_it_is_free`). · **Docs.** [Resuming and branching](../architecture/sessions.md#resuming-and-branching)
 
 ## SES-015 · Session bound to its working directory
 
@@ -707,7 +707,7 @@ Compaction content and the model's view of history are shared with
   `select_saved_sessions_by_fingerprint_is_exact_bounded_and_folder_scoped`,
   `sessions_json_is_one_object_per_session`,
   `sessions_says_when_this_folder_has_none_and_refuses_bad_options`) ·
-  **Docs.** [Listing and export](../architecture.md#listing-and-export),
+  **Docs.** [Listing and export](../architecture/sessions.md#listing-and-export),
   [Performance targets](../performance.md#targets-for-the-agent)
 
 ## SES-027 · List live sessions
@@ -835,7 +835,7 @@ Compaction content and the model's view of history are shared with
   Statement 1 also holds after the session is resumed
   (`apps/cli/tests/cli/interactive/resume.rs`
   `a_compacted_session_continues_from_its_summary`) ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## SES-033 · Compact on request
 
@@ -862,7 +862,7 @@ Compaction content and the model's view of history are shared with
   `compact_refuses_a_summary_no_smaller_than_what_it_replaces`;
   `apps/cli/tests/cli/interactive/resume.rs`
   `a_resumed_session_compacts_before_its_next_prompt` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## SES-034 · Recent turns kept at safe cut points
 
@@ -892,7 +892,7 @@ Compaction content and the model's view of history are shared with
   `a_turn_larger_than_the_budget_is_compacted_in_parts`;
   `apps/cli/tests/cli/compaction.rs`
   `a_long_turn_keeps_its_latest_reads_and_its_plan_across_compaction` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## SES-035 · Compaction that keeps history
 
@@ -917,7 +917,7 @@ Compaction content and the model's view of history are shared with
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`;
   `apps/cli/tests/cli/interactive/resume.rs`
   `branching_before_a_compaction_rebuilds_the_conversation_from_the_log` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## SES-036 · Retrievable compacted records
 
@@ -1086,8 +1086,8 @@ Compaction content and the model's view of history are shared with
   `session_output_omits_saved_keys_and_custom_endpoint_values`,
   `a_full_export_shows_calls_with_credentials_redacted`,
   `export_chooses_the_latest_session_here_or_refuses`,
-  `export_to_a_file_never_replaces_one`) and `apps/cli/src/redact/tests.rs` ·
-  **Docs.** [Listing and export](../architecture.md#listing-and-export),
+  `export_to_a_file_never_replaces_one`) and `crates/axio-engine/src/redact/tests.rs` ·
+  **Docs.** [Listing and export](../architecture/sessions.md#listing-and-export),
   [Roadmap 06](../roadmap.md#06--sessions)
 
 ## SES-045 · Raw export and import

@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 async fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, typed: &str, label: &str) {
     handle
         .update(cx, |app, w, cx| {
-            app.field.set(typed, 34, typed.len(), "", cx);
+            app.field
+                .set(typed, (34, "What new worktrees get"), typed.len(), "", cx);
             app.update_picker(0, w, cx);
             let list = app.picker.as_ref().unwrap();
             let shown = list.matches.first().map(|&i| list.entries[i].label.clone());

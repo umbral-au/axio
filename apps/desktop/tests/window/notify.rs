@@ -3,6 +3,7 @@
 use super::access::until;
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle};
+use crate::find;
 use crate::notify::{Kind, Permission};
 use crate::picker::Filter;
 use crate::saved::Part;
@@ -22,7 +23,7 @@ const BUSY: [Busy; 3] = [
         "typing in a list",
         |app, w, cx| {
             app.act(Command::QuickOpen, w, cx);
-            app.field.set("tide", 0, 4, "", cx);
+            app.field.set("tide", (0, "Draft"), 4, "", cx);
         },
         |app| app.picker.is_some() && app.field.text() == "tide",
         |app, w, cx| app.act(Command::CancelField, w, cx),
@@ -33,13 +34,13 @@ const BUSY: [Busy; 3] = [
             // An empty chat has nothing to search.
             let words = vec![Part::Question("High tide".into())];
             app.project_mut().chat_mut().transcript = Some(words);
-            app.act(Command::ShowFind, w, cx);
-            app.find_box.set("tide", 6, 4, "", cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
+            app.find.field.set("tide", (6, "Find"), 4, "", cx);
         },
-        |app| app.find.is_some() && app.find_box.text() == "tide",
+        |app| app.find.surface.is_some() && app.find.field.text() == "tide",
         |app, w, cx| {
             app.project_mut().chat_mut().transcript = None;
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
         },
     ),
     (
@@ -128,14 +129,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, cx| {
             assert!(!app.notice.offers, "the offer took the place of the news");
             app.notice.settle();
-            app.editor.set("reef", 3, 4, "hold", cx);
+            app.editor.set("reef", (3, "Agent prompt"), 4, "hold", cx);
         })
         .unwrap();
     draw(handle, cx);
     handle
         .update(cx, |app, _, cx| {
             assert!(!app.notice.offers, "the next key would clear the offer");
-            app.editor.set("", 3, 0, "hold", cx);
+            app.editor.set("", (3, "Agent prompt"), 0, "hold", cx);
         })
         .unwrap();
     draw(handle, cx);
@@ -248,7 +249,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // An open list stays as it is, and the click is not kept for later.
     act(handle, cx, Command::ActivityFilter(Filter::Review));
     handle
-        .update(cx, |app, _, cx| app.field.set("tide", 0, 4, "", cx))
+        .update(cx, |app, _, cx| {
+            app.field.set("tide", (0, "Draft"), 4, "", cx)
+        })
         .unwrap();
     click(cx, "axio-1-1");
     handle

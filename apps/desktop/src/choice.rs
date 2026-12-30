@@ -1,16 +1,17 @@
 //! The model and reasoning level of one chat, and what its next turn will
 //! use. The bundled CLI lists both from local settings and its bundled
 //! catalogue, so choosing never contacts a provider or starts a turn.
+use axio_protocol::{model, provider};
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
 
 /// The engine's levels, in increasing order.
-const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const LEVELS: [&str; 7] = model::LEVELS;
 /// The providers that accept an id their list lacks. ChatGPT and custom
 /// endpoints refuse one.
-const OPEN: [&str; 3] = ["openai", "anthropic", "opencode-go"];
+const OPEN: [&str; 3] = [provider::OPENAI, provider::ANTHROPIC, provider::GO];
 /// The provider that goes with a ChatGPT plan instead of a key.
-const PLAN: &str = "chatgpt";
+const PLAN: &str = provider::CHATGPT;
 const MODELS_ARGS: [&str; 2] = ["models", "--json"];
 const REASONING_ARGS: [&str; 4] = ["config", "get", "reasoning", "--json"];
 const LIST_BYTES: usize = 1024 * 1024;
@@ -147,7 +148,7 @@ pub fn searches(spec: &str) -> bool {
 }
 
 fn searches_with_a_key(spec: &str) -> bool {
-    matches!(provider(spec), "openai" | "anthropic")
+    matches!(provider(spec), provider::OPENAI | provider::ANTHROPIC)
 }
 
 impl Catalogue {
@@ -171,8 +172,10 @@ impl Catalogue {
                 _ => return Err(BAD),
             };
             let needs = match v["credentials"].as_str() {
-                Some("set" | "none") => None,
-                Some("missing") => Some(v["key_variable"].as_str().unwrap_or("Its key").into()),
+                Some(model::SET | model::NONE) => None,
+                Some(model::MISSING) => {
+                    Some(v["key_variable"].as_str().unwrap_or("Its key").into())
+                }
                 _ => return Err(BAD),
             };
             let aliases = v["aliases"]
@@ -398,7 +401,10 @@ impl Plan {
                 "{why} Choose another model or switch web search off."
             ));
         }
-        self.detail += "\nWeb search: on, at most 5 searches for this message";
+        self.detail += &format!(
+            "\nWeb search: on, at most {} searches for this message",
+            model::SEARCHES
+        );
         if plan {
             self.detail += ". They use up your ChatGPT plan";
         }

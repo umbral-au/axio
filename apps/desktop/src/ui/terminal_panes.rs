@@ -75,7 +75,7 @@ impl Axio {
         };
         let current = move |app: &Axio| {
             app.work().panel
-                && app.output.is_none()
+                && app.find.output.is_none()
                 && app.work().terminals.pair() == Some(pair)
                 && app.work().terminals.partner() == Some(id)
         };

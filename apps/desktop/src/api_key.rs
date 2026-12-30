@@ -2,6 +2,8 @@
 //! line tool, which keeps it where `axio auth set` always has. Desktop never
 //! shows it, writes it down or puts it in a message.
 use super::*;
+use axio_protocol::provider::{self, KEY_LIMIT as LONGEST};
+pub use axio_protocol::provider::{PROVIDERS, Provider};
 use std::{
     io::{self, Write},
     process::{Command as Process, Stdio},
@@ -9,7 +11,6 @@ use std::{
 
 /// Shorter text on the clipboard is not a key.
 const SHORTEST: usize = 20;
-const LONGEST: usize = 4096;
 
 const STORE: &str = if cfg!(target_os = "macos") {
     "the macOS Keychain"
@@ -18,32 +19,6 @@ const STORE: &str = if cfg!(target_os = "macos") {
 } else {
     "a private, unencrypted file in its data folder"
 };
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Provider {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub variable: &'static str,
-}
-
-/// The providers whose key the command line tool can save.
-pub const PROVIDERS: [Provider; 3] = [
-    Provider {
-        id: "openai",
-        name: "OpenAI",
-        variable: "OPENAI_API_KEY",
-    },
-    Provider {
-        id: "anthropic",
-        name: "Anthropic",
-        variable: "ANTHROPIC_API_KEY",
-    },
-    Provider {
-        id: "opencode-go",
-        name: "OpenCode Go",
-        variable: "OPENCODE_GO_API_KEY",
-    },
-];
 
 pub fn provider(id: &str) -> Option<Provider> {
     PROVIDERS.into_iter().find(|p| p.id == id)
@@ -57,7 +32,13 @@ struct Found {
     variable: bool,
 }
 
-impl Provider {
+trait KeyDialog {
+    fn found(self, list: &str) -> Found;
+    fn detail(self, found: &Found, why: Option<&str>) -> String;
+    fn has_plan(self) -> bool;
+}
+
+impl KeyDialog for Provider {
     // Reads the line of `axio auth list` that names this provider.
     fn found(self, list: &str) -> Found {
         let state = list.lines().find_map(|line| {
@@ -102,7 +83,7 @@ impl Provider {
 
     // OpenAI's models also come with a ChatGPT plan.
     fn has_plan(self) -> bool {
-        self.id == "openai"
+        self.id == provider::OPENAI
     }
 }
 
@@ -316,12 +297,30 @@ mod tests {
     #[test]
     fn the_command_line_tool_knows_the_same_providers() {
         let auth = include_str!("../../cli/src/auth.rs");
+        let entry = include_str!("../../../crates/axio-key-entry/src/lib.rs");
+        let expected = [
+            ("openai", "OpenAI", "OPENAI_API_KEY"),
+            ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
+            ("opencode-go", "OpenCode Go", "OPENCODE_GO_API_KEY"),
+        ];
+        assert_eq!(PROVIDERS.map(|p| (p.id, p.name, p.variable)), expected);
+        for (id, _, variable) in expected {
+            let line = format!("{id:<10} available  {variable}");
+            assert_eq!(
+                provider(id).unwrap().found(&line),
+                Found {
+                    saved: Some(false),
+                    variable: true
+                }
+            );
+        }
         for p in PROVIDERS {
-            for text in [p.id, p.name, p.variable] {
-                assert!(auth.contains(&format!("\"{text}\"")), "{text}");
-            }
             assert_eq!(provider(p.id), Some(p));
         }
+        assert!(auth.contains("use axio_protocol::provider::"));
+        assert!(auth.contains("for provider in &PROVIDERS"));
+        assert!(entry.contains("use axio_protocol::provider::"));
+        assert!(entry.contains("PROVIDERS.iter().find("));
         assert_eq!(provider("chatgpt"), None);
     }
 

@@ -546,3 +546,45 @@ fn plan_notifications_still_require_an_ordered_terminal_event() {
         ))
     );
 }
+
+#[test]
+fn bounds_a_single_frame_even_without_data() {
+    let mut comment = vec![b':'; 256 * 1024];
+    assert_eq!(play([comment.as_slice()]).0, Err(Error::EarlyEof));
+    comment.push(b'\n');
+    assert_eq!(play([comment.as_slice()]).0, Err(Error::Limit));
+    assert_eq!(play([b": \xff\n".as_slice()]).0, Err(Error::Protocol));
+}
+
+#[test]
+fn a_pending_stop_precedes_a_comment_only_chunk() {
+    let (turn, cancel) = axio_core::turn();
+    let result = turn.run(
+        "prompt",
+        |_, stream| {
+            cancel.request();
+            assert_eq!(
+                Decoder::new().push(b": ping\n\n", stream),
+                Err(Error::Stopped(Stop::Cancelled))
+            );
+            Ok(())
+        },
+        |_| panic!("unexpected output"),
+    );
+    assert_eq!(result, Err(Stop::Cancelled));
+}
+
+#[test]
+fn bounds_the_response_id_at_256_bytes() {
+    let mut entries = events();
+    for size in [256, 257] {
+        entries[0]["response"]["id"] = json!("a".repeat(size));
+        entries[8]["response"]["id"] = json!("a".repeat(size));
+        let result = play([wire(&entries).as_slice()]).0;
+        if size == 256 {
+            assert!(result.is_ok());
+        } else {
+            assert_eq!(result, Err(Error::Protocol));
+        }
+    }
+}

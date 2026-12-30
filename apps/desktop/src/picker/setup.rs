@@ -375,9 +375,14 @@ impl SetUp {
         let actions = self.actions().into_iter();
         let mut picker = Picker {
             setting_up: true,
-            entries: actions
-                .map(|(label, hint, act)| Entry::new(label.into(), hint, Command::SetUpAct(act)))
-                .collect(),
+            rows: Rows {
+                entries: actions
+                    .map(|(label, hint, act)| {
+                        Entry::new(label.into(), hint, Command::SetUpAct(act))
+                    })
+                    .collect(),
+                ..Default::default()
+            },
             ..Picker::default()
         };
         picker.search("");
@@ -443,7 +448,10 @@ impl Axio {
         .detach();
         Picker {
             setup: Some(Chooser::default()),
-            loading: Some(token),
+            rows: Rows {
+                loading: Some(token),
+                ..Default::default()
+            },
             ..Picker::default()
         }
     }
@@ -500,7 +508,7 @@ impl Axio {
                                 chooser.chosen = chosen;
                                 chooser.damaged = false;
                             }
-                            app.field.set("", 34, 0, "", cx);
+                            app.field.set("", (34, "What new worktrees get"), 0, "", cx);
                             app.field.focus_text();
                         }
                     }
@@ -542,7 +550,13 @@ impl Axio {
         }
         if let Some(set_up) = &self.setting_up {
             let panel = set_up.panel();
-            self.show_choice(panel, "", 35, window, cx);
+            self.show_choice(
+                panel,
+                "",
+                (35, "Search choices for this set-up"),
+                window,
+                cx,
+            );
         }
         cx.notify();
     }

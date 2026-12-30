@@ -11,6 +11,7 @@ use axio_agents::{
     Access, Agent, Cause, Command, Driver, Line, Lines, Output, Picture, Prompt, Setup,
 };
 use axio_core::StopToken;
+use axio_protocol::status;
 use axio_runtime::process::{self, Dialogue, ERRORS_KEPT, InputError, Said, Strays};
 use axio_runtime::runs::{self, Mode, POLL, Run as Folder};
 use axio_runtime::session::{Cleanup, Delivery};
@@ -567,13 +568,13 @@ impl Turn {
         let state = match state {
             axio_agents::Delivery::Accepted => {
                 self.log.delivery(&sent.message, Delivery::Arrived);
-                "arrived"
+                status::ARRIVED
             }
             axio_agents::Delivery::Refused => {
                 self.log.delivery(&sent.message, Delivery::NotArrived);
-                "not_arrived"
+                status::NOT_ARRIVED
             }
-            axio_agents::Delivery::Unknown => "unknown",
+            axio_agents::Delivery::Unknown => status::UNKNOWN,
         };
         self.tell(&record::delivery(&sent.parcel, state));
     }
@@ -656,7 +657,10 @@ impl Turn {
     }
 
     fn unsent(&mut self, steer: u64) {
-        self.tell(&record::delivery(&Parcel::Steer(steer), "not_arrived"));
+        self.tell(&record::delivery(
+            &Parcel::Steer(steer),
+            status::NOT_ARRIVED,
+        ));
     }
 
     /// Ends the turn: tells what came of everything, ends the agent, and
@@ -672,12 +676,12 @@ impl Turn {
         }
         self.settle(matches!(over.cause, Cause::Interrupted | Cause::Unattended));
         for sent in std::mem::take(&mut self.sent) {
-            self.tell(&record::delivery(&sent.parcel, "unknown"));
+            self.tell(&record::delivery(&sent.parcel, status::UNKNOWN));
             self.settled |= sent.is_prompt();
         }
         if !self.settled {
             let parcel = Parcel::Message(self.folder.message().to_owned());
-            self.tell(&record::delivery(&parcel, "not_arrived"));
+            self.tell(&record::delivery(&parcel, status::NOT_ARRIVED));
         }
         // What cannot be looked for at all is named by nobody.
         while match self.folder.steer(self.steer) {
@@ -723,9 +727,9 @@ impl Turn {
             text: self.items.last(),
             session: self.log.id(),
             cleanup: match cleanup {
-                Cleanup::Complete => "complete",
-                Cleanup::Incomplete => "incomplete",
-                Cleanup::Unknown => "unknown",
+                Cleanup::Complete => status::COMPLETE,
+                Cleanup::Incomplete => status::INCOMPLETE,
+                Cleanup::Unknown => status::UNKNOWN,
             },
         }));
         if self.record.lost {

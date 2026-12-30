@@ -9,8 +9,7 @@
 use crate::{drafts, markdown};
 use std::{ops::Range, path::Path};
 
-#[path = "../../../cli/src/redact/token.rs"]
-pub(super) mod token;
+pub(super) use axio_protocol::token;
 
 #[cfg(test)]
 mod tests;

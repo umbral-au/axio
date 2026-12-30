@@ -71,18 +71,20 @@ impl Axio {
     /// Closes the page for a command that needs what it covers. Returns whether
     /// that is all the command does, because it would act on something the user
     /// could not see, or close a pane that only now is on screen again.
-    pub fn uncover(&mut self, cmd: &Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.page.is_none() || keeps_page(cmd, self.index) {
+    pub fn uncover(
+        &mut self,
+        rule: rules::OnPage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.page.is_none() || matches!(rule, rules::OnPage::Stays) {
             return false;
         }
         self.close_page(window, cx);
-        let dock = self.project().dock;
-        let pane = match cmd {
-            Command::Close | Command::Ask | Command::CloseFile => return true,
-            Command::Terminal if self.work().panel => keys::Region::Terminal,
-            Command::Files if dock == Some(Dock::Files) => keys::Region::Dock,
-            Command::Changes if dock == Some(Dock::Changes) => keys::Region::Dock,
-            _ => return false,
+        let pane = match rule {
+            rules::OnPage::Closes | rules::OnPage::Stays => return false,
+            rules::OnPage::Ends => return true,
+            rules::OnPage::Focuses(pane) => pane,
         };
         self.focus_region(pane, window, cx);
         true
@@ -91,13 +93,13 @@ impl Axio {
 
 // These change nothing in the main area, open a list above the page, or
 // close the page themselves once they have something to show.
-fn keeps_page(cmd: &Command, index: usize) -> bool {
+pub fn keeps_page(cmd: &Command, index: usize) -> bool {
     use Command::*;
     match cmd {
         // Folds the project whose chat is under the page.
         Project(i) => *i == index && *i != 0,
         ActivityList | ActivityFilter(_) | Commands | Settings | Shortcuts | QuickOpen
-        | ProjectSearch | RecentProjects | DictationWords => true,
+        | RecentProjects | DictationWords => true,
         Sidebar | Narrower | Wider | Search | CancelField | SearchSaved | SearchMessages
         | SavedPage(..) | LoadSaved | Archived | Step(_) | Region(_) => true,
         Dismiss | ToggleAttention | Notify(_) | ChooseNotifications | SavePreferences

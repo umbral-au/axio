@@ -2,7 +2,9 @@ use super::super::remove::tests::{Files, command, files, folder::Folder, git};
 use super::super::{list, remove, verify};
 use super::*;
 use crate::changes::inspect;
+use crate::changes::link::LOST;
 use std::fs;
+use std::path::PathBuf;
 
 /// Everything but Git's own link in the folder.
 fn own(folder: &Path) -> Files {

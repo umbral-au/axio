@@ -100,21 +100,43 @@ if [[ ${1:-} == --models ]]; then
     fi
     exit 0
 fi
-check_speech() {
-    local test
-    for test in SpeechTrial ConversationTrial; do
+native() {
+    local source=$1 name expected
+    name=${source##*/}
+    name=${name%.*}
+    if [[ $source == *.swift ]]; then
+        expected="$name passed."
         xcrun swiftc -target "$(uname -m)-apple-macosx26.0" -parse-as-library -warnings-as-errors \
-            src/LocalSpeech.swift src/Conversation.swift "tests/$test.swift" -o "$scratch/$test"
-        "$scratch/$test"
+            src/LocalSpeech.swift src/Conversation.swift "$source" -o "$scratch/$name" || return $?
+    else
+        expected="$name passed"
+        if [[ $name == Quit ]]; then expected="System Quit passed."; fi
+        xcrun clang -fobjc-arc -Wall -Werror -framework AppKit "$source" -o "$scratch/$name" || return $?
+    fi
+    "$scratch/$name" | tee "$scratch/native-output" || return $?
+    if ! grep -Fxq "$expected" "$scratch/native-output"; then
+        echo "Missing '$expected' from $source." >&2
+        return 1
+    fi
+}
+check_native() {
+    if [[ ! -f $1 ]]; then
+        echo "No native tests found for $1." >&2
+        exit 1
+    fi
+    local source
+    for source in "$@"; do
+        native "$source" || failed+=("native $source")
     done
+    if [[ $keep_going != 1 && ${#failed[@]} -gt 0 ]]; then finish; fi
 }
 if [[ ${1:-} == --speech ]]; then
     if [[ $(uname -s) != Darwin ]]; then
         echo "Use --voice-local to test the portable speech adapter." >&2
         exit 2
     fi
-    check_speech
-    exit 0
+    check_native tests/*Trial.swift
+    finish
 fi
 check cargo fmt --all -- --check
 lint() {
@@ -127,6 +149,9 @@ test_workspace() {
     # The skipped test needs a speech model, which no check downloads.
     check cargo test --no-fail-fast --locked --offline --workspace -- --include-ignored \
         --exact --skip a_short_hold_without_speech_gives_no_words
+    # The app shares these with the command, whose check uses another compiler.
+    # They need nothing of the speech engine, so it isn't built again.
+    check cargo test --no-fail-fast --locked --offline -p axio-files -p axio-git -p axio-protocol
 }
 # The window trials are linted here, where the dependencies are checked anyway.
 lint --features window-trial
@@ -160,19 +185,10 @@ if [[ $(uname -s) != Darwin ]]; then
 fi
 lint --features navigation-trial
 lint --features window-trial,voice-integrated
-appkit() {
-    xcrun clang -fobjc-arc -Wall -Werror -framework AppKit "tests/$1.m" -o "$scratch/$1" &&
-        "$scratch/$1"
-}
-quit() {
-    appkit Quit | grep -F 'System Quit passed.'
-}
-check appkit TextViewUndo
-check quit
-check appkit TextViewReview
-check appkit TranscriptView
+check_native tests/*.m
 # Only the Mac app is released, so only its dependencies need licences.
 check python3 -B ../../scripts/notices.py axio-desktop axio >/dev/null
+check python3 -B ../../.github/ci/shipped.py axio-desktop
 ./build.sh
 export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"
@@ -189,7 +205,10 @@ fi
 # Explicit because this gate needs the macOS 26 SDK and installed English
 # voices. It never opens the input device or downloads an asset.
 if [[ ${1:-} == --voice-local ]]; then
-    check_speech
+    # A Mac can lack what a speech trial needs, such as the on-device model.
+    # The checks after it work there too, so they run before this one fails.
+    keep_going=1
+    check_native tests/*Trial.swift
     lint --features voice-local
     ./build.sh --voice-local
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio Trial.app/Contents/Helpers/axio"

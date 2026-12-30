@@ -1,6 +1,6 @@
 //! Keyboard decisions made before the directory scan or field change lands.
 use super::list_key;
-use crate::{Axio, Command};
+use crate::{Axio, Command, find, search};
 #[cfg(not(axio_appkit))]
 use gpui::EntityInputHandler;
 use gpui::{AsyncApp, Focusable, Pixels, Size, WindowHandle};
@@ -35,7 +35,13 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
         .update(cx, |app, w, cx| {
             app.act(Command::File("domain.rs".into()), w, cx);
             app.act(Command::QuickOpen, w, cx);
-            app.field.set("main:2", 7, 6, "", cx);
+            app.field.set(
+                "main:2",
+                (7, "File name or path, optional line and column"),
+                6,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert!(
                 app.picker.is_some(),
@@ -49,8 +55,9 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
             assert!(app.picker.is_none());
             assert_eq!(app.project().active.as_deref(), Some("main.rs"));
             assert_eq!(app.document.line(), 2);
-            app.act(Command::ProjectSearch, w, cx);
-            app.field.set("ocean", 12, 5, "", cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
+            app.field
+                .set("ocean", (12, "Find text in project"), 5, "", cx);
             app.choose(w, cx);
         })
         .unwrap();
@@ -69,11 +76,14 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
         let mut lost = false;
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::ProjectSearch, w, cx);
-                app.field.set("find me", 12, 7, "", cx);
+                app.act(Command::ProjectSearch(search::Command::Open), w, cx);
+                app.field
+                    .set("find me", (12, "Find text in project"), 7, "", cx);
                 app.choose(w, cx);
                 match action {
-                    "edit" => app.field.set("three", 12, 5, "", cx),
+                    "edit" => app
+                        .field
+                        .set("three", (12, "Find text in project"), 5, "", cx),
                     "undo" => {
                         let before = app.field.revision();
                         #[cfg(not(axio_appkit))]
@@ -352,7 +362,13 @@ async fn stale_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::QuickOpen, w, cx);
-            app.field.set("main.rs:2", 7, 9, "", cx);
+            app.field.set(
+                "main.rs:2",
+                (7, "File name or path, optional line and column"),
+                9,
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -389,7 +405,15 @@ async fn stale_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap()
     };
     handle
-        .update(cx, |app, _, cx| app.field.set("domain.rs", 7, 9, "", cx))
+        .update(cx, |app, _, cx| {
+            app.field.set(
+                "domain.rs",
+                (7, "File name or path, optional line and column"),
+                9,
+                "",
+                cx,
+            )
+        })
         .unwrap();
     click(cx);
     handle
@@ -399,7 +423,13 @@ async fn stale_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 "click opened the previous query's result"
             );
             assert_eq!(app.project().active.as_deref(), Some("domain.rs"));
-            app.field.set("main.rs:2", 7, 9, "", cx);
+            app.field.set(
+                "main.rs:2",
+                (7, "File name or path, optional line and column"),
+                9,
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -462,26 +492,26 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::File("wave.txt".into()), w, cx);
-            app.act(Command::ShowFind, w, cx);
-            assert_eq!(app.find_box.text(), "ocean");
+            app.act(Command::Find(find::Command::Show), w, cx);
+            assert_eq!(app.find.field.text(), "ocean");
             assert_eq!(
-                app.find_box.selection(),
+                app.find.field.selection(),
                 Some(0..5),
                 "reopening Find must select the old query before the next keystroke"
             );
             #[cfg(axio_appkit)]
             // SAFETY: the fixture owns the AppKit field on the main thread.
             unsafe {
-                axio_trial_type(app.find_box.raw.as_ptr(), false)
+                axio_trial_type(app.find.field.raw.as_ptr(), false)
             };
             #[cfg(not(axio_appkit))]
-            app.find_box.view.update(cx, |field, cx| {
+            app.find.field.view.update(cx, |field, cx| {
                 field.replace_text_in_range(None, "lagoon", w, cx);
             });
-            assert_eq!(app.find_box.text(), "lagoon");
-            app.act(Command::FindNext, w, cx);
-            app.act(Command::FindNext, w, cx);
-            assert_eq!(app.find_count, "2 of 2");
+            assert_eq!(app.find.field.text(), "lagoon");
+            app.act(Command::Find(find::Command::Next), w, cx);
+            app.act(Command::Find(find::Command::Next), w, cx);
+            assert_eq!(app.find.count, "2 of 2");
         })
         .unwrap();
     cx.background_executor()
@@ -490,20 +520,27 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(
-                app.find_count, "2 of 2",
+                app.find.count, "2 of 2",
                 "late typing notification undid Find Next"
             );
-            app.act(Command::ShowReplace, w, cx);
-            assert_eq!(app.find_count, "2 of 2", "Replace moved the selected match");
-            app.replacement.as_ref().unwrap().set("bay", 11, 3, "", cx);
-            w.focus(&app.replacement.as_ref().unwrap().view.focus_handle(cx), cx);
-            app.act(Command::ShowFind, w, cx);
-            assert_eq!(app.replacement.as_ref().unwrap().text(), "bay");
-            app.act(Command::ReplaceOne, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
+            assert_eq!(app.find.count, "2 of 2", "Replace moved the selected match");
+            app.find
+                .replacement
+                .as_ref()
+                .unwrap()
+                .set("bay", (11, "Replace with"), 3, "", cx);
+            w.focus(
+                &app.find.replacement.as_ref().unwrap().view.focus_handle(cx),
+                cx,
+            );
+            app.act(Command::Find(find::Command::Show), w, cx);
+            assert_eq!(app.find.replacement.as_ref().unwrap().text(), "bay");
+            app.act(Command::Find(find::Command::ReplaceOne), w, cx);
             assert_eq!(app.document.text(), "lagoon\nx\nbay\n");
             app.focus_surface(w, cx);
-            app.act(Command::FindSelection, w, cx);
-            assert_eq!(app.replacement.as_ref().unwrap().text(), "bay");
+            app.act(Command::Find(find::Command::Selection), w, cx);
+            assert_eq!(app.find.replacement.as_ref().unwrap().text(), "bay");
             #[cfg(axio_appkit)]
             // SAFETY: use only the disposable document's undo manager.
             unsafe {
@@ -513,28 +550,29 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.document.raw.borrow_mut().history(false);
             assert_eq!(app.document.text(), "lagoon\nx\nlagoon\n");
             app.act(Command::File("main.rs".into()), w, cx);
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert_eq!(
-                app.replacement.as_ref().unwrap().text(),
+                app.find.replacement.as_ref().unwrap().text(),
                 "bay",
                 "lost the replacement while keeping its query"
             );
-            app.act(Command::CloseFind, w, cx);
-            app.find_box.set("three", 6, 5, "", cx);
-            app.act(Command::ShowReplace, w, cx);
-            assert!(app.replacement.as_ref().unwrap().text().is_empty());
-            app.replacement
+            app.act(Command::Find(find::Command::Close), w, cx);
+            app.find.field.set("three", (6, "Find"), 5, "", cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
+            assert!(app.find.replacement.as_ref().unwrap().text().is_empty());
+            app.find
+                .replacement
                 .as_ref()
                 .unwrap()
-                .set("private", 11, 7, "", cx);
+                .set("private", (11, "Replace with"), 7, "", cx);
             let other = app.project().root.join("island");
             app.capture();
             assert!(app.open(&other, w, cx));
             app.display(w, cx);
             app.act(Command::File("other.txt".into()), w, cx);
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert!(
-                app.replacement.as_ref().unwrap().text().is_empty(),
+                app.find.replacement.as_ref().unwrap().text().is_empty(),
                 "replacement text followed the query across projects"
             );
         })

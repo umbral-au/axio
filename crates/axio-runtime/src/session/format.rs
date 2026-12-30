@@ -13,7 +13,7 @@ use super::{
     Body, Checkpoint, CommandChanges, Conversation, Damage, Delivery, Error, FileChange, Header,
     Listed, Reasoning, Record, Seen, TurnEnd, UndoRecord,
 };
-use crate::files::Digest;
+use crate::digest::Digest;
 use crate::reasoning::Level;
 use crate::usage::{Spent, Usage};
 

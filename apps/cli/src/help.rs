@@ -1,5 +1,66 @@
-//! Help for each command. `axio --help` (crate::HELP) is the short first
-//! screen; these hold each command's options in full.
+//! Help for each command. `axio --help` ([`HELP`]) is the short first
+//! screen; the others hold each command's options in full.
+
+pub(crate) const HELP: &str = "Axio
+
+Usage: axio [SESSION] [--model ID] | axio [--help | --version]
+       axio ask [OPTIONS] [PROMPT]
+       axio COMMAND [OPTIONS]
+       axio help [COMMAND [SUBCOMMAND]]
+
+Get started:
+  axio providers              See which providers are ready to use
+  axio auth login chatgpt     Use your ChatGPT plan with chatgpt:ID
+  axio auth set openai        Save a key, or set OPENAI_API_KEY; also
+                              anthropic and opencode-go
+  axio models --ready         List the models you can use now
+  axio doctor                 Check the setup, with a fix for each problem
+  axio --model ID             Start a session with a model from the list
+  axio ask \"Fix the tests\"    Run one task without a terminal
+  axio --continue             Continue this folder's latest session
+  axio sessions export --latest -o session.md
+                              Save the latest session as Markdown
+
+Commands:
+  ask, -p, --print  Run one task without a terminal
+  auth              Sign in with ChatGPT or manage provider keys
+  providers         Show whether each provider is ready, and its models
+  models            List the models Axio knows, with prices and windows
+  doctor            Check folders, settings, the default model and keys
+  config            Inspect settings or change a user default
+  sessions          List sessions; sessions export writes one as Markdown
+  runs              List Axio Desktop's turns that still work, or stop one
+  help, -h, --help  Show this help; axio COMMAND --help has a command's
+  -V, --version     Print the version, and the commit of a stamped build
+
+In an interactive session (no arguments, stdin and stdout terminals):
+  Enter             Send the prompt; Axio asks before changing files or
+                    running commands
+  /model [ID]       Pick a model, or choose ID; Enter uses it for this
+                    session and Ctrl+S also saves it as your default
+  /provider [NAME]  Browse providers, add a key or view models
+  /                 List the commands as you type; /help explains each
+  Esc, Ctrl+C       Stop a command, or the turn
+  Ctrl+D            Exit, as does Ctrl+C twice
+
+SESSION is --continue, --session ID or --new-session ID; see axio help
+ask. Ctrl+O opens the details of a finished call. /new and /resume start
+or reopen sessions, /branch revises an earlier prompt, /undo reverts the
+latest file changes, /undo list browses sets and /undo N reviews one. /compact
+summarises older work, and a turn near a known model's context limit
+does so first. /reasoning [LEVEL] shows or changes reasoning and
+/permissions lists the approval rules. /status shows the workspace and
+resume command, /usage shows totals, and /exit closes the session.
+/jobs manages background work. /tasks shows the plan. /queue lists drafts.
+/stop stops the turn and restores pending drafts.
+/copy requests a clipboard copy of the reply. /palette searches commands.
+/config inspects settings. /settings saves /composer and /activity choices.
+/appearance previews /layout and /theme. /keybindings picks its shortcut.
+Ctrl+G opens providers with a draft. F3 or /inspect opens session details.
+
+Run axio COMMAND --help or axio help COMMAND for options and examples.
+
+Exit status: 0 success, 1 failure, 2 usage or input error, 130 interrupted.";
 
 pub(crate) const ASK: &str = "Usage: axio ask [SESSION] [OPTIONS] [PROMPT]
        axio -p [SESSION] [OPTIONS] [PROMPT]
@@ -395,7 +456,7 @@ Examples:
 /// subcommand's own.
 pub(crate) fn topic(words: &[&str]) -> Option<&'static str> {
     Some(match words {
-        [] | ["help" | "-h" | "--help"] => crate::HELP,
+        [] | ["help" | "-h" | "--help"] => HELP,
         ["ask" | "-p" | "--print"] => ASK,
         ["auth"] => AUTH,
         ["auth", "set"] => AUTH_SET,
@@ -438,5 +499,21 @@ pub(crate) fn asked(command: &str, args: &[Option<&str>]) -> Option<&'static str
     match args.first() {
         Some(Some(sub)) if topic(&[command, sub]).is_some() => topic(&[command, sub]),
         _ => topic(&[command]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_usage_names_every_command_of_a_session() {
+        let documented = include_str!("../../../docs/commands.txt");
+        let words: Vec<&str> = documented
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        assert!(words.len() > 5 && words.iter().all(|word| word.starts_with('/')));
+        for word in words {
+            assert!(super::HELP.contains(word), "usage lacks {word}");
+        }
     }
 }

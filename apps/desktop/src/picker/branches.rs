@@ -2,8 +2,9 @@
 //! a second field and a separate confirmation of the resolved destination.
 use super::setup::SetUp;
 use super::*;
+use branches::Branch;
 use changes::worktrees::{setup, task};
-use changes::{Reference, branches, history};
+use changes::{Reference, branches};
 
 pub(super) const CHECKOUT: &str = "Only committed files are checked out. Submodule folders stay empty. System and global Git settings are ignored, so line endings may differ.\n\nOnly proceed if you trust this repository. If Git stops, the branch and folder may remain.";
 
@@ -11,7 +12,6 @@ pub(super) const CHECKOUT: &str = "Only committed files are checked out. Submodu
 pub enum Purpose {
     NewTask,
     Compare,
-    History,
 }
 
 impl Purpose {
@@ -19,45 +19,47 @@ impl Purpose {
         match self {
             Self::NewTask => "Start worktree from",
             Self::Compare => "Compare with local branch",
-            Self::History => "Recent commits",
         }
     }
 }
 
 pub struct Choice {
     root: PathBuf,
-    reference: Option<Reference>,
+    /// Without one it is the current commit.
+    branch: Option<Branch>,
+}
+
+#[cfg(test)]
+impl Choice {
+    pub fn sample() -> Self {
+        Self {
+            root: "tide".into(),
+            branch: None,
+        }
+    }
 }
 
 impl Choice {
     pub(super) fn current(root: &Path) -> Arc<Self> {
         Arc::new(Self {
             root: root.to_owned(),
-            reference: None,
+            branch: None,
         })
     }
     pub fn label(&self) -> &str {
-        match &self.reference {
+        match &self.branch {
             None => "Current commit",
-            Some(Reference::Branch(b)) => &b.name,
-            Some(Reference::Commit(c)) => &c.subject,
+            Some(b) => &b.name,
         }
     }
-    fn entry(root: &Path, reference: Option<Reference>) -> Entry {
+    fn entry(root: &Path, branch: Option<Branch>) -> Entry {
         let at = Arc::new(Self {
             root: root.to_owned(),
-            reference,
+            branch,
         });
-        let (hint, searchable) = match &at.reference {
-            Some(Reference::Commit(c)) => (
-                format!("{} · {}", &c.id[..10], c.date),
-                format!("{} {} {}", c.id, c.date, c.subject),
-            ),
-            Some(Reference::Branch(b)) => (b.head[..10].to_owned(), b.name.clone()),
-            None => ("HEAD".into(), at.label().to_owned()),
-        };
-        let mut entry = Entry::new(at.label().to_owned(), &hint, Command::PickBase(at.clone()));
-        entry.searchable = outline::folded(&searchable);
+        let hint = at.branch.as_ref().map_or("HEAD", |b| &b.head[..10]);
+        let mut entry = Entry::new(at.label().to_owned(), hint, Command::PickBase(at.clone()));
+        entry.searchable = outline::folded(at.label());
         entry
     }
 }
@@ -73,15 +75,9 @@ impl Axio {
         let folder = root.clone();
         let token = Arc::new(());
         let owner = Arc::downgrade(&token);
-        let read = cx.background_executor().spawn(async move {
-            if purpose == Purpose::History {
-                history::list(&folder)
-                    .map(|rows| rows.into_iter().map(Reference::Commit).collect::<Vec<_>>())
-            } else {
-                branches::list(&folder)
-                    .map(|rows| rows.into_iter().map(Reference::Branch).collect())
-            }
-        });
+        let read = cx
+            .background_executor()
+            .spawn(async move { branches::list(&folder) });
         cx.spawn_in(window, async move |this, cx| {
             let result = read.await;
             let _ = this.update_in(cx, |app, w, cx| {
@@ -114,7 +110,10 @@ impl Axio {
         .detach();
         Picker {
             branches: Some(purpose),
-            loading: Some(token),
+            rows: Rows {
+                loading: Some(token),
+                ..Default::default()
+            },
             ..Picker::default()
         }
     }
@@ -137,28 +136,39 @@ impl Axio {
                 p.branches = None;
                 p.task = Some(at);
                 p.search("");
-                self.field.set("", 27, 0, "", cx);
+                self.field.set("", (27, "New branch name"), 0, "", cx);
                 self.field.focus_text();
             }
-            Some(Purpose::Compare | Purpose::History) => {
-                let Some(reference) = &at.reference else {
+            Some(Purpose::Compare) => {
+                let Some(branch) = &at.branch else {
                     return;
                 };
-                self.dismiss_picker(window, cx);
-                if self.project().comparing {
-                    self.tell("Finish the current comparison first.");
-                } else {
-                    self.prepare(&Command::Compare);
-                    let project = self.project_mut();
-                    project.work.expanded = false;
-                    project.dock = Some(Dock::Changes);
-                    project.change_scope = changes::Scope::All;
-                    project.reference = Some(Arc::new(reference.clone()));
-                    self.compare(window, cx);
-                    self.focus_editor(window, cx);
-                }
+                return self.compare_with(Reference::Branch(branch.clone()), window, cx);
             }
             None => return,
+        }
+        cx.notify();
+    }
+
+    /// Closes the list and shows what changed since this branch or in this commit.
+    pub fn compare_with(
+        &mut self,
+        reference: Reference,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_picker(window, cx);
+        if self.project().comparing {
+            self.tell("Finish the current comparison first.");
+        } else {
+            self.prepare(&Command::Compare);
+            let project = self.project_mut();
+            project.work.expanded = false;
+            project.dock = Some(Dock::Changes);
+            project.change_scope = changes::Scope::All;
+            project.reference = Some(Arc::new(reference));
+            self.compare(window, cx);
+            self.focus_editor(window, cx);
         }
         cx.notify();
     }
@@ -207,11 +217,7 @@ impl Axio {
         let chosen = at.clone();
         let input = name.clone();
         let check = cx.background_executor().spawn(async move {
-            let branch = match &chosen.reference {
-                Some(Reference::Branch(b)) => Some(b),
-                Some(Reference::Commit(_)) => return Err("Choose a starting branch."),
-                None => None,
-            };
+            let branch = chosen.branch.as_ref();
             let base = branch.map_or("", |b| b.name.as_str());
             let plan = task::prepare(&chosen.root, &input, base)?;
             if branch.is_some_and(|b| b.head != plan.head) {
@@ -358,33 +364,5 @@ impl Axio {
             });
         })
         .detach();
-    }
-}
-
-#[test]
-fn history_search_reaches_the_hundredth_commit_by_title_date_or_id() {
-    let mut picker = Picker {
-        branches: Some(Purpose::History),
-        entries: (0..100)
-            .map(|i| {
-                Choice::entry(
-                    Path::new("project"),
-                    Some(Reference::Commit(history::Commit {
-                        subject: format!("Café on island {i}"),
-                        date: if i == 99 { "2020-01-15" } else { "2020-01-16" }.into(),
-                        id: format!("{i:040x}"),
-                    })),
-                )
-            })
-            .collect(),
-        ..Picker::default()
-    };
-    picker.search("");
-    assert_eq!(picker.matches.len(), 100);
-    assert!(picker.choice().is_none());
-    for query in ["cafe\u{301} 99", "2020-01-15", "0000000000000063"] {
-        picker.search(query);
-        assert_eq!(picker.matches, [99]);
-        assert!(matches!(picker.choice(), Some(Command::PickBase(_))));
     }
 }

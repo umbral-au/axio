@@ -22,7 +22,13 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) {
         .update(cx, |app, w, cx| {
             // The branch alone could also find "Remove worktree…".
             let folder = format!("lagoon-{branch}");
-            app.field.set(&folder, 24, folder.len(), "", cx);
+            app.field.set(
+                &folder,
+                (24, "Branch, folder or commit"),
+                folder.len(),
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
             let list = app.picker.as_ref().unwrap();
             assert_eq!(list.total, 1);

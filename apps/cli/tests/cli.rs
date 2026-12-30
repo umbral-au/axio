@@ -1382,7 +1382,7 @@ fn ask_never_reads_a_terminal() {
 /// The runtime's loopback server, which replays one recorded reply per
 /// connection. These tests use only part of it.
 #[allow(dead_code)]
-#[path = "../../../crates/axio-runtime/src/provider/tests/server.rs"]
+#[path = "../../../crates/axio-providers/src/provider/tests/server.rs"]
 pub(crate) mod server;
 
 use server::{Reply, Server};

@@ -1,6 +1,7 @@
 // Project search must leave disk alone even when it opens several tabs.
 use super::{AsyncApp, Axio, Command, WindowHandle, lines::history, list_key, settle};
 use crate::keys::hint;
+use crate::search;
 use gpui::{Bounds, Pixels};
 
 thread_local! {
@@ -30,8 +31,9 @@ fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 async fn preview(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::ProjectSearch, w, cx);
-            app.field.set("atoll", 12, 5, "", cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
+            app.field
+                .set("atoll", (12, "Find text in project"), 5, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -44,7 +46,7 @@ async fn preview(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert_eq!(app.field.text(), "", "Replace must start in a fresh field");
             assert!(app.field.focused(w, cx));
-            app.field.set("港", 11, 1, "", cx);
+            app.field.set("港", (11, "Replace with"), 1, "", cx);
             app.update_picker(0, w, cx);
             let panel = app.picker.as_ref().unwrap().preview.as_ref().unwrap();
             assert_eq!(panel.summary(), "3 of 3 files");
@@ -79,7 +81,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A newer field value must invalidate both the click and the confirmation.
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("different", 11, 9, "", cx);
+            app.field.set("different", (11, "Replace with"), 9, "", cx);
             app.act(stale.clone(), w, cx);
             app.update_picker(0, w, cx);
             assert!(
@@ -184,7 +186,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             history(app, true);
             assert_eq!(app.document.text(), CHANGED.repeat(2));
             app.act(Command::Commands, w, cx);
-            app.field.set("undo project replacement", 8, 0, "", cx);
+            app.field.set(
+                "undo project replacement",
+                (8, "Search commands"),
+                0,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert_eq!(app.document.text(), TEXT.repeat(2));
             assert_eq!(app.project().buffers[other].text, TEXT);
@@ -218,15 +226,17 @@ async fn background_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::File(NAME.into()), w, cx);
             app.act(Command::File(ONE.into()), w, cx);
             std::fs::write(path, SOURCE).unwrap();
-            app.act(Command::ProjectSearch, w, cx);
-            app.field.set("atoll", 12, 5, "", cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
+            app.field
+                .set("atoll", (12, "Find text in project"), 5, "", cx);
             app.update_picker(0, w, cx);
             app.request_replace(w, cx);
             assert!(
                 app.picker.as_ref().unwrap().pending_open.is_some(),
                 "Replace was lost while the search was running"
             );
-            app.field.set("marker", 12, 6, "", cx);
+            app.field
+                .set("marker", (12, "Find text in project"), 6, "", cx);
             app.update_picker(0, w, cx);
             assert!(app.picker.as_ref().unwrap().pending_open.is_none());
         })

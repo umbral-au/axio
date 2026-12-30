@@ -8,7 +8,7 @@ import sources
 ROOT = Path(__file__).resolve().parents[2]
 # Files with such a call that are not risky.
 EXCEPTIONS = {
-    "crates/axio-runtime/src/environment/mod.rs":
+    "crates/axio-engine/src/environment/mod.rs":
         "It only asks Git what changed. How that process starts and ends is in process/.",
     "apps/desktop/src/notify/system.rs":
         "It sends signal 0, which ends nothing and only asks whether a process is there.",
@@ -16,18 +16,21 @@ EXCEPTIONS = {
 # A Mac does these the way Linux and Windows do, so it checks them after the
 # merge unless they have code for it. Each file is named, never a whole folder.
 SAME_ON_A_MAC = {
+    "crates/axio-files/src/disk.rs", "crates/axio-git/src/run.rs",
     "crates/axio-runtime/src/files/ledger.rs", "crates/axio-runtime/src/files/undo.rs",
-    "crates/axio-runtime/src/lib.rs", "crates/axio-runtime/src/outputs/mod.rs",
+    "crates/axio-io/src/lib.rs", "crates/axio-runtime/src/outputs/mod.rs",
     "crates/axio-runtime/src/runs.rs", "crates/axio-runtime/src/session/blobs.rs",
     "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/session/mod.rs",
-    "crates/axio-runtime/src/settings/save.rs", "crates/axio-runtime/src/settings/trust.rs",
+    "crates/axio-settings/src/settings/save.rs", "crates/axio-settings/src/settings/trust.rs",
     "apps/desktop/dictation/src/model.rs", "apps/desktop/src/agent.rs", "apps/desktop/src/agent/run.rs",
-    "apps/desktop/src/changes.rs", "apps/desktop/src/changes/pull_request/run.rs",
+    "apps/desktop/src/agent/run/folder.rs", "apps/desktop/src/agent/run/left.rs",
+    "apps/desktop/src/changes/pull_request/run.rs",
     "apps/desktop/src/changes/worktrees/aside.rs", "apps/desktop/src/changes/worktrees/setup.rs",
     "apps/desktop/src/changes/worktrees/task.rs", "apps/desktop/src/changes/write.rs",
-    "apps/desktop/src/disk.rs", "apps/desktop/src/drafts.rs",
+    "apps/desktop/src/drafts.rs",
     "apps/desktop/src/project.rs", "apps/desktop/src/project/manage.rs", "apps/desktop/src/recovery.rs",
     "apps/desktop/src/saved.rs", "apps/desktop/src/speech_model.rs", "apps/desktop/src/turn_files.rs",
+    "apps/desktop/src/storage/store.rs",
     "apps/cli/src/agent/program.rs", "apps/cli/src/sessions.rs",
 }
 
@@ -181,8 +184,8 @@ class SourceTests(unittest.TestCase):
                                for path, text in files.items()})
         for path, lines in ended.items():
             self.assertEqual(len(lines), len(plain.get(path, [])) + 1, path)
-        for path in ("apps/cli/src/main.rs", "apps/cli/src/usage.rs", "apps/desktop/src/main.rs", "apps/desktop/src/changes.rs",
-                     "crates/axio-runtime/src/process/unix/watcher.rs"):
+        for path in ("apps/cli/src/main.rs", "crates/axio-engine/src/usage.rs", "apps/desktop/src/main.rs", "apps/desktop/src/changes.rs",
+                     "crates/axio-io/src/process/unix/watcher.rs"):
             self.assertIn(path, ended)
 
     def test_risky_code_needs_a_mac_or_a_decision_that_it_does_not(self):

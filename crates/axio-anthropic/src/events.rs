@@ -4,9 +4,10 @@ use std::borrow::Cow;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use axio_core::{Item as Core, ItemId};
+use axio_wire::fields::{Object, Str, get, optional};
 use serde::Deserialize;
 
-use super::fields::{Empty, Object, Str, get, optional};
+use super::fields::Empty;
 use super::request::WEB_SEARCH;
 use super::search::Search;
 use super::{Busy, Error, Reply, Stream, Thinking, Usage, Waiting, valid_id, valid_name};

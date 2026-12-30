@@ -1,8 +1,12 @@
 use super::*;
+use keys::{bind, shortcut};
+use rules::{Before, OnList, Rules};
 mod pages;
 pub use pages::History;
+mod view;
 #[cfg(axio_appkit)]
 use std::ffi::{c_char, c_void};
+pub use view::filters;
 
 #[cfg(axio_appkit)]
 unsafe extern "C" {
@@ -35,6 +39,170 @@ unsafe extern "C" {
     fn axio_transcript_searching(view: *mut c_void, searching: bool);
 }
 
+actions!(
+    axio,
+    [
+        ShowFind,
+        MatchCase,
+        WholeWord,
+        FindSelection,
+        ShowReplace,
+        ReplaceOne,
+        FindNext,
+        FindPrevious,
+        CloseFind,
+    ]
+);
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Command {
+    Show,
+    /// Looks through the text of a terminal.
+    Output,
+    SelectOutput,
+    Selection,
+    Next,
+    Previous,
+    /// These two are for the search in a project as well.
+    MatchCase,
+    WholeWord,
+    ShowReplace,
+    ReplaceOne,
+    ReplaceAll,
+    Close,
+}
+
+pub const FIND: areas::Row = (
+    "Find in file or conversation",
+    keys::hint("⌘F", "Ctrl+F"),
+    crate::Command::Find(Command::Show),
+);
+pub const REPLACE: areas::Row = (
+    "Find and replace in file",
+    keys::hint("⌥⌘F", "Ctrl+Alt+F"),
+    crate::Command::Find(Command::ShowReplace),
+);
+
+impl areas::Act for Command {
+    fn stands_for(&self, app: &Axio) -> Option<crate::Command> {
+        // The text of a chat is not on screen, so Find looks through the page.
+        (*self == Command::Show && app.page.is_some() && app.picker.is_none())
+            .then_some(crate::Command::ActivityFilter(picker::Filter::All))
+    }
+
+    fn rules(&self, _: &rules::Open) -> Rules {
+        match self {
+            Command::MatchCase | Command::WholeWord => Rules {
+                list: OnList::Stays,
+                before: Before::Nothing,
+                ..Rules::default()
+            },
+            _ => Rules {
+                before: Before::Dictation,
+                ..Rules::default()
+            },
+        }
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {
+    fn keys(&self) -> Vec<KeyBinding> {
+        vec![
+            bind(
+                shortcut!("alt-f"),
+                ShowReplace,
+                Some("FileEditor || FindBar || ReplaceBar"),
+            ),
+            bind("escape", CloseFind, Some("ReplaceBar")),
+            bind("enter", ReplaceOne, Some("ReplaceBar")),
+            bind(shortcut!(terminal "f"), ShowFind, Some("TerminalGrid")),
+            bind("escape", CloseFind, Some("TerminalReader")),
+            bind(shortcut!("f"), ShowFind, Some("!Terminal")),
+            bind(
+                shortcut!("e"),
+                FindSelection,
+                Some("FileEditor || FileReview"),
+            ),
+            bind(shortcut!("g"), FindNext, Some("!Terminal")),
+            bind(shortcut!("shift-g"), FindPrevious, Some("!Terminal")),
+            bind("enter", FindNext, Some("FindBar")),
+            bind("shift-enter", FindPrevious, Some("FindBar")),
+            bind("escape", CloseFind, Some("FindBar || DocumentFind")),
+            bind(
+                shortcut!("shift-c"),
+                MatchCase,
+                Some("DocumentFind || ProjectFind"),
+            ),
+            bind(
+                shortcut!("shift-b"),
+                WholeWord,
+                Some("DocumentFind || ProjectFind"),
+            ),
+        ]
+    }
+
+    fn title(&self, name: &str) -> Option<&'static str> {
+        Some(match name {
+            "ShowFind" => "Find",
+            "ShowReplace" => "Find and replace",
+            "FindBar" => "Find bar",
+            "FindBar || DocumentFind" => "Find in document",
+            "DocumentFind || ProjectFind" => "Find in file, review or project",
+            "ReplaceBar" => "Replace bar",
+            "FileEditor || FindBar || ReplaceBar" => "Editor, find or replace",
+            _ => return None,
+        })
+    }
+
+    fn hear(&self, root: gpui::Div, cx: &mut Context<Axio>) -> gpui::Div {
+        macro_rules! handle {
+            ($action:ty, $cmd:ident) => {
+                cx.listener(|app, _: &$action, window, cx| {
+                    app.act(crate::Command::Find(Command::$cmd), window, cx)
+                })
+            };
+        }
+        root.on_action(handle!(ShowFind, Show))
+            .on_action(handle!(MatchCase, MatchCase))
+            .on_action(handle!(WholeWord, WholeWord))
+            .on_action(handle!(FindSelection, Selection))
+            .on_action(handle!(ShowReplace, ShowReplace))
+            .on_action(handle!(ReplaceOne, ReplaceOne))
+            .on_action(handle!(FindNext, Next))
+            .on_action(handle!(FindPrevious, Previous))
+            .on_action(handle!(CloseFind, Close))
+    }
+
+    #[cfg(axio_appkit)]
+    fn reserve(&self, text: areas::Text, native: &gpui::NativeView) {
+        native.reserve_action::<ShowFind>();
+        native.reserve_action::<MatchCase>();
+        native.reserve_action::<WholeWord>();
+        native.reserve_action::<FindSelection>();
+        native.reserve_action::<ShowReplace>();
+        native.reserve_action::<FindNext>();
+        native.reserve_action::<FindPrevious>();
+        if text == areas::Text::File {
+            native.reserve_action::<CloseFind>();
+        }
+    }
+
+    #[cfg(axio_appkit)]
+    fn texts<'a>(&self, app: &'a Axio) -> Vec<&'a Editor> {
+        let find = &app.find;
+        [
+            Some(&find.field),
+            find.replacement.as_ref(),
+            find.output.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
 pub fn message_count(text: &str, query: &str) -> usize {
     #[cfg(not(axio_appkit))]
     {
@@ -56,6 +224,16 @@ pub struct Options {
     pub whole_word: bool,
 }
 
+impl Options {
+    pub fn switch(&mut self, case: bool) {
+        if case {
+            self.match_case = !self.match_case;
+        } else {
+            self.whole_word = !self.whole_word;
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Surface {
     Terminal,
@@ -64,18 +242,84 @@ pub enum Surface {
     Prompt,
 }
 
+/// What Find holds while it is open, and what it keeps for the next time.
+pub struct Find {
+    /// Where it looks, if it is open.
+    pub surface: Option<Surface>,
+    pub field: Editor,
+    pub count: String,
+    /// The edit of the field that the count belongs to.
+    revision: u64,
+    pub pages: History,
+    pub options: Options,
+    /// The text of a terminal, as it was when Find opened over it.
+    pub output: Option<Editor>,
+    output_matches: Option<u64>,
+    pub replacement: Option<Editor>,
+}
+
+impl Find {
+    pub fn new(window: &mut Window, cx: &mut Context<Axio>) -> Self {
+        let field = Editor::new(window, cx);
+        field.set("", (6, "Find"), 0, "", cx);
+        #[cfg(axio_appkit)]
+        {
+            field.view.reserve_action::<CloseFind>();
+            Axio::reserve(areas::Text::Other, &field.view);
+        }
+        let changes = field.changes.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let edited = changes.next().await;
+                let alive = this.update_in(cx, |app, window, cx| {
+                    if edited && app.picker.is_some() {
+                        app.update_picker(0, window, cx);
+                    } else if edited && app.find.revision != app.find.field.revision() {
+                        // A shortcut may already have stepped through this edit.
+                        app.update_find(0);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            surface: None,
+            field,
+            count: String::new(),
+            revision: 0,
+            pages: History::default(),
+            options: Options::default(),
+            output: None,
+            output_matches: None,
+            replacement: None,
+        }
+    }
+
+    /// Whether the text in the field was not found in the terminal's text, or
+    /// not looked for yet. The selection there belongs to an earlier search then.
+    pub fn waits_for_output(&self) -> bool {
+        self.output.is_some()
+            && !self.field.text().is_empty()
+            && self.output_matches != Some(self.field.revision())
+    }
+}
+
 impl Axio {
     pub fn close_find(&mut self) {
-        self.output = None;
-        self.output_matches = None;
-        if let Some(field) = self.replacement.take() {
-            let query = self.find_box.text();
+        self.find.output = None;
+        self.find.output_matches = None;
+        if let Some(field) = self.find.replacement.take() {
+            let query = self.find.field.text();
             let value = field.text();
             self.project_mut().last_replace =
                 (!query.is_empty() && !value.is_empty()).then_some((query, value));
         }
-        self.find = None;
-        self.page_find = History::default();
+        self.find.surface = None;
+        self.find.pages = History::default();
         // SAFETY: the attached AppKit scroll view is owned by this window.
         #[cfg(axio_appkit)]
         unsafe {
@@ -86,18 +330,20 @@ impl Axio {
     }
 
     pub fn update_find(&mut self, step: i32) {
-        let Some(surface) = self.find else { return };
+        let Some(surface) = self.find.surface else {
+            return;
+        };
         if step != 2 {
-            self.find_revision = self.find_box.revision();
+            self.find.revision = self.find.field.revision();
         }
-        let query = self.find_box.text();
-        self.page_find.check_query(&query);
-        if step == 0 && (self.page_find.busy() || self.page_find.indexed()) {
+        let query = self.find.field.text();
+        self.find.pages.check_query(&query);
+        if step == 0 && (self.find.pages.busy() || self.find.pages.indexed()) {
             // An immediate Return already handled this field edit.
             return;
         }
         if query.is_empty() {
-            self.find_count.clear();
+            self.find.count.clear();
             return;
         }
         if self.find_pages().is_some() {
@@ -111,13 +357,13 @@ impl Axio {
             return;
         }
         let options = if surface == Surface::Document {
-            self.document_search
+            self.find.options
         } else {
             Options::default()
         };
         let raw = match surface {
             Surface::Document => &self.document.raw,
-            Surface::Terminal => &self.output.as_ref().unwrap().raw,
+            Surface::Terminal => &self.find.output.as_ref().unwrap().raw,
             _ => &self.transcript.raw,
         };
         #[cfg(not(axio_appkit))]
@@ -143,14 +389,21 @@ impl Axio {
         if surface == Surface::Terminal {
             // Find leaves the previous selection in place on a miss. Never
             // offer that old result as context for a different search.
-            self.output_matches = (count > 0).then(|| self.find_box.revision());
+            self.find.output_matches = (count > 0).then(|| self.find.field.revision());
         }
         self.show_matches(count, current, step != 2);
     }
+
+    pub fn find_in_edited_file(&mut self) {
+        if self.find.surface == Some(Surface::Document) {
+            self.update_find(2);
+        }
+    }
+
     fn show_matches(&mut self, count: usize, current: usize, announce: bool) {
-        self.find_count = if self.page_find.busy() {
+        self.find.count = if self.find.pages.busy() {
             "Searching…".into()
-        } else if count == 0 && self.find_pages().is_some() && !self.page_find.indexed() {
+        } else if count == 0 && self.find_pages().is_some() && !self.find.pages.indexed() {
             "Enter to search all".into()
         } else if count == 0 {
             "No matches".into()
@@ -159,23 +412,23 @@ impl Axio {
         } else {
             format!("{current} of {count}")
         };
-        if announce && !self.find_count.is_empty() {
+        if announce && !self.find.count.is_empty() {
             #[cfg(axio_appkit)]
-            transcript::announce(&self.find_count);
+            transcript::announce(&self.find.count);
         }
     }
 
     fn replace_matches(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = &self.replacement else {
+        let Some(field) = &self.find.replacement else {
             return;
         };
-        if self.find != Some(Surface::Document)
+        if self.find.surface != Some(Surface::Document)
             || !self.project().editing()
             || self.project().review
         {
             return;
         }
-        let query = self.find_box.text();
+        let query = self.find.field.text();
         let value = field.text();
         // SAFETY: the native editor checks editability and applies one bounded
         // edit synchronously, borrowing the query and replacement only here.
@@ -188,15 +441,15 @@ impl Axio {
                 value.as_ptr().cast(),
                 value.len(),
                 all,
-                self.document_search,
+                self.find.options,
             )
         };
         #[cfg(not(axio_appkit))]
-        let count =
-            self.document
-                .raw
-                .borrow_mut()
-                .replace(&query, &value, all, self.document_search);
+        let count = self
+            .document
+            .raw
+            .borrow_mut()
+            .replace(&query, &value, all, self.find.options);
         match count {
             -2 => self.fail("Replacement must fit in a 1 MiB text file."),
             ..0 => self.fail("Finish the current edit before replacing text."),
@@ -216,9 +469,25 @@ impl Axio {
         }
     }
 
-    pub fn find_action(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(cmd, Command::CloseFind) {
-            let surface = self.find;
+    fn switch(&mut self, case: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            self.switch_search(case, window, cx);
+        } else if self.find.surface == Some(Surface::Document) {
+            self.find.options.switch(case);
+            self.update_find(4);
+            cx.notify();
+        }
+    }
+
+    pub fn run_find(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(cmd, Command::MatchCase | Command::WholeWord) {
+            if !self.decision_pending(window) {
+                self.switch(matches!(cmd, Command::MatchCase), window, cx);
+            }
+            return;
+        }
+        if matches!(cmd, Command::Close) {
+            let surface = self.find.surface;
             self.close_find();
             match surface {
                 Some(Surface::Terminal) => window.focus(&self.terminal_focus, cx),
@@ -238,7 +507,7 @@ impl Axio {
             return;
         }
         let replace = matches!(cmd, Command::ShowReplace);
-        let use_selection = matches!(cmd, Command::FindSelection);
+        let use_selection = matches!(cmd, Command::Selection);
         if use_selection {
             if !self.project().editing()
                 || self.work().expanded
@@ -259,13 +528,13 @@ impl Axio {
                 self.tell("Select up to 4 KiB of text on one line to find it.");
                 return;
             };
-            self.find_box
-                .set(query, 6, query.encode_utf16().count(), "", cx);
+            self.find
+                .field
+                .set(query, (6, "Find"), query.encode_utf16().count(), "", cx);
         }
-        let opening =
-            replace || use_selection || matches!(cmd, Command::ShowFind | Command::FindOutput);
+        let opening = replace || use_selection || matches!(cmd, Command::Show | Command::Output);
         let select = matches!(cmd, Command::SelectOutput);
-        let refresh = select || matches!(cmd, Command::FindOutput);
+        let refresh = select || matches!(cmd, Command::Output);
         let grid =
             self.work().panel && (self.work().expanded || self.terminal_focus.is_focused(window));
         if replace {
@@ -273,30 +542,36 @@ impl Axio {
                 self.tell("Open a file in the editor to replace text.");
                 return;
             }
-            if self.replacement.is_none() {
+            if self.find.replacement.is_none() {
                 self.close_find();
                 let field = Editor::new(window, cx);
                 #[cfg(axio_appkit)]
                 {
-                    Self::reserve(&field.view);
+                    Self::reserve(areas::Text::Other, &field.view);
                     field.set_scale(self.text_size.factor());
                 }
                 #[cfg(axio_appkit)]
                 field.view.reserve_action::<CloseFind>();
                 #[cfg(axio_appkit)]
                 field.view.reserve_action::<ReplaceOne>();
-                let query = self.find_box.text();
+                let query = self.find.field.text();
                 let value = self
                     .project()
                     .last_replace
                     .as_ref()
                     .filter(|(last, _)| last == &query)
                     .map_or("", |(_, value)| value.as_str());
-                field.set(value, 11, value.encode_utf16().count(), "", cx);
-                self.find = Some(Surface::Document);
-                self.replacement = Some(field);
+                field.set(
+                    value,
+                    (11, "Replace with"),
+                    value.encode_utf16().count(),
+                    "",
+                    cx,
+                );
+                self.find.surface = Some(Surface::Document);
+                self.find.replacement = Some(field);
             }
-        } else if refresh || (grid && self.output.is_none()) {
+        } else if refresh || (grid && self.find.output.is_none()) {
             let Some(shell) = self.work().shell() else {
                 return;
             };
@@ -305,21 +580,25 @@ impl Axio {
             let reader = Editor::new(window, cx);
             #[cfg(axio_appkit)]
             {
-                Self::reserve(&reader.view);
+                Self::reserve(areas::Text::Other, &reader.view);
                 reader.set_scale(self.text_size.factor());
             }
             #[cfg(axio_appkit)]
             reader.view.reserve_action::<CloseFind>();
-            reader.set(&text, 9, usize::MAX, "", cx);
-            self.output = Some(reader);
-            self.find = Some(Surface::Terminal);
-        } else if self.find.is_none()
+            reader.set(&text, (9, "Terminal output"), usize::MAX, "", cx);
+            self.find.output = Some(reader);
+            self.find.surface = Some(Surface::Terminal);
+        } else if self.find.surface.is_none()
             || (opening
-                && !self.find_box.focused(window, cx)
-                && !self.replacement.as_ref().is_some_and(|field| {
+                && !self.find.field.focused(window, cx)
+                && !self.find.replacement.as_ref().is_some_and(|field| {
                     field.focused(window, cx) || self.document.focused(window, cx)
                 })
-                && !self.output.as_ref().is_some_and(|r| r.focused(window, cx)))
+                && !self
+                    .find
+                    .output
+                    .as_ref()
+                    .is_some_and(|r| r.focused(window, cx)))
         {
             self.close_find();
             let file = self.project().editing();
@@ -335,7 +614,7 @@ impl Axio {
                 } else {
                     Surface::Prompt
                 };
-            self.find = Some(target);
+            self.find.surface = Some(target);
             #[cfg(not(axio_appkit))]
             self.transcript.searching(target != Surface::Document);
             #[cfg(axio_appkit)]
@@ -343,21 +622,21 @@ impl Axio {
                 axio_transcript_searching(self.transcript.raw.as_ptr(), target != Surface::Document)
             };
         }
-        if self.find_pages().is_some() && matches!(cmd, Command::FindNext | Command::FindPrevious) {
-            self.step_pages(matches!(cmd, Command::FindNext), window, cx);
+        if self.find_pages().is_some() && matches!(cmd, Command::Next | Command::Previous) {
+            self.step_pages(matches!(cmd, Command::Next), window, cx);
         } else {
             self.update_find(match cmd {
-                Command::FindNext => 1,
-                Command::FindPrevious => -1,
+                Command::Next => 1,
+                Command::Previous => -1,
                 _ => 2,
             });
         }
         // Set GPUI focus in the same event as opening Find. A keystroke can
         // arrive before the native field attaches on the following frame.
         let field = if select {
-            self.output.as_ref().unwrap()
+            self.find.output.as_ref().unwrap()
         } else {
-            &self.find_box
+            &self.find.field
         };
         window.focus(&field.view.focus_handle(cx), cx);
         #[cfg(not(axio_appkit))]
@@ -371,14 +650,14 @@ impl Axio {
             window.on_next_frame(move |window, cx| {
                 let _ = this.update(cx, |app, cx| {
                     if select
-                        && let Some(reader) = &app.output
+                        && let Some(reader) = &app.find.output
                         && reader.focused(window, cx)
                     {
                         reader.focus_text();
                         // SAFETY: the output snapshot owns the read-only native text.
                         unsafe { axio_select_output(reader.raw.as_ptr()) };
-                    } else if app.find.is_some() && app.find_box.focused(window, cx) {
-                        app.find_box.focus_text();
+                    } else if app.find.surface.is_some() && app.find.field.focused(window, cx) {
+                        app.find.field.focus_text();
                     }
                 });
             });

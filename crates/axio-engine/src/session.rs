@@ -1,0 +1,357 @@
+//! Which session a command records into: a new one, or one to continue.
+//! `axio` and `axio ask` share the flags and the rules for finding and
+//! opening a session.
+
+use std::path::{Path, PathBuf};
+
+use axio_core::Item;
+use axio_runtime::files::{Applied, ResumeSummary};
+use axio_runtime::session::{Branch, Error, FileChange, Store, Writer};
+use axio_runtime::usage::Totals;
+
+pub mod text;
+
+use text::one_line;
+
+/// The session flags given, at most one.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum Choice {
+    /// A new session with a fresh id.
+    #[default]
+    New,
+    /// `--new-session ID`: a new session with this id.
+    Named(String),
+    /// `--continue`: the latest session in this folder.
+    Latest,
+    /// `--session ID`: a session by id, unique id prefix or log path.
+    Open(String),
+}
+
+/// A session found, before anything is opened or created.
+pub enum Found {
+    New(Option<String>),
+    Existing {
+        store: Store,
+        id: String,
+    },
+    /// `--session` named a session recorded in another folder. Nothing
+    /// may open it without the user's consent.
+    Elsewhere(Elsewhere),
+    /// `--continue` found no session in this folder.
+    NoLatest,
+}
+
+/// A session recorded in another folder than this one.
+pub struct Elsewhere {
+    pub store: Store,
+    pub id: String,
+    /// The folder its header records.
+    pub recorded: String,
+    /// This folder.
+    pub here: String,
+}
+
+impl Elsewhere {
+    /// Whether the recorded folder no longer exists, as after a move.
+    pub fn gone(&self) -> bool {
+        !Path::new(&self.recorded).is_dir()
+    }
+
+    /// The one line a run that cannot ask reports, with exit code 2.
+    pub fn refusal(&self) -> String {
+        let Self {
+            id, recorded, here, ..
+        } = self;
+        let launcher = crate::launcher::name();
+        if self.gone() {
+            format!(
+                "Session {id} was recorded in {recorded}, which no longer exists; this folder is \
+                 {here}. Run {launcher} --session {id} in a terminal to continue it here."
+            )
+        } else {
+            format!(
+                "Session {id} was recorded in {recorded}, not in {here}. Continue it from that \
+                 folder, or run {launcher} --session {id} in a terminal to choose."
+            )
+        }
+    }
+}
+
+/// `Existing` when the session `id` in `store` was recorded in
+/// `workspace`, or `Elsewhere`. Only the header is read. A header that
+/// cannot be read is left for opening to report.
+fn bound(store: Store, id: String, workspace: &str) -> Found {
+    match store.workspace(&id) {
+        Some(recorded) if recorded != workspace => Found::Elsewhere(Elsewhere {
+            store,
+            id,
+            recorded,
+            here: workspace.to_owned(),
+        }),
+        _ => Found::Existing { store, id },
+    }
+}
+
+/// Finds the session a choice names without changing anything. An error
+/// is one line for stderr and means exit code 2.
+pub fn find(store: &Store, choice: Choice, workspace: &str) -> Result<Found, String> {
+    let failed = |error: Error| format!("Could not look for sessions: {error}.");
+    // What is left of a deletion that was cut off. It is no reason to stop.
+    let _ = store.finish_deletions();
+    match choice {
+        Choice::New => Ok(Found::New(None)),
+        Choice::Named(id) => match store.find(&id) {
+            Err(Error::InvalidId) => Err(
+                "Invalid --new-session: an id is 1 to 64 ASCII letters, digits, - and _.".into(),
+            ),
+            Err(error) => Err(failed(error)),
+            Ok(ids) if ids.contains(&id) => Err(format!("A session with id {id} already exists.")),
+            Ok(_) => Ok(Found::New(Some(id))),
+        },
+        Choice::Latest => Ok(match store.latest(workspace).map_err(failed)? {
+            Some(id) => Found::Existing {
+                store: store.clone(),
+                id,
+            },
+            None => Found::NoLatest,
+        }),
+        Choice::Open(name) if name.contains(['/', '\\', '.']) => {
+            let path = Path::new(&name);
+            let id = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_suffix(".jsonl"))
+                .filter(|_| path.is_file())
+                .ok_or_else(|| format!("No session log at {name}."))?;
+            let dir = std::path::absolute(path)
+                .ok()
+                .and_then(|path| path.parent().map(Path::to_path_buf))
+                .ok_or_else(|| format!("No session log at {name}."))?;
+            Ok(bound(Store::new(dir), id.to_owned(), workspace))
+        }
+        Choice::Open(prefix) => match store.find(&prefix) {
+            Err(Error::InvalidId) => Err(
+                "Invalid --session: name a session by its id, a unique start of it, or the path \
+                 of its log."
+                    .into(),
+            ),
+            Err(error) => Err(failed(error)),
+            Ok(ids) => match &ids[..] {
+                [] => Err(format!("No session id starts with {prefix}.")),
+                [id] => Ok(bound(store.clone(), id.clone(), workspace)),
+                [first @ .., _] => {
+                    let shown = first.len().min(4);
+                    let mut list = ids[..=shown].join(", ");
+                    if ids.len() > shown + 1 {
+                        list.push_str(&format!(" and {} more", ids.len() - shown - 1));
+                    }
+                    Err(format!(
+                        "{} session ids start with {prefix}: {list}. Give more of the id.",
+                        ids.len()
+                    ))
+                }
+            },
+        },
+    }
+}
+
+/// A session opened to continue.
+pub struct Opened {
+    pub id: String,
+    /// The active branch, with its compactions applied.
+    pub branch: Branch,
+    /// The writer, or why the session opens read-only.
+    pub writer: Result<Writer, String>,
+    /// Usage and cost over every reply the session has recorded.
+    pub spent: Totals,
+    /// The environment section its header recorded, which every request
+    /// of the session sends. `None` for a session recorded without one,
+    /// which goes on without it.
+    pub environment: Option<String>,
+}
+
+/// Opens a found session to continue it. With `here`, a session recorded
+/// in another folder is refused before anything changes; `None` means
+/// the user chose to continue it in this folder. Opening repairs a torn
+/// final record and answers calls the log has no result for, which are
+/// never run again. A log in a newer format or with damage opens
+/// read-only, up to the damage. A chat of another agent never opens, since
+/// only that agent knows what was said. An error is one line for stderr.
+pub fn open(store: &Store, id: &str, here: Option<&str>) -> Result<Opened, String> {
+    let failed = |error: Error| format!("Could not open the session: {error}.");
+    if let Some(here) = here
+        && let Found::Elsewhere(elsewhere) = bound(store.clone(), id.to_owned(), here)
+    {
+        return Err(elsewhere.refusal());
+    }
+    let read_only = match store.open(id) {
+        Ok((log, mut writer)) => {
+            let mut branch = log.branch();
+            writer.settle(&mut branch).map_err(failed)?;
+            return Ok(Opened {
+                id: id.to_owned(),
+                branch,
+                writer: Ok(writer),
+                spent: log.spent(),
+                environment: log.header.environment,
+            });
+        }
+        Err(Error::ReadOnly { format }) => format!(
+            "This session was written by a newer version of Axio (format {format}), so it \
+             opens read-only."
+        ),
+        Err(Error::Damaged(damage)) => format!(
+            "The session log is damaged at line {} (byte {}): {}. It opens read-only, up to \
+             that line.",
+            damage.line, damage.offset, damage.problem
+        ),
+        Err(Error::OtherAgent(Some(name))) => return Err(belongs(&name)),
+        Err(error) => return Err(failed(error)),
+    };
+    let log = store.read(id).map_err(failed)?;
+    Ok(Opened {
+        id: id.to_owned(),
+        branch: log.branch(),
+        writer: Err(read_only),
+        spent: log.spent(),
+        environment: log.header.environment,
+    })
+}
+
+/// Why a chat of the agent called `name` cannot be continued here.
+pub fn belongs(name: &str) -> String {
+    format!(
+        "This chat belongs to {}. Go on with it in Axio Desktop.",
+        one_line(name)
+    )
+}
+
+/// The calls of the latest turn that may have partly run, as
+/// `(call_id, name, arguments)`.
+pub fn uncertain(branch: &Branch) -> Vec<(&str, &str, &str)> {
+    branch
+        .uncertain()
+        .filter_map(|item| match item {
+            Item::ToolCall {
+                call_id,
+                name,
+                arguments,
+            } => Some((call_id.as_str(), name.as_str(), arguments.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Persists a file-tool change's prior and written bytes in `store` and
+/// appends its `file_change` record to `writer`.
+pub fn record_file_change(
+    store: &Store,
+    writer: &mut Writer,
+    call_id: &str,
+    applied: &Applied,
+) -> Result<(), Error> {
+    let keep = store.keep()?;
+    if let (Some(before), Some(prior)) = (applied.before, &applied.prior) {
+        keep.put(before, prior)?;
+    }
+    keep.put(applied.after, &applied.written)?;
+    writer.file_change(&FileChange {
+        call_id: call_id.to_owned(),
+        path: applied.path.clone(),
+        before: applied.before,
+        after: applied.after,
+    })?;
+    Ok(())
+}
+
+/// Formats `path` relative to `root` with `/` separators when inside the
+/// workspace, or as its full display path otherwise.
+pub fn display_path(root: &Path, path: &Path) -> String {
+    match path.strip_prefix(root) {
+        Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().replace('\\', "/"),
+        _ => path.display().to_string(),
+    }
+}
+
+/// Joins up to `limit` paths for user-facing notices.
+pub fn join_paths(root: &Path, paths: &[PathBuf], limit: usize) -> String {
+    let shown: Vec<String> = paths
+        .iter()
+        .take(limit)
+        .map(|path| display_path(root, path))
+        .collect();
+    let mut text = shown.join(", ");
+    if paths.len() > limit {
+        text.push_str(&format!(" and {} more", paths.len() - limit));
+    }
+    text
+}
+
+/// Human-readable lines for the resume file summary.
+pub struct ResumeLines {
+    pub intact: Option<String>,
+    pub outside: Option<String>,
+    pub commands: Option<String>,
+}
+
+const RESUME_LIST_LIMIT: usize = 10;
+
+pub fn resume_lines(root: &Path, summary: &ResumeSummary) -> ResumeLines {
+    let intact = (!summary.intact.is_empty()).then(|| {
+        format!(
+            "Changed in this session: {}.",
+            join_paths(root, &summary.intact, RESUME_LIST_LIMIT)
+        )
+    });
+    let mut outside_items: Vec<String> = summary
+        .changed_outside
+        .iter()
+        .map(|path| display_path(root, path))
+        .collect();
+    outside_items.extend(
+        summary
+            .removed_outside
+            .iter()
+            .map(|path| format!("{} (removed)", display_path(root, path))),
+    );
+    let outside = (!outside_items.is_empty()).then(|| {
+        let shown: Vec<&str> = outside_items
+            .iter()
+            .take(RESUME_LIST_LIMIT)
+            .map(String::as_str)
+            .collect();
+        let mut text = format!("Changed outside Axio: {}", shown.join(", "));
+        if outside_items.len() > RESUME_LIST_LIMIT {
+            text.push_str(&format!(
+                " and {} more",
+                outside_items.len() - RESUME_LIST_LIMIT
+            ));
+        }
+        text.push('.');
+        text
+    });
+    let commands = if !summary.command_paths.is_empty() {
+        let mut line = format!(
+            "Changed by commands (untracked): {}",
+            join_paths(root, &summary.command_paths, RESUME_LIST_LIMIT)
+        );
+        if summary.command_incomplete {
+            line.push_str(" (workspace scan hit its limit)");
+        }
+        line.push('.');
+        Some(line)
+    } else if summary.command_incomplete {
+        Some(
+            "Commands ran while the workspace scan hit its limit; some command changes may be \
+             unlisted."
+                .into(),
+        )
+    } else {
+        None
+    };
+    ResumeLines {
+        intact,
+        outside,
+        commands,
+    }
+}
