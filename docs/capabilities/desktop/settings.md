@@ -10,6 +10,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       Search all sections and reach each setting by name from Commands.
       In Commands, change text size and the sidebar directly.
       Keep the search and keyboard on a switch as its value changes.
+      A held key, the second of two quick presses and a click that only
+      brings the window to the front change nothing.
       Escape restores the chat, draft, scroll position and keyboard.
       Show a searchable, read-only list of this build’s keyboard shortcuts.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
@@ -17,8 +19,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   distinction between saving and clearing. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands and checks its spoken label.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
-  focus, settings values, returning to the chat and the file selected before
-  Settings opened. [Send tests](../../../apps/desktop/src/page.rs) check
+  focus, settings values, quick second presses, a click from another window,
+  returning to the chat and the file selected before Settings opened. [Send tests](../../../apps/desktop/src/page.rs) check
   held and repeated send keys when returning from a page.
   [Agent questions and approvals](../../../apps/desktop/tests/window/other_agents.rs)
   wait behind the page. [Notification](../../../apps/desktop/tests/window/notify.rs)

@@ -38,11 +38,11 @@ pub(crate) use theme::*;
 
 // Nobody reads a question in a window behind another one.
 pub(crate) fn in_front(window: &Window) -> bool {
+    // A trial's window is hidden. It says which case it plays, or is in front.
     #[cfg(feature = "window-trial")]
-    // A trial's window is hidden, so it says which case it plays.
     let front = |_: &Window| window_trial::interaction::FRONT.get();
     #[cfg(not(feature = "window-trial"))]
-    let front = Window::is_window_active;
+    let front = |w: &Window| w.is_window_active() || cfg!(feature = "navigation-trial");
     front(window)
 }
 

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     theme::*,
-    ui::{Icon, browse, column, icon, muted, parts, row},
+    ui::{Icon, browse, column, icon, in_front, muted, parts, row},
     *,
 };
 use gpui::{AnyElement, Div, FontWeight, Pixels, Role, Stateful, div};
@@ -175,6 +175,13 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 .child(words)
                 .child(value),
         )
+        // The press that brings the window to the front was meant for the
+        // window. Windows sends it before it says that the window is there.
+        .capture_any_mouse_down(|event, window, cx| {
+            if event.first_mouse || !in_front(window) {
+                cx.stop_propagation();
+            }
+        })
         // Holding Return while leaving search or Commands cannot press
         // the button that has just taken the keyboard.
         .capture_key_down(|event, window, _| {
