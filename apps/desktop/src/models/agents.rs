@@ -287,7 +287,7 @@ pub struct Agents {
 }
 
 impl Agents {
-    pub(super) fn here(&self, root: &Path) -> bool {
+    pub(crate) fn here(&self, root: &Path) -> bool {
         self.root.as_deref().is_some_and(|path| path == root)
     }
 

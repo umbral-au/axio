@@ -255,6 +255,7 @@ pub(crate) enum Purpose {
     // Reviews this prompt for a new worktree.
     Worktree(Message),
     Choose(List),
+    Access,
 }
 
 /// One request that waits for the models that apply in a chat.
@@ -269,7 +270,7 @@ pub struct Check {
 
 impl Check {
     pub(crate) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
-        let sends = !matches!(purpose, Purpose::Choose(_));
+        let sends = matches!(purpose, Purpose::Send(_) | Purpose::Worktree(_));
         Self {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),

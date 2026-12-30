@@ -120,7 +120,9 @@ impl Axio {
         if choices.is_empty() {
             return self.fail("This agent offers no available mode. Nothing was sent.");
         }
-        if can_review {
+        if matches!(plan, Some(choice::Plan::Other(_))) {
+            detail.push_str(&format!("\n\n{}", agents::REMEMBERED));
+        } else if can_review {
             detail.push_str(&format!("\n\n{REMEMBERED}"));
             if self.project().chat().agent.web_search() {
                 detail.push_str(&format!("\n\n{UNSEARCHES}"));
@@ -316,7 +318,7 @@ impl Axio {
         {
             return;
         }
-        let (index, selected) = (self.index, self.project().selected);
+        let check = models::list::Check::new(self.project().chat(), models::list::Purpose::Access);
         let agent = &self.project().chat().agent;
         let now = agent
             .access
@@ -329,22 +331,18 @@ impl Axio {
         } else {
             String::new()
         };
-        let access = access(&self.project().root);
+        let Some((access, choices)) = access_for(&self.agents, &self.project().root, agent) else {
+            return self.tell("Axio asks what this agent may do when you send a message.");
+        };
         let detail = format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
-        let decision = decision::ask(
-            "What may this chat do?",
-            &detail,
-            MODES.to_vec(),
-            window,
-            cx,
-        );
+        let decision = decision::ask("What may this chat do?", &detail, choices, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let mode = decision.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
-                if app.index != index || app.project().selected != selected {
+                if check.left(app.project().chat()).is_some() {
                     return;
                 }
                 app.focus_editor(window, cx);
@@ -438,4 +436,44 @@ pub(super) fn access(root: &std::path::Path) -> String {
     } else {
         format!("{ACCESS}\n\n{NO_GIT}")
     }
+}
+
+type Modes = Vec<(&'static str, agent::Mode)>;
+
+fn access_for(
+    known: &agents::Agents,
+    root: &Path,
+    agent: &agent::Agent,
+) -> Option<(String, Modes)> {
+    let Some(other) = &agent.choice.agent else {
+        return Some((access(root), MODES.to_vec()));
+    };
+    if known.checking || known.problem.is_some() || !known.here(root) {
+        return None;
+    }
+    let plan = agents::Plan::new(other, &known.found).ok()?;
+    let modes = plan.choices();
+    (!modes.is_empty()).then(|| (plan.detail_in(root), modes))
+}
+
+#[test]
+fn changing_access_never_offers_another_agents_permissions() {
+    use crate::agent::Mode;
+    let root = crate::project::fixture();
+    let other = crate::project::fixture();
+    let mut agent = agent::Agent::default();
+    let mut known = agents::Agents::default();
+    let (words, modes) = access_for(&known, &root, &agent).unwrap();
+    assert!(words.contains(ACCESS));
+    assert_eq!(modes, MODES);
+    let codex = agents::tests::found("codex", "Codex", "ready");
+    agent.choice.agent = Some(codex.agent.clone());
+    assert!(access_for(&known, &root, &agent).is_none());
+    known.for_test(&root, vec![codex]);
+    assert!(access_for(&known, &other, &agent).is_none());
+    let (words, modes) = access_for(&known, &root, &agent).unwrap();
+    assert!(words.contains(agents::ASKS) && !words.contains(ACCESS));
+    assert_eq!(modes, [("Review actions", Mode::Review)]);
+    known.checking = true;
+    assert!(access_for(&known, &root, &agent).is_none());
 }

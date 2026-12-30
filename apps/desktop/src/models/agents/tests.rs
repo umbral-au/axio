@@ -561,3 +561,10 @@ fn the_worktree_must_find_the_same_agent_and_no_unannounced_rules() {
     assert!(warned.detail().contains(".codex"));
     assert!(warned.accepts_worktree(&with_rules));
 }
+
+impl Agents {
+    pub(crate) fn for_test(&mut self, root: &Path, found: Vec<Found>) {
+        let request = self.begin(root).unwrap();
+        assert!(self.finish(&request, root, Ok(found)));
+    }
+}
