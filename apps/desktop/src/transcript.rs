@@ -45,9 +45,13 @@ mod apple {
             lines: *const c_char,
             n: usize,
         );
+        fn axio_transcript_time(view: *mut c_void, time: *const c_char, thinking: bool);
+        fn axio_transcript_copied(view: *mut c_void, href: *const c_char);
         fn axio_transcript_latest(view: *mut c_void);
+        fn axio_transcript_stamp(view: *mut c_void) -> u64;
+        fn axio_transcript_chosen_since(view: *mut c_void, stamp: u64) -> bool;
         fn axio_transcript_start(view: *mut c_void);
-        fn axio_transcript_follow(view: *mut c_void);
+        fn axio_transcript_follow(view: *mut c_void, sent: u64);
         fn axio_transcript_hold(view: *mut c_void);
         fn axio_transcript_following(view: *mut c_void) -> bool;
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
@@ -186,12 +190,42 @@ mod apple {
             unsafe { axio_transcript_following(self.raw.as_ptr()) }
         }
         /// Shows the end at the next change, wherever the view is scrolled to.
-        pub fn follow(&self) {
-            unsafe { axio_transcript_follow(self.raw.as_ptr()) }
+        /// The question of the turn `sent` stays at the top meanwhile. 0 is none.
+        pub fn follow(&self, sent: u64) {
+            unsafe { axio_transcript_follow(self.raw.as_ptr(), sent) }
+        }
+        pub fn selection_stamp(&self) -> u64 {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_stamp(self.raw.as_ptr()) }
+        }
+        pub fn chosen_since(&self, stamp: u64) -> bool {
+            // SAFETY: the view reads only its own selection on the main thread.
+            unsafe { axio_transcript_chosen_since(self.raw.as_ptr(), stamp) }
         }
         pub fn start(&self) {
             // SAFETY: this window owns the native transcript.
             unsafe { axio_transcript_start(self.raw.as_ptr()) }
+        }
+        pub fn time(&self, time: Option<String>, thinking: bool) {
+            let text = time.and_then(|s| CString::new(s).ok());
+            // SAFETY: the view copies the digits before returning.
+            unsafe {
+                axio_transcript_time(
+                    self.raw.as_ptr(),
+                    text.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                    thinking,
+                )
+            }
+        }
+        pub fn copied(&self, href: Option<&str>) {
+            let link = href.and_then(|s| CString::new(s).ok());
+            // SAFETY: the view copies this string during the main-thread call.
+            unsafe {
+                axio_transcript_copied(
+                    self.raw.as_ptr(),
+                    link.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                )
+            }
         }
         pub fn latest(&self) {
             // SAFETY: this window owns the native transcript.
@@ -685,16 +719,14 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     for (i, answer) in chat.agent.history.iter().enumerate() {
         #[cfg(feature = "voice-local")]
         local(&mut out, i);
-        out.push(Block::new(
-            Kind::Prompt,
-            vec![Run::new(
-                answer.prompt.clone() + &crate::pictures::line(&answer.shown),
-                0,
-            )],
-        ));
+        let prompt = answer.prompt.clone() + &crate::pictures::line(&answer.shown);
+        out.push(Block {
+            turn: answer.id,
+            ..Block::new(Kind::Prompt, vec![Run::new(prompt, 0)])
+        });
         let mut actions = Vec::new();
         if !answer.text.is_empty() {
-            actions.push(Run::link("Copy", format!("axio:copy/{i}")));
+            actions.push(Run::link("Copy", format!("axio:copy/{}", answer.id)));
         }
         if i == last
             && let Some(href) = chat.agent.changes_link()
@@ -718,19 +750,25 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             markdown::MUTED
         };
         let working = i == last && chat.agent.running();
-        let status = match chat.agent.starting().filter(|_| working) {
-            Some(seconds) => format!("Starting… {seconds} s"),
-            None if working && answer.other.is_some() => match answer.state() {
-                status @ ("Starting" | "Stopping") => format!("{status}…"),
-                status => status.into(),
-            },
-            None => answer.state().into(),
+        let status = match answer.state() {
+            status @ ("Starting" | "Stopping") if working && answer.other.is_some() => {
+                format!("{status}…")
+            }
+            status => status.to_owned(),
         };
         let message = answer.other.as_ref().and_then(|other| other.message);
         if message == Some(Delivery::Unknown) && answer.cause.is_empty() {
             out.push(label(delivery(Delivery::Unknown, ""), markdown::MUTED));
         }
-        out.push(head(answer.who(), &status, style, actions));
+        let mut header = head(answer.who(), &status, style, actions);
+        if working {
+            let at = 1 + usize::from(!status.is_empty());
+            header.runs.insert(at, Run::new(" ", 0));
+            header
+                .runs
+                .insert(at + 1, Run::new(chat.agent.reply_time(), markdown::LIVE));
+        }
+        out.push(header);
         let mut codes = 0;
         for piece in answer.pieces() {
             match piece {
@@ -760,13 +798,16 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 Piece::Text(text) => {
                     // The links count the code blocks of the whole answer.
                     let first = codes;
-                    let blocks = reply(text, |n| format!("axio:code/{i}/{}", first + n));
+                    let blocks = reply(text, |n| format!("axio:code/{}/{}", answer.id, first + n));
                     codes += blocks.iter().filter(|b| b.kind == Kind::Code).count();
                     out.extend(blocks);
                 }
             }
         }
+        let mut above = out.len();
         if let Some(other) = &answer.other {
+            // The reply has these before it ends too.
+            above += other.notices.len() + other.limits().len();
             if !working {
                 plan(&mut out, i, other);
             } else if let Some(turn) = chat.agent.target().filter(|_| !other.waits.is_empty()) {
@@ -860,10 +901,40 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 out.push(label(line.clone(), markdown::MUTED));
             }
         }
+        if i == last {
+            pause(&mut out, chat, answer, above);
+        }
     }
     #[cfg(feature = "voice-local")]
     local(&mut out, chat.agent.history.len());
     out
+}
+
+/// The row below the newest turn's last words. A pause can show in it. It stays
+/// when the turn ends, unless a line that comes with the end takes its place, so
+/// no line above moves down. `above` counts the lines without those.
+fn pause(out: &mut Vec<Block>, chat: &Chat, answer: &Answer, above: usize) {
+    let running = chat.agent.running();
+    if answer.id == 0 && !running || answer.text.is_empty() && answer.tools.is_empty() {
+        return;
+    }
+    if !running {
+        if out.len() == above {
+            out.push(label("", 0));
+        }
+        return;
+    }
+    let word = if chat.agent.thinking_below() {
+        "Thinking"
+    } else {
+        ""
+    };
+    let word = Run::new(word, markdown::LIVE);
+    // The count stays in its row when the turn ends.
+    match out.last_mut().filter(|_| !answer.usage.is_empty()) {
+        Some(count) => count.runs.extend([Run::new("   ", 0), word]),
+        None => out.push(Block::new(Kind::Label, vec![word])),
+    }
 }
 
 /// The text of the `n`th code block in a reply.

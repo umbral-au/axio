@@ -14,6 +14,7 @@ pub const STRIKE: u8 = 8;
 pub const MUTED: u8 = 16;
 pub const SUCCESS: u8 = 32;
 pub const WARNING: u8 = 64;
+pub const LIVE: u8 = 128;
 
 // Deeper nesting is drawn at this depth, so hostile input cannot push
 // text off the page.
@@ -39,6 +40,16 @@ pub struct Run {
     pub href: Option<String>,
 }
 impl Run {
+    // The clock and the pause below a reply are painted separately. A
+    // tick or a pause cannot move the links or rewrite a selection.
+    pub fn display(&self) -> &str {
+        if self.style == LIVE {
+            "\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}"
+        } else {
+            &self.text
+        }
+    }
+
     pub fn new(text: impl Into<String>, style: u8) -> Self {
         Self {
             text: text.into(),
@@ -66,6 +77,8 @@ pub struct Block {
     pub label: String,
     // The action that copies a code block.
     pub href: Option<String>,
+    // The turn that a message started, or 0. The view finds it again by this.
+    pub turn: u64,
 }
 impl Block {
     pub fn new(kind: Kind, runs: Vec<Run>) -> Self {
@@ -76,6 +89,7 @@ impl Block {
             runs,
             label: String::new(),
             href: None,
+            turn: 0,
         }
     }
     pub fn text(&self) -> String {
@@ -98,7 +112,7 @@ impl Block {
         let runs: Vec<_> = self
             .runs
             .iter()
-            .map(|r| serde_json::json!([r.text, r.style, r.href]))
+            .map(|r| serde_json::json!([r.display(), r.style, r.href]))
             .collect();
         serde_json::json!({
             "k": kind,
@@ -107,6 +121,7 @@ impl Block {
             "r": runs,
             "l": self.label,
             "a": self.href,
+            "t": self.turn,
         })
         .to_string()
     }

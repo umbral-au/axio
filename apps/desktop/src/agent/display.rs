@@ -209,6 +209,33 @@ impl Agent {
         elapsed(self.elapsed_seconds)
     }
 
+    pub fn reply_time(&self) -> String {
+        self.starting()
+            .map_or_else(|| self.elapsed(), |s| format!("{s} s"))
+    }
+
+    // Let a short gap between words pass. The header is already in view
+    // before the first words or steps, and a specific wait takes priority.
+    pub fn thinking_below(&self) -> bool {
+        self.target().is_some()
+            && self.elapsed_seconds.saturating_sub(self.last_update) >= 2
+            && self.asks().is_none()
+            && self.held().is_none()
+            && !self.unreadable()
+            && !self.failing()
+            && self.silent().is_none()
+            && self.history.last().is_some_and(|a| {
+                matches!(a.status, "Responding" | "Thinking")
+                    && (!a.text.is_empty() || !a.tools.is_empty())
+                    && a.tools.iter().all(|step| !step.result.is_empty())
+                    // The process can stay alive to deliver its final receipt.
+                    && a.ended.is_none()
+                    && a.outcome.is_none()
+                    && a.notice.is_empty()
+                    && a.other.as_ref().is_none_or(|o| o.waits.is_empty())
+            })
+    }
+
     /// What the latest turn is doing or how it failed, and its time.
     pub fn activity(&self) -> String {
         self.facts(true).join(" · ")
