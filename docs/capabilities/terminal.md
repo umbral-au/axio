@@ -523,7 +523,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   (`ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on`,
   `escape_stops_a_running_command_and_the_turn_goes_on`,
   `an_edit_waits_for_approval_with_its_diff_and_yes_applies_it`),
-  `apps/tui/src/worker/tests.rs`
+  `apps/tui/src/worker/calls/tests.rs`
   (`escape_while_a_command_is_prepared_stops_it_before_it_starts`,
   `a_command_stopped_by_the_turn_before_launch_never_starts`,
   `escape_while_a_command_runs_stops_it_and_says_the_user_did`),
