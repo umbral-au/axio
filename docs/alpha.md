@@ -9,8 +9,12 @@ GitHub prerelease of unsigned archives with SHA-256 checksums
 [`v0.1.0-alpha.2`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.2)
 was published on 30 December 2026 from `8705871`. It adds Axio Desktop
 for Mac, and its Mac files are signed and approved by Apple
-([decision 30](decisions.md#30--the-second-alpha)). The version in Cargo
-implies no release. Only the owner publishes one.
+([decision 30](decisions.md#30--the-second-alpha)).
+
+[`v0.1.0-alpha.3`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.3)
+is the newest alpha, of 30 December 2026. It has the same downloads, and its
+Linux file runs on older systems ([decision 36](decisions.md#36--the-third-alpha)).
+The version in Cargo implies no release. Only the owner publishes one.
 
 Two manual workflows build the same files with the same checks.
 [Alpha rehearsal](../.github/workflows/rehearse.yml) can only read
@@ -27,20 +31,15 @@ It never signs, tags or publishes. The owner [signs the Mac
 files](#sign-the-mac-files) on their own Mac, adds them to the draft and
 publishes it by hand. GitHub holds no signing key.
 
-## What remains for alpha.2
-
-| Area | Evidence still needed for publication |
-| --- | --- |
-| Candidate | All three rehearsal jobs pass together on the chosen commit. Review the release notes, migration steps and public guides at that revision. The changelog's heading for this version still says unreleased: replace that with the date. |
-| Mac files | The release run's own files, signed on the owner's Mac, approved by Apple, accepted by `scripts/sign.py ready` and opened by hand. |
-| Installation | On a Mac, install the signed app and command from a browser download beside an earlier Axio, upgrade the command from alpha.1, go back and remove both. |
-| Publication | The owner's approval to run the rehearsal and the release, to sign and send the Mac files to Apple, and to publish. |
-
-See [Before publication](#before-publication) for the checks and approvals.
+[Before publication](#before-publication) lists what every release needs.
 The [longer roadmap](roadmap.md#current-position) also includes work for
 later releases.
 
 ## Rehearse on main
+
+A rehearsal shows early what a release would run into. You can do one at any
+time, but a release does not need it, because the release run makes the same
+checks on its own commit.
 
 Either workflow can rehearse. **Alpha release** without a tag runs the
 same jobs as a release up to the check of the complete set, and creates
@@ -182,11 +181,12 @@ the release run wrote, and `scripts/sign.py ready` refuses another one.
 
 ## Before publication
 
-Publish `v0.1.0-alpha.2` only when all of these hold:
+Publish `v0.1.0-alpha.3` only when all of these hold:
 
-- Every job of one release run is green on the commit the draft targets.
-  The three build jobs run the rehearsal's checks. They may have passed in
-  different attempts of that run.
+- Every job of one release run, Desktop's too, is green on the commit the
+  draft targets. The three build jobs run the rehearsal's checks, so no
+  separate rehearsal is needed. Jobs may have passed in different attempts
+  of that run.
 - `scripts/sign.py ready` accepted the signed Mac files against that
   run's files and wrote the final set, and somebody has
   [opened the signed app](#open-the-signed-app). Publish only the archives,
@@ -210,9 +210,8 @@ Publish `v0.1.0-alpha.2` only when all of these hold:
   replaces anything but an earlier alpha.
 - The [public content contract](public-docs.md) and every source in
   [the allowlist](public.json) are verified at the exact release
-  commit. Run `just check`,
-  `python3 -B -m unittest discover -s .github/ci` and
-  `python3 -B -m unittest discover -s scripts`. Check the guide on clean
+  commit. The release run makes the checks of `just check` and runs the
+  tests in `.github/ci` and `scripts`. Check the guide on clean
   hosts, review migration and rollback steps and confirm the release
   channel and asset inventory. Keep prereleases out of stable feeds.
 - The owner explicitly approves each of these at the time: running the
@@ -228,7 +227,9 @@ Website rollout is a separate review.
 
 ## Release a draft
 
-1. On a branch from current main, run `python3 -B scripts/release.py join`.
+1. On a branch from current main, name the new version in the install steps
+   of README.md, in `desktop/README.md` and on this page. Then run
+   `python3 -B scripts/release.py join`.
    It moves the [waiting entries](../CONTRIBUTING.md#changelog-entries)
    and anything under Unreleased into this version's section of
    `CHANGELOG.md`, links each file's pull request and removes the files.
@@ -237,9 +238,9 @@ Website rollout is a separate review.
    date and merge the result. The run refuses a section without a date,
    and entries that were merged since. For those, put "unreleased
    candidate" back and repeat this step.
-2. Run **Alpha release** from main with the tag `v0.1.0-alpha.2`, from
+2. Run **Alpha release** from main with the tag `v0.1.0-alpha.3`, from
    the Actions tab or with
-   `gh workflow run release.yml --ref main -f tag=v0.1.0-alpha.2`.
+   `gh workflow run release.yml --ref main -f tag=v0.1.0-alpha.3`.
    Running a workflow needs write access to the repository.
 3. The first job checks the request before anything is built. It
    refuses a run from any other branch or tag, a tag other than `v`
@@ -306,8 +307,8 @@ release commit. It needs:
    run's number, the last part of its address on GitHub:
 
    ```sh
-   mkdir ../axio-alpha.2 &&
-     gh run download RUN --name candidate --dir ../axio-alpha.2/candidate
+   mkdir ../axio-alpha.3 &&
+     gh run download RUN --name candidate --dir ../axio-alpha.3/candidate
    ```
 
 2. Sign the Mac files and send them to Apple. The first name is the
@@ -316,7 +317,7 @@ release commit. It needs:
    ```sh
    export AXIO_SIGNING_IDENTITY="..."
    export AXIO_NOTARY_PROFILE="..."
-   python3 -B scripts/sign.py sign RUN ../axio-alpha.2/candidate ../axio-alpha.2/signed
+   python3 -B scripts/sign.py sign RUN ../axio-alpha.3/candidate ../axio-alpha.3/signed
    ```
 
    This first asks GitHub about the run. It goes on only if that is the
@@ -339,7 +340,7 @@ release commit. It needs:
 
    ```sh
    export AXIO_SIGNING_TEAM="..."
-   python3 -B scripts/sign.py ready RUN ../axio-alpha.2/candidate ../axio-alpha.2/signed ../axio-alpha.2/final
+   python3 -B scripts/sign.py ready RUN ../axio-alpha.3/candidate ../axio-alpha.3/signed ../axio-alpha.3/final
    ```
 
    This needs no key. It writes `final` only if all of these hold:
@@ -359,8 +360,8 @@ release commit. It needs:
 4. Complete the draft with what `final` holds:
 
    ```sh
-   tag=v0.1.0-alpha.2
-   final=../axio-alpha.2/final
+   tag=v0.1.0-alpha.3
+   final=../axio-alpha.3/final
    gh release upload "$tag" "$final"/axio-* "$final/SHA256SUMS" --clobber &&
      gh release edit "$tag" --title "Axio ${tag#v}" --notes-file "$final/notes.md"
    ```
@@ -417,7 +418,7 @@ Each prints `OK` beside the archive and exits 0 when it matches. On
 Windows, in PowerShell, this prints `True` when it matches:
 
 ```powershell
-$name = "axio-0.1.0-alpha.2-x86_64-pc-windows-msvc.zip"
+$name = "axio-0.1.0-alpha.3-x86_64-pc-windows-msvc.zip"
 $expected = (Select-String -Path SHA256SUMS -SimpleMatch "  $name").Line.Split(" ")[0]
 (Get-FileHash $name -Algorithm SHA256).Hash -eq $expected
 ```

@@ -4,8 +4,9 @@ Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
 It leaves installed commands alone. There is also a
 [Mac app to download](../README.md#axio-desktop-on-a-mac). Its version,
-`0.1.0-alpha.2`, is older than this guide and has no dictation, pictures,
-web search, voice controls or sample project.
+`0.1.0-alpha.3`, has no [spoken replies, voice
+conversations](#local-voice-in-the-regular-app) or sample project. This
+guide describes the newest source, which can have more.
 
 | To try | Start here |
 | --- | --- |

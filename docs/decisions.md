@@ -51,6 +51,7 @@ history as the evidence behind them.
 | 33 | [Web search in Axio Desktop](#33--web-search-in-axio-desktop) | Decided | Web search for one chat |
 | 34 | [Worktrees under one heading](#34--worktrees-under-one-heading) | Decided | Showing a project and its worktrees |
 | 35 | [Checks that match the change](#35--checks-that-match-the-change) | Decided | Shorter waits on pull requests, Desktop checks on `main` and before a release |
+| 36 | [The third alpha](#36--the-third-alpha) | Decided | `v0.1.0-alpha.3` |
 
 ## 1 · Foundation dependencies and size budget
 
@@ -761,3 +762,32 @@ required, a skipped one counts as passed, and `gate` has been required with them
 **Changes.** [Verification](../CONTRIBUTING.md#verification) lists what
 runs when, and [OPS-001](capabilities/operations.md#ops-001--cross-platform-ci)
 records it.
+
+## 36 · The third alpha
+
+Recorded 30 December 2026.
+
+**Decision.** `v0.1.0-alpha.3` has the same downloads as
+[decision 30](#30--the-second-alpha): the command for macOS, Linux and
+Windows, and Axio Desktop for Mac. Signing, checksums, licences and the
+place beside earlier releases stay as that decision says.
+
+- **A fault as the reason to update.** In the app of `0.1.0-alpha.2` an
+  action that was allowed just before **Stop** could still run. The release
+  page says so in plain words, right after the breaking changes.
+- **A microphone for dictation.** The app now asks for the microphone, but
+  only once somebody chooses to dictate
+  ([decision 31](#31--speech-recognition-in-axio-desktop)). The `axio` inside
+  it gets no permission. Spoken replies and voice conversations stay in
+  builds from source.
+- **Older Linux systems.** The command needs glibc 2.35 or later, so it runs
+  on Ubuntu 22.04 and Debian 12.
+- **No rehearsal of its own.** The release run starts on the last merge's
+  commit. Its jobs make the rehearsal's checks, so every one of them, also
+  Desktop's, is green on exactly that commit before anything is signed. A
+  rehearsal before that is a choice.
+- **Approval.** Running the release, signing, sending files to Apple and
+  publishing each need the owner's explicit approval, as before.
+
+**Changes.** The [alpha guide](alpha.md) describes the steps, and the
+[changelog](../CHANGELOG.md) lists what is new.
