@@ -7,9 +7,12 @@ one as superseded. The [target architecture](target-architecture.md#decisions)
 lists which design choices are made now and which can wait.
 
 These decisions supersede the open requests in
-[Stage 03 design](stage-03-design.md) and the
-[dependency evaluation](stage-03-2-dependencies.md), which stay as the
-evidence behind them.
+[Stage 03 design][stage-03-design] and the
+[dependency evaluation][dependency-evaluation], which stay in the Git
+history as the evidence behind them.
+
+[stage-03-design]: https://github.com/umbral-au/axio/blob/477dff70951852119dad6cf22292113feaac6491/docs/stage-03-design.md
+[dependency-evaluation]: https://github.com/umbral-au/axio/blob/477dff70951852119dad6cf22292113feaac6491/docs/stage-03-2-dependencies.md
 
 | # | Decision | Status | Unblocks |
 | ---: | --- | --- | --- |
@@ -78,7 +81,7 @@ access](architecture.md#chatgpt-plan-access).
 **Budget.** The headless agent with one provider stays at or under
 3 MiB stripped, measured with a size-optimised shipping profile: opt-level
 `z` or `s`, fat LTO and one codegen unit. Routine CI keeps its current
-profiles. The [dependency evaluation](stage-03-2-dependencies.md)
+profiles. The [dependency evaluation][dependency-evaluation]
 measured Hyper with native TLS and a resolver crate at 1.52 MB
 size-optimised and 2.82 MB in an ordinary release. The resolver accounted
 for about 1.7 MB of that. If Linux needs rustls with AWS-LC, the Linux
