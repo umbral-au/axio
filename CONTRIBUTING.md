@@ -488,9 +488,8 @@ to authentication, data access, workflow permissions or publishing.
    change back before merging more into that area. A red Mac on `main`
    stops merges of Desktop changes until it is repaired.
 
-The `main` ruleset requires a pull request, Linux and Windows checks
-and squash merging. `gate` joins them once hosted runs have proven it.
-The ruleset refuses force pushes and deletion. Release
-rehearsal requires the engine and Desktop on all three platforms on the
-candidate revision.
+The `main` ruleset requires a pull request, squash merging, `gate` and
+the engine's checks on Linux and Windows. It refuses force pushes and
+deletion. Release rehearsal requires the engine and Desktop on all three
+platforms on the candidate revision.
 Merging does not publish a release.

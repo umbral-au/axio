@@ -670,7 +670,7 @@ side. Everything else runs after the merge, while nobody waits. A release
 needs everything green on exactly its commit. This replaces what
 [decision 27](#27--pull-request-and-release-checks) says about when checks
 run and about macOS. Linux and Windows stay the required checks, and
-`gate` joins them once hosted runs have proven it.
+`gate` has been required with them since 30 December 2026.
 
 - **Why.** Pull requests waited up to 25 minutes, mostly for work that
   their change could not affect or that ran one after the other. Meanwhile
