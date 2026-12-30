@@ -1,8 +1,8 @@
 //! What happens before each command: which of the things that are open close.
 use super::compare::compare;
 use super::labels::samples;
-use crate::rules::{self, Covered};
-use crate::{Command, keys::Region, page, project::Dock};
+use crate::rules::{Before, OnField, OnList, OnPage, Open};
+use crate::{Command, keys::Region, project::Dock};
 
 const HEAD: &str = "\
 # What happens to open things before a command runs. Usually the list, the page,
@@ -62,85 +62,86 @@ fn states() -> Vec<State> {
     all
 }
 
-// Each rule as `act` and `prepare` ask it.
 fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str); 9] {
-    let kept = s.settings && rules::keeps_settings(cmd) || rules::keeps_words(cmd);
     let own = match cmd {
         Command::Project(i) => *i,
         _ => 1,
     };
-    let page = if kept || page::keeps_page(cmd, if s.own { own } else { own + 1 }) {
-        "stays"
-    } else {
-        match rules::uncovers(cmd, s.dock, s.panel) {
-            Covered::Runs => "closes",
-            Covered::Ends => "closes, and nothing else",
-            Covered::Focuses(Region::Terminal) => "closes, and only the terminal gets the keyboard",
-            Covered::Focuses(_) => "closes, and only the pane gets the keyboard",
-        }
-    };
-    let list = if kept || cmd.changes_text_size() || rules::keeps_list(cmd) {
-        "stays"
-    } else if rules::only_closes(cmd) {
-        "closes, and nothing else"
-    } else {
-        "closes"
-    };
-    let silent = rules::quiet(cmd) || matches!(cmd, Command::Voice(_));
-    #[cfg(feature = "voice-local")]
-    let silent = silent || rules::own_voice(cmd);
-    let steps = if silent {
-        "nothing else closes"
-    } else if rules::is_find(cmd) {
-        "only dictation ends"
-    } else {
-        "all"
-    };
-    let all = steps == "all";
+    let rules = cmd.rules(&Open {
+        settings: s.settings,
+        project: if s.own { own } else { own + 1 },
+        dock: s.dock,
+        terminal: s.panel,
+        reader: s.reader,
+        editing: s.editing,
+        review: s.review,
+    });
+    let all = rules.before == Before::All;
     let either = |is: bool, one: &'static str, other: &'static str| if is { one } else { other };
     [
-        ("list", "closes", list),
-        ("page", "closes", page),
+        (
+            "list",
+            "closes",
+            match rules.list {
+                OnList::Closes => "closes",
+                OnList::Ends => "closes, and nothing else",
+                OnList::Stays | OnList::Refreshes => "stays",
+            },
+        ),
+        (
+            "page",
+            "closes",
+            match rules.page {
+                OnPage::Closes => "closes",
+                OnPage::Ends => "closes, and nothing else",
+                OnPage::Focuses(Region::Terminal) => {
+                    "closes, and only the terminal gets the keyboard"
+                }
+                OnPage::Focuses(_) => "closes, and only the pane gets the keyboard",
+                OnPage::Stays => "stays",
+            },
+        ),
         (
             "reply",
             "goes on",
             either(
-                !rules::quiet(cmd) && rules::stops_reply(cmd),
+                rules.before != Before::Nothing && rules.stops_reply,
                 "stops",
                 "goes on",
             ),
         ),
-        ("before", "all", steps),
+        (
+            "before",
+            "all",
+            match rules.before {
+                Before::All => "all",
+                Before::Dictation => "only dictation ends",
+                Before::Nothing => "nothing else closes",
+            },
+        ),
         (
             "find",
             "closes",
-            either(
-                all && rules::keeps_find(cmd, s.reader, s.editing, s.review),
-                "stays",
-                "closes",
-            ),
+            either(all && rules.keeps_find, "stays", "closes"),
         ),
         (
             "field",
             "clears",
-            match (
-                all && rules::keeps_field(cmd),
-                all && rules::keeps_search(cmd),
-            ) {
-                (true, _) => "stays",
-                (_, true) => "clears, its search goes on",
+            match rules.field {
+                OnField::Stays if all => "stays",
+                OnField::KeepsSearch if all => "clears, its search goes on",
                 _ => "clears",
             },
         ),
         (
             "menu",
             "closes",
-            either(all && rules::keeps_manage(cmd), "stays", "closes"),
+            either(all && rules.keeps_manage, "stays", "closes"),
         ),
         (
             "after",
             "-",
-            match (rules::records_place(cmd), rules::reveals_editor(cmd)) {
+            match (rules.records_place, rules.reveals_editor) {
                 (true, _) => "Back returns to the place before",
                 (_, true) => "looks at the file again",
                 _ => "-",
@@ -149,7 +150,7 @@ fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str)
         (
             "click",
             "each",
-            either(rules::once(cmd), "not the second of two", "each"),
+            either(rules.once, "not the second of two", "each"),
         ),
     ]
 }

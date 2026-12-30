@@ -700,7 +700,7 @@ fn button_in(
     face(id, label, glyph, fill.into()).on_click(cx.listener(
         move |app, event: &gpui::ClickEvent, window, cx| {
             // Review and Apply occupy the same space after a repaint.
-            if event.click_count() > 1 && rules::once(&cmd) {
+            if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
             }
             app.act(cmd.clone(), window, cx)

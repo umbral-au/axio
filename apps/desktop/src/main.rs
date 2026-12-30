@@ -1660,48 +1660,41 @@ impl Axio {
     fn prepare(&mut self, cmd: &Command) {
         self.grid_press = None;
         self.grid_link = false;
-        if rules::quiet(cmd) {
+        let rules = cmd.rules(&rules::Open::now(self));
+        if rules.before == rules::Before::Nothing {
             return;
         }
         #[cfg(feature = "voice-local")]
         {
-            if rules::own_voice(cmd) {
-                return;
-            }
-            if self.voice.hands_free.is_some() && !matches!(cmd, Command::Voice(_)) {
+            if self.voice.hands_free.is_some() {
                 self.interrupt_reply();
             }
-            if rules::stops_reply(cmd) {
+            if rules.stops_reply {
                 self.interrupt_reply();
             }
         }
         {
-            if matches!(cmd, Command::Voice(_)) {
-                return;
-            }
             // Kept words stay on offer until they are copied or dismissed.
             if !matches!(self.voice_message, Some(VoiceMessage::Kept)) {
                 self.voice_message = None;
             }
             self.drop_voice();
         }
-        if rules::is_find(cmd) {
+        if rules.before == rules::Before::Dictation {
             return;
         }
-        let p = self.project();
-        let keep_find = rules::keeps_find(cmd, self.find.output.is_some(), p.editing(), p.review);
-        if self.find.surface.is_some() && !keep_find {
+        if self.find.surface.is_some() && !rules.keeps_find {
             self.close_find();
         }
         self.capture();
         self.notice.settle();
-        if !rules::keeps_field(cmd) {
-            if self.input == Some(Field::Search) && !rules::keeps_search(cmd) {
+        if !matches!(rules.field, rules::OnField::Stays) {
+            if self.input == Some(Field::Search) && matches!(rules.field, rules::OnField::Clears) {
                 self.end_message_search();
             }
             self.input = None;
         }
-        if !rules::keeps_manage(cmd) {
+        if !rules.keeps_manage {
             self.manage = false;
         }
     }
@@ -1982,21 +1975,16 @@ impl Axio {
         ) && self.input == Some(Field::Search))
         .then(|| self.field.text().trim().to_owned())
         .filter(|s| !s.is_empty());
-        let keep_settings =
-            self.picker.as_ref().is_some_and(|p| p.settings) && rules::keeps_settings(&cmd);
-        let keep_words = rules::keeps_words(&cmd);
-        if self.picker.is_some()
-            && !keep_settings
-            && !keep_words
-            && !cmd.changes_text_size()
-            && !rules::keeps_list(&cmd)
-        {
+        let rules = cmd.rules(&rules::Open::now(self));
+        let ends = rules.list == rules::OnList::Ends;
+        if self.picker.is_some() && (ends || rules.list == rules::OnList::Closes) {
             self.dismiss_picker(window, cx);
-            if rules::only_closes(&cmd) {
+            if ends {
                 return;
             }
         }
-        if !keep_settings && !keep_words && self.uncover(&cmd, window, cx) {
+        let keep_settings = rules.list == rules::OnList::Refreshes;
+        if self.uncover(rules.page, window, cx) {
             return;
         }
         if matches!(cmd, Command::LocationBack | Command::LocationForward)
@@ -2015,12 +2003,13 @@ impl Axio {
         }
         self.prepare(&cmd);
         // Tab switches and reply links already dispatch File or FileAt.
-        let from = rules::records_place(&cmd)
+        let from = rules
+            .records_place
             .then(|| self.project().place())
             .flatten();
         let previous_project = self.index;
         let was_terminal = self.terminal_focus.is_focused(window);
-        let reveal_editor = rules::reveals_editor(&cmd);
+        let reveal_editor = rules.reveals_editor;
         let previous_files = (self.project().dock == Some(Dock::Files)).then_some(self.index);
         let reveal = self.project().editing() && matches!(cmd, Command::Files);
         let mut reload = false;
