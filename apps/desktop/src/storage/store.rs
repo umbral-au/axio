@@ -130,8 +130,15 @@ impl Store {
         if let Some(doc) = &doc
             && (doc["version"] != 1 || doc["project"] != self.id())
         {
-            // The file is whole, but a newer Axio or another project wrote it.
-            return Err(io::Error::new(io::ErrorKind::Unsupported, reject()));
+            // Only a file that says so is from a newer Axio or another
+            // project. Without that it is damaged.
+            let newer = doc["version"].as_f64().is_some_and(|version| version > 1.0);
+            let project = doc["project"].as_str();
+            let theirs = project.is_some_and(|project| project != self.id());
+            return Err(match newer || theirs {
+                true => io::Error::new(io::ErrorKind::Unsupported, reject()),
+                false => reject(),
+            });
         }
         Ok(doc)
     }

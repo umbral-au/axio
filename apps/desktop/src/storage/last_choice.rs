@@ -124,6 +124,30 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_does_not_say_whose_it_is_counts_as_damaged() {
+        let base = fixture();
+        let path = base.join("desktop/model/local/last.json");
+        let choice = Choice {
+            model: Some("chatgpt:gpt-tide".into()),
+            ..Choice::default()
+        };
+        for damaged in [
+            json!({}),
+            json!([]),
+            json!({"project":"local"}),
+            json!({"project":"local","version":"2"}),
+            json!({"project":"local","version":0}),
+            json!({"project":null,"version":1}),
+        ] {
+            save(&base, &choice).unwrap();
+            crate::storage::tests::store(&path, &damaged.to_string());
+            assert!(read(&base).is_err(), "{damaged}");
+            save(&base, &choice).unwrap();
+            assert_eq!(read(&base).unwrap(), choice);
+        }
+    }
+
+    #[test]
     fn a_file_of_a_newer_axio_stays_as_it_is() {
         let base = fixture();
         let path = base.join("desktop/model/local/last.json");
@@ -132,7 +156,11 @@ mod tests {
             ..Choice::default()
         };
         save(&base, &choice).unwrap();
-        for (field, other) in [("version", json!(2)), ("project", json!("elsewhere"))] {
+        for (field, other) in [
+            ("version", json!(2)),
+            ("version", json!(1.5)),
+            ("project", json!("elsewhere")),
+        ] {
             let mut doc: Value =
                 serde_json::from_str(&crate::storage::tests::stored(&path)).unwrap();
             doc[field] = other;
