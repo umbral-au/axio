@@ -40,10 +40,13 @@ fn select(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
-// Walks into the row of buttons with Tab, and to the one `after` the first.
+// Walks into the row of buttons with Tab, and to the one `after` the first. A
+// terminal on the way from elsewhere would keep the Tab.
 fn walk(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: usize) {
     handle
-        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .update(cx, |app, w, cx| {
+            w.focus(&gpui::Focusable::focus_handle(&app.transcript.view, cx), cx)
+        })
         .unwrap();
     for _ in 0..20 {
         list_key(handle, cx, "tab");
@@ -323,7 +326,7 @@ async fn lists(
         handle
             .update(cx, |app, w, cx| {
                 let list = match &app.page {
-                    Some(page) => page.list.focus.is_focused(w),
+                    Some(page) => page.list.focus.contains_focused(w, cx),
                     None => app.field.focused(w, cx),
                 };
                 assert!(app.covered() && list, "the list lost the keyboard");
