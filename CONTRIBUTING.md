@@ -24,20 +24,14 @@ Use a Conventional Commit title such as `fix(cli): explain unsupported arguments
 Keep it within 72 characters and use a lowercase imperative subject
 without a trailing period. The title becomes the squash commit subject.
 
-If users can notice the change, add an entry under Unreleased in
-[CHANGELOG.md](CHANGELOG.md), with breaking changes in their own
-section.
+If users can notice the change, add a [changelog entry](#changelog-entries).
 
 Every push to an open PR runs again what the PR
 [can break](#verification), and a runner can take minutes to start. Finish the work before the PR opens, so CI runs
 once per PR:
 
-- Write the CHANGELOG entry and make the other follow-up edits you can
+- Write the changelog entry and make the other follow-up edits you can
   predict, such as links and documentation, before opening the PR.
-- Issues and PRs share one sequence of numbers, so the new PR's number
-  is the latest issue or PR number plus 1. Use it for the CHANGELOG
-  link, and check it again just before the final commit:
-  `gh api 'repos/umbral-au/axio/issues?state=all&per_page=1' --jq '.[0].number'`.
 - Before handing back or opening, merge current `origin/main` into the
   branch if it is behind, then run `just check` again. Check with
   `git merge-base --is-ancestor origin/main HEAD`, since
@@ -56,6 +50,26 @@ changed and why. Give a reviewer a way to reproduce the result. List the
 checks you ran, their results and any gaps. Flag compatibility risks or
 required migration steps. Request review when the diff is ready and
 local checks pass.
+
+### Changelog entries
+
+Write each entry in a new file in `changelog.d`, not in
+[CHANGELOG.md](CHANGELOG.md). Start its name with `breaking-`, `added-`,
+`changed-`, `removed-` or `fixed-`, then say what changed in lowercase
+words, such as `changelog.d/added-find-a-chat.md`:
+
+```markdown
+- [Find a chat](desktop/README.md#find-a-chat) by any word in it, also in
+  chats you archived.
+```
+
+That is the entry as it will stand in the changelog, so links start at
+the root of the repository. One file holds one entry, without a heading
+or a link to its pull request. The [release](docs/alpha.md#release-a-draft)
+adds that link from Git and removes the file. To change an entry that is
+still waiting, edit its file and keep its name. CI checks the files on
+every pull request:
+`python3 -B -m unittest discover -s .github/ci -p test_public_docs.py`.
 
 ## Development setup
 
@@ -144,6 +158,11 @@ with a message about its licence. If the package leaves the text out, copy
 it from the project's repository as the message says. If the licence is
 not approved, ask before changing the list in
 [`scripts/notices.py`](docs/alpha.md#licences).
+
+Dependabot proposes updates once a week, for the engine and for Desktop
+in pull requests of their own. An update can bring packages that were not
+there before. Look for new names in the lockfile and get approval for
+them as for any other new package.
 
 `just check` runs the formatting, lint and test commands from CI in
 order, with the pinned toolchain, and stops at the first failure:
@@ -473,7 +492,9 @@ Axio install uses, and points Axio's own folders at a temporary folder
 for each run, so neither it nor its tests touch anything there.
 
 The check's own tests run offline in CI with
-`python -B -m unittest discover -s scripts`. They drive a fake `axio`,
+`python -B .github/ci/side_by_side.py scripts`. It gives each test class
+a process of its own and runs up to four at once, so classes must not
+share a port, folder or file. They drive a fake `axio`,
 and the built one against loopback servers, with synthetic keys and a
 temporary record. The past-fixes tests use a tiny invented Rust project
 in a temporary Git repository instead of Axio's source.

@@ -190,9 +190,15 @@ Website rollout is a separate review.
 
 ## Release a draft
 
-1. Check that `CHANGELOG.md` on main names the release date instead of
-   "unreleased candidate" in this version's heading. The run refuses it
-   otherwise.
+1. On a branch from current main, run `python3 -B scripts/release.py join`.
+   It moves the [waiting entries](../CONTRIBUTING.md#changelog-entries)
+   and anything under Unreleased into this version's section of
+   `CHANGELOG.md`, links each file's pull request and removes the files.
+   It changes nothing if Git doesn't name a file's pull request. Read the
+   section, replace "unreleased candidate" in its heading with the release
+   date and merge the result. The run refuses a section without a date,
+   and entries that were merged since. For those, put "unreleased
+   candidate" back and repeat this step.
 2. Run **Alpha release** from main with the tag `v0.1.0-alpha.2`, from
    the Actions tab or with
    `gh workflow run release.yml --ref main -f tag=v0.1.0-alpha.2`.
@@ -200,8 +206,9 @@ Website rollout is a separate review.
 3. The first job checks the request before anything is built. It
    refuses a run from any other branch or tag, a tag other than `v`
    followed by the version in Cargo, a checkout that is not the
-   dispatched commit, a changelog section that is missing, empty,
-   marked unreleased or without breaking changes first, a README that
+   dispatched commit, entries left in `changelog.d`, a changelog section
+   that is missing, empty, marked unreleased or without breaking changes
+   first, a README that
    installs another version, and a tag or release that already exists.
    Its token can only read, so it cannot see drafts.
 4. The three build jobs are the rehearsal's, step for step. Each also

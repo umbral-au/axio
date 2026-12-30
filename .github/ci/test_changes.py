@@ -33,6 +33,14 @@ class RuleTests(unittest.TestCase):
             change("docs/capabilities/operations.md", "A"), change("docs/old.md", "D"),
         ]))
 
+    def test_a_changelog_entry_alone_starts_no_build(self):
+        for part in ("breaking", "added", "changed", "removed", "fixed"):
+            for status in "AMD":
+                entry = [change(f"changelog.d/{part}-find-it.md", status)]
+                with self.subTest(part=part, status=status):
+                    self.assertIsNone(changes.needs_full_ci(entry))
+                    self.assertEqual(set(changes.areas(entry, set(), ()).values()), {None})
+
     def test_no_change_runs_full_ci(self):
         self.assertEqual(changes.needs_full_ci([]), "No files changed.")
 
