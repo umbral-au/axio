@@ -179,6 +179,11 @@ class WorkflowTests(unittest.TestCase):
         for name in ("key", "look", "restore", "use", "strip", "save"):
             self.assertIn(f"      - &{name}\n", parts["tests"])
             self.assertIn(f"      - *{name}\n", parts["window"])
+        # Both halves of the tests start from one set, which only the first saves.
+        for name in ("key", "look", "restore", "use"):
+            self.assertIn(f"      - *{name}\n", parts["voice"])
+        for name in ("strip", "save"):
+            self.assertNotIn(f"      - *{name}\n", parts["voice"])
         for name in ("mac-tests", "mac-window", "verdict"):
             self.assertNotRegex(parts[name], r"actions/cache|- \*|dependencies\.py")
 
@@ -211,7 +216,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(run("Keep only the dependencies", False), ("", True))
         self.assertEqual(run("Keep only the dependencies", True), ("ready=true\n", True))
         # The checks themselves never wait for any of it.
-        for name, part in (("tests", "Build and test native desktop and offline voice paths"),
+        for name, part in (("tests", "Build and test native desktop"),
+                           ("voice", "Build and test offline voice paths"),
                            ("window", "Drive the app in a real window")):
             self.assertIn("        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}\n",
                           step(jobs(workflow("desktop.yml"))[name], part))
@@ -609,8 +615,8 @@ class WorkflowTests(unittest.TestCase):
     def test_the_desktop_workflow_judges_every_job_it_has(self):
         text = workflow("desktop.yml")
         parts = jobs(text)
-        self.assertEqual(list(parts), ["tests", "window", "windows-tests", "windows-window",
-                                       "mac-tests", "mac-window", "verdict"])
+        self.assertEqual(list(parts), ["tests", "window", "voice", "windows-tests", "windows-window",
+                                       "windows-voice", "mac-tests", "mac-window", "verdict"])
         verdict = parts["verdict"]
         self.assertIn("    if: always()\n", verdict)
         self.assertIn(f"    needs: [{', '.join(list(parts)[:-1])}]\n", verdict)
@@ -621,8 +627,9 @@ class WorkflowTests(unittest.TestCase):
         # What each switch asks for is what the verdict expects.
         expected = re.findall(r"\$\{\{ (.+?) \}\}",
                               re.search(r"(?m)^          EXPECTED: (.+)$", verdict)[1])
-        for linux, windows, mac in itertools.product((True, False), repeat=3):
-            switches = dict(inputs_linux=linux, inputs_windows=windows, inputs_mac=mac)
+        for linux, windows, mac, variants in itertools.product((True, False), repeat=4):
+            switches = dict(inputs_linux=linux, inputs_windows=windows, inputs_mac=mac,
+                            inputs_variants=variants)
             asked = " ".join(evaluate(part, **switches) for part in expected).split()
             started = [name for name in list(parts)[:-1] if condition(parts[name], **switches)]
             self.assertEqual(asked, started)
@@ -630,16 +637,17 @@ class WorkflowTests(unittest.TestCase):
             passed = {name: dict(result="success" if name in started else "skipped")
                       for name in list(parts)[:-1]}
             for name in started:
-                self.assertEqual(verdicts.faults({**passed, name: dict(result="skipped")}, asked),
-                                 [f"{name}: skipped"])
+                for result in ("failure", "cancelled", "skipped"):
+                    self.assertEqual(verdicts.faults({**passed, name: dict(result=result)}, asked),
+                                     [f"{name}: {result}"])
                 self.assertEqual(verdicts.faults({n: j for n, j in passed.items() if n != name}, asked),
                                  [f"{name}: missing"])
         for name in list(parts)[:-1]:
             system = name.split("-")[0] if "-" in name else "linux"
-            self.assertIn(f"inputs.{system} }}}}\n", parts[name])
-        for name in list(parts)[:-1]:
+            # An ordinary pull request leaves out the half with local voice.
+            voice = " && inputs.variants" if name.endswith("voice") else ""
             # Without a status function GitHub would skip these with the caller's needs.
-            self.assertRegex(parts[name], r"(?m)^    if: \$\{\{ !cancelled\(\) && inputs\.\w+ \}\}$")
+            self.assertIn(f"    if: ${{{{ !cancelled() && inputs.{system}{voice} }}}}\n", parts[name])
         inputs = text.split("    inputs:\n", 1)[1].split("    outputs:\n", 1)[0]
         self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["linux", "windows", "mac", "variants"])
         self.assertEqual(inputs.count("        required: true\n"), 4)
@@ -652,6 +660,26 @@ class WorkflowTests(unittest.TestCase):
             self.assertRegex(part, r"(?m)^        uses: actions/cache/restore@")
             self.assertNotRegex(part, r"(?m)^        run:")
         self.assertEqual(text.count("continue-on-error"), 2)
+
+    def test_a_red_job_of_desktop_makes_the_gate_red(self):
+        parts = list(jobs(workflow("desktop.yml")))[:-1]
+        answers = dict.fromkeys(changes.ANSWERS, "true")
+        asked = [name for name in parts if not name.startswith("mac-")]
+        self.assertIn("windows-voice", asked)
+        for red in asked:
+            for result in ("failure", "cancelled", "skipped"):
+                with self.subTest(job=red, result=result):
+                    inside = {name: dict(result="skipped" if name not in asked else
+                                         result if name == red else "success") for name in parts}
+                    self.assertEqual(verdicts.faults(inside, asked), [f"{red}: {result}"])
+                    # Then the verdict's job fails, hands out nothing, and GitHub
+                    # calls the whole file failed.
+                    needs = dict(classify=dict(result="success", outputs=answers),
+                                 linux=dict(result="success"), windows=dict(result="success"),
+                                 desktop=dict(result="failure", outputs={}))
+                    self.assertEqual(gate.faults(needs, "pull_request"), ["desktop: failure"])
+                    needs["desktop"]["result"] = "success"
+                    self.assertEqual(gate.faults(needs, "pull_request"), ["desktop: no verdict"])
 
     def test_a_failed_step_does_not_hide_the_next(self):
         for name, job in jobs(workflow("desktop.yml")).items():
@@ -666,14 +694,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("if: ${{ !cancelled() && ", verify)
 
     def test_an_ordinary_pull_request_tests_only_the_variant_that_ships(self):
-        tests = step(jobs(workflow("desktop.yml"))["tests"],
-                     "Build and test native desktop and offline voice paths")
+        parts = jobs(workflow("desktop.yml"))
+        tests = step(parts["tests"], "Build and test native desktop")
         self.assertIn("          VARIANTS: ${{ inputs.variants }}\n", tests)
-        # Anything but a clear no tests both variants.
+        # Anything but a clear no asks for the half that also lints local voice.
         choice = re.search(r"if \[\[ \$VARIANTS == false \]\]; then\n +(.+)\n +else\n +(.+)\n",
                            tests)
         self.assertEqual(choice.groups(),
-                         ("./apps/desktop/check.sh", "./apps/desktop/check.sh --voice-local"))
+                         ("./apps/desktop/check.sh", "./apps/desktop/check.sh --part plain"))
+        # A job of its own tests the variant with local voice, or it is skipped.
+        voice = step(parts["voice"], "Build and test offline voice paths")
+        self.assertEqual(re.findall(r"check\.sh.*", voice), ["check.sh --part voice"])
+        for name in ("voice", "windows-voice"):
+            for variants in (True, False):
+                self.assertEqual(condition(parts[name], inputs_linux=True, inputs_windows=True,
+                                           inputs_variants=variants), variants)
         # The Mac's own option leaves its second round out.
         mac = step(jobs(workflow("desktop.yml"))["mac-tests"], "Build and test the macOS app")
         self.assertIn("          VARIANTS: ${{ inputs.variants }}\n", mac)
@@ -732,7 +767,7 @@ class WorkflowTests(unittest.TestCase):
     def test_desktop_has_separate_native_linux_and_windows_checks(self):
         text = workflow("desktop.yml")
         self.assertIn("defaults:\n  run:\n    shell: bash\n", text)
-        for name in ("tests", "window"):
+        for name in ("tests", "window", "voice"):
             job, windows = jobs(text)[name], jobs(text)[f"windows-{name}"]
             self.assertIn(f"    name: {name} (ubuntu-latest)\n", job)
             self.assertIn(f"    name: {name} (windows-latest)\n", windows)
@@ -750,7 +785,8 @@ class WorkflowTests(unittest.TestCase):
         for tests, window in (("tests", "window"), ("windows-tests", "windows-window"),
                               ("mac-tests", "mac-window")):
             self.assertNotRegex(parts[tests], r"check\.sh --(voice-)?window|package\.sh")
-            self.assertNotRegex(parts[window], r"check\.sh( --voice-local| --shipped)?\n")
+            self.assertNotRegex(parts[window], r"check\.sh( --voice-local| --part \w+| --shipped)?\n")
+        self.assertNotRegex(parts["voice"], r"check\.sh --(voice-)?window|package\.sh")
 
     def test_linux_window_check_requires_a_real_rendered_editor(self):
         job = jobs(workflow("desktop.yml"))["window"]
@@ -803,7 +839,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn("--release", workflow(file))
 
     def test_linux_audio_checks_use_generated_speech_without_a_microphone(self):
-        job = jobs(workflow("desktop.yml"))["tests"]
+        job = jobs(workflow("desktop.yml"))["voice"]
         packages = (WORKFLOWS.parent / "ci/linux_packages.sh").read_text(encoding="utf-8")
         # Recording needs libasound2-dev to build on Linux.
         for package in ("libspeexdsp1", "espeak-ng", "libsdl2-2.0-0", "libasound2-dev"):

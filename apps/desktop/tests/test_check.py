@@ -298,6 +298,37 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(calls, [call for call in self.check("--voice-local")[1]
                                  if "voice" not in call])
 
+    def test_the_two_halves_together_are_the_whole_check(self):
+        audio = dict(AXIO_TEST_PORTABLE_AUDIO="1", AXIO_SPEEXDSP="dummy", AXIO_ESPEAK_NG="dummy",
+                     AXIO_SDL2="dummy")
+        _, whole = self.check("--voice-local", **audio)
+        halves = {}
+        for part in ("plain", "voice"):
+            run, halves[part] = self.check("--part", part, **audio)
+            self.assertEqual(run.returncode, 0, run.stderr)
+        # Each check is in exactly one half, word for word and in the same order.
+        # The voice half builds its app first, since its tests need the engine.
+        self.assertEqual(sorted(halves["plain"] + halves["voice"]), sorted(whole))
+        self.assertEqual([call for call in whole if call in halves["plain"]], halves["plain"])
+        app, *tests = halves["voice"]
+        self.assertEqual(app, "build --voice-local")
+        self.assertEqual([call for call in whole if call in tests], tests)
+        self.assertEqual([call.split()[1] for call in tests], ["test", "test"])
+
+    def test_a_half_fails_as_the_whole_does_and_has_no_other_name(self):
+        for part, fail in (("plain", "fmt*"), ("plain", "clippy*voice-local*"), ("plain", "test*axio-git*"),
+                           ("voice", "test*voice-local*")):
+            for going, status in (({}, 7), ({"AXIO_KEEP_GOING": "1"}, 1)):
+                with self.subTest(part=part, fail=fail, going=going):
+                    self.assertEqual(self.check("--part", part, FAIL=fail, **going)[0].returncode, status)
+            self.assertEqual(self.check("--part", part, FAIL_BUILD="1", AXIO_KEEP_GOING="1")[0].returncode, 9)
+        for system, *args in (("Linux", "--part"), ("Linux", "--part", "both"), ("Linux", "--part", ""),
+                              ("Linux", "--part", "plain", "voice"), ("Linux", "--voice-local", "plain"),
+                              ("Linux", "plain"), ("Darwin", "--part", "plain"), ("Darwin", "--part", "voice")):
+            with self.subTest(system=system, args=args):
+                run, calls = self.check(*args, system=system)
+                self.assertEqual((run.returncode, calls), (2, []))
+
     def test_a_person_runs_both_rounds_on_a_mac_and_only_an_option_leaves_one_out(self):
         run, both = self.check(system="Darwin")
         self.assertEqual(run.returncode, 0, run.stderr)

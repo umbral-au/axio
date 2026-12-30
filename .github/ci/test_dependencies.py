@@ -137,6 +137,14 @@ class DependencyTests(unittest.TestCase):
         with patch.object(dependencies, "VERSION", dependencies.VERSION + 1):
             self.assertNotEqual(older(), first)
 
+    def test_the_voice_half_reads_the_set_of_the_tests(self):
+        for voice, tests, window in (("voice", "tests", "window"),
+                                     ("windows-voice", "windows-tests", "windows-window")):
+            with self.subTest(voice):
+                self.assertEqual(self.key({"GITHUB_JOB": voice}), self.key({"GITHUB_JOB": tests}))
+                self.assertNotEqual(self.key({"GITHUB_JOB": voice}), self.key({"GITHUB_JOB": window}))
+        self.assertNotEqual(self.key({"GITHUB_JOB": "voice"}), self.key({"GITHUB_JOB": "windows-voice"}))
+
     def test_a_new_image_with_the_same_compilers_keeps_the_key(self):
         self.assertEqual(self.key({"ImageVersion": "20261220.1"}), self.key())
 

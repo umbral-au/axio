@@ -110,8 +110,11 @@ def key(root, env, compiler=compiler, machine=machine):
         manifests += [name] + [line for line in lines if CALLS.search(line) and not sets(line)]
     parts = [hashlib.sha256(json.dumps(part).encode()).hexdigest()[:12]
              for part in ([env["RUNNER_ARCH"], *machine(env)], settings, locks, manifests)]
-    # The jobs build with different features, so each has entries of its own.
-    return "-".join(["dependencies", env["GITHUB_JOB"], env["IMAGEOS"], *parts])
+    # Tests and window trials build with different features, so each has a set of
+    # its own. The half with local voice needs what the other tests build, so it
+    # reads theirs and saves none.
+    job = re.sub(r"\bvoice$", "tests", env["GITHUB_JOB"])
+    return "-".join(["dependencies", job, env["IMAGEOS"], *parts])
 
 
 def older(key):

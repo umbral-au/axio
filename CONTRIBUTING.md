@@ -146,7 +146,7 @@ the end. On GitHub the [Desktop workflow](.github/workflows/desktop.yml)
 runs the tests beside the window trials and packaging, in two jobs for
 each system. An ordinary pull request tests the variant that ships, on
 Linux and Windows. [Voice code](#verification) and every run after a
-merge add local voice and the voice window trial there. Changes that need
+merge add local voice there, in a third job, and the voice window trial. Changes that need
 a Mac and every run after a merge add the Mac, with its AppKit text
 views. On a Mac an ordinary pull request runs
 `./apps/desktop/check.sh --shipped`, which leaves out a second round of the

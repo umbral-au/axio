@@ -1,8 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+# GitHub runs the two halves of --voice-local side by side on Linux and Windows.
+part=both
+if [[ $# == 2 && $1 == --part && ( $2 == plain || $2 == voice ) && $(uname -s) != Darwin ]]; then
+    part=$2
+    set -- --voice-local
+fi
 if [[ ( $# -gt 1 && $1 != --window ) || ( -n ${1:-} && ${1:-} != --shipped && ${1:-} != --voice-local && ${1:-} != --speech && ${1:-} != --models && ${1:-} != --window && ${1:-} != --voice-window ) ]]; then
-    echo "Usage: $0 [--shipped | --voice-local | --speech | --models | --window [TRIAL...] | --voice-window]" >&2
+    echo "Usage: $0 [--shipped | --voice-local | --part plain | --part voice | --speech | --models | --window [TRIAL...] | --voice-window]" >&2
     exit 2
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/axio-desktop-check.XXXXXXXX")
@@ -138,13 +144,18 @@ if [[ ${1:-} == --speech ]]; then
     check_native tests/*Trial.swift
     finish
 fi
-check cargo fmt --all -- --check
+# The plain half has every lint, since one set of checked dependencies serves
+# them all. The voice half only builds and runs the tests with local voice.
+plain() {
+    [[ $part != voice ]]
+}
+if plain; then check cargo fmt --all -- --check; fi
 lint() {
     check cargo clippy --locked --offline --all-targets --no-deps "$@" -- -D warnings
 }
 # Always choose the whole workspace, never dictation alone. By itself it gets
 # other features in what it depends on, and Cargo builds the speech engine again.
-check cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+if plain; then check cargo clippy --locked --offline --workspace --all-targets -- -D warnings; fi
 test_workspace() {
     # The skipped test needs a speech model, which no check downloads.
     check cargo test --no-fail-fast --locked --offline --workspace -- --include-ignored \
@@ -154,9 +165,9 @@ test_workspace() {
     check cargo test --no-fail-fast --locked --offline -p axio-files -p axio-git -p axio-protocol
 }
 # The window trials are linted here, where the dependencies are checked anyway.
-lint --features window-trial
+if plain; then lint --features window-trial; fi
 if [[ $(uname -s) != Darwin ]]; then
-    if [[ ${1:-} == --voice-local ]]; then
+    if [[ ${1:-} == --voice-local ]] && plain; then
         lint --features window-trial,voice-integrated
     fi
     # Git Bash launches native Rust tools with Windows paths.
@@ -166,14 +177,14 @@ if [[ $(uname -s) != Darwin ]]; then
         mkdir -p "$CARGO_TARGET_DIR"
         export CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
     fi
-    ./build.sh
+    if plain; then ./build.sh; else ./build.sh --voice-local; fi
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/axio$suffix"
     "$AXIO_TEST_ENGINE" --version
-    test_workspace
-    if [[ ${1:-} == --voice-local ]]; then
-        lint --features voice-local
+    if plain; then test_workspace; fi
+    if [[ ${1:-} == --voice-local ]] && plain; then lint --features voice-local; fi
+    if [[ ${1:-} == --voice-local && $part != plain ]]; then
         check cargo test --no-fail-fast --locked --offline --features voice-local -- --include-ignored
-        ./build.sh --voice-local
+        if plain; then ./build.sh --voice-local; fi
         if [[ ${AXIO_TEST_PORTABLE_AUDIO:-} == 1 ]]; then
             : "${AXIO_SPEEXDSP:?Set an absolute SpeexDSP library path}"
             : "${AXIO_ESPEAK_NG:?Set an absolute eSpeak NG path}"
