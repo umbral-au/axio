@@ -18,6 +18,10 @@ def workflow(name):
     return (WORKFLOWS / name).read_text(encoding="utf-8")
 
 
+def desktop(name):
+    return (WORKFLOWS.parents[1] / "desktop" / name).read_text(encoding="utf-8")
+
+
 def jobs(text):
     """Each job's lines, keyed by its id."""
     parts = re.split(r"(?m)^  ([\w-]+):\n", text.split("\njobs:\n", 1)[1])
@@ -396,10 +400,12 @@ class WorkflowTests(unittest.TestCase):
         packages = (WORKFLOWS.parent / "ci/linux_packages.sh").read_text(encoding="utf-8")
         self.assertIn("mesa-vulkan-drivers", packages)
         self.assertIn("xvfb-run -a ./desktop/check.sh --window", job)
-        gate = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
-        self.assertIn("--features window-trial", gate)
-        self.assertIn("--window-trial", gate)
-        self.assertIn("Window trial passed.", gate)
+        gate = desktop("check.sh")
+        self.assertIn("--features window-trial\n", gate)
+        self.assertIn('python3 -B tests/window/trials.py "$scratch" </dev/null\n', gate)
+        trials = desktop("tests/window/trials.py")
+        self.assertIn("--window-trial", trials)
+        self.assertIn("Window trial passed.", trials)
 
     def test_every_desktop_host_drives_a_real_window_or_fails(self):
         parts = jobs(workflow("desktop.yml"))
@@ -422,9 +428,13 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(window.count(trial), count)
             self.assertNotIn("AXIO_VOICE_SOURCE=microphone", window)
         self.assertIn("xvfb-run -a " + trial, parts["window"])
-        script = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
-        self.assertIn("--features window-trial,voice-integrated", script)
-        self.assertIn('AXIO_VOICE_SOURCE="sample-conversation"', script)
+        gate = desktop("check.sh")
+        self.assertIn("--features window-trial,voice-integrated\n", gate)
+        self.assertIn('python3 -B tests/window/voice_trials.py "$scratch" </dev/null\n', gate)
+        trials = desktop("tests/window/voice_trials.py")
+        self.assertIn('AXIO_VOICE_SOURCE="sample-conversation"', trials)
+        for trial in ("--test-voice-settings", "--test-dictation"):
+            self.assertIn(trial, trials)
 
     def test_desktop_packages_are_checked_on_every_host_and_never_uploaded(self):
         text = workflow("desktop.yml")
