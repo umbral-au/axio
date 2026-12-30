@@ -63,8 +63,7 @@ many unread turns failed or were blocked, and how many messages its other
 chats have queued. When the window is inactive, Axio asks the desktop to
 draw attention to new reviews and unread results. The signal depends on
 your window manager. Switch off **Signal background reviews and replies**
-in Settings to keep just the counts. Save preferences to carry that choice
-to new windows.
+in Settings to keep just the counts.
 
 ## Keep agents working after you quit
 

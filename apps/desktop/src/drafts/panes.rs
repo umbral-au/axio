@@ -7,6 +7,7 @@ impl Axio {
     pub fn apply_panes(&mut self, panes: Panes) {
         self.set_text_size(panes.text_size);
         self.layout.sidebar = panes.visible;
+        self.layout.sidebar_chosen = panes.visible;
         self.layout.sidebar_width = px(f32::from(panes.sidebar));
         self.layout.dock_width = (panes.dock != DOCK_UNSET).then(|| px(f32::from(panes.dock)));
         self.layout.terminal_height = panes.terminal.map(|h| px(f32::from(h)));

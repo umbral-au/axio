@@ -662,6 +662,7 @@ impl Axio {
                         .on_click(cx.listener(|app, e: &gpui::ClickEvent, _, cx| {
                             if e.click_count() == 2 {
                                 app.layout.terminal_height = None;
+                                app.keep(&["terminal"]);
                                 cx.notify();
                             }
                         }))
@@ -673,6 +674,7 @@ impl Axio {
                                     height,
                                     height - ev.event.position.y - px(4.),
                                 ));
+                                app.choices.dragged = Some("terminal");
                                 cx.notify();
                             },
                         )),

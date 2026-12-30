@@ -286,6 +286,7 @@ impl Axio {
         } else {
             self.tell(format!("Hold {key} in the prompt to dictate."));
         }
+        self.keep(&["space_key"]);
     }
 
     pub fn toggle_dictation_style(&mut self) {
@@ -300,6 +301,7 @@ impl Axio {
         } else {
             "Dictation writes sentences."
         });
+        self.keep(&["symbols"]);
     }
 
     pub fn next_spelling(&mut self) {
@@ -310,6 +312,7 @@ impl Axio {
         let (spelling, name) = SPELLINGS[(at + 1) % SPELLINGS.len()];
         self.writing.spelling = spelling;
         self.tell(format!("Dictation uses {name} spelling."));
+        self.keep(&["spelling"]);
     }
 
     pub fn key_held(&self) -> bool {

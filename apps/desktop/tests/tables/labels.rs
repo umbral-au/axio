@@ -37,8 +37,7 @@ macro_rules! labels {
 }
 
 labels! {
-    "SavePreferences" [Command::Settings(settings::Command::SavePreferences)];
-    "ClearPreferences" [Command::Settings(settings::Command::ClearPreferences)];
+    "ResetSettings" [Command::Settings(settings::Command::Reset)];
     "RememberProject" [Command::Chats(chats::Command::RememberProject(_))] => Command::Chats(chats::Command::RememberProject(1));
     "Resume" [Command::Chats(chats::Command::Resume(_))] => Command::Chats(chats::Command::Resume(recent::Entry::sample()));
     "ResumeAll" [Command::Chats(chats::Command::ResumeAll(_))] => Command::Chats(chats::Command::ResumeAll(vec![]));

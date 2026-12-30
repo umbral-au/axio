@@ -46,7 +46,7 @@ impl Axio {
         );
         let key = self.dictation_key();
         let message = format!(
-            "{status}\n\n{requirements}\n\nHold {key} or Hold to dictate edits the draft. Hold to ask starts a single question. Spoken replies are {}. Length is {}. Save preferences in Settings to reuse these choices.",
+            "{status}\n\n{requirements}\n\nHold {key} or Hold to dictate edits the draft. Hold to ask starts a single question. Spoken replies are {}. Length is {}.",
             if self.replies.muted { "muted" } else { "on" },
             if self.replies.short {
                 "short"

@@ -78,8 +78,8 @@ choose **Resume** or **All recent…**. The command palette also offers
 **Resume recent project…**. Selecting a shortcut opens the project and
 restores existing draft and layout copies within their original scope.
 Choose **Recover follow-ups…** separately for [queued messages](queues.md#queue-follow-ups).
-Use [Drafts + layout](#opt-in-to-project-recovery) to return to your tabs,
-cursor positions and pane sizes. No terminal or agent starts. A saved
+Use [Drafts + layout](#opt-in-to-project-recovery) to return to your tabs
+and cursor positions. No terminal or agent starts. A saved
 chat can load while you edit a file. A new or recovered draft takes priority.
 Recovered prompts open in separate chats. To continue an earlier conversation,
 open that saved chat and [move the draft there](chats.md#move-a-draft-to-another-chat)
@@ -123,8 +123,9 @@ is an undoable edit. It never sends a prompt or writes to the open file.
 **File → Draft Recovery…** asks before keeping copies for the current
 project in this window. Choose **Drafts only** for unsent prompts and
 unsaved edits. **Drafts + layout** also records up to 16 visible file
-tabs, their order, the active file, cursor positions, sidebar visibility,
-pane sizes and text size. It keeps the active tab and the most recently opened
+tabs, their order, the active file and cursor positions. It also has
+the sidebar, pane sizes and text size, which come back only until you
+[choose one yourself](settings.md#what-axio-keeps). It keeps the active tab and the most recently opened
 eligible tabs. Clean file contents stay out of the recovery copy.
 When enabled, Axio checks for edits about every
 two seconds and again on window close or application quit. Older background saves

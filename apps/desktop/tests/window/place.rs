@@ -201,7 +201,7 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-async fn opened(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) {
+pub async fn opened(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) {
     let end = Instant::now() + Duration::from_secs(15);
     loop {
         let ready = handle

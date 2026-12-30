@@ -508,6 +508,7 @@ impl Render for Axio {
         }
         areas::hear(question::followed(row()), cx)
             .size_full()
+            .capture_any_mouse_up(cx.listener(|app, _, _, _| app.keep_dragged()))
             .key_context("Axio")
             // The editor can own keyboard focus while the pointer is over the grid.
             .when_some(grid, |s, frame: std::rc::Rc<terminal::Frame>| {
@@ -778,6 +779,7 @@ impl Render for Axio {
                                         ev.event.position.x + px(3.),
                                         window.viewport_size().width,
                                     );
+                                    app.choices.dragged = Some("sidebar");
                                     cx.notify();
                                 },
                             )),

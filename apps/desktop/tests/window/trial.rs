@@ -1,6 +1,7 @@
 pub mod access;
 pub mod agents;
 pub mod changes;
+mod choices;
 pub mod deletion;
 pub mod editor;
 pub mod history;
@@ -66,6 +67,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-changes" => changes::run(handle, cx).await,
             "--test-agents" => agents::run(handle, cx).await,
             "--test-place" => place::run(handle, cx).await,
+            "--test-choices" => choices::run(handle, cx).await,
             "--test-launch" => launch::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,

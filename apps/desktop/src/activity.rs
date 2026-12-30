@@ -56,7 +56,10 @@ impl Axio {
             Command::Filter(filter) => self.open_activity(filter, window, cx),
             Command::List => self.toggle_page(page::Page::Activity, window, cx),
             Command::Returned(turn) => self.open_returned(turn, window, cx),
-            Command::ToggleAttention => self.quiet = !self.quiet,
+            Command::ToggleAttention => {
+                self.quiet = !self.quiet;
+                self.keep(&["quiet"]);
+            }
             Command::Notify(kind) => self.press_notifications(kind, window, cx),
             Command::ChooseNotifications => self.choose_notifications(window, cx),
             Command::NextReview => self.next_activity(Filter::Review, window, cx),

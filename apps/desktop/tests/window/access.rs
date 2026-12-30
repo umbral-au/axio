@@ -59,6 +59,13 @@ pub async fn next_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp, title:
     draw(handle, cx);
 }
 
+/// Takes every setting back to its default.
+pub async fn reset(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    super::pictures::act(handle, cx, Command::Settings(settings::Command::Reset));
+    next_question(handle, cx, "Reset settings?").await;
+    answer(handle, cx, 1).await;
+}
+
 pub async fn finish(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> &'static str {
     let end = Instant::now() + Duration::from_secs(20);
     loop {
@@ -874,9 +881,8 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
-            app.act(Command::Settings(settings::Command::SavePreferences), w, cx);
-            app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
-            assert!(!app.bare_shell);
+            assert!(app.bare_shell);
+            app.bare_shell = false;
             app.load_preferences();
             assert!(app.bare_shell);
             let id = app.work().terminals.current();
@@ -889,7 +895,7 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     shows(handle, cx, "❯").await;
     handle
-        .update(cx, |app, w, cx| {
+        .update(cx, |app, _, _| {
             assert!(
                 !app.work()
                     .shell()
@@ -899,13 +905,10 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .contents()
                     .contains("reef")
             );
-            app.act(
-                Command::Settings(settings::Command::ClearPreferences),
-                w,
-                cx,
-            );
             app.close_shells();
         })
         .unwrap();
+    reset(handle, cx).await;
+    assert!(!handle.read_with(cx, |app, _| app.bare_shell).unwrap());
     eprintln!("Startup files passed.");
 }
