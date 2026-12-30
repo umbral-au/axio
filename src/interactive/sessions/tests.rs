@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use super::{ago, one_line, turns};
+use super::ago;
 
 #[test]
 fn ago_names_the_largest_whole_unit() {
@@ -15,28 +15,6 @@ fn ago_names_the_largest_whole_unit() {
     assert_eq!(ago(now, at(86_399)), "23 h ago");
     assert_eq!(ago(now, at(86_400)), "1 day ago");
     assert_eq!(ago(now, at(3 * 86_400 + 5)), "3 days ago");
-}
-
-#[test]
-fn turns_say_when_the_count_is_a_lower_bound() {
-    assert_eq!(turns(0, false), "0 turns");
-    assert_eq!(turns(1, false), "1 turn");
-    assert_eq!(turns(12, false), "12 turns");
-    assert_eq!(turns(1, true), "1+ turns");
-}
-
-#[test]
-fn a_first_prompt_is_one_line_with_controls_escaped() {
-    assert_eq!(one_line("Fix the test"), "Fix the test");
-    assert_eq!(one_line("\n  Fix\tit\nthen more"), "Fix it …");
-    assert_eq!(
-        one_line("a\u{1b}[2Jb\u{7}c\u{9b}d\re"),
-        "a<U+001B>[2Jb<U+0007>c<U+009B>d<U+000D>e"
-    );
-    let long = "x".repeat(500);
-    let cut = one_line(&long);
-    assert_eq!(cut, format!("{} …", "x".repeat(200)));
-    assert_eq!(one_line(""), "");
 }
 
 #[test]

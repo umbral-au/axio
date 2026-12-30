@@ -92,7 +92,7 @@ pub(crate) mod models;
 mod palette;
 mod permissions;
 mod session_search;
-pub(crate) mod sessions;
+mod sessions;
 mod status;
 mod themes;
 mod undo;
