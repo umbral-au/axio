@@ -219,7 +219,7 @@ impl Chat {
         let answer = self
             .retry_target(run)
             .ok_or("This turn is no longer available to retry.")?;
-        if self.returned_turn == Some(run) {
+        if self.returned_turn == Some(run) && self.note == answer.prompt {
             return Err("This message is in the message box already.");
         }
         let (prompt, pictures) = (answer.prompt.clone(), answer.pictures.clone());
@@ -833,6 +833,25 @@ mod tests {
         assert_eq!(a.cursor, a.note.encode_utf16().count());
         assert_eq!(b.follow_ups.len(), 3);
         assert!(a.agent.history.is_empty());
+    }
+
+    #[test]
+    fn retry_after_editing_a_returned_message_keeps_the_new_words() {
+        let mut chat = Chat::default();
+        let mut answer = crate::agent::Answer::default();
+        answer.prompt = "check the tide".into();
+        answer.status = "Turn failed";
+        chat.agent.history.push(answer);
+        chat.agent.latest_id = 21;
+        chat.agent.undelivered = true;
+        assert_eq!(chat.take_back(), Some(true));
+        assert!(chat.queue_for_retry(21).is_err());
+        chat.note = "new words".into();
+        chat.queue_for_retry(21).unwrap();
+        assert_eq!(chat.follow_ups.len(), 1);
+        assert_eq!(&*chat.follow_ups[0].text, "new words");
+        assert_eq!(chat.note, "check the tide");
+        assert!(chat.queue_paused() && !chat.agent.running());
     }
 
     #[test]
