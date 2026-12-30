@@ -396,6 +396,10 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     harmless(handle, cx, "a large terminal").await;
     stops(handle, cx, "a large terminal").await;
+    // The line about it goes with the next key, and the terminal grows. A shell
+    // that hears of both at once draws its prompt again, before the output.
+    handle.update(cx, |app, _, _| app.notice.settle()).unwrap();
+    settled(handle, cx).await;
     to_shell(handle, cx);
     list_key(handle, cx, "enter");
     shows(handle, cx, "ebb-tide").await;
