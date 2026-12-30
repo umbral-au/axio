@@ -1,6 +1,6 @@
 //! The branch at the top of Changes, and the review before it goes to GitHub.
 use super::*;
-use crate::changes::pull_request::{Action, Note, Pull, branch};
+use crate::changes::pull_request::{Action, Note, Pull, branch, says, verb};
 
 const TITLES: &str = "Title";
 const TEXTS: &str = "Text";
@@ -205,7 +205,7 @@ impl Axio {
     pub(super) fn pull_form(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let form = self.pulls.form(&self.project().root)?;
         let plan = &form.plan;
-        let heading = match &plan.pull {
+        let heading = match plan.pull() {
             Some(pull) => format!("Push to pull request #{}", pull.number),
             None => "Open a pull request".into(),
         };
@@ -222,7 +222,7 @@ impl Axio {
                     .child(heading),
             );
         // The question lists every commit, so a few are enough here.
-        for line in plan.says(5) {
+        for line in says(plan, 5) {
             panel = panel.child(if line.starts_with('•') {
                 muted(line).truncate().flex_shrink_0()
             } else {
@@ -299,7 +299,7 @@ impl Axio {
                         if form.agreed.is_some() {
                             "Try again".into()
                         } else {
-                            format!("{}…", plan.verb())
+                            format!("{}…", verb(plan))
                         },
                         None,
                         Command::PullRequest(Action::Send),

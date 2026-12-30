@@ -5,7 +5,7 @@ use super::access::{answer, until};
 use super::interaction::draw;
 use super::pictures::{act, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::changes::pull_request::Action;
+use crate::changes::pull_request::{Action, says};
 use crate::runner::{press, shipped};
 use gpui::Focusable;
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ async fn form(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
     handle
         .read_with(cx, |app, _| {
             let form = app.pulls.form(&app.project().root).unwrap();
-            form.plan.says(50).join("\n")
+            says(&form.plan, 50).join("\n")
         })
         .unwrap()
 }

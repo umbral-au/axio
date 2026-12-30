@@ -1,6 +1,7 @@
 //! A made-up `gh` answers for GitHub, and a made-up `ssh` leads to a bare
 //! repository beside the project. Nothing here reaches a network.
 use super::gh::{Broken, Checks, page};
+use super::question::{question, yes};
 use super::*;
 use crate::changes::tests::Repo;
 use serde_json::{Value, json};
@@ -311,10 +312,10 @@ fn a_plan_names_everything_that_would_leave_and_what_stays() {
         "Not committed, so staying on this computer: 2 changed files.",
         "gh 2.63.2 is signed in as tide-keeper.",
     ];
-    assert_eq!(plan.says(5), expected);
-    assert_eq!(plan.says(1)[3..5], [first.as_str(), "and 1 more"]);
-    assert_eq!(plan.verb(), "Push and open");
-    let (title, detail) = plan.question();
+    assert_eq!(says(&plan, 5), expected);
+    assert_eq!(says(&plan, 1)[3..5], [first.as_str(), "and 1 more"]);
+    assert_eq!(verb(&plan), "Push and open");
+    let (title, detail) = question(&plan);
     assert_eq!(title, "Push tide-fix and open a pull request?");
     assert_eq!(detail, expected.join("\n"));
     // Nothing was sent yet, and the token was never asked for.
@@ -336,7 +337,7 @@ fn a_fork_opens_its_pull_request_where_it_came_from() {
     let plan = sea.plan();
     assert_eq!(plan.place.head.full(), "tide-keeper/project");
     assert!(
-        plan.says(5)
+        says(&plan, 5)
             .iter()
             .any(|line| line.starts_with("The pull request opens in example/project, which"))
     );
@@ -564,7 +565,7 @@ fn pushes_the_reviewed_commit_and_opens_one_pull_request() {
 fn only_what_the_remote_has_now_is_left_out_of_the_count() {
     let sea = Sea::new();
     let line = |plan: &Plan, start: &str| {
-        let lines = plan.says(5);
+        let lines = says(plan, 5);
         assert!(lines.iter().any(|l| l.starts_with(start)), "{lines:?}");
     };
     // Its first commit was on the remote once, in a branch that is gone now.
@@ -829,7 +830,7 @@ fn a_hook_is_named_before_it_runs_and_can_stop_the_push() {
     let hook = sea.work.0.join(".git/hooks/pre-push");
     script(&hook, "echo 'The tide test failed.' >&2\nexit 1\n");
     let plan = sea.plan();
-    let said = plan.says(5).join(" ");
+    let said = says(&plan, 5).join(" ");
     assert!(
         said.contains("a program that can do whatever you can: .git/hooks/pre-push."),
         "{said}"
@@ -918,7 +919,7 @@ fn a_push_stopped_in_the_middle_says_whether_it_arrived() {
     // The next look knows it, and offers only what is left to do.
     let plan = sea.plan();
     assert_eq!(
-        (plan.pushes, plan.commits, plan.verb().as_str()),
+        (plan.pushes, plan.commits, verb(&plan).as_str()),
         (false, 0, "Open pull request")
     );
 
@@ -975,8 +976,8 @@ fn pushing_and_opening_are_two_results_and_only_the_second_is_tried_again() {
 
     // From here on nothing can be pushed, and nothing needs to be.
     plan.pushed();
-    assert_eq!(plan.question().0, "Open a pull request for tide-fix?");
-    assert!(!plan.says(5).join(" ").contains("hook"));
+    assert_eq!(question(&plan).0, "Open a pull request for tide-fix?");
+    assert!(!says(&plan, 5).join(" ").contains("hook"));
     sea.does("receive", "exit 1");
     // Signed out in the middle, so not even the second look works.
     let finds = fs::read_to_string(sea.file("find")).unwrap();
@@ -1039,14 +1040,11 @@ fn an_open_pull_request_is_shown_and_takes_more_commits() {
     assert_eq!(looked.glance.ahead, Some(1));
     let plan = looked.plan.unwrap();
     assert_eq!(
-        (plan.verb().as_str(), plan.yes()),
+        (verb(&plan).as_str(), yes(&plan)),
         ("Push 1 commit", "Push")
     );
-    assert!(
-        plan.says(5)
-            .contains(&"They join pull request #12 into main.".to_owned())
-    );
-    assert_eq!(plan.question().0, "Push 1 commit to pull request #12?");
+    assert!(says(&plan, 5).contains(&"They join pull request #12 into main.".to_owned()));
+    assert_eq!(question(&plan).0, "Push 1 commit to pull request #12?");
     let (_, say) = all(sea.carry_out(&plan, None).unwrap());
     assert_eq!(
         say,
@@ -1069,7 +1067,7 @@ fn an_open_pull_request_is_shown_and_takes_more_commits() {
     // A merged one is shown, and new commits can have another.
     let looked = sea.look().unwrap();
     assert_eq!(looked.pull.unwrap().state, State::Merged);
-    assert_eq!(looked.plan.unwrap().verb(), "Push and open");
+    assert_eq!(verb(&looked.plan.unwrap()), "Push and open");
 }
 
 #[test]
