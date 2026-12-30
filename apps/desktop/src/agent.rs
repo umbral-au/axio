@@ -298,6 +298,8 @@ pub struct Agent {
     last_update: u64,
     pub history: Vec<Answer>,
     pub session: Option<String>,
+    // Choices made in this chat count even when they match what it inherited.
+    pub configured: bool,
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
