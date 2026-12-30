@@ -9,19 +9,26 @@ impl Codex {
     /// Warnings can come before the conversation is known. Helpers often
     /// repeat the same warning, so keep one copy of each line shown.
     pub(super) fn warned(&mut self, params: &Value, out: &mut Output) {
+        let Some(shown) = &mut self.warnings else {
+            return;
+        };
         let Some(message) = params["message"].as_str() else {
             return;
         };
-        if self.warnings.len() == WARNINGS {
+        let line = Raw::line(message);
+        if line.unfiltered().is_empty() {
             return;
         }
-        let line = Raw::line(message);
-        if !line.unfiltered().is_empty() {
-            let notice = Raw::line(&format!("Codex warns: {}", line.unfiltered()));
-            if self.warnings.insert(notice.unfiltered().to_owned()) {
-                out.events.push(Event::Notice(notice));
-            }
+        let notice = Raw::line(&format!("Codex warns: {}", line.unfiltered()));
+        if shown.contains(&notice) {
+            return;
         }
+        if shown.len() == WARNINGS {
+            self.warnings = None;
+            return out.notice("Codex sent more warnings.");
+        }
+        shown.push(notice.clone());
+        out.events.push(Event::Notice(notice));
     }
 }
 

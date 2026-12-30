@@ -1,10 +1,7 @@
 //! Codex's `app-server` protocol: JSON-RPC over lines, with one thread for
 //! the conversation and one for each helper.
 
-use std::{
-    cmp::Reverse,
-    collections::{HashMap, HashSet},
-};
+use std::{cmp::Reverse, collections::HashMap};
 
 use serde_json::{Value, json};
 
@@ -107,7 +104,8 @@ pub(crate) struct Codex {
     /// Tokens of the whole thread before this turn: input, cached, output.
     before: Option<[u64; 3]>,
     limits: Vec<Limit>,
-    warnings: HashSet<String>,
+    /// None once the overflow notice has been shown.
+    warnings: Option<Vec<Raw>>,
     /// The last failure it told of, in case the end of the turn has none.
     trouble: Option<String>,
     /// Nothing more can come of this agent.
@@ -170,7 +168,7 @@ impl Codex {
             usage: Usage::default(),
             before: None,
             limits: Vec::new(),
-            warnings: HashSet::new(),
+            warnings: Some(Vec::new()),
             trouble: None,
             over: None,
         }
@@ -292,6 +290,7 @@ impl Codex {
 
     fn end_turn(&mut self, cause: Cause, said: Option<Raw>, out: &mut Output) {
         self.turn = None;
+        self.warnings = Some(Vec::new());
         self.asks.end_turn(out);
         if let Some(prompt) = self.queued.take() {
             out.delivery(prompt.id, Delivery::Refused);

@@ -222,8 +222,10 @@ impl Other {
 
     fn told(&mut self, notice: String) {
         if !notice.is_empty()
-            && self.notices.len() < FEW_LINES
             && self.notices.last() != Some(&notice)
+            // The summary follows the twenty warnings it counts.
+            && (self.notices.len() < FEW_LINES
+                || notice == "Codex sent more warnings." && !self.notices.contains(&notice))
         {
             self.notices.push(notice);
         }

@@ -24,3 +24,20 @@ fn a_codex_warning_is_plain_text_beside_the_answer() {
     assert!(turn.shown().contains(notice));
     assert!(!turn.links().iter().any(|link| link == "axio:access"));
 }
+
+#[test]
+fn the_codex_overflow_notice_shows_even_when_the_list_is_full() {
+    let mut turn = Turn::new(Mode::Review);
+    for n in 1..=20 {
+        turn.says(json!({"type":"agent.notice","text":format!("Codex warns: Rule {n}")}));
+    }
+    turn.says(json!({"type":"agent.notice","text":"Other notice"}));
+    let more = "Codex sent more warnings.";
+    turn.says(json!({"type":"agent.notice","text":more}));
+    turn.says(json!({"type":"agent.notice","text":more}));
+    let shown = turn.shown();
+    assert!(shown.contains("Codex warns: Rule 20"));
+    assert!(!shown.contains("Other notice"));
+    assert_eq!(shown.matches(more).count(), 1);
+    assert!(turn.answer().text.is_empty());
+}
