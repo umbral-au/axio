@@ -5,7 +5,7 @@ use super::changes::git;
 use super::interaction::draw;
 use super::launch::write;
 use super::pictures::{act, says};
-use super::{AsyncApp, Axio, Command, WindowHandle};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key, stay};
 use crate::worktrees::setup::{Act, Change, Chooser};
 use crate::worktrees::steps::Steps;
 use crate::worktrees::switch::Worktrees;
@@ -193,9 +193,20 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     let local = std::fs::read(root.join(".env.local")).unwrap();
 
-    choices(handle, cx).await;
+    // From Settings the list lies over its row, which then shows the choice.
+    let setting = "Set up new worktrees…";
+    assert_eq!(stay::go(handle, cx, setting).await, "None");
+    stay::list(handle, cx, setting).await;
+    until(handle, cx, "the choices", |app| {
+        app.picker.as_ref().is_some_and(|p| p.loading.is_none())
+    })
+    .await;
     pick(handle, cx, ".env.local", "Copy .env.local").await;
     says(handle, cx, "New worktrees get a copy of .env.local.").await;
+    list_key(handle, cx, "escape");
+    assert_eq!(stay::row(handle, cx), (setting.into(), "1 file".into()));
+    list_key(handle, cx, "escape");
+    choices(handle, cx).await;
     pick(handle, cx, "cp .env.local seen.txt", "Run ").await;
     act(handle, cx, Command::CancelField);
     let prompt = "Chart the cove";

@@ -5,7 +5,7 @@ use crate::changes::{self, pull_request::Action};
 use crate::keys::Region;
 use crate::project::Dock;
 use crate::worktrees::{self, setup::Act};
-use crate::{Axio, Command, settings, terminal, turns, voice};
+use crate::{Axio, Command, chats, models, picker, settings, terminal, turns, voice};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -72,6 +72,10 @@ pub enum OnField {
 /// What is open, as far as a rule asks for it.
 pub struct Open {
     pub settings: bool,
+    /// The command is a row of Settings that was just pressed.
+    pub row: bool,
+    /// The command comes from a list that such a row opened over Settings.
+    pub over: bool,
     pub project: usize,
     pub dock: Option<Dock>,
     pub terminal: bool,
@@ -84,8 +88,12 @@ pub struct Open {
 impl Open {
     pub fn now(app: &Axio) -> Self {
         let project = app.project();
+        let settings = app.settings_page();
+        let commands = |list: &picker::Picker| list.shown::<picker::Commands>().is_some();
         Self {
             settings: app.settings_open(),
+            row: settings.is_some_and(|page| page.pressed),
+            over: settings.is_some() && app.picker.as_ref().is_some_and(|list| !commands(list)),
             project: app.index,
             dock: project.dock,
             terminal: app.work().panel,
@@ -114,6 +122,30 @@ impl Command {
     }
 
     pub fn rules(&self, open: &Open) -> Rules {
+        let mut rules = self.usual(open);
+        if self.leads_back(open) {
+            rules.page = OnPage::Stays;
+        }
+        rules
+    }
+
+    /// Whether Settings stay open because the choice was made there. Shortcuts,
+    /// menus and Commands go by the rule of each area, also over Settings.
+    fn leads_back(&self, open: &Open) -> bool {
+        if open.row {
+            // This one shows the project.
+            return !matches!(self, Command::Chats(chats::Command::Resume(_)));
+        }
+        open.over
+            && matches!(
+                self,
+                Command::Models(models::Command::Choose(_))
+                    | Command::Settings(settings::Command::SignIn | settings::Command::ApiKey(_))
+                    | Command::Worktrees(worktrees::Command::ChangeSetUp(_))
+            )
+    }
+
+    fn usual(&self, open: &Open) -> Rules {
         if let Some(own) = self.of() {
             return own.rules(open);
         }

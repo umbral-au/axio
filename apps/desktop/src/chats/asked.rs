@@ -6,6 +6,11 @@ use std::sync::Arc;
 // This much of a name fits on one line of a question.
 const NAME: usize = 40;
 
+/// The line that names a chat, in a question and above its settings.
+pub(crate) fn line(chat: &Chat) -> String {
+    format!("In this chat: “{}”", quoted(&chat.called()))
+}
+
 /// The chat that a question is about. Its place in the list can go to another
 /// chat while the question is open.
 pub(crate) struct Asked(Arc<()>);
@@ -13,8 +18,7 @@ pub(crate) struct Asked(Arc<()>);
 impl Asked {
     /// Also gives the line that names the chat in the question.
     pub(crate) fn about(chat: &Chat) -> (Self, String) {
-        let named = format!("In this chat: “{}”", quoted(&chat.called()));
-        (Self(chat.own.clone()), named)
+        (Self(chat.own.clone()), line(chat))
     }
 
     /// Why an answer changes nothing in the chat that is on screen now.
@@ -31,7 +35,7 @@ impl Asked {
 
 impl Chat {
     /// Its name, without the text of a draft, which can be private.
-    pub(crate) fn called(&self) -> String {
+    fn called(&self) -> String {
         if self.title.is_empty() && self.custom_title.is_empty() && self.agent.history.is_empty() {
             "New chat".into()
         } else {
@@ -80,10 +84,6 @@ mod tests {
             data,
             ..Default::default()
         }
-    }
-
-    fn line(chat: &Chat) -> String {
-        Asked::about(chat).1
     }
 
     #[test]

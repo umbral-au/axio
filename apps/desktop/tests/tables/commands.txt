@@ -272,3 +272,16 @@ Region: page stays
 Reveal: page stays
 Refresh: as usual
 Reload: as usual
+
+# A choice made in Settings leads back to them, so the page stays for every row but
+# those here.
+
+Resume
+
+# From a list that such a row opened, these lead back to Settings too. Any other
+# command goes by its line above.
+
+ChangeSetUp
+ApiKey
+SignIn
+Choose

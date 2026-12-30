@@ -180,6 +180,8 @@ mod tests {
     fn the_steps_of_a_set_up_lie_above_a_page() {
         let open = rules::Open {
             settings: false,
+            row: false,
+            over: false,
             project: 1,
             dock: None,
             terminal: false,

@@ -20,8 +20,9 @@ prompt show the choice for the next turn, and so does the confirmation.
 In a narrow window or with larger text, they keep their usual width while
 the words beside them give way: first how to make a new line, then the model
 of the last turn, the key that sends and the words on **New worktree…**. Only
-then do they get narrower. A model name of more than 28 letters is always
-shortened in the middle.
+then do they get narrower. The button shortens a model name of more than 28
+letters in the middle. The list has the whole name, and so does the line that
+stands there while a turn runs, as far as it fits.
 
 Axio remembers the last model and reasoning level you chose, also after you
 quit. The next project you open starts with them. A new chat, or a saved one

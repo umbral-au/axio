@@ -490,6 +490,7 @@ impl Axio {
             self.speech.model.stop();
             self.voice_message("Download stopped. Nothing was kept.".into());
         }
+        self.look_outside();
         self.focus_editor(window, cx);
     }
 

@@ -30,6 +30,15 @@ impl Open {
         self.restore.as_ref()
     }
 
+    /// Gives the keyboard to the page's list. A row that has it keeps it, for
+    /// after a question the list no longer knows its row and would choose the
+    /// first.
+    pub fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
+        if !self.list.focus.contains_focused(window, cx) {
+            window.focus(&self.list.focus, cx);
+        }
+    }
+
     /// What to focus again once a list over the page has closed.
     pub fn keyboard(&self, window: &Window, cx: &App) -> Option<gpui::FocusHandle> {
         let sections = match &self.page {

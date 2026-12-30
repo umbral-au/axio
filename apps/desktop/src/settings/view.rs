@@ -198,6 +198,11 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 .child(value),
         )
         .capture_any_mouse_down(only_to_front)
+        .capture_any_mouse_down(cx.listener(|app, _, _, cx| {
+            if !app.settings_settled() {
+                cx.stop_propagation();
+            }
+        }))
         // Holding Return while leaving search or Commands cannot press
         // the button that has just taken the keyboard.
         .capture_key_down(|event, window, _| {
@@ -216,7 +221,7 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 {
                     return;
                 }
-                app.act(cmd.clone(), window, cx);
+                app.press_setting(cmd.clone(), window, cx);
             }),
         )
 }

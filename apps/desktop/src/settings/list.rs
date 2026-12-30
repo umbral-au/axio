@@ -29,10 +29,11 @@ pub(crate) struct Row {
 }
 
 impl Row {
-    // A toggle can change its name without moving the keyboard.
+    // A row can change its name without moving the keyboard.
     pub fn id(&self) -> String {
         let name = match self.command {
             Command::Sidebar => "Toggle sidebar",
+            Command::Chats(chats::Command::RememberProject(_)) => "Remember this project",
             _ => &self.label,
         };
         format!("setting-{name}")
@@ -226,7 +227,7 @@ impl Axio {
             return;
         }
         let chat = self.project().chat();
-        section.scope = Some(format!("In this chat: {}", chat.called()));
+        section.scope = Some(chats::asked::line(chat));
         section.chat(&chat.agent, work::scripted());
     }
 
