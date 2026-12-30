@@ -1,4 +1,5 @@
-use super::controls::{Manage, close_together, closing_question, recovery_answers};
+use super::closing::{close_together, closing_question};
+use super::controls::{Manage, recovery_answers};
 use super::*;
 use crate::project::fixture;
 use crate::storage::layout;

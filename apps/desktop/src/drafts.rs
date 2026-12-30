@@ -3,11 +3,10 @@
 use crate::places::reject;
 pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
-#[cfg(all(test, windows))]
-use crate::storage::windows;
+#[cfg(test)]
+use crate::storage::Location;
 use crate::storage::{
-    Batch, CHAT_FILE, DRAFT_FILE, Draft, Excluded, Location, MAX_DISK, Store, TTL, apart,
-    session_key,
+    Batch, CHAT_FILE, DRAFT_FILE, Draft, Excluded, MAX_DISK, Store, TTL, apart, session_key,
 };
 pub(crate) use crate::storage::{
     Keep, Layout, Left, MAX_BYTES, MAX_COUNT, Panes, Place, Row, dictionary, notifications, now,
@@ -15,6 +14,7 @@ pub(crate) use crate::storage::{
 };
 pub(crate) use axio_files::digest::fingerprint;
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
+#[cfg(test)]
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -27,7 +27,9 @@ use std::sync::{Arc, Mutex};
 mod chats;
 pub(crate) use chats::Organization;
 mod capture;
+mod closing;
 mod controls;
+mod delete_chat;
 mod forget;
 mod panes;
 mod place;
@@ -36,6 +38,8 @@ pub use queues::Queues;
 #[cfg(test)]
 mod order;
 pub mod recent;
+mod recovery;
+mod reopening;
 mod restore;
 #[cfg(test)]
 mod sealed;

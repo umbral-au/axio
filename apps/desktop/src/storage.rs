@@ -20,6 +20,7 @@ pub(crate) mod layout;
 pub(crate) mod notifications;
 pub(crate) mod place;
 mod preferences;
+pub(crate) mod queues;
 pub(crate) mod recent;
 pub(crate) mod setup;
 pub(crate) mod speech;
