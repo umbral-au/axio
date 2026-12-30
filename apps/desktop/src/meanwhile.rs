@@ -625,7 +625,8 @@ mod tests {
                 assert!(
                     !labels.contains("Incomplete reply")
                         && !labels.contains("middle of its work")
-                        && !labels.contains("partly run"),
+                        && !labels.contains("partly run")
+                        && !labels.contains("A command of this agent may still be running."),
                     "{labels}"
                 );
             } else {
