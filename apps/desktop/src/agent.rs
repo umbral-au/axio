@@ -2,6 +2,7 @@
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
 use crate::pictures::{Message, Picture};
+use axio_protocol::answer;
 use axio_protocol::cause;
 use axio_protocol::event::EventName;
 use axio_protocol::item;
@@ -870,25 +871,39 @@ impl Answer {
     // been answered long ago.
     fn see_answer(&mut self, run: &run::Run) -> bool {
         let request = self.review.as_ref().map(|review| review.request);
-        let Some(Ok(Some(allow))) = request.map(|n| run.answered(n)) else {
+        let Some(Ok(Some(allow))) = request.map(|n| run.answered(n, self.longest())) else {
             return false;
         };
-        if !run.may_be_stopping() {
-            self.answered(allow);
-        } else if allow {
-            // It may have come too late, so nothing says that the action runs.
-            self.unsettled();
-        } else {
-            self.review = None;
-        }
+        self.given(allow, !run.may_be_stopping());
         true
     }
     // The same once the engine is gone. An answer that this window cannot read
     // may have been a yes that the engine could read.
     fn see_last_answer(&mut self, run: &run::Run) {
         let request = self.review.as_ref().map(|review| review.request);
-        if !self.see_answer(run) && request.is_some_and(|n| run.answered(n).is_err()) {
+        let longest = self.longest();
+        if !self.see_answer(run) && request.is_some_and(|n| run.answered(n, longest).is_err()) {
             self.unsettled();
+        }
+    }
+    // How long an answer can be for the process of this turn.
+    fn longest(&self) -> usize {
+        if self.other.is_some() {
+            answer::AGENT_LIMIT
+        } else {
+            answer::NATIVE_LIMIT
+        }
+    }
+    // The answer is in its place, and `counts` unless a stop may have come
+    // first.
+    fn given(&mut self, allow: bool, counts: bool) {
+        if counts {
+            self.answered(allow);
+        } else if allow {
+            // Nothing says that the action runs.
+            self.unsettled();
+        } else {
+            self.review = None;
         }
     }
     // Closes the open question, whose action may run or not.
@@ -2082,9 +2097,9 @@ impl Agent {
             reply["note"] = note.into();
         }
         match flight.run.answer(request, &reply) {
-            Ok(()) => {
-                answer.answered(allow);
-                true
+            Ok(counts) => {
+                answer.given(allow, counts);
+                counts
             }
             // The first answer counts, and this one came second.
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {

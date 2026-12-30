@@ -1703,3 +1703,61 @@ fn the_order_of_the_places_makes_no_new_request() {
         }
     }
 }
+
+#[test]
+fn an_answer_counts_only_as_the_turns_process_reads_it() {
+    use axio_protocol::answer::AGENT_LIMIT;
+    let yes = "{\"request\":1,\"allow\":true}";
+    let long = |size: usize| format!("{yes}{}\n", " ".repeat(size - yes.len() - 1));
+    for (answer, counts) in [
+        (format!("{yes}\n"), true),
+        (long(AGENT_LIMIT), true),
+        (long(AGENT_LIMIT + 1), false),
+        // The start of it is a whole answer.
+        (format!("{yes}\n{}", " ".repeat(AGENT_LIMIT)), false),
+        (format!("{yes}\n{yes}\n"), false),
+        (yes.into(), false),
+        (
+            "{\"request\":1,\"allow\":false,\"allow\":true}\n".into(),
+            false,
+        ),
+        (
+            "{\"request\":1,\"allow\":true,\"allow\":false}\n".into(),
+            false,
+        ),
+        ("{\"request\":1,\"allow\":false,\"note\":7}\n".into(), false),
+        (
+            "{\"request\":1,\"allow\":false,\"more\":true}\n".into(),
+            false,
+        ),
+        ("{\"request\":1,\"allow\":false}\n".into(), true),
+        (
+            "{\"request\":1,\"allow\":false,\"note\":\"Not now\"}\n".into(),
+            true,
+        ),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(asks(1, json!({})));
+        std::fs::write(turn.dir.join("answer-1"), &answer).unwrap();
+        turn.chat.agent.pump();
+        let waits = turn.chat.agent.pending_review().is_some();
+        let (size, start) = (answer.len(), answer.chars().take(60).collect::<String>());
+        assert_eq!(!waits, counts, "{size} bytes: {start}");
+    }
+}
+
+#[test]
+fn a_yes_that_a_stop_overtook_is_not_told_as_running() {
+    for allow in [true, false] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.step(1, json!({}));
+        turn.says(asks(1, json!({"id":1})));
+        turn.answer_mut().given(allow, false);
+        assert!(turn.chat.agent.pending_review().is_none());
+        assert_ne!(turn.answer().status, "Running action");
+        assert!(!turn.shown().contains("· running"));
+        turn.gone();
+        let result = if allow { "Outcome unknown" } else { "Not run" };
+        assert_eq!(turn.answer().tools[0].result, result);
+    }
+}
