@@ -202,6 +202,7 @@ impl Project {
     }
 
     /// The pinned chats and those the last window had open.
+    #[cfg(feature = "window-trial")]
     pub fn kept_chats(&self) -> Vec<&Saved> {
         self.saved_from(None, "", false)
     }

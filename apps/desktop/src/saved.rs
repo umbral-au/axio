@@ -12,6 +12,7 @@ pub(crate) use command::{base, run};
 pub use matches::{Hit, Match, Scope, Search};
 #[cfg(test)]
 pub(crate) use pages::page;
+pub(crate) use pages::selection;
 pub use pages::{Direction, Page, Saved, list, listing_until, selected};
 pub use transcript::{
     Cursor, Part, Transcript, find_counts, transcript, transcript_selected, turn_page,

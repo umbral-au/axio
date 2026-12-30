@@ -44,7 +44,7 @@ pub(super) fn transcript_by(
     // prefixes and paths. Listing a search of replies again would read every
     // saved chat, so ask for the one row.
     let rows = if search.is_some_and(|s| s.scope == Scope::Messages) {
-        selection(make, &[fingerprint(id.as_bytes())])?
+        selection(make, &[fingerprint(id.as_bytes())], None)?
     } else {
         listing(make, search, offset)?.rows
     };
