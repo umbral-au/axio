@@ -927,6 +927,13 @@ mod tests {
     #[cfg(unix)]
     use std::time::Duration;
 
+    // A folder as a person's own variables name it. A canonical path on Windows
+    // takes no slash, which is what Git puts behind HOME.
+    pub(super) fn plain(folder: &Path) -> std::ffi::OsString {
+        let name = folder.to_str().unwrap();
+        name.trim_start_matches(r"\\?\").into()
+    }
+
     // Most tests need no folder of Axio's own.
     pub(super) fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str> {
         compare(root, scope, None, None)

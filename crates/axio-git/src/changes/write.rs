@@ -261,7 +261,7 @@ pub mod job {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::changes::tests::Repo;
+    use crate::changes::tests::{Repo, plain};
 
     // Nothing of the person who runs the tests.
     #[cfg(unix)]
@@ -401,5 +401,45 @@ mod tests {
             std::os::unix::fs::symlink(&sub, &alias).unwrap();
             assert!(!external(&repo.0, &alias));
         }
+    }
+
+    #[test]
+    fn git_gets_only_what_the_caller_hands_in() {
+        let (r, person) = (Repo::new(), Repo::new());
+        std::fs::create_dir_all(r.0.join("bin")).unwrap();
+        let path = std::env::join_paths([r.0.join("bin"), person.0.clone()]).unwrap();
+        let sees = |own: &dyn Fn(&Path) -> Own| {
+            let cmd = super::command(&r.0, own);
+            let get = |key: &str| {
+                let mut all = cmd.get_envs();
+                all.find(|(k, _)| *k == key)
+                    .and_then(|(_, v)| v.map(OsStr::to_owned))
+            };
+            ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "HOME", "PATH"].map(get)
+        };
+        let [global, system, home, tools] = sees(&|_| Own::default());
+        assert_eq!(
+            global.unwrap(),
+            if cfg!(windows) { "NUL" } else { "/dev/null" }
+        );
+        assert_eq!(system.unwrap(), "1");
+        assert!(home.is_none() && !tools.unwrap().to_str().unwrap().contains("axio-changes"));
+        let own = |_: &Path| Own {
+            settings: true,
+            folders: vec![("HOME", plain(&person.0))],
+            path: Some(path.clone()),
+        };
+        let [global, system, home, tools] = sees(&own);
+        assert!(global.is_none() && system.is_none());
+        assert_eq!(home.unwrap(), plain(&person.0));
+        assert_eq!(tools.unwrap(), person.0);
+
+        person.write(
+            ".gitconfig",
+            "[user]\n\tname = Tide\n\temail = tide@example.invalid\n",
+        );
+        assert!(identity(&r.0).is_err());
+        let named = super::identity(&r.0, &own).unwrap();
+        assert_eq!(named, "Tide <tide@example.invalid>");
     }
 }
