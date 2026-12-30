@@ -219,7 +219,7 @@ fn raw(
 
 /// One sentence that names the first file that stops a commit and counts the
 /// others.
-pub(super) fn refusal(blocked: &[(String, &str)]) -> Option<String> {
+pub fn refusal(blocked: &[(String, &str)]) -> Option<String> {
     let (path, why) = blocked.first()?;
     let more = match blocked.len() - 1 {
         0 => String::new(),
@@ -372,6 +372,7 @@ pub(super) fn screen_text(path: &str, before: &str, after: &str) -> Result<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::changes::tests::plain;
     use crate::changes::{Scope, git_command, inspect_scope};
     use std::fs;
 
@@ -850,7 +851,7 @@ mod tests {
     #[test]
     fn a_hook_can_change_the_subject_but_success_requires_the_reviewed_message() {
         #[cfg(windows)]
-        let _kept = crate::changes::starter::keep();
+        let _kept = crate::run::starter::keep();
         let repo = Repo::new();
         repo.stage("plan", "new\n");
         repo.hook("commit-msg", r#"echo rewritten > "$1""#);
@@ -931,5 +932,29 @@ mod tests {
         assert_eq!(asked.replace(0), 2);
         super::apply(&plan, &count).unwrap();
         assert_eq!(asked.get(), 3);
+    }
+
+    #[test]
+    fn a_commit_carries_the_name_that_the_caller_hands_in() {
+        let repo = Repo::new();
+        for key in ["user.name", "user.email"] {
+            repo.git(&["config", "--unset", key]);
+        }
+        repo.stage("plan", "two\n");
+        repo.refuses("Set a Git author");
+        let home = repo.0.join("home");
+        fs::create_dir(&home).unwrap();
+        let named = "[user]\n\tname = Tide\n\temail = tide@example.invalid\n";
+        fs::write(home.join(".gitconfig"), named).unwrap();
+        let own = |_: &Path| Own {
+            settings: true,
+            folders: vec![("HOME", plain(&home))],
+            path: None,
+        };
+        let plan = super::prepare(&repo.root(), "feat: update the plan", &own).unwrap();
+        assert_eq!(plan.author, "Tide <tide@example.invalid>");
+        assert!(apply(&plan).is_err());
+        super::apply(&plan, &own).unwrap();
+        assert_eq!(repo.git(&["log", "-1", "--format=%an, %cn"]), "Tide, Tide");
     }
 }

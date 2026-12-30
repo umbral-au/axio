@@ -1,7 +1,7 @@
 //! What the app keeps in Axio's data folder. Here is where each file lies and who may
 //! open it.
 use crate::places::{data_dir, reject};
-use crate::project::{self, Project};
+use crate::project;
 use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, readable, sensitive_name, tokens};
 use serde_json::{Value, json};
@@ -12,19 +12,26 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) mod chats;
 pub(crate) mod dictionary;
+mod drafts;
 pub(crate) mod last_choice;
 pub(crate) mod layout;
 pub(crate) mod notifications;
 pub(crate) mod place;
 mod preferences;
+pub(crate) mod queues;
 pub(crate) mod recent;
 pub(crate) mod setup;
 pub(crate) mod speech;
 mod store;
+#[cfg(test)]
+pub(crate) mod tests;
 pub(crate) mod unfinished;
 #[cfg(windows)]
 pub(crate) mod windows;
+pub(crate) use chats::CHAT_FILE;
+pub(crate) use drafts::{Batch, DRAFT_FILE, Draft, Excluded, MAX_BYTES, MAX_COUNT, MAX_DISK};
 pub(crate) use layout::{Layout, Panes};
 pub(crate) use place::{Keep, Left, Place, Row};
 pub(crate) use store::{Store, Version};

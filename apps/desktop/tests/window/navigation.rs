@@ -30,6 +30,34 @@ async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
     let original = handle.read_with(cx, |app, _| app.index).unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            let draft = app.editor.text();
+            app.act(Command::Commands, w, cx);
+            assert!(
+                app.field.focused(w, cx),
+                "picker waited for a draw to take focus"
+            );
+            let before = app.field.revision();
+            #[cfg(axio_appkit)]
+            // SAFETY: this trial owns the field on the main thread.
+            unsafe {
+                axio_trial_type(app.field.raw.as_ptr(), false)
+            };
+            #[cfg(not(axio_appkit))]
+            app.field.view.update(cx, |field, cx| {
+                field.replace_text_in_range(None, "lagoon", w, cx);
+            });
+            assert_eq!(app.field.text(), "lagoon");
+            assert_eq!(
+                app.field.revision(),
+                before + 1,
+                "one edit changed the picker revision twice"
+            );
+            assert_eq!(app.editor.text(), draft);
+            app.act(Command::CancelField, w, cx);
+        })
+        .unwrap();
     paths::run(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {

@@ -1,6 +1,7 @@
 //! Lists paths and objects and reads stored blobs. Axio compares raw bytes on
 //! disk itself, without project filters, diff drivers, monitors or hooks.
 pub mod branches;
+pub mod commit;
 pub mod history;
 pub mod link;
 mod pages;
@@ -9,10 +10,11 @@ mod repo;
 mod rows;
 #[cfg(test)]
 mod samples;
+pub mod stage;
+pub mod storage;
+pub mod write;
 use crate::lines::diff;
-#[cfg(test)]
-use crate::run::git_command;
-use crate::run::{TIME, git, line, records};
+use crate::run::{TIME, git, git_command, line, records};
 pub use pages::Pages;
 pub use rows::{Location, PREVIEW_LINES, PREVIEW_WIDTH, Row, numbered};
 use std::collections::BTreeMap;
@@ -924,6 +926,13 @@ mod tests {
     use std::process::Command;
     #[cfg(unix)]
     use std::time::Duration;
+
+    // A folder as a person's own variables name it. A canonical path on Windows
+    // takes no slash, which is what Git puts behind HOME.
+    pub(super) fn plain(folder: &Path) -> std::ffi::OsString {
+        let name = folder.to_str().unwrap();
+        name.trim_start_matches(r"\\?\").into()
+    }
 
     // Most tests need no folder of Axio's own.
     pub(super) fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str> {
