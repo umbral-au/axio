@@ -4,7 +4,7 @@ use super::*;
 fn commands_visit_settings_without_running_the_selected_action() {
     let mut commands = picker::Picker::commands(true);
     let mut section = Section::new("General");
-    section.preferences();
+    section.keep_preferences();
     commands.rows.link_settings(vec![section]);
     for name in ["Reset window layout", "Clear saved preferences"] {
         commands.search(name);
@@ -71,7 +71,7 @@ fn chat_settings_show_the_chats_own_choices_and_match_across_sections() {
 #[test]
 fn saving_and_clearing_keep_their_own_commands() {
     let mut general = Section::new("General");
-    general.preferences();
+    general.keep_preferences();
     let [save, clear] = general.rows.as_slice() else {
         panic!("expected one save and one clear action");
     };

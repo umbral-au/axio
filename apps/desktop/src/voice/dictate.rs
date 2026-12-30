@@ -175,6 +175,29 @@ fn megabytes(bytes: u64) -> u64 {
     bytes / 1_000_000
 }
 
+/// What Settings says about things outside the app. The answers take the
+/// system or the disk a moment, so the page keeps them instead of asking on
+/// each draw.
+#[derive(Clone, Copy)]
+pub struct Outside {
+    /// The system acts on Ctrl+Space before Axio can see it.
+    pub space_taken: bool,
+    pub model: Status,
+    #[cfg(feature = "voice-local")]
+    pub can_interrupt: bool,
+}
+
+impl Axio {
+    pub fn read_outside(&self) -> Outside {
+        Outside {
+            space_taken: self.space_taken(),
+            model: self.speech.model.status(),
+            #[cfg(feature = "voice-local")]
+            can_interrupt: speech::interruption_available(),
+        }
+    }
+}
+
 /// What Settings says about the model.
 pub fn model_hint(status: Status) -> String {
     match status {

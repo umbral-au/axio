@@ -2,6 +2,7 @@
 use super::*;
 use crate::page::{Open, Page};
 use std::time::Instant;
+use voice::dictate::Outside;
 
 pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
 
@@ -91,31 +92,9 @@ impl SettingsPage {
             setup: "Checking…".into(),
             came: None,
             under: false,
-            outside: Outside::look(app),
+            outside: app.read_outside(),
             _changes: watch,
             _read: read,
-        }
-    }
-}
-
-/// What some rows say about things outside the app. The answers take the system
-/// or the disk a moment, so the page keeps them instead of asking on each draw.
-#[derive(Clone, Copy)]
-pub(super) struct Outside {
-    /// The system acts on Ctrl+Space before Axio can see it.
-    pub space_taken: bool,
-    pub model: speech_model::Status,
-    #[cfg(feature = "voice-local")]
-    pub can_interrupt: bool,
-}
-
-impl Outside {
-    fn look(app: &Axio) -> Self {
-        Self {
-            space_taken: app.space_taken(),
-            model: app.speech.model.status(),
-            #[cfg(feature = "voice-local")]
-            can_interrupt: speech::interruption_available(),
         }
     }
 }
@@ -161,7 +140,7 @@ impl Axio {
     pub(super) fn outside(&self) -> Outside {
         let mut known = match self.settings_page() {
             Some(state) => state.outside,
-            None => Outside::look(self),
+            None => self.read_outside(),
         };
         // This only reads how much has arrived so far.
         if matches!(known.model, speech_model::Status::Arriving(_)) {
@@ -172,7 +151,7 @@ impl Axio {
 
     /// Something outside the app may have changed.
     pub(crate) fn look_outside(&mut self) {
-        let now = self.settings_page().map(|_| Outside::look(self));
+        let now = self.settings_page().map(|_| self.read_outside());
         if let Some(Open {
             page: Page::Settings(state),
             ..

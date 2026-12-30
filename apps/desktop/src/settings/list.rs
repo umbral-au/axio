@@ -165,7 +165,7 @@ impl Section {
         );
     }
 
-    fn preferences(&mut self) {
+    fn keep_preferences(&mut self) {
         self.add(
             if cfg!(feature = "voice-local") {
                 "Save window, editor and voice preferences"
@@ -508,7 +508,7 @@ impl Axio {
             "View",
             Command::Shortcuts,
         );
-        section.preferences();
+        section.keep_preferences();
         section.add(
             "Open where I left off…",
             "Choose whether to reopen your projects and chats on launch.",
