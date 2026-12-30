@@ -276,7 +276,7 @@ escape               Close
 
 [Axio > Page > SettingsSearch]
 down                 FocusSettingsResults
-enter                FocusSettingsResults
+enter                EnterSettingsResults
 escape               Close
 
 [Axio > Picker]

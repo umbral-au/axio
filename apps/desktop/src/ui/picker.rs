@@ -152,7 +152,11 @@ impl Axio {
                             .hover(|s| s.bg(SURFACE_HOVER))
                             .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
                             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                                if commands && event.is_keyboard() && !question::tapped(cx) {
+                                // The first click of two can open this list
+                                // under the pointer.
+                                if event.click_count() > 1
+                                    || commands && event.is_keyboard() && !question::tapped(cx)
+                                {
                                     return;
                                 }
                                 if app.picker.is_some() && app.field.revision() == revision {

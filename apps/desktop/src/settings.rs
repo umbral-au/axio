@@ -7,7 +7,7 @@ mod view;
 pub(crate) use list::Section;
 pub(crate) use page::SettingsPage;
 
-actions!(axio, [FocusSettingsResults]);
+actions!(axio, [FocusSettingsResults, EnterSettingsResults]);
 pub mod sign_in;
 
 use rules::{OnList, OnPage, Rules};
@@ -64,22 +64,27 @@ impl areas::Area for Here {
     }
 
     fn keys(&self) -> Vec<KeyBinding> {
-        ["down", "enter"]
-            .map(|key| keys::bind(key, FocusSettingsResults, Some("SettingsSearch")))
-            .into()
+        let search = Some("SettingsSearch");
+        vec![
+            keys::bind("down", FocusSettingsResults, search),
+            keys::bind("enter", EnterSettingsResults, search),
+        ]
     }
 
     fn title(&self, name: &str) -> Option<&'static str> {
         match name {
             "SettingsSearch" => Some("Search settings"),
-            "FocusSettingsResults" => Some("Go to matching settings"),
+            "FocusSettingsResults" | "EnterSettingsResults" => Some("Go to matching settings"),
             _ => None,
         }
     }
 
     fn hear(&self, root: gpui::Div, cx: &mut Context<Axio>) -> gpui::Div {
         root.on_action(cx.listener(|app, _: &FocusSettingsResults, window, cx| {
-            app.focus_settings_results(window, cx);
+            app.focus_settings_results(false, window, cx);
+        }))
+        .on_action(cx.listener(|app, _: &EnterSettingsResults, window, cx| {
+            app.focus_settings_results(true, window, cx);
         }))
     }
 
