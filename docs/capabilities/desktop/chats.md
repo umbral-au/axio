@@ -56,8 +56,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   a quiet reply from a running step. They check that a pause and a clock
   tick leave the text unchanged, including during a slow start. Stop,
   failure, disconnection and completion each clear the pause, and none of
-  them takes a row away below the last words. The native
-  view test holds a selection as the clock crosses a minute and checks
+  them takes a row away below the last words, also with a notice or a
+  limit there. The native view test holds a selection as the clock crosses a minute and checks
   the scroll position during pauses at the end and partway up the reply.
   The portable trial also injects a wheel event before repaint.
   [Native view tests](../../../apps/desktop/tests/TranscriptView.m) and the
@@ -72,9 +72,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   The after-send checks in both renderers contrast a new prompt with an
   incoming turn, fill the view with text and scroll away. They open the
   terminal, change the window and text size and empty a long draft. The
-  prompt keeps its place each time, and a reader who scrolled away or
-  selected words keeps theirs. Native tests also check that another chat
-  never inherits the space reserved for the reply.
+  prompt keeps its place each time, also when messages from before this
+  window come above it or the oldest turn goes, and a reader who scrolled
+  away or selected words keeps theirs. Native tests also check that another
+  chat never inherits the space reserved for the reply.
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.
