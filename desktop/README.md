@@ -2470,7 +2470,9 @@ because Cargo would otherwise build the speech engine twice.
 
 Run `./desktop/check.sh --window` in a graphical session for editor
 interaction tests. [One script](tests/window/trials.py) starts the app
-for each and fails unless it says that the trial passed. They dispatch
+for each and fails unless it says that the trial passed. Name one or more
+to run only those, as in `./desktop/check.sh --window agents history`. A
+wrong name lists the right ones. They dispatch
 keyboard and pointer events to hidden GPUI windows with disposable
 projects. The navigation test runs with
 the portable editor and, on macOS, also with AppKit text views. It

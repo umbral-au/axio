@@ -63,7 +63,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   documentation-only changes, including privacy and public guide tests.
   One job, `gate`, reports on every PR. Each merge to main and the daily
   run check everything. Rehearsal and release require the engine and
-  Desktop on all three platforms.
+  Desktop on all three platforms. By hand, a person can repeat a few
+  chosen tests on Windows or Linux.
 - **Scope.** Routine CI. Benchmarks are separate (OPS-019).
 - **Depends on.** —
 - **Acceptance.**
@@ -92,6 +93,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   13. A pull request asks for a Mac or Windows if a changed file, before or
       after the change, has code for it. A file that deletes, starts or
       ends something is on a list that says when both check it.
+  14. Chosen tests run only when a person starts them. A name that matches
+      no test fails, what was typed never becomes a command, and no
+      required check counts the run.
 - **Verification.** Workflow tests and hosted runs.
 - **Stage.** 03 · **Status.** Implemented. `.github/ci/verify.py` runs
   locked Clippy and workspace tests, offline script tests and the
@@ -103,8 +107,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
-  switches, the label and rehearsal and release order. Statements 8 to 11
-  still need a hosted run. Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
+  switches, the label and rehearsal and release order. `test_try_tests.py`
+  covers chosen tests. Statements 8 to 11 and 14 still need a hosted run.
+  Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
 
 ## OPS-002 · Guards on CI configuration
 
