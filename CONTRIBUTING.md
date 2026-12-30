@@ -266,7 +266,7 @@ Linux checks repository privacy and the CI scripts on every PR.
 | An engine file that Desktop compiles or reads | Both |
 | Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, a file with code for the Mac | The same on a Mac too |
 | Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial. If it needs a Mac, that runs its second round too |
-| A path on none of its lists, a doubt, or the label `full` | Everything |
+| A path on none of its lists, a doubt, or a push with the label `full` | Everything |
 
 The engine's checks are formatting on Linux, Clippy, workspace tests and
 offline script tests, and that the program [ships](.github/ci/shipped.py)
