@@ -4,6 +4,7 @@
 mod commands;
 mod compare;
 pub(crate) mod lines;
+mod message;
 mod navigation;
 mod own;
 mod place;
@@ -32,6 +33,7 @@ pub(crate) use axio_git::run::git_command;
 pub(crate) use axio_git::run::starter;
 use axio_git::run::{Run, TIME, git, line};
 pub use commands::Here;
+pub(crate) use message::CommitMessage;
 pub use navigation::{CommentTarget, PatchTarget};
 #[cfg(test)]
 pub(crate) use place::long_snapshot;

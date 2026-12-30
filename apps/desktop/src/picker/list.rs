@@ -119,6 +119,18 @@ impl Rows {
         !self.moved && self.query.as_deref().is_none_or(str::is_empty)
     }
 
+    /// Whether a person went to a row since these rows were shown.
+    pub fn moved(&self) -> bool {
+        self.moved
+    }
+
+    /// Stays on the row a person went to, now that there are other rows.
+    pub fn keep(&mut self, row: usize) {
+        self.selected = row;
+        self.moved = true;
+        self.scroll.scroll_to_item(row);
+    }
+
     /// What the selected row runs.
     pub fn command(&self) -> Option<Command> {
         let entry = *self.matches.get(self.selected)?;

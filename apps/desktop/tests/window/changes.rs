@@ -380,7 +380,15 @@ async fn stage_and_commit(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
         .read_with(cx, |app, _| {
             // Said beside the button and again before a message is typed.
             assert_eq!(app.project().commit_refusal().unwrap(), why);
-            let said = app.picker.as_ref().unwrap().commit_error.as_ref();
+            let said = app
+                .picker
+                .as_ref()
+                .unwrap()
+                .shown::<changes::CommitMessage>()
+                .unwrap()
+                .0
+                .error
+                .as_ref();
             assert_eq!(said.unwrap(), &(app.field.revision(), why.to_owned()));
         })
         .unwrap();

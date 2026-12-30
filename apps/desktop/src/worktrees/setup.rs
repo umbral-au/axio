@@ -1,13 +1,15 @@
 //! What a new worktree gets: choosing it once for a project, and showing how
 //! far it is while Axio does it. A prompt goes out only when all of it worked,
 //! or when the user says so.
-use super::launch::Waiting;
-use super::*;
+use super::steps::Steps;
+use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, launch::Waiting, list, removal};
+use crate::*;
 use changes::worktrees::setup::{self, CANCELLED, Plan, Run};
 use changes::worktrees::{made::Made, remove, trash::Trash, within};
 use drafts::setup::{Choices, FILES, Setup, load, named, refused};
 use drafts::unfinished;
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Duration;
 
 const NOTE: &str = "Every new worktree of this project gets these. Axio keeps the names and the command, not what the files hold.";
@@ -45,7 +47,7 @@ pub struct Chooser {
 }
 
 /// Reads what the user chose, for the review. It changes nothing.
-pub(super) fn plan(root: &Path) -> Result<Plan, &'static str> {
+pub(crate) fn plan(root: &Path) -> Result<Plan, &'static str> {
     // Without a data folder nothing can have been chosen.
     planned(drafts::data_dir().ok().as_deref(), root)
 }
@@ -249,7 +251,7 @@ fn carry(
 }
 
 /// Whoever decided to go on with a worktree as it is knows about its set-up.
-pub(super) fn settle(folder: PathBuf, cx: &gpui::App) {
+pub(crate) fn settle(folder: PathBuf, cx: &gpui::App) {
     let settle = async move {
         if let (Ok(data), Ok(main)) = (drafts::data_dir(), setup::main_folder(&folder)) {
             let _ = unfinished::note(&data, &main, &folder, false);
@@ -260,7 +262,7 @@ pub(super) fn settle(folder: PathBuf, cx: &gpui::App) {
 
 /// Why a new worktree can't get `plan` now. A set-up that waits for the user
 /// must not be forgotten for the next one.
-pub(super) fn undecided(before: Option<&SetUp>, plan: &Plan) -> Option<&'static str> {
+pub(crate) fn undecided(before: Option<&SetUp>, plan: &Plan) -> Option<&'static str> {
     (before.is_some() && !plan.is_empty()).then_some(UNDECIDED)
 }
 
@@ -281,7 +283,7 @@ pub struct SetUp {
 
 impl SetUp {
     /// `plan` has something to do.
-    pub(super) fn new(made: Made, plan: Plan, waiting: Option<Waiting>) -> Self {
+    pub(crate) fn new(made: Made, plan: Plan, waiting: Option<Waiting>) -> Self {
         Self {
             made: Arc::new(made),
             step: if plan.files.is_empty() {
@@ -405,7 +407,7 @@ impl SetUp {
         actions
     }
 
-    pub(super) fn command(&self) -> Entry {
+    pub(crate) fn command(&self) -> Entry {
         Entry::new(
             format!("{}…", self.title()),
             self.doing(),
@@ -413,26 +415,19 @@ impl SetUp {
         )
     }
 
-    fn panel(&self) -> Picker {
+    fn panel(&self) -> Rows {
         let actions = self.actions().into_iter();
-        let mut picker = Picker {
-            setting_up: true,
-            rows: Rows {
-                entries: actions
-                    .map(|(label, hint, act)| {
-                        Entry::new(
-                            label.into(),
-                            hint,
-                            Command::Worktrees(crate::worktrees::Command::SetUpAct(act)),
-                        )
-                    })
-                    .collect(),
-                ..Default::default()
-            },
-            ..Picker::default()
-        };
-        picker.search("");
-        picker
+        let mut rows = Rows::default();
+        rows.entries = actions
+            .map(|(label, hint, act)| {
+                Entry::new(
+                    label.into(),
+                    hint,
+                    Command::Worktrees(crate::worktrees::Command::SetUpAct(act)),
+                )
+            })
+            .collect();
+        rows
     }
 
     /// Where it stands, once it is over without having worked.
@@ -497,10 +492,8 @@ impl Axio {
             });
         })
         .detach();
-        let rows = Rows {
-            loading: Some(token),
-            ..Default::default()
-        };
+        let mut rows = Rows::default();
+        rows.loading = Some(token);
         self.show_rows(Chooser::default(), rows, "", back, window, cx);
     }
 
@@ -571,7 +564,7 @@ impl Axio {
     }
 
     /// Prepares a worktree that was just made. `show` opens the list of steps.
-    pub(super) fn begin_set_up(
+    pub(crate) fn begin_set_up(
         &mut self,
         set_up: SetUp,
         show: bool,
@@ -595,14 +588,9 @@ impl Axio {
             window.focus(&restore, cx);
         }
         if let Some(set_up) = &self.setting_up {
-            let panel = set_up.panel();
-            self.show_choice(
-                panel,
-                "",
-                (35, "Search choices for this set-up"),
-                window,
-                cx,
-            );
+            let mut panel = Picker::with(Steps, set_up.panel());
+            panel.search("");
+            self.show_choice(panel, "", Steps.field(), window, cx);
         }
         cx.notify();
     }
@@ -611,11 +599,11 @@ impl Axio {
         let Some(set_up) = &self.setting_up else {
             return;
         };
-        if let Some(old) = self.picker.take_if(|p| p.setting_up) {
-            let mut panel = set_up.panel();
-            panel.restore = old.restore;
-            panel.search(&self.field.text());
-            self.picker = Some(panel);
+        if let Some(picker) = &mut self.picker
+            && let Some((_, rows)) = picker.shown_mut::<Steps>()
+        {
+            *rows = set_up.panel();
+            picker.search(&self.field.text());
         }
     }
 
@@ -703,7 +691,11 @@ impl Axio {
         let mut text = set_up.stopped(&why);
         let cancelled = why == CANCELLED;
         set_up.state = State::Failed(why);
-        if !self.picker.as_ref().is_some_and(|p| p.setting_up) {
+        if !self
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.shown::<Steps>().is_some())
+        {
             let title = set_up.title();
             text.push_str(&format!(" Choose {title}… in Commands to go on."));
         }
@@ -745,7 +737,11 @@ impl Axio {
                 let Some(set_up) = app.setting_up.take() else {
                     return;
                 };
-                if app.picker.as_ref().is_some_and(|p| p.setting_up) {
+                if app
+                    .picker
+                    .as_ref()
+                    .is_some_and(|p| p.shown::<Steps>().is_some())
+                {
                     app.dismiss_picker(w, cx);
                 }
                 let still = set_up.waiting.as_ref().map(|waiting| app.still(waiting));
@@ -765,7 +761,11 @@ impl Axio {
     }
 
     fn finish_set_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.as_ref().is_some_and(|p| p.setting_up) {
+        if self
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.shown::<Steps>().is_some())
+        {
             self.dismiss_picker(window, cx);
         }
         let Some(set_up) = &mut self.setting_up else {
@@ -910,7 +910,11 @@ impl Axio {
         cx.notify();
         if began {
             self.setting_up = None;
-            if self.picker.as_ref().is_some_and(|p| p.setting_up) {
+            if self
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.shown::<Steps>().is_some())
+            {
                 self.dismiss_picker(window, cx);
             }
             self.sent(waiting, cx);
@@ -989,13 +993,13 @@ impl Axio {
     }
 
     /// Whether this window's own set-up is in the folder and not decided yet.
-    pub(super) fn sets_up(&self, folder: &Path) -> bool {
+    pub(crate) fn sets_up(&self, folder: &Path) -> bool {
         let made = self.setting_up.as_ref().map(|s| &s.made);
         made.is_some_and(|made| within(&made.folder, folder))
     }
 
     /// Drops what can't go on after its folder is gone.
-    pub(super) fn forget_set_up(&mut self, folder: &Path) {
+    pub(crate) fn forget_set_up(&mut self, folder: &Path) {
         self.setting_up
             .take_if(|s| !s.running() && within(&s.made.folder, folder));
     }
@@ -1084,7 +1088,7 @@ mod tests {
         ];
         assert_eq!(labels(&picker), all);
         assert!(matches!(
-            picker.list().unwrap().choice(&picker),
+            picker.choice(),
             Some(Command::Worktrees(crate::worktrees::Command::ChangeSetUp(
                 Change::RunNothing
             )))
@@ -1282,7 +1286,8 @@ mod tests {
         assert_eq!(acts(&one), [Act::Hide, Act::Again, Act::Leave]);
         one.state = State::Ready;
         assert_eq!(acts(&one), [Act::Hide, Act::Leave]);
-        let panel = one.panel();
+        let mut panel = Picker::with(Steps, one.panel());
+        panel.search("");
         assert!(matches!(
             panel.choice(),
             Some(Command::Worktrees(crate::worktrees::Command::SetUpAct(

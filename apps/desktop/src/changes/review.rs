@@ -2,7 +2,7 @@
 // that view with a fresh read before asking, then recheck the Git plan on
 // the worker immediately before writing.
 use super::own::own;
-use super::{Change, Kind, Scope, Snapshot, commit, stage};
+use super::{Change, CommitMessage, Kind, Scope, Snapshot, commit, stage};
 use crate::{Axio, Dock, Project, project};
 use gpui::{Context, PromptButton, PromptLevel, Window};
 use std::path::PathBuf;
@@ -235,7 +235,10 @@ impl Request {
         match self {
             Self::File(file) => app.project().accepts_index(app.index, file),
             Self::Commit(at, message) => {
-                app.picker.as_ref().is_some_and(|p| p.commit)
+                app.picker
+                    .as_ref()
+                    .and_then(|p| p.shown::<CommitMessage>())
+                    .is_some()
                     && app.field.text() == *message
                     && app.project().commit_target(app.index).as_ref() == Some(at)
             }
@@ -353,8 +356,12 @@ impl Axio {
     }
 
     pub fn git_error(&mut self, error: impl Into<String>) {
-        if let Some(picker) = self.picker.as_mut().filter(|p| p.commit) {
-            picker.commit_error = Some((self.field.revision(), error.into()));
+        if let Some((message, _)) = self
+            .picker
+            .as_mut()
+            .and_then(|p| p.shown_mut::<CommitMessage>())
+        {
+            message.error = Some((self.field.revision(), error.into()));
         } else {
             self.fail(error);
         }
@@ -455,7 +462,11 @@ impl Axio {
                 let editing = active
                     && matches!(request, Request::Commit(..))
                     && app.field.revision() == revision
-                    && app.picker.as_ref().is_some_and(|p| p.commit);
+                    && app
+                        .picker
+                        .as_ref()
+                        .and_then(|p| p.shown::<CommitMessage>())
+                        .is_some();
                 match result {
                     Ok(message) => {
                         if editing {

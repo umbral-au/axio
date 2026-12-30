@@ -1,4 +1,3 @@
-use super::steps::set_up_steps;
 use super::*;
 use crate::activity::row::activity;
 use crate::picker::Place;
@@ -19,21 +18,8 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
-        let set_up_title = set_up.map(|s| s.title());
-        let title = if let Some(title) = &set_up_title {
-            title.as_str()
-        } else if picker.symbols.is_some() {
-            "Go to symbol in file"
-        } else if picker.creating.is_some() {
+        let title = if picker.creating.is_some() {
             "New file"
-        } else if let Some(naming) = &picker.naming {
-            match naming {
-                files::Naming::Folder(_) => "New folder",
-                files::Naming::Move(..) => "Rename or move file",
-            }
-        } else if picker.commit {
-            "Commit staged changes"
         } else if picker.task.is_some() {
             "New branch name"
         } else if picker.removal {
@@ -55,7 +41,7 @@ impl Axio {
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
         let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
-            _ if picker.creating.is_some() || picker.naming.is_some() => String::new(),
+            _ if picker.creating.is_some() => String::new(),
             _ if picker.pending_open.is_some() && picker.inserting_path() => {
                 "Inserting when ready…".to_owned()
             }
@@ -71,14 +57,6 @@ impl Axio {
                 own.unwrap_or("Opening when ready…").to_owned()
             }
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.commit => if self.project().git_writing {
-                "Committing…"
-            } else if self.git_check.is_some() {
-                "Checking staged changes…"
-            } else {
-                "Local only"
-            }
-            .into(),
             _ if picker.task.is_some() => if picker.loading.is_some() {
                 if self.creating_worktree {
                     "Creating worktree…"
@@ -100,27 +78,14 @@ impl Axio {
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.nothing(picker, self)
-        } else if picker.commit {
-            "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
             "Name the new branch. Git will use the same name for a folder beside this project."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
             "No available worktrees for this repository."
-        } else if picker.symbols.is_some() && picker.entries.is_empty() {
-            "No declarations or headings found in this file."
         } else if picker.creating.is_some() {
             "Enter a file name or a project path in an existing folder."
-        } else if let Some(naming) = &picker.naming {
-            match naming {
-                files::Naming::Folder(_) => {
-                    "Enter a folder name or a path inside an existing folder."
-                }
-                files::Naming::Move(..) => {
-                    "Enter a new name, or a project path in an existing folder."
-                }
-            }
         } else if picker.moving_draft && picker.entries.is_empty() {
             "Open another idle chat with an empty prompt in this project."
         } else if picker.files
@@ -141,17 +106,8 @@ impl Axio {
             list.returns()
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
-        } else if picker.symbols.is_some() {
-            Some("↵  Go")
         } else if picker.moving_draft {
             Some("↵  Move draft")
-        } else if picker.setting_up {
-            Some("↵  Choose")
-        } else if let Some(naming) = &picker.naming {
-            Some(match naming {
-                files::Naming::Folder(_) => "↵  Create",
-                files::Naming::Move(..) => "↵  Review move",
-            })
         } else {
             Some("↵  Open")
         }
@@ -348,7 +304,6 @@ impl Axio {
             Some(list) => list.add(place, to, self, cx),
             None => to,
         };
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
         let lists_files = picker.files || picker.list().is_some_and(|list| list.lists_files());
         let (other, shortcut, cmd) = if lists_files {
             (
@@ -390,7 +345,6 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
-                                    && !picker.commit
                                     && picker.task.is_none()
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
@@ -433,14 +387,6 @@ impl Axio {
                                 .truncate(),
                         )
                     })
-                    .when_some(set_up, |s, set_up| s.child(set_up_steps(set_up)))
-                    .when_some(
-                        picker
-                            .commit_error
-                            .as_ref()
-                            .filter(|(rev, _)| *rev == self.field.revision()),
-                        |s, (_, error)| s.child(muted(error.clone()).text_color(STATUS_WARNING_FG)),
-                    )
                     .when_some(picker.task.as_ref(), |s, base| {
                         let error = picker
                             .task_error
