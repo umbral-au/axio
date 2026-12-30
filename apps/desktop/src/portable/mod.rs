@@ -570,6 +570,20 @@ impl Transcript {
         self.raw.borrow_mut().select(i, i);
         self.step(forward);
     }
+    /// Unselects a link, which Return would follow. Tab finds it again.
+    pub fn leave_link(&self) {
+        let mut d = self.raw.borrow_mut();
+        let selected = d.range();
+        let spans = self.state.spans.borrow();
+        if spans
+            .iter()
+            .any(|s| s.link.is_some() && s.range == selected)
+        {
+            let reveal = d.reveal;
+            d.select(selected.start, selected.start);
+            d.reveal = reveal;
+        }
+    }
     pub fn activate(&self) -> bool {
         let range = self.raw.borrow().range();
         if let Some(url) = self

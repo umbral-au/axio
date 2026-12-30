@@ -323,7 +323,11 @@ impl Axio {
                 s.child(self.question_card(card, question_width(width)))
             })
             .children(form.and_then(|height| self.questions_form(height, window, cx)))
-            .child(self.composer_actions(width, (card.is_some(), form.is_some()), window, cx))
+            .child({
+                let shown = (card.is_some(), form.is_some());
+                let buttons = self.composer_actions(width, shown, window, cx);
+                self.card_buttons(buttons, cx)
+            })
             // The box looks like one field, so a press beside the text or
             // between the buttons goes to the text. A button keeps its press.
             .on_mouse_down(

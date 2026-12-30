@@ -244,6 +244,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
 
     questions(handle, cx, &mut turn).await;
     keyboard(handle, cx, &mut turn).await;
+    buttons(handle, cx, &mut turn).await;
     stopping(handle, cx, &mut turn).await;
 
     handle
@@ -339,7 +340,7 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
     };
     assert!(!chosen(cx, 1), "a number in the draft chose something");
     handle
-        .update(cx, |app, w, cx| w.focus(&app.choices_focus, cx))
+        .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
         .unwrap();
     crate::runner::list_key(handle, cx, "2");
     assert!(chosen(cx, 1) && !chosen(cx, 0));
@@ -357,7 +358,7 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         ready(handle, cx).await;
         handle
             .update(cx, |app, w, cx| {
-                w.focus(&app.choices_focus, cx);
+                w.focus(&app.card.choices, cx);
                 w.focus_next(cx);
             })
             .unwrap();
@@ -493,7 +494,7 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
                     .options[0]
                     .chosen
             );
-            w.focus(&app.choices_focus, cx);
+            w.focus(&app.card.choices, cx);
         })
         .unwrap();
     turn.says(json!({"type":"request.withdrawn","request":8}));
@@ -513,6 +514,163 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
         })
         .unwrap();
     assert!(turn.answer(7).is_none() && turn.answer(8).is_none());
+}
+
+// The buttons go with their request. The next Return must not send a draft,
+// follow a link selected before or answer the request that came instead.
+async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
+    let command = |number: u64| {
+        json!({"type":"desktop.review","request":number,"tool":"agent","kind":"run",
+            "title":"Run a command","action":"make low","outside":false,"repeat":false,"note":true})
+    };
+    let question = |number: u64| {
+        json!({"type":"desktop.question","request":number,"questions":[
+            {"text":"Which?","options":[{"label":"High"},{"label":"Low"}]}]})
+    };
+    let withdrawn = |number: u64| json!({"type":"request.withdrawn","request":number});
+    let asked = |number: Option<u64>| {
+        move |app: &Axio| app.project().chat().agent.asks().map(|(_, it)| it) == number
+    };
+    turn.says(json!({"type":"item.completed","id":1,"stop":null,
+        "item":{"type":"message","text":"See [the tide](wave.txt)."}}));
+    until(handle, cx, "the reply", |app| {
+        let last = app.project().chat().agent.history.last();
+        last.is_some_and(|answer| answer.text.contains("the tide"))
+    })
+    .await;
+    // Selects the link in the reply, as Shift+Tab does.
+    let select = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                w.focus(&gpui::Focusable::focus_handle(&app.transcript.view, cx), cx);
+                app.transcript.enter(false);
+                #[cfg(axio_appkit)]
+                assert!(app.transcript.step(false));
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    select(cx);
+    list_key(handle, cx, "enter");
+    until(handle, cx, "the file of the link", |app| {
+        app.project().editing()
+    })
+    .await;
+    let draft = handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().dock = None;
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("not to be sent");
+            app.capture();
+            app.editor.text()
+        })
+        .unwrap();
+    // Walks into the row of buttons with Tab.
+    let walk = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| app.focus_editor(w, cx))
+            .unwrap();
+        for _ in 0..20 {
+            list_key(handle, cx, "tab");
+            let there = handle.update(cx, |app, w, cx| app.card.buttons.contains_focused(w, cx));
+            if there.unwrap() {
+                return;
+            }
+        }
+        panic!("Tab did not reach the buttons");
+    };
+    // Return does nothing where the keyboard went.
+    let harmless = async |cx: &mut AsyncApp, after: &str| {
+        for pressed in [false, true] {
+            if pressed {
+                list_key(handle, cx, "enter");
+                // A link opens with the next turn of the event loop.
+                let turn = Duration::from_millis(30);
+                cx.background_executor().timer(turn).await;
+                draw(handle, cx);
+            }
+            handle
+                .update(cx, |app, w, cx| {
+                    assert!(app.transcript.focused(w, cx), "{after}, {pressed}");
+                    assert!(!app.project().editing(), "{after}: a link opened");
+                    assert_eq!(app.editor.text(), draft, "{after}");
+                    assert!(!app.confirming, "{after}");
+                })
+                .unwrap();
+        }
+    };
+    // Taken back, or another one in its place, for both kinds of card.
+    let mut number = 20;
+    for next in [None, Some(false), Some(true)] {
+        for asks in [false, true] {
+            let says = |asks: bool, number| {
+                if asks {
+                    question(number)
+                } else {
+                    command(number)
+                }
+            };
+            select(cx);
+            turn.says(says(asks, number));
+            until(handle, cx, "the card", asked(Some(number))).await;
+            walk(cx);
+            turn.says(withdrawn(number));
+            let then = next.map(|asks| {
+                number += 1;
+                turn.says(says(asks, number));
+                number
+            });
+            until(handle, cx, "the change of cards", asked(then)).await;
+            harmless(cx, "a card went away").await;
+            if let Some(then) = then {
+                ready(handle, cx).await;
+                harmless(cx, "another card could be answered").await;
+                assert_eq!(turn.answer(then), None);
+                turn.says(withdrawn(then));
+                until(handle, cx, "no card", asked(None)).await;
+            }
+            number += 1;
+        }
+    }
+    // One's own answer. Decline is the third button and Allow the fourth.
+    for (tabs, allow) in [(Some(2), false), (Some(3), true), (None, true)] {
+        select(cx);
+        turn.says(command(number));
+        until(handle, cx, "the command", asked(Some(number))).await;
+        ready(handle, cx).await;
+        if let Some(tabs) = tabs {
+            walk(cx);
+            for _ in 0..tabs {
+                list_key(handle, cx, "tab");
+            }
+            hold(handle, cx, "enter", 0);
+        } else {
+            press_approve(handle, cx, true, 1);
+            press_approve(handle, cx, false, 1);
+        }
+        until(handle, cx, "the answer", asked(None)).await;
+        assert_eq!(
+            turn.answer(number),
+            Some(json!({"request":number,"allow":allow}))
+        );
+        if tabs.is_some() {
+            harmless(cx, "answered with a key").await;
+        } else {
+            // Whoever clicks goes on writing.
+            handle
+                .update(cx, |app, w, cx| assert!(app.editor.focused(w, cx)))
+                .unwrap();
+        }
+        number += 1;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.editor.set("", (3, "Agent prompt"), 0, "", cx);
+            app.capture();
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
 }
 
 // A failed send explains itself. The next draw must not report a lost draft too.

@@ -223,6 +223,11 @@ question is about says **waiting for your answer**. If the agent no longer
 needs the answer, the question goes away and the conversation says so. No
 question takes the keyboard from what you type, and time never answers one.
 
+The buttons of a question go with it. If the keyboard was on one of them, it
+moves to the conversation, where the next Return sends nothing, answers nothing
+and opens no link. That is also so after you allow or decline with a key. After
+a click you go on writing in the message box.
+
 A chat that works without asking allows these actions itself. If you declined
 one, or the agent took its question back, and it asks for the same again in
 that turn, the question waits for you. That is also so if your yes came too

@@ -20,6 +20,13 @@ root, above the app’s own handlers. `keep_keyboard` in
 It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
 
+An approval or a question can go away while the keyboard is on one of its
+buttons, and the surface in use can be a draft or an open file, where the next
+Return would send or write something. So `leave_buttons` in
+[card.rs](../../../apps/desktop/src/ui/card.rs) looks at every draw whether the
+request is still there. If not, it takes the keyboard to the conversation and
+unselects a link there. A click on a button leaves this to `keep_keyboard`.
+
 ## How a command runs
 
 Keys, menus, buttons and the rows of a list send a `Command` to `act` in

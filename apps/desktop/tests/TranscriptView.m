@@ -122,6 +122,16 @@ int main(void) {
         expect(axio_transcript_step(view, false) && axio_transcript_activate(view)
             && [followed.lastObject isEqualToString:@"axio:code/0/0"], "walking back did not start at the last link");
         expect(followed.count == 4, "a link fired more than once");
+        // The keyboard can come back by itself. Return then follows nothing,
+        // and Tab finds the same link again.
+        axio_transcript_leave_link(view);
+        expect(!axio_transcript_activate(view), "a link stayed selected");
+        expect(axio_transcript_step(view, true) && axio_transcript_activate(view)
+            && [followed.lastObject isEqualToString:@"axio:code/0/0"], "Tab lost the place of the link");
+        NSRange passage = [text.string rangeOfString:@"tide set"];
+        text.selectedRange = passage;
+        axio_transcript_leave_link(view);
+        expect(NSEqualRanges(text.selectedRange, passage), "selected text was lost with a link");
 
         // While reading earlier text the view stays put. At the end it follows.
         NSScrollView *scroll = (__bridge NSScrollView *)view;
