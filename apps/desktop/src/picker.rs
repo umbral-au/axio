@@ -28,6 +28,7 @@ mod shortcuts;
 pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
+use shortcuts::Shortcuts;
 mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
@@ -104,7 +105,6 @@ pub struct Picker {
     pub setup: Option<setup::Chooser>,
     /// The steps of the newest set-up are shown above the list.
     pub setting_up: bool,
-    pub shortcuts: bool,
     pub queue: bool,
     pub moving_draft: bool,
     pub changed_lines: bool,
@@ -685,13 +685,6 @@ impl Picker {
             search = &normalized;
         }
         let current_only = self.position.is_some() && search.is_empty();
-        let exact_title = |entry: &Entry| {
-            entry
-                .label
-                .split_once(" · ")
-                .is_some_and(|(title, _)| title.eq_ignore_ascii_case(search))
-        };
-        let exact = self.shortcuts && self.entries.iter().any(exact_title);
         let mut hits: Vec<_> = self
             .entries
             .iter()
@@ -708,9 +701,7 @@ impl Picker {
                 }
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
-                let score = if exact {
-                    exact_title(e).then_some(quick::Score::default())
-                } else if self.branches.is_some() {
+                let score = if self.branches.is_some() {
                     e.searchable.contains(search).then_some((
                         u8::from(!search.is_empty() && search != e.searchable),
                         0,
@@ -729,11 +720,6 @@ impl Picker {
                                 || (word.len() >= 4 && at.row.head.starts_with(word))
                         })
                         .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.shortcuts {
-                    search
-                        .split_whitespace()
-                        .all(|word| e.searchable.contains(word))
-                        .then_some(quick::Score::default())
                 } else if self.activity.is_some() || self.changed_lines || self.queue {
                     e.searchable
                         .contains(search)
@@ -748,8 +734,7 @@ impl Picker {
             .collect();
         hits.sort_unstable();
         let total = hits.len();
-        let limit = if self.shortcuts { total } else { ROW_LIMIT };
-        let matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
+        let matches = hits.into_iter().take(ROW_LIMIT).map(|(_, i)| i).collect();
         self.show(query, matches, total);
     }
 
@@ -804,9 +789,8 @@ impl Picker {
             return list.choice(self);
         }
         // Held Return from Commands must not move a draft or pick a branch.
-        if self.shortcuts
-            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
-                && self.untouched())
+        if (self.moving_draft || self.branches == Some(branches::Purpose::Compare))
+            && self.untouched()
         {
             return None;
         }
@@ -842,9 +826,13 @@ impl Axio {
             cx.notify();
             return;
         }
-        let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
+        let Some(back) = self.leave_list(window, cx) else {
             return;
         };
+        if matches!(kind, Command::Shortcuts) {
+            return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
+        }
+        let Back { row, mut restore } = back;
         let jumping = matches!(kind, Command::Files(files::Command::GoToLine));
         let outline = matches!(kind, Command::Files(files::Command::GoToSymbol));
         if jumping || outline {
@@ -969,8 +957,6 @@ impl Axio {
             Picker::draft_targets(self.index, self.project(), self.editor.revision())
         } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
             Picker::follow_ups(self.project().chat())
-        } else if matches!(kind, Command::Shortcuts) {
-            Picker::shortcuts()
         } else if matches!(kind, Command::Voice(voice::Command::Words)) {
             Picker::dictionary(&self.writing.words)
         } else if activity {
@@ -1362,8 +1348,6 @@ impl Axio {
                 (4, "Search chats")
             } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
                 (19, "Search queued follow-ups")
-            } else if matches!(kind, Command::Shortcuts) {
-                (18, "Search keyboard shortcuts")
             } else if jumping {
                 (17, "Line and optional column")
             } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
@@ -1640,36 +1624,6 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
-        let mut list = Picker::shortcuts();
-        // The repeats of the dictation key are nothing to press.
-        assert_eq!(list.matches.len(), keys::bindings().len() - 1);
-        for entry in &list.entries {
-            assert!(!entry.label.contains("SpaceDown"));
-            assert!(!entry.hint.is_empty());
-            assert!(!entry.label.contains("::"));
-        }
-        list.search("save all");
-        assert_eq!(list.total, 1);
-        assert!(list.choice().is_none());
-        let save = &list.entries[list.matches[0]];
-        assert_eq!(save.hint, keys::hint("⌥⌘S", "Ctrl+Alt+S"));
-        for query in [
-            keys::hint("cmd-alt-s", "ctrl-alt-s"),
-            keys::hint("⌥⌘s", "Ctrl+Alt+S"),
-            "terminal find",
-            "picker enter",
-            "minus",
-        ] {
-            list.search(query);
-            assert!(list.total > 0, "{query}");
-            assert!(list.choice().is_none());
-        }
-        list.search("impossible shortcut");
-        assert!(list.matches.is_empty());
-    }
 
     #[test]
     fn go_to_line_only_accepts_positive_positions_in_the_current_file() {

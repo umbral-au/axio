@@ -15,6 +15,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut Async
     }
 }
 
+fn lists_shortcuts(app: &Axio) -> bool {
+    let picker = app.picker.as_ref().unwrap();
+    app.picker_title(picker) == "Keyboard shortcuts"
+}
+
 async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap())
         .canonicalize()
@@ -519,7 +524,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, "enter");
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.picker.as_ref().unwrap().shortcuts && app.field.focused(w, cx));
+            assert!(lists_shortcuts(app) && app.field.focused(w, cx));
             app.field.set(
                 "close window",
                 (18, "Search keyboard shortcuts"),
@@ -533,7 +538,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     key(cx, "enter");
     handle
-        .read_with(cx, |app, _| assert!(app.picker.as_ref().unwrap().shortcuts))
+        .read_with(cx, |app, _| assert!(lists_shortcuts(app)))
         .unwrap();
     key(cx, "escape");
     handle
