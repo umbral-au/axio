@@ -700,21 +700,7 @@ fn button_in(
     face(id, label, glyph, fill.into()).on_click(cx.listener(
         move |app, event: &gpui::ClickEvent, window, cx| {
             // Review and Apply occupy the same space after a repaint.
-            if event.click_count() > 1
-                && matches!(
-                    cmd,
-                    Command::DecideAction(..)
-                        | Command::AllowInChat(..)
-                        | Command::ReviewAction(..)
-                        | Command::Stop
-                        | Command::ProjectEdit(crate::picker::search::replace::Action::Apply(_))
-                        | Command::NewTerminal(..)
-                        | Command::CloseTerminal(_)
-                        | Command::Restart(_)
-                        | Command::Interrupt(_)
-                        | Command::PullRequest(_)
-                )
-            {
+            if event.click_count() > 1 && rules::once(&cmd) {
                 return;
             }
             app.act(cmd.clone(), window, cx)

@@ -39,6 +39,7 @@ mod places;
 mod project;
 mod question;
 mod recovery;
+mod rules;
 mod saved;
 #[cfg(unix)]
 mod shell;
@@ -1681,40 +1682,18 @@ impl Axio {
     fn prepare(&mut self, cmd: &Command) {
         self.grid_press = None;
         self.grid_link = false;
-        if cmd.changes_text_size() || matches!(cmd, Command::MatchCase | Command::WholeWord) {
+        if rules::quiet(cmd) {
             return;
         }
         #[cfg(feature = "voice-local")]
         {
-            if matches!(
-                cmd,
-                Command::ToggleReplies | Command::StartConversation | Command::SpeakNow
-            ) {
+            if rules::own_voice(cmd) {
                 return;
             }
             if self.voice.hands_free.is_some() && !matches!(cmd, Command::Voice(_)) {
                 self.interrupt_reply();
             }
-            if matches!(
-                cmd,
-                Command::Chat(..)
-                    | Command::NewChat
-                    | Command::NewChatHere
-                    | Command::Archive
-                    | Command::DeleteChat
-                    | Command::Sample
-                    | Command::Project(_)
-                    | Command::CloseProject
-                    | Command::RemoveProject
-                    | Command::DraftRecovery
-                    | Command::ChatOrganization
-                    | Command::FollowUpRecovery
-                    | Command::Pick
-                    | Command::Restore(..)
-                    | Command::CloseWindow
-                    | Command::Ask
-                    | Command::Stop
-            ) {
+            if rules::stops_reply(cmd) {
                 self.interrupt_reply();
             }
         }
@@ -1728,51 +1707,23 @@ impl Axio {
             }
             self.drop_voice();
         }
-        if matches!(
-            cmd,
-            Command::FindOutput
-                | Command::SelectOutput
-                | Command::ShowReplace
-                | Command::ReplaceOne
-                | Command::ReplaceAll
-                | Command::ShowFind
-                | Command::FindSelection
-                | Command::FindNext
-                | Command::FindPrevious
-                | Command::CloseFind
-        ) {
+        if rules::is_find(cmd) {
             return;
         }
-        let keep_find = matches!(cmd, Command::Sidebar | Command::EditLines(..))
-            || (matches!(cmd, Command::AddOutput(_) | Command::OpenOutput(_))
-                && self.output.is_some())
-            || (matches!(cmd, Command::Save | Command::SaveAll)
-                && self.project().editing()
-                && !self.project().review);
+        let p = self.project();
+        let keep_find = rules::keeps_find(cmd, self.output.is_some(), p.editing(), p.review);
         if self.find.is_some() && !keep_find {
             self.close_find();
         }
         self.capture();
         self.notice.settle();
-        if !matches!(
-            cmd,
-            Command::Ask
-                | Command::SearchSaved
-                | Command::SearchMessages
-                | Command::SavedPage(..)
-                | Command::ApplyTitle
-                | Command::Search
-                | Command::CancelField
-                | Command::Rename
-        ) {
-            if self.input == Some(Field::Search)
-                && !matches!(cmd, Command::Chat(..) | Command::Restore(..))
-            {
+        if !rules::keeps_field(cmd) {
+            if self.input == Some(Field::Search) && !rules::keeps_search(cmd) {
                 self.end_message_search();
             }
             self.input = None;
         }
-        if !matches!(cmd, Command::Manage | Command::Pin) {
+        if !rules::keeps_manage(cmd) {
             self.manage = false;
         }
     }
@@ -2053,73 +2004,17 @@ impl Axio {
         ) && self.input == Some(Field::Search))
         .then(|| self.field.text().trim().to_owned())
         .filter(|s| !s.is_empty());
-        let keep_settings = self.picker.as_ref().is_some_and(|p| p.settings)
-            && match cmd {
-                Command::ToggleWrap | Command::ToggleAttention | Command::Notify(_) => true,
-                #[cfg(unix)]
-                Command::ToggleStartup => true,
-                Command::ToggleDictationKey
-                | Command::ToggleDictationStyle
-                | Command::NextSpelling => true,
-                #[cfg(feature = "voice-local")]
-                Command::ToggleReplies
-                | Command::ToggleInterruption
-                | Command::ToggleShortReplies => true,
-                _ => false,
-            };
-        let keep_words = matches!(
-            cmd,
-            Command::DictationWords
-                | Command::AddWord(_)
-                | Command::EditWord(_)
-                | Command::RemoveWord(_)
-        );
+        let keep_settings =
+            self.picker.as_ref().is_some_and(|p| p.settings) && rules::keeps_settings(&cmd);
+        let keep_words = rules::keeps_words(&cmd);
         if self.picker.is_some()
             && !keep_settings
             && !keep_words
             && !cmd.changes_text_size()
-            && !matches!(
-                cmd,
-                Command::Commands
-                    | Command::DeclineNote(..)
-                    | Command::ChangedLines
-                    | Command::NewFile
-                    | Command::CreateFile(..)
-                    | Command::NewFolder
-                    | Command::CreateFolder(..)
-                    | Command::MoveTo(..)
-                    | Command::JumpTo(..)
-                    | Command::GoToLine
-                    | Command::GoToSymbol
-                    | Command::JumpToSymbol(_)
-                    | Command::Settings
-                    | Command::Shortcuts
-                    | Command::FollowUps
-                    | Command::MoveDraft
-                    | Command::MoveDraftTo(_)
-                    | Command::MatchCase
-                    | Command::WholeWord
-                    | Command::ProjectEdit(_)
-                    | Command::RemoveFollowUp(_)
-                    | Command::SwitchWorktree
-                    | Command::RemoveWorktree
-                    | Command::SetUpWorktrees
-                    | Command::ChangeSetUp(_)
-                    | Command::SetUpAct(_)
-                    | Command::RenameTerminal(_)
-                    | Command::CommitStaged
-                    | Command::Branches(_)
-                    | Command::RecentProjects
-                    | Command::QuickOpen
-                    | Command::InsertPath
-                    | Command::PlacePath(_)
-                    | Command::ProjectSearch
-                    | Command::ActivityList
-                    | Command::ActivityFilter(_)
-            )
+            && !rules::keeps_list(&cmd)
         {
             self.dismiss_picker(window, cx);
-            if matches!(cmd, Command::CancelField | Command::Close) {
+            if rules::only_closes(&cmd) {
                 return;
             }
         }
@@ -2142,27 +2037,12 @@ impl Axio {
         }
         self.prepare(&cmd);
         // Tab switches and reply links already dispatch File or FileAt.
-        let from = match cmd {
-            Command::File(_)
-            | Command::ReopenFile
-            | Command::FileAt(..)
-            | Command::OpenOutput(_)
-            | Command::OpenOutputAt(..)
-            | Command::JumpTo(..)
-            | Command::JumpToSymbol(_)
-            | Command::CreateFile(..)
-            | Command::OpenChange(..)
-            | Command::OpenHit(_)
-            | Command::NextResult
-            | Command::PreviousResult => self.project().place(),
-            _ => None,
-        };
+        let from = rules::records_place(&cmd)
+            .then(|| self.project().place())
+            .flatten();
         let previous_project = self.index;
         let was_terminal = self.terminal_focus.is_focused(window);
-        let reveal_editor = matches!(
-            cmd,
-            Command::Editor | Command::FocusFile | Command::CloseFile
-        );
+        let reveal_editor = rules::reveals_editor(&cmd);
         let previous_files = (self.project().dock == Some(Dock::Files)).then_some(self.index);
         let reveal = self.project().editing() && matches!(cmd, Command::Files);
         let mut reload = false;
