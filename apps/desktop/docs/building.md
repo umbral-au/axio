@@ -271,6 +271,10 @@ of synthesized reply fragments, an interruption at speaking speed and
 synthesis into memory. These need English speech recognition, and the
 follow-up also needs the on-device model. A trial that lacks one prints
 `Skipped`, the other checks still run, and the command fails at the end.
+On Linux and Windows `--part plain` and `--part voice` run its two halves
+one by one: the second has only the tests with local voice. The first and
+`--shipped` build no app there, since no test starts it and GitHub builds
+and opens it beside them.
 
 For just the Swift speech and conversation checks, run
 `./apps/desktop/check.sh --speech`. The overlap test plays a zero-volume

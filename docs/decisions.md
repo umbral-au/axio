@@ -696,7 +696,8 @@ required, a skipped one counts as passed, and `gate` has been required with them
 - **One variant.** Ordinary pull requests test the Desktop variant that
   ships. The second one, with local voice, and the voice trial run for
   voice code, for what builds it, for any path on no list and after the
-  merge. A test finds voice code that is missing from the list.
+  merge. On Linux and Windows its tests have a job of their own beside the
+  others. A test finds voice code that is missing from the list.
 - **One round on the Mac.** Changed 30 December 2026. The Mac ran all
   Desktop tests twice, the second time with the interface of Linux and
   Windows, which test it themselves. That took 2.8 of 10.9 minutes. The
