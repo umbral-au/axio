@@ -12,7 +12,7 @@ should be made now, which can wait and what evidence would change them.
 One engine runs every conversation. Hosts present it. Everything a host
 can do goes through one command and event protocol, so a feature built
 for the terminal is also available to scripts, editors and future
-graphical or remote clients. The [desktop source builds](../desktop/README.md)
+graphical or remote clients. The [desktop source builds](../apps/desktop/README.md)
 already use the print / JSONL path for agent turns. The bundled pair
 also uses a [private review protocol](architecture.md#desktop) for
 per-action decisions and scoped session exports for history. These

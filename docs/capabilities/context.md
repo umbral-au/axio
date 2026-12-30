@@ -59,9 +59,9 @@ and the session records behind the model input are in
   budget, and is the same on every run. The Responses provider sends it
   as the request's `instructions` and the Messages provider as the
   system prompt, which ends the cached prefix. Identifying its sections
-  in the session record waits for SES-042. Evidence: `src/context.rs`
+  in the session record waits for SES-042. Evidence: `apps/cli/src/context.rs`
   `the_built_in_prompt_is_sectioned_and_within_its_budget`;
-  `tests/cli.rs`
+  `apps/cli/tests/cli.rs`
   `an_anthropic_model_edits_a_file_through_the_messages_provider` ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
@@ -91,7 +91,7 @@ and the session records behind the model input are in
   the active manual approval channel instead of the original permission
   mode. The session header stays intact. The regression test
   `desktop_review_describes_the_current_approval_channel_on_resume` in
-  [the CLI suite](../../tests/cli/environment.rs) checks both transitions. The
+  [the CLI suite](../../apps/cli/tests/cli/environment.rs) checks both transitions. The
   summary request has its own instructions, so the section never enters
   a summary. The model here is the starting model. CTX-014 records later
   model choices with the prompts they affect. The branch comes from reading `HEAD` without running
@@ -99,7 +99,7 @@ and the session records behind the model input are in
   user trusted, with its configured fsmonitor hook and filters switched
   off, and elsewhere the section says it was not read. The fsmonitor,
   filter and slow-Git tests run on Unix only. Evidence:
-  `src/context.rs`
+  `apps/cli/src/context.rs`
   `the_environment_section_names_each_field_and_ends_the_instructions`,
   `the_environment_section_stays_within_its_budget` and
   `ten_thousand_changes_keep_the_git_summary_within_its_cap`;
@@ -107,11 +107,11 @@ and the session records behind the model input are in
   `a_configured_fsmonitor_never_runs`,
   `configured_filter_drivers_never_run` and
   `the_branch_comes_from_head_and_an_untrusted_project_runs_no_git`;
-  `tests/cli/environment.rs`
+  `apps/cli/tests/cli/environment.rs`
   `the_environment_reaches_the_model_and_keeps_its_bytes_across_steps_and_resume`,
   `automatic_compaction_keeps_the_environment_once_in_the_instructions`
   and `a_trusted_repository_shows_its_working_tree`;
-  `tests/cli/interactive/environment.rs`
+  `apps/cli/tests/cli/interactive/environment.rs`
   `the_environment_is_gathered_once_and_kept_through_compaction_and_resume` ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
@@ -173,9 +173,9 @@ and the session records behind the model input are in
   list the files. The context view is CTX-019. Evidence:
   `crates/axio-runtime/src/instructions/tests.rs`
   `files_load_from_the_repository_root_to_the_working_directory` and
-  `outside_a_repository_the_walk_stops_at_home`; `tests/cli.rs`
+  `outside_a_repository_the_walk_stops_at_home`; `apps/cli/tests/cli.rs`
   `instruction_files_reach_the_model_and_are_listed`;
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`;
   `crates/axio-runtime/src/provider/tests/anthropic.rs`
   `sends_the_instructions_and_a_compacted_conversation` ·
@@ -226,8 +226,8 @@ and the session records behind the model input are in
   `crates/axio-runtime/src/instructions/tests.rs`
   `a_file_over_its_limit_is_cut_and_marked` and
   `the_total_limit_drops_files_farthest_from_the_work_first`;
-  `tests/cli.rs` `instruction_files_reach_the_model_and_are_listed`;
-  `tests/cli/settings.rs` `instruction_limits_come_from_settings` ·
+  `apps/cli/tests/cli.rs` `instruction_files_reach_the_model_and_are_listed`;
+  `apps/cli/tests/cli/settings.rs` `instruction_limits_come_from_settings` ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
 ## CTX-008 · Link policy for instruction files
@@ -248,7 +248,7 @@ and the session records behind the model input are in
   Windows runs the same check without a link test. Evidence:
   `crates/axio-runtime/src/instructions/tests.rs`
   `a_link_may_lead_only_inside_its_own_folder` and
-  `a_personal_file_may_link_within_home`; `tests/cli.rs`
+  `a_personal_file_may_link_within_home`; `apps/cli/tests/cli.rs`
   `an_instruction_file_linking_outside_its_folder_is_not_loaded` ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
@@ -433,17 +433,17 @@ and the session records behind the model input are in
   `context_windows`. Each turn's usage line, in the interactive session
   and on `axio ask`'s stderr, ends with it, such as `context 529 of
   2,000 tokens (26%)`. The editor also shows context after a turn when space
-  permits (TUI-045, `src/interactive/status.rs`). An estimate has `~`,
+  permits (TUI-045, `apps/cli/src/interactive/status.rs`). An estimate has `~`,
   with `estimated` in `/usage` and headless text. Axio estimates before
   any reply, after a reply without usage and once tool results follow
   the latest count (statement 2). `axio ask --json` reports the same
   value as `context` in each turn reply's `step.usage` and in the
   result, with `estimated`, and a null window and share where the
-  window is unknown (statement 3). Evidence: `tests/cli/context_use.rs`
+  window is unknown (statement 3). Evidence: `apps/cli/tests/cli/context_use.rs`
   `context_use_is_the_latest_reply_against_the_window_in_the_line_and_the_events`
   and
   `context_use_is_estimated_before_any_reply_or_without_a_count_and_an_unknown_window_says_so`;
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   `the_turn_line_shows_context_use_against_the_window` and
   `switching_to_an_endpoint_uses_its_window_and_reestimates_the_conversation`;
   `crates/axio-core/src/tests/context.rs`
