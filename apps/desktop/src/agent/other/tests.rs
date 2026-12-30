@@ -747,7 +747,7 @@ fn both_kinds_of_turn_come_back_side_by_side() {
     engine.unlock().unwrap();
     let step = json!({"type":"item.started","id":1,"item":{"type":"agent_step","kind":"run","title":"Run","target":"make"}});
     let started = json!({"type":"turn.started","session":"cove","version":1});
-    let (other, _engine) = left_by_other(&data, Mode::Review, None, &[started, step]);
+    let (other, engine) = left_by_other(&data, Mode::Review, None, &[started, step]);
     let found = left(&data).unwrap();
     assert_eq!(found.len(), 2);
     let mut agents: Vec<_> = [&own, &other]
@@ -771,6 +771,7 @@ fn both_kinds_of_turn_come_back_side_by_side() {
         (first.last().who(), first.last().text.as_str()),
         ("Axio", "Low.")
     );
+    engine.unlock().unwrap();
 }
 
 #[test]

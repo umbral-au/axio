@@ -911,6 +911,50 @@ mod tests {
 
     #[test]
     fn a_stopped_turn_can_finish_writing_its_result() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "agent::turn::tests::a_stopped_turn_can_finish_writing_its_result",
+        ]);
+        slow_result(child, false);
+    }
+
+    #[test]
+    fn a_stopped_turn_can_finish_after_ending_a_running_agent() {
+        if std::env::var_os("AXIO_TEST_WAIT_FOR_STOP").is_some() {
+            // The agent stays alive even after its input closes.
+            fs::write("ready", "").unwrap();
+            thread::sleep(Duration::from_secs(20));
+            return;
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "agent::turn::tests::a_stopped_turn_can_finish_after_ending_a_running_agent",
+        ]);
+        slow_result(child, true);
+    }
+
+    fn start_agent(task: &mut Turn, data: &Path) {
+        let runtime = Runtime::start(Config::default()).unwrap();
+        let spec = process::Spec::new(std::env::current_exe().unwrap(), data)
+            .arg("--exact")
+            .arg("agent::turn::tests::a_stopped_turn_can_finish_after_ending_a_running_agent")
+            .env("AXIO_TEST_WAIT_FOR_STOP", "1")
+            .grace(GRACE);
+        let dialogue = runtime.start_dialogue(spec).unwrap();
+        let started = Instant::now();
+        while !data.join("ready").exists() {
+            assert!(started.elapsed() < Duration::from_secs(10) && dialogue.exit().is_none());
+            thread::sleep(TICK);
+        }
+        task.runtime = Some(Arc::new(runtime));
+        task.starting = true;
+        task.strays = Strays::of(&dialogue);
+        task.dialogue = Some(dialogue);
+    }
+
+    fn slow_result(mut child: std::process::Command, running: bool) {
         const CHILD: &str = "AXIO_TEST_SLOW_RESULT";
         if let Some(data) = std::env::var_os(CHILD) {
             struct Slow(fs::File);
@@ -943,15 +987,22 @@ mod tests {
                     let _ = seen.send(());
                 })
                 .unwrap();
+            let mut task = Turn::new(folder.clone(), agent, data, data, token, log, record);
+            if running {
+                start_agent(&mut task, data);
+            }
             let watch = crate::ask::desktop::watch(&folder, cancel).unwrap();
             // Start the slow write only after the watchdog has seen Stop.
             wait.recv_timeout(Duration::from_secs(10)).unwrap();
-            let task = Turn::new(folder, agent, data, data, token, log, record);
+            // The agent has already had its two seconds to leave. The
+            // watchdog in this test allows only 200 ms to begin cleanup.
+            task.stopping = Some(Instant::now() - INTERRUPT);
             let code = task.finish(Over::new(Cause::Interrupted), watch);
             std::process::exit(code.into());
         }
 
-        let data = std::env::temp_dir().join(format!("axio-result-{}", std::process::id()));
+        let data =
+            std::env::temp_dir().join(format!("axio-result-{running}-{}", std::process::id()));
         let dir = data.join("runs/one");
         let mut folders = fs::DirBuilder::new();
         folders.recursive(true);
@@ -963,14 +1014,7 @@ mod tests {
             "program":data.join("unused")}});
         fs::write(dir.join("about"), about.to_string()).unwrap();
         fs::write(dir.join("stop"), "").unwrap();
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "agent::turn::tests::a_stopped_turn_can_finish_writing_its_result",
-            ])
-            .env(CHILD, &data)
-            .env("AXIO_DIR", &data)
-            .output();
+        let child = child.env(CHILD, &data).env("AXIO_DIR", &data).output();
         let record = fs::read_to_string(data.join("record"));
         fs::remove_dir_all(data).unwrap();
         let child = child.unwrap();
@@ -979,6 +1023,13 @@ mod tests {
         let last: Value = serde_json::from_str(record.lines().last().unwrap()).unwrap();
         assert_eq!(last["type"], "result", "{record}");
         assert_eq!(last["outcome"], "interrupted");
+        if running {
+            assert!(
+                record.contains("Example did not leave by itself"),
+                "{record}"
+            );
+            assert_eq!(last["cleanup"], "complete");
+        }
     }
 
     #[test]

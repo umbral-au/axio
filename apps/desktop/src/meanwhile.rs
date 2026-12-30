@@ -398,10 +398,10 @@ mod tests {
         let (cut, engine) = left_behind(&data, review, None, &asks);
         engine.unlock().unwrap();
         std::fs::write(cut.join("answer-1"), "{\"request\":1,\"allow\":true}\n").unwrap();
-        let (waits, _a) = left_behind(&data, review, Some("bay"), &asks);
-        let (alone, _b) = left_behind(&data, Some(Mode::Alone), None, &asks);
-        let (works, _c) = left_behind(&data, Some(Mode::ReadOnly), None, &[started]);
-        let (other, _d) = left_behind(&data, None, None, &[]);
+        let (waits, a) = left_behind(&data, review, Some("bay"), &asks);
+        let (alone, b) = left_behind(&data, Some(Mode::Alone), None, &asks);
+        let (works, c) = left_behind(&data, Some(Mode::ReadOnly), None, &[started]);
+        let (other, d) = left_behind(&data, None, None, &[]);
 
         let turns: Vec<_> = [&done, &cut, &waits, &alone, &works, &other]
             .map(|dir| settled(dir))
@@ -432,6 +432,7 @@ mod tests {
             turns[0].project(),
             data.file_name().unwrap().to_str().unwrap()
         );
+        end_engines([a, b, c, d]);
     }
 
     // Directory times can only be set this way on Unix.
@@ -472,13 +473,14 @@ mod tests {
         let start = whole_turn("bay", "").swap_remove(0);
         for kept in [false, true] {
             let events = [start.clone(), call.clone()];
-            let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &events);
+            let (dir, engine) = left_behind(&data, Some(Mode::Alone), None, &events);
             if kept {
                 std::fs::write(dir.join("keep"), "{\"seen\":0}\n").unwrap();
             }
             let turn = settled(&dir);
             assert_eq!(dir.join("answer-1").exists(), kept);
             assert_eq!(turn.chat.agent.held().is_some(), !kept);
+            end_engines([engine]);
         }
     }
 
@@ -492,7 +494,7 @@ mod tests {
         // question that was waiting stays with them, even if this window has
         // not read it yet.
         for (closed, read) in [(true, true), (false, true), (false, false)] {
-            let (dir, _engine) =
+            let (dir, engine) =
                 left_behind(&data, Some(Mode::Alone), None, &[start.clone(), ask(1)]);
             if closed {
                 std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
@@ -531,6 +533,7 @@ mod tests {
                 turn.pump();
             }
             assert!(dir.join("answer-2").exists(), "it stopped working alone");
+            end_engines([engine]);
         }
     }
 
