@@ -2,6 +2,18 @@
 use super::*;
 
 impl Axio {
+    /// The button for files has a mark.
+    pub(super) fn unsaved(&self) -> bool {
+        let mut files = self.project().buffers.values();
+        files.any(project::Buffer::dirty)
+    }
+
+    /// The button for the terminal has a mark while its panel is hidden.
+    pub(super) fn shell_runs(&self) -> bool {
+        let work = self.work();
+        !work.panel && work.terminals.running()
+    }
+
     pub(super) fn head(&self, height: gpui::Pixels, cx: &mut Context<Self>) -> Div {
         row()
             .flex_shrink_0()

@@ -1,4 +1,4 @@
-1425 apps/cli/src/ask.rs
+1411 apps/cli/src/ask.rs
 1070 apps/desktop/src/TextView.m
 1096 apps/desktop/src/changes/pull_request/control.rs
 1202 apps/desktop/src/main.rs
@@ -13,7 +13,7 @@
 1281 crates/axio-io/src/process/mod.rs
 1013 crates/axio-openai/src/events.rs
 1135 crates/axio-providers/src/provider/mod.rs
-1375 crates/axio-runtime/src/session/mod.rs
+1340 crates/axio-runtime/src/session/mod.rs
 1415 crates/axio-settings/src/settings/mod.rs
 1092 crates/axio-term/src/editor.rs
 1020 crates/axio-term/src/inline.rs

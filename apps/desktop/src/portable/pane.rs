@@ -11,6 +11,10 @@ const BASE_LINE: f32 = 20.;
 /// the way to the next key.
 const ENDED: std::time::Duration = std::time::Duration::from_millis(100);
 
+fn sent_top(y: usize, scale: f32) -> usize {
+    y.saturating_sub((12. * scale).round() as usize)
+}
+
 fn line_at(text: &str, i: usize) -> Range<usize> {
     let start = text[..i]
         .rmatch_indices(model::newline)
@@ -463,6 +467,7 @@ impl Pane {
                 self.state.spans.borrow_mut().clear();
             }
         }
+        let grew = d.revision != self.painted_revision;
         self.painted_revision = d.revision;
         self.width = width;
         self.height = b.size.height;
@@ -473,6 +478,12 @@ impl Pane {
         let mut rows = std::collections::VecDeque::new();
         let mut max = 0;
         let follow = d.scroll == usize::MAX;
+        let sent = self.state.sent.take();
+        if sent != 0 && follow {
+            self.state.ask(sent);
+        }
+        let question = self.state.question_at();
+        let mut question_top = None;
         let mut anchor = anchor.filter(|_| !follow);
         let caret = d.caret;
         for (index, r) in model::lines(&d.text).enumerate() {
@@ -480,6 +491,9 @@ impl Pane {
                 continue;
             };
             let h = f32::from(line.size(self.line_height).height) as usize;
+            if question == Some(r.start) {
+                question_top = Some(sent_top(y, scale));
+            }
             if let Some((at, dy)) = anchor
                 && r.start <= at
                 && at <= r.end
@@ -526,6 +540,16 @@ impl Pane {
             {
                 break;
             }
+        }
+        // Keep enough scroll extent for the question to stand at the top.
+        // Manual scrolling still uses the requested offset, even before the
+        // reply fills the space below it. New words that need more end it. A
+        // smaller window or larger text can be taken back, so they don't.
+        if let Some(top) = question_top {
+            if grew && follow && max > top {
+                self.state.question.set(0);
+            }
+            max = max.max(top);
         }
         d.scroll = d.scroll.min(max);
         if d.unwrapped && d.mode == 1 {
@@ -618,6 +642,66 @@ impl Pane {
                 origin,
                 line,
             });
+        }
+        let clock = self.state.elapsed.borrow();
+        let pause = self.state.thinking.get().then_some("Thinking");
+        for (index, label) in [
+            (self.state.clock.get(), clock.as_deref()),
+            (self.state.pause.get(), pause),
+        ] {
+            let (Some(at), Some(label)) = (index.and_then(|i| self.position(i)), label) else {
+                continue;
+            };
+            let run = TextRun {
+                len: label.len(),
+                font: w.text_style().font(),
+                color: TEXT_MUTED.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line =
+                w.text_system()
+                    .shape_line(label.to_owned().into(), px(12.) * scale, &[run], None);
+            let _ = line.paint(at, self.line_height, TextAlign::Left, None, w, cx);
+        }
+        // Paint on the Copy link without changing selectable text or wraps.
+        if let Some((start, end)) = self.state.copied.get()
+            && let (Some(at), Some(to)) = (self.position(start), self.position(end))
+            && at.y == to.y
+        {
+            let width = to.x - at.x;
+            let fill_color = if selection.contains(&start) {
+                SURFACE_GRIP
+            } else {
+                SURFACE_PANEL
+            };
+            w.paint_quad(fill(
+                Bounds::new(at, size(width, self.line_height)),
+                fill_color,
+            ));
+            let run = TextRun {
+                len: "Copied".len(),
+                font: w.text_style().font(),
+                color: STATUS_SUCCESS_FG.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            // Adjacent actions are separated by three spaces.
+            let label = |size| {
+                w.text_system()
+                    .shape_line("Copied".into(), size, std::slice::from_ref(&run), None)
+            };
+            let size = px(14.) * scale;
+            let full = label(size);
+            let room = (width + px(6.) * scale).min(b.right() - at.x);
+            let label = if full.width > room {
+                label(size * (room / full.width))
+            } else {
+                full
+            };
+            let _ = label.paint(at, self.line_height, TextAlign::Left, None, w, cx);
         }
         // A hidden tab can reflow before its next draw. Remember the top
         // character even when the caret is far outside the visible rows.
@@ -892,5 +976,17 @@ impl EntityInputHandler for Pane {
                 .encode_utf16()
                 .count(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sent_top;
+    #[test]
+    fn a_sent_question_has_room_above_it_at_every_text_size() {
+        assert_eq!(sent_top(0, 1.), 0);
+        assert_eq!(sent_top(100, 0.85), 90);
+        assert_eq!(sent_top(100, 1.), 88);
+        assert_eq!(sent_top(100, 1.5), 82);
     }
 }

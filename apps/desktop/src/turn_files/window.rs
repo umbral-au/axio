@@ -67,6 +67,7 @@ impl Axio {
                 let checking = Arc::downgrade(&token);
                 self.git_check = Some(token);
                 self.tell("Checking this turn’s file edits…");
+                let selection = self.transcript.selection_stamp();
                 let read = cx.background_executor().spawn(async move {
                     let result = target.read();
                     (target, result)
@@ -86,8 +87,11 @@ impl Axio {
                             app.tell(
                                 "Showing this turn’s file edits. Command effects are separate.",
                             );
+                            let reading = app.transcript.chosen_since(selection);
                             app.sync_transcript();
-                            app.transcript.latest();
+                            if !reading {
+                                app.transcript.latest();
+                            }
                         } else {
                             app.fail("Can't verify the preview. Check the files in Changes.");
                         }

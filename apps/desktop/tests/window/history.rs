@@ -1377,6 +1377,26 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
             assert!(app.transcript.raw.borrow().text.contains("Old question 山"));
             assert_eq!(app.editor.text(), "my pending edits");
             app.act(Command::Chats(chats::Command::Latest), w, cx);
+            assert!(app.project().history.loading);
+            use gpui::Focusable;
+            w.focus(&app.transcript.view.focus_handle(cx), cx);
+            let mut text = app.transcript.raw.borrow_mut();
+            let at = text.text.find("Old question 山").unwrap();
+            text.select(at, at + "Old question".len());
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let text = app.transcript.raw.borrow();
+            assert_eq!(
+                &text.text[text.range()],
+                "Old question",
+                "a late page cleared a new selection"
+            );
+            drop(text);
+            // An explicit second jump can leave the selection that predates it.
+            app.act(Command::Chats(chats::Command::Latest), w, cx);
         })
         .unwrap();
     wait_loaded(handle, cx).await;

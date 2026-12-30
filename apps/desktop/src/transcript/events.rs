@@ -12,9 +12,10 @@ pub fn latest_strip(height: f32, scale: f32) -> usize {
 #[derive(Default)]
 pub struct Events {
     pending: RefCell<(Option<Vec<String>>, Option<Waker>)>,
+    question: Cell<Option<(u64, u64)>>,
     above: Cell<bool>,
     new: Cell<bool>,
-    reply: Cell<(usize, usize)>,
+    reply: Cell<(u64, usize)>,
 }
 
 impl Events {
@@ -46,13 +47,27 @@ impl Events {
         .await
     }
 
-    pub fn reply(&self, same_page: bool, turn: usize, text: &str) {
+    // Commands covers the card and stops its reading time. Keep its
+    // visibility for navigation separate from any permission to answer.
+    pub fn question(&self, request: Option<(u64, u64)>, shown: bool) {
+        self.question.set(request.filter(|_| shown));
+    }
+
+    pub fn covers_question(&self, request: Option<(u64, u64)>) -> bool {
+        request.is_some() && request == self.question.get()
+    }
+
+    pub fn new_turn(&self, turn: u64) -> bool {
+        turn != 0 && self.reply.get().0 != turn
+    }
+
+    pub fn reply(&self, same_page: bool, turn: u64, text: &str) {
         let bytes = text.trim_end().len();
         let before = self.reply.replace((turn, bytes));
         if !same_page {
             self.above.set(false);
             self.new.set(false);
-        } else if (turn, bytes) > before && bytes > 0 {
+        } else if bytes > 0 && (turn != before.0 || bytes > before.1) {
             self.new.set(true);
         }
     }
@@ -94,6 +109,17 @@ fn latest_tracks_words_below_and_never_carries_over_to_another_chat() {
 }
 
 #[test]
+fn only_a_fresh_turn_can_start_a_screen() {
+    let events = Events::default();
+    events.reply(false, 40, "A previous turn");
+    assert!(!events.new_turn(0));
+    assert!(!events.new_turn(40));
+    assert!(events.new_turn(41));
+    events.reply(true, 41, "");
+    assert!(!events.new_turn(41));
+}
+
+#[test]
 fn blank_lines_do_not_announce_new_words() {
     let events = Events::default();
     events.reply(false, 1, "The tide");
@@ -111,4 +137,15 @@ fn latest_leaves_two_lines_even_with_large_text() {
     assert_eq!(latest_strip(72., 1.), 32);
     assert_eq!(latest_strip(91., 1.5), 0);
     assert_eq!(latest_strip(92., 1.5), 32);
+}
+
+#[test]
+fn latest_respects_the_request_behind_commands() {
+    let events = Events::default();
+    events.question(Some((18, 2)), true);
+    assert!(events.covers_question(Some((18, 2))));
+    assert!(!events.covers_question(Some((18, 3))));
+    assert!(!events.covers_question(None));
+    events.question(Some((18, 2)), false);
+    assert!(!events.covers_question(Some((18, 2))));
 }

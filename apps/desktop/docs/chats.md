@@ -348,8 +348,16 @@ the saved file. Use **Add selection** for an unsaved excerpt.
 Replies render Markdown, including headings, emphasis, lists, quotes,
 tables and code. Select any part of the conversation and copy it with
 **⌘C**. **Copy** beside a reply or a code block copies just that text.
-Long code lines wrap. Tables are simplified to plain rows of text, and
-HTML in a reply is shown as text.
+The link shows **Copied** until your next action or until that reply
+grows. Long code lines wrap. Tables become plain rows of text. HTML in a
+reply is shown as text.
+
+The time beside the agent’s name shows how long the turn has been running.
+If a reply pauses for two seconds, **Thinking** appears below its last
+words or finished step. The line stays the same height, so your place
+doesn’t move, also when the turn ends. A question or a running step takes
+priority. The label disappears when you stop the turn, the connection
+drops or the turn ends.
 
 A turn shows its text and tool steps in the order they arrived, while it
 runs and afterwards. Each step has a line that names what it acted on,
@@ -424,6 +432,13 @@ show:
 
 ### Keep your place
 
+When you send a message, it stays in view as the reply grows below it,
+also when you open the terminal or change the window or text size. Once
+the reply fills the space, the chat follows the latest words. A message
+taller than the view shows its end, where the reply begins. Scrolling by
+hand takes over immediately. A message from the queue leaves you where
+you were reading.
+
 Scroll up, press the mouse button or select words to pause following a
 reply, even in the paragraph being written. If you were at the end,
 following resumes when you release the button and clear the selection.
@@ -436,10 +451,21 @@ Choose **Latest** or press ⇧⌘L (Ctrl+Shift+L on Windows and Linux) to
 clear the selection, follow the reply again and put the keyboard in the
 message box. **New below** means more words have arrived since you
 scrolled up. **Needs you** means a question is waiting. Find and open
-questions take priority. An action
+questions hide the button. While a question is on screen, **Jump to
+latest reply** in Commands and its shortcut leave it in view. An action
 review opens at its beginning and keeps its selection separate from chat.
+
+If you select words while a saved page or a preview of file edits
+loads, the selection stays in place. Choose **Latest** again when
+you’re ready to move on.
 If you open Find while a saved chat loads, the chat opens in the
 background and Find stays with the conversation you were reading.
+
+While you read a chat, confirmations appear in its header and clear at
+your next action. One that doesn’t fit there, such as a long sentence in
+a narrow window or with large text, gets its own row above the message
+box. Errors stay above the message box until you choose **Dismiss**. A
+confirmation in the header leaves an open question where it is.
 
 ## Move a draft to another chat
 

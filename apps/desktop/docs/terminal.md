@@ -221,9 +221,10 @@ down arrows, Page Up, Page Down, Home and End. Any other key puts the
 keyboard back on the safe choice.
 
 Errors stay in a red strip below the workspace, above any open
-terminal, until you choose **Dismiss**. VoiceOver announces them. A short
-window can show a status message beside the error. Scroll either message
-to read it in full. The status message clears at your next action.
+terminal, until you choose **Dismiss**. VoiceOver announces them. A status
+message can appear in the chat header if all of it fits, or beside the
+error in a short window. There, scroll either message to read it in full.
+The status message clears at your next action.
 
 Use **Restart** after shell exit. Refresh **Files** to see new files.
 Multiline paste and tabs require bracketed paste support. The terminal

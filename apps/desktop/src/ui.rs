@@ -8,7 +8,7 @@ mod conversation;
 mod dock;
 mod head;
 mod icons;
-mod messages;
+pub(crate) mod messages;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
@@ -28,7 +28,7 @@ pub(crate) use icons::{Icon, icon};
 use messages::Said;
 use parts::diff_colors;
 pub(crate) use parts::{column, dot, drag, input, mark, mono_family, muted, name, row};
-use room::{CHROME, Fit, PROMPT_CHROME, Rows, chat_layout};
+use room::{CHROME, Fit, Heading, PROMPT_CHROME, Rows, chat_layout};
 pub(crate) use room::{clamp_height, dock_width, sidebar_width, terminal_height};
 pub(crate) use sidebar::{chat_names, page_row};
 use terminal::terminal_cell;
@@ -108,6 +108,27 @@ impl Render for Axio {
         };
         let composer =
             chat_visible && self.index != 0 && !self.work().expanded && self.page.is_none();
+        // First, so that a confirmation in the header takes no room from a
+        // question. A question or a plan that shows leaves the header its height.
+        let near = composer && self.picker.is_none();
+        // The link that was pressed shows a copy, so its text takes no room.
+        let linked = self.copied().is_some();
+        let heading = if rows.notice && !linked {
+            let rest = Rows {
+                notice: false,
+                ..rows
+            };
+            let fit = Fit::new(viewport.height, self.work().panel, false, prompt.1, rest);
+            let marks = usize::from(self.unsaved()) + usize::from(self.shell_runs());
+            self.heading(space, fit.head, marks, window)
+        } else {
+            None
+        };
+        let above = rows.in_heading(
+            near && self.project().chat().has_messages(),
+            self.notice.offers,
+            heading.is_some() || linked,
+        );
         let card = self.question(chat_width, cx).filter(|(_, height)| {
             let rows = Rows {
                 question: *height,
@@ -189,23 +210,56 @@ impl Render for Axio {
         } else {
             p.chat().label()
         };
+        // Keep the spoken confirmation. Its visible label lives on the link.
+        let copied = self.copied().filter(|_| above);
+        self.transcript.copied(copied);
+        let heading = heading.filter(|_| above);
         let mut head = self.head(fit.head, cx).child(
             drag()
                 .pl(px(6.))
                 .gap(px(7.))
                 // New chats all have the same title.
-                .when(self.index != 0 && area >= px(580.) * scale, |s| {
-                    let project = project_label(&self.projects, self.index);
-                    s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
-                        .child(muted("/"))
+                .when(
+                    self.index != 0
+                        && heading.is_none_or(|it| it.project)
+                        && area >= px(580.) * scale,
+                    |s| {
+                        let project = project_label(&self.projects, self.index);
+                        s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
+                            .child(muted("/"))
+                    },
+                )
+                .when(heading.is_none_or(|it| it.title), |s| {
+                    s.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
                 })
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                ),
+                .when(copied.is_some(), |s| {
+                    s.child(
+                        div()
+                            .id("notice-text")
+                            .role(Role::Status)
+                            .aria_label(self.notice.text.clone())
+                            .absolute()
+                            .size(px(0.)),
+                    )
+                })
+                .when_some(heading, |s, it| {
+                    s.child(
+                        self.status()
+                            .flex_shrink_0()
+                            .max_w(it.width)
+                            .max_h(fit.head - px(Heading::MARGIN))
+                            .px(px(Heading::PAD.0))
+                            .py(px(Heading::PAD.1))
+                            .line_height(type_size(Heading::LINE))
+                            .rounded(px(7.)),
+                    )
+                }),
         );
         if self.index != 0 {
             head = head
@@ -259,9 +313,7 @@ impl Render for Axio {
                     .when(matches!(p.dock, Some(Dock::Files | Dock::Editor)), |s| {
                         s.bg(SURFACE_SELECTED)
                     })
-                    .when(p.buffers.values().any(project::Buffer::dirty), |s| {
-                        s.child(dot(STATUS_INFO_FG))
-                    }),
+                    .when(self.unsaved(), |s| s.child(dot(STATUS_INFO_FG))),
                 )
                 .child(
                     button(
@@ -285,9 +337,7 @@ impl Render for Axio {
             )
             .aria_toggled(on(p.work.panel))
             .when(p.work.panel, |s| s.bg(SURFACE_SELECTED))
-            .when(!p.work.panel && p.work.terminals.running(), |s| {
-                s.child(dot(STATUS_SUCCESS_FG))
-            }),
+            .when(self.shell_runs(), |s| s.child(dot(STATUS_SUCCESS_FG))),
         );
         let tools = row()
             .flex_shrink_0()
@@ -365,8 +415,7 @@ impl Render for Axio {
             });
         // Beside the composer a message takes its height from the conversation.
         // The buttons stay where they are, also for a second press.
-        let near = composer && self.picker.is_none();
-        let mut said = Some(self.messages(&fit, near, cx));
+        let mut said = Some(self.messages(&fit, near, rows.notice, cx));
         // Stretch the columns to the row and clip them. Centring let a tall
         // transcript grow past both edges, over the header and the terminal.
         let content = div()
