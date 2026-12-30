@@ -1060,6 +1060,7 @@ fn git(
 
 #[cfg(test)]
 mod tests {
+    use super::lines::made::{Dice, edited, source};
     use super::*;
     use std::fs;
     #[cfg(unix)]
@@ -1627,6 +1628,31 @@ mod tests {
                     .collect();
                 assert_eq!(&copy, expect);
             }
+        }
+    }
+
+    #[test]
+    fn a_long_file_counts_about_as_many_changed_lines_as_git() {
+        let repo = Repo::new();
+        let mut dice = Dice(0x7265_6566);
+        for (lines, places) in [(2648, 40), (3000, 150), (20_000, 60), (20_000, 900)] {
+            let old = source(&mut dice, lines);
+            let new = edited(&mut dice, &old, places).concat();
+            let old = old.concat();
+            repo.write("old.txt", &old);
+            repo.write("new.txt", &new);
+            let args = ["hash-object", "-w", "old.txt", "new.txt"];
+            let ids = repo.git(&args);
+            let ids: Vec<&str> = ids.lines().collect();
+            let count = repo.git(&["diff", "--numstat", ids[0], ids[1]]);
+            let mut count = count.split('\t').map(|n| n.parse::<usize>());
+            let git = (
+                count.next().unwrap().unwrap(),
+                count.next().unwrap().unwrap(),
+            );
+            let (added, removed, _) = diff(&old, &new);
+            eprintln!("{lines} lines, {places} places: +{added} -{removed}, Git {git:?}");
+            assert!(added + removed <= (git.0 + git.1) * 21 / 20);
         }
     }
 }

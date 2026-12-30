@@ -390,19 +390,11 @@ pub(super) fn diff(old: &str, new: &str) -> (usize, usize, String) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
-    use super::super::tests::Repo;
+pub(super) mod made;
+#[cfg(test)]
+mod tests {
+    use super::made::{Dice, edited, source};
     use super::{WORK, compare, diff};
-
-    pub(in crate::changes) struct Dice(pub u64);
-    impl Dice {
-        pub fn below(&mut self, limit: usize) -> usize {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            (self.0 % limit as u64) as usize
-        }
-    }
 
     // Reads a patch as any other program would, by its line numbers.
     fn apply(old: &str, patch: &str) -> String {
@@ -431,60 +423,6 @@ pub(super) mod tests {
             }
         }
         new.extend(old[at..].iter().copied());
-        new
-    }
-
-    // Short functions that share their blank lines, braces and some calls.
-    pub(in crate::changes) fn source(dice: &mut Dice, lines: usize) -> Vec<String> {
-        let mut text = Vec::new();
-        while text.len() < lines {
-            let name = dice.below(1_000_000);
-            text.push(format!("fn tide_{name}(shore: &Shore) -> usize {{\n"));
-            for _ in 0..dice.below(9) + 2 {
-                text.push(match dice.below(6) {
-                    0 => "    if shore.empty() {\n        return 0;\n    }\n".into(),
-                    1 => "\n".into(),
-                    2 => "    shore.settle();\n".into(),
-                    _ => format!("    let wave = shore.at({});\n", dice.below(5000)),
-                });
-            }
-            text.push("    wave\n}\n\n".into());
-        }
-        let text = text.concat();
-        text.split_inclusive('\n')
-            .take(lines)
-            .map(str::to_owned)
-            .collect()
-    }
-
-    // Rewrites, removes, adds and moves short runs of lines all over a file.
-    pub(in crate::changes) fn edited(
-        dice: &mut Dice,
-        old: &[String],
-        places: usize,
-    ) -> Vec<String> {
-        let mut new = old.to_vec();
-        for _ in 0..places {
-            let at = dice.below(new.len() - 40);
-            let run = at..at + dice.below(12) + 1;
-            match dice.below(5) {
-                0 => drop(new.drain(run)),
-                1 => {
-                    let lines = source(dice, run.len());
-                    new.splice(at..at, lines);
-                }
-                2 => {
-                    let moved: Vec<_> = new.drain(run).collect();
-                    let to = dice.below(new.len());
-                    new.splice(to..to, moved);
-                }
-                _ => {
-                    for line in &mut new[run] {
-                        *line = line.replace("wave", "swell");
-                    }
-                }
-            }
-        }
         new
     }
 
@@ -523,31 +461,6 @@ pub(super) mod tests {
             let new = edited(&mut dice, &old, places).concat();
             let old = old.concat();
             assert_eq!(apply(&old, &diff(&old, &new).2), new, "{places} places");
-        }
-    }
-
-    #[test]
-    fn a_long_file_counts_about_as_many_changed_lines_as_git() {
-        let repo = Repo::new();
-        let mut dice = Dice(0x7265_6566);
-        for (lines, places) in [(2648, 40), (3000, 150), (20_000, 60), (20_000, 900)] {
-            let old = source(&mut dice, lines);
-            let new = edited(&mut dice, &old, places).concat();
-            let old = old.concat();
-            repo.write("old.txt", &old);
-            repo.write("new.txt", &new);
-            let args = ["hash-object", "-w", "old.txt", "new.txt"];
-            let ids = repo.git(&args);
-            let ids: Vec<&str> = ids.lines().collect();
-            let count = repo.git(&["diff", "--numstat", ids[0], ids[1]]);
-            let mut count = count.split('\t').map(|n| n.parse::<usize>());
-            let git = (
-                count.next().unwrap().unwrap(),
-                count.next().unwrap().unwrap(),
-            );
-            let (added, removed, _) = diff(&old, &new);
-            eprintln!("{lines} lines, {places} places: +{added} -{removed}, Git {git:?}");
-            assert!(added + removed <= (git.0 + git.1) * 21 / 20);
         }
     }
 
