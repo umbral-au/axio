@@ -307,9 +307,12 @@ fn ctrl_c_during_a_wait_ends_the_run_at_once() {
     assert!(server.finish().is_empty(), "nothing is sent after Ctrl+C");
 }
 
-const CHAT_TEXT: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
-const CHAT_ERROR: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/error.sse");
-const MESSAGES_TEXT: &[u8] = include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
+const CHAT_TEXT: &[u8] =
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
+const CHAT_ERROR: &[u8] =
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/error.sse");
+const MESSAGES_TEXT: &[u8] =
+    include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
 const MESSAGES_ERROR: &[u8] =
     include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/error.sse");
 

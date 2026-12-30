@@ -14,7 +14,8 @@ const CHAT_READ: &[u8] =
     include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/read-call.sse");
 const CHAT_ANSWER: &[u8] =
     include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/answer.sse");
-const CHAT_TEXT: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
+const CHAT_TEXT: &[u8] =
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
 
 fn ask(workspace: &Workspace, server: &Server, args: &[&str]) -> std::process::Output {
     run(responses_command(workspace, server, args).env(MODELS, super::usage::catalogue()))
