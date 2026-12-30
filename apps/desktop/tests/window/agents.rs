@@ -882,30 +882,28 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 // the window back never goes on without asking. Stop never waits for another.
 async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use gpui::EntityInputHandler;
-    let link = |cx: &mut AsyncApp, stop: bool| {
-        // The keyboard starts with the last link and brings it into view.
-        let view = handle
+    let link = |cx: &mut AsyncApp, words: &str| {
+        // The keyboard goes back from the last link and brings each into view.
+        let (view, at) = handle
             .read_with(cx, |app, _| {
+                let chosen = || {
+                    let text = app.transcript.raw.borrow();
+                    (text.text[text.range()] == *words)
+                        .then(|| text.text[..text.range().start].encode_utf16().count() + 2)
+                };
                 app.transcript.enter(false);
-                app.transcript.view.clone()
+                while chosen().is_none() {
+                    assert!(app.transcript.step(false), "no link: {words}");
+                }
+                (app.transcript.view.clone(), chosen().unwrap())
             })
             .unwrap();
         draw(handle, cx);
-        let text = handle
-            .read_with(cx, |app, _| app.transcript.raw.borrow().text.clone())
-            .unwrap();
-        let words = "Go on without asking";
-        let mut at = text.rfind(words).unwrap();
-        if stop {
-            at += words.len() + text[at + words.len()..].find("Stop").unwrap();
-        }
-        let at = text[..at].encode_utf16().count() + 2;
         gpui::AnyWindowHandle::from(handle)
             .update(cx, |_, w, cx| {
                 view.update(cx, |pane, cx| {
-                    pane.bounds_for_range(at..at, Default::default(), w, cx)
-                        .unwrap()
-                        .center()
+                    let place = pane.bounds_for_range(at..at, Default::default(), w, cx);
+                    place.expect("a link out of view").center()
                 })
             })
             .unwrap()
@@ -915,14 +913,15 @@ async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .read_with(cx, |app, _| app.project().chat().agent.alone())
             .unwrap()
     };
+    let (go_on, stop) = ("Go on without asking", "Stop");
     for marked in [true, false] {
-        let at = link(cx, false);
+        let at = link(cx, go_on);
         click_to_the_front(handle, cx, at, marked);
         assert!(!alone(cx), "a click to the front went on without asking");
         let places = [None, Some("stop"), Some("stop-head")];
         for place in places {
             let at = match place {
-                None => link(cx, true),
+                None => link(cx, stop),
                 Some(id) => match drawn(handle, cx, &id.into()) {
                     Some(at) => at.center(),
                     None => continue,
@@ -938,7 +937,7 @@ async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             answer(handle, cx, 0).await;
         }
     }
-    let at = link(cx, false);
+    let at = link(cx, go_on);
     super::interaction::click(handle, cx, at, 1);
     draw(handle, cx);
     assert!(alone(cx), "the next click did not go on");
