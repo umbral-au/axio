@@ -17,6 +17,7 @@ pub(crate) mod last_choice;
 pub(crate) mod layout;
 pub(crate) mod notifications;
 pub(crate) mod preferences;
+pub(crate) mod recent;
 pub(crate) mod setup;
 pub(crate) mod speech;
 mod store;
