@@ -289,7 +289,7 @@ the target architecture.
   hash. Evidence: `crates/axio-runtime/src/files/tests.rs`
   `an_exact_unique_edit_applies_and_reports_a_diff` and
   `a_whole_file_write_keeps_endings_and_reports_a_diff`;
-  `apps/cli/src/interactive/wording/tests.rs`
+  `apps/cli/src/turn/wording/tests.rs`
   `diff_rows_number_each_line_and_keep_its_sign`; on Linux and macOS,
   `apps/cli/tests/cli/interactive.rs`
   `an_edit_waits_for_approval_with_its_diff_and_yes_applies_it` and
@@ -554,7 +554,7 @@ the target architecture.
      started run, no process from its group is alive 3 seconds later.
 - **Verification.** Unit test; scripted provider fixture; PTY script
 - **Stage.** 04 · **Status.** Implemented, without the PTY script: the
-  process door in `crates/axio-runtime/src/process` gives every child a
+  process door in `crates/axio-io/src/process` gives every child a
   process group (a job object on Windows) and ends it after a timeout,
   a cancellation, a normal exit and shutdown. On Unix a watcher ends
   the groups when the process that started them is killed or exits
@@ -629,7 +629,7 @@ the target architecture.
   `dropping_the_handles_stops_their_commands`,
   `cancelling_a_wait_returns_at_once_and_leaves_the_command_running`
   and `a_cut_poll_says_so_and_the_end_names_the_saved_output`.
-  `crates/axio-runtime/src/process/tests.rs` forces an exit during a poll
+  `crates/axio-runtime/src/background/tests.rs` forces an exit during a poll
   and verifies the last bytes remain available exactly once in
   `an_exit_just_after_a_poll_leaves_the_final_bytes_for_the_next_poll`.
   Other checks include `crates/axio-runtime/tests/children/watcher.rs` (Unix)

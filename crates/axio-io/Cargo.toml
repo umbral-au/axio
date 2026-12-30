@@ -1,0 +1,36 @@
+[package]
+name = "axio-io"
+version = "0.1.0-alpha.3"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# Lets a test answer name lookups, count exchanges and script a child. It only
+# adds functions, which no program calls, and .github/ci/shipped.py refuses a
+# shipped program that has it.
+trial = []
+
+[dependencies]
+axio-protocol = { path = "../axio-protocol" }
+http-body-util = "0.1.5"
+hyper = { version = "1.13", features = ["client", "http1"] }
+native-tls = "0.2.18"
+sha2 = { version = "0.11.3", default-features = false }
+tokio = { version = "1.54", default-features = false, features = ["io-util", "net", "process", "rt", "sync", "time"] }
+tokio-native-tls = "0.3.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }

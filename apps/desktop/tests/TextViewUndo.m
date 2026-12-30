@@ -12,8 +12,47 @@
 void axio_text_changed(void *context, bool edited) {}
 bool axio_names_picture(const char *path) { return strstr(path,".png")!=NULL; }
 
+static const char *const names[] = {
+    [0] = "Draft",
+    [1] = "File editor",
+    [2] = "Review edits",
+    [3] = "Agent prompt",
+    [4] = "Search chats",
+    [5] = "Chat name",
+    [6] = "Find",
+    [7] = "File name or path, optional line and column",
+    [8] = "Search commands",
+    [9] = "Terminal output",
+    [10] = "Search agent activity",
+    [11] = "Replace with",
+    [12] = "Find text in project",
+    [13] = "Conversation", // The transcript has its own view.
+    [14] = "New file path",
+    [15] = "Search settings",
+    [16] = "Search changed lines",
+    [17] = "Line and optional column",
+    [18] = "Search keyboard shortcuts",
+    [19] = "Search queued follow-ups",
+    [20] = "New folder path",
+    [21] = "New path for this file",
+    [22] = "Search choices for this chat",
+    [23] = "Search symbols in this file",
+    [24] = "Branch, folder or commit",
+    [25] = "Note for the agent",
+    [26] = "Local branch",
+    [27] = "New branch name",
+    [28] = "Commit message",
+    [29] = "Terminal name",
+    [30] = "Commit title, date or ID",
+    [31] = "Dictation words",
+    [32] = "Pull request title",
+    [33] = "Pull request text",
+    [34] = "What new worktrees get",
+    [35] = "Search choices for this set-up",
+};
+
 static void load(void *view, const char *value, int mode, const char *key) {
-    axio_text_set(view, value, strlen(value), mode, strlen(value), key);
+    axio_text_set(view, value, strlen(value), mode, names[mode], strlen(names[mode]), strlen(value), key);
 }
 
 static void enterText(void *view, NSString *value) {
@@ -30,6 +69,20 @@ static void expect(BOOL condition, const char *message) {
         fprintf(stderr, "TextViewUndo: %s\n", message);
         exit(1);
     }
+}
+
+static void checkNames(void) {
+    void *view = axio_text_create(NULL);
+    for (int mode = 0; mode < sizeof(names) / sizeof(names[0]); mode++) {
+        if (mode == 13) continue;
+        load(view, "", mode, "");
+        expect([textView(view).accessibilityLabel isEqualToString:@(names[mode])], names[mode]);
+        if (mode == 31) expect(textView(view).field, "Dictation words takes one line");
+    }
+    axio_text_set(view, "", 0, 31, "Sea 🪸 extra", strlen("Sea 🪸"), 0, "");
+    expect([textView(view).accessibilityLabel isEqualToString:@"Sea 🪸"] && textView(view).field,
+           "the supplied name and byte count are independent of the field number");
+    axio_text_release(view);
 }
 
 static BOOL shows(void *view, NSString *value) {
@@ -49,6 +102,7 @@ static void redo(void *view) {
 int main(void) {
     @autoreleasepool {
         [TestApplication sharedApplication];
+        checkNames();
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 400)
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         [(TestApplication *)NSApp setTestWindow:window];

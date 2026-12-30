@@ -37,8 +37,8 @@ mod undo;
 pub mod walk;
 mod withheld;
 
+pub use crate::digest::{Digest, digest};
 pub use diff::{LineEnding, ReviewDiff};
-pub use ledger::digest;
 use ledger::{Ledger, fail};
 pub use snapshot::{CommandDiff, Snapshot};
 use text::Ending;
@@ -129,25 +129,6 @@ impl fmt::Display for Failure {
 
 impl std::error::Error for Failure {}
 
-/// A SHA-256 content hash.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Digest(pub [u8; 32]);
-
-impl Digest {
-    /// Parses exactly 64 lowercase hexadecimal digits.
-    pub fn parse(hex: &str) -> Option<Digest> {
-        let hex = hex.as_bytes();
-        if hex.len() != 64 || !hex.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return None;
-        }
-        let mut digest = [0; 32];
-        for (byte, pair) in digest.iter_mut().zip(hex.chunks(2)) {
-            *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
-        }
-        Some(Digest(digest))
-    }
-}
-
 /// A file the model read or changed, by its resolved path, and the hash
 /// of the content it last saw there. The ledger holds one for each such
 /// file.
@@ -206,12 +187,6 @@ pub struct Change {
     pub path: PathBuf,
     pub before: Option<Digest>,
     pub after: Digest,
-}
-
-impl fmt::Display for Digest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
-    }
 }
 
 /// Longest line a read returns before shortening it.

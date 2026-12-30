@@ -134,6 +134,50 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
 }
 
 #[test]
+fn a_losing_follower_cannot_remember_its_answer() {
+    use serde_json::json;
+    let data = fixture();
+    let (dir, _engine) = left_behind(
+        &data,
+        Some(Mode::Review),
+        None,
+        &[
+            json!({"type":"turn.started","session":"bay","version":1}),
+            json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"echo bay"}),
+        ],
+    );
+    let follow = || {
+        let mut a = Agent::default();
+        a.attach(&dir).unwrap();
+        let (run, request) = wait_review(&mut a);
+        assert_eq!(request, 1);
+        a.show_review(run, 1, true);
+        (a, run)
+    };
+    let (mut first, run) = follow();
+    let (mut late, other) = follow();
+    assert!(first.decline_with_note(run, 1, "Wait for high tide."));
+    assert!(!late.allow_command(other, 1));
+    assert!(late.allowed.is_empty(), "a lost reply granted permission");
+    assert!(late.pending_review().is_none());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("answer-1")).unwrap(),
+        "{\"request\":1,\"allow\":false,\"note\":\"Wait for high tide.\"}\n"
+    );
+    assert!(!dir.join("stop").exists());
+    assert_eq!(
+        std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().starts_with("answer-"))
+            .count(),
+        1
+    );
+    first.leave();
+    late.leave();
+}
+
+#[test]
 fn a_question_an_earlier_window_showed_waits_even_before_this_one_has_read_it() {
     use serde_json::json;
     let mut events = vec![json!({"type":"turn.started","session":"bay","version":1})];

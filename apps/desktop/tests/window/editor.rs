@@ -312,8 +312,11 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             app.display(w, cx);
             app.act(Command::File("island.txt".into()), w, cx);
             app.act(Command::ShowReplace, w, cx);
-            app.find_box.set("sea", 6, 3, "", cx);
-            app.replacement.as_ref().unwrap().set("bay", 11, 3, "", cx);
+            app.find_box.set("sea", (6, "Find"), 3, "", cx);
+            app.replacement
+                .as_ref()
+                .unwrap()
+                .set("bay", (11, "Replace with"), 3, "", cx);
             app.document.raw.borrow_mut().select(7, 7);
             app.act(Command::ReplaceOne, w, cx);
             assert_eq!(app.document.text(), text);
@@ -600,7 +603,13 @@ fn editor_locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, crate::keys::hint("cmd-p", "ctrl-p"));
     handle
         .update(cx, |app, w, cx| {
-            app.field.set(":1:4", 7, 4, "", cx);
+            app.field.set(
+                ":1:4",
+                (7, "File name or path, optional line and column"),
+                4,
+                "",
+                cx,
+            );
             app.choose(w, cx);
         })
         .unwrap();
@@ -722,10 +731,12 @@ fn go_to_line(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_some() && app.field.focused(w, cx));
             assert_eq!((app.document.line(), app.document.column()), (1, 3));
-            app.field.set("1:1", 17, 3, "", cx);
+            app.field
+                .set("1:1", (17, "Line and optional column"), 3, "", cx);
             app.update_picker(0, w, cx);
             let old = app.picker.as_ref().unwrap().entries[0].command.clone();
-            app.field.set("2:2", 17, 3, "", cx);
+            app.field
+                .set("2:2", (17, "Line and optional column"), 3, "", cx);
             app.select_entry(old, w, cx);
             assert!(app.picker.is_some() && app.field.focused(w, cx));
             assert_eq!(app.field.text(), "2:2");
@@ -842,7 +853,8 @@ fn click_location(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.field.focused(w, cx));
             assert!(app.picker.as_ref().is_some_and(|p| p.go_to.is_some()));
-            app.field.set("1:2", 17, 3, "", cx);
+            app.field
+                .set("1:2", (17, "Line and optional column"), 3, "", cx);
             app.choose(w, cx);
             assert_eq!(app.document.text(), "qa");
             assert_eq!(app.document.column(), 2);
@@ -971,7 +983,7 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
     list_key(handle, cx, crate::keys::hint("cmd-f", "ctrl-f"));
     handle
         .update(cx, |app, w, cx| {
-            app.find_box.set("🪸", 6, 2, "", cx);
+            app.find_box.set("🪸", (6, "Find"), 2, "", cx);
             app.update_find(0);
             assert_eq!(app.document.selection(), Some(2..6));
             fs::write(&path, "🪸 bay 🪸 coast").unwrap();

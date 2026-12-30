@@ -988,10 +988,10 @@ pub fn check_endpoint(url: &str) -> Result<(), Failure> {
 /// it connects to as well as the name.
 fn checked_endpoint(url: &str) -> Result<(String, bool), Failure> {
     let request = Request::new("POST", url).map_err(|_| Failure::Endpoint)?;
-    if !request.https && !loopback(&request.host) {
+    if !request.https() && !loopback(request.host()) {
         return Err(Failure::Endpoint);
     }
-    Ok((url.into(), !request.https))
+    Ok((url.into(), !request.https()))
 }
 
 /// A streaming JSON request to `url`, limited to loopback addresses when

@@ -547,6 +547,38 @@ mod tests {
         assert!(p.take_chat(&data, 2, now()).is_err());
     }
 
+    // They go in this order: name, follow-ups, draft, shortcut. What went
+    // before the one that can't is on disk again.
+    #[test]
+    fn a_chat_that_stays_has_its_other_copies_again() {
+        let queues = Location("desktop/queues", "queues.json");
+        let gone = |step: usize| {
+            let (root, data) = (fixture(), fixture());
+            let mut p = two(&root, &data);
+            recent::remember(&data, &p.root, Some("reef-session"), now()).unwrap();
+            let shortcut = data.join("desktop/recent/index/projects.json");
+            let files = [CHAT_FILE, queues, DRAFT_FILE].map(|file| file.path(&data, &p.root));
+            let key = fingerprint(b"reef-session");
+            let words = ["Reef name", "reef next", "reef draft", &key];
+            let has = |n: usize| {
+                let path = files.get(n).unwrap_or(&shortcut);
+                kit::stored(path).contains(words[n])
+            };
+            assert!((0..4).all(has));
+            let path = files.get(step).unwrap_or(&shortcut);
+            kit::store(path, "changed elsewhere");
+            assert!(p.take_chat(&data, 2, now()).is_err(), "step {step}");
+            assert_eq!(kit::stored(path), "changed elsewhere");
+            for n in (0..4).filter(|&n| n != step) {
+                assert!(has(n), "step {step} lost {}", words[n]);
+            }
+            let chat = &p.work.chats[2];
+            assert!(chat.note == "reef draft" && chat.follow_ups.len() == 1);
+            assert_eq!(chat.label(), "Reef name");
+        };
+        (0..4).for_each(gone);
+    }
+
     // Copies that wait for the person to choose recovery are files as well.
     #[test]
     fn copies_that_nobody_recovered_yet_go_too() {

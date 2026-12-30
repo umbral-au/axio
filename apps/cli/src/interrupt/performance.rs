@@ -51,7 +51,7 @@ fn only_complete_successful_replies_count() {
 
 /// The help of the setup revision, which still listed `demo`.
 fn setup_help() -> String {
-    let help = crate::HELP
+    let help = crate::help::HELP
         .replacen("| axio [--help", "| axio [demo | --help", 1)
         .replacen(
             "  help, -h, --help ",
@@ -64,7 +64,7 @@ fn setup_help() -> String {
 #[test]
 fn setup_help_differs_only_by_demo() {
     let help = setup_help();
-    assert_eq!(help.lines().count(), crate::HELP.lines().count() + 1);
+    assert_eq!(help.lines().count(), crate::help::HELP.lines().count() + 1);
     assert_eq!(help.matches("demo").count(), 2);
 }
 
@@ -425,7 +425,7 @@ fn baseline() {
     let counters = system::precision().unwrap();
     writeln!(samples, "precision {counters} clock_step_ns={step}").unwrap();
 
-    let help = [setup_help(), format!("{}\n", crate::HELP)];
+    let help = [setup_help(), format!("{}\n", crate::help::HELP)];
     let runtime_version = concat!("axio ", env!("CARGO_PKG_VERSION"), "\n");
     for flag in ["help", "version"] {
         let arg = format!("--{flag}");

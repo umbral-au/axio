@@ -1,0 +1,866 @@
+//! Writes down what a person meets in the window and compares it with the
+//! texts in `tests/tables`: the rows of the lists that run commands, and what
+//! is open after each command. A made-up project stands in for a real one.
+use super::interaction::{draw, wait_for_answer};
+use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, list_key, px};
+use crate::project::{self, Dock};
+use crate::tables::{compare::compare, labels::label};
+use crate::{Field, VoiceMessage, decision, find, theme};
+use gpui::{Action, App, Context, Focusable, Window};
+use std::time::{Duration, Instant};
+
+const EARLIER: &str = "An earlier message";
+
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let (name, stored, now) = match std::env::args().nth(4).as_deref() {
+        Some("--rows") => (
+            "rows.txt",
+            include_str!("../tables/rows.txt"),
+            commands_and_settings(handle, cx).await,
+        ),
+        Some("--lists") => (
+            "lists.txt",
+            include_str!("../tables/lists.txt"),
+            lists(handle, cx).await,
+        ),
+        Some("--act") => (
+            "act.txt",
+            include_str!("../tables/act.txt"),
+            commands(handle, cx).await,
+        ),
+        mode => panic!("{mode:?} is no table"),
+    };
+    // The folder of a trial is gone afterwards, so the log carries the text.
+    eprintln!("--- {name}\n{now}--- end of {name}");
+    compare(name, stored, &now);
+    eprintln!("Tables passed.");
+}
+
+/// Opens the project again as on its first day and keeps only its terminals.
+fn afresh(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
+    app.finish_picker();
+    app.close_find();
+    app.end_message_search();
+    app.page = None;
+    app.input = None;
+    app.manage = false;
+    app.archived = false;
+    app.sidebar = true;
+    app.sidebar_width = px(242.);
+    app.unwrapped = false;
+    app.quiet = false;
+    app.bare_shell = false;
+    app.space_key = false;
+    app.terminal_height = None;
+    app.writing = Default::default();
+    app.voice_message = None;
+    app.kept_words = None;
+    app.document_search = Default::default();
+    app.find_box.set("", (6, "Find"), 0, "", cx);
+    app.set_text_size(theme::TextSize::default());
+    let root = app.projects[1].root.clone();
+    let shells = std::mem::take(&mut app.projects[1].work.terminals);
+    app.projects.truncate(1);
+    app.index = 0;
+    assert!(app.open(&root, w, cx));
+    app.project_mut().work.terminals = shells;
+    app.editor.forget("chat 1 0");
+    app.display(w, cx);
+}
+
+/// Two files, of which `tide.rs` has the keyboard, and a prompt not yet sent.
+fn with_files(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
+    for name in ["chart.txt", "tide.rs"] {
+        app.document.forget(&format!("file 1 {name}"));
+        app.act(Command::File(name.into()), w, cx);
+    }
+    app.project_mut().chat_mut().note = "When is low tide?".into();
+    app.display(w, cx);
+}
+
+/// Waits until nothing reads or asks any more. `after` says what started it.
+async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        // A check of Git can end in another question.
+        if handle.update(cx, |_, w, _| w.has_active_prompt()).unwrap() {
+            draw(handle, cx);
+            list_key(handle, cx, "escape");
+            wait_for_answer(handle, cx).await;
+        }
+        let busy = handle
+            .read_with(cx, |app, _| {
+                let any = |test: fn(&project::Project) -> bool| app.projects.iter().any(test);
+                let list = app.picker.as_ref();
+                [
+                    ("asks", app.confirming),
+                    ("checks Git", app.git_check.is_some()),
+                    ("reads a list", list.is_some_and(|p| p.loading.is_some())),
+                    ("reads models", app.checking.is_some()),
+                    ("reads chats", any(|p| p.loading)),
+                    ("reads files", any(|p| p.file_scan.is_some())),
+                    ("reads Git", any(|p| p.comparing || p.inspecting)),
+                ]
+                .into_iter()
+                .find_map(|(what, is)| is.then_some(what))
+            })
+            .unwrap();
+        let Some(what) = busy else { return };
+        assert!(Instant::now() < end, "still {what} after {after}");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
+}
+
+// ---- The rows of Commands and Settings
+
+fn rows(app: &Axio) -> Vec<String> {
+    let entries = &app.picker.as_ref().unwrap().entries;
+    entries
+        .iter()
+        .map(|e| {
+            // These follow the machine: its shell, speech model and so on.
+            let hint = match e.command {
+                Command::SpeechModel
+                | Command::Notify(_)
+                | Command::SelectTerminal(_)
+                | Command::SplitTerminal(_, Some(_))
+                | Command::CloseTerminal(_) => "…",
+                _ => &e.hint,
+            };
+            let hint = if hint.is_empty() {
+                String::new()
+            } else {
+                format!(" ({hint})")
+            };
+            format!("{}{hint} = {}", e.label, label(&e.command))
+        })
+        .collect()
+}
+
+async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
+    let open = |cx: &mut AsyncApp, prepare: Prepare| {
+        let rows = handle
+            .update(cx, |app, w, cx| {
+                afresh(app, w, cx);
+                prepare(app, w, cx);
+                rows(app)
+            })
+            .unwrap();
+        draw(handle, cx);
+        rows
+    };
+    let full = open(cx, |app, w, cx| {
+        with_files(app, w, cx);
+        app.act(Command::Terminal, w, cx);
+        let first = app.work().terminals.current();
+        app.act(Command::NewTerminal(1, first), w, cx);
+        assert_eq!(app.work().terminals.list().count(), 2);
+        app.act(Command::Commands, w, cx);
+    });
+    let mut out = "\
+# The rows of Commands and Settings, in order: the words, the hint beside them
+# and the command that the row runs. `…` stands for what follows the machine.
+# Without more words a row of Commands is there with the scratchpad open too.
+# `with more open` needs a file, a draft or a terminal.
+
+[Commands, with two files, a draft and two terminals open]
+"
+    .to_owned();
+    settle(handle, cx, "a list").await;
+    handle
+        .update(cx, |app, _, _| {
+            app.projects[1].work.terminals = Default::default();
+        })
+        .unwrap();
+    let project = open(cx, |app, w, cx| app.act(Command::Commands, w, cx));
+    settle(handle, cx, "a list").await;
+    let scratchpad = open(cx, |app, w, cx| {
+        app.act(Command::Project(0), w, cx);
+        app.act(Command::Commands, w, cx);
+    });
+    for row in &full {
+        let needs = if scratchpad.contains(row) {
+            ""
+        } else if project.contains(row) {
+            ", in a project"
+        } else {
+            ", with more open"
+        };
+        out += &format!("{row}{needs}\n");
+    }
+    for (place, rows) in [("a project", &project), ("the scratchpad", &scratchpad)] {
+        let shared = |a: &[String], b: &[String]| -> Vec<String> {
+            a.iter().filter(|row| b.contains(row)).cloned().collect()
+        };
+        assert_eq!(
+            shared(&full, rows),
+            shared(rows, &full),
+            "{place} has another order"
+        );
+        for row in rows.iter().filter(|row| !full.contains(row)) {
+            out += &format!("{row}, only in {place}\n");
+        }
+    }
+    settle(handle, cx, "a list").await;
+    let settings = open(cx, |app, w, cx| {
+        app.act(Command::Terminal, w, cx);
+        app.act(Command::Settings, w, cx);
+    });
+    out += "\n[Settings in a project, with the terminal open]\n";
+    out.extend(settings.iter().map(|row| format!("{row}\n")));
+    settle(handle, cx, "a list").await;
+    out
+}
+
+// ---- What each list says around its rows
+
+enum Then {
+    Act(Prepare),
+    Key(&'static str),
+    Type(&'static str),
+}
+
+fn type_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
+    list_key(handle, cx, key);
+    // The field tells its list about an edit only a moment later.
+    handle
+        .update(cx, |app, w, cx| app.update_picker(0, w, cx))
+        .unwrap();
+}
+
+async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
+    use crate::picker::{Filter, branches::Purpose};
+    use Then::{Act, Key, Type};
+    macro_rules! act {
+        ($($command:expr),+) => { &[$(Act(|app, w, cx| app.act($command, w, cx))),+] };
+    }
+    let lists: &[(&str, &[Then])] = &[
+        ("Commands", act!(Command::Commands)),
+        ("Settings", act!(Command::Settings)),
+        ("Shortcuts", act!(Command::Shortcuts)),
+        ("Notifications", act!(Command::ChooseNotifications)),
+        ("Recent projects", act!(Command::RecentProjects)),
+        ("Quick open", act!(Command::QuickOpen)),
+        ("A path for the prompt", act!(Command::InsertPath)),
+        ("Search in the project", act!(Command::ProjectSearch)),
+        (
+            "Search in the project, with a match",
+            &[
+                Act(|app, w, cx| app.act(Command::ProjectSearch, w, cx)),
+                Type("f"),
+            ],
+        ),
+        ("Worktrees to open", act!(Command::SwitchWorktree)),
+        ("Worktrees to remove", act!(Command::RemoveWorktree)),
+        ("What new worktrees get", act!(Command::SetUpWorktrees)),
+        (
+            "A new worktree: its start",
+            act!(Command::Branches(Purpose::NewTask)),
+        ),
+        (
+            "A new worktree: its name",
+            &[
+                Act(|app, w, cx| app.act(Command::Branches(Purpose::NewTask), w, cx)),
+                Key("enter"),
+            ],
+        ),
+        (
+            "A branch to compare with",
+            act!(Command::Branches(Purpose::Compare)),
+        ),
+        ("Commits", act!(Command::Branches(Purpose::History))),
+        (
+            "Changed lines",
+            act!(
+                Command::CompareScope(crate::changes::Scope::Staged),
+                Command::ChangedLines
+            ),
+        ),
+        (
+            "A commit",
+            act!(
+                Command::CompareScope(crate::changes::Scope::Staged),
+                Command::CommitStaged
+            ),
+        ),
+        ("A new file", act!(Command::NewFile)),
+        ("A new folder", act!(Command::NewFolder)),
+        ("Another name for a file", act!(Command::MoveFile)),
+        ("Dictation words", act!(Command::DictationWords)),
+        (
+            "A name for a terminal",
+            &[Act(|app, w, cx| {
+                let shell = app.work().terminals.current().unwrap();
+                app.act(Command::RenameTerminal(shell), w, cx);
+            })],
+        ),
+        ("A line to go to", act!(Command::GoToLine)),
+        ("Symbols", act!(Command::GoToSymbol)),
+        (
+            "Activity, with no turn yet",
+            act!(Command::ActivityFilter(Filter::All)),
+        ),
+        (
+            "Activity, with one queued",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Queued)
+            ),
+        ),
+        (
+            "Activity, running",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Running)
+            ),
+        ),
+        (
+            "Activity, to review",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Review)
+            ),
+        ),
+        (
+            "Activity, unread",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Unread)
+            ),
+        ),
+        (
+            "Activity, failed",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Failed)
+            ),
+        ),
+        (
+            "Chats for the draft, with one chat",
+            act!(Command::MoveDraft),
+        ),
+        (
+            "Chats for the draft, with two chats",
+            act!(Command::NewChat, Command::Chat(1, 0), Command::MoveDraft),
+        ),
+        ("Follow-ups, with none", act!(Command::FollowUps)),
+        (
+            "Follow-ups, with one",
+            act!(Command::QueueFollowUp, Command::FollowUps),
+        ),
+        ("Models", act!(Command::Model)),
+    ];
+    let mut out = "\
+# What each list says around its rows: its title, which keys work in its field,
+# what a screen reader calls the field, and the count. `reading` is the count
+# before the rows are there, `qq` the one after typing that. An empty list also
+# says what to do. `…` stands for a number that the rows, the keys or the engine
+# decide.
+#
+# Not in this table, as they need more than a project: the preview of edits across
+# files, the note with a No, the levels of reasoning, and the steps and choices of
+# a new worktree's set-up. They have window trials of their own.
+"
+    .to_owned();
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Terminal, w, cx))
+        .unwrap();
+    for (name, steps) in lists {
+        settle(handle, cx, name).await;
+        out += &format!("\n[{name}]\n");
+        handle
+            .update(cx, |app, w, cx| {
+                afresh(app, w, cx);
+                with_files(app, w, cx);
+            })
+            .unwrap();
+        for step in *steps {
+            settle(handle, cx, name).await;
+            match step {
+                Act(act) => handle.update(cx, act).unwrap(),
+                Key(key) => list_key(handle, cx, key),
+                Type(key) => type_key(handle, cx, key),
+            }
+        }
+        let read = |app: &Axio| {
+            let list = app.picker.as_ref().expect("no list opened");
+            let empty = if list.matches.is_empty() && list.loading.is_none() {
+                format!(" / {}", app.picker_empty(list))
+            } else {
+                String::new()
+            };
+            let mut count = app.picker_count(list);
+            if count.is_empty() {
+                count = "nothing".into();
+            }
+            // The other tables hold these rows, and the engine knows the models.
+            if ["Commands", "Settings", "Shortcuts", "Models"].contains(name)
+                && let Some(end) = count.find(" of ")
+            {
+                count.replace_range(end + 4.., "…");
+            }
+            (list.loading.is_some(), count + &empty)
+        };
+        let first = handle
+            .read_with(cx, |app, _| {
+                app.picker.is_some().then(|| read(app)).filter(|r| r.0)
+            })
+            .unwrap();
+        settle(handle, cx, name).await;
+        draw(handle, cx);
+        out += &handle
+            .read_with(cx, |app, _| {
+                let list = app
+                    .picker
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("no list for {name}: {}", app.notice.text));
+                let field = app.field.raw.borrow();
+                format!(
+                    "title: {}\nkeys: {}\nfield: {}, {}\n",
+                    app.picker_title(list),
+                    Axio::picker_keys(list),
+                    field.name,
+                    if field.field() {
+                        "one line"
+                    } else {
+                        "many lines"
+                    },
+                )
+            })
+            .unwrap();
+        if let Some((_, reading)) = first {
+            out += &format!("reading: {reading}\n");
+        }
+        let count = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| read(app).1).unwrap();
+        out += &format!("count: {}\n", count(cx));
+        for key in ["q", "q"] {
+            type_key(handle, cx, key);
+        }
+        settle(handle, cx, name).await;
+        out += &format!("qq: {}\n", count(cx));
+    }
+    out
+}
+
+// ---- What is open after a command
+
+// The key that a person presses for it, where one works, and the command.
+type Pressed = (Option<Box<dyn Action>>, Command);
+
+fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
+    macro_rules! list {
+        ($($command:expr $(, $key:ident)?;)+) => {
+            vec![$((list!(key $($key)?), $command),)+]
+        };
+        (key $key:ident) => { Some(Box::new(crate::$key)) };
+        (key) => { None };
+    }
+    use crate::picker::{Filter, branches::Purpose, setup::Act};
+    let lines = || {
+        app.line_target().unwrap_or(project::lines::Target {
+            project: 0,
+            path: String::new(),
+            revision: 0,
+            selection: project::Selection {
+                anchor: 0,
+                caret: 0,
+            },
+        })
+    };
+    let shell = app.projects[1].work.terminals.current().unwrap();
+    // Left out: what starts a program, opens a window of the system, ends the
+    // app or a project, or needs a turn. Other trials do those.
+    #[cfg_attr(windows, expect(unused_mut))]
+    let mut all: Vec<Pressed> = list! {
+        Command::SavePreferences;
+        Command::ClearPreferences;
+        Command::RememberProject(1);
+        Command::KeepPlace;
+        Command::Latest, JumpLatest;
+        Command::QuickOpen, QuickOpen;
+        Command::InsertPath, InsertPath;
+        Command::ProjectSearch, ProjectSearch;
+        Command::NextResult, NextResult;
+        Command::PreviousResult, PreviousResult;
+        Command::Commands, Commands;
+        Command::Settings, Settings;
+        Command::Shortcuts, Shortcuts;
+        Command::RecentProjects;
+        Command::SwitchWorktree, SwitchWorktree;
+        Command::RemoveWorktree;
+        Command::SetUpWorktrees;
+        Command::SetUpAct(Act::Hide);
+        Command::Branches(Purpose::NewTask);
+        Command::Branches(Purpose::Compare);
+        Command::Branches(Purpose::History);
+        Command::CommitStaged;
+        Command::NewFile, NewFile;
+        Command::NewFolder, NewFolder;
+        Command::MoveFile, MoveFile;
+        Command::MoveRow("chart.txt".into());
+        Command::DeleteFile, DeleteFile;
+        Command::DeleteRow("chart.txt".into());
+        Command::NextReview, NextReview;
+        Command::NextUnread, NextUnread;
+        Command::LargerText, LargerText;
+        Command::SmallerText, SmallerText;
+        Command::DefaultText, DefaultText;
+        Command::ResetLayout;
+        Command::Voice(crate::voice::Input::Cancel), CancelVoice;
+        Command::KeptWords(false);
+        Command::SpeechModel;
+        Command::ToggleDictationStyle;
+        Command::NextSpelling;
+        Command::DictationWords;
+        Command::FindOutput;
+        Command::SelectOutput;
+        Command::ShowReplace, ShowReplace;
+        Command::ReplaceOne, ReplaceOne;
+        Command::ReplaceAll;
+        Command::ShowFind, ShowFind;
+        Command::MatchCase, MatchCase;
+        Command::WholeWord, WholeWord;
+        Command::FindSelection, FindSelection;
+        Command::EditLines(project::lines::Action::Down, lines()), MoveLinesDown;
+        Command::EditLines(project::lines::Action::Duplicate, lines()), DuplicateLines;
+        Command::FindNext, FindNext;
+        Command::FindPrevious, FindPrevious;
+        Command::CloseFind, CloseFind;
+        Command::Terminal, ShowTerminal;
+        Command::TallerTerminal, TallerTerminal;
+        Command::ShorterTerminal, ShorterTerminal;
+        Command::ResetTerminal, ResetTerminal;
+        Command::Expand;
+        Command::SelectTerminal(shell);
+        Command::RenameTerminal(shell);
+        Command::Ask, AskAgent;
+        Command::AddSelection;
+        Command::AddOutput(app.output_target(cx)), AddOutput;
+        Command::OpenOutput(app.output_target(cx)), OpenOutput;
+        Command::OpenOutputAt(app.output_target(cx), "tide.rs:2:1".into());
+        Command::ForgetAllowed;
+        Command::DeclineNote(0, 0);
+        Command::Stop, StopAgent;
+        Command::Access;
+        Command::NewChat, StartChat;
+        Command::NewChatHere;
+        Command::Chat(1, 0);
+        Command::Pin;
+        Command::ChatOrganization;
+        Command::Archive;
+        Command::Archived;
+        Command::DeleteChat;
+        Command::Rename;
+        Command::ApplyTitle;
+        Command::Search, FindChat;
+        Command::CancelField, CancelField;
+        Command::LoadSaved;
+        Command::SearchSaved;
+        Command::SearchMessages;
+        Command::SavedPage(1, crate::saved::Direction::Newer);
+        Command::Files, ShowFiles;
+        Command::Changes, ShowChanges;
+        Command::Compare;
+        Command::CompareScope(crate::changes::Scope::Staged);
+        Command::ChangedLines;
+        Command::ReviewDraft("chart.txt".into());
+        Command::HideDock;
+        Command::Editor;
+        Command::Manage;
+        Command::QueueFollowUp;
+        Command::NextFollowUp;
+        Command::SendQueued;
+        Command::FollowUps;
+        Command::FollowUpRecovery;
+        Command::MoveDraft;
+        Command::SendInWorktree;
+        Command::Dismiss;
+        Command::Project(0);
+        Command::Project(1);
+        Command::File("chart.txt".into());
+        Command::FileAt("chart.txt".into(), 2, 1);
+        Command::Folder("docs".into());
+        Command::Save, Save;
+        Command::SaveAll, SaveAll;
+        Command::CloseOtherSaved, CloseOtherSaved;
+        Command::ToggleWrap;
+        Command::ToggleAttention;
+        Command::ChooseNotifications;
+        Command::ActivityList, ActivityList;
+        Command::ActivityFilter(Filter::All);
+        Command::ActivityFilter(Filter::Running);
+        Command::DraftRecovery, DraftRecovery;
+        Command::GoToLine, GoToLine;
+        Command::GoToSymbol, GoToSymbol;
+        Command::LocationBack, LocationBack;
+        Command::LocationForward, LocationForward;
+        Command::NextFile, NextFile;
+        Command::PreviousFile, PreviousFile;
+        Command::CloseFile, CloseFile;
+        Command::ReopenFile, ReopenFile;
+        Command::Review, Review;
+        Command::Draft, FocusChat;
+        Command::Sidebar, Sidebar;
+        Command::Narrower, Narrower;
+        Command::Wider, Wider;
+        Command::Close, Close;
+        Command::FocusFile, FocusFile;
+        Command::Step(true), FocusNext;
+        Command::Step(false), FocusPrevious;
+        Command::Region(true), NextRegion;
+        Command::Region(false), PreviousRegion;
+        Command::Refresh;
+        Command::Reload, Reload;
+    };
+    #[cfg(unix)]
+    all.push((None, Command::ToggleStartup));
+    all
+}
+
+type Prepare = fn(&mut Axio, &mut Window, &mut Context<Axio>);
+const STATES: &[(&str, Prepare)] = &[
+    ("Nothing is open above the chat and the file", |_, _, _| {}),
+    ("Commands is open", |app, w, cx| {
+        app.act(Command::Commands, w, cx)
+    }),
+    ("Settings is open", |app, w, cx| {
+        app.act(Command::Settings, w, cx)
+    }),
+    ("Activity is open, over a terminal", |app, w, cx| {
+        app.act(Command::Terminal, w, cx);
+        app.act(Command::ActivityList, w, cx);
+    }),
+    (
+        "Settings is open above Activity, over Files",
+        |app, w, cx| {
+            app.act(Command::Files, w, cx);
+            app.act(Command::ActivityList, w, cx);
+            app.act(Command::Settings, w, cx);
+        },
+    ),
+    ("Find is open in the file", |app, w, cx| {
+        app.act(Command::ShowFind, w, cx)
+    }),
+    ("The terminal is open to read and find", |app, w, cx| {
+        app.act(Command::Terminal, w, cx);
+        app.act(Command::FindOutput, w, cx);
+    }),
+    ("The chat search has words in it", |app, w, cx| {
+        app.act(Command::Search, w, cx);
+        app.field.set("tide", (4, "Search chats"), 4, "", cx);
+        // The next frame would do this.
+        w.focus(&app.field.view.focus_handle(cx), cx);
+        app.field.focus_text();
+    }),
+];
+
+async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Terminal, w, cx))
+        .unwrap();
+    let mut out = "\
+# What is open after a command, by what was open before it. A person's key runs
+# it wherever that key works, otherwise the command itself. A heading is followed
+# by everything that is open, each line by what the command changes. Before each
+# one the chat's menu is open, and an earlier message and one about dictation are
+# shown. Nearly every command ends all three, so a line says which it keeps.
+"
+    .to_owned();
+    let count = handle
+        .read_with(cx, |app, cx| pressed(app, cx).len())
+        .unwrap();
+    for (state, prepare) in STATES {
+        out += &format!("\n[{state}]\n");
+        for i in 0..count {
+            settle(handle, cx, &out[out.trim_end().rfind('\n').unwrap()..]).await;
+            // From here to the look at the end nothing waits, so no answer of
+            // the background can come between.
+            handle
+                .update(cx, |app, w, cx| {
+                    afresh(app, w, cx);
+                    with_files(app, w, cx);
+                    prepare(app, w, cx);
+                    app.manage = true;
+                    app.notice.confirm(EARLIER.into());
+                    app.voice_message = Some(VoiceMessage::Text(EARLIER.into()));
+                })
+                .unwrap();
+            draw(handle, cx);
+            let before = look(handle, cx);
+            if i == 0 {
+                out += &format!("before: {}\n", said(&before, &[]));
+            }
+            let (key, command) = handle
+                .read_with(cx, |app, cx| pressed(app, cx).swap_remove(i))
+                .unwrap();
+            let name = label(&command);
+            let bound = key.and_then(|action| {
+                AnyWindowHandle::from(handle)
+                    .update(cx, |_, w, _| {
+                        w.highest_precedence_binding_for_action(&*action)
+                    })
+                    .unwrap()
+            });
+            if let Some(binding) = bound {
+                AnyWindowHandle::from(handle)
+                    .update(cx, |_, w, cx| {
+                        for stroke in binding.keystrokes() {
+                            w.dispatch_keystroke(stroke.inner().clone(), cx);
+                        }
+                    })
+                    .unwrap();
+            } else {
+                handle
+                    .update(cx, |app, w, cx| app.act(command, w, cx))
+                    .unwrap();
+            }
+            draw(handle, cx);
+            let after = look(handle, cx);
+            out += &format!("{name}: {}\n", said(&after, &before));
+        }
+    }
+    settle(handle, cx, "the last command").await;
+    out
+}
+
+type Seen = Vec<(&'static str, String)>;
+
+fn said(now: &Seen, before: &[(&'static str, String)]) -> String {
+    let changed: Vec<_> = now
+        .iter()
+        .filter(|(what, how)| match *what {
+            "keeps" => !how.is_empty(),
+            _ => !before.contains(&(what, how.clone())),
+        })
+        .map(|(what, how)| format!("{what}={how}"))
+        .collect();
+    if changed.is_empty() {
+        "nothing".into()
+    } else {
+        changed.join(", ")
+    }
+}
+
+fn look(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Seen {
+    let keyboard = AnyWindowHandle::from(handle)
+        .update(cx, |_, w, _| {
+            let stack = w.context_stack();
+            let names: Vec<_> = stack.iter().skip(1).map(|c| format!("{c:?}")).collect();
+            if names.is_empty() {
+                "elsewhere".into()
+            } else {
+                names.join(" > ")
+            }
+        })
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            let (p, work) = (app.project(), app.work());
+            let or_none = |text: Option<String>| text.unwrap_or_else(|| "none".into());
+            let open = |open: bool| if open { "open" } else { "closed" }.to_owned();
+            let quoted = |text: &str| format!("“{text}”");
+            let list = app.picker.as_ref().map(|list| {
+                let first = list.matches.first().map(|&i| &list.entries[i].label);
+                match first {
+                    Some(first) => format!("{} from {}", list.matches.len(), quoted(first)),
+                    None if list.loading.is_some() => "reading".into(),
+                    None => "empty".into(),
+                }
+            });
+            let mut kept = vec![];
+            if app.manage {
+                kept.push("menu");
+            }
+            if app.notice.text == EARLIER {
+                kept.push("message");
+            }
+            if matches!(&app.voice_message, Some(VoiceMessage::Text(text)) if text == EARLIER) {
+                kept.push("dictation");
+            }
+            let message = match (&app.notice.problem, &*app.notice.text) {
+                (Some(problem), _) => format!("problem {}", quoted(problem)),
+                (None, "" | EARLIER) => "none".into(),
+                (None, text) => quoted(text),
+            };
+            vec![
+                ("list", or_none(list)),
+                ("page", open(app.page.is_some())),
+                (
+                    "find",
+                    or_none(app.find.map(|surface| {
+                        let place = match surface {
+                            find::Surface::Terminal => "terminal",
+                            find::Surface::Document => "file",
+                            find::Surface::Conversation => "chat",
+                            find::Surface::Prompt => "prompt",
+                        };
+                        let replace = app.replacement.as_ref().map_or("", |_| " and replace");
+                        format!("{place}{replace}")
+                    })),
+                ),
+                ("reader", open(app.output.is_some())),
+                (
+                    "field",
+                    or_none(app.input.map(|field| {
+                        let name = match field {
+                            Field::Search => "search",
+                            Field::Rename => "rename",
+                        };
+                        format!("{name} {}", quoted(&app.field.text()))
+                    })),
+                ),
+                (
+                    "question",
+                    or_none(
+                        w.has_active_prompt()
+                            .then(|| quoted(decision::latest_title(cx))),
+                    ),
+                ),
+                ("message", message),
+                ("keeps", kept.join(" ")),
+                (
+                    "project",
+                    if app.index == 0 { "scratchpad" } else { "open" }.into(),
+                ),
+                ("folded", p.collapsed.to_string()),
+                (
+                    "chat",
+                    format!("{} of {}", p.selected + 1, work.chats.len()),
+                ),
+                ("draft", quoted(&p.chat().note)),
+                ("queued", p.chat().follow_ups.len().to_string()),
+                (
+                    "pane",
+                    match p.dock {
+                        None => "none",
+                        Some(Dock::Files) => "files",
+                        Some(Dock::Editor) => "editor",
+                        Some(Dock::Changes) => "changes",
+                    }
+                    .into(),
+                ),
+                ("file", or_none(p.active.clone())),
+                ("review", p.review.to_string()),
+                (
+                    "unsaved",
+                    p.buffers.values().any(project::Buffer::dirty).to_string(),
+                ),
+                (
+                    "terminal",
+                    match (work.panel, work.expanded) {
+                        (false, _) => "closed",
+                        (true, false) => "open",
+                        (true, true) => "large",
+                    }
+                    .into(),
+                ),
+                ("sidebar", open(app.sidebar)),
+                ("archived", app.archived.to_string()),
+                ("text", format!("{}%", app.text_size.percent())),
+                ("keyboard", keyboard),
+            ]
+        })
+        .unwrap()
+}

@@ -112,8 +112,13 @@ impl Axio {
     }
 
     fn set_word_field(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.field
-            .set(text, 31, text.encode_utf16().count(), "", cx);
+        self.field.set(
+            text,
+            (31, "Dictation words"),
+            text.encode_utf16().count(),
+            "",
+            cx,
+        );
         self.field.focus_text();
         if let Some(picker) = &mut self.picker {
             picker.search(text);

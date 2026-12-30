@@ -12,9 +12,12 @@ use axio_runtime::places::Places;
 use axio_runtime::settings::Endpoint;
 use serde_json::{Value, json};
 
-use crate::interactive::models::{self, Row};
 use crate::settings::Loaded;
 use crate::{provider, report, stdio};
+
+pub(crate) mod rows;
+
+use rows::{self as models, Row};
 
 /// What the command line asked for.
 pub(crate) struct Options {

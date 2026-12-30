@@ -31,6 +31,18 @@ pub struct Location {
     stamp: String,
 }
 
+#[cfg(test)]
+impl Location {
+    pub fn sample() -> Self {
+        Self {
+            root: "tide".into(),
+            path: "wave.txt".into(),
+            line: 1,
+            stamp: String::new(),
+        }
+    }
+}
+
 // Keep one bounded list per project. Snippets belong only to the open picker.
 pub struct Results {
     pub options: find::Options,
@@ -420,7 +432,7 @@ impl Axio {
         // A project result must land on the exact substring the scan found.
         self.document_search = results.options;
         self.find = Some(find::Surface::Document);
-        self.find_box.set(&results.query, 6, 0, "", cx);
+        self.find_box.set(&results.query, (6, "Find"), 0, "", cx);
         self.update_find(1);
     }
 }

@@ -31,10 +31,10 @@ use axio_term::Sanitizer;
 use serde_json::{Value, json};
 
 use crate::compaction::{Automatic, Context, Hooks, Progress};
-use crate::interactive::wording::{self, Call};
 use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
+use crate::turn::wording::{self, Call};
 use crate::{context, report, stdio};
 
 pub(crate) mod desktop;

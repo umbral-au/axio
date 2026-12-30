@@ -84,7 +84,7 @@ use serde_json::Value;
 use crate::pictures;
 use crate::places::Places;
 use crate::session::feature;
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 
 use axio_protocol::folder::{self, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, RUNS, START};
 pub use axio_protocol::folder::{AGENT_FORMAT, FORMAT};

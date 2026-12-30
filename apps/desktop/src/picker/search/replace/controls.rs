@@ -131,7 +131,7 @@ impl Picker {
         panel.token = Arc::new(());
         panel.error = None;
         panel.rows.clear();
-        self.entries.clear();
+        self.rows.entries.clear();
         let valid = value.len() <= 1024 && !value.contains(newline) && !value.contains('\0');
         if !valid {
             panel.error = Some("Use one line of replacement text up to 1 KiB.");
@@ -161,7 +161,7 @@ impl Picker {
                 };
                 let path = format!("{}:{} · {} matched", f.name, row.number, row.matches.len());
                 let state = if f.included { "Included" } else { "Excluded" };
-                self.entries.push(Entry::new(
+                self.rows.entries.push(Entry::new(
                     format!("{state} {path}. From {before} to {after}"),
                     "",
                     Command::ProjectEdit(Action::Toggle(panel.token.clone(), panel.rows.len())),
@@ -288,7 +288,7 @@ impl Axio {
                             error: None,
                             ready: None,
                         });
-                        app.field.set("", 11, 0, "", cx);
+                        app.field.set("", (11, "Replace with"), 0, "", cx);
                         app.update_picker(0, window, cx);
                         window.focus(&app.field.view.focus_handle(cx), cx);
                         app.field.focus_text();
@@ -354,8 +354,13 @@ impl Axio {
                 picker.preview = None;
                 picker.project_search = true;
                 picker.query = None;
-                self.field
-                    .set(&query, 12, query.encode_utf16().count(), "", cx);
+                self.field.set(
+                    &query,
+                    (12, "Find text in project"),
+                    query.encode_utf16().count(),
+                    "",
+                    cx,
+                );
                 self.field.select_all();
             }
             Action::Toggle(_, row) => {
@@ -364,7 +369,7 @@ impl Axio {
                 };
                 let f = &mut panel.preview.files[line.file];
                 f.included = !f.included;
-                picker.selected = row;
+                picker.rows.selected = row;
                 panel.rows.clear();
             }
             Action::All(_) => {

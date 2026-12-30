@@ -70,9 +70,24 @@ pub enum Pending {
     Replace,
 }
 
+/// The rows of a list, whatever it lists.
+#[derive(Default)]
+pub struct Rows {
+    pub entries: Vec<Entry>,
+    pub matches: Vec<usize>,
+    pub selected: usize,
+    moved: bool,
+    pub total: usize,
+    pub partial: bool,
+    pub scroll: gpui::ScrollHandle,
+    pub loading: Option<Arc<()>>,
+    pub pending_open: Option<(u64, Pending)>,
+    query: Option<String>,
+}
+
 #[derive(Default)]
 pub struct Picker {
-    pub entries: Vec<Entry>,
+    pub rows: Rows,
     pub recent: bool,
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
@@ -86,11 +101,6 @@ pub struct Picker {
     pub commit_error: Option<(u64, String)>,
     pub task_error: Option<(String, &'static str)>,
     pub decline: Option<(u64, u64)>,
-    pub matches: Vec<usize>,
-    pub selected: usize,
-    moved: bool,
-    pub total: usize,
-    pub partial: bool,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
     active_file: Option<String>,
@@ -120,11 +130,19 @@ pub struct Picker {
     pub replace_error: Option<&'static str>,
     pub search_options: find::Options,
     pub outdated: bool,
-    pub scroll: gpui::ScrollHandle,
-    pub loading: Option<Arc<()>>,
-    pub pending_open: Option<(u64, Pending)>,
-    query: Option<String>,
     restore: Option<gpui::FocusHandle>,
+}
+
+impl std::ops::Deref for Picker {
+    type Target = Rows;
+    fn deref(&self) -> &Rows {
+        &self.rows
+    }
+}
+impl std::ops::DerefMut for Picker {
+    fn deref_mut(&mut self) -> &mut Rows {
+        &mut self.rows
+    }
 }
 
 impl Picker {
@@ -181,7 +199,10 @@ impl Picker {
     fn changes(owner: usize, snapshot: &changes::Snapshot) -> Self {
         let mut picker = Self {
             changed_lines: true,
-            partial: snapshot.truncated,
+            rows: Rows {
+                partial: snapshot.truncated,
+                ..Default::default()
+            },
             ..Default::default()
         };
         'files: for file in &snapshot.files {
@@ -295,7 +316,10 @@ impl Picker {
         rows.sort_by_key(|r| r.0);
         let mut picker = Self {
             activity: Some(Filter::All),
-            entries: rows.into_iter().map(|r| r.1).collect(),
+            rows: Rows {
+                entries: rows.into_iter().map(|r| r.1).collect(),
+                ..Default::default()
+            },
             ..Default::default()
         };
         picker.search("");
@@ -543,7 +567,10 @@ impl Picker {
             .map(|(label, hint, command)| Entry::new(label.to_owned(), hint, command))
             .collect();
         let mut picker = Self {
-            entries,
+            rows: Rows {
+                entries,
+                ..Default::default()
+            },
             ..Self::default()
         };
         picker.search("");
@@ -596,9 +623,9 @@ impl Picker {
             return;
         }
         if let Some(base) = &self.task {
-            self.entries.clear();
+            self.rows.entries.clear();
             if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
-                self.entries.push(Entry::new(
+                self.rows.entries.push(Entry::new(
                     format!("Review new worktree from {}…", base.label()),
                     "Confirm first",
                     Command::ReviewTask(base.clone(), query.to_owned()),
@@ -616,12 +643,12 @@ impl Picker {
             if self.query.as_deref() == Some(query) {
                 return;
             }
-            self.query = Some(query.to_owned());
-            self.selected = 0;
-            self.entries.clear();
-            self.matches.clear();
+            self.rows.query = Some(query.to_owned());
+            self.rows.selected = 0;
+            self.rows.entries.clear();
+            self.rows.matches.clear();
             if let Some((line, column)) = line_column(query) {
-                self.entries.push(Entry::new(
+                self.rows.entries.push(Entry::new(
                     format!("Line {line}, column {column}"),
                     "",
                     Command::JumpTo(*owner, path.clone(), line, column),
@@ -1408,7 +1435,10 @@ impl Axio {
                 files: true,
                 destination,
                 active_file: self.project().active.clone(),
-                loading: Some(token),
+                rows: Rows {
+                    loading: Some(token),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             for (path, buffer) in &self.project().buffers {
@@ -1673,7 +1703,7 @@ impl Axio {
                 ));
             }
             picker.query = None;
-            for entry in self.settings().entries {
+            for entry in self.settings().rows.entries {
                 if !picker.entries.iter().any(|e| e.label == entry.label) {
                     picker.entries.push(entry);
                 }
@@ -1721,49 +1751,49 @@ impl Axio {
         self.field.set(
             &initial,
             if matches!(kind, Command::MoveDraft) {
-                4
+                (4, "Search chats")
             } else if matches!(kind, Command::FollowUps) {
-                19
+                (19, "Search queued follow-ups")
             } else if matches!(kind, Command::Shortcuts) {
-                18
+                (18, "Search keyboard shortcuts")
             } else if jumping {
-                17
+                (17, "Line and optional column")
             } else if matches!(kind, Command::DeclineNote(..)) {
-                25
+                (25, "Note for the agent")
             } else if matches!(kind, Command::RenameTerminal(_)) {
-                29
+                (29, "Terminal name")
             } else if matches!(kind, Command::CommitStaged) {
-                28
+                (28, "Commit message")
             } else if matches!(kind, Command::Branches(branches::Purpose::History)) {
-                30
+                (30, "Commit title, date or ID")
             } else if matches!(kind, Command::Branches(_)) {
-                26
+                (26, "Local branch")
             } else if matches!(kind, Command::SwitchWorktree | Command::RemoveWorktree) {
-                24
+                (24, "Branch, folder or commit")
             } else if outline {
-                23
+                (23, "Search symbols in this file")
             } else if matches!(kind, Command::ChangedLines) {
-                16
+                (16, "Search changed lines")
             } else if creating {
-                14
+                (14, "New file path")
             } else if matches!(naming, Some(files::Naming::Folder(_))) {
-                20
+                (20, "New folder path")
             } else if naming.is_some() {
-                21
+                (21, "New path for this file")
             } else if words {
-                31
+                (31, "Dictation words")
             } else if matches!(kind, Command::SetUpWorktrees) {
-                34
+                (34, "What new worktrees get")
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
-                15
+                (15, "Search settings")
             } else if in_project {
-                12
+                (12, "Find text in project")
             } else if files_only {
-                7
+                (7, "File name or path, optional line and column")
             } else if activity {
-                10
+                (10, "Search agent activity")
             } else {
-                8
+                (8, "Search commands")
             },
             if matches!(kind, Command::MoveTo(..)) {
                 files::Naming::cursor(&initial)
@@ -1970,7 +2000,7 @@ impl Axio {
             }
             let old = self.picker.take().unwrap();
             next.restore = old.restore;
-            next.selected = old.selected.min(next.matches.len() - 1);
+            next.selected = old.rows.selected.min(next.matches.len() - 1);
             next.scroll.scroll_to_item(next.selected);
             self.picker = Some(next);
         }
@@ -1983,11 +2013,11 @@ impl Axio {
             let mut settings = self.settings();
             settings.restore = old.restore;
             settings.search(&self.field.text());
-            if let Some(entry) = old.matches.get(old.selected)
+            if let Some(entry) = old.rows.matches.get(old.rows.selected)
                 && let Some(row) = settings
                     .matches
                     .iter()
-                    .position(|i| settings.entries[*i].label == old.entries[*entry].label)
+                    .position(|i| settings.entries[*i].label == old.rows.entries[*entry].label)
             {
                 settings.selected = row;
                 settings.scroll.scroll_to_item(row);
@@ -2007,9 +2037,9 @@ impl Axio {
 
     pub fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker.as_ref().is_some_and(|p| p.commit) {
-            self.field.set("", 28, 0, "", cx);
+            self.field.set("", (28, "Commit message"), 0, "", cx);
         } else if self.picker.as_ref().is_some_and(|p| p.decline.is_some()) {
-            self.field.set("", 25, 0, "", cx);
+            self.field.set("", (25, "Note for the agent"), 0, "", cx);
         }
         if let Some(restore) = self.finish_picker() {
             window.focus(&restore, cx);
@@ -2465,7 +2495,10 @@ mod tests {
         for moved in [true, false] {
             let mut picker = Picker {
                 files: true,
-                entries: vec![entry("a/sea.txt"), entry("b/sea.txt")],
+                rows: Rows {
+                    entries: vec![entry("a/sea.txt"), entry("b/sea.txt")],
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             picker.search("sea");
@@ -2490,7 +2523,10 @@ mod tests {
         let entry = |path: &str| Entry::new(path.into(), "", Command::File(path.into()));
         let mut picker = Picker {
             files: true,
-            entries: vec![entry("src/svc.rs"), entry("docs/README.md")],
+            rows: Rows {
+                entries: vec![entry("src/svc.rs"), entry("docs/README.md")],
+                ..Default::default()
+            },
             ..Default::default()
         };
         // An empty query offers the previous tab, listed first.
@@ -2531,7 +2567,10 @@ mod tests {
         for moved in [true, false] {
             let mut picker = Picker {
                 files: true,
-                entries: vec![entry("src/svc.rs"), entry("src/mvc.rs")],
+                rows: Rows {
+                    entries: vec![entry("src/svc.rs"), entry("src/mvc.rs")],
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             picker.search("vc");
@@ -2705,7 +2744,10 @@ mod tests {
     fn held_return_cannot_choose_an_arbitrary_comparison() {
         let mut p = Picker {
             branches: Some(branches::Purpose::Compare),
-            entries: vec![Entry::new("main".into(), "", Command::Compare)],
+            rows: Rows {
+                entries: vec![Entry::new("main".into(), "", Command::Compare)],
+                ..Default::default()
+            },
             ..Picker::default()
         };
         p.search("");

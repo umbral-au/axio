@@ -83,8 +83,8 @@ RISKY = {
     ),
     "starting and stopping processes": (
         "crates/axio-protocol/src/tool.rs",
-        "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
-        "crates/axio-runtime/src/process/", "crates/axio-runtime/src/shell/",
+        "crates/axio-runtime/src/background/", "crates/axio-io/src/cancel.rs",
+        "crates/axio-io/src/process/", "crates/axio-runtime/src/shell/",
         "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",
         "apps/desktop/src/shell", "apps/desktop/src/terminal",
         "apps/desktop/src/work/terminals.rs", "apps/cli/src/interactive/external.rs", "apps/cli/src/interrupt",

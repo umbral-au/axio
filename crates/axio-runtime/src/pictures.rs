@@ -12,7 +12,7 @@ use std::fmt;
 use axio_core::{History, Picture, PictureFormat};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
-use crate::files::{Digest, digest};
+use crate::digest::{Digest, digest};
 use crate::session::{self, Keep, Store};
 
 pub use axio_protocol::picture::{BYTES, EACH_PROMPT, SIDE};

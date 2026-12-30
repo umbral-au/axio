@@ -15,6 +15,25 @@ pub struct Destination {
     unfinished: bool,
 }
 
+#[cfg(test)]
+impl Destination {
+    pub fn sample() -> Self {
+        Self {
+            root: "tide".into(),
+            row: Worktree {
+                path: "reef".into(),
+                branch: "reef".into(),
+                head: String::new(),
+                locked: false,
+                incomplete: false,
+                gone: false,
+            },
+            title: "reef".into(),
+            unfinished: false,
+        }
+    }
+}
+
 impl Destination {
     fn new(root: &Path, row: Worktree, unfinished: bool) -> Self {
         Self {
@@ -193,7 +212,10 @@ impl Axio {
         Picker {
             worktrees: true,
             removal,
-            loading: Some(token),
+            rows: Rows {
+                loading: Some(token),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }

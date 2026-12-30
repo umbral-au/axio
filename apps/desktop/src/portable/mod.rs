@@ -80,6 +80,7 @@ pub struct Editor {
 impl Editor {
     pub fn new(window: &mut Window, cx: &mut App) -> Self {
         let raw = Rc::new(RefCell::new(Document::default()));
+        raw.borrow_mut().name = "Draft";
         let state = Rc::new(State::default());
         let view = Pane::new(raw.clone(), state.clone(), window, cx);
         Self {
@@ -276,11 +277,18 @@ impl Editor {
         }
     }
     pub fn review(&self, review: crate::project::Review, cx: &mut App) {
-        self.set(&review.text, 2, 0, "", cx);
+        self.set(&review.text, (2, "Review edits"), 0, "", cx);
         self.raw.borrow_mut().review_marks = review.marks;
     }
-    pub fn set(&self, text: &str, mode: i32, cursor: usize, key: &str, _: &mut App) {
-        self.raw.borrow_mut().load(key, mode, text, cursor);
+    pub fn set(
+        &self,
+        text: &str,
+        field: (i32, &'static str),
+        cursor: usize,
+        key: &str,
+        _: &mut App,
+    ) {
+        self.raw.borrow_mut().load(key, field, text, cursor);
     }
     pub fn forget(&self, key: &str) {
         self.raw.borrow_mut().forget(key)
@@ -305,7 +313,10 @@ impl Transcript {
         let Editor {
             view, raw, state, ..
         } = Editor::new(window, cx);
-        raw.borrow_mut().mode = 13;
+        {
+            let mut d = raw.borrow_mut();
+            (d.mode, d.name) = (13, "Conversation");
+        }
         Self {
             view,
             raw,

@@ -335,7 +335,7 @@ class Pricing(unittest.TestCase):
         self.assertRegex(text, rf'const GO_MODELS: .*"{re.escape(live.GO.model)}"')
 
     def test_the_default_models_have_a_bound_in_the_bundled_catalogue(self):
-        models = live.load_catalogue(live.ROOT / "crates/axio-runtime/src/models/catalogue.json")
+        models = live.load_catalogue(live.ROOT / "crates/axio-models/src/models/catalogue.json")
         for provider in live.PROVIDERS.values():
             model = live.find(models, provider.name, provider.model)
             self.assertIsNotNone(model, provider.model)

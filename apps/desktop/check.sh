@@ -127,6 +127,9 @@ test_workspace() {
     # The skipped test needs a speech model, which no check downloads.
     check cargo test --no-fail-fast --locked --offline --workspace -- --include-ignored \
         --exact --skip a_short_hold_without_speech_gives_no_words
+    # The app shares these with the command, whose check uses another compiler.
+    # They need nothing of the speech engine, so it isn't built again.
+    check cargo test --no-fail-fast --locked --offline -p axio-files -p axio-git -p axio-protocol
 }
 # The window trials are linted here, where the dependencies are checked anyway.
 lint --features window-trial
@@ -173,6 +176,7 @@ check appkit TextViewReview
 check appkit TranscriptView
 # Only the Mac app is released, so only its dependencies need licences.
 check python3 -B ../../scripts/notices.py axio-desktop axio >/dev/null
+check python3 -B ../../.github/ci/shipped.py axio-desktop
 ./build.sh
 export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"

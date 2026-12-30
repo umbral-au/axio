@@ -55,6 +55,23 @@ pub struct IndexTarget {
     pub action: stage::Action,
 }
 
+#[cfg(test)]
+impl IndexTarget {
+    pub fn sample() -> Self {
+        Self {
+            target: Target {
+                owner: 1,
+                root: "tide".into(),
+                scope: Scope::All,
+                branch: String::new(),
+                base: String::new(),
+                files: vec![],
+            },
+            action: stage::Action::Stage,
+        }
+    }
+}
+
 impl IndexTarget {
     pub fn label(&self) -> &'static str {
         match self.action {

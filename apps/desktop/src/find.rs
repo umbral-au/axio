@@ -260,7 +260,7 @@ impl Axio {
                 return;
             };
             self.find_box
-                .set(query, 6, query.encode_utf16().count(), "", cx);
+                .set(query, (6, "Find"), query.encode_utf16().count(), "", cx);
         }
         let opening =
             replace || use_selection || matches!(cmd, Command::ShowFind | Command::FindOutput);
@@ -292,7 +292,13 @@ impl Axio {
                     .as_ref()
                     .filter(|(last, _)| last == &query)
                     .map_or("", |(_, value)| value.as_str());
-                field.set(value, 11, value.encode_utf16().count(), "", cx);
+                field.set(
+                    value,
+                    (11, "Replace with"),
+                    value.encode_utf16().count(),
+                    "",
+                    cx,
+                );
                 self.find = Some(Surface::Document);
                 self.replacement = Some(field);
             }
@@ -310,7 +316,7 @@ impl Axio {
             }
             #[cfg(axio_appkit)]
             reader.view.reserve_action::<CloseFind>();
-            reader.set(&text, 9, usize::MAX, "", cx);
+            reader.set(&text, (9, "Terminal output"), usize::MAX, "", cx);
             self.output = Some(reader);
             self.find = Some(Surface::Terminal);
         } else if self.find.is_none()

@@ -131,8 +131,9 @@ EVERYTHING = {"engine", "desktop", "variants", "mac", "windows"}
 # change to them waits for the merge to see that variant.
 MOSTLY_BOTH = {f"apps/desktop/{name}.rs" for name in (
     "src/drafts/preferences", "src/keys", "src/main", "src/picker", "src/picker/models",
-    "src/picker/paths", "src/project", "src/transcript", "src/ui", "src/work", "src/work/queue",
-    "src/workspace", "tests/window/trial")}
+    "src/picker/paths", "src/project", "src/rules", "src/transcript", "src/ui", "src/work",
+    "src/work/queue", "src/workspace", "tests/tables/commands", "tests/tables/compare",
+    "tests/tables/keys", "tests/tables/labels", "tests/window/trial")}
 
 
 def repository():
@@ -267,7 +268,7 @@ class AreaTests(unittest.TestCase):
         for path in (
             "crates/axio-protocol/src/token.rs",
             "crates/axio-runtime/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
-            "apps/desktop/src/api_key.rs", "crates/axio-runtime/src/process/unix.rs",
+            "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",
             ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
             "apps/desktop/build.sh", "apps/desktop/build.rs", "apps/desktop/check.sh",
@@ -292,7 +293,7 @@ class AreaTests(unittest.TestCase):
 
     def test_tests_of_risky_code_do_not_need_a_mac(self):
         # Also where they have code for the Mac, as the test with Git shows.
-        for path in ("crates/axio-runtime/src/process/unix/tests.rs", "apps/desktop/src/terminal/tests.rs",
+        for path in ("crates/axio-io/src/process/unix/tests.rs", "apps/desktop/src/terminal/tests.rs",
                      "scripts/test_release.py", "apps/cli/tests/cli/agent.rs"):
             with self.subTest(path=path):
                 self.assertNotIn("mac", self.areas(path))

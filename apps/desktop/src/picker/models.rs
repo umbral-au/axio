@@ -72,7 +72,10 @@ impl Picker {
             choosing: Some(List::Models),
             listed: entries.len(),
             catalogue: Some(list),
-            entries,
+            rows: Rows {
+                entries,
+                ..Default::default()
+            },
             ..Default::default()
         };
         picker.search("");
@@ -101,7 +104,10 @@ impl Picker {
         }));
         let mut picker = Self {
             choosing: Some(List::Levels),
-            entries,
+            rows: Rows {
+                entries,
+                ..Default::default()
+            },
             ..Default::default()
         };
         picker.search("");
@@ -114,7 +120,7 @@ impl Picker {
             return;
         };
         let before = self.entries.len();
-        self.entries.truncate(self.listed);
+        self.rows.entries.truncate(self.listed);
         if let Some(spec) = list.typed(query) {
             self.entries.push(entry(
                 spec.clone(),
@@ -316,7 +322,7 @@ impl Axio {
             if list.undecided(choice) {
                 let picker = Picker::models(Arc::new(list), choice);
                 app.tell("Choose a model for this chat. Nothing was sent, and your draft is still here.");
-                return app.show_choice(picker, "", 22, window, cx);
+                return app.show_choice(picker, "", (22, "Search choices for this chat"), window, cx);
             }
             let plan = (list.plan(choice))
                 .and_then(|plan| plan.with(message.pictures.len()))
@@ -402,7 +408,13 @@ impl Axio {
                 if let Some(said) = said {
                     app.tell(said);
                 }
-                return app.show_choice(picker, "", 22, window, cx);
+                return app.show_choice(
+                    picker,
+                    "",
+                    (22, "Search choices for this chat"),
+                    window,
+                    cx,
+                );
             }
             let picker = match list.levels(&choice) {
                 Some([]) => return app.tell("This model has no reasoning levels."),
@@ -413,7 +425,7 @@ impl Axio {
                     );
                 }
             };
-            app.show_choice(picker, "", 22, window, cx);
+            app.show_choice(picker, "", (22, "Search choices for this chat"), window, cx);
         });
     }
 
@@ -421,14 +433,14 @@ impl Axio {
         &mut self,
         mut picker: Picker,
         text: &str,
-        mode: i32,
+        field: (i32, &'static str),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         picker.restore = window.focused(cx);
         self.picker = Some(picker);
         self.field
-            .set(text, mode, text.encode_utf16().count(), "", cx);
+            .set(text, field, text.encode_utf16().count(), "", cx);
         window.focus(&self.field.view.focus_handle(cx), cx);
         // The native field attaches on the next frame.
         let this = cx.weak_entity();
