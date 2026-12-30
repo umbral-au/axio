@@ -161,7 +161,10 @@ not approved, ask before changing the list in
 Dependabot proposes updates once a week, for the engine and for Desktop
 in pull requests of their own. An update can bring packages that were not
 there before. Look for new names in the lockfile and get approval for
-them as for any other new package.
+them as for any other new package. Dependabot waits until a version is a
+week old, except for security updates, but may miss one that another
+package brings along. So look up the dates of all new versions, and merge
+once each is at least a week old.
 
 `just check` runs the formatting, lint and test commands from CI in
 order, with the pinned toolchain, and stops at the first failure:
