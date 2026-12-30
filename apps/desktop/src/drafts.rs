@@ -6,7 +6,8 @@ use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
 use crate::storage::{
-    Batch, DRAFT_FILE, Draft, Excluded, Location, MAX_DISK, Store, TTL, apart, session_key,
+    Batch, CHAT_FILE, DRAFT_FILE, Draft, Excluded, Location, MAX_DISK, Store, TTL, apart,
+    session_key,
 };
 pub(crate) use crate::storage::{
     Keep, Layout, Left, MAX_BYTES, MAX_COUNT, Panes, Place, Row, dictionary, notifications, now,
@@ -24,7 +25,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 mod chats;
-pub use chats::Organization;
+pub(crate) use chats::Organization;
 mod capture;
 mod controls;
 mod forget;
@@ -47,8 +48,6 @@ pub(crate) mod tests;
 pub fn unsealed(raw: Vec<u8>) -> Vec<u8> {
     crate::storage::windows::protect(raw.clone(), false).unwrap_or(raw)
 }
-
-const CHAT_FILE: Location = Location("desktop/chats", "chats.json");
 
 pub struct Recovery {
     store: Arc<Mutex<Store>>,
