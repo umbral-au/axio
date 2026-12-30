@@ -2,7 +2,7 @@
 use super::accessible;
 use super::{
     AnyWindowHandle, AsyncApp, Axio, Command, EntityInputHandler, WindowHandle, editor,
-    interaction, list_key, pump_until, px, scripted_review,
+    interaction, list_key, pump_until, px, scripted_review, settings_page,
 };
 use crate::find;
 use crate::{activity, changes, chats, files, prompt, terminal, turns};
@@ -416,33 +416,54 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.text_size.percent(), 110);
         })
         .unwrap();
-    key(cx, "enter");
+    list_key(handle, cx, "enter");
+    interaction::draw(handle, cx);
     handle
-        .read_with(cx, |app, _| {
-            assert!(app.picker.is_none());
-            assert_eq!(app.text_size.percent(), 120);
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open());
+            assert_eq!(app.settings_page().unwrap().section, "Look");
+            assert!(
+                app.page
+                    .as_ref()
+                    .unwrap()
+                    .list
+                    .focused_index(w, cx)
+                    .is_some()
+            );
+            assert_eq!(app.text_size.percent(), 110, "visiting must not resize");
         })
         .unwrap();
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.text_size.percent(), 120))
+        .unwrap();
+    key(cx, "escape");
     key(cx, actual);
     key(cx, crate::keys::hint("cmd-,", "ctrl-,"));
     key(cx, smaller);
     handle
         .read_with(cx, |app, _| {
-            let settings = app.picker.as_ref().unwrap();
-            assert!(settings.entries.iter().any(|e| e.label.contains("90%")));
+            let rows = app.setting_sections().into_iter().flat_map(|s| s.rows);
+            assert!(app.settings_open());
+            assert!(
+                rows.filter(|r| matches!(r.command, Command::DefaultText))
+                    .any(|r| r.value == "90%")
+            );
         })
         .unwrap();
     key(cx, actual);
     handle
         .update(cx, |app, _, _| {
-            let settings = app.picker.as_ref().unwrap();
+            let rows: Vec<_> = app
+                .setting_sections()
+                .into_iter()
+                .flat_map(|s| s.rows)
+                .collect();
             assert!(
-                settings
-                    .entries
-                    .iter()
+                rows.iter()
                     .any(|e| matches!(e.command, Command::Prompt(prompt::Command::DraftRecovery)))
             );
-            assert!(!settings.entries.iter().any(|e| matches!(
+            assert!(!rows.iter().any(|e| matches!(
                 e.command,
                 Command::Chats(chats::Command::RemoveProject) | Command::Turns(turns::Command::Ask)
             )));
@@ -450,78 +471,42 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.layout.terminal_height = Some(px(170.));
         })
         .unwrap();
-    handle
-        .update(cx, |app, w, cx| {
-            app.field
-                .set("background reviews", (15, "Search settings"), 18, "", cx);
-            app.update_picker(0, w, cx);
-        })
-        .unwrap();
-    for off in [true, false] {
-        key(cx, "enter");
-        handle
-            .update(cx, |app, w, cx| {
-                assert_eq!(app.quiet, off);
-                assert!(app.field.focused(w, cx));
-                let picker = app.picker.as_ref().unwrap();
-                assert_eq!(
-                    picker.entries[picker.matches[picker.selected]].hint,
-                    if off { "Off" } else { "On" }
-                );
-            })
-            .unwrap();
+    for query in [
+        "background reviews",
+        #[cfg(unix)]
+        "startup files",
+        "Wrap editor",
+    ] {
+        settings_page::search(handle, cx, query);
+        for off in [true, false] {
+            list_key(handle, cx, "enter");
+            handle
+                .update(cx, |app, w, cx| {
+                    let stored = match query {
+                        "background reviews" => app.quiet,
+                        #[cfg(unix)]
+                        "startup files" => app.bare_shell,
+                        _ => app.unwrapped,
+                    };
+                    assert_eq!(stored, off);
+                    assert_eq!(
+                        settings_page::value(app, query),
+                        if off { "Off" } else { "On" }
+                    );
+                    assert!(
+                        app.page
+                            .as_ref()
+                            .unwrap()
+                            .list
+                            .focused_index(w, cx)
+                            .is_some()
+                    );
+                })
+                .unwrap();
+        }
     }
-    #[cfg(unix)]
-    for off in [true, false] {
-        handle
-            .update(cx, |app, w, cx| {
-                app.field
-                    .set("startup files", (15, "Search settings"), 13, "", cx);
-                app.update_picker(0, w, cx);
-            })
-            .unwrap();
-        key(cx, "enter");
-        handle
-            .read_with(cx, |app, _| {
-                assert_eq!(app.bare_shell, off);
-                let picker = app.picker.as_ref().unwrap();
-                assert_eq!(
-                    picker.entries[picker.matches[picker.selected]].hint,
-                    if off { "Off" } else { "On" }
-                );
-            })
-            .unwrap();
-    }
-    handle
-        .update(cx, |app, w, cx| {
-            app.field
-                .set("Wrap editor", (15, "Search settings"), 11, "", cx);
-            app.update_picker(0, w, cx);
-        })
-        .unwrap();
-    for off in [true, false] {
-        key(cx, "enter");
-        handle
-            .update(cx, |app, w, cx| {
-                assert_eq!(app.unwrapped, off);
-                assert!(app.field.focused(w, cx));
-                assert_eq!(app.field.text(), "Wrap editor");
-                let picker = app.picker.as_ref().unwrap();
-                assert_eq!(
-                    picker.entries[picker.matches[picker.selected]].hint,
-                    if off { "Off" } else { "On" }
-                );
-            })
-            .unwrap();
-    }
-    handle
-        .update(cx, |app, w, cx| {
-            app.field
-                .set("Keyboard shortcuts", (15, "Search settings"), 18, "", cx);
-            app.update_picker(0, w, cx);
-        })
-        .unwrap();
-    key(cx, "enter");
+    settings_page::search(handle, cx, "Keyboard shortcuts");
+    list_key(handle, cx, "enter");
     handle
         .update(cx, |app, w, cx| {
             assert!(lists_shortcuts(app) && app.field.focused(w, cx));
@@ -539,6 +524,12 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, "enter");
     handle
         .read_with(cx, |app, _| assert!(lists_shortcuts(app)))
+        .unwrap();
+    key(cx, "escape");
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(settings_page::value(app, "Keyboard shortcuts"), "View");
+        })
         .unwrap();
     key(cx, "escape");
     handle
@@ -1373,30 +1364,7 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
     };
     check_focus(cx, "");
-    // Opening Commands over a changed Settings page must keep the file
-    // selected before both, even when a different file is open.
-    key(cx, "end");
-    let chosen = handle
-        .update(cx, |app, w, cx| {
-            let row = app.focused_row(w, cx).unwrap();
-            assert!(!row.1);
-            assert_ne!(app.project().active.as_ref(), Some(&row.0));
-            row
-        })
-        .unwrap();
-    key(cx, crate::keys::hint("cmd-,", "ctrl-,"));
-    key(cx, crate::keys::hint("cmd-=", "ctrl-="));
-    key(cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
-    handle
-        .update(cx, |app, w, cx| {
-            assert_eq!(app.focused_row(w, cx).as_ref(), Some(&chosen));
-            app.act(Command::Files(files::Command::Move), w, cx);
-            assert_eq!(app.field.text(), chosen.0);
-        })
-        .unwrap();
-    draw(cx);
-    key(cx, "escape");
-    key(cx, crate::keys::hint("cmd-0", "ctrl-0"));
+    settings_page::selected_file(handle, cx);
     check_focus(cx, "");
     key(cx, "home");
     key(cx, crate::keys::hint("cmd-alt-n", "ctrl-alt-n"));
@@ -1946,6 +1914,8 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
     };
+    settings_page::round_trip(handle, cx);
+    unchanged(cx);
     // The keys that open it, and each that closes it.
     let toggle = crate::keys::hint("cmd-shift-a", "ctrl-shift-a");
     for close in ["escape", toggle, crate::keys::hint("cmd-w", "ctrl-w")] {

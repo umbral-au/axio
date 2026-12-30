@@ -651,7 +651,10 @@ impl Axio {
     fn free(&self, window: &Window) -> bool {
         let text = self.field.text();
         let types = self.picker.as_ref().is_some_and(|p| p.holds(&text))
-            || (self.input.is_some() && !text.is_empty());
+            || (self.input.is_some() && !text.is_empty())
+            || self
+                .settings_page()
+                .is_some_and(|s| !s.search.text().is_empty());
         !types
             && !self.speaks()
             && self.find.surface.is_none()

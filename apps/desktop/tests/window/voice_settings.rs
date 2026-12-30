@@ -76,13 +76,16 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
     list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
     handle
         .update(cx, |app, w, cx| {
-            let settings = app.picker.as_ref().unwrap();
-            assert!(app.settings_open() && app.field.focused(w, cx));
+            let settings = app.settings_page().unwrap();
+            assert!(app.settings_open() && settings.search.focused(w, cx));
             assert!(
-                !settings.entries.iter().any(|e| matches!(
-                    e.command,
-                    Command::Voice(voice::Command::ToggleInterruption)
-                )),
+                !app.setting_sections()
+                    .into_iter()
+                    .flat_map(|s| s.rows)
+                    .any(|e| matches!(
+                        e.command,
+                        Command::Voice(voice::Command::ToggleInterruption)
+                    )),
                 "a generated conversation has no interruption input"
             );
         })
@@ -91,22 +94,20 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
         ("Spoken reply length", "Short", "Standard"),
         ("Spoken replies", "Muted", "On"),
     ] {
-        handle
-            .update(cx, |app, w, cx| {
-                app.field
-                    .set(query, (15, "Search settings"), query.len(), "", cx);
-                app.update_picker(0, w, cx);
-                assert_eq!(app.picker.as_ref().unwrap().total, 1);
-            })
-            .unwrap();
+        super::settings_page::search(handle, cx, query);
         for (on, expected) in [(true, enabled), (false, disabled)] {
             list_key(handle, cx, "enter");
             handle
                 .update(cx, |app, w, cx| {
-                    let list = app.picker.as_ref().unwrap();
-                    assert!(app.field.focused(w, cx));
-                    assert_eq!(app.field.text(), query);
-                    assert_eq!(list.entries[list.matches[list.selected]].hint, expected);
+                    assert!(
+                        app.page
+                            .as_ref()
+                            .unwrap()
+                            .list
+                            .focused_index(w, cx)
+                            .is_some()
+                    );
+                    assert_eq!(super::settings_page::value(app, query), expected);
                     assert_eq!(
                         if query == "Spoken replies" {
                             app.replies.muted
@@ -123,7 +124,7 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
     }
     list_key(handle, cx, "escape");
     handle
-        .read_with(cx, |app, _| assert!(app.picker.is_none()))
+        .read_with(cx, |app, _| assert!(!app.covered()))
         .unwrap();
     handle
         .update(cx, |app, w, cx| {

@@ -536,18 +536,32 @@ impl Axio {
                 Command::Changes(changes::Command::Lines),
             ));
         }
-        for section in self.setting_sections() {
+        rows.link_settings(self.setting_sections());
+        rows.add_places(&self.projects, &self.recent);
+        rows
+    }
+}
+
+impl Rows {
+    pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
+        // Keep existing shortcuts and aliases in their usual places, but
+        // remove a link when its setting is unavailable (e.g. at 150%).
+        self.entries.retain(|entry| match &entry.command {
+            Command::Settings(settings::Command::Visit(name)) => sections
+                .iter()
+                .any(|s| s.rows.iter().any(|r| r.matches_link(name))),
+            _ => true,
+        });
+        for section in sections {
             for setting in section.rows {
-                if rows.entries.iter().any(|e| e.label == setting.label) {
+                if self.entries.iter().any(|e| e.label == setting.label) {
                     continue;
                 }
                 let cmd = visit(&setting.label);
-                rows.entries
+                self.entries
                     .push(Entry::new(setting.label, section.title, cmd));
             }
         }
-        rows.add_places(&self.projects, &self.recent);
-        rows
     }
 }
 

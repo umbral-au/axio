@@ -56,7 +56,10 @@ impl SettingsPage {
             items.push(button, active);
         }
         let container = if narrow {
-            parts::segments().flex_wrap().w_full()
+            parts::segments()
+                .flex_wrap()
+                .w_full()
+                .max_h(gpui::relative(0.45))
         } else {
             column()
                 .w(px(180.))
@@ -141,7 +144,10 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
     } else {
         row().gap(px(14.))
     };
-    column()
+    let control = column();
+    #[cfg(feature = "navigation-trial")]
+    let control = control.on_children_prepainted(runner::watch(setting.id().into()));
+    control
         .id(setting.id())
         .role(Role::Button)
         .aria_label(setting.spoken())
@@ -165,6 +171,13 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 .child(words)
                 .child(value),
         )
+        // Holding Return while leaving search or Commands cannot press
+        // the button that has just taken the keyboard.
+        .capture_key_down(|event, window, _| {
+            if event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                window.prevent_default();
+            }
+        })
         .on_click(
             cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
                 if event.click_count() > 1 || !app.settings_open() || app.decision_pending(window) {

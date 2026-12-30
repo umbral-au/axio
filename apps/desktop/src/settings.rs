@@ -4,6 +4,7 @@ pub mod api_key;
 mod list;
 mod page;
 mod view;
+pub(crate) use list::Section;
 pub(crate) use page::SettingsPage;
 
 actions!(axio, [FocusSettingsResults]);

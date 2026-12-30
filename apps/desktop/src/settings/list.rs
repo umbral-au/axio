@@ -37,6 +37,10 @@ impl Row {
         format!("setting-{name}")
     }
 
+    pub fn matches_link(&self, name: &str) -> bool {
+        self.label == name || (name == "Toggle sidebar" && matches!(self.command, Command::Sidebar))
+    }
+
     pub fn spoken(&self) -> String {
         format!("{}. {} {}", self.label, self.note, self.value)
     }
@@ -63,7 +67,7 @@ impl Section {
         }
     }
 
-    fn add(&mut self, label: &str, note: &'static str, value: &str, command: Command) {
+    pub(crate) fn add(&mut self, label: &str, note: &'static str, value: &str, command: Command) {
         self.rows.push(Row {
             label: label.into(),
             note,
@@ -127,6 +131,51 @@ impl Section {
         }
     }
 
+    fn text_size(&mut self, percent: u8) {
+        let size = format!("{}%", percent);
+        if percent < 150 {
+            self.add(
+                "Larger text",
+                "Increase text size throughout this window.",
+                &size,
+                Command::LargerText,
+            );
+        }
+        if percent > 85 {
+            self.add(
+                "Smaller text",
+                "Decrease text size throughout this window.",
+                &size,
+                Command::SmallerText,
+            );
+        }
+        self.add(
+            "Actual size (100%)",
+            "Return text to its original size.",
+            &size,
+            Command::DefaultText,
+        );
+    }
+
+    fn preferences(&mut self) {
+        self.add(
+            if cfg!(feature = "voice-local") {
+                "Save window, editor and voice preferences"
+            } else {
+                "Save window, editor and dictation preferences"
+            },
+            "Use these preferences when you open a new window.",
+            "New windows",
+            Command::Settings(settings::Command::SavePreferences),
+        );
+        self.add(
+            "Clear saved preferences",
+            "Forget saved preferences, the last model and notification choices.",
+            "New windows",
+            Command::Settings(settings::Command::ClearPreferences),
+        );
+    }
+
     fn accounts(&mut self, attempt: Option<&sign_in::Attempt>) {
         // The dialogs alone ask the bundled tool about credentials.
         let state = match attempt {
@@ -169,7 +218,16 @@ impl Axio {
             return;
         }
         let chat = self.project().chat();
-        section.scope = Some(format!("In this chat: {}", chat.label()));
+        // An unnamed draft can contain private text. Keep it out of headings.
+        let title = if chat.title.is_empty()
+            && chat.custom_title.is_empty()
+            && chat.agent.history.is_empty()
+        {
+            "New chat".to_owned()
+        } else {
+            chat.label()
+        };
+        section.scope = Some(format!("In this chat: {title}"));
         section.chat(&chat.agent, work::scripted());
     }
 
@@ -181,29 +239,7 @@ impl Axio {
             on(!self.unwrapped),
             Command::Files(files::Command::ToggleWrap),
         );
-        let size = format!("{}%", panes.text_size.percent());
-        if panes.text_size.percent() < 150 {
-            section.add(
-                "Larger text",
-                "Increase text size throughout this window.",
-                &size,
-                Command::LargerText,
-            );
-        }
-        if panes.text_size.percent() > 85 {
-            section.add(
-                "Smaller text",
-                "Decrease text size throughout this window.",
-                &size,
-                Command::SmallerText,
-            );
-        }
-        section.add(
-            "Actual size (100%)",
-            "Return text to its original size.",
-            &size,
-            Command::DefaultText,
-        );
+        section.text_size(panes.text_size.percent());
         section.add(
             if panes.visible {
                 "Hide sidebar"
@@ -324,7 +360,7 @@ impl Axio {
             );
             section.add(
                 "Spoken reply length",
-                "Choose short or standard spoken replies.",
+                "Choose how much of each reply to read aloud.",
                 if self.replies.short {
                     "Short"
                 } else {
@@ -463,22 +499,7 @@ impl Axio {
             "View",
             Command::Shortcuts,
         );
-        section.add(
-            if cfg!(feature = "voice-local") {
-                "Save window, editor and voice preferences"
-            } else {
-                "Save window, editor and dictation preferences"
-            },
-            "Use these preferences when you open a new window.",
-            "New windows",
-            Command::Settings(settings::Command::SavePreferences),
-        );
-        section.add(
-            "Clear saved preferences",
-            "Forget saved preferences, the last model and notification choices.",
-            "New windows",
-            Command::Settings(settings::Command::ClearPreferences),
-        );
+        section.preferences();
         section.add(
             "Open where I left off…",
             "Choose whether to reopen your projects and chats on launch.",

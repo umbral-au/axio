@@ -65,3 +65,56 @@ fn chat_settings_show_the_chats_own_choices_and_match_across_sections() {
     assert_eq!(limited.rows.len(), 1);
     assert_eq!(limited.rows[0].value, "Work without asking");
 }
+
+#[test]
+fn saving_and_clearing_keep_their_own_commands() {
+    let mut general = Section::new("General");
+    general.preferences();
+    let [save, clear] = general.rows.as_slice() else {
+        panic!("expected one save and one clear action");
+    };
+    assert!(save.label.starts_with("Save window, editor and "));
+    assert!(matches!(
+        save.command,
+        Command::Settings(settings::Command::SavePreferences)
+    ));
+    assert_eq!(clear.label, "Clear saved preferences");
+    assert!(matches!(
+        clear.command,
+        Command::Settings(settings::Command::ClearPreferences)
+    ));
+}
+
+#[test]
+fn the_access_row_still_opens_the_question_even_in_a_scripted_chat() {
+    for scripted in [false, true] {
+        let mut section = Section::new("Chat");
+        section.chat(&agent::Agent::default(), scripted);
+        let matches = section.results("", "what this chat may do");
+        assert_eq!(matches.len(), 1);
+        assert!(matches!(
+            matches[0].command,
+            Command::Turns(turns::Command::Access)
+        ));
+        assert_eq!(matches[0].value, "Asks when you send");
+    }
+}
+
+#[test]
+fn zoom_limits_never_leave_a_link_to_a_missing_setting() {
+    for (size, missing) in [(85, "Smaller text"), (150, "Larger text")] {
+        let mut section = Section::new("Look");
+        section.text_size(size);
+        assert!(section.rows.iter().all(|row| row.label != missing));
+        assert_eq!(section.rows.len(), 2);
+        assert!(
+            section
+                .rows
+                .iter()
+                .all(|row| row.value == format!("{size}%"))
+        );
+        let mut commands = picker::Picker::commands(true);
+        commands.rows.link_settings(vec![section]);
+        assert!(!commands.entries.iter().any(|entry| entry.label == missing));
+    }
+}

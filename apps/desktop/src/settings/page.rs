@@ -29,8 +29,13 @@ impl SettingsPage {
             loop {
                 let edited = changes.next().await;
                 if this
-                    .update_in(cx, |app, _, cx| {
-                        if edited && let Some(open) = &app.page {
+                    .update_in(cx, |app, window, cx| {
+                        if edited
+                            && app
+                                .settings_page()
+                                .is_some_and(|s| s.search.focused(window, cx))
+                            && let Some(open) = &app.page
+                        {
                             open.list.scroll.set_offset(Default::default());
                         }
                         cx.notify();
@@ -155,10 +160,7 @@ impl Axio {
             return;
         }
         for section in self.setting_sections() {
-            if let Some(row) = section.rows.iter().find(|r| {
-                r.label == name
-                    || (name == "Toggle sidebar" && matches!(r.command, crate::Command::Sidebar))
-            }) {
+            if let Some(row) = section.rows.iter().find(|r| r.matches_link(name)) {
                 self.choose_section(section.title, window, cx);
                 if let Some(open) = &self.page {
                     open.list.focus_row(row.id());
@@ -191,11 +193,44 @@ impl Axio {
     }
 
     pub(super) fn focus_settings_results(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(open) = &self.page
-            && self.settings_open()
+        let Some(Open {
+            page: Page::Settings(state),
+            list,
+            ..
+        }) = &self.page
+        else {
+            return;
+        };
+        if self.picker.is_some() {
+            return;
+        }
+        let query = state.search.text();
+        if let Some(id) = self
+            .setting_sections()
+            .iter()
+            .find_map(|s| s.results(state.section, &query).first().map(|row| row.id()))
         {
-            window.focus(&open.list.focus, cx);
+            list.focus_row(id);
+            window.focus(&list.focus, cx);
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_counts_and_the_presence_of_a_command_are_shown() {
+        let mut setup = drafts::setup::Setup::default();
+        assert_eq!(setup_value(&setup), "None");
+        setup.command = "echo tide".into();
+        assert_eq!(setup_value(&setup), "Command");
+        setup.files.push("island.txt".into());
+        assert_eq!(setup_value(&setup), "1 file + command");
+        setup.files.push("reef.txt".into());
+        setup.command.clear();
+        assert_eq!(setup_value(&setup), "2 files");
     }
 }

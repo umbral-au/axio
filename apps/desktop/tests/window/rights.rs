@@ -78,25 +78,51 @@ fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-// A shortcut takes the press that opens the question, so nothing in the window
-// sees it, and the key stays down.
+// Return moves from search to the setting. Hold it down through a click
+// that opens the question, so its eventual release cannot answer it.
 fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             focus_prompt(app, w, cx);
             app.act(Command::Settings(settings::Command::Open), w, cx);
-            app.field
-                .set("what this chat may do", (8, "Search commands"), 21, "", cx);
-            app.update_picker(0, w, cx);
-            assert_eq!(app.picker.as_ref().unwrap().total, 1);
+            let search = &app.settings_page().unwrap().search;
+            let query = "what this chat may do";
+            search.set(query, (15, "Search settings"), query.len(), "", cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    // A repeat that follows the keyboard to the result cannot choose it.
+    down(handle, cx, "enter", false);
+    draw(handle, cx);
+    down(handle, cx, "enter", true);
+    up(handle, cx, "enter");
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open() && !app.confirming);
+            app.act(Command::Settings(settings::Command::Open), w, cx);
         })
         .unwrap();
     draw(handle, cx);
     down(handle, cx, "enter", false);
     draw(handle, cx);
     handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                app.page
+                    .as_ref()
+                    .unwrap()
+                    .list
+                    .focused_index(w, cx)
+                    .is_some()
+            );
+            assert!(!app.confirming);
+        })
+        .unwrap();
+    super::clicks::press(handle, cx, "setting-What this chat may do…");
+    handle
         .update(cx, |app, w, _| {
-            assert!(app.picker.is_none(), "Return chose nothing");
+            assert!(!app.covered(), "the setting is still open");
             assert!(app.confirming && w.has_active_prompt(), "nothing was asked");
         })
         .unwrap();

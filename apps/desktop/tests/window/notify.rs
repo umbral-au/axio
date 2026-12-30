@@ -19,7 +19,22 @@ const WORK: &str = "Fix the tide table";
 type Does = fn(&mut Axio, &mut Window, &mut Context<Axio>);
 type Busy = (&'static str, Does, fn(&Axio) -> bool, Does);
 // What a click must not end: how it begins, whether it goes on, how it ends.
-const BUSY: [Busy; 3] = [
+const BUSY: [Busy; 4] = [
+    (
+        "searching settings",
+        |app, w, cx| {
+            app.act(Command::Settings(crate::settings::Command::Open), w, cx);
+            app.settings_page()
+                .unwrap()
+                .search
+                .set("tide", (15, "Search settings"), 4, "", cx);
+        },
+        |app| {
+            app.settings_page()
+                .is_some_and(|s| s.search.text() == "tide")
+        },
+        |app, w, cx| app.act(Command::Close, w, cx),
+    ),
     (
         "typing in a list",
         |app, w, cx| {
@@ -152,10 +167,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         Command::Activity(activity::Command::ChooseNotifications),
     );
     let rows = |app: &Axio| -> Vec<(String, String)> {
-        let picker = app.picker.as_ref().unwrap();
-        let rows = picker.matches.iter().map(|i| &picker.entries[*i]);
-        rows.filter(|row| row.label.starts_with("Tell me when"))
-            .map(|row| (row.label.clone(), row.hint.to_string()))
+        let title = app.settings_page().unwrap().section;
+        assert_eq!(title, "Notifications");
+        app.setting_sections()
+            .into_iter()
+            .filter(|s| s.title == title)
+            .flat_map(|s| s.rows)
+            .filter(|row| row.label.starts_with("Tell me when"))
+            .map(|row| (row.label, row.value))
             .collect()
     };
     handle
@@ -200,7 +219,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(log(handle, cx), ["look", "ask", "settings"]);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Dismiss, w, cx);
+            app.act(Command::Close, w, cx);
             app.tell_me.system.finds.set(Permission::Allowed);
             app.back_from_another_app(w, cx);
             assert_eq!(app.tell_me.hint(Kind::Needs), "On");

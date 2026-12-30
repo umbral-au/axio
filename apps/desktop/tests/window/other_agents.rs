@@ -161,8 +161,15 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     assert_eq!(turn.answer(1), Some(json!({"request":1,"allow":true})));
 
     // The agent takes a question back while the button is down.
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
     turn.says(ask(2, "make low"));
     asks(handle, cx).await;
+    still_searching(handle, cx);
+    assert_eq!(turn.answer(2), None);
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
+    click(cx);
+    assert_eq!(turn.answer(2), None, "the time behind Settings counted");
     ready(handle, cx).await;
     press_approve(handle, cx, true, 1);
     turn.says(json!({"type":"request.withdrawn","request":2}));
@@ -282,6 +289,17 @@ fn press_again(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: gpui::ElementI
     draw(handle, cx);
 }
 
+fn still_searching(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open());
+            assert!(app.settings_page().unwrap().search.focused(w, cx));
+            assert!(!app.shows_chat(w));
+        })
+        .unwrap();
+}
+
 // Two questions with choices and words of the user's own.
 async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
     let id = |name: &str, run: u64, at: usize| {
@@ -293,6 +311,7 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
             app.editor.raw.borrow_mut().insert("a later thought");
         })
         .unwrap();
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
     turn.says(json!({"type":"desktop.question","request":6,"questions":[
         {"text":"Which table should stay?","free":true,"options":[
             {"label":"The long one","detail":"It has every harbour"},{"label":"The short one"}]},
@@ -301,6 +320,10 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         app.project().chat().agent.questions().is_some()
     })
     .await;
+    still_searching(handle, cx);
+    assert_eq!(turn.answer(6), None);
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
     let run = handle
         .update(cx, |app, w, cx| {
             assert!(app.editor.focused(w, cx), "the question took the keyboard");
