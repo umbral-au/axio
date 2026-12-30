@@ -820,7 +820,7 @@ impl Picker {
     }
 }
 
-fn rank(path: &str, query: &str) -> Option<u8> {
+pub(crate) fn rank(path: &str, query: &str) -> Option<u8> {
     let file = path.rsplit('/').next()?;
     if query.is_empty() || file == query || path == query {
         Some(0)
