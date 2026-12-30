@@ -1,0 +1,61 @@
+//! Shows a project with its chat and file, and takes back what was typed in both.
+use crate::*;
+
+impl Axio {
+    pub(crate) fn capture(&mut self) {
+        self.capture_prompt();
+        self.capture_layout();
+        self.project_mut().record_visit();
+        if self.project().editing() && !self.project().review {
+            let selection = self.document.location();
+            self.capture_file();
+            self.project_mut().remember_selection(selection);
+        }
+    }
+
+    pub(crate) fn display(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = self.project();
+        self.display_chat(window, cx);
+        if p.editing() {
+            let buf = p.current().unwrap();
+            if let Some(i) = p
+                .tabs
+                .iter()
+                .position(|path| Some(path) == p.active.as_ref())
+            {
+                self.tabs_scroll.scroll_to_item(i);
+            }
+            if p.review {
+                self.document
+                    .review(project::diff(buf.baseline(), &buf.text), cx);
+            } else {
+                let cursor = p
+                    .positions
+                    .get(p.active.as_ref().unwrap())
+                    .copied()
+                    .unwrap_or(0);
+                self.document
+                    .set(&buf.text, (1, "File editor"), cursor, &self.file_key(), cx);
+                // Save All may have written this file while another tab was active.
+                self.sync_saved_file();
+                self.document.wrap(!self.unwrapped);
+            }
+        }
+        self.focus_surface(window, cx);
+        // Native editors may attach on the following frame. Don't take
+        // focus back if a keyboard or pointer action already moved it.
+        let original = window.focused(cx);
+        let this = cx.weak_entity();
+        window.on_next_frame(move |window, cx| {
+            let _ = this.update(cx, |app, cx| {
+                if !app.terminal_focus.is_focused(window)
+                    && original.is_some_and(|focus| focus.is_focused(window))
+                {
+                    app.focus_surface(window, cx);
+                }
+            });
+        });
+        window.set_window_edited(self.projects.iter().any(Project::dirty));
+        cx.notify();
+    }
+}

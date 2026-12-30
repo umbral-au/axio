@@ -467,3 +467,116 @@ impl Axio {
         .detach();
     }
 }
+
+impl Project {
+    pub fn saved_page(&self, query: &str) -> Option<&crate::saved::Page> {
+        if query.is_empty() {
+            self.history.catalog.as_ref()
+        } else {
+            self.history
+                .saved_matches
+                .as_ref()
+                .filter(|(search, _)| search.query == query)
+                .map(|(_, page)| page)
+        }
+    }
+
+    // Only the page of a search for replies has excerpts.
+    pub fn saved_match(&self, id: &str, query: &str) -> Option<&crate::saved::Match> {
+        self.saved_page(query)?.matches.get(id)
+    }
+
+    pub fn message_match(&self, chat: &Chat, query: &str) -> Option<&crate::saved::Match> {
+        self.saved_match(chat.agent.session.as_deref()?, query)
+    }
+
+    // Replies stay searchable only as long as the search that asked for them.
+    pub fn end_message_search(&mut self) {
+        if let Some(cancel) = self.history.message_scan.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.history.loading = false;
+        }
+        self.history.reply_search = false;
+        self.history
+            .saved_matches
+            .take_if(|(search, _)| search.scope == crate::saved::Scope::Messages);
+    }
+
+    pub fn saved_hit(&self, chat: &Chat, query: &str) -> bool {
+        if self.message_match(chat, query).is_some() {
+            return true;
+        }
+        !query.is_empty()
+            && chat.saved_cursor.is_some()
+            && self.saved_page(query).is_some_and(|page| {
+                page.rows
+                    .iter()
+                    .any(|row| Some(&row.id) == chat.agent.session.as_ref())
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replies_match_only_in_results_of_a_search_that_asked_for_them() {
+        use crate::saved::{Page, Search, page};
+        let results = |search: &Search| -> Page {
+            let rows = r#"{"id":"open","first":"Reef","turns":1,"state":"ready","match":{"role":"reply","excerpt":"low tide"}}
+{"id":"other","first":"Boat","turns":1,"state":"ready","match":{"role":"question","excerpt":"Is it low tide?"}}"#;
+            page(rows, 0, Some(search)).unwrap()
+        };
+        let mut p = Project::default();
+        p.chat_mut().title = "Reef".into();
+        p.chat_mut().agent.session = Some("open".into());
+        let mut answer = crate::agent::Answer::default();
+        answer.prompt = "Where?".into();
+        answer.text = "At low tide".into();
+        p.chat_mut().agent.history.push(answer);
+
+        // A question search leaves this window's replies out.
+        let search = Search::questions("low tide");
+        p.history.saved_matches = Some((search.clone(), results(&search)));
+        assert!(p.matching("low tide", false).is_empty());
+        assert!(p.saved_match("other", "low tide").is_none());
+
+        let search = Search::messages("low tide");
+        p.history.saved_matches = Some((search.clone(), results(&search)));
+        assert_eq!(p.matching("Low tide", false), [0]);
+        assert_eq!(
+            p.message_match(p.chat(), "low tide").unwrap().summary(),
+            "Reply: low tide"
+        );
+        let rows = p.visible_saved("low tide", false);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            p.saved_match(&rows[0].id, "low tide").unwrap().summary(),
+            "You: Is it low tide?"
+        );
+        // Another phrase, an empty field and a plain listing show no excerpts.
+        p.history.catalog = Some(
+            page(
+                r#"{"id":"other","first":"Boat","turns":1,"state":"ready"}"#,
+                0,
+                None,
+            )
+            .unwrap(),
+        );
+        for query in ["", "tide", "low tide "] {
+            assert!(p.saved_match("other", query).is_none(), "{query:?}");
+            assert!(p.message_match(p.chat(), query).is_none(), "{query:?}");
+        }
+        assert!(p.matching("tide", false).is_empty());
+
+        p.history.reply_search = true;
+        p.end_message_search();
+        assert!(p.history.saved_matches.is_none() && !p.history.reply_search);
+        assert!(p.matching("low tide", false).is_empty());
+        let search = Search::questions("low tide");
+        p.history.saved_matches = Some((search.clone(), results(&search)));
+        p.end_message_search();
+        assert!(p.history.saved_matches.is_some());
+    }
+}

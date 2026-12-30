@@ -26,7 +26,7 @@ take new disk text automatically. A draft keeps its text and undo stack.
 In review the new disk text becomes the comparison baseline. Save still
 checks the file synchronously before replacing it.
 
-[File commands](../../../apps/desktop/src/project.rs) preflight all edited files in
+[File commands](../../../apps/desktop/src/project/open_files.rs) preflight all edited files in
 the selected project for Save All. Each replacement repeats the single-file
 checks. The batch reports partial success if a later replacement fails.
 Combining changes compares contiguous line intervals against the original
