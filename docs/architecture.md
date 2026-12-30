@@ -50,9 +50,15 @@ hold a credential, and names a text by its exact bytes. It never starts a
 program and doesn't know where Axio keeps its data. Desktop uses it, and
 its tests run with the Rust versions of both workspaces.
 
-[axio-git](../crates/axio-git/src/lib.rs) compares two texts line by line
-and writes the patch that [Changes](#desktop) shows. The limits count steps
-and not time, so the same texts always give the same patch.
+[axio-git](../crates/axio-git/src/lib.rs) reads what changed in a repository:
+files on disk, the index, branches and history. It compares two texts line
+by line and writes the patch that [Changes](#desktop) shows. The limits count
+steps and not time, so the same texts always give the same patch.
+[One file](../crates/axio-git/src/run.rs) starts Git, with an environment of
+its own and within a time and a size. Desktop tells the package where Axio
+keeps its data, so that no list shows it. Desktop also keeps what stages,
+commits or removes something, and every question to the person. The engine
+reads Git for a model in its own way, and the two don't know each other.
 
 ## Desktop
 
@@ -330,7 +336,7 @@ a folder toggle or removing the project cancels delivery of the old
 listing. The tree owns no editor text. A buffer stays accessible even
 if its path no longer appears in the listing.
 
-The read-only [change inspector](../apps/desktop/src/changes.rs) compares stored Git blobs
+The read-only [change inspector](../crates/axio-git/src/changes.rs) compares stored Git blobs
 from HEAD or the index with each other or with files on disk. A
 [branch comparison](../crates/axio-git/src/changes/branches.rs) instead reads
 the tree at the single merge base of HEAD and a chosen local branch.

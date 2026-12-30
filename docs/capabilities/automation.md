@@ -1377,10 +1377,10 @@ permission modes keep working names until the first terminal release.
   opens one long file after another. [Agent tests](../../apps/desktop/src/agent/tests.rs)
   cover blocked steps and [picker tests](../../apps/desktop/src/picker.rs) what
   Commands finds.
-- **Verification for 69.** [Snapshot tests](../../apps/desktop/src/changes.rs)
+- **Verification for 69.** [Snapshot tests](../../crates/axio-git/src/changes.rs)
   cover new, deleted and unindexed files, hidden and withheld ones, a
   repository inside the project, full lists and the same screening as in
-  the untracked view. [Page tests](../../crates/axio-git/src/changes/pages.rs)
+  the untracked view. [Page tests](../../apps/desktop/src/changes/place.rs)
   cover a refresh under an open patch. [Agent tests](../../apps/desktop/src/agent/tests.rs)
   cover which steps count as writes. The
   [window trial](../../apps/desktop/tests/window/changes.rs) runs scripted
@@ -1453,9 +1453,9 @@ permission modes keep working names until the first terminal release.
   compare the counts of files of up to 20,000 lines with Git's and bound
   the steps for texts of 100,000 lines that are hard to compare.
   [Page tests](../../crates/axio-git/src/changes/pages.rs)
-  cover line numbers, page limits, late choices, refreshed and moved
-  files, credentials in either version and the same counts in every view
-  of a long file. The [changes trial](../../apps/desktop/tests/window/changes.rs)
+  cover line numbers, page limits, credentials in either version and the
+  same counts in every view of a long file. [Place tests](../../apps/desktop/src/changes/place.rs)
+  cover late choices and refreshed and moved files. The [changes trial](../../apps/desktop/tests/window/changes.rs)
   opens three small edits in a file of 3,000 lines. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   pages from the keyboard, refreshes and checks the rows drawn, scroll
   position and controls at 100% and 150% text size.
@@ -1693,8 +1693,9 @@ permission modes keep working names until the first terminal release.
   changed line and checks recovery in a second process.
   [Layout tests](../../apps/desktop/src/drafts/tests.rs) cover opt-in, stale
   updates, malformed records, expiry, disk changes and linked files.
-  [Git tests](../../apps/desktop/src/changes.rs) separate staging from later
-  edits, check ignore rules and verify the index stays unchanged.
+  A [Git test](../../apps/desktop/src/changes.rs) separates staging from later
+  edits. [Others](../../crates/axio-git/src/changes.rs) check ignore rules and
+  verify the index stays unchanged.
   For 13, the [engine tests](../../apps/cli/tests/cli/desktop.rs)
   and [adapter tests](../../apps/desktop/src/agent/tests.rs) cover decisions,
   stale files, interrupted reviews, failed commands and default denials.
