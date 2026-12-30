@@ -69,7 +69,7 @@ class TryTests(unittest.TestCase):
         for path, text in (("tools/cargo", CARGO), ("tools/xvfb-run", '#!/bin/sh\nshift\nexec "$@"\n'),
                            ("repo/desktop/tests/window/trials.py", TRIALS),
                            ("repo/crates/shore/src/files.rs", "fn reads() {} fn ignored() {} fn writes() {}"),
-                           ("repo/src/main.rs", "mod tests {}"),
+                           ("repo/apps/cli/src/main.rs", "mod tests {}"),
                            ("repo/desktop/src/files.rs", "fn reads() {} fn ignored() {} fn writes() {}")):
             path = self.home / path
             path.parent.mkdir(parents=True, exist_ok=True)

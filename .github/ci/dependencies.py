@@ -31,7 +31,8 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = (
-    "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/*/Cargo.toml",
+    "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+    "apps/cli/Cargo.toml", "crates/*/Cargo.toml",
     "desktop/Cargo.toml", "desktop/Cargo.lock", "desktop/rust-toolchain.toml",
     "desktop/dictation/Cargo.toml", "desktop/.cargo/config.toml",
     ".github/ci/linux_packages.sh", ".github/ci/dependencies.py",

@@ -28,7 +28,7 @@ SAME_ON_A_MAC = {
     "desktop/src/disk.rs", "desktop/src/drafts.rs",
     "desktop/src/project.rs", "desktop/src/project/manage.rs", "desktop/src/recovery.rs",
     "desktop/src/saved.rs", "desktop/src/speech_model.rs", "desktop/src/turn_files.rs",
-    "src/agent/program.rs", "src/sessions.rs",
+    "apps/cli/src/agent/program.rs", "apps/cli/src/sessions.rs",
 }
 
 
@@ -52,7 +52,7 @@ def unlisted(files):
 
 
 class SourceTests(unittest.TestCase):
-    def found(self, text, path="src/tide.rs"):
+    def found(self, text, path="apps/cli/src/tide.rs"):
         return sources.calls({path: text}).get(path, [])
 
     def test_code_that_deletes_overwrites_starts_or_ends_something_is_found(self):
@@ -84,7 +84,7 @@ class SourceTests(unittest.TestCase):
 
     def test_the_line_is_named(self):
         self.assertEqual(self.found('/* a\n */\nfn f() {\n    say("\n");\n    child.kill();\n}'),
-                         ["src/tide.rs:6 .kill()"])
+                         ["apps/cli/src/tide.rs:6 .kill()"])
 
     def test_only_test_code_is_left_out(self):
         call = "fs::remove_file(path);"
@@ -105,10 +105,10 @@ class SourceTests(unittest.TestCase):
     def test_test_files_are_left_out(self):
         call = "fn f() { fs::remove_file(path); }"
         files = {path: call for path in (
-            "tests/cli/tide.rs", "src/tide/tests.rs", "desktop/tests/window/tide.rs",
-            "src/wave/fault.rs", "src/wave/used.rs")}
-        files["src/wave.rs"] = "#[cfg(test)]\nmod fault;\nmod used;"
-        self.assertEqual(set(sources.calls(files)), {"src/wave/used.rs"})
+            "apps/cli/tests/cli/tide.rs", "apps/cli/src/tide/tests.rs", "desktop/tests/window/tide.rs",
+            "apps/cli/src/wave/fault.rs", "apps/cli/src/wave/used.rs")}
+        files["apps/cli/src/wave.rs"] = "#[cfg(test)]\nmod fault;\nmod used;"
+        self.assertEqual(set(sources.calls(files)), {"apps/cli/src/wave/used.rs"})
 
     def test_paths_that_leave_a_folder_are_found(self):
         listed = {"src/wave.rs", "src/reef.rs", "crates/tide/Cargo.toml", "crates/tide/src/lib.rs",
@@ -155,7 +155,7 @@ class SourceTests(unittest.TestCase):
             "desktop/src/coast.rs": 'if cfg!(feature = "voice-integrated") {}',
             "desktop/src/fixture.rs": '#[cfg(all(test, feature = "audio-fixtures"))]\nmod t {}',
             "desktop/src/trial.rs": '#[cfg(feature = "window-trial")]\nmod t {}',
-            "desktop/src/Talk.swift": "", "src/main.rs": gate,
+            "desktop/src/Talk.swift": "", "apps/cli/src/main.rs": gate,
         }
         self.assertEqual(set(sources.voice(files)), {f"desktop/src/{name}" for name in (
             "main.rs", "reef.rs", "shell.rs", "wave/mod.rs", "sand.rs", "coast.rs", "fixture.rs",
@@ -181,7 +181,7 @@ class SourceTests(unittest.TestCase):
                                for path, text in files.items()})
         for path, lines in ended.items():
             self.assertEqual(len(lines), len(plain.get(path, [])) + 1, path)
-        for path in ("src/main.rs", "src/usage.rs", "desktop/src/main.rs", "desktop/src/changes.rs",
+        for path in ("apps/cli/src/main.rs", "apps/cli/src/usage.rs", "desktop/src/main.rs", "desktop/src/changes.rs",
                      "crates/axio-runtime/src/process/unix/watcher.rs"):
             self.assertIn(path, ended)
 
@@ -196,10 +196,10 @@ class SourceTests(unittest.TestCase):
         for call in ("fs::remove_file(path)", "Command::new(git)", "child.kill()"):
             with self.subTest(call=call):
                 text = f"fn f() {{ {call} }}"
-                self.assertEqual(len(unlisted({"src/new_tide.rs": text})), 1)
-                self.assertEqual(unlisted({"src/sessions.rs": text, "src/interrupt.rs": text}), [])
+                self.assertEqual(len(unlisted({"apps/cli/src/new_tide.rs": text})), 1)
+                self.assertEqual(unlisted({"apps/cli/src/sessions.rs": text, "apps/cli/src/interrupt.rs": text}), [])
                 # A new file beside one that is named has to be decided too.
-                self.assertEqual(len(unlisted({"src/sessions/tide.rs": text})), 1)
+                self.assertEqual(len(unlisted({"apps/cli/src/sessions/tide.rs": text})), 1)
 
     def test_no_exception_is_out_of_date(self):
         found = sources.calls(repository())
