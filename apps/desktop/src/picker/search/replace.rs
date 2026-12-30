@@ -241,6 +241,17 @@ pub struct Batch {
     count: usize,
 }
 
+#[cfg(test)]
+impl Batch {
+    pub fn sample() -> Self {
+        Self {
+            root: "tide".into(),
+            changes: vec![],
+            count: 0,
+        }
+    }
+}
+
 impl Preview {
     fn batch(&self, value: &str) -> Result<Batch> {
         if value.len() > 1024 || value.contains(newline) || value.contains('\0') {

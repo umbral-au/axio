@@ -31,6 +31,18 @@ pub struct Location {
     stamp: String,
 }
 
+#[cfg(test)]
+impl Location {
+    pub fn sample() -> Self {
+        Self {
+            root: "tide".into(),
+            path: "wave.txt".into(),
+            line: 1,
+            stamp: String::new(),
+        }
+    }
+}
+
 // Keep one bounded list per project. Snippets belong only to the open picker.
 pub struct Results {
     pub options: find::Options,
