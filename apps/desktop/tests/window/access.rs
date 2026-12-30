@@ -306,7 +306,7 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 // A turn runs, a draft waits and Commands shows the row that queues it. The
 // click that brings the window back runs nothing. The next one does.
 async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    use crate::runner::{drawn, front::FRONT};
+    use crate::runner::front::FRONT;
     let open = vec![
         ("working", Command::Turns(turns::Command::Ask)),
         ("later", Command::Commands),
@@ -323,7 +323,14 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             ));
         })
         .unwrap();
-    let row = drawn(handle, cx, &"pick".into()).expect("no row");
+    draw(handle, cx);
+    let row = handle
+        .read_with(cx, |app, _| {
+            let list = app.picker.as_ref().unwrap();
+            assert_eq!(list.matches.len(), 1);
+            list.scroll.bounds_for_item(0).unwrap()
+        })
+        .unwrap();
     let mut click = |first_mouse, front| {
         let position = row.center();
         let down = gpui::MouseDownEvent {
