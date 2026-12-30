@@ -18,7 +18,7 @@ pub(super) struct Turn {
 }
 
 impl Turn {
-    fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
+    pub(super) fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
         let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
         let mut folders = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -63,6 +63,17 @@ impl Turn {
         let bytes = std::fs::read(self.dir.join(format!("answer-{request}"))).ok()?;
         Some(serde_json::from_slice(&bytes).unwrap())
     }
+
+    pub(super) fn end(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+        handle
+            .update(cx, |app, _, _| {
+                app.project_mut().chat_mut().agent = Default::default();
+            })
+            .unwrap();
+        self.engine.unlock().unwrap();
+        std::fs::remove_dir_all(&self.dir).unwrap();
+        draw(handle, cx);
+    }
 }
 
 pub(super) fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
@@ -99,7 +110,11 @@ fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
 
 // The trials before leave a small window with everything open, in which no
 // question has room beside its buttons.
-async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+pub(super) async fn room(
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<gpui::Pixels>,
+    cx: &mut AsyncApp,
+) {
     prepare_viewport(handle.into(), target, cx).await;
     handle
         .update(cx, |app, _, cx| {
@@ -244,17 +259,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
 
     questions(handle, cx, &mut turn).await;
     keyboard(handle, cx, &mut turn).await;
-    let next = super::keyboard::run(handle, cx, &mut turn).await;
-    stopping(handle, cx, &mut turn, next).await;
-
-    handle
-        .update(cx, |app, _, _| {
-            app.project_mut().chat_mut().agent = Default::default();
-        })
-        .unwrap();
-    turn.engine.unlock().unwrap();
-    std::fs::remove_dir_all(&turn.dir).unwrap();
-    draw(handle, cx);
+    stopping(handle, cx, &mut turn).await;
+    turn.end(handle, cx);
     eprintln!("Another agent passed.");
 }
 
@@ -518,11 +524,9 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
 }
 
 // A failed send explains itself. The next draw must not report a lost draft too.
-async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, number: u64) {
-    turn.says(
-        json!({"type":"desktop.question","request":number,"questions":[
-        {"text":"Which harbour?","free":true}]}),
-    );
+async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
+    turn.says(json!({"type":"desktop.question","request":9,"questions":[
+        {"text":"Which harbour?","free":true}]}));
     until(handle, cx, "the final question", |app| {
         app.project().chat().agent.questions().is_some()
     })
@@ -550,5 +554,5 @@ async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
             app.notice.problem = None;
         })
         .unwrap();
-    assert!(turn.answer(number).is_none());
+    assert!(turn.answer(9).is_none());
 }

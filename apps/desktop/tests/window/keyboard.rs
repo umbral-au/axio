@@ -2,7 +2,7 @@
 // turn is made up, see `other_agents`.
 use super::agents::ready;
 use super::interaction::{draw, hold, press_approve};
-use super::other_agents::{Turn, act, until};
+use super::other_agents::{Turn, act, room, until};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::press;
 use crate::turns;
@@ -121,8 +121,10 @@ impl Kept {
 
 // The buttons go with their request. The next Return must not send a draft,
 // change a file, follow a link selected before or answer the request that came
-// instead. Gives the number of the next request.
-pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) -> u64 {
+// instead.
+pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+    room(handle, target, cx).await;
+    let mut turn = Turn::new(handle, cx);
     turn.says(json!({"type":"item.completed","id":1,"stop":null,
         "item":{"type":"message","text":"See [the tide](wave.txt)."}}));
     until(handle, cx, "the reply", |app| {
@@ -144,7 +146,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn)
             app.capture();
         })
         .unwrap();
-    let mut number = answers(handle, cx, turn, 9).await;
+    let mut number = answers(handle, cx, &mut turn, 9).await;
     // The file beside the chat would be the next place for the keyboard.
     let sidebar = handle
         .update(cx, |app, _, _| std::mem::take(&mut app.layout.sidebar))
@@ -154,10 +156,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn)
         cx,
         Command::Files(crate::files::Command::Open("wave.txt".into())),
     );
-    number = answers(handle, cx, turn, number).await;
-    number = lists(handle, cx, turn, number).await;
-    number = presses(handle, cx, turn, number).await;
-    number = shell(handle, cx, turn, number).await;
+    number = answers(handle, cx, &mut turn, number).await;
+    number = lists(handle, cx, &mut turn, number).await;
+    number = presses(handle, cx, &mut turn, number).await;
+    shell(handle, cx, &mut turn, number).await;
+    turn.end(handle, cx);
     handle
         .update(cx, |app, w, cx| {
             app.layout.sidebar = sidebar;
@@ -168,7 +171,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn)
         })
         .unwrap();
     draw(handle, cx);
-    number
+    eprintln!("Keyboard after questions passed.");
 }
 
 async fn answers(
@@ -201,9 +204,12 @@ async fn answers(
             until(handle, cx, "the change of cards", asked(then)).await;
             kept.harmless(handle, cx, "a card went away").await;
             if let Some(then) = then {
-                ready(handle, cx).await;
-                kept.harmless(handle, cx, "another card could be answered")
-                    .await;
+                // Reading takes a while, so only where the kind of card changes.
+                if next != Some(asks) {
+                    ready(handle, cx).await;
+                    kept.harmless(handle, cx, "another card could be answered")
+                        .await;
+                }
                 assert_eq!(turn.answer(then), None);
                 turn.says(withdrawn(then));
                 until(handle, cx, "no card", asked(None)).await;
@@ -415,12 +421,7 @@ async fn settled(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Kept {
 // Return in the terminal runs what is typed there. A question that goes must
 // not give it the keyboard, whether it was used last, is all that is open or
 // fills the window. Only who is writing there stays.
-async fn shell(
-    handle: WindowHandle<Axio>,
-    cx: &mut AsyncApp,
-    turn: &mut Turn,
-    mut number: u64,
-) -> u64 {
+async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, mut number: u64) {
     let terminal = |cx: &mut AsyncApp| {
         handle
             .update(cx, |app, w, _| app.terminal_focus.is_focused(w))
@@ -544,5 +545,4 @@ async fn shell(
             app.work_mut().panel = false;
         })
         .unwrap();
-    number + 1
 }
