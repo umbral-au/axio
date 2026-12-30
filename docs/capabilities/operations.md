@@ -97,6 +97,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   14. Chosen tests run only when a person starts them. A name that matches
       no test fails, what was typed never becomes a command, and no
       required check counts the run.
+  15. Repeating the failed jobs of a release keeps what passed, with its
+      files. The draft takes only a complete set from its own run and
+      commit, and no missing, changed, half-finished or unknown file.
 - **Verification.** Workflow tests and hosted runs.
 - **Stage.** 03 · **Status.** Implemented. `.github/ci/verify.py` runs
   locked Clippy and workspace tests, offline script tests and the
@@ -109,8 +112,15 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
   switches, the label and rehearsal and release order. `test_try_tests.py`
-  covers chosen tests. Statements 8 to 11 and 14 still need a hosted run.
-  Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
+  covers chosen tests. For statement 15,
+  `test_a_repeat_keeps_what_passed_and_never_mixes_runs` in
+  `test_workflows.py` checks how
+  the release keeps its files. In `scripts/test_rehearse.py`,
+  `test_missing_mixed_or_modified_files_cannot_be_indexed`,
+  `test_a_file_that_belongs_to_no_record_is_refused` and
+  `test_files_from_several_attempts_of_one_run_belong_together` check which
+  files the draft may take. Statements 8 to 11, 14 and 15 still need a hosted
+  run. Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
 
 ## OPS-002 · Guards on CI configuration
 

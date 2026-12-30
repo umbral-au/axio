@@ -946,17 +946,31 @@ fi
         self.assertIn("if: runner.os == 'macOS'\n", app)
         self.assertIn("./desktop/fetch.sh\n", app)
         keep = step(parts["build"], "Keep the archives and their build records")
-        self.assertIn("name: axio-${{ matrix.target }}-attempt-${{ github.run_attempt }}\n", keep)
+        self.assertIn("name: axio-${{ matrix.target }}\n", keep)
         self.assertIn("path: candidate/\n", keep)
         self.assertIn("if-no-files-found: error\n", keep)
-        fetch = step(parts["release"], "Download this attempt's archives and build records")
-        self.assertIn("pattern: axio-*-attempt-${{ github.run_attempt }}\n", fetch)
+        fetch = step(parts["release"], "Download this run's archives and build records")
+        self.assertIn("pattern: axio-*\n", fetch)
         self.assertIn("merge-multiple: true\n", fetch)
         self.assertIn("runs-on: ubuntu-latest\n", parts["release"])
         owner = step(parts["release"], "Keep the checked files together for the owner")
-        self.assertIn("name: candidate-attempt-${{ github.run_attempt }}\n", owner)
+        self.assertIn("name: candidate\n", owner)
         self.assertLess(parts["release"].index("rehearse.py index candidate"),
-                        parts["release"].index("name: candidate-attempt"))
+                        parts["release"].index("name: candidate\n"))
+
+    def test_a_repeat_keeps_what_passed_and_never_mixes_runs(self):
+        """"Re-run failed jobs" leaves the files of the jobs that passed. A
+        repeated job must replace its own, and nothing may come from another run."""
+        text = workflow("release.yml")
+        self.assertNotIn("run_attempt", text)
+        uploads = [part for part in re.split(r"(?m)^      - ", text) if "actions/upload-artifact@" in part]
+        self.assertEqual(len(uploads), 2)
+        for upload in uploads:
+            self.assertIn("          overwrite: true\n", upload)
+        # The upload comes last, so a job that failed has left no new files.
+        self.assertTrue(jobs(text)["build"].split("      - ")[-1].startswith("name: Keep the archives"))
+        # Without these the action reads only the run it belongs to.
+        self.assertNotRegex(text, r"run-id:|github-token:|repository:|digest-mismatch:")
 
     def test_hosted_jobs_never_sign_or_claim_a_signature(self):
         for name in ("release.yml", "rehearse.yml"):

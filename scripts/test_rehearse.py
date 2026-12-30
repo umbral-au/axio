@@ -27,17 +27,18 @@ class Rehearsal(unittest.TestCase):
         self.file.chmod(0o644)
         self.file.with_name(notices.NAME).write_bytes(b"licences")
         self.sha = "a" * 40
+        self.run_id = 49
 
     def package(self, target, sha=None):
-        return rehearse.package(self.file, self.out, target, sha or self.sha)
+        return rehearse.package(self.file, self.out, target, sha or self.sha, self.run_id)
 
-    def package_all(self, sha=None):
+    def package_all(self):
         """Every file of a release. The Mac app here is only a stand-in."""
         for target in rehearse.TARGETS:
-            self.package(target, sha)
+            self.package(target)
         archive = self.out / rehearse.filename(rehearse.DESKTOP)
         archive.write_bytes(b"app")
-        rehearse.keep_record(archive, rehearse.DESKTOP, sha or self.sha)
+        rehearse.keep_record(archive, rehearse.DESKTOP, self.sha, self.run_id)
 
     def test_every_archive_round_trips_and_matches_the_index(self):
         self.package_all()
@@ -47,7 +48,7 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual(binary.read_bytes(), b"fixture")
             self.assertEqual(binary.name, "axio.exe" if target.startswith("x86_64-pc") else "axio")
             self.assertEqual(binary.with_name(notices.NAME).read_bytes(), b"licences")
-        rehearse.index(self.out, self.sha)
+        rehearse.index(self.out, self.sha, self.run_id)
         result = json.loads((self.out / "release.json").read_text())
         self.assertEqual(result["repository"], "umbral-au/axio")
         self.assertEqual(result["tag"], "v0.1.0-alpha.3")
@@ -97,13 +98,13 @@ class Rehearsal(unittest.TestCase):
         target = next(iter(rehearse.TARGETS))
         with patch.object(notices, "collect", return_value="written for this build") as collect, \
                 patch.object(notices, "check") as check, patch.object(rehearse, "smoke") as smoke:
-            rehearse.command(self.file, self.out, target, self.sha)
+            rehearse.command(self.file, self.out, target, self.sha, self.run_id)
             collect.assert_called_once_with(["axio"], target)
             check.assert_called_once_with("written for this build", ["axio"], target)
             check.side_effect = ValueError("The notices leave out serde 1.0.0.")
             smoke.reset_mock()
             with self.assertRaisesRegex(ValueError, "leave out serde"):
-                rehearse.command(self.file, self.out, target, self.sha)
+                rehearse.command(self.file, self.out, target, self.sha, self.run_id)
             smoke.assert_not_called()
 
     def app(self):
@@ -125,11 +126,11 @@ class Rehearsal(unittest.TestCase):
         with patch.dict(rehearse.os.environ, CARGO_TARGET_DIR=str(self.root)), \
                 patch.object(rehearse.subprocess, "run", built), patch.object(mac_app, "check"), \
                 patch.object(notices, "check") as check:
-            rehearse.desktop(self.file, self.out, self.sha)
+            rehearse.desktop(self.file, self.out, self.sha, self.run_id)
             check.assert_called_once_with(mac_app.NOTICES, ["axio-desktop", "axio"], rehearse.MAC)
             check.side_effect = ValueError("The notices leave out gpui 0.3.0.")
             with self.assertRaisesRegex(ValueError, "leave out gpui"):
-                rehearse.desktop(self.file, self.out, self.sha)
+                rehearse.desktop(self.file, self.out, self.sha, self.run_id)
 
     def test_the_app_and_its_folder_carry_the_same_licences(self):
         app = self.app()
@@ -149,7 +150,7 @@ class Rehearsal(unittest.TestCase):
 
     def test_checksums_are_in_the_sha256sum_format(self):
         self.package_all()
-        rehearse.index(self.out, self.sha)
+        rehearse.index(self.out, self.sha, self.run_id)
         names = [rehearse.filename(target) for target in rehearse.ASSETS]
         expected = "".join(f"{rehearse.digest(self.out / name)}  {name}\n" for name in names)
         self.assertEqual((self.out / "SHA256SUMS").read_bytes(), expected.encode("ascii"))
@@ -230,10 +231,10 @@ class Rehearsal(unittest.TestCase):
             archive = self.package(target)
             if fault == "different_build":
                 self.file.write_bytes(b"other build")
-            evidence = rehearse.smoke(archive, target, self.sha, self.file)
+            evidence = rehearse.smoke(archive, target, self.sha, self.run_id, self.file)
         self.assertEqual(evidence["status"], "unsigned-rehearsal")
         self.assertEqual(evidence["version"], rehearse.VERSION)
-        self.assertEqual(evidence["archive"], rehearse.record(archive, target, self.sha))
+        self.assertEqual(evidence["archive"], rehearse.record(archive, target, self.sha, self.run_id))
         self.assertEqual(evidence["executable"], {
             "bytes": self.file.stat().st_size,
             "sha256": rehearse.digest(self.file),
@@ -280,27 +281,76 @@ class Rehearsal(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     rehearse.unpack(archive, partial, target)
                 self.assertEqual((partial / name).read_bytes(), b"incomplete")
-                rehearse.verify(self.out, target, self.sha)
+                rehearse.verify(self.out, target, self.sha, self.run_id)
                 retry = rehearse.unpack(archive, self.root / (target + "-retry"), target)
                 self.assertEqual(retry.read_bytes(), self.file.read_bytes())
 
-    def test_missing_mixed_or_modified_archives_cannot_be_indexed(self):
+    def test_missing_mixed_or_modified_files_cannot_be_indexed(self):
         for target in rehearse.ASSETS:
             archive = self.out / rehearse.filename(target)
-            with self.subTest(target=target):
+            record = self.out / f"{target}.json"
+            other = next(name for name in rehearse.ASSETS if name != target)
+
+            def another_system():
+                record.write_bytes((self.out / f"{other}.json").read_bytes())
+                archive.write_bytes((self.out / rehearse.filename(other)).read_bytes())
+
+            for fault, change, reason in (
+                    ("no file", archive.unlink, "missing candidate"),
+                    ("no record", record.unlink, "missing candidate"),
+                    ("another commit", lambda: rehearse.keep_record(
+                        archive, target, "b" * 40, self.run_id), "candidate mismatch.*commit"),
+                    ("another run", lambda: rehearse.keep_record(
+                        archive, target, self.sha, self.run_id + 1), "candidate mismatch.*run"),
+                    ("another system", another_system, "candidate mismatch.*target"),
+                    ("an old record beside a new file",
+                     lambda: archive.write_bytes(archive.read_bytes()[::-1]),
+                     "candidate mismatch.*sha256"),
+                    ("half a file", lambda: archive.write_bytes(
+                        archive.read_bytes()[:archive.stat().st_size // 2]),
+                     "candidate mismatch.*bytes"),
+                    ("half a record", lambda: record.write_bytes(record.read_bytes()[:40]),
+                     "candidate mismatch"),
+                    ("an empty record", lambda: record.write_bytes(b""), "candidate mismatch")):
                 self.package_all()
-                archive.unlink()
-                with self.assertRaisesRegex(ValueError, f"missing candidate for {target}"):
-                    rehearse.index(self.out, self.sha)
-                self.package_all()
-                rehearse.keep_record(archive, target, "b" * 40)
-                with self.assertRaisesRegex(ValueError, f"candidate mismatch for {target}"):
-                    rehearse.index(self.out, self.sha)
-                self.package_all()
-                archive.write_bytes(b"changed")
-                with self.assertRaisesRegex(ValueError, f"candidate mismatch for {target}"):
-                    rehearse.index(self.out, self.sha)
+                change()
+                with self.subTest(target=target, fault=fault), \
+                        self.assertRaisesRegex(ValueError, reason) as refused:
+                    rehearse.index(self.out, self.sha, self.run_id)
+                self.assertIn(f"for {target}", str(refused.exception))
         self.assertFalse((self.out / "release.json").exists())
+
+    def test_a_file_that_belongs_to_no_record_is_refused(self):
+        """The draft takes files by pattern, so one too many would join it."""
+        for name in ("axio-0.1.0-alpha.2-x86_64-unknown-linux-gnu.tar.gz", "SHA256SUMS", "folder"):
+            self.package_all()
+            extra = self.out / name
+            extra.mkdir() if name == "folder" else extra.write_bytes(b"left over")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"unexpected .*{name}"):
+                rehearse.index(self.out, self.sha, self.run_id)
+            self.assertFalse((self.out / "release.json").exists())
+            extra.rmdir() if name == "folder" else extra.unlink()
+
+    def test_files_from_several_attempts_of_one_run_belong_together(self):
+        self.package_all()
+        self.file.write_bytes(b"built again on the second attempt")
+        self.package(rehearse.MAC)
+        rehearse.index(self.out, self.sha, self.run_id)
+        self.assertTrue((self.out / "release.json").is_file())
+
+    def test_a_job_on_another_system_than_asked_for_builds_nothing(self):
+        host = rehearse.notices.host()
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=rehearse.ROOT, check=True,
+                              capture_output=True, text=True).stdout.strip()
+        other = next(target for target in rehearse.TARGETS if target != host)
+        done = subprocess.run(
+            [sys.executable, "-B", str(rehearse.ROOT / "scripts/rehearse.py"), "build", str(self.out)],
+            cwd=rehearse.ROOT, env=dict(os.environ, GITHUB_SHA=head, GITHUB_RUN_ID="49",
+                                        EXPECTED_TARGET=other),
+            capture_output=True, text=True, encoding="utf-8")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("unexpected runner architecture", done.stderr)
+        self.assertFalse(self.out.exists())
 
     def test_only_the_approved_version_can_be_packaged(self):
         rehearse.check_version()
@@ -362,4 +412,4 @@ class Rehearsal(unittest.TestCase):
         archive = self.package(target)
         archive.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "candidate mismatch"):
-            rehearse.verify(self.out, target, self.sha)
+            rehearse.verify(self.out, target, self.sha, self.run_id)

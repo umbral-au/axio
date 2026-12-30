@@ -90,10 +90,12 @@ later releases.
    The final JSON line of the command's packaging step records `status`
    (`unsigned-rehearsal`), `version`, `archive` and `executable`.
    Both objects include `bytes` and `sha256`. The archive also records
-   its name, binary name, target and full commit. These measurements
-   describe only that run and cannot authenticate downloads. Confirm
-   all three jobs succeeded for the same commit and attempt. On
-   failure, fix the cause and rerun all jobs on the intended commit.
+   its name, binary name, target, full commit and the run's number.
+   These measurements describe only that run and cannot authenticate
+   downloads. Confirm that every job of the run is green. If one failed
+   for a reason outside the code, such as a Mac that never came, choose
+   **Re-run failed jobs**: a repeat uses the same commit and keeps what
+   passed. After a fix on main, start a new run.
    The rehearsal's runners discard the files. The release workflow
    keeps them and runs the index command, which requires a complete
    set of files ([release a draft](#release-a-draft)).
@@ -147,8 +149,9 @@ the release run wrote, and `scripts/sign.py ready` refuses another one.
 
 Publish `v0.1.0-alpha.2` only when all of these hold:
 
-- The release run's three build jobs, which run the rehearsal's checks,
-  pass together in one attempt on the commit the draft targets.
+- Every job of one release run is green on the commit the draft targets.
+  The three build jobs run the rehearsal's checks. They may have passed in
+  different attempts of that run.
 - `scripts/sign.py ready` accepted the signed Mac files against that
   run's files and wrote the final set, and somebody has
   [opened the signed app](#open-the-signed-app). Publish only the archives,
@@ -212,12 +215,13 @@ Website rollout is a separate review.
    installs another version, and a tag or release that already exists.
    Its token can only read, so it cannot see drafts.
 4. The three build jobs are the rehearsal's, step for step. Each also
-   keeps its files and build records as the artifact
-   `axio-TARGET-attempt-N`.
-5. The final job runs only once all three have passed. It downloads the
-   artifacts from its own attempt, recomputes each file's size and
-   SHA-256 against its build record, which must name the same commit,
-   and keeps the checked set as the artifact `candidate-attempt-N`. It
+   keeps its files and build records as the artifact `axio-TARGET`. A
+   repeated job replaces its own artifact.
+5. The final job runs only once all three and Desktop's jobs have passed.
+   It downloads the run's artifacts, recomputes each file's size and
+   SHA-256 against its build record, which must name the same commit and
+   run, and refuses a missing, damaged or unknown file. It keeps the
+   checked set as the artifact `candidate` and
    repeats the first job's checks with write access, which also finds
    drafts. It then creates a draft prerelease that targets the full
    commit, titled "not ready", with only the Linux and Windows archives.
@@ -234,9 +238,17 @@ Website rollout is a separate review.
    prerelease, not as the latest release. Publishing creates the tag at
    the draft's commit.
 
-If a job fails, fix the cause and run all jobs again, never only the
-failed ones: the final job accepts archives only from its own attempt.
-If the run created a draft, delete it before running the workflow
+If a job fails for a reason outside the code, such as a runner that never
+came or a lost connection, choose **Re-run failed jobs** on the run's page,
+or `gh run rerun RUN --failed`. That is right because a repeat always uses
+the run's own commit. What passed stays, with its files, and only the
+failed jobs and those that wait for them run again, the final job among
+them. It checks every file against this run and commit, so nothing from
+elsewhere can slip in. Do it within seven days, while the files are kept.
+**Re-run all jobs** works too, but builds everything again.
+
+If the code has to change, fix it on main and start a new run. If the run
+created a draft, delete it before repeating a job or running the workflow
 again, since the check refuses any existing release, draft or not.
 Never move or reuse a published tag.
 
@@ -255,11 +267,11 @@ release commit. It needs:
 1. Download the checked set from the release run into a new folder
    beside the checkout, never inside it. `scripts/sign.py` refuses a
    checkout that holds anything more than the release commit. `RUN` is the
-   run's number, the last part of its address on GitHub, and `N` its attempt:
+   run's number, the last part of its address on GitHub:
 
    ```sh
    mkdir ../axio-alpha.2 &&
-     gh run download RUN --name candidate-attempt-N --dir ../axio-alpha.2/candidate
+     gh run download RUN --name candidate --dir ../axio-alpha.2/candidate
    ```
 
 2. Sign the Mac files and send them to Apple. The first name is the
@@ -297,7 +309,7 @@ release commit. It needs:
    This needs no key. It writes `final` only if all of these hold:
 
    - GitHub confirms the run and its files again, as for signing.
-   - Every file matches its build record for this commit.
+   - Every file matches its build record for this commit and run.
    - The command, the app and the `axio` inside it each have a valid
      Developer ID signature from that team and Apple's approval. The app
      carries the approval with it and passes Gatekeeper.
