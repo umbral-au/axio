@@ -4,8 +4,9 @@
 complete. It reads text, not types, so it sees direct calls only. A call
 through a function of another file counts there.
 
-`test_changes.py` uses it to find the files that Desktop reads from the
-engine and the other way round, and the files with voice code.
+`changes.py` uses it to find the files that Desktop reads from the engine,
+and `test_changes.py` those the other way round and the files with voice
+code.
 """
 
 import posixpath
@@ -60,18 +61,22 @@ def test_only_end(code, start):
     return len(code)
 
 
+def home(path):
+    """The folder where the modules of this file are."""
+    source = PurePosixPath(path)
+    return source.parent if source.name in ("mod.rs", "lib.rs", "main.rs") else source.with_suffix("")
+
+
 def without_tests(path, text):
     """The code without comments, strings and test-only items, and the test-only modules."""
     code = IGNORED.sub(lambda match: "\n" * match[0].count("\n") or " ", text)
-    source = PurePosixPath(path)
-    home = source.parent if source.name in ("mod.rs", "lib.rs", "main.rs") else source.with_suffix("")
     modules = []
     while found := TEST_ONLY.search(code):
         start = found.end()
         while attribute := ATTRIBUTE.match(code, start):
             start = attribute.end()
         if module := MODULE.match(code, start):
-            modules.append(str(home / module[1]))
+            modules.append(str(home(path) / module[1]))
         end = test_only_end(code, found.end())
         code = code[:found.start()] + "\n" * code.count("\n", found.start(), end) + code[end:]
     return code, modules
@@ -143,10 +148,12 @@ def voice(files):
               if path.startswith("desktop/") and path.endswith(".rs") and VOICE.search(text)}
 
     def of(module):
-        home = f"desktop/src/{module}"
-        return [path for path in files if path == f"{home}.rs" or path.startswith(f"{home}/")]
+        return [path for path in files if path == f"{module}.rs" or path.startswith(f"{module}/")]
 
-    for module in VOICE_MODULE.findall(files["desktop/src/main.rs"]):
+    modules = [home(path) / name for path, text in files.items()
+               if path.startswith("desktop/src/") and path.endswith(".rs")
+               for name in VOICE_MODULE.findall(text)]
+    for module in modules:
         for path in of(module):
             found[path] = "is built only with voice"
             for one, group in USE.findall(files[path]):

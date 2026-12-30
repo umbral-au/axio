@@ -77,7 +77,7 @@ class TryTests(unittest.TestCase):
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
         code = self.home / "repo/.github/ci"
         code.mkdir(parents=True)
-        for name in ("try_tests.py", "changes.py"):
+        for name in ("try_tests.py", "changes.py", "sources.py"):
             (code / name).write_bytes((ROOT / ".github/ci" / name).read_bytes())
         (self.home / "temp").mkdir()
 

@@ -22,6 +22,8 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+import sources
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -50,12 +52,6 @@ ANSWERS = ("engine", "desktop", "variants", "mac", "windows")
 # These build, run or judge the Desktop checks.
 DESKTOP = ("desktop/", ".github/workflows/desktop.yml", ".github/ci/dependencies.py",
            ".github/ci/linux_packages.sh", ".github/ci/verdict.py")
-# Desktop compiles or reads these files of the engine. test_changes.py compares
-# this list with the paths in desktop/. The window trials also run the engine as
-# a program, so what only they would notice shows after the merge.
-SHARED = ("crates/axio-runtime/src/provider/chatgpt/mod.rs", "scripts/notices.py",
-          "src/ask/review_text.rs", "src/auth.rs", "src/main.rs", "src/provider.rs",
-          "src/redact/token.rs", "src/speech_model.rs")
 # Desktop has a second variant with local voice, and a voice trial. Ordinary
 # changes wait for the merge to see them. Voice code and what builds or runs
 # the variant do not, and neither do unknown paths such as desktop/check.sh.
@@ -186,8 +182,11 @@ def is_test(path):
     return source.name == "tests.rs" or source.name.startswith("test_") or "tests" in source.parts
 
 
-def areas(changes, code, labels):
-    """Why these changes need each of ANSWERS. None is no need. `code` is what mac_code finds."""
+def areas(changes, code, shared, labels):
+    """Why these changes need each of ANSWERS. None is no need.
+
+    `code` is what mac_code finds and `shared` what read_by_desktop finds.
+    """
     needed = dict.fromkeys(ANSWERS)
 
     def need(name, reason):
@@ -210,7 +209,8 @@ def areas(changes, code, labels):
             need("engine", f"`{path}` is part of the engine or its checks.")
         if path.startswith(DESKTOP):
             need("desktop", f"`{path}` is part of Desktop or its checks.")
-        if path in SHARED:
+        # A crate that Desktop depends on ends with a slash and covers all in it.
+        if path in shared or path.startswith(tuple(name for name in shared if name[-1] == "/")):
             need("desktop", f"Desktop reads `{path}`.")
         if path.startswith(VARIANTS):
             need("variants", f"`{path}` has or builds voice code.")
@@ -260,6 +260,30 @@ def mac_code(base, cwd):
         listed = run.stdout.decode("utf-8", "surrogateescape").split("\0")
         found |= {name.removeprefix(f"{commit}:") for name in listed if name}
     return {path for path in found if not is_test(path)}
+
+
+def read_by_desktop(base, cwd):
+    """The engine's files and crates that Desktop reads, before or after the change.
+
+    The window trials also run the engine as a program, so what only they would
+    notice shows after the merge.
+    """
+    found = set()
+    for commit in (base, "HEAD"):
+        listed = git(cwd, "ls-tree", "-r", "-z", "--name-only", commit)
+        run = subprocess.run(["git", "grep", "-Iz", "--no-color", "-F", "-e", "../", commit, "--",
+                              "desktop", ":!*.md"], cwd=cwd, capture_output=True)
+        # Git reports 1 when no file matches.
+        if run.returncode > 1:
+            run.check_returncode()
+        files = {}
+        for line in run.stdout.decode("utf-8", "surrogateescape").split("\n"):
+            name, _, text = line.partition("\0")
+            name = name.removeprefix(f"{commit}:")
+            files[name] = files.get(name, "") + text + "\n"
+        found |= sources.outside(
+            "desktop", files, set(listed.decode("utf-8", "surrogateescape").split("\0")))
+    return found
 
 
 def balanced(text, start):
@@ -314,7 +338,7 @@ def classify(env, cwd=ROOT):
         base = merge_base(env, cwd)
         event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         labels = [label["name"] for label in event["pull_request"]["labels"]]
-        needed = areas(changed(base, cwd), mac_code(base, cwd), labels)
+        needed = areas(changed(base, cwd), mac_code(base, cwd), read_by_desktop(base, cwd), labels)
     except Exception as error:
         reason = str(error)
         if not isinstance(error, Unsure):
@@ -373,7 +397,7 @@ def report(env, cwd=ROOT):
     try:
         base = merge_base(env, cwd)
         changes = changed(base, cwd)
-        reason = areas(changes, (), ())["engine"]
+        reason = areas(changes, (), (), ())["engine"]
     except Exception as error:
         base, reason = None, f"Could not confirm that the engine did not change: {error}"
     if reason is not None:
