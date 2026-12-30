@@ -313,7 +313,7 @@ impl Axio {
     }
 
     // An announcement could reach an open microphone.
-    fn say_quietly(&mut self, text: &str) {
+    pub(crate) fn say_quietly(&mut self, text: &str) {
         if self.voice.holding(voice::Mode::Dictate) {
             self.notice.confirm(text.into());
         } else {

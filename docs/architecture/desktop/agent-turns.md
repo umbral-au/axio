@@ -155,8 +155,10 @@ passed by then and has not started again since. A press of the mouse
 belongs to the control it went down on, and answers only once. A key that
 goes down or comes up ends it, and a key that is down together with such a
 press is no answer either. A press on an answer that came too early leaves
-the keyboard where it was. So Return in the message box and a key on
-**Send** send nothing while it is down and for 700 ms after it came up. The
+the keyboard where it was. So while it is down and for 700 ms after it came
+up, Return in the message box and a key on **Send** send nothing, Return in
+the terminal runs nothing, and a key does nothing on a button that acts at
+once for good, such as **Interrupt** (`Command::lasts`). The
 buttons are dimmed until the time has passed, but the time decides, not
 how they were drawn last. `Press` in
 [press.rs](../../../apps/desktop/src/question/press.rs) is the one place

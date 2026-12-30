@@ -343,7 +343,7 @@ fn taken(marked: bool, press: Option<&Press>) -> Down {
 }
 
 /// Whether the Space or Return that came up last was pressed anew and did not
-/// repeat, for a button that sends.
+/// repeat, for a button that sends or does something for good.
 pub fn pressed(cx: &App) -> bool {
     cx.try_global::<Press>().is_some_and(|press| press.pressed)
 }

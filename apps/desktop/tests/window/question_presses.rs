@@ -4,7 +4,7 @@
 //! each question waits until it can be answered.
 use super::navigation::clicks::draw;
 use super::navigation::rights::{down, up};
-use super::stand_in::{Turn, act, mouse, ready, room, until};
+use super::stand_in::{Turn, act, mouse, ready, room, types, until, wrote};
 use super::{drawn, front::FRONT, list_key};
 use crate::keys::hint;
 use crate::question::READ;
@@ -628,6 +628,44 @@ impl Presses {
             self.draft("", cx);
             self.finish(name, &id, cx).await;
         }
+        // In the terminal, it would run what is typed there.
+        types(self.handle, cx, "echo high-tide").await;
+        let id = self.ask(Kind::Action, cx).await;
+        let place = self.place(cx, &id);
+        self.click_at(cx, place);
+        let handle = self.handle;
+        let returns = |cx: &mut AsyncApp| {
+            down(handle, cx, "enter", false);
+            up(handle, cx, "enter");
+        };
+        returns(cx);
+        wait(cx, Duration::from_millis(400)).await;
+        let now = |app: &Axio, _: &gpui::App| (wrote(app, "high-tide"), app.notice.text.clone());
+        let (ran, said) = self.handle.read_with(cx, now).unwrap();
+        if ran || !said.starts_with("Nothing ran.") {
+            let what = format!("Return in the terminal: ran {ran}, said {said:?}");
+            self.wrong.push(what);
+        }
+        self.finish("the terminal", &id, cx).await;
+        // With the keyboard on Interrupt, it would drop that command.
+        let interrupt = self.place(cx, &"int".into());
+        mouse(self.handle, cx, interrupt, true, 1);
+        mouse(self.handle, cx, point(px(4.), px(4.)), false, 1);
+        let id = self.ask(Kind::Action, cx).await;
+        let place = self.place(cx, &id);
+        self.click_at(cx, place);
+        returns(cx);
+        std::thread::sleep(READ);
+        self.handle
+            .update(cx, |app, w, cx| app.show_terminal(w, cx))
+            .unwrap();
+        returns(cx);
+        until(self.handle, cx, "the command that is still typed", |app| {
+            wrote(app, "high-tide")
+        })
+        .await;
+        self.finish("Interrupt", &id, cx).await;
+        self.without_terminal(cx);
     }
 
     fn draft(&self, text: &str, cx: &mut AsyncApp) {

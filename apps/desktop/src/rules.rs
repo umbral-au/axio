@@ -5,7 +5,7 @@ use crate::changes::{self, pull_request::Action};
 use crate::keys::Region;
 use crate::project::Dock;
 use crate::worktrees::{self, setup::Act};
-use crate::{Axio, Command, settings, terminal, turns, voice};
+use crate::{Axio, Command, prompt, settings, terminal, turns, voice};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -113,6 +113,21 @@ impl Command {
         )
     }
 
+    /// Whether its button does something at once that nobody can take back. The
+    /// buttons that send are known to `send_key`.
+    pub fn lasts(&self) -> bool {
+        matches!(
+            self,
+            Command::Terminal(
+                terminal::Command::Interrupt(_)
+                    | terminal::Command::Restart(_)
+                    | terminal::Command::Close(_)
+            ) | Command::Changes(changes::Command::PullRequest(Action::Send))
+                | Command::Prompt(prompt::Command::RemovePicture(_))
+                | Command::Voice(voice::Command::KeptWords(false))
+        )
+    }
+
     pub fn rules(&self, open: &Open) -> Rules {
         if let Some(own) = self.of() {
             return own.rules(open);
@@ -191,6 +206,32 @@ mod tests {
             Command::CancelField,
         ] {
             assert!(!other.stops());
+        }
+    }
+
+    #[test]
+    fn a_button_that_nobody_can_take_back_wants_a_new_key() {
+        let pull = |action| Command::Changes(changes::Command::PullRequest(action));
+        for lasts in [
+            Command::Terminal(terminal::Command::Interrupt(1)),
+            Command::Terminal(terminal::Command::Restart(1)),
+            Command::Terminal(terminal::Command::Close(1)),
+            pull(Action::Send),
+            Command::Prompt(prompt::Command::RemovePicture("a".into())),
+            Command::Voice(voice::Command::KeptWords(false)),
+        ] {
+            assert!(lasts.lasts());
+        }
+        for other in [
+            // It asks first, and never waits.
+            Command::Turns(turns::Command::Stop),
+            pull(Action::Cancel),
+            pull(Action::Stop),
+            Command::Terminal(terminal::Command::Expand),
+            Command::Voice(voice::Command::KeptWords(true)),
+            Command::CancelField,
+        ] {
+            assert!(!other.lasts());
         }
     }
 }

@@ -63,9 +63,10 @@ pub(crate) fn button_in(
     let sends = prompt::send_key::sends(&cmd);
     let control = face(id, label, glyph, fill.into())
         .when(sends, |s| s.capture_any_mouse_down(only_to_front));
+    let new_key = sends || cmd.lasts();
     control.on_click(
         cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-            if sends && event.is_keyboard() && !question::pressed(cx) {
+            if new_key && event.is_keyboard() && !question::pressed(cx) {
                 return;
             }
             // Review and Apply occupy the same space after a repaint.
