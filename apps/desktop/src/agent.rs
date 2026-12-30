@@ -30,6 +30,7 @@ mod asks;
 mod decisions;
 mod display;
 mod events;
+mod fullness;
 mod lifetime;
 mod news;
 mod other;
@@ -41,6 +42,8 @@ mod start;
 pub use asks::{Asks, Review};
 pub use decisions::valid_decline_note;
 use events::{session, stop};
+pub(crate) use fullness::Fullness;
+pub use lifetime::{UNHEARD, unheard};
 pub use news::{Named, News, Note};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use questions::{CHOICES, Choice, Questions};
@@ -183,6 +186,9 @@ pub struct Answer {
     pub review: Option<Review>,
     /// What another agent wants to know. Only one of the two waits at once.
     pub questions: Option<Questions>,
+    // The question that was open when the user stopped the turn. Another window
+    // can have answered it, which this one looks up once the engine is gone.
+    aside: (Option<Review>, Option<Questions>),
     last_request: u64,
     receipt: Option<String>,
     // The app started it with rules that only let it read.
@@ -191,6 +197,9 @@ pub struct Answer {
     refused: bool,
     // Somebody asked for a stop, even if the turn completed first.
     stopped: bool,
+    // The user tried to stop it, and it goes on. The queue does not, and Axio
+    // answers nothing by itself.
+    unstopped: bool,
     // Why a turn that did not complete ended, in one plain line.
     pub cause: Cow<'static, str>,
     // The engine's error output after `redact`.
@@ -204,6 +213,10 @@ pub struct Answer {
     pub usage: String,
     /// What the engine said beside the work.
     pub news: News,
+    // How full the last report says that the model's window is.
+    context: Option<Fullness>,
+    // Whether this turn has sent a report, also one that says nothing.
+    counted: bool,
     // The confirmed model and level, then those the engine reports.
     pub used: String,
     root: PathBuf,
@@ -269,6 +282,13 @@ struct Flight {
     // It lasts until this window has read that far.
     goes_on: Option<u64>,
     stopped: Option<Instant>,
+    // The turn's folder says so, or this app ended the engine. Otherwise nobody
+    // could tell whether the turn still runs.
+    told: bool,
+    // Closing the window could not stop the turn.
+    unclosed: bool,
+    // Why the last try to reach it failed, and whether the user has read that.
+    unheard: Option<(&'static str, bool)>,
     // How long it may take to stop.
     grace: Duration,
     // Since when nobody could tell whether the engine of a stopped turn lives.
@@ -317,6 +337,9 @@ pub struct Agent {
     // Choices made in this chat count even when they match what it inherited.
     pub configured: bool,
     pub choice: crate::choice::Choice,
+    // The model that the default stands for, once Axio has looked. Another
+    // program can change the settings, so it is never saved.
+    default: Option<String>,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,
     // The user switched web search on for this chat. Never saved, and never

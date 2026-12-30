@@ -1,0 +1,1 @@
+- [Send in a new worktree](apps/desktop/docs/worktrees.md#send-a-prompt-in-a-new-worktree) now preserves chats you named, pinned or set up in the destination folder.

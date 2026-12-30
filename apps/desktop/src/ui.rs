@@ -65,6 +65,8 @@ impl Render for Axio {
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
+        self.send_key
+            .keyboard(self.editor.focused(window, cx), self.waits_for_more());
         if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
@@ -75,6 +77,7 @@ impl Render for Axio {
         self.watch_agents(window, cx);
         self.await_click(window, cx);
         self.await_offer(window, cx);
+        self.watch_settings(window);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);
         self.sync_transcript();
@@ -449,7 +452,7 @@ impl Render for Axio {
         let mut grid = None;
         let open = self.page.as_ref();
         if let Some(open) = open {
-            head = self.page_head(open, fit.head, cx);
+            head = self.page_head(open, fit.head, window, cx);
         }
         let page = column()
             .flex_1()
@@ -469,8 +472,9 @@ impl Render for Axio {
             })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
             .when_some(open.filter(|_| self.picker.is_none()), |d, open| {
-                d.child(match open.page {
+                d.child(match &open.page {
                     Page::Activity => self.activity_page(open, window, cx),
+                    Page::Settings(state) => self.settings_view(open, state, space, window, cx),
                 })
             })
             // Above the terminal, because the shell keeps Tab once it has focus.
@@ -640,17 +644,10 @@ impl Render for Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
-                app.choose(window, cx);
+                app.once(prompt::send_key::Once::Choose, window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
-                app.update_picker(0, window, cx);
-                if let Some(cmd) = app
-                    .picker
-                    .as_ref()
-                    .and_then(crate::picker::Picker::prioritize)
-                {
-                    app.act(cmd, window, cx);
-                }
+                app.once(prompt::send_key::Once::MakeNext, window, cx);
             }))
             .on_action(cx.listener(|app, _: &RemoveFollowUp, window, cx| {
                 app.update_picker(0, window, cx);
@@ -668,7 +665,7 @@ impl Render for Axio {
             }))
             .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
             .on_action(handle!(CancelField, Command::CancelField))
-            .on_action(handle!(AskAgent, Command::Turns(turns::Command::Ask)))
+            .map(|view| Self::hear_ask(view, cx))
             .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
             .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
             .on_action(handle!(Save, Command::Files(files::Command::Save)))
@@ -727,11 +724,11 @@ impl Render for Axio {
             .on_action(handle!(Reload, Command::Files(files::Command::Reload)))
             .on_action(handle!(FocusChat, Command::Prompt(prompt::Command::Draft)))
             .on_action(handle!(FocusFile, Command::Files(files::Command::Focus)))
-            .on_action(cx.listener(|app, _: &FocusNext, window, cx| {
-                app.act(Command::Step(true), window, cx)
-            }))
+            .on_action(
+                cx.listener(|app, _: &FocusNext, window, cx| app.step_with_tab(true, window, cx)),
+            )
             .on_action(cx.listener(|app, _: &FocusPrevious, window, cx| {
-                app.act(Command::Step(false), window, cx)
+                app.step_with_tab(false, window, cx)
             }))
             .on_action(cx.listener(|app, _: &NextRegion, window, cx| {
                 app.act(Command::Region(true), window, cx)

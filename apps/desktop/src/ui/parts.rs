@@ -38,7 +38,7 @@ pub(crate) fn marked(state: State, label: String) -> Div {
 }
 
 /// Holds a few choices side by side. Each is a `segment`.
-pub(super) fn segments() -> Div {
+pub(crate) fn segments() -> Div {
     row()
         .gap(px(2.))
         .p(px(3.))
@@ -48,7 +48,7 @@ pub(super) fn segments() -> Div {
 }
 
 /// One of a few choices, with the name that is read aloud.
-pub(super) fn segment(
+pub(crate) fn segment(
     label: &'static str,
     name: String,
     selected: bool,

@@ -142,9 +142,11 @@ allowed because time ran out, a window closed or an
 answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
-step asks for the same under a new number or for another reason. The turn
-goes on after a no, and only a stop ends it. In a read-only turn the process
-declines every request itself. Codex gets none, as a command that a rule
+step asks for the same under a new number or for another reason. If the
+agent has begun with an action and asks to try it again, `tried` stands in
+the question and only a person can say yes, in the window and without one.
+The turn goes on after a no, and only a stop ends it. In a read-only turn
+the process declines every request itself. Codex gets none, as a command that a rule
 allows runs outside its sandbox. In Read only, Claude Code gets no commands,
 edits, helpers or external tool servers. It also loses web search and fetch
 because a web address could carry away what it read. Claude Code enforces
@@ -183,7 +185,10 @@ second and before each end, and ends them with the turn. That can also be a
 helper that a command leaves running on purpose, such as a key agent or a
 build server. A process whose parent ended between two looks is not found. If
 this process is killed, the [watcher](tools.md#process-door-and-shell-tool) ends the
-agent and its group. A command in a group of its own can go on then.
+agent and its group. A command in a group of its own can go on then, so
+Desktop says that one may still be running if the record has no result.
+It does so once the record has `agent.starting`, and not on Windows, where
+the job ends them all.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not

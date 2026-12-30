@@ -122,6 +122,10 @@ async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
 // ---- The rows of Commands and Settings
 
 fn rows(app: &Axio) -> Vec<String> {
+    if app.settings_open() {
+        return super::settings_page::rows(app);
+    }
+    super::settings_page::check_links(app);
     let entries = &app.picker.as_ref().unwrap().entries;
     entries
         .iter()
@@ -453,6 +457,10 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                 Type(key) => type_key(handle, cx, key),
             }
         }
+        if handle.read_with(cx, |app, _| app.settings_open()).unwrap() {
+            out += &super::settings_page::describe(handle, cx);
+            continue;
+        }
         let read = |app: &Axio| {
             let list = app.picker.as_ref().expect("no list opened");
             let empty = if list.matches.is_empty() && list.loading.is_none() {
@@ -465,7 +473,7 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                 count = "nothing".into();
             }
             // The other tables hold these rows, and the engine knows the models.
-            if ["Commands", "Settings", "Shortcuts", "Models"].contains(name)
+            if ["Commands", "Shortcuts", "Models"].contains(name)
                 && let Some(end) = count.find(" of ")
             {
                 count.replace_range(end + 4.., "…");
@@ -703,14 +711,11 @@ const STATES: &[(&str, Prepare)] = &[
         app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
         app.act(Command::Activity(activity::Command::List), w, cx);
     }),
-    (
-        "Settings is open above Activity, over Files",
-        |app, w, cx| {
-            app.act(Command::Files(files::Command::Toggle), w, cx);
-            app.act(Command::Activity(activity::Command::List), w, cx);
-            app.act(Command::Settings(settings::Command::Open), w, cx);
-        },
-    ),
+    ("Settings replaced Activity over Files", |app, w, cx| {
+        app.act(Command::Files(files::Command::Toggle), w, cx);
+        app.act(Command::Activity(activity::Command::List), w, cx);
+        app.act(Command::Settings(settings::Command::Open), w, cx);
+    }),
     ("Find is open in the file", |app, w, cx| {
         app.act(Command::Find(find::Command::Show), w, cx)
     }),
@@ -779,8 +784,14 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             if let Some(binding) = bound {
                 AnyWindowHandle::from(handle)
                     .update(cx, |_, w, cx| {
+                        // One that never comes up would be held in every line after it.
                         for stroke in binding.keystrokes() {
-                            w.dispatch_keystroke(stroke.inner().clone(), cx);
+                            let keystroke = stroke.inner().clone();
+                            crate::runner::as_a_person(&keystroke.key);
+                            w.dispatch_keystroke(keystroke.clone(), cx);
+                            crate::runner::came_up(&keystroke.key);
+                            let up = gpui::KeyUpEvent { keystroke };
+                            w.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
                         }
                     })
                     .unwrap();
@@ -859,7 +870,14 @@ fn look(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Seen {
             };
             vec![
                 ("list", or_none(list)),
-                ("page", open(app.page.is_some())),
+                (
+                    "page",
+                    if app.settings_page().is_some() {
+                        "Settings".into()
+                    } else {
+                        open(app.page.is_some())
+                    },
+                ),
                 (
                     "find",
                     or_none(app.find.surface.map(|surface| {

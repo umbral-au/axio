@@ -9,23 +9,61 @@ a result, Return to open it or Escape to go back. Tab and ⇧Tab also
 step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.
 
-Open **Settings** with Command-comma or Ctrl-comma to change recovery, adjust
-text size, resize the sidebar and terminal or reset the layout. The same
-menu offers the chat model when it can be changed and spoken replies in
-voice builds. Choose **Save window and editor preferences** (also labelled
-with voice when included) to keep pane sizes, sidebar visibility, text
-size, wrapping and terminal startup files for new windows. Voice builds
-also save mute, reply length and whether to wait through playback. **Clear
-saved preferences** returns new windows to defaults and forgets the last
-model you chose. Neither action changes
-microphone access, starts a conversation or saves chat text.
+## Find a setting
 
-Open **Keyboard shortcuts** from Settings, the command palette or the
-macOS Help menu. Search by action, key or where the shortcut works.
-For example, try “terminal find” or “save all”. This guide shows bindings
-for the current build. Return never runs a command here. Escape restores
-focus. Changing wrapping or a voice toggle in Settings keeps the list
-open and preserves the search text.
+Press ⌘, on Mac or Ctrl+, on Windows and Linux. Type in the search field
+to look across every section. Press ↓ or Return to focus the first match,
+then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
+back to search. In **Commands**, text size, the sidebar and line wrapping
+change immediately. Keyboard shortcuts, worktree setup, recovery, names and
+pins open there too. Other settings take you to their row.
+Return changes nothing in the first 700 milliseconds after it took you to
+a row, so pressing it twice is safe. The same goes for Return and Space
+right after a list or question above Settings closes or you come back to
+the window, and for a key you were already holding. A press that begins
+too early never counts. A click that only brings the window to the front
+changes nothing either.
+At 85% and 150%, the text size control at its limit stays in place
+and explains why the size cannot change further.
+
+Use Tab to reach the sections, ↑ and ↓ to move and Return to choose.
+In a narrow window the sections sit above the rows. Changing line wrapping
+or a voice switch keeps your search and shows the new value. Escape closes
+a list above Settings first, then returns you to the same chat, draft and
+place in the conversation. If the Send shortcut closes Settings or
+Activity, release it and wait 700 milliseconds before sending. Axio says
+so if you press it sooner.
+
+- **Chat** shows which chat the model, reasoning, permissions and web
+  search apply to. You can change them between turns.
+- **Look** has text size, line wrapping and the window layout.
+- **Notifications** has background signals and system notifications.
+- **Voice** has dictation and, in voice builds, spoken replies.
+- **Projects** has recovery, names and pins, new worktree setup and
+  remembered projects. Check the project name above the rows.
+- **Terminal** has startup files on Mac and Linux and height controls
+  while a terminal is open.
+- **Sign-in and keys** opens the account and provider dialogs below.
+  Choose **Check…** to see the current status in the dialog. Opening
+  Settings alone does not read your keys.
+- **General** has keyboard shortcuts, what Return does in the message
+  box, preferences for new windows and the choice to reopen projects and
+  chats on launch.
+
+In **General**, use **Save window, editor and dictation preferences**
+(**Save window, editor and voice preferences** in voice builds) to keep
+pane sizes, sidebar visibility, text size, wrapping, what Return does in
+the message box, background signals, terminal startup files and dictation
+choices for new windows. Voice builds
+also save mute, reply length and whether to wait through playback.
+**Clear saved preferences** returns new windows to defaults and forgets
+the last model and notification choices. Neither action changes microphone
+access, starts a conversation or saves chat text.
+
+Open **Keyboard shortcuts** from General, Commands or the macOS Help menu.
+Search by action, key or where the shortcut works. Try “terminal find” or
+“save all”. This guide shows bindings for the current build. Return never
+runs a command here. Escape restores focus.
 
 Use ⌘+ or ⌘− to change text size from 85% to 150%. ⌘= also zooms
 in. ⌘0 returns to 100%. On Windows and Linux use Ctrl in place of ⌘.

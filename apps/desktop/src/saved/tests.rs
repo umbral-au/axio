@@ -484,7 +484,7 @@ fn bundled_engine_names_the_turns_that_stand_below_its_page() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         if stop {
-            assert!(agent.stop_target(agent.target().unwrap()));
+            assert!(agent.stop_target(agent.target().unwrap()).unwrap());
         }
         finish(agent);
     };
