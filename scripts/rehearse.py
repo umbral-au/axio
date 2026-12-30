@@ -19,9 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 CANDIDATE = "0.1.0-alpha.3"
 REPOSITORY = "umbral-au/axio"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+LINUX = "x86_64-unknown-linux-gnu"
+# The newest versions the Linux command may need. Ubuntu 22.04 and Debian 12
+# have them. The install guide names the first.
+NEWEST = {"GLIBC": (2, 35), "OPENSSL": (3, 0, 0), "GCC": (12, 0, 0)}
 TARGETS = {
     "aarch64-apple-darwin": "axio",
-    "x86_64-unknown-linux-gnu": "axio",
+    LINUX: "axio",
     "x86_64-pc-windows-msvc": "axio.exe",
 }
 # The Mac app, which holds the same axio as the Mac archive.
@@ -88,6 +92,34 @@ def package(binary, out, target, sha, run_id):
     return archive
 
 
+def build(target):
+    """The build of the finished command. On Linux it leaves out what only newer
+    systems have."""
+    link = ["--", "-C", f"link-arg={ROOT / 'scripts/older-linux.ld'}"] if target == LINUX else []
+    return ["cargo", "rustc", "--locked", "--profile", "ship", "--bin", "axio", *link]
+
+
+def check_linux(binary):
+    """Refuse a file that asks for more than older systems have. They would not
+    start it, whether or not it uses what is missing."""
+    said = subprocess.run(["readelf", "--version-info", "--wide", str(binary)], check=True,
+                          env=dict(os.environ, LC_ALL="C"), stdout=subprocess.PIPE,
+                          text=True, encoding="utf-8").stdout
+    needed = re.findall(r"Name: (\S+) +Flags:", said)
+    if not needed:
+        raise ValueError("readelf named no versions that the Linux file needs")
+
+    def known(name):
+        library, _, version = name.partition("_")
+        numbers = re.fullmatch(r"\d+(\.\d+)*", version)
+        return numbers and tuple(map(int, version.split("."))) <= NEWEST.get(library, ())
+
+    newer = sorted({name for name in needed if not known(name)})
+    if newer:
+        raise ValueError("the Linux file is too new for the systems that the guide names: "
+                         f"it needs {', '.join(newer)}")
+
+
 def command(built, out, target, sha, run_id):
     """Package the finished axio with its licences, then test the packed copy."""
     built.with_name(notices.NAME).write_text(notices.collect(["axio"], target),
@@ -96,6 +128,8 @@ def command(built, out, target, sha, run_id):
     with tempfile.TemporaryDirectory() as temp:
         packed = unpack(archive, Path(temp) / "unpacked", target).with_name(notices.NAME)
         notices.check(packed.read_text(encoding="utf-8"), ["axio"], target)
+        if target == LINUX:
+            check_linux(packed.with_name(TARGETS[target]))
     return smoke(archive, target, sha, run_id, built)
 
 
@@ -303,8 +337,7 @@ if __name__ == "__main__":
         host = notices.host()
         if host != os.environ["EXPECTED_TARGET"] or host not in TARGETS:
             raise SystemExit("unexpected runner architecture")
-        subprocess.run(["cargo", "build", "--locked", "--profile", "ship", "--bin", "axio"],
-                       check=True, env=dict(os.environ, AXIO_REVISION=revision))
+        subprocess.run(build(host), check=True, env=dict(os.environ, AXIO_REVISION=revision))
         built = ROOT / "target/ship" / TARGETS[host]
         evidence = command(built, args.out, host, revision, run_id)
         print("Verified licences, version, help, offline task, side-by-side continuation and recovery")
