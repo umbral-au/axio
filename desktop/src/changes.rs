@@ -10,6 +10,8 @@ mod pages;
 pub mod pull_request;
 pub mod review;
 pub mod stage;
+#[cfg(all(test, windows))]
+mod starter;
 pub mod worktrees;
 mod write;
 pub(crate) use lines::line_edits;
@@ -951,7 +953,10 @@ pub(crate) fn git_command() -> Command {
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_absolute())
             .unwrap_or_else(|| r"C:\Program Files".into());
-        let mut c = Command::new(base.join("Git/cmd/git.exe"));
+        let git = base.join("Git/cmd/git.exe");
+        #[cfg(test)]
+        let git = starter::replace(git);
+        let mut c = Command::new(git);
         c.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         c
     };

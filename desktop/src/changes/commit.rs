@@ -839,6 +839,8 @@ mod tests {
     }
     #[test]
     fn a_hook_can_change_the_subject_but_success_requires_the_reviewed_message() {
+        #[cfg(windows)]
+        let _kept = crate::changes::starter::keep();
         let repo = Repo::new();
         repo.stage("plan", "new\n");
         repo.hook("commit-msg", r#"echo rewritten > "$1""#);
