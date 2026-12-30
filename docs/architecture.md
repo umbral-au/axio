@@ -21,8 +21,8 @@ The [interactive CLI](../apps/cli/src/interactive.rs) uses
 [axio-term](../crates/axio-term/src/lib.rs) for inline rendering and
 terminal input. The CLI depends on Core and the runtime, and reaches
 the codecs through the runtime's providers. Core depends only on
-`serde_json` to check tool arguments. All seven packages share one
-lockfile and set `publish = false`.
+`serde_json` to check tool arguments. The packages of this workspace
+share one lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
 that a person has installed, which are Claude Code and Codex so far. It has
@@ -43,6 +43,11 @@ project they trust in Codex, runs without a question and outside the
 sandbox, in every mode, so Codex cannot promise to only read. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
+
+[axio-files](../crates/axio-files/src/lib.rs) knows which names and texts
+may hold a credential, and names a text by its exact bytes. It never
+starts a program and doesn't know where Axio keeps its data. Desktop uses
+it, and its tests run with the Rust versions of both workspaces.
 
 ## Desktop
 
