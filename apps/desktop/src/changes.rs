@@ -212,13 +212,15 @@ fn inspect(root: &Path) -> Result<Snapshot, &'static str> {
 }
 
 pub fn inspect_scope(root: &Path, scope: Scope) -> Result<Snapshot, &'static str> {
-    compare(root, scope, None)
+    let data = crate::drafts::data_root();
+    compare(root, scope, None, data.as_deref())
 }
 
 /// Reviews tracked files on disk against the commit where HEAD split from
 /// `branch`, so it covers this branch's commits and its current edits.
 pub fn inspect_since(root: &Path, branch: &branches::Branch) -> Result<Snapshot, &'static str> {
-    compare(root, Scope::Tracked, Some(branch))
+    // Only a list of new files could show one of Axio's own.
+    compare(root, Scope::Tracked, Some(branch), None)
 }
 
 // The canonical project folder and Git's path to its index.
@@ -246,10 +248,12 @@ fn working_tree(root: &Path, deadline: Instant) -> Result<(PathBuf, String), &'s
     Ok((root, index_path.to_owned()))
 }
 
+/// `data` is where Axio keeps its own files, which no list of new files shows.
 fn compare(
     root: &Path,
     scope: Scope,
     since: Option<&branches::Branch>,
+    data: Option<&Path>,
 ) -> Result<Snapshot, &'static str> {
     let deadline = Instant::now() + TIME;
     let (root, index_path) = working_tree(root, deadline)?;
@@ -300,7 +304,7 @@ fn compare(
         ..Snapshot::default()
     };
     if scope == Scope::Untracked {
-        return untracked(&root, snapshot, deadline);
+        return untracked(&root, snapshot, data, deadline);
     }
 
     let mut head = BTreeMap::new();
@@ -456,7 +460,7 @@ fn compare(
     if scope != Scope::All {
         return Ok(snapshot);
     }
-    let mut snapshot = untracked(&root, snapshot, deadline)?;
+    let mut snapshot = untracked(&root, snapshot, data, deadline)?;
     snapshot.files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(snapshot)
 }
@@ -648,6 +652,7 @@ fn index_sizes(
 fn untracked(
     root: &Path,
     mut snapshot: Snapshot,
+    data_root: Option<&Path>,
     deadline: Instant,
 ) -> Result<Snapshot, &'static str> {
     let run = git(
@@ -668,14 +673,10 @@ fn untracked(
         return Err("Git could not list new files.");
     }
     snapshot.truncated |= run.capped;
-    let data_root = crate::drafts::data_root();
     let mut bytes = 0;
     let mut written: usize = snapshot.files.iter().map(|f| f.patch.len()).sum();
     for name in records(&run.out, run.capped) {
-        if data_root
-            .as_ref()
-            .is_some_and(|data| root.join(name).starts_with(data))
-        {
+        if data_root.is_some_and(|data| root.join(name).starts_with(data)) {
             continue;
         }
         if !axio_files::names::visible(Path::new(name)) {
