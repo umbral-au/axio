@@ -9,7 +9,6 @@ mod activity_list;
 pub mod branches;
 #[path = "changes/lines.rs"]
 mod changed_lines;
-mod decline;
 #[path = "voice/dictionary.rs"]
 mod dictionary;
 #[path = "worktrees/launch.rs"]
@@ -93,7 +92,6 @@ pub struct Picker {
     pub commit: bool,
     pub commit_error: Option<(u64, String)>,
     pub task_error: Option<(String, &'static str)>,
-    pub decline: Option<(u64, u64)>,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
     active_file: Option<String>,
@@ -143,8 +141,6 @@ impl Picker {
     fn written(&self) -> Option<(i32, &'static str)> {
         if self.commit {
             Some((28, "Commit message"))
-        } else if self.decline.is_some() {
-            Some((25, "Note for the agent"))
         } else {
             self.list().filter(|list| list.writes()).map(List::field)
         }
@@ -567,9 +563,6 @@ impl Picker {
             self.matches = (0..self.total).collect();
             return;
         }
-        if self.decline.is_some() {
-            return;
-        }
         if let Some((owner, path)) = &self.go_to {
             if self.query.as_deref() == Some(query) {
                 return;
@@ -843,11 +836,6 @@ impl Axio {
             }
             Picker {
                 commit: true,
-                ..Default::default()
-            }
-        } else if let Command::Turns(turns::Command::DeclineNote(run, request)) = kind {
-            Picker {
-                decline: Some((run, request)),
                 ..Default::default()
             }
         } else if matches!(kind, Command::Changes(changes::Command::Lines)) {
@@ -1323,8 +1311,6 @@ impl Axio {
                 (18, "Search keyboard shortcuts")
             } else if jumping {
                 (17, "Line and optional column")
-            } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
-                (25, "Note for the agent")
             } else if matches!(kind, Command::Terminal(terminal::Command::Rename(_))) {
                 (29, "Terminal name")
             } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
@@ -1437,14 +1423,6 @@ impl Axio {
     }
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((run, request)) = self.picker.as_ref().and_then(|p| p.decline) {
-            self.act(
-                Command::Turns(turns::Command::SendDecline(run, request)),
-                window,
-                cx,
-            );
-            return;
-        }
         self.update_picker(0, window, cx);
         if let Some(cmd) = self
             .picker

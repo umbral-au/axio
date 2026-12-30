@@ -785,9 +785,12 @@ fn the_last_click_waits_until_the_window_is_free() {
 
     let typing = |picker: picker::Picker| (picker.holds(""), picker.holds("tide"));
     assert_eq!(typing(picker::Picker::default()), (false, true));
-    let (mut commit, mut decline) = (picker::Picker::default(), picker::Picker::default());
+    let mut commit = picker::Picker::default();
     commit.commit = true;
-    decline.decline = Some((1, 1));
+    let decline = picker::Picker::with(
+        crate::turns::Decline { run: 1, request: 1 },
+        picker::Rows::default(),
+    );
     assert_eq!(typing(commit), (true, true));
     assert_eq!(typing(decline), (true, true));
 }
