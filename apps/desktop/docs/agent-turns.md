@@ -242,3 +242,20 @@ The conversation shows your answers. If the agent withdrew a question
 before your answer arrived, you’ll see **Didn’t arrive**. The saved chat
 omits the questions and answers. If you quit with a question open, it waits
 for you, but you lose any answers you haven’t sent.
+
+## Come back to a turn of another agent
+
+If you let the turn go on when you quit, the next launch lists it like any
+other. What happened in the meantime stands in its chat, and a question that
+waits is still there. You can answer it or stop the turn.
+
+- A question that waits for you is never answered because Axio was closed.
+- An earlier no still counts. If the agent asks for the same again in that
+  turn, the question waits for you.
+- Choices and words you had not sent are gone. The question has them empty.
+- What the chat said before that turn appears once the turn has ended. If
+  Axio is not sure that saved messages are the ones of this turn, they stand
+  there twice. So none is ever missing.
+- A saved chat keeps the agent's name above its replies. It says which of
+  your messages did not arrive, or that nobody knows. Its steps are plain
+  lines there, without the plan and the limits.

@@ -59,6 +59,28 @@ fn fragments_stay_inert_and_actions_belong_to_the_page_on_display() {
 }
 
 #[test]
+fn saved_messages_of_another_agent_have_its_name() {
+    let long = Part::Fragment {
+        question: false,
+        text: "High".into(),
+        continued: true,
+        continues: false,
+    };
+    let mut chat = Chat {
+        transcript: Some(vec![long, Part::Reply("Low.".into())]),
+        ..Default::default()
+    };
+    let names = |chat: &Chat, name: &str| {
+        let shown: Vec<_> = blocks(chat, false).iter().map(Block::text).collect();
+        assert!(shown.contains(&format!("{name} · continued")), "{shown:?}");
+        assert!(shown.contains(&name.to_owned()), "{shown:?}");
+    };
+    names(&chat, "Axio");
+    chat.saved_agent = Some("Harbour".into());
+    names(&chat, "Harbour");
+}
+
+#[test]
 fn a_chat_becomes_prompts_headers_and_rendered_replies() {
     let mut chat = Chat {
         transcript: Some(vec![

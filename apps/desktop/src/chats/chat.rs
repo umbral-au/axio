@@ -34,6 +34,8 @@ pub struct Chat {
     pub repeats: usize,
     pub saved_cursor: Option<crate::saved::Cursor>,
     pub saved_recall: Vec<String>,
+    // The other agent that a chat opened from the saved ones belongs to.
+    pub saved_agent: Option<String>,
 }
 
 /// When a chat came to this window, counted up. Chats of one folder keep that
@@ -241,7 +243,8 @@ impl Chat {
     /// page can end with turns that are shown there too, which it leaves out.
     pub fn show_saved(&mut self, mut parts: Vec<crate::saved::Part>, page: crate::saved::Cursor) {
         if page.page == page.pages
-            && let Some(at) = self.repeated(&parts)
+            && let Some(below) = self.agent.history.get(..self.repeats)
+            && let Some(at) = crate::saved::repeated(&parts, below)
         {
             parts.truncate(at);
         }
@@ -250,23 +253,10 @@ impl Chat {
         self.earlier_parts = 0;
     }
 
-    // Leaves nothing out unless the page ends with exactly those questions.
-    fn repeated(&self, parts: &[crate::saved::Part]) -> Option<usize> {
-        let turns = self.agent.history.get(..self.repeats)?;
-        let asked: Vec<_> = parts
-            .iter()
-            .enumerate()
-            .filter_map(|(at, part)| match part {
-                crate::saved::Part::Question(text) => Some((at, text.trim())),
-                _ => None,
-            })
-            .collect();
-        let last = asked.get(asked.len().checked_sub(turns.len())?..)?;
-        let same = turns
-            .iter()
-            .zip(last)
-            .all(|(turn, (_, text))| turn.recorded() && turn.prompt.trim() == *text);
-        last.first().filter(|_| same).map(|(at, _)| *at)
+    /// Who the saved messages are from. A chat stays with one agent.
+    pub fn answers(&self) -> &str {
+        let known = self.saved_agent.as_deref();
+        known.unwrap_or_else(|| self.agent.history.last().map_or("Axio", |turn| turn.who()))
     }
 
     pub fn saved_start(&self) -> usize {
@@ -557,10 +547,15 @@ mod tests {
         };
         let recorded = |prompts: &[&str]| {
             let mut chat = Chat::default();
-            for prompt in prompts {
-                chat.agent
-                    .history
-                    .push(crate::agent::tests::recorded(prompt));
+            // The last of them has the last reply.
+            let replies = ["", "One.", "Two."];
+            for (prompt, reply) in prompts.iter().zip(&replies[3 - prompts.len()..]) {
+                let mut turn = crate::agent::tests::recorded(prompt);
+                turn.text = (*reply).into();
+                if *reply == "Two." {
+                    turn.status = "Stopped";
+                }
+                chat.agent.history.push(turn);
             }
             chat.repeats = prompts.len();
             chat
@@ -587,6 +582,32 @@ mod tests {
             chat.show_saved(saved(), page(2));
             assert_eq!(chat.transcript.unwrap()[..], saved()[..]);
         }
+        // A message of another window that spans pages matches no turn here.
+        let long = || {
+            let mut parts = saved();
+            parts.insert(
+                2,
+                Part::Fragment {
+                    question: true,
+                    text: "a long one".into(),
+                    continued: false,
+                    continues: true,
+                },
+            );
+            parts
+        };
+        let mut chat = recorded(&["go on", "go on"]);
+        chat.show_saved(long(), page(2));
+        assert_eq!(chat.transcript.unwrap()[..], long()[..]);
+        // The saved message also says which pictures it had.
+        let mut chat = recorded(&["go on"]);
+        chat.agent.history[0].shown = vec![(40, 30)];
+        chat.agent.history[0].text.clear();
+        let ask = |text: &str| vec![Part::Question(text.into())];
+        chat.show_saved(ask("go on\n\n(With 1 picture: 40 × 30)"), page(2));
+        assert!(chat.transcript.as_ref().unwrap().is_empty());
+        chat.show_saved(ask("go on"), page(2));
+        assert_eq!(chat.transcript.unwrap(), ask("go on"));
     }
 
     #[test]

@@ -30,6 +30,7 @@ impl Project {
         let mut chat = Chat {
             title: row.title,
             transcript: Some(parts),
+            saved_agent: row.agent,
             ..Default::default()
         };
         // Its transcript does not say which model it had.
@@ -222,6 +223,7 @@ mod tests {
             state: "ready",
             turns: 2,
             modified: String::new(),
+            agent: None,
         };
         let i = p.restore(
             row.clone(),
@@ -261,6 +263,7 @@ mod tests {
             turns: 1,
             state: "ready",
             modified: String::new(),
+            agent: None,
         };
         p.restore(row("saved"), Vec::new());
         p.place_turn(Chat::default());

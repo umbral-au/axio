@@ -10,7 +10,7 @@ use std::{
 };
 
 // The longest name of an agent that is shown, in characters.
-const NAME: usize = 60;
+pub const NAME: usize = 60;
 
 /// What the folder says about its turn.
 pub struct About {

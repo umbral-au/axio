@@ -625,7 +625,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     out.push(Block::new(Kind::Prompt, vec![Run::new(text.clone(), 0)]))
                 }
                 Part::Reply(text) => {
-                    out.push(head("Axio", "", 0, Vec::new()));
+                    out.push(head(chat.answers(), "", 0, Vec::new()));
                     out.extend(reply(text, |n| chat.saved_code_link(i, n)));
                 }
                 Part::Fragment {
@@ -634,7 +634,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     continued,
                     continues,
                 } => {
-                    let who = if *question { "You" } else { "Axio" };
+                    let who = if *question { "You" } else { chat.answers() };
                     let status = if *continued {
                         "continued"
                     } else {

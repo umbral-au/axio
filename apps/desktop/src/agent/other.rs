@@ -1,7 +1,9 @@
 //! The turn of another agent, as its record tells it. The engine's `agent`
 //! module lists every event. Another program wrote what is in them, so each
 //! text is cleaned and cut before it is kept, and nothing in it is followed.
+mod messages;
 use super::*;
+pub use messages::Said;
 
 /// How many notices, limits and names of running work are kept.
 const FEW_LINES: usize = 20;

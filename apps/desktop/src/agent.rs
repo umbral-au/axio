@@ -40,8 +40,9 @@ mod start;
 pub use asks::{Asks, Review};
 pub use decisions::valid_decline_note;
 use events::{session, stop};
-pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
+pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Said, Task};
 pub use questions::{CHOICES, Choice, Questions};
+pub use report::named;
 use report::{
     blocked, cause, declined, evidence, grouped, hint, money, one_line, only_reads, retrying,
     spent, unreviewable, wait, without_notes,
