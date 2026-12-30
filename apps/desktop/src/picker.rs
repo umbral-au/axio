@@ -3,7 +3,9 @@
 use super::*;
 pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
-pub(crate) use crate::worktrees::{branches, setup};
+pub(crate) use crate::worktrees::branches;
+#[cfg(any(test, feature = "window-trial"))]
+pub(crate) use crate::worktrees::setup;
 use std::sync::Arc;
 pub mod list;
 mod outline;
@@ -13,11 +15,10 @@ mod quick;
 pub(crate) mod removal;
 mod shortcuts;
 pub use crate::files::SymbolJump;
+pub(crate) use crate::worktrees::switch as worktrees;
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
 use shortcuts::Shortcuts;
-#[path = "worktrees/switch.rs"]
-pub mod worktrees;
 
 pub(crate) const ROW_LIMIT: usize = 80;
 
@@ -64,7 +65,6 @@ pub struct Rows {
 pub struct Picker {
     pub rows: Rows,
     list: Option<Box<dyn List>>,
-    pub worktrees: bool,
     /// The worktrees are listed to remove one.
     pub removal: bool,
     pub position: Option<(usize, usize)>,
@@ -448,11 +448,11 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        let query = if self.worktrees {
-            outline::folded(query)
-        } else {
-            query.trim().to_lowercase()
-        };
+        if self.removal {
+            self.search_worktrees(query);
+            return;
+        }
+        let query = query.trim().to_lowercase();
         if self.query.as_ref() == Some(&query) {
             return;
         }
@@ -482,9 +482,6 @@ impl Picker {
                 return;
             }
             self.file_query = Some(search.into());
-        } else if self.worktrees {
-            normalized = search.replace('\\', "/");
-            search = &normalized;
         }
         let current_only = self.position.is_some() && search.is_empty();
         let mut hits: Vec<_> = self
@@ -493,22 +490,7 @@ impl Picker {
             .enumerate()
             .filter(|(_, e)| !current_only || self.active_file.as_ref() == Some(&e.label))
             .filter_map(|(i, e)| {
-                // Fuzzy matching across a project and a title, or a path
-                // and source text, can assemble an unrelated match.
-                let score = if let Command::Worktrees(crate::worktrees::Command::Visit(at))
-                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(
-                    at,
-                )) = &e.command
-                {
-                    let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
-                    search
-                        .split_whitespace()
-                        .all(|word| {
-                            e.searchable.contains(word)
-                                || (word.len() >= 4 && at.row.head.starts_with(word))
-                        })
-                        .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.files {
+                let score = if self.files {
                     quick::score(&e.label, &e.searchable, search)
                 } else {
                     rank(&e.searchable, search).map(|rank| (rank, 0, false, 0))
@@ -584,16 +566,12 @@ impl Axio {
         let Back { row, mut restore } = back;
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
-        let mut picker = if matches!(
-            kind,
-            Command::Worktrees(crate::worktrees::Command::Switch)
-                | Command::Worktrees(crate::worktrees::Command::Remove)
-        ) {
-            self.worktree_picker(
-                matches!(kind, Command::Worktrees(crate::worktrees::Command::Remove)),
-                window,
-                cx,
-            )
+        let mut picker = if matches!(kind, Command::Worktrees(crate::worktrees::Command::Remove)) {
+            Picker {
+                removal: true,
+                rows: self.worktree_rows(window, cx),
+                ..Default::default()
+            }
         } else if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
@@ -882,11 +860,7 @@ impl Axio {
         self.picker = Some(picker);
         self.field.set(
             &initial,
-            if matches!(
-                kind,
-                Command::Worktrees(crate::worktrees::Command::Switch)
-                    | Command::Worktrees(crate::worktrees::Command::Remove)
-            ) {
+            if matches!(kind, Command::Worktrees(crate::worktrees::Command::Remove)) {
                 (24, "Branch, folder or commit")
             } else if files_only {
                 (7, "File name or path, optional line and column")

@@ -106,7 +106,9 @@ async fn hint(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) -> St
     act(handle, cx, Command::Worktrees(worktrees::Command::Switch));
     until(handle, cx, "the list", |app| {
         let list = app.picker.as_ref();
-        list.is_some_and(|p| p.worktrees && p.loading.is_none())
+        list.is_some_and(|p| {
+            p.shown::<worktrees::switch::Switch>().is_some() && p.loading.is_none()
+        })
     })
     .await;
     draw(handle, cx);

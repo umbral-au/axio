@@ -20,8 +20,6 @@ impl Axio {
         }
         let title = if picker.removal {
             "Remove Git worktree"
-        } else if picker.worktrees {
-            "Switch Git worktree"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -50,7 +48,7 @@ impl Axio {
                 own.unwrap_or("Opening when ready…").to_owned()
             }
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
+            _ if picker.removal && picker.loading.is_some() => "Checking worktrees…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
@@ -63,8 +61,6 @@ impl Axio {
             list.nothing(picker, self)
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
-        } else if picker.worktrees && picker.entries.is_empty() {
-            "No available worktrees for this repository."
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -193,7 +189,16 @@ impl Axio {
                                 .min_w_0()
                                 .max_w(px(210.))
                                 .truncate()
-                                .when(picker.worktrees, |s| s.text_ellipsis_start()),
+                                .when(
+                                    matches!(
+                                        &e.command,
+                                        Command::Worktrees(
+                                            worktrees::Command::Visit(_)
+                                                | worktrees::Command::ReviewRemoval(_)
+                                        )
+                                    ),
+                                    |s| s.text_ellipsis_start(),
+                                ),
                         )
                     })
                     .child(div().flex_1())
