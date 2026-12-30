@@ -931,6 +931,38 @@ fn malformed_layout_never_opens_paths_or_suppresses_valid_prompts() {
 }
 
 #[test]
+fn failed_flush_still_rejects_a_worker_with_discarded_text() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_recovery(&data, false, None).unwrap();
+    p.chat_mut().note = "saved".into();
+    p.flush_recovery(false).unwrap();
+    let store = p.drafts.as_ref().unwrap().store.clone();
+    let path = store.lock().unwrap().path.clone();
+    let saved = fs::read(&path).unwrap();
+
+    p.chat_mut().note = "discarded".into();
+    let late = Batch::collect(&p);
+    p.chat_mut().clear_draft();
+    p.chat_mut().note = "replacement".into();
+    // Occupy the staging name after opening the store. Opening cleans it up.
+    let pending = path.with_file_name("pending");
+    fs::write(&pending, "").unwrap();
+    assert!(p.flush_recovery(false).is_err());
+    fs::remove_file(pending).unwrap();
+    {
+        let mut store = store.lock().unwrap();
+        assert!(!store.accepts(&late), "the discarded worker was admitted");
+        assert!(store.update(late, now()).is_err());
+        assert_eq!(store.entries["p:0"].0.text, "saved");
+    }
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    assert_eq!(p.flush_recovery(false).unwrap(), 0);
+    let retried: Value = serde_json::from_str(&stored(&path)).unwrap();
+    assert_eq!(retried["edits"]["p:0"]["text"], "replacement");
+}
+
+#[test]
 fn pending_worker_cannot_restore_an_older_draft_after_flush_or_a_layout_round_trip() {
     let (root, data) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
