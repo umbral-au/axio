@@ -92,7 +92,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `.github/ci/`, `test_changes.py` covers Git classification, fallback,
   the summary, the files that both parts read and voice code.
   `test_sources.py` finds risky code that no list names. `test_gate.py`
-  covers the gate, `test_verdict.py` the Desktop verdict and
+  covers the gate, `test_side_by_side.py` that a script test that failed
+  or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
   switches, the label and rehearsal and release order. Statements 8 to 11
