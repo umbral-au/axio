@@ -1,0 +1,473 @@
+use super::*;
+
+// The width of a question's text. The rest is the column's padding, the
+// composer's edge, the card's own and the space beside its code.
+pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {
+    column.min(px(736.)) - px(40. + 14. + 18. + 12.)
+}
+
+// Letters of the interface font are narrower than this on average. The note
+// still grows if they are not.
+fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
+    (px(note.len() as f32 * 12. * 0.56 * scale) / room.max(px(1.)))
+        .ceil()
+        .max(1.)
+}
+
+fn question_height(card: &question::Card, room: gpui::Pixels, scale: f32) -> gpui::Pixels {
+    let rows = 1. + (card.path.len() + card.rows.len()) as f32;
+    let note = note_lines(&card.note, room, scale);
+    // Margins, padding, edges, the composer's gap and a pixel for rounding.
+    px(4. + 16. + 2. + 6. + 8. + 2. + 1.) + px((18. * rows + 16. * note) * scale)
+}
+
+impl Axio {
+    fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
+        let p = self.project();
+        let a = &p.chat().agent;
+        let work = self.work();
+        let scale = self.text_size.factor();
+        let mut controls = row().pb(px(3.)).px(px(5.)).gap(px(6.));
+        if self.project_composer() {
+            #[cfg(feature = "navigation-trial")]
+            {
+                controls = controls.on_children_prepainted(runner::prompt_controls);
+            }
+            controls = controls.child(
+                button(
+                    "insert-path",
+                    "@",
+                    None,
+                    Command::Prompt(prompt::Command::InsertPath),
+                    cx,
+                )
+                .aria_label(keys::hint(
+                    "Insert file path, Command Shift M",
+                    "Insert file path, Control Shift M",
+                )),
+            );
+            let (label, name) = match p.chat().pictures.len() {
+                0 => ("+".to_owned(), "Add picture".to_owned()),
+                n => (format!("+ {n}"), format!("Add picture, {n} added")),
+            };
+            controls = controls.child(
+                button(
+                    "add-picture",
+                    label,
+                    None,
+                    Command::Prompt(prompt::Command::AddPicture),
+                    cx,
+                )
+                .aria_label(name),
+            );
+        }
+        #[cfg(feature = "voice-local")]
+        if cfg!(feature = "voice-integrated") {
+            controls = controls.child(
+                button(
+                    "voice-mode",
+                    "Voice",
+                    Icon::Wave,
+                    Command::Voice(voice::Command::Toggle),
+                    cx,
+                )
+                .aria_label("Show local voice controls without recording"),
+            );
+        }
+        let can_send = p.allows_turn(agent::Mode::ReadOnly);
+        controls = controls
+            .child(self.choice_controls(cx))
+            .child(div().flex_1())
+            .when(can_send && !p.chat().note.trim().is_empty(), |s| {
+                s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
+            })
+            .when(
+                p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
+                |s| {
+                    // The composer is never wider than its column.
+                    let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
+                    let label = if roomy { "New worktree…" } else { "" };
+                    s.child(
+                        button(
+                            "send-worktree",
+                            label,
+                            Icon::Branch,
+                            Command::Worktrees(worktrees::Command::Send),
+                            cx,
+                        )
+                        .aria_label("Send in a new worktree"),
+                    )
+                },
+            )
+            .child(if a.running() {
+                button_in(
+                    DANGER,
+                    "stop",
+                    "Stop",
+                    Icon::Stop,
+                    Command::Turns(turns::Command::Stop),
+                    cx,
+                )
+            } else if work.active_count() > 1 {
+                button_in(
+                    RUNNING,
+                    "running",
+                    "Activity",
+                    Icon::History,
+                    Command::Activity(crate::activity::Command::List),
+                    cx,
+                )
+            } else if let Some(i) = work.chats.iter().position(|chat| chat.agent.running())
+                && (!can_send || p.chat().note.trim().is_empty())
+            {
+                button_in(
+                    RUNNING,
+                    "running",
+                    "View run",
+                    Icon::Chat,
+                    Command::Chats(chats::Command::Show(self.index, i)),
+                    cx,
+                )
+            } else if p.chat().note.trim().is_empty() {
+                row()
+                    .id("send-empty")
+                    .role(Role::Label)
+                    .aria_label("Send · type a prompt first")
+                    .h(px(32.))
+                    .px(px(10.))
+                    .gap(px(6.))
+                    .rounded(px(8.))
+                    .bg(SURFACE_DISABLED)
+                    .text_color(TEXT_MUTED)
+                    .child(icon(Icon::Up))
+                    .child("Send")
+            } else {
+                button_in(
+                    PRIMARY,
+                    "send",
+                    "Send",
+                    Icon::Up,
+                    Command::Turns(turns::Command::Ask),
+                    cx,
+                )
+                .aria_label(if a.consent.is_some() {
+                    keys::hint("Send, Command Return", "Send, Control Enter")
+                } else {
+                    keys::hint(
+                        "Send for confirmation, Command Return",
+                        "Send for confirmation, Control Enter",
+                    )
+                })
+            });
+        controls
+    }
+
+    /// What the chat's turns may do. It is a button while that can change.
+    pub(super) fn access_status(&self, cx: &mut Context<Self>) -> Div {
+        let agent = &self.project().chat().agent;
+        let color = if agent.alone() || agent.access == Some(agent::Mode::Alone) {
+            STATUS_WARNING_FG
+        } else {
+            STATUS_INFO_FG
+        };
+        let fixed = if agent.alone() {
+            Some(agent::Mode::Alone.label())
+        } else if agent.held().is_some() {
+            Some("Waits before its next change")
+        } else if agent.reviewing() {
+            Some(agent::Mode::Review.label())
+        } else if agent.running() {
+            Some(agent::Mode::ReadOnly.label())
+        } else if self.local_composer() {
+            Some("On this device")
+        } else if self.index == 0 {
+            Some("Read only by default")
+        } else {
+            None
+        };
+        let status = row().gap(px(7.)).flex_shrink_0().child(dot(color));
+        match fixed {
+            Some(text) => status.child(muted(text).text_color(color).flex_shrink_0()),
+            None => {
+                let label = agent
+                    .access
+                    .map_or("Asks when you send", agent::Mode::label);
+                status.child(
+                    button(
+                        "access",
+                        label,
+                        Icon::Down,
+                        Command::Turns(turns::Command::Access),
+                        cx,
+                    )
+                    .text_size(type_size(12.))
+                    .text_color(color)
+                    .aria_label(format!("What this chat may do, {label}")),
+                )
+            }
+        }
+    }
+
+    /// Whether the chat may search the web, next to what else it may do. It
+    /// always shows while that is on.
+    pub(super) fn web_status(&self, compact: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let agent = &self.project().chat().agent;
+        let on = agent.web_search();
+        if self.index == 0 || self.local_composer() || compact && !on {
+            return None;
+        }
+        let label = if on {
+            "Web search on"
+        } else {
+            "Web search off"
+        };
+        let status = row().flex_shrink_0().mr(px(8.));
+        if !agent.offers_web_search() {
+            return on.then(|| status.child(muted(label)));
+        }
+        let search = button(
+            "web-search",
+            label,
+            Icon::Search,
+            Command::Turns(turns::Command::WebSearch),
+            cx,
+        );
+        Some(
+            status.child(
+                search
+                    .text_size(type_size(12.))
+                    .when(on, |s| s.text_color(STATUS_INFO_FG)),
+            ),
+        )
+    }
+
+    pub(super) fn question(
+        &self,
+        width: gpui::Pixels,
+        cx: &App,
+    ) -> Option<(question::Card, gpui::Pixels)> {
+        let (_, review) = self.project().chat().agent.pending_review()?;
+        if review.open {
+            return None;
+        }
+        let scale = self.text_size.factor();
+        let room = question_width(width);
+        let cell = terminal_cell(cx, scale * CODE_SIZE / 13.).width;
+        let folder = project_label(&self.projects, self.index);
+        let card = question::Card::new(review, &folder, (room / cell).max(0.) as usize)?;
+        let height = question_height(&card, room, scale);
+        Some((card, height))
+    }
+
+    pub(super) fn question_card(&self, card: &question::Card, room: gpui::Pixels) -> Stateful<Div> {
+        let scale = self.text_size.factor();
+        let line = |text: &str| {
+            div()
+                .h(type_size(18.))
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .child(text.to_owned())
+        };
+        let code = |text: &str| line(text).px(px(6.));
+        let whole = column();
+        #[cfg(feature = "window-trial")]
+        let whole = whole.on_children_prepainted(window_trial::interaction::measure_question);
+        whole
+            .id("question")
+            .role(Role::Group)
+            .aria_label(format!(
+                "{} {} {} {}",
+                card.title,
+                card.note,
+                card.path.concat(),
+                card.rows.join("\n")
+            ))
+            .flex_shrink_0()
+            .mt(px(4.))
+            .p(px(8.))
+            .border_1()
+            .border_color(BORDER_DEFAULT)
+            .rounded(px(8.))
+            .bg(SURFACE_RAISED)
+            .child(
+                line(card.title)
+                    .text_size(type_size(13.))
+                    .line_height(type_size(18.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                muted(card.note.clone())
+                    .min_h(type_size(16. * note_lines(&card.note, room, scale)))
+                    .line_height(type_size(16.))
+                    .flex_shrink_0(),
+            )
+            .child(
+                column()
+                    .flex_shrink_0()
+                    .mt(px(6.))
+                    .py(px(4.))
+                    .rounded(px(6.))
+                    .bg(DIFF_CONTEXT_BG)
+                    .font_family(mono_family())
+                    .text_size(type_size(CODE_SIZE))
+                    .line_height(type_size(18.))
+                    .children(
+                        card.path
+                            .iter()
+                            .map(|row| code(row).font_weight(FontWeight::SEMIBOLD)),
+                    )
+                    .children(card.rows.iter().map(|row| {
+                        let (fg, bg) = if card.path.is_empty() {
+                            (TEXT_PRIMARY, DIFF_CONTEXT_BG)
+                        } else {
+                            diff_colors(row)
+                        };
+                        code(row).text_color(fg).bg(bg)
+                    })),
+            )
+    }
+
+    pub(super) fn composer_actions(
+        &self,
+        width: gpui::Pixels,
+        shown: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some((run, r)) = self.project().chat().agent.pending_review() else {
+            #[cfg(feature = "voice-local")]
+            if !self.voice_controls {
+                return self.agent_controls(width, window, cx);
+            }
+            #[cfg(feature = "voice-local")]
+            return self.prompt_controls(window, cx);
+            #[cfg(not(feature = "voice-local"))]
+            return self.agent_controls(width, window, cx);
+        };
+        let request = r.request;
+        let compact = width < px(285. + 240. * self.text_size.factor());
+        let part = r.missing().is_some();
+        let review = if r.shell() {
+            "Review command"
+        } else if part {
+            "Review part"
+        } else {
+            "Review change"
+        };
+        let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
+        // A turn that can search the web asks about every command.
+        let searching = self.project().chat().agent.web_search();
+        let allow = (r.shell() && !searching && (r.open || shown)).then(|| {
+            button(
+                "allow-command",
+                if compact { "" } else { "Allow in chat…" },
+                Icon::Reload,
+                Command::Turns(turns::Command::AllowInChat(run, request)),
+                cx,
+            )
+            .aria_label("Allow this command in this chat")
+            .when(!ready, |s| s.opacity(0.6))
+        });
+        let primary_action = if r.open || shown {
+            let (once, short) = match (r.shell(), r.open) {
+                (true, true) => ("Run…", "Run…"),
+                (true, false) => ("Run once", "Run"),
+                (false, _) if part => ("Apply…", "Apply…"),
+                (false, _) => ("Apply once", "Apply"),
+            };
+            // Each question has a button of its own, so that a press which
+            // began on the one before ends nowhere.
+            let id = format!("approve-{run}-{request}-{}", r.open);
+            let label = if compact { short } else { once };
+            let id = gpui::ElementId::Name(id.into());
+            let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
+            if ready {
+                face.on_click(
+                    cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                        let held = event.is_keyboard() && !question::tapped(cx);
+                        if event.click_count() == 1 && !held {
+                            app.act(
+                                Command::Turns(turns::Command::DecideAction(run, request, true)),
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+                )
+            } else {
+                face.opacity(0.6)
+            }
+        } else {
+            button_in(
+                PRIMARY,
+                "review-action",
+                if compact { "Review" } else { review },
+                if r.shell() {
+                    Icon::Terminal
+                } else {
+                    Icon::Diff
+                },
+                Command::Turns(turns::Command::ReviewAction(run, request, true)),
+                cx,
+            )
+            .aria_label(review)
+        };
+        let controls = row();
+        #[cfg(feature = "window-trial")]
+        let controls = controls.on_children_prepainted(window_trial::interaction::measure_review);
+        controls
+            .h(px(35.))
+            .px(px(5.))
+            .gap(px(4.))
+            .child(
+                button(
+                    "stop",
+                    "",
+                    Icon::Stop,
+                    Command::Turns(turns::Command::Stop),
+                    cx,
+                )
+                .aria_label("Stop turn"),
+            )
+            .when(r.open, |s| {
+                s.child(
+                    button(
+                        "back-chat",
+                        if compact { "" } else { "Chat" },
+                        Icon::Chat,
+                        Command::Turns(turns::Command::ReviewAction(run, request, false)),
+                        cx,
+                    )
+                    .aria_label("Back to chat"),
+                )
+            })
+            .child(div().flex_1())
+            .child(
+                button(
+                    "decline-note",
+                    if compact { "" } else { "Note…" },
+                    Icon::Pen,
+                    Command::Turns(turns::Command::DeclineNote(run, request)),
+                    cx,
+                )
+                .aria_label("Decline with note"),
+            )
+            .child(button(
+                "decline",
+                "Decline",
+                (!compact).then_some(Icon::Close),
+                Command::Turns(turns::Command::DecideAction(run, request, false)),
+                cx,
+            ))
+            .children(allow)
+            .child(primary_action)
+    }
+
+    pub(super) fn queue_row(&self) -> bool {
+        let chat = self.project().chat();
+        !chat.follow_ups.is_empty()
+            || (!chat.note.is_empty()
+                && (self.work().running()
+                    || chat.agent.history.last().is_some_and(|a| !a.complete())))
+    }
+}

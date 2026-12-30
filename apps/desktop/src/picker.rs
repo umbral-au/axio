@@ -5,25 +5,30 @@ pub(crate) use crate::files::quick::{files, line_column};
 use std::sync::Arc;
 #[path = "activity/list.rs"]
 mod activity_list;
+#[path = "worktrees/branches.rs"]
 pub mod branches;
 #[path = "changes/lines.rs"]
 mod changed_lines;
 mod decline;
 mod dictionary;
+#[path = "worktrees/launch.rs"]
 mod launch;
 pub mod list;
 pub mod models;
 mod outline;
 mod paths;
 mod quick;
+#[path = "worktrees/removal.rs"]
 mod removal;
 pub mod search;
+#[path = "worktrees/setup.rs"]
 pub mod setup;
 mod shortcuts;
 pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
 mod transfer;
+#[path = "worktrees/switch.rs"]
 pub mod worktrees;
 pub use transfer::DraftTarget;
 
