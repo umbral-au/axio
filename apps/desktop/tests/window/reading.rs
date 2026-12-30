@@ -1,5 +1,7 @@
 //! A real scroll view with synthetic replies, including a moving status header.
 use super::clicks::drawn;
+#[cfg(not(axio_appkit))]
+use crate::terminal;
 use crate::{Axio, Command, agent::Answer, chats, find, runner::prepare_viewport, theme::TextSize};
 use gpui::{AsyncApp, Pixels, Size, WindowHandle, px, size};
 
@@ -380,7 +382,7 @@ enum Room {
     TerminalCloses,
 }
 
-fn change_room(app: &mut Axio, w: &gpui::Window, room: Room, cx: &mut gpui::App) {
+fn change_room(app: &mut Axio, w: &mut gpui::Window, room: Room, cx: &mut gpui::Context<Axio>) {
     #[cfg(axio_appkit)]
     {
         let _ = (w, cx);
@@ -409,8 +411,10 @@ fn change_room(app: &mut Axio, w: &gpui::Window, room: Room, cx: &mut gpui::App)
             app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.project_mut().dock = None;
         }
-        Room::TerminalOpens => app.work_mut().panel = true,
-        Room::TerminalCloses => app.work_mut().panel = false,
+        Room::TerminalOpens | Room::TerminalCloses => {
+            app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
+            assert_eq!(app.work().panel, room == Room::TerminalOpens, "{room:?}");
+        }
     }
 }
 
@@ -861,6 +865,7 @@ pub async fn after_sending(handle: WindowHandle<Axio>, available: Size<Pixels>, 
     handle
         .update(cx, |app, _, _| {
             app.layout.sidebar_width = sidebar;
+            app.work_mut().terminals = Default::default();
             app.transcript.start();
         })
         .unwrap();
