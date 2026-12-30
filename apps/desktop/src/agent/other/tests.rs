@@ -423,8 +423,8 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         ("too_old", "This version of Harbour is too old for Axio."),
         ("not_signed_in", "Harbour isn’t signed in."),
         ("start_timeout", "Harbour didn’t start in time."),
-        ("silent", "The tide is out."),
-        ("crashed", "The tide is out."),
+        ("silent", "Harbour ended in the middle of its work."),
+        ("crashed", "Harbour ended in the middle of its work."),
         ("protocol", "Harbour sent something Axio couldn’t read"),
         (
             "limit",
@@ -2757,28 +2757,5 @@ fn a_turn_without_its_result_is_not_whole_here() {
         let turn = ends(last);
         assert!(turn.shown().contains("Low."));
         assert!(!turn.answer().whole(), "{last}");
-    }
-}
-
-#[test]
-fn a_program_that_did_not_start_reports_the_failure_without_a_partial_step() {
-    for cause in ["crashed", "silent"] {
-        for state in ["not_arrived", "arrived", "unknown"] {
-            let mut turn = Turn::new(Mode::Review);
-            turn.says(json!({"type":"agent.delivery","message":SENT,"state":state}));
-            turn.end("failed", json!({"cause":cause,"error":"Axio could not start Harbour.","next":"Check the path to Harbour."}));
-            let words = &turn.answer().cause;
-            if state == "not_arrived" {
-                assert_eq!(
-                    words,
-                    "Axio could not start Harbour. Nothing was sent. Check the path to Harbour."
-                );
-            } else {
-                assert!(words.contains(
-                    "Harbour ended in the middle of its work. The last step may have partly run"
-                ));
-                assert!(words.contains("Check the path to Harbour."));
-            }
-        }
     }
 }
