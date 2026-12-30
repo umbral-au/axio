@@ -381,6 +381,20 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!("Precise terminal scrolling passed.");
 }
 
+/// Clicks the button that says `label` in the question on screen.
+pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
+    draw(handle, cx);
+    let at = handle
+        .read_with(cx, |_, cx| {
+            let labels = decision::latest_buttons(cx);
+            labels.iter().position(|it| it == label)
+        })
+        .unwrap();
+    let place = BUTTONS.take()[at.expect("no such button")].center();
+    std::thread::sleep(crate::question::READ);
+    click(handle, cx, place, 1);
+}
+
 pub async fn wait_for_answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use std::time::{Duration, Instant};
     let end = Instant::now() + Duration::from_secs(3);

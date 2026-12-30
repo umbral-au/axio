@@ -179,6 +179,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
     review_changes(handle, cx, root).await;
     turn_restore(handle, cx, root).await;
     replace_and_close(handle, cx, root);
+    close_by_button(handle, cx, root).await;
     eprintln!(
         "Bulk edit passed. Toggled wrap, saved two Unicode files by shortcut and reopened a closed tab."
     );
@@ -443,6 +444,37 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
     eprintln!(
         "Replace and close passed. Kept Find focus, undid Replace all and checked 36 save or discard cycles."
     );
+}
+
+// Each button of the question does what it says.
+async fn close_by_button(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path::Path) {
+    use super::interaction::{choose, wait_for_answer};
+    let path = root.join("editing").join("harbour.txt");
+    for (label, left) in [("Discard and close", "old"), ("Save and close", "my edit")] {
+        std::fs::write(&path, "old").unwrap();
+        handle
+            .update(cx, |app, w, cx| {
+                let open = files::Command::Open("harbour.txt".into());
+                app.act(Command::Files(open), w, cx);
+                app.document.select_all();
+                app.document.raw.borrow_mut().insert("my edit");
+                app.act(Command::Files(files::Command::Close), w, cx);
+                assert!(app.confirming && w.has_active_prompt());
+            })
+            .unwrap();
+        choose(handle, cx, label);
+        wait_for_answer(handle, cx).await;
+        handle
+            .read_with(cx, |app, _| {
+                assert!(
+                    !app.project().tabs.iter().any(|it| it == "harbour.txt"),
+                    "{label} kept it open"
+                );
+            })
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), left, "{label}");
+    }
+    eprintln!("Discard and Save each did what its button says.");
 }
 
 // The engine fixture covers a real approved write separately. Here a

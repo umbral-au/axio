@@ -9,17 +9,23 @@ use gpui::{
 };
 use std::time::{Duration, Instant};
 
-/// The title of the latest question in a window.
+/// The title and the buttons of the latest question in a window.
 #[cfg(feature = "window-trial")]
-struct Title(String);
+struct Latest(String, Vec<String>);
 
 #[cfg(feature = "window-trial")]
-impl gpui::Global for Title {}
+impl gpui::Global for Latest {}
 
 /// So that a trial can tell a question from the one before it.
 #[cfg(feature = "window-trial")]
 pub fn latest_title(cx: &App) -> &str {
-    cx.try_global::<Title>().map_or("", |title| &title.0)
+    cx.try_global::<Latest>().map_or("", |latest| &latest.0)
+}
+
+/// What its buttons say, in the order in which they are drawn.
+#[cfg(feature = "window-trial")]
+pub fn latest_buttons(cx: &App) -> &[String] {
+    cx.try_global::<Latest>().map_or(&[], |latest| &latest.1)
 }
 
 /// Asks something in the window, with the keyboard on the button that does
@@ -76,7 +82,10 @@ fn prompt(
         return gpui::fallback_prompt_renderer(level, title, detail, buttons, handle, window, cx);
     };
     #[cfg(feature = "window-trial")]
-    cx.set_global(Title(title.to_owned()));
+    cx.set_global(Latest(
+        title.to_owned(),
+        buttons.iter().map(|b| b.label().to_string()).collect(),
+    ));
     let view = cx.new(|cx| Decision {
         since: Instant::now(),
         title: title.to_owned(),
