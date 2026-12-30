@@ -82,11 +82,9 @@ fn a_link_to_axio_data_is_checked_again_after_review_and_on_undo() {
     const CHILD: &str = "AXIO_TEST_DATA_LINK";
     if std::env::var_os(CHILD).is_none() {
         let temp = crate::project::fixture();
-        let (_, here) = module_path!().split_once("::").unwrap();
-        let test = "a_link_to_axio_data_is_checked_again_after_review_and_on_undo";
-        let name = format!("{here}::{test}");
+        let name = "changes::worktrees::together::a_link_to_axio_data_is_checked_again_after_review_and_on_undo";
         let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &name])
+            .args(["--exact", name])
             .env("AXIO_DIR", temp.join("data"))
             .env(CHILD, "1")
             .output()

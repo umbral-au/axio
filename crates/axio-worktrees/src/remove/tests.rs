@@ -723,10 +723,9 @@ fn a_removal_that_is_killed() {
 #[cfg(unix)]
 fn killed(f: &Fixture, step: Step) {
     use std::os::unix::process::ExitStatusExt;
-    let (_, here) = module_path!().split_once("::").unwrap();
-    let name = format!("{here}::a_removal_that_is_killed");
+    let name = "remove::tests::a_removal_that_is_killed";
     let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &name, "--test-threads=1"])
+        .args(["--exact", name, "--test-threads=1"])
         .env(VICTIM, format!("{step:?} {}", f.main().display()))
         .output()
         .unwrap();
