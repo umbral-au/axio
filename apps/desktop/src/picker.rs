@@ -104,7 +104,6 @@ pub struct Picker {
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
-    pub go_to: Option<(usize, String)>,
     pub symbols: Option<Arc<project::lines::Target>>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -546,25 +545,6 @@ impl Picker {
         if self.decline.is_some() {
             return;
         }
-        if let Some((owner, path)) = &self.go_to {
-            if self.query.as_deref() == Some(query) {
-                return;
-            }
-            self.rows.query = Some(query.to_owned());
-            self.rows.selected = 0;
-            self.rows.entries.clear();
-            self.rows.matches.clear();
-            if let Some((line, column)) = line_column(query) {
-                self.rows.entries.push(Entry::new(
-                    format!("Line {line}, column {column}"),
-                    "",
-                    Command::Files(files::Command::JumpTo(*owner, path.clone(), line, column)),
-                ));
-                self.matches.push(0);
-            }
-            self.total = self.matches.len();
-            return;
-        }
         if let Some(owner) = self.creating {
             self.selected = 0;
             self.entries.clear();
@@ -791,9 +771,8 @@ impl Axio {
         let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
             return;
         };
-        let jumping = matches!(kind, Command::Files(files::Command::GoToLine));
         let outline = matches!(kind, Command::Files(files::Command::GoToSymbol));
-        if jumping || outline {
+        if outline {
             if !self.project().editing() || self.project().review || self.work().expanded {
                 self.tell("Open a file in the editor to go to a line.");
                 if let Some(handle) = restore {
@@ -838,11 +817,6 @@ impl Axio {
                 return;
             };
             list
-        } else if jumping {
-            Picker {
-                go_to: Some((self.index, self.project().active.clone().unwrap())),
-                ..Default::default()
-            }
         } else if creating {
             Picker {
                 creating: Some(self.index),
@@ -1195,9 +1169,6 @@ impl Axio {
             .map(|at| at.initial(&self.editor.text()))
             .unwrap_or_default();
         self.picker = Some(picker);
-        if jumping {
-            initial = format!("{}:{}", self.document.line(), self.document.column());
-        }
         if let Command::Files(files::Command::MoveTo(_, target, _)) = &kind {
             initial.clone_from(&target.path);
         }
@@ -1216,8 +1187,6 @@ impl Axio {
                 (19, "Search queued follow-ups")
             } else if matches!(kind, Command::Shortcuts) {
                 (18, "Search keyboard shortcuts")
-            } else if jumping {
-                (17, "Line and optional column")
             } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
                 (25, "Note for the agent")
             } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
@@ -1263,11 +1232,8 @@ impl Axio {
         {
             self.git_error(reason);
         }
-        if jumping || inserting {
+        if inserting {
             self.update_picker(0, window, cx);
-            if !inserting && !initial.is_empty() {
-                self.field.select_all();
-            }
         }
         self.type_in_list(window, cx);
     }

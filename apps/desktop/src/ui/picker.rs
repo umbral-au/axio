@@ -26,8 +26,6 @@ impl Axio {
         let set_up_title = set_up.map(|s| s.title());
         let title = if let Some(title) = &set_up_title {
             title.as_str()
-        } else if picker.go_to.is_some() {
-            "Go to line and column"
         } else if picker.symbols.is_some() {
             "Go to symbol in file"
         } else if picker.creating.is_some() {
@@ -70,9 +68,7 @@ impl Axio {
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
         let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
-            _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
-                String::new()
-            }
+            _ if picker.creating.is_some() || picker.naming.is_some() => String::new(),
             _ if picker.pending_open.is_some() && picker.inserting_path() => {
                 "Inserting when ready…".to_owned()
             }
@@ -114,12 +110,6 @@ impl Axio {
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.nothing(picker, self)
-        } else if picker.go_to.is_some() {
-            if crate::picker::line_column(&self.field.text()).is_some() {
-                "That line or column is outside this file."
-            } else {
-                "Enter a line or a line and column, such as 42 or 42:8."
-            }
         } else if picker.commit {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
@@ -179,7 +169,7 @@ impl Axio {
             None
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
-        } else if picker.go_to.is_some() || picker.symbols.is_some() {
+        } else if picker.symbols.is_some() {
             Some("↵  Go")
         } else if picker.moving_draft {
             Some("↵  Move draft")
