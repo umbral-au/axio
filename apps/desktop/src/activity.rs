@@ -1,6 +1,7 @@
 //! What the agents do, which chats need somebody and what gets announced.
 use super::*;
 
+pub(crate) mod row;
 mod waiting;
 
 #[derive(Clone)]
