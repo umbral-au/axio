@@ -168,7 +168,8 @@ test_workspace() {
         --exact --skip a_short_hold_without_speech_gives_no_words
     # The app shares these with the command, whose check uses another compiler.
     # They need nothing of the speech engine, so it isn't built again.
-    check cargo test --no-fail-fast --locked --offline -p axio-files -p axio-git -p axio-protocol
+    check cargo test --no-fail-fast --locked --offline -p axio-files -p axio-git -p axio-protocol \
+        -p axio-worktrees
 }
 # The window trials are linted here, where the dependencies are checked anyway.
 if plain; then lint --features window-trial; fi

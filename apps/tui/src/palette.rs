@@ -1,9 +1,7 @@
 //! Search visible command names and descriptions without executing a match.
-use super::{
-    BOLD, CHOSEN, DIM,
-    commands::{COMMANDS, Spec},
-    query_tail,
-};
+use super::commands::{COMMANDS, Spec};
+use super::layout::query_tail;
+use super::{BOLD, CHOSEN, DIM};
 use axio_term::{Key, KeyCode, Modifiers, Style};
 
 #[derive(Default)]

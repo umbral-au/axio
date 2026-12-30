@@ -317,8 +317,8 @@ impl Axio {
         for (i, p) in self.projects.iter_mut().enumerate() {
             for (n, chat) in p.work.chats.iter_mut().enumerate() {
                 let writes = chat.agent.writes();
-                let ended = chat.catch_up(end, (Some(i), n) == (front, p.selected), |path| {
-                    work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
+                let ended = chat.catch_up(end, (Some(i), n) == (front, p.selected), |review| {
+                    work::meets_edits(&p.root, &p.buffers, review)
                 });
                 keep(chat);
                 p.changes.stale |= ended || chat.agent.writes() != writes;
@@ -367,7 +367,12 @@ impl Chat {
     // Reads all that the running turn did by now, for a window that is about
     // to close and may stay open after all. The work loop then never sees the
     // turn end, so what follows from that happens here. True if it ended.
-    fn catch_up(&mut self, end: Instant, shown: bool, unsaved: impl Fn(&str) -> bool) -> bool {
+    fn catch_up(
+        &mut self,
+        end: Instant,
+        shown: bool,
+        unsaved: impl Fn(&crate::agent::Review) -> bool,
+    ) -> bool {
         let running = self.agent.running();
         self.agent.catch_up(end);
         // Axio still sees here which files have unsaved edits. The engine won't.

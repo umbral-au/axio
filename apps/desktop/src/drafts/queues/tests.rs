@@ -11,6 +11,7 @@ fn row(id: &str) -> Saved {
         turns: 1,
         state: "ready",
         modified: String::new(),
+        agent: None,
     }
 }
 

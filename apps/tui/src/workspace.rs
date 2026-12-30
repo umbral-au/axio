@@ -1,6 +1,7 @@
 //! Read-only views. Only an explicit inspector search reads recorded history.
+use super::Session;
+use super::pickers::Picker;
 use super::session_search::{Request, Results};
-use super::{Picker, Session};
 use axio_term::{KeyCode, Size, sanitize, split_at_width, width};
 use std::io::{self, Write};
 use std::sync::{Arc, Weak};

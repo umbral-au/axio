@@ -62,8 +62,17 @@ impl Axio {
         let Some((_, review)) = p.chat().agent.pending_review() else {
             return;
         };
+        if !review.approvable() {
+            return;
+        }
         let root = p.root.display();
-        let (title, detail, yes) = if let Some(missing) = review.missing() {
+        let (title, detail, yes) = if let Some(asks) = review
+            .other
+            .as_ref()
+            .filter(|_| review.open && review.twice())
+        {
+            foreign_again(asks, review, &root.to_string())
+        } else if let Some(missing) = review.missing() {
             (
                 "Apply a change you can’t see in full?",
                 format!(
@@ -94,7 +103,7 @@ impl Axio {
 
     // A button belongs to one request. A click counts once that request has
     // been on screen in full.
-    fn has_read(&self, id: u64, request: u64) -> bool {
+    pub(crate) fn has_read(&self, id: u64, request: u64) -> bool {
         self.asked
             .as_ref()
             .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
@@ -113,10 +122,21 @@ impl Axio {
             return;
         }
         let p = self.project();
-        let Some((_, review)) = p.chat().agent.pending_review().filter(|(_, r)| r.shell()) else {
+        let waiting = p.chat().agent.pending_review();
+        let Some((_, review)) = waiting.filter(|(_, r)| r.repeats()) else {
             return;
         };
-        let detail = format!("{ALLOWING}\n\n{}\n\n{}", p.root.display(), review.preview);
+        let root = p.root.display().to_string();
+        let detail = match &review.other {
+            None => format!("{ALLOWING}\n\n{root}\n\n{}", review.preview),
+            Some(asks) => {
+                let who = asks.who();
+                format!(
+                    "It runs now. From then on Axio allows exactly this command without asking when {who} wants it in the same folder, until you close the project. What you allow a helper ends with this turn. The command can do something else once the files it uses have changed.\n\n{}",
+                    foreign_detail(asks, review, &root)
+                )
+            }
+        };
         let title = "Allow this command in this chat?";
         self.ask_again(title, &detail, "Allow", window, cx, move |app| {
             app.approve(id, request, true);
@@ -180,8 +200,44 @@ pub(crate) fn ready_action(p: &Project, id: u64, request: u64) -> Option<&agent:
     if !r.open || run != id || r.request != request {
         return None;
     }
-    if !r.shell() && p.has_pending_edit(&p.root.join(&r.path)) {
+    if !r.approvable() || meets_edits(&p.root, &p.buffers, r) {
         return None;
     }
     Some(r)
+}
+
+// The title, the text and the yes of the second question about another
+// agent's action.
+pub(crate) fn foreign_again(
+    asks: &agent::Asks,
+    review: &agent::Review,
+    root: &str,
+) -> (&'static str, String, &'static str) {
+    let detail = foreign_detail(asks, review, root);
+    if review.shell() {
+        ("Run this command once?", detail, "Run once")
+    } else {
+        ("Allow this once?", detail, "Allow once")
+    }
+}
+
+// All that a second question about another agent's action says, with the
+// action itself where that fits.
+fn foreign_detail(asks: &agent::Asks, review: &agent::Review, root: &str) -> String {
+    const FITS: usize = 4096;
+    let mut said = vec![format!(
+        "{} {}",
+        asks.intro(review.question()),
+        asks.effect("this folder")
+    )];
+    said.extend(asks.here().then(|| root.to_owned()));
+    said.extend(asks.warning());
+    said.extend(asks.reason(usize::MAX));
+    said.extend(asks.adds());
+    said.push(if review.preview.len() <= FITS {
+        review.preview.clone()
+    } else {
+        "All of it is in the view behind this question.".into()
+    });
+    said.join("\n\n")
 }

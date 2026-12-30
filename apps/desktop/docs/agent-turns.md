@@ -179,3 +179,82 @@ What the agent writes is untrusted. Axio removes hidden characters, cuts long
 names and shows the text only as text. A turn from a newer version of Axio
 may need something this one does not know. Axio then shows what it can and
 lets you stop it.
+
+## Answer what another agent asks
+
+Such an agent asks before it acts if the chat is set to **Review actions**.
+The question stands above the message box, like one of Axio's own, with
+these differences:
+
+- It says who asks: the agent, or one of its helpers by name.
+- It shows exactly what would run or change. Each line of a command with
+  several has a number in front, so a line that wraps does not pass for
+  two. What is too long for the space above the buttons opens in full first.
+- It names the folder in which a command runs. If the agent does not say
+  which that is, the question tells you so.
+- "Its reason" is what the agent says about it. Axio did not check it.
+- A line in the warning colour names places outside the folder. If there is
+  none, that is no promise: a command can reach more than it names.
+- **Run once** or **Allow once** counts for this one time. From the full
+  view, everything but a change to files asks a second time.
+- If not all of it can be shown, you can only decline it. That includes the
+  folder and every place outside it that the agent names.
+- **Note…** is there only if the agent takes a note with a no.
+- **Allow in chat…** is there only for a command that names nothing outside
+  the folder and says where it runs. It then runs without a question only if
+  the text, the folder, the agent and the helper are the same.
+- A change waits while a file that it names has unsaved edits.
+- If the agent asks for something that it has begun with or was refused, the
+  question says "This may already have run in part." An earlier **Allow in
+  chat…** does not answer that one, and a no does not undo what ran.
+- Beside each command of Codex, Axio says that Codex may run it outside its
+  sandbox. Codex does not say for which commands that is so.
+
+The agent goes on with other work while a question is open. The step that the
+question is about says **waiting for your answer**. If the agent no longer
+needs the answer, the question goes away and the conversation says so. No
+question takes the keyboard from what you type, and time never answers one.
+
+A chat that works without asking allows these actions itself. If you declined
+one, or the agent took its question back, and it asks for the same again in
+that turn, the question waits for you. That is also so if your yes came too
+late, and for a command that you allowed in the chat. A no to that command
+takes the permission back. Once a turn has to stop, no answer counts any
+more.
+
+## Answer another agent’s questions
+
+An agent can ask up to four questions at once. They appear above the buttons
+in the message box. Your draft stays where it is.
+
+- Click a choice or use **1** to **8** while the choices have the keyboard.
+  Squares let you choose several options. Circles let you choose one.
+- Where the agent accepts your own words, you can write up to 4,096 bytes.
+  Axio refuses likely credentials and hidden characters.
+- **Next** and **Back** move between questions and keep your answers.
+  Pressing Return in the answer field goes to the next question.
+  **Send answers** sends them all at once.
+- **Don’t answer** tells the agent you won’t answer these questions. Axio
+  leaves the decision to you even when the chat works without asking.
+- If there is too little room, **Answer…** closes the terminal and Find.
+
+The conversation shows your answers. If the agent withdrew a question
+before your answer arrived, you’ll see **Didn’t arrive**. The saved chat
+omits the questions and answers. If you quit with a question open, it waits
+for you, but you lose any answers you haven’t sent.
+
+## Come back to a turn of another agent
+
+If you let the turn go on when you quit, the next launch lists it like any
+other. What happened in the meantime stands in its chat, and a question that
+waits is still there. You can answer it or stop the turn.
+
+- A question that waits for you is never answered because Axio was closed.
+- An earlier no still counts. If the agent asks for the same again in that
+  turn, the question waits for you.
+- Choices and words you had not sent are gone. The question has them empty.
+- What the chat said before that turn appears once the turn has ended. All
+  saved messages stay visible, so the turn can stand there twice.
+- A saved chat keeps the agent's name above its replies. It says which of
+  your messages did not arrive, or that nobody knows. Its steps are plain
+  lines there, without the plan and the limits.

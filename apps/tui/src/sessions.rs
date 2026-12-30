@@ -160,7 +160,7 @@ impl Sessions {
         } else {
             "› "
         };
-        let (tail, column) = super::query_tail(prefix, &self.query, cols);
+        let (tail, column) = super::layout::query_tail(prefix, &self.query, cols);
         out.push(line(&format!("{prefix}{tail}"), Style::PLAIN));
         match &self.catalog {
             None => out.push(line("Looking for sessions…", DIM)),

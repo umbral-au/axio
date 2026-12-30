@@ -7,6 +7,7 @@ use axio_term::{Colour, Key, KeyCode, Modifiers, Style, width as cells};
 
 use super::{BOLD, CHOSEN, DIM};
 
+mod choice;
 #[cfg(test)]
 mod tests;
 
@@ -501,7 +502,7 @@ impl Picker {
     /// The filter line: its text and the cell the cursor sits in.
     fn filter_line(&self, width: usize) -> (Line, usize) {
         let prefix = if width >= 16 { "Filter › " } else { "› " };
-        let (shown, column) = super::query_tail(prefix, &self.query, width);
+        let (shown, column) = super::layout::query_tail(prefix, &self.query, width);
         let mut line = vec![(prefix.to_owned(), DIM), (shown, Style::PLAIN)];
         if self.query.is_empty() {
             line.push(("type to filter".into(), DIM));

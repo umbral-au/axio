@@ -52,3 +52,15 @@ pub fn default_interrupt(cmd: &mut std::process::Command) {
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
 }
+
+// Runs `start` while this process ignores SIGINT, as it does when a script
+// starts the app as a background job. Tests that change it take turns.
+#[cfg(all(unix, test))]
+pub fn ignoring_interrupts<T>(start: impl FnOnce() -> T) -> T {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let previous = unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
+    let result = start();
+    unsafe { libc::signal(libc::SIGINT, previous) };
+    result
+}

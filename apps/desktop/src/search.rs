@@ -136,7 +136,7 @@ impl areas::Area for Here {
                 app.request_replace(window, cx);
             }))
             .on_action(cx.listener(|app, _: &ApplyProjectReplace, window, cx| {
-                if let Some(panel) = app.picker.as_ref().and_then(|p| p.preview.as_ref()) {
+                if let Some(panel) = app.replacing() {
                     app.act(panel.review(), window, cx);
                 }
             }))

@@ -1,6 +1,6 @@
+use super::super::{drive, list, same};
 use super::*;
-use crate::changes::git_command;
-use crate::changes::worktrees::{drive, list, same};
+use axio_git::run::git_command;
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -222,17 +222,30 @@ fn names(of: &[&str]) -> Vec<String> {
 }
 
 /// Only a folder goes to the Trash, so without one there is no need for it.
-fn no_trash() -> Trash {
-    Trash::Folder("/no such trash".into())
+fn no_trash(_: &Path, _: Identity) -> Result<(), String> {
+    Err("There is no Trash.".into())
+}
+
+/// Axio's own data, which is in none of the folders here.
+fn elsewhere() -> OwnData {
+    OwnData::At("/no such data".into())
+}
+
+pub fn prepare(root: &Path, row: &Worktree) -> Result<Plan, &'static str> {
+    super::prepare(root, row, &elsewhere)
+}
+
+fn check(root: &Path, row: &Worktree, limits: &Limits) -> Result<Plan, &'static str> {
+    super::check(root, row, &elsewhere, limits)
 }
 
 fn remove(plan: &Plan, lose: bool) -> Result<(), String> {
-    super::remove(plan, lose, &no_trash())
+    super::remove(plan, lose, &elsewhere, &no_trash)
 }
 
 /// Does `act` at one step of a removal and returns how that went.
 fn during(plan: &Plan, lose: bool, step: Step, mut act: impl FnMut()) -> Result<(), String> {
-    carry_out(plan, lose, &no_trash(), &mut |now| {
+    carry_out(plan, lose, &elsewhere, &no_trash, &mut |now| {
         if now == step {
             act();
         }
@@ -484,7 +497,7 @@ fn only_the_first_names_show_and_none_can_hide_what_it_is() {
         staged(&["a\nb", "c\u{1b}[31m", "\u{202e}txt.exe", &long]);
         let line = line(&f);
         assert!(
-            !line.contains(crate::agent::review_text::hidden),
+            !line.contains(axio_protocol::review_text::hidden),
             "{line:?}"
         );
         assert!(line.len() < 300, "{line}");
@@ -689,11 +702,11 @@ fn a_removal_that_is_killed() {
     };
     let (step, main) = told.split_once(' ').unwrap();
     let main = Path::new(main);
-    let trash = Trash::Folder(main.join("../../trash"));
+    let trash = folder::into(main.join("../../trash"));
     let rows = list(main).unwrap().rows;
     let row = rows.iter().find(|row| row.path.ends_with("fix")).unwrap();
     let plan = prepare(main, row).unwrap();
-    let _ = carry_out(&plan, true, &trash, &mut |now| {
+    let _ = carry_out(&plan, true, &elsewhere, &trash, &mut |now| {
         if format!("{now:?}") == step {
             // SAFETY: the signal goes to this program alone.
             unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
@@ -710,7 +723,7 @@ fn a_removal_that_is_killed() {
 #[cfg(unix)]
 fn killed(f: &Fixture, step: Step) {
     use std::os::unix::process::ExitStatusExt;
-    let name = "changes::worktrees::remove::tests::a_removal_that_is_killed";
+    let name = "remove::tests::a_removal_that_is_killed";
     let run = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--test-threads=1"])
         .env(VICTIM, format!("{step:?} {}", f.main().display()))

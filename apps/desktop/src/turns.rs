@@ -14,6 +14,11 @@ pub enum Command {
     ReviewAction(u64, u64, bool),
     DecideAction(u64, u64, bool),
     AllowInChat(u64, u64),
+    /// Turn, request, question and option.
+    ChooseOption(u64, u64, usize, usize),
+    TurnQuestion(u64, u64, usize, bool),
+    AnswerQuestions(u64, u64, usize, bool),
+    MakeRoom,
     ForgetAllowed,
     TogglePlan,
     DeclineNote(u64, u64),
@@ -46,6 +51,7 @@ impl areas::Act for Command {
                 self,
                 Command::DecideAction(..)
                     | Command::AllowInChat(..)
+                    | Command::AnswerQuestions(..)
                     | Command::ReviewAction(..)
                     | Command::Stop
             ),
@@ -147,6 +153,16 @@ impl Axio {
                 self.review_action(id, request, allow, window, cx);
             }
             Command::AllowInChat(id, request) => self.allow_command(id, request, window, cx),
+            Command::ChooseOption(run, request, page, at) => {
+                self.choose_option(run, request, page, at)
+            }
+            Command::TurnQuestion(run, request, page, next) => {
+                self.turn_question((run, request, page), next, window, cx);
+            }
+            Command::AnswerQuestions(run, request, page, send) => {
+                self.answer_questions((run, request, page), send, window, cx);
+            }
+            Command::MakeRoom => self.make_room(),
             Command::TogglePlan => {
                 self.strip_scroll.set_offset(Default::default());
                 let last = self.project_mut().chat_mut().agent.history.last_mut();

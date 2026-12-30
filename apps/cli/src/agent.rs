@@ -32,7 +32,7 @@
 //! | `item.started`, `item.delta`, `item.completed` | A `message` or `reasoning`, as in a turn of Axio's own |
 //! | `item.started`, `item.updated`, `item.completed` | An `agent_step`, whole each time, so the last one counts: `kind` (`read`, `search`, `edit`, `run`, `web` or `other`), `title`, `target`, `outside`, true if it names a path outside the folder, and then `places`, those paths, `actor` for a helper of the agent: `id`, a text that no other helper of the chat has, `parent` and `name`. At its end `status` (`done`, `failed`, `declined`, `interrupted` or `not_run`), which is `declined` or `not_run` only if none of it can have run, `output` and `omitted`, the bytes left out |
 //! | `agent.plan` | `steps`, all of them each time: `text` and `state` (`pending`, `active` or `done`) |
-//! | `desktop.review` | A question about one action: `request`, `id` of its step if known, `tool` (always `agent`), `kind`, `title`, `action`, `folder`, `why`, `actor`, `outside` and `places` as in a step, `repeat` for a command that may be allowed again when text, folder and actor are the same, and `note` when the agent takes words with a refusal. An action over the limit has `part` and `omitted` in place of `action` |
+//! | `desktop.review` | A question about one action: `request`, `id` of its step if known, `tool` (always `agent`), `kind`, `title`, `action`, `folder`, `why`, `actor`, `outside` and `places` as in a step, `repeat` for a command that may be allowed again when text, folder and actor are the same, `note` when the agent takes words with a refusal, and `tried`, only there if the agent has begun with it already and asks a second time. An action over the limit has `part` and `omitted` in place of `action` |
 //! | `desktop.question` | `request`, `actor` and up to four `questions`: `text`, up to eight `options` with `label` and `detail`, `many` when several may be chosen, `free` when words may be given |
 //! | `request.withdrawn` | `request`: the agent no longer asks |
 //! | `agent.waiting` | `for`: the commands and helpers, each with a `title`, that the agent said still run after its answer |
@@ -99,13 +99,15 @@
 //!
 //! # The end
 //!
-//! Work that the agent said still runs is part of the turn. Stop has one
-//! deadline of 5 seconds for everything: the agent is interrupted in its own
-//! way, its process group and [what left it](axio_runtime::process::Strays)
-//! end 2 seconds later, and the log and the result are written in what is
-//! left. An end that the agent reported before that
-//! stays what it was. What still ran then, or was never announced, is ended
-//! and named in an `agent.notice`, which says "by force" only if it was.
+//! Work that the agent said still runs is part of the turn. Stop interrupts
+//! the agent in its own way. After 2 seconds Axio stops its process group and
+//! [what left it](axio_runtime::process::Strays). A stuck turn has 5 seconds.
+//! If the agent has exited or was never started, or if its group has been
+//! told to stop, the turn has up to 6.5 seconds from the same Stop to finish
+//! checking for strays and write the log and result. An end that the agent
+//! reported before that stays what it was. What still ran then, or was never
+//! announced, is ended and named in an `agent.notice`, which says "by force"
+//! only if it was.
 //!
 //! An agent that can act without a question does not wait when nobody is
 //! there to answer. So in a turn that works without asking, this process
@@ -175,9 +177,9 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
         Ok(started) => started,
         Err(code) => return code,
     };
-    if desktop::watch(&folder, cancel).is_err() {
+    let Ok(watch) = desktop::watch(&folder, cancel) else {
         return report(1, "Could not watch for a request to stop.");
-    }
+    };
     let Ok(record) = output() else {
         return report(1, "Could not open the turn's record.");
     };
@@ -187,7 +189,7 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
     };
     let (root, stop) = (files.root(), turn.stop_token());
     let record = record::Record::new(Box::new(record));
-    turn::Turn::new(folder, agent, root, data, stop, log, record).run()
+    turn::Turn::new(folder, agent, root, data, stop, log, record).run(watch)
 }
 
 /// Standard output without the library's buffer, which would not tell how

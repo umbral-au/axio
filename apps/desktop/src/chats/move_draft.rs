@@ -189,3 +189,110 @@ fn move_draft_filters_unavailable_chats_and_keeps_sidebar_names() {
     list.search("");
     assert!(list.choice().is_none());
 }
+
+impl Project {
+    pub fn take_draft(&mut self, scratch: &mut Project) -> bool {
+        if self.chat().has_draft() {
+            return false;
+        }
+        self.chat_mut().note = std::mem::take(&mut scratch.chat_mut().note);
+        true
+    }
+
+    pub fn prompt_slot(&self, chat: usize) -> usize {
+        self.prompt_order
+            .iter()
+            .position(|&n| n == chat)
+            .unwrap_or(chat)
+    }
+
+    pub fn move_draft(&mut self, target: usize) -> bool {
+        let from = self.selected;
+        if self.history.loading
+            || from == target
+            || !self.chat().draft_idle()
+            || self.chat().note.trim().is_empty()
+            || !self
+                .work
+                .chats
+                .get(target)
+                .is_some_and(|c| c.draft_idle() && !c.has_draft())
+        {
+            return false;
+        }
+        self.shift_draft(target);
+        true
+    }
+
+    pub(super) fn shift_draft(&mut self, target: usize) {
+        let from = self.selected;
+        // Keep the original expiry and budget priority. No new recovery
+        // record, session identifier or intermediate copy goes to disk.
+        let a = self.prompt_slot(from);
+        let b = self.prompt_slot(target);
+        self.prompt_order
+            .extend(self.prompt_order.len()..self.work.chats.len());
+        self.prompt_order.swap(a, b);
+        let (note, cursor, pictures) = self.chat_mut().release_draft();
+        self.choose_chat(target);
+        let chat = self.chat_mut();
+        chat.note = note;
+        chat.cursor = cursor;
+        chat.pictures = pictures;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_draft_leaves_queues_titles_and_session_choices_in_place() {
+        let mut p = Project::default();
+        p.chat_mut().title = "Recovered · unsent".into();
+        p.chat_mut().custom_title = "Notes".into();
+        p.chat_mut().note = "🌊 unsent".into();
+        p.chat_mut().cursor = 3;
+        p.new_chat();
+        p.chat_mut().agent.session = Some("destination".into());
+        p.chat_mut().note = "waiting".into();
+        p.chat_mut().queue().unwrap();
+        p.choose_chat(0);
+        for n in [0, 2] {
+            assert!(!p.move_draft(n));
+        }
+        p.work.chats[1].archived = true;
+        assert!(!p.move_draft(1));
+        p.work.chats[1].archived = false;
+        p.work.chats[1].note = " ".into();
+        assert!(!p.move_draft(1));
+        assert_eq!(p.work.chats[1].note, " ");
+        assert_eq!(p.chat().note, "🌊 unsent");
+        p.work.chats[1].note.clear();
+        assert!(p.move_draft(1));
+        assert_eq!(p.selected, 1);
+        assert_eq!(p.chat().note, "🌊 unsent");
+        assert_eq!(p.chat().cursor, 3);
+        assert_eq!(p.chat().agent.session.as_deref(), Some("destination"));
+        assert_eq!(p.chat().follow_ups[0].text.as_ref(), "waiting");
+        assert!(p.work.chats[0].note.is_empty());
+        assert!(p.work.chats[0].title.is_empty());
+        assert_eq!(p.work.chats[0].custom_title, "Notes");
+        assert!(p.drafts.is_none());
+    }
+
+    #[test]
+    fn moving_the_scratch_draft_into_a_project_never_overwrites_another_draft() {
+        let mut scratch = Project::default();
+        scratch.chat_mut().note = "question".into();
+        let mut target = Project::default();
+        target.chat_mut().note = "other".into();
+        assert!(!target.take_draft(&mut scratch));
+        assert_eq!(target.chat().note, "other");
+        assert_eq!(scratch.chat().note, "question");
+        target.chat_mut().note.clear();
+        assert!(target.take_draft(&mut scratch));
+        assert_eq!(target.chat().note, "question");
+        assert!(scratch.chat().note.is_empty());
+    }
+}

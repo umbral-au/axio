@@ -3,9 +3,9 @@
 //! not work in it. Axio says how to make it a worktree again and runs none of
 //! that itself.
 use super::{BRANCH, Place, absent, aside, main_of, quoted, scan, visible};
-pub use crate::changes::link::lost;
-use crate::changes::link::{Link, link};
-use crate::changes::{TIME, git, line};
+pub use axio_git::changes::link::lost;
+use axio_git::changes::link::{Link, link};
+use axio_git::run::{TIME, git, line};
 use std::path::Path;
 use std::time::Instant;
 

@@ -1,11 +1,15 @@
 //! Projects and their chats, also the saved ones.
+mod chat;
+mod choose;
 mod history;
 pub(crate) mod move_draft;
 pub(crate) mod names;
 mod recent;
+mod showing;
 pub(crate) mod sidebar;
 mod switch;
 use super::*;
+pub use chat::{Added, Chat, Earlier, FollowUp, MAX_FOLLOW_UPS, Queued};
 pub use history::SavedRead;
 pub use move_draft::DraftTarget;
 use rules::{OnField, OnList, OnPage, Rules};

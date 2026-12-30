@@ -24,12 +24,12 @@ use super::filter::Filter;
 use super::log::Log;
 use super::program;
 use super::record::{self, Parcel, Record};
-use crate::ask::desktop::BUSY;
-use crate::context::plain;
+use crate::ask::desktop::{BUSY, Watch};
+use crate::context::without_prefix;
 
 /// How long the agent may take to end the turn after an interrupt. Its
-/// group gets a second to stop then, and what is left of the 5 seconds that
-/// a stop may take in all is for the log and the result.
+/// group gets a second to stop then. The time for the final search for
+/// strays and the result never extends the wait for the agent.
 const INTERRUPT: Duration = Duration::from_secs(2);
 const GRACE: Duration = Duration::from_secs(1);
 const STOPPED: Duration = Duration::from_millis(4500);
@@ -190,7 +190,7 @@ impl Turn {
     }
 
     /// Runs the turn and gives the exit code.
-    pub(super) fn run(mut self) -> u8 {
+    pub(super) fn run(mut self, watch: Watch) -> u8 {
         self.tell(&record::started(self.log.id()));
         let mut over = match self.begin() {
             Ok(ready_by) => self.work(ready_by),
@@ -199,7 +199,7 @@ impl Turn {
         if self.unattended && over.cause == Cause::Interrupted {
             over.cause = Cause::Unattended;
         }
-        self.finish(over)
+        self.finish(over, watch)
     }
 
     pub(super) fn tell(&mut self, event: &Value) {
@@ -263,7 +263,7 @@ impl Turn {
         let folder = folder.ok_or_else(|| Over::failed("The folder's name is not text."))?;
         let setup = Setup {
             // The driver compares it with what the agent names.
-            folder: plain(folder),
+            folder: without_prefix(folder),
             resume: self.log.resume(),
             fresh: uuid(),
             model: self.agent.model.clone(),
@@ -665,7 +665,7 @@ impl Turn {
 
     /// Ends the turn: tells what came of everything, ends the agent, and
     /// writes the log and the result.
-    fn finish(mut self, over: Over) -> u8 {
+    fn finish(mut self, over: Over, watch: Watch) -> u8 {
         self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         self.ending = true;
         // Once it leaves, what it started has lost its parent.
@@ -693,13 +693,14 @@ impl Turn {
         }
         self.log.commit();
         self.tell(&record::ended(over.cause));
-        let cleanup = self.close(match over.cause {
+        let patience = match over.cause {
             // There is nothing to wait for from one that never answered or
             // cannot be understood.
             Cause::StartTimeout | Cause::Protocol => GRACE,
             _ if self.gone => GRACE,
             _ => LEAVE,
-        });
+        };
+        let cleanup = self.close(patience, watch);
         if let Some(dialogue) = &self.dialogue {
             let errors = dialogue.errors();
             let cut = errors.len() == ERRORS_KEPT;
@@ -741,13 +742,14 @@ impl Turn {
     /// Lets the agent leave for as long as `patience`, and ends it and what
     /// it left running if it does not. What had to be ended is told by its
     /// name.
-    fn close(&mut self, patience: Duration) -> Cleanup {
+    fn close(&mut self, patience: Duration, watch: Watch) -> Cleanup {
         if self.dialogue.is_none() {
             // One that was still being started ends with this process.
-            return match self.starting {
-                true => Cleanup::Unknown,
-                false => Cleanup::Complete,
-            };
+            if self.starting {
+                return Cleanup::Unknown;
+            }
+            watch.finishing();
+            return Cleanup::Complete;
         }
         // Its driver does this, but there may be none yet, and once the log
         // cannot be written nothing of the driver's goes out.
@@ -771,12 +773,18 @@ impl Turn {
             self.listen(TICK);
             self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         }
-        let forced = !ended(self);
-        if forced && let Some(dialogue) = &self.dialogue {
+        let Some(dialogue) = &self.dialogue else {
+            return Cleanup::Unknown;
+        };
+        let forced = dialogue.exit().is_none();
+        if forced {
             dialogue.stop();
             if let Some(strays) = &mut self.strays {
                 strays.stop();
             }
+        }
+        watch.finishing();
+        if forced {
             let asked = Instant::now();
             let limit = match self.stopping {
                 Some(at) => STOPPED.saturating_sub(at.elapsed()),
@@ -795,9 +803,6 @@ impl Turn {
             gone = !strayed || strays.end(GRACE);
             killed = strays.killed();
         }
-        let Some(dialogue) = &self.dialogue else {
-            return Cleanup::Unknown;
-        };
         let cleanup = match dialogue.exit() {
             Some(Ok(exit)) => match exit.cleanup {
                 process::Cleanup::Done if !gone => Cleanup::Incomplete,
@@ -900,16 +905,4 @@ fn uuid() -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn an_id_has_the_form_of_a_random_uuid_and_is_new_each_time() {
-        let ids: std::collections::HashSet<String> = (0..1000).map(|_| super::uuid()).collect();
-        assert_eq!(ids.len(), 1000);
-        for id in ids {
-            let parts: Vec<&str> = id.split('-').collect();
-            let lengths: Vec<usize> = parts.iter().map(|part| part.len()).collect();
-            assert_eq!(lengths, [8, 4, 4, 4, 12], "{id}");
-            assert!(parts[2].starts_with('4') && parts[3].starts_with(['8', '9', 'a', 'b']));
-        }
-    }
-}
+mod tests;

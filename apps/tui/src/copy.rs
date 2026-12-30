@@ -1,6 +1,9 @@
 //! Only an explicit local command may request a terminal clipboard write.
 use std::io::{self, Write};
 
+use super::Session;
+use axio_term::Notice;
+
 const LIMIT: usize = 48 * 1024;
 
 #[derive(Default)]
@@ -96,6 +99,18 @@ fn request(bytes: &[u8], out: &mut impl Write) -> io::Result<()> {
     seq.extend_from_slice(b"\x1b\\");
     out.write_all(&seq)?;
     out.flush()
+}
+
+impl Session {
+    pub(super) fn copy_reply(&mut self, rest: &str) {
+        match self.answer.copy(rest, &mut io::stdout().lock()) {
+            Ok(()) => self.transcript.notice(
+                Notice::Info,
+                "Clipboard request sent. Your terminal decides whether to allow it.",
+            ),
+            Err(why) => self.transcript.notice(Notice::Failure, why),
+        };
+    }
 }
 
 #[cfg(test)]

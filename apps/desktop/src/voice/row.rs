@@ -1,6 +1,6 @@
 //! The row under the prompt while dictation has something to say.
 use crate::ui::*;
-use crate::voice::Input;
+use crate::voice::{Input, input::KEPT_WORDS};
 use crate::*;
 use gpui::MouseButton::Left;
 use gpui::{Div, Role, Stateful};
@@ -22,7 +22,7 @@ impl Axio {
     pub(crate) fn voice_text(&self) -> Option<String> {
         Some(match self.voice_message.as_ref()? {
             #[cfg(feature = "voice-local")]
-            VoiceMessage::Status => work::workspace_status(&self.projects, self.index),
+            VoiceMessage::Status => super::input::workspace_status(&self.projects, self.index),
             VoiceMessage::Text(text) => text.clone(),
             VoiceMessage::Kept => KEPT_WORDS.into(),
             VoiceMessage::Microphone(access) => access.message().into(),

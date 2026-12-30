@@ -1,5 +1,7 @@
 use super::*;
 
+const CODE_SIZE: f32 = 12.;
+
 // The width of a question's text. The rest is the column's padding, the
 // composer's edge, the card's own and the space beside its code.
 pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {
@@ -8,7 +10,7 @@ pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {
 
 // Letters of the interface font are narrower than this on average. The note
 // still grows if they are not.
-fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
+pub(super) fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
     (px(note.len() as f32 * 12. * 0.56 * scale) / room.max(px(1.)))
         .ceil()
         .max(1.)
@@ -16,7 +18,14 @@ fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
 
 fn question_height(card: &question::Card, room: gpui::Pixels, scale: f32) -> gpui::Pixels {
     let rows = 1. + (card.path.len() + card.rows.len()) as f32;
-    let note = note_lines(&card.note, room, scale);
+    let words = [
+        Some(&card.note),
+        card.reason.as_ref(),
+        card.warning.as_ref(),
+        card.adds.as_ref(),
+    ];
+    let words = words.into_iter().flatten();
+    let note: f32 = words.map(|text| note_lines(text, room, scale)).sum();
     // Margins, padding, edges, the composer's gap and a pixel for rounding.
     px(4. + 16. + 2. + 6. + 8. + 2. + 1.) + px((18. * rows + 16. * note) * scale)
 }
@@ -268,6 +277,12 @@ impl Axio {
                 .whitespace_nowrap()
                 .child(text.to_owned())
         };
+        let words = |text: &String| {
+            muted(text.clone())
+                .min_h(type_size(16. * note_lines(text, room, scale)))
+                .line_height(type_size(16.))
+                .flex_shrink_0()
+        };
         let code = |text: &str| line(text).px(px(6.));
         let whole = column();
         #[cfg(feature = "window-trial")]
@@ -275,13 +290,7 @@ impl Axio {
         whole
             .id("question")
             .role(Role::Group)
-            .aria_label(format!(
-                "{} {} {} {}",
-                card.title,
-                card.note,
-                card.path.concat(),
-                card.rows.join("\n")
-            ))
+            .aria_label(card.heard())
             .flex_shrink_0()
             .mt(px(4.))
             .p(px(8.))
@@ -295,11 +304,17 @@ impl Axio {
                     .line_height(type_size(18.))
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(
-                muted(card.note.clone())
-                    .min_h(type_size(16. * note_lines(&card.note, room, scale)))
-                    .line_height(type_size(16.))
-                    .flex_shrink_0(),
+            .child(words(&card.note))
+            .children(
+                card.warning
+                    .as_ref()
+                    .map(|text| words(text).text_color(STATUS_WARNING_FG)),
+            )
+            .children(card.reason.as_ref().map(words))
+            .children(
+                card.adds
+                    .as_ref()
+                    .map(|text| words(text).text_color(STATUS_WARNING_FG)),
             )
             .child(
                 column()
@@ -316,7 +331,11 @@ impl Axio {
                             .iter()
                             .map(|row| code(row).font_weight(FontWeight::SEMIBOLD)),
                     )
-                    .children(card.rows.iter().map(|row| {
+                    .children(card.rows.iter().enumerate().map(|(at, row)| {
+                        if let Some(number) = card.numbers.get(at) {
+                            let number = div().text_color(TEXT_MUTED).child(number.clone());
+                            return line("").px(px(6.)).flex().child(number).child(row.clone());
+                        }
                         let (fg, bg) = if card.path.is_empty() {
                             (TEXT_PRIMARY, DIFF_CONTEXT_BG)
                         } else {
@@ -330,10 +349,13 @@ impl Axio {
     pub(super) fn composer_actions(
         &self,
         width: gpui::Pixels,
-        shown: bool,
+        (shown, form): (bool, bool),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        if let Some(actions) = self.questions_actions(width, form, cx) {
+            return actions;
+        }
         let Some((run, r)) = self.project().chat().agent.pending_review() else {
             #[cfg(feature = "voice-local")]
             if !self.voice_controls {
@@ -347,19 +369,27 @@ impl Axio {
         let request = r.request;
         let compact = width < px(285. + 240. * self.text_size.factor());
         let part = r.missing().is_some();
-        let review = if r.shell() {
-            "Review command"
-        } else if part {
+        let foreign = r.other.is_some();
+        let review = if part {
             "Review part"
+        } else if r.shell() {
+            "Review command"
+        } else if foreign && !r.changes() {
+            "Review request"
         } else {
             "Review change"
         };
+        let opened = r.open;
+        let (approvable, takes_note) = (r.approvable(), r.takes_note());
         let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
+        // Each question has buttons of its own, so that a press which began on
+        // the one before ends nowhere.
+        let own = |name: &str| gpui::ElementId::Name(format!("{name}-{run}-{request}").into());
         // A turn that can search the web asks about every command.
         let searching = self.project().chat().agent.web_search();
-        let allow = (r.shell() && !searching && (r.open || shown)).then(|| {
+        let allow = (r.repeats() && !searching && (r.open || shown)).then(|| {
             button(
-                "allow-command",
+                own("allow-command"),
                 if compact { "" } else { "Allow in chat…" },
                 Icon::Reload,
                 Command::Turns(turns::Command::AllowInChat(run, request)),
@@ -370,16 +400,15 @@ impl Axio {
         });
         let primary_action = if r.open || shown {
             let (once, short) = match (r.shell(), r.open) {
+                (false, true) if foreign && r.twice() => ("Allow…", "Allow…"),
+                (false, _) if foreign => ("Allow once", "Allow"),
                 (true, true) => ("Run…", "Run…"),
                 (true, false) => ("Run once", "Run"),
                 (false, _) if part => ("Apply…", "Apply…"),
                 (false, _) => ("Apply once", "Apply"),
             };
-            // Each question has a button of its own, so that a press which
-            // began on the one before ends nowhere.
-            let id = format!("approve-{run}-{request}-{}", r.open);
+            let id = own(if r.open { "approve-open" } else { "approve" });
             let label = if compact { short } else { once };
-            let id = gpui::ElementId::Name(id.into());
             let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
             if ready {
                 face.on_click(
@@ -442,25 +471,26 @@ impl Axio {
                 )
             })
             .child(div().flex_1())
-            .child(
+            .children(takes_note.then(|| {
                 button(
-                    "decline-note",
+                    own("decline-note"),
                     if compact { "" } else { "Note…" },
                     Icon::Pen,
                     Command::Turns(turns::Command::DeclineNote(run, request)),
                     cx,
                 )
-                .aria_label("Decline with note"),
-            )
+                .aria_label("Decline with note")
+            }))
             .child(button(
-                "decline",
+                own("decline"),
                 "Decline",
                 (!compact).then_some(Icon::Close),
                 Command::Turns(turns::Command::DecideAction(run, request, false)),
                 cx,
             ))
             .children(allow)
-            .child(primary_action)
+            // What nobody can see in full, nobody can allow.
+            .children((approvable || !opened).then_some(primary_action))
     }
 
     pub(super) fn queue_row(&self) -> bool {

@@ -275,9 +275,9 @@ pub(crate) mod tests {
     fn every_combination_shows_one_state_in_the_order_of_the_table() {
         let data = project::fixture();
         let review = Some(agent::Mode::Review);
-        let (asks, _a) = at_work(&data, review, true);
-        let (runs, _b) = at_work(&data, review, false);
-        let (other, _c) = at_work(&data, None, false);
+        let (asks, a) = at_work(&data, review, true);
+        let (runs, b) = at_work(&data, review, false);
+        let (other, c) = at_work(&data, None, false);
         let turns = [
             (Chat::default(), None, 0),
             (asks, Some("Needs you"), 1),
@@ -304,6 +304,7 @@ pub(crate) mod tests {
             (ended("Stopped", false), Some("Stopped"), 8),
             (ended("Complete", false), Some("Done"), 8),
         ];
+        let mut seen = Vec::new();
         for (mut chat, word, place) in turns {
             for own in 0..8 {
                 let (draft, queued, due) = (own & 1 > 0, own & 2 > 0, own & 4 > 0);
@@ -339,7 +340,9 @@ pub(crate) mod tests {
                 assert_eq!(words(&states), expected);
                 assert!(!spoken(&states).contains("private"));
             }
+            seen.push(chat);
         }
+        agent::tests::end_engines([a, b, c]);
     }
 
     // Every state with its place, mark and colour. States of one place come
@@ -389,10 +392,10 @@ pub(crate) mod tests {
     fn a_tally_counts_each_chat_once_with_the_most_urgent_first() {
         let data = project::fixture();
         let review = Some(agent::Mode::Review);
-        let (asks, _a) = at_work(&data, review, true);
-        let (also, _b) = at_work(&data, review, true);
-        let (runs, _c) = at_work(&data, review, false);
-        let (other, _d) = at_work(&data, None, false);
+        let (asks, a) = at_work(&data, review, true);
+        let (also, b) = at_work(&data, review, true);
+        let (runs, c) = at_work(&data, review, false);
+        let (other, d) = at_work(&data, None, false);
         let mut archived = ended("Complete", true);
         archived.archived = true;
         let mut chats = vec![
@@ -418,8 +421,10 @@ pub(crate) mod tests {
                 ("1 running".into(), Running),
             ]
         );
-        chats.remove(5);
+        let asked = chats.remove(5);
         assert_eq!(tally(&chats)[0].0, "1 needs you");
+        agent::tests::end_engines([a, b, c, d]);
+        drop(asked);
     }
 
     #[test]

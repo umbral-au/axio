@@ -67,6 +67,16 @@ pub struct Arrivals {
     since: Instant,
 }
 
+#[cfg(feature = "window-trial")]
+impl Arrivals {
+    pub fn of(turn: u64) -> Self {
+        Self {
+            turns: vec![turn],
+            since: Instant::now(),
+        }
+    }
+}
+
 // Counts turns by how they stand, the ones that need the user first.
 fn summary<'a>(chats: impl Iterator<Item = &'a Chat>) -> String {
     let mut counts = [0; 6];
@@ -387,11 +397,11 @@ mod tests {
         engine.unlock().unwrap();
         let (cut, engine) = left_behind(&data, review, None, &asks);
         engine.unlock().unwrap();
-        std::fs::write(cut.join("answer-1"), "{\"allow\":true}").unwrap();
-        let (waits, _a) = left_behind(&data, review, Some("bay"), &asks);
-        let (alone, _b) = left_behind(&data, Some(Mode::Alone), None, &asks);
-        let (works, _c) = left_behind(&data, Some(Mode::ReadOnly), None, &[started]);
-        let (other, _d) = left_behind(&data, None, None, &[]);
+        std::fs::write(cut.join("answer-1"), "{\"request\":1,\"allow\":true}\n").unwrap();
+        let (waits, a) = left_behind(&data, review, Some("bay"), &asks);
+        let (alone, b) = left_behind(&data, Some(Mode::Alone), None, &asks);
+        let (works, c) = left_behind(&data, Some(Mode::ReadOnly), None, &[started]);
+        let (other, d) = left_behind(&data, None, None, &[]);
 
         let turns: Vec<_> = [&done, &cut, &waits, &alone, &works, &other]
             .map(|dir| settled(dir))
@@ -422,6 +432,7 @@ mod tests {
             turns[0].project(),
             data.file_name().unwrap().to_str().unwrap()
         );
+        end_engines([a, b, c, d]);
     }
 
     // Directory times can only be set this way on Unix.
@@ -462,13 +473,14 @@ mod tests {
         let start = whole_turn("bay", "").swap_remove(0);
         for kept in [false, true] {
             let events = [start.clone(), call.clone()];
-            let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &events);
+            let (dir, engine) = left_behind(&data, Some(Mode::Alone), None, &events);
             if kept {
                 std::fs::write(dir.join("keep"), "{\"seen\":0}\n").unwrap();
             }
             let turn = settled(&dir);
             assert_eq!(dir.join("answer-1").exists(), kept);
             assert_eq!(turn.chat.agent.held().is_some(), !kept);
+            end_engines([engine]);
         }
     }
 
@@ -482,7 +494,7 @@ mod tests {
         // question that was waiting stays with them, even if this window has
         // not read it yet.
         for (closed, read) in [(true, true), (false, true), (false, false)] {
-            let (dir, _engine) =
+            let (dir, engine) =
                 left_behind(&data, Some(Mode::Alone), None, &[start.clone(), ask(1)]);
             if closed {
                 std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
@@ -521,6 +533,99 @@ mod tests {
                 turn.pump();
             }
             assert!(dir.join("answer-2").exists(), "it stopped working alone");
+            end_engines([engine]);
+        }
+    }
+
+    #[test]
+    fn a_turn_with_a_task_list_comes_back_once() {
+        use saved::{Cursor, Part};
+        let call = json!({"type":"tool_call","call_id":"c","name":"update_tasks","arguments":"{}"});
+        let result = json!({"type":"tool_result","call_id":"c","status":"done","output":""});
+        let mut events = whole_turn("bay", "High.");
+        events.splice(
+            1..1,
+            [
+                json!({"type":"item.started","id":2,"item":call}),
+                json!({"type":"item.completed","id":2,"item":call}),
+                json!({"type":"item.completed","id":3,"item":result}),
+            ],
+        );
+        let data = project::fixture();
+        let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &events);
+        engine.unlock().unwrap();
+        let mut chat = settled(&dir).chat;
+        assert!(chat.agent.history[0].complete());
+        assert_eq!(chat.agent.history[0].tools.len(), 1);
+        chat.repeats = 1;
+        let ask = |text: &str| Part::Question(text.into());
+        let last = Cursor {
+            page: 1,
+            pages: 1,
+            snapshot: "s".into(),
+        };
+        let row = "- `update_tasks` · done\n\nHigh.".into();
+        let saved = vec![ask("is it low?"), ask("check the tide"), Part::Reply(row)];
+        chat.show_saved(saved, last);
+        assert_eq!(chat.transcript.unwrap()[..], [ask("is it low?")]);
+    }
+
+    #[test]
+    fn a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped() {
+        use crate::agent::tests::left_by_other;
+        let started = json!({"type":"turn.started","session":"bay","version":1});
+        let review = json!({"type":"desktop.review","request":1,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","outside":false,"repeat":false,"note":false});
+        let question = json!({"type":"desktop.question","request":1,"questions":[
+            {"text":"Which table?","options":[{"label":"The long one"},{"label":"The short one"}],"many":false,"free":false}
+        ]});
+        for (mode, asks) in [
+            (Mode::Review, &review),
+            (Mode::Alone, &question),
+            (Mode::ReadOnly, &question),
+        ] {
+            let data = project::fixture();
+            let (dir, engine) =
+                left_by_other(&data, mode, Some("bay"), &[started.clone(), asks.clone()]);
+            // The user quit with the choice that it may go on.
+            std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
+            let (mut found, unreadable) = find(&data).unwrap();
+            assert_eq!((found.len(), unreadable), (1, 0));
+            let mut turn = found.remove(0);
+            turn.catch_up(Instant::now() + Duration::from_secs(5));
+            assert!(turn.chat.earlier == Earlier::Waits);
+            assert!(turn.chat.agent.asks().is_some(), "{asks}");
+            assert_eq!(turn.chat.answers(), "Harbour");
+            assert_eq!(
+                summary([&turn.chat].into_iter()),
+                "While Axio was closed: 1 waiting for your answer."
+            );
+            assert!(!dir.join("answer-1").exists(), "it answered for the user");
+
+            // It goes to its chat, which this window opened from the saved ones.
+            let mut p = project::Project::default();
+            let row = saved::Saved {
+                id: "bay".into(),
+                key: drafts::fingerprint(b"bay"),
+                title: String::new(),
+                turns: 1,
+                state: "ready",
+                modified: String::new(),
+                agent: Some("Harbour".into()),
+            };
+            let at = p.restore(row, Vec::new());
+            assert_eq!(p.place_turn(turn.chat), at);
+            let agent = &mut p.work.chats[at].agent;
+            assert!(agent.running() && agent.asks().is_some());
+            let run = agent.target().unwrap();
+            assert!(agent.stop_target(run) && dir.join("stop").exists());
+            drop(engine);
+            let end = Instant::now() + Duration::from_secs(5);
+            while agent.running() {
+                agent.catch_up(end);
+                assert!(Instant::now() < end, "it did not end");
+            }
+            assert!(agent.asks().is_none());
+            assert!(!dir.join("answer-1").exists());
         }
     }
 }

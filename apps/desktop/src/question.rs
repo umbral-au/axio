@@ -1,5 +1,5 @@
 //! A question from an agent, short enough to show whole above its buttons.
-use crate::agent::Review;
+use crate::agent::{Asks, Review};
 use gpui::{App, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,17 @@ pub struct Card {
     pub note: String,
     pub path: Vec<String>,
     pub rows: Vec<String>,
+    /// What stands before each row, so that a line that wraps is not taken
+    /// for two. Empty if every row is a line.
+    pub numbers: Vec<String>,
+    // The same lines as they are, however they wrap.
+    text: String,
+    /// Another agent's own words for why it asks.
+    pub reason: Option<String>,
+    /// The places outside the folder that it names.
+    pub warning: Option<String>,
+    /// What Axio itself adds to another agent's request.
+    pub adds: Option<String>,
 }
 
 impl Card {
@@ -36,6 +47,9 @@ impl Card {
         if columns == 0 || review.missing().is_some() || odd(review).is_some() {
             return None;
         }
+        if let Some(asks) = &review.other {
+            return Self::of_other(review, asks, folder, columns);
+        }
         if review.shell() {
             return Some(Self {
                 title: "Run this command?",
@@ -44,6 +58,11 @@ impl Card {
                 ),
                 path: Vec::new(),
                 rows: split(&review.preview, columns, COMMAND_ROWS)?,
+                numbers: Vec::new(),
+                text: review.preview.clone(),
+                reason: None,
+                warning: None,
+                adds: None,
             });
         }
         let path = &review.path;
@@ -64,8 +83,77 @@ impl Card {
             note: format!("Writes it to disk in {folder}, once."),
             path: split(path, columns, PATH_ROWS)?,
             rows,
+            numbers: Vec::new(),
+            text: change.trim_end().to_owned(),
+            reason: None,
+            warning: None,
+            adds: None,
         })
     }
+
+    /// All of it in words, for somebody who hears it. Rows are for the eye.
+    pub fn heard(&self) -> String {
+        let more = [&self.warning, &self.reason, &self.adds];
+        let mut said = vec![self.title, &self.note];
+        said.extend(more.into_iter().filter_map(Option::as_deref));
+        let path = self.path.concat();
+        said.extend([&*path, &self.text].into_iter().filter(|it| !it.is_empty()));
+        said.join(" ")
+    }
+
+    // Another agent's action is one text, of which every line can wrap.
+    fn of_other(review: &Review, asks: &Asks, folder: &str, columns: usize) -> Option<Self> {
+        let title = review.question();
+        let most = if review.changes() {
+            CHANGE_ROWS
+        } else {
+            COMMAND_ROWS
+        };
+        let lines: Vec<_> = review.preview.lines().collect();
+        let marks = lines.len().to_string().len();
+        let edge = if lines.len() > 1 { marks + 2 } else { 0 };
+        let room = columns.checked_sub(edge).filter(|room| *room > 0)?;
+        let (mut rows, mut numbers) = (Vec::new(), Vec::new());
+        for (at, line) in lines.iter().enumerate() {
+            let left = most.checked_sub(rows.len()).filter(|left| *left > 0)?;
+            for (part, text) in split(&spaced(line), room, left)?.into_iter().enumerate() {
+                rows.push(text);
+                if edge > 0 && part == 0 {
+                    numbers.push(format!("{:>marks$}  ", at + 1));
+                } else if edge > 0 {
+                    numbers.push(" ".repeat(edge));
+                }
+            }
+        }
+        // Two rows of the interface font take more letters than this.
+        let reason = (2 * columns).saturating_sub(16);
+        Some(Self {
+            title,
+            note: format!("{} {}", asks.intro(title), asks.effect(folder)),
+            path: Vec::new(),
+            rows,
+            numbers,
+            text: numbered(&review.preview)
+                .into_iter()
+                .map(|(number, line)| number + line)
+                .collect(),
+            reason: asks.reason(reason),
+            warning: asks.warning(),
+            adds: asks.adds(),
+        })
+    }
+}
+
+/// The lines of a text with their numbers, for the full view.
+pub fn numbered(text: &str) -> Vec<(String, &str)> {
+    let lines: Vec<_> = text.split_inclusive('\n').collect();
+    let marks = lines.len().to_string().len();
+    let number = |at: usize| match lines.len() {
+        1 => String::new(),
+        _ => format!("{:>marks$}  ", at + 1),
+    };
+    let lines = lines.iter().enumerate();
+    lines.map(|(at, line)| (number(at), *line)).collect()
 }
 
 // What a request holds that somebody can miss at a glance. A sign counts in
@@ -291,6 +379,19 @@ mod tests {
         assert!(card.rows.iter().all(|row| row.len() <= 40));
         assert_eq!(card.rows.concat(), long, "a part is missing");
         assert_eq!(shown(&command(&format!("{long}x")), 40), None);
+    }
+
+    #[test]
+    fn a_line_that_wraps_is_heard_as_one() {
+        let long = "cargo test --locked --workspace --message-format short";
+        let card = shown(&command(long), 24).unwrap();
+        assert!(card.rows.len() > 1);
+        assert!(card.heard().ends_with(long), "{}", card.heard());
+        let path = format!("{}/a.txt", "deep".repeat(8));
+        let text = format!("--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-a\n+\tb\n");
+        let card = shown(&Review::sample(&path, &text), 24).unwrap();
+        let whole = format!("once. {path} @@ -1 +1 @@\n-a\n+\tb");
+        assert!(card.heard().ends_with(&whole), "{}", card.heard());
     }
 
     #[test]

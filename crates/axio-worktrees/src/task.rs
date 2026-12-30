@@ -9,8 +9,9 @@ use super::{
     BRANCH, FAILED, OUTPUT, Place, Worktree, absent, folder, key, network, repository, same, scan,
     verify, visible,
 };
-use crate::changes::{LISTING, TIME, git, line};
 pub(super) use axio_files::identity::{identity, number};
+use axio_git::changes::LISTING;
+use axio_git::run::{TIME, git, line};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -103,8 +104,9 @@ pub fn prepare(root: &Path, branch: &str, base: &str) -> Result<Plan, &'static s
     })
 }
 
-/// Plans a worktree at the current commit, with a free name from the prompt.
-pub fn propose(root: &Path, prompt: &str) -> Result<Plan, &'static str> {
+/// Plans a worktree at the current commit, with the first free name that starts
+/// with `stem`.
+pub fn propose(root: &Path, stem: &str) -> Result<Plan, &'static str> {
     let deadline = Instant::now() + TIME;
     let project = repository(root, deadline)?;
     let args = [
@@ -115,11 +117,10 @@ pub fn propose(root: &Path, prompt: &str) -> Result<Plan, &'static str> {
     let run = git(&project.top, &args, None, LISTING, deadline)?;
     let list = String::from_utf8_lossy(&run.out).to_ascii_lowercase();
     let used: BTreeSet<_> = list.lines().filter_map(|b| b.split('/').next()).collect();
-    let stem = name_for(prompt);
     let mut found = Err(BRANCH_USED);
     for n in 1..1000 {
         let name = if n == 1 {
-            stem.clone()
+            stem.to_owned()
         } else {
             format!("{stem}-{n}")
         };
@@ -213,47 +214,6 @@ pub(super) fn text(bytes: Vec<u8>) -> Result<String, &'static str> {
     Ok(text.replace("\r\n", "\n"))
 }
 
-/// A few plain words from the prompt. The name shows in the repository and
-/// may be pushed, so anything that could be private is left out.
-fn name_for(prompt: &str) -> String {
-    let mut lines = prompt.lines().map(words).filter(|name| !name.is_empty());
-    lines
-        .next()
-        .filter(|name| portable(name) && !crate::drafts::sensitive("", prompt))
-        .unwrap_or_else(|| "task".into())
-}
-
-fn words(line: &str) -> String {
-    let accents = icu_normalizer::DecomposingNormalizer::new_nfd();
-    let mut name = String::new();
-    let mut count = 0;
-    for token in line.split_whitespace() {
-        // Paths, links and addresses can name a person or a machine.
-        if token.contains(['/', '\\', '@']) {
-            continue;
-        }
-        let mut plain = accents.normalize(token).to_ascii_lowercase();
-        plain.retain(|c| !matches!(c, '\u{300}'..='\u{36f}' | '\'' | '’'));
-        if plain.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()) {
-            continue;
-        }
-        for word in plain.split(|c: char| !c.is_ascii_alphanumeric()) {
-            if word.is_empty() || word.len() > 24 {
-                continue;
-            }
-            if count == 6 || name.len() + word.len() > 48 {
-                return name;
-            }
-            if count > 0 {
-                name.push('-');
-            }
-            name.push_str(word);
-            count += 1;
-        }
-    }
-    name
-}
-
 /// Creates the confirmed worktree.
 pub fn create(plan: &Plan) -> Result<Made, &'static str> {
     if prepare(&plan.root, &plan.branch, &plan.base)? != *plan {
@@ -324,15 +284,16 @@ fn make(plan: &Plan) -> Result<Made, &'static str> {
     made.stands_in(own).then_some(made).ok_or(UNFINISHED)
 }
 
-// The name is both a branch and a folder, on any system the project is used.
-fn portable(name: &str) -> bool {
+/// Whether a name is fit for both a branch and a folder, on any system the
+/// project is used.
+pub fn portable(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     name.len() <= NAME
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-        && crate::disk::windows_name(name)
+        && axio_files::disk::windows_name(name)
         && !name.contains("..")
         && !lower.ends_with(".lock")
         && lower != "head"
@@ -451,98 +412,18 @@ fn filters(top: &Path, head: &str, deadline: Instant) -> Result<(), &'static str
     plain.then_some(()).ok_or(FILTERS)
 }
 
-#[cfg(test)]
-pub(crate) use tests::{Fixture, fixture};
+#[cfg(any(test, feature = "trial"))]
+pub mod fixture;
 
 #[cfg(test)]
 mod tests {
+    use super::fixture::Fixture;
     use super::*;
-    use crate::changes::git_command;
     use std::fs;
 
-    pub(crate) struct Fixture(pub(crate) PathBuf);
-    pub(crate) fn fixture() -> Fixture {
-        Fixture::new()
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
     impl Fixture {
-        fn empty() -> Fixture {
-            static ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-            let path = std::env::temp_dir().join(format!(
-                "axio-task-worktree-{}-{}",
-                std::process::id(),
-                ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-            fs::create_dir(&path).unwrap();
-            let f = Fixture(path.canonicalize().unwrap());
-            fs::create_dir_all(f.main()).unwrap();
-            f.git(&["init", "-q", "-b", "main"]);
-            f
-        }
-        fn new() -> Fixture {
-            let f = Fixture::empty();
-            f.write("a file.txt", "one\n");
-            f.write("folder/b.txt", "two\n");
-            f.commit();
-            f
-        }
-        fn main(&self) -> PathBuf {
-            self.0.join("two words").join("main")
-        }
-        fn beside(&self, name: &str) -> PathBuf {
-            self.main().with_file_name(name)
-        }
-        fn write(&self, name: &str, text: &str) {
-            let path = self.main().join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
-        }
-        fn at(&self, folder: &Path, args: &[&str]) -> String {
-            let out = git_command()
-                .current_dir(folder)
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                // Detached maintenance after a fixture commit can race the
-                // byte-for-byte snapshots of the entire repository.
-                .args(["-c", "maintenance.auto=false"])
-                .args(["-c", "user.name=Test", "-c", "commit.gpgsign=false"])
-                .args(["-c", "user.email=test@example.invalid"])
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{args:?}: {out:?}");
-            String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
-        }
-        fn git(&self, args: &[&str]) -> String {
-            self.at(&self.main(), args)
-        }
-        fn commit(&self) {
-            self.git(&["add", "."]);
-            self.git(&["commit", "-q", "--allow-empty", "-m", "fixture"]);
-        }
         fn prepare(&self, branch: &str, base: &str) -> Result<Plan, &'static str> {
             prepare(&self.main(), branch, base)
-        }
-        // Every file in the fixture, with its content.
-        fn files(&self) -> Vec<(PathBuf, Vec<u8>)> {
-            let (mut found, mut folders) = (Vec::new(), vec![self.0.clone()]);
-            while let Some(folder) = folders.pop() {
-                for entry in fs::read_dir(&folder).unwrap() {
-                    let path = entry.unwrap().path();
-                    if path.symlink_metadata().unwrap().is_dir() {
-                        found.push((path.clone(), Vec::new()));
-                        folders.push(path);
-                    } else {
-                        let data = fs::read(&path).unwrap_or_default();
-                        found.push((path, data));
-                    }
-                }
-            }
-            found.sort();
-            found
         }
         fn assert_unchanged(&self, before: &[(PathBuf, Vec<u8>)]) {
             let after = self.files();
@@ -569,39 +450,9 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_becomes_a_short_portable_name() {
-        for (prompt, name) in [
-            ("Fix the tide table", "fix-the-tide-table"),
-            ("\n  ## Don't  break `main.rs`!\nMore", "dont-break-main-rs"),
-            ("src/tide/main.rs: fix the panic", "fix-the-panic"),
-            (
-                "/opt/reef/a.rs D:\\reef\\b.rs mai@example.invalid explain",
-                "explain",
-            ),
-            ("Réparer le menu", "reparer-le-menu"),
-            ("修复 the menu", "the-menu"),
-            ("修复菜单", "task"),
-            ("🌊 !!! ---", "task"),
-            ("", "task"),
-            ("/opt/reef/a.rs", "task"),
-            ("con", "task"),
-            ("HEAD", "task"),
-            ("password: lagoon", "task"),
-            ("Use sk-lagoon to sign in", "task"),
-            ("Rotate a1b2c3d4e5f6a7b8c9d0e1f2 now", "task"),
-        ] {
-            assert_eq!(name_for(prompt), name, "{prompt:?}");
-        }
-        for long in ["tide ".repeat(9000), "tide".repeat(9000)] {
-            let name = name_for(&long);
-            assert!(portable(&name) && name.len() <= 48, "{name}");
-        }
-    }
-
-    #[test]
     fn proposes_a_name_that_no_branch_or_folder_uses() {
         let f = Fixture::new();
-        let propose = || propose(&f.main(), "Fix help").unwrap();
+        let propose = || propose(&f.main(), "fix-help").unwrap();
         assert_eq!(propose().branch, "fix-help");
         f.git(&["branch", "Fix-Help"]);
         f.git(&["branch", "fix-help-2/one"]);

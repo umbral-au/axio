@@ -412,16 +412,19 @@ async fn file_drops(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.display_chat(w, cx);
         })
         .unwrap();
-    let until = Instant::now() + Duration::from_secs(4);
-    while handle
-        .read_with(cx, |app, _| app.path_drop.is_some())
-        .unwrap()
-    {
-        assert!(Instant::now() < until, "late drop did not settle");
-        cx.background_executor()
-            .timer(Duration::from_millis(10))
-            .await;
-    }
+    let wait_for_drop = async |cx: &mut AsyncApp| {
+        let until = Instant::now() + Duration::from_secs(4);
+        while handle
+            .read_with(cx, |app, _| app.path_drop.is_some())
+            .unwrap()
+        {
+            assert!(Instant::now() < until, "late drop did not settle");
+            cx.background_executor()
+                .timer(Duration::from_millis(10))
+                .await;
+        }
+    };
+    wait_for_drop(cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.editor.text(), "A newer draft");
@@ -469,5 +472,40 @@ async fn file_drops(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.editor.text().is_empty());
         })
         .unwrap();
+    #[cfg(not(axio_appkit))]
+    {
+        use crate::{Command, files};
+        let sidebar = handle
+            .update(cx, |app, w, cx| {
+                let sidebar = (app.layout.sidebar, app.layout.sidebar_width);
+                // A window of 1,024 pixels has no room for the sidebar, the
+                // prompt and an open file, so the file would hide the prompt.
+                app.layout.sidebar = false;
+                app.act(
+                    Command::Files(files::Command::Open("domain.rs".into())),
+                    w,
+                    cx,
+                );
+                assert!(!app.compact(w) && app.project().editing());
+                app.drop_paths(vec![first], w, cx);
+                assert!(app.path_drop.is_some());
+                (app.layout.sidebar, app.layout.sidebar_width) = (true, gpui::px(420.));
+                assert!(app.compact(w) && app.project().editing());
+                app.document.raw.borrow_mut().insert("pending");
+                assert_ne!(app.project().current().unwrap().text, app.document.text());
+                sidebar
+            })
+            .unwrap();
+        wait_for_drop(cx).await;
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.project().editing() && app.editor.text().is_empty());
+                assert!(app.document.text().contains("pending"));
+                app.document.raw.borrow_mut().history(false);
+                (app.layout.sidebar, app.layout.sidebar_width) = sidebar;
+                app.act(Command::Files(files::Command::Close), w, cx);
+            })
+            .unwrap();
+    }
     eprintln!("File drop passed. Selection, ordered names, Undo, refused group and stale draft.");
 }

@@ -446,7 +446,8 @@ fn a_recovered_turn_counts_from_where_its_record_ended() {
     let mut turn = Left::new(&data, &[begun[0].clone(), question(1)]).attach();
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(turn.tells(asks(1)), None);
-    std::fs::write(turn.dir.join("answer-1"), "{\"allow\":true}\n").unwrap();
+    let yes = "{\"request\":1,\"allow\":true}\n";
+    std::fs::write(turn.dir.join("answer-1"), yes).unwrap();
     turn.until(|agent| agent.pending_review().is_none());
     turn.writes(&[question(2)]);
     assert_eq!(turn.tells(asks(2)), Some(Kind::Needs));
@@ -504,6 +505,43 @@ fn a_turn_somebody_asked_to_stop_is_never_told_about() {
     std::fs::write(turn.dir.join("stop"), "").unwrap();
     turn.chat.agent.pump();
     assert_eq!(turn.tells(asks(1)), None);
+}
+
+#[test]
+fn a_question_of_another_agent_is_told_until_somebody_asks_for_a_stop() {
+    let data = project::fixture();
+    let asked = serde_json::json!({"type":"desktop.question","request":1,"questions":[
+        {"text":"Which table?","options":[{"label":"The long one"},{"label":"The short one"}],"many":false,"free":true}
+    ]});
+    let begun = serde_json::json!({"type":"turn.started","session":"bay","version":1});
+    let left = agent::tests::left_by_other(&data, agent::Mode::Review, None, &[begun]);
+    let (dir, engine) = left;
+    let chat = project::Chat::default();
+    let mut turn = Left { dir, engine, chat }.attach();
+    turn.writes(&[asked]);
+    let waits = |agent: &agent::Agent| agent.questions().is_some();
+    assert_eq!(turn.tells(waits), Some(Kind::Needs));
+    std::fs::write(turn.dir.join("stop"), "").unwrap();
+    turn.chat.agent.pump();
+    assert_eq!(turn.tells(waits), None);
+}
+
+// A link to itself can be read by nobody, whatever they may do.
+#[cfg(unix)]
+#[test]
+fn a_stop_that_nobody_can_check_is_none_that_somebody_asked_for() {
+    let data = project::fixture();
+    let whole = agent::tests::whole_turn("reef", "High.");
+    let mut turn = Left::new(&data, &whole[..1]).attach();
+    std::os::unix::fs::symlink("stop", turn.dir.join("stop")).unwrap();
+    turn.writes(&[question(1)]);
+    assert_eq!(turn.tells(asks(1)), Some(Kind::Needs));
+    turn.chat.agent.pump();
+    assert_eq!(turn.tells(asks(1)), Some(Kind::Needs));
+    turn.writes(&whole[1..]);
+    turn.engine.unlock().unwrap();
+    turn.until(over);
+    assert!(!turn.chat.agent.stopped());
 }
 
 fn tells(now: Permission) -> TellMe<Made> {

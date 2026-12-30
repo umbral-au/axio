@@ -6,6 +6,7 @@ use setup::{Act, Change};
 pub(crate) mod branches;
 pub(crate) mod group;
 mod launch;
+mod name;
 mod removal;
 pub(crate) mod setup;
 pub(crate) mod steps;

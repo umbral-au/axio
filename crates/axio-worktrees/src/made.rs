@@ -2,8 +2,8 @@
 //! can wait for days. By the time the agent starts there, or the folder goes
 //! again, something else can stand in its place.
 use super::task::{OwnSettings, SETTINGS, differ, number, own_settings, text};
-use super::{Place, Worktree, registered, repository, same, scan, setup};
-use crate::changes::TIME;
+use super::{Place, Worktree, registered, repository, same, scan};
+use axio_git::run::TIME;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
@@ -19,7 +19,7 @@ const HOME_RULES: &str = "This project’s own Axio settings changed after you a
 pub(super) type Mark = ((u64, u64), Option<SystemTime>);
 
 pub(super) fn mark(folder: &Path) -> Option<Mark> {
-    of(&crate::disk::read(folder).ok()?)
+    of(&axio_files::disk::read(folder).ok()?)
 }
 
 fn of(folder: &File) -> Option<Mark> {
@@ -75,7 +75,7 @@ impl Made {
 
     /// Opens the folder, if its path still leads to the one that Axio made.
     pub fn open(&self) -> Result<File, &'static str> {
-        let folder = crate::disk::read(&self.folder).ok();
+        let folder = axio_files::disk::read(&self.folder).ok();
         let folder = folder.filter(|there| of(there).is_some_and(|mark| self.stands_in(mark)));
         folder.ok_or(REPLACED)
     }
@@ -114,12 +114,13 @@ impl Made {
         }
     }
 
-    /// The same worktree after Axio copied the files of a plan into it. No
+    /// The same worktree after Axio copied files into it. `arrived` gives the
+    /// content of one that it copied to this folder, if that is still there. No
     /// other change to the settings becomes a part of what the user agreed to.
-    pub fn copied(&self, plan: &setup::Plan) -> Self {
+    pub fn copied(&self, arrived: impl Fn(&Path, &str) -> Option<Vec<u8>>) -> Self {
         let mut made = self.clone();
         for (name, settings) in SETTINGS.iter().zip(&mut made.settings) {
-            if let Some(content) = plan.arrived(&self.folder, name) {
+            if let Some(content) = arrived(&self.folder, name) {
                 *settings = text(content).map(Some);
             }
         }
@@ -129,7 +130,7 @@ impl Made {
 
 #[cfg(test)]
 mod tests {
-    use super::super::task::{create, fixture, prepare};
+    use super::super::task::{create, fixture::fixture, prepare};
     use super::*;
     use std::fs;
 
@@ -141,7 +142,7 @@ mod tests {
         let main = repo.0.join("two words").join("main");
         let make = |name: &str| create(&prepare(&main, name, "").unwrap()).unwrap();
         let git = |folder: &Path, args: &[&str]| {
-            let mut git = crate::changes::git_command();
+            let mut git = axio_git::run::git_command();
             let id = [
                 "-c",
                 "user.name=Test",
@@ -188,49 +189,5 @@ mod tests {
             assert_eq!(made.stands(), Ok(()));
             assert_eq!(made.unchanged(), Err(RULES), "{name}");
         }
-    }
-
-    #[test]
-    fn only_what_axio_copied_becomes_a_part_of_the_answer() {
-        const RULE: &str = ".axio/project-settings.json";
-        const OWN: &str = ".axio/local-settings.json";
-        let repo = fixture();
-        let main = repo.0.join("two words").join("main");
-        fs::write(main.join(".git/info/exclude"), "local*\n").unwrap();
-        fs::create_dir(main.join(".axio")).unwrap();
-        fs::write(main.join(OWN), "{\"deny\":[]}\r\n").unwrap();
-        let chosen = crate::drafts::setup::Setup {
-            files: vec![OWN.into()],
-            command: String::new(),
-        };
-        let plan = setup::prepare(&main, &chosen).unwrap();
-        assert_eq!(plan.files.len(), 1);
-        let copied = |name: &str| {
-            let made = create(&prepare(&main, name, "").unwrap()).unwrap();
-            setup::copy(&plan, &made.folder, &Default::default()).unwrap();
-            made
-        };
-        let made = copied("same");
-        assert_eq!(made.unchanged(), Err(RULES));
-        let made = made.copied(&plan);
-        assert_eq!(made.unchanged(), Ok(()));
-        fs::write(made.folder.join(OWN), "{}\n").unwrap();
-        assert_eq!(made.unchanged(), Err(RULES));
-
-        // Something else wrote there while Axio copied.
-        let made = copied("edited");
-        fs::write(made.folder.join(OWN), "{\"deny\":{}}\r\n").unwrap();
-        assert_eq!(made.copied(&plan).unchanged(), Err(RULES));
-        let made = copied("added");
-        fs::write(made.folder.join(RULE), "{}\n").unwrap();
-        assert_eq!(made.copied(&plan).unchanged(), Err(RULES));
-
-        // The answer was given for the rules of the project at the time.
-        let made = copied("home").copied(&plan);
-        assert_eq!(made.unchanged(), Ok(()));
-        fs::write(main.join(RULE), "{}\n").unwrap();
-        assert_eq!(made.unchanged(), Err(HOME_RULES));
-        fs::remove_file(main.join(RULE)).unwrap();
-        assert_eq!(made.unchanged(), Ok(()));
     }
 }

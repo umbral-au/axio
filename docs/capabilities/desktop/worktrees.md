@@ -6,7 +6,7 @@ These acceptance points belong to [AUT-037](README.md).
       Confirm before opening another folder and recheck its repository,
       branch and commit. Keep drafts, tabs and running work in their
       folder.
-- **Verification for 47.** [Repository tests](../../../apps/desktop/src/worktrees/repository/mod.rs)
+- **Verification for 47.** [Repository tests](../../../crates/axio-worktrees/src/lib.rs)
   exercise Git records and changed destinations. The
   [window trial](../../../apps/desktop/tests/window/worktrees.rs) covers branch
   search, confirmation, cancellation and switching with unsaved edits.
@@ -17,7 +17,7 @@ These acceptance points belong to [AUT-037](README.md).
 
 - **54.** Compare tracked files with the merge base of a chosen local branch.
       Keep each comparison in its project and refuse stale patch choices.
-- **Verification for 53 and 54.** [Task tests](../../../apps/desktop/src/worktrees/repository/task.rs)
+- **Verification for 53 and 54.** [Task tests](../../../crates/axio-worktrees/src/task.rs)
   cover collisions, changed plans, filters and dirty projects.
   [Branch tests](../../../crates/axio-git/src/changes/branches.rs) cover divergent
   histories and stale branches. The [window trial](../../../apps/desktop/tests/window/worktrees.rs)
@@ -29,7 +29,7 @@ These acceptance points belong to [AUT-037](README.md).
       behind, or settings that may hold the project's own rules. Keep the prompt
       in its chat until the engine starts, and send nothing if the user
       moved on.
-- **Verification for 64.** [Task tests](../../../apps/desktop/src/worktrees/repository/task.rs)
+- **Verification for 64.** [Task tests](../../../crates/axio-worktrees/src/task.rs)
   cover suggested names, names in use, uncommitted changes and settings
   that stay behind, also when Git is told to pass over them. [Review tests](../../../apps/desktop/src/worktrees/launch.rs)
   check the text and when a remembered permission is dropped. The
@@ -87,8 +87,8 @@ These acceptance points belong to [AUT-037](README.md).
       folder comes back, say that Git no longer knows it and show the
       command that makes it a worktree again, but don't run it. Windows is
       not covered yet, and there Axio removes neither folder nor record.
-- **Verification for 75.** Tests for [folders](../../../apps/desktop/src/worktrees/repository/remove/tests/folder.rs)
-  and [records](../../../apps/desktop/src/worktrees/repository/remove/tests.rs) use
+- **Verification for 75.** Tests for [folders](../../../crates/axio-worktrees/src/remove/tests/folder.rs)
+  and [records](../../../crates/axio-worktrees/src/remove/tests.rs) use
   real repositories. They cover each kind of work that either can hold
   alone, folders that must stay, links that lead out, and a file,
   staged change, commit or other folder that appears at each step of the
@@ -96,7 +96,7 @@ These acceptance points belong to [AUT-037](README.md).
   aside after a crash, and one whose commits, unfinished operation or
   settings change between two looks. Two tests kill a second process of
   Axio at each step and find every file and record whole. [Tests for a
-  folder that comes back](../../../apps/desktop/src/worktrees/repository/lost/tests.rs) run the shown
+  folder that comes back](../../../crates/axio-worktrees/src/lost/tests.rs) run the shown
   command with real Git, also when the branch is in use elsewhere, has
   moved on or is gone, and compare every file. [Trash tests](../../../apps/desktop/src/worktrees/repository/trash.rs)
   move folders into one that stands in for the Trash. One test calls the
@@ -133,9 +133,9 @@ These acceptance points belong to [AUT-037](README.md).
   and ask on the terminal, one that was cancelled before or during its
   start and one whose app is killed. A command starts in the folder that
   was checked, also if another one has its name by then.
-  [Task tests](../../../apps/desktop/src/worktrees/repository/task.rs) keep a folder
+  [Task tests](../../../crates/axio-worktrees/src/task.rs) keep a folder
   that somebody else made a moment earlier.
-  [Record tests](../../../apps/desktop/src/worktrees/repository/made.rs) cover a
+  [Record tests](../../../crates/axio-worktrees/src/made.rs) cover a
   folder that was moved, replaced, switched, committed to or given other
   settings, there or in the main folder, and accept only what Axio copied.
   [Store tests](../../../apps/desktop/src/storage/setup.rs) cover private storage,

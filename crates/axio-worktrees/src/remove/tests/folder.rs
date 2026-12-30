@@ -1,7 +1,20 @@
 //! A worktree whose folder is there: it goes to the Trash, and then its record
 //! goes as the tests beside this one show.
+use super::super::super::remove;
 use super::*;
-use crate::changes::worktrees::remove;
+
+/// Moves folders to one of the test. What the app's own Trash does more is
+/// tested there.
+pub fn into(trash: PathBuf) -> impl Fn(&Path, Identity) -> Result<(), String> {
+    move |folder, which| {
+        assert_eq!(identity(folder), Some(which), "not the reviewed folder");
+        let said = |e: std::io::Error| e.to_string();
+        let count = fs::read_dir(&trash).map_err(said)?.count();
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        let to = trash.join(format!("{count} {name}"));
+        axio_files::disk::move_new(folder, &to).map_err(said)
+    }
+}
 
 /// A fixture whose folder `fix` stays where it is until it is removed.
 pub struct Folder(Fixture);
@@ -74,12 +87,12 @@ impl Folder {
         plan
     }
     /// A folder of the test, never the Trash of this computer.
-    fn trash(&self) -> Trash {
-        Trash::Folder(self.0.0.join("trash"))
+    fn trash(&self) -> impl Fn(&Path, Identity) -> Result<(), String> {
+        into(self.0.0.join("trash"))
     }
     fn throw_away(&self) {
         let which = identity(&self.fix()).unwrap();
-        self.trash().take(&self.fix(), which).unwrap();
+        self.trash()(&self.fix(), which).unwrap();
     }
     /// What is in it, in the order in which it came.
     pub fn trashed(&self) -> Vec<PathBuf> {
@@ -91,7 +104,7 @@ impl Folder {
         all
     }
     pub fn remove(&self, plan: &Plan, lose: bool) -> Result<(), String> {
-        remove::remove(plan, lose, &self.trash())
+        remove::remove(plan, lose, &elsewhere, &self.trash())
     }
     /// Does `act` at one step of a removal and returns how that went.
     fn during(
@@ -101,7 +114,7 @@ impl Folder {
         step: Step,
         mut act: impl FnMut(),
     ) -> Result<(), String> {
-        carry_out(plan, lose, &self.trash(), &mut |now| {
+        carry_out(plan, lose, &elsewhere, &self.trash(), &mut |now| {
             if now == step {
                 act();
             }
@@ -317,7 +330,7 @@ fn a_new_worktree_goes_again_only_if_nothing_was_written() {
                 "the same\n"
             },
         );
-        assert_eq!(undo(&made, &f.trash()), None, "{name}");
+        assert_eq!(undo(&made, &elsewhere, &f.trash()), None, "{name}");
         f.assert_kept();
         match before {
             Some(text) => fs::write(f.fix().join(name), text).unwrap(),
@@ -326,11 +339,14 @@ fn a_new_worktree_goes_again_only_if_nothing_was_written() {
     }
     let _ = fs::remove_dir(f.fix().join("target"));
     f.commit("fix", "made by the command");
-    assert_eq!(undo(&made, &f.trash()), None);
+    assert_eq!(undo(&made, &elsewhere, &f.trash()), None);
     f.assert_kept();
     f.fix_git(&["reset", "-q", "--hard", &made.row.head]);
     // Windows does not say who uses the folder, so there it stays.
-    assert_eq!(undo(&made, &f.trash()), cfg!(unix).then_some(Ok(())));
+    assert_eq!(
+        undo(&made, &elsewhere, &f.trash()),
+        cfg!(unix).then_some(Ok(()))
+    );
     if cfg!(unix) {
         f.assert_removed();
     }
@@ -345,7 +361,7 @@ fn a_record_that_cannot_go_does_not_hide_where_the_folder_is() {
     type Remove = fn(&Folder, &Made) -> Result<(), String>;
     let ways: [Remove; 2] = [
         |f, _| f.remove(&f.saved(), false),
-        |f, made| undo(made, &f.trash()).expect("the folder is gone"),
+        |f, made| undo(made, &elsewhere, &f.trash()).expect("the folder is gone"),
     ];
     for way in ways {
         let f = Folder::new();
@@ -395,7 +411,7 @@ fn another_worktree_in_its_place_stays_after_a_cancel() {
         change(&f);
         let before = f.files();
         assert!(made.stands().is_err(), "{case}");
-        assert_eq!(undo(&made, &f.trash()), None, "{case}");
+        assert_eq!(undo(&made, &elsewhere, &f.trash()), None, "{case}");
         assert!(f.files() == before, "{case}");
     }
 }
@@ -690,35 +706,25 @@ fn a_limit_that_runs_out_keeps_the_folder() {
     assert!(matches!(look(Duration::ZERO, 100), Verdict::Unknown(_)));
 }
 
-#[cfg(unix)]
+/// Without a place for it, only this one check is left out.
 #[test]
-fn a_link_to_axio_data_is_checked_again_after_review_and_on_undo() {
-    // The child alone gets a different data folder. The link starts outside
-    // the worktree and later points into it without changing a file there.
-    const CHILD: &str = "AXIO_TEST_DATA_LINK";
-    if std::env::var_os(CHILD).is_none() {
-        let temp = crate::project::fixture();
-        let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "changes::worktrees::remove::tests::folder::a_link_to_axio_data_is_checked_again_after_review_and_on_undo"])
-            .env("AXIO_DIR", temp.join("data"))
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        let out = String::from_utf8_lossy(&run.stdout);
-        assert!(run.status.success() && out.contains("1 passed;"), "{run:?}");
-        return;
-    }
+fn the_place_of_axio_data_is_asked_for_at_every_check() {
     let f = Folder::new();
-    let data = crate::places::data_dir().unwrap();
-    symlink(f.main(), &data).unwrap();
-    let made = f.made();
-    let plan = f.saved();
-    fs::remove_file(&data).unwrap();
-    symlink(f.fix().join("a folder"), &data).unwrap();
+    let inside = std::cell::Cell::new(false);
+    let data = || match inside.get() {
+        true => OwnData::At(f.fix().join("a folder")),
+        false => OwnData::Unavailable,
+    };
+    let row = f.row("fix");
+    let (made, plan) = (f.made(), remove::prepare(&f.main(), &row, &data).unwrap());
+    assert_eq!(plan.verdict, Verdict::Saved);
+    inside.set(true);
     let before = f.files();
-    assert_eq!(prepare(&f.main(), &plan.row).unwrap_err(), HOLDS);
-    assert_eq!(f.remove(&plan, false), Err(HOLDS.into()));
-    assert_eq!(undo(&made, &f.trash()), None);
+    let again = remove::prepare(&f.main(), &row, &data);
+    assert_eq!(again.unwrap_err(), HOLDS);
+    let done = remove::remove(&plan, false, &data, &f.trash());
+    assert_eq!(done, Err(HOLDS.into()));
+    assert_eq!(undo(&made, &data, &f.trash()), None);
     assert!(f.files() == before);
     f.assert_kept();
 }
@@ -809,28 +815,6 @@ fn a_program_that_starts_during_the_check_keeps_the_folder() {
         why.contains("sleep") && why.contains("nothing was removed"),
         "{why}"
     );
-    f.assert_kept();
-}
-
-#[test]
-fn another_folder_that_took_its_place_is_put_back() {
-    let f = Folder::new();
-    let plan = f.saved();
-    let before = files(&f.fix());
-    let done = f.during(&plan, false, Step::Checked, || {
-        fs::rename(f.fix(), f.at("elsewhere")).unwrap();
-        f.write("fix", "mine.txt", "mine\n");
-    });
-    let why = done.unwrap_err();
-    assert!(why.contains("Another folder"), "{why}");
-    assert_eq!(
-        fs::read_to_string(f.fix().join("mine.txt")).unwrap(),
-        "mine\n"
-    );
-    assert!(f.trashed().is_empty() && f.record().join("HEAD").exists());
-    fs::remove_dir_all(f.fix()).unwrap();
-    fs::rename(f.at("elsewhere"), f.fix()).unwrap();
-    assert!(files(&f.fix()) == before);
     f.assert_kept();
 }
 
@@ -1020,18 +1004,6 @@ fn what_is_staged_at_the_last_moment_is_not_what_the_user_agreed_to() {
     });
     assert_eq!(done, Err(in_trash(RECORD_STAYS)));
     assert!(f.row("fix").gone);
-}
-
-#[test]
-fn a_folder_that_cannot_go_to_the_trash_stays() {
-    let f = Folder::new();
-    f.write("fix", "mine.txt", "mine\n");
-    let before = f.files();
-    let none = Trash::Folder(f.0.0.join("no such trash"));
-    let why = remove::remove(&f.plan(), true, &none).unwrap_err();
-    assert!(why.contains("so nothing was removed"), "{why}");
-    assert!(f.files() == before);
-    f.assert_kept();
 }
 
 #[test]

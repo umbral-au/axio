@@ -16,7 +16,7 @@ use super::asked::{Choices, Decision, Question, Wants};
 use super::filter::{Filter, Stream};
 use super::record::{self, Actor};
 use super::turn::{Over, Turn};
-use crate::context::plain;
+use crate::context::without_prefix;
 use crate::review_text::PREVIEW_LIMIT;
 
 /// The longest name, notice and reason, in bytes.
@@ -428,7 +428,9 @@ impl Turn {
         // It can be found again only by its folder's real path.
         let found = folder.as_deref().is_some_and(|it| {
             let real = Path::new(it).canonicalize();
-            real.is_ok_and(|real| Path::new(&plain(&real.to_string_lossy())) == Path::new(it))
+            real.is_ok_and(|real| {
+                Path::new(&without_prefix(&real.to_string_lossy())) == Path::new(it)
+            })
         });
         let step = approval.step.as_ref();
         let step = step.and_then(|step| self.items.steps.get(step));
@@ -448,6 +450,7 @@ impl Turn {
             places: &filter.places(&approval.outside),
             repeat: approval.repeat && whole && approval.outside.is_empty() && found,
             note: approval.reasons,
+            tried: approval.tried,
         });
         let step = approval.step.as_ref();
         if let Some(step) = step.and_then(|step| self.items.steps.get_mut(step)) {

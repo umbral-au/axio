@@ -423,7 +423,8 @@ impl Axio {
                 ));
             }
         }
-        if let Some((run, r)) = self.project().chat().agent.pending_review() {
+        let asked = self.project().chat().agent.pending_review();
+        if let Some((run, r)) = asked.filter(|(_, r)| r.takes_note()) {
             rows.entries.push(Entry::new(
                 "Decline with note…".into(),
                 "Needs you",

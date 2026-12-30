@@ -1,4 +1,4 @@
-use super::super::tests::{left_behind, whole_turn};
+use super::super::tests::{end_engines, left_behind, whole_turn};
 use super::super::{Agent, Mode, tests::harbour as who};
 #[cfg(unix)]
 use super::left::WEEK;
@@ -10,7 +10,10 @@ use serde_json::json;
 use std::process::Command;
 use std::{
     fs::TryLockError,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Instant, UNIX_EPOCH},
 };
 
@@ -750,6 +753,43 @@ fn a_window_that_goes_keeps_the_folder_of_a_turn_it_cannot_check() {
 }
 
 #[test]
+fn a_window_that_goes_waits_until_the_engine_has_stopped() {
+    let data = fixture();
+    let start = &whole_turn("bay", "")[..1];
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, start);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    let (stop, ended) = (dir.join("stop"), Arc::new(AtomicBool::new(false)));
+    let ends = ended.clone();
+    let engine = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !stop.exists() {
+            assert!(Instant::now() < end, "nobody asked it to stop");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // It ends its commands and saves the chat first.
+        std::thread::sleep(Duration::from_millis(100));
+        ends.store(true, Ordering::Release);
+        engine.unlock().unwrap();
+    });
+    drop(agent);
+    assert!(ended.load(Ordering::Acquire), "the window did not wait");
+    engine.join().unwrap();
+
+    // One that hangs does not hold the window for ever, and keeps its folder.
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, start);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    let grace = Duration::from_millis(100);
+    agent.flight.as_mut().unwrap().grace = grace;
+    let left = Instant::now();
+    drop(agent);
+    assert!(left.elapsed() >= grace);
+    assert!(dir.join("record").exists() && dir.join("stop").exists());
+    end_engines([engine]);
+}
+
+#[test]
 fn a_turn_that_can_never_be_checked_can_be_left() {
     let data = fixture();
     let call = json!({"type":"tool_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make\"}"});
@@ -806,12 +846,13 @@ fn the_first_answer_counts_and_silence_is_not_one() {
     let run = made(&data);
     let (other, ..) = Run::attach(run.dir()).unwrap();
     let reply = |allow: bool| json!({"request":1,"allow":allow});
-    assert_eq!(run.answered(1), None);
-    other.answer(1, &reply(false)).unwrap();
+    let answered = |n| run.answered(n, axio_protocol::answer::AGENT_LIMIT);
+    assert_eq!(answered(1).unwrap(), None);
+    assert!(other.answer(1, &reply(false)).unwrap());
     let second = run.answer(1, &reply(true)).unwrap_err();
     assert_eq!(second.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(run.answered(1), Some(false));
-    assert_eq!(run.answered(2), None);
+    assert_eq!(answered(1).unwrap(), Some(false));
+    assert_eq!(answered(2).unwrap(), None);
     assert_eq!(
         fs::read_to_string(run.file("answer-1")).unwrap(),
         "{\"request\":1,\"allow\":false}\n"
@@ -824,11 +865,30 @@ fn the_first_answer_counts_and_silence_is_not_one() {
             .contains("answer-1.")),
         "a losing answer was left behind"
     );
-    // An answer nobody can read may have let the action run.
-    fs::write(run.file("answer-2"), "{").unwrap();
-    assert_eq!(run.answered(2), Some(true));
+    // The engine allows nothing for what is no answer.
+    for (n, damaged) in [
+        "",
+        "{",
+        "{\"request\":2}",
+        "{\"request\":9,\"allow\":true}\n",
+        "{\"request\":6,\"allow\":true,\"note\":\"go\"}\n",
+        "{\"request\":7,\"allow\":\"true\"}\n",
+        "{\"request\":8,\"allow\":true}",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let request = n as u64 + 2;
+        fs::write(run.file(&format!("answer-{request}")), damaged).unwrap();
+        assert_eq!(answered(request).unwrap(), None, "{damaged}");
+    }
+    // It may have read what this window cannot.
+    fs::create_dir(run.file("answer-9")).unwrap();
+    assert!(answered(9).is_err());
     run.stop().unwrap();
     other.stop().unwrap();
+    assert!(run.answer(10, &json!({"request":10,"allow":true})).is_err());
+    assert!(!run.file("answer-10").exists(), "written after the stop");
 }
 
 #[test]
@@ -890,7 +950,7 @@ fn the_longest_change_fits_in_the_record_with_every_byte_escaped() {
     let preview = "\"\\".repeat(512 * 1024);
     let ask = |preview: &str| json!({"type":"desktop.review","request":1,"tool":"edit_file","path":"a","preview":preview});
     assert!(ask(&preview).to_string().len() > 2 * preview.len());
-    let (dir, _engine) = asking(&data, Mode::Review, &ask(&preview));
+    let (dir, engine) = asking(&data, Mode::Review, &ask(&preview));
     let mut agent = Agent::default();
     agent.attach(&dir).unwrap();
     wait(&mut agent, "the question", |a| {
@@ -900,13 +960,14 @@ fn the_longest_change_fits_in_the_record_with_every_byte_escaped() {
     assert!(agent.pending_review().unwrap().1.preview == preview);
 
     // A longer one has to come from another version.
-    let (dir, _engine) = asking(&data, Mode::Review, &ask(&format!("{preview}+")));
+    let (dir, other) = asking(&data, Mode::Review, &ask(&format!("{preview}+")));
     let mut agent = Agent::default();
     agent.attach(&dir).unwrap();
     wait(&mut agent, "a problem", |a| {
         a.last().status == "From another version of Axio"
     });
     assert!(agent.pending_review().is_none());
+    end_engines([engine, other]);
 }
 
 #[test]
@@ -918,7 +979,7 @@ fn only_a_turn_that_works_alone_can_ask_about_part_of_a_change() {
         (Mode::Alone, true),
     ] {
         let data = fixture();
-        let (dir, _engine) = asking(&data, mode, &part);
+        let (dir, engine) = asking(&data, mode, &part);
         if kept {
             fs::write(dir.join("keep"), choice(0)).unwrap();
         }
@@ -929,12 +990,14 @@ fn only_a_turn_that_works_alone_can_ask_about_part_of_a_change() {
                 a.last().status == "From another version of Axio"
             });
             assert!(agent.pending_review().is_none());
+            end_engines([engine]);
             continue;
         }
         wait(&mut agent, "the question", |a| a.pending_review().is_some());
         assert_eq!(agent.approve_unasked(|_| false), kept);
         assert_eq!(dir.join("answer-1").exists(), kept);
         assert_eq!(agent.held().is_some(), !kept);
+        end_engines([engine]);
     }
 }
 
@@ -1490,4 +1553,44 @@ fn answer_and_stop_use_the_shared_file_names() {
     assert!(run.file(&format!("{ANSWER_PREFIX}7")).is_file());
     run.stop().unwrap();
     assert!(run.file(STOP).is_file());
+}
+
+#[test]
+fn an_answer_to_axios_own_turn_has_a_limit_of_its_own() {
+    use axio_protocol::answer::NATIVE_LIMIT;
+    let yes = "{\"request\":1,\"allow\":true}";
+    for (size, counts) in [(NATIVE_LIMIT, true), (NATIVE_LIMIT + 1, false)] {
+        let data = fixture();
+        let asked =
+            json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
+        let (dir, engine) = asking(&data, Mode::Review, &asked);
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        for _ in 0..200 {
+            agent.pump();
+            if agent.pending_review().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(agent.pending_review().is_some());
+        let answer = format!("{yes}{}\n", " ".repeat(size - yes.len() - 1));
+        fs::write(dir.join("answer-1"), answer).unwrap();
+        agent.pump();
+        assert_eq!(agent.pending_review().is_none(), counts, "{size} bytes");
+        engine.unlock().unwrap();
+    }
+}
+
+#[test]
+fn an_answer_that_a_stop_overtook_stays_but_does_not_count() {
+    for allow in [true, false] {
+        let data = fixture();
+        let run = made(&data);
+        let reply = json!({"request":1,"allow":allow});
+        let counts = run.answer_and(1, &reply, || run.stop().unwrap()).unwrap();
+        assert!(!counts, "the stop came before anybody could read it");
+        let kept = fs::read_to_string(run.file("answer-1")).unwrap();
+        assert_eq!(kept, format!("{reply}\n"));
+    }
 }

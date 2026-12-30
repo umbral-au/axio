@@ -7,7 +7,7 @@ use super::steps::Steps;
 use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, list};
 use crate::*;
 use changes::worktrees::setup::{self, CANCELLED, Plan, Run};
-use changes::worktrees::{made::Made, remove, trash::Trash, within};
+use changes::worktrees::{made::Made, own_data, remove, trash::Trash, within};
 use drafts::setup::{Choices, FILES, Setup, load, named, refused};
 use drafts::unfinished;
 use std::borrow::Cow;
@@ -238,7 +238,10 @@ fn carry(
         // some of it arrives.
         Step::Copy => {
             let copied = setup::copy(plan, &made.folder, run);
-            (copied, Arc::new(made.copied(plan)))
+            (
+                copied,
+                Arc::new(made.copied(|to, name| plan.arrived(to, name))),
+            )
         }
         Step::Run => {
             let folder = made.open().map_err(str::to_owned);
@@ -727,7 +730,10 @@ impl Axio {
         // running, so nothing else can start in the folder.
         self.creating_worktree = true;
         cx.spawn_in(window, async move |this, cx| {
-            let undo = async move { remove::undo(&made, &Trash::of_the_user()) };
+            let undo = async move {
+                let trash = Trash::of_the_user();
+                remove::undo(&made, &own_data, &|folder, which| trash.take(folder, which))
+            };
             let done = cx.background_executor().spawn(undo).await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.creating_worktree = false;
@@ -1043,8 +1049,8 @@ mod tests {
     }
 
     /// A project that ignores two of its files, and its main folder.
-    fn project() -> (task::Fixture, PathBuf) {
-        let repo = task::fixture();
+    fn project() -> (task::fixture::Fixture, PathBuf) {
+        let repo = task::fixture::fixture();
         let main = repo
             .0
             .join("two words")

@@ -66,6 +66,7 @@ name = "axio-engine"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
+ "axio-files",
  "axio-protocol",
  "axio-providers",
  "axio-runtime",
@@ -226,6 +227,18 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
  "serde",
+]
+
+[[package]]
+name = "axio-worktrees"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-files",
+ "axio-git",
+ "axio-protocol",
+ "libc",
+ "sha2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

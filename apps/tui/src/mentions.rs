@@ -5,10 +5,13 @@
 //! here reads a file: a path is attached only once the draft that is sent
 //! names it exactly.
 
-use axio_runtime::files::mention::{self, Token};
-use axio_term::{KeyCode, Style};
+use std::thread;
 
-use super::{CHOSEN, DIM};
+use axio_runtime::files::mention::{self, Index, Token};
+use axio_term::{KeyCode, Notice, Style, Work};
+
+use super::backend::Backend;
+use super::{CHOSEN, DIM, Message, Session};
 
 #[cfg(test)]
 mod tests;
@@ -195,4 +198,131 @@ fn place_text(token: &Token<'_>, path: &str) -> String {
         replacement.push_str(token.suffix);
     }
     replacement
+}
+
+pub(super) fn refresh_due(stale: bool, indexing: bool, closing: bool) -> bool {
+    stale && !indexing && !closing
+}
+
+impl Session {
+    /// The `@` token the cursor is in, when no picker or question is open.
+    pub(super) fn mention_token(&self) -> Option<mention::Token<'_>> {
+        if self.picker.is_some() || self.approval.is_some() {
+            return None;
+        }
+        let editor = self.control.editor();
+        mention::token_at(editor.text(), editor.cursor())
+    }
+
+    /// Moves through the file picker, inserts the highlighted path, or
+    /// sends the draft when it already names that path.
+    pub(super) fn mention_key(&mut self, code: KeyCode) {
+        let draft = self.control.editor().text().to_owned();
+        let cursor = self.control.editor().cursor();
+        let Some(token) = mention::token_at(&draft, cursor) else {
+            return;
+        };
+        let hits: Vec<String> = self
+            .index
+            .query(&token.query, mention::HITS)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let hits: Vec<&str> = hits.iter().map(String::as_str).collect();
+        let action = self.mentions.key(code, &token, &hits, &draft);
+        match action {
+            Action::Stay | Action::Hide => {}
+            Action::Insert { span, text } => {
+                // Only the token changes, so a large paste elsewhere in the
+                // draft keeps its placeholder and its content.
+                self.control.editor_mut().replace_range(span, &text);
+            }
+            Action::Send => {
+                let text = self.control.editor_mut().take();
+                if self.control.work() == Work::Idle {
+                    self.submit(text);
+                } else {
+                    self.busy(text, false);
+                }
+            }
+        }
+    }
+
+    /// The mentions a prompt will attach, or why it cannot be sent yet.
+    pub(super) fn mention_reads(&self, text: &str) -> Result<Vec<mention::Spec>, String> {
+        if !mention::has_token(text) {
+            return Ok(Vec::new());
+        }
+        if self.indexing && self.index.is_empty() {
+            return Err("Still indexing this folder's files. Send again in a moment.".into());
+        }
+        Ok(mention::specs(text, &self.index))
+    }
+
+    /// The approval rules the index should withhold paths for.
+    fn index_rules(&self) -> axio_core::permission::Rules {
+        match &self.backend {
+            Backend::Ready(model) | Backend::Closing { next: model, .. } => model.rules.clone(),
+            _ => axio_core::permission::Rules::new(self.settings.rules()),
+        }
+    }
+
+    /// Walks the workspace again. An earlier walk is cancelled.
+    pub(super) fn reindex(&mut self) {
+        if let Some(cancel) = &self.index_cancel {
+            cancel.cancel();
+        }
+        self.index_generation = self.index_generation.saturating_add(1);
+        let generation = self.index_generation;
+        self.indexing = true;
+        let cancel = axio_runtime::Cancel::new();
+        self.index_cancel = Some(cancel.clone());
+        let root = self.start.workspace.clone();
+        let rules = self.index_rules();
+        let sender = self.sender.clone();
+        let spawned = thread::Builder::new()
+            .name("axio-index".into())
+            .spawn(move || {
+                let result = mention::Index::build(&root, &rules, &cancel)
+                    .map_err(|error| error.to_string());
+                let _ = sender.send(Message::Index { generation, result });
+            });
+        if spawned.is_err() {
+            self.indexing = false;
+            self.transcript.notice(
+                Notice::Failure,
+                "Could not index this folder's files, so @ will not list them.",
+            );
+        }
+    }
+
+    /// Walks again after files may have changed, once the turn is over or
+    /// while the picker is shown, so a busy turn does not restart the walk
+    /// for every call and typing never waits for it.
+    pub(super) fn refresh_index(&mut self) {
+        if !refresh_due(self.index_stale, self.indexing, self.closing) {
+            return;
+        }
+        let shown =
+            self.menu().is_none() && !self.mentions.hidden && self.mention_token().is_some();
+        if self.control.work() == Work::Idle || shown {
+            self.index_stale = false;
+            self.reindex();
+        }
+    }
+
+    /// Keeps a finished index when it is the one still wanted.
+    pub(super) fn indexed(&mut self, generation: u64, result: Result<Index, String>) {
+        if generation != self.index_generation {
+            return;
+        }
+        self.indexing = false;
+        match result {
+            Ok(index) => self.index = index,
+            Err(error) => {
+                self.transcript
+                    .notice(Notice::Failure, &format!("Could not index files: {error}"));
+            }
+        }
+    }
 }

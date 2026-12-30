@@ -1,5 +1,6 @@
 //! Create a folder, or move or delete one file, from Files and the command
 //! list. The project module checks every path again before it changes disk.
+mod document;
 mod go_to;
 mod naming;
 mod open;
@@ -16,8 +17,6 @@ pub(crate) use naming::Naming;
 pub use outline::SymbolJump;
 use project::Target;
 use rules::{OnList, OnPage, Rules};
-#[cfg(test)]
-pub(crate) use view::tab_titles;
 
 #[derive(Clone)]
 pub enum Command {
@@ -475,7 +474,7 @@ impl Axio {
             Command::SaveAll => {
                 let result = self.project_mut().save_all();
                 self.sync_saved_file();
-                self.project_mut().changes.stale |= work::outdates(work::Activity::Saved);
+                self.project_mut().changes.stale |= changes::outdates(changes::Activity::Saved);
                 match result {
                     Ok(0) => self.tell("All files are up to date"),
                     Ok(n) => {
@@ -498,7 +497,8 @@ impl Axio {
                             // The file is out of sight, so say which one it was.
                             self.tell(format!("Saved {}", p.active.as_deref().unwrap()));
                         }
-                        self.project_mut().changes.stale |= work::outdates(work::Activity::Saved);
+                        self.project_mut().changes.stale |=
+                            changes::outdates(changes::Activity::Saved);
                         self.project_mut().review = false
                     }
                     Err(e) => self.fail(e.to_string()),

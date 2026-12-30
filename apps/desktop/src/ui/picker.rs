@@ -5,15 +5,15 @@ use crate::picker::{Look, Place};
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
-        picker.kind().keys()
+        picker.list().keys()
     }
 
     pub(crate) fn picker_title(&self, picker: &crate::picker::Picker) -> String {
-        picker.kind().title(self).into_owned()
+        picker.list().title(self).into_owned()
     }
 
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
-        let own = picker.kind().count(picker, self);
+        let own = picker.list().count(picker, self);
         match picker.total {
             _ if matches!(
                 picker.pending_open,
@@ -22,7 +22,7 @@ impl Axio {
             {
                 "Preview when ready…".to_owned()
             }
-            _ if picker.pending_open.is_some() => picker.kind().pending().to_owned(),
+            _ if picker.pending_open.is_some() => picker.list().pending().to_owned(),
             _ if let Some(own) = &own => own.to_string(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
@@ -32,7 +32,7 @@ impl Axio {
     }
 
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
-        picker.kind().nothing(picker, self)
+        picker.list().nothing(picker, self)
     }
 
     pub(super) fn picker_panel(
@@ -43,11 +43,11 @@ impl Axio {
         if let Some((note, _)) = picker.shown::<turns::Decline>() {
             return self.decline_panel(note, cx);
         }
-        if let Some(panel) = &picker.preview {
+        if let Some((panel, _)) = picker.shown::<search::replace::Panel>() {
             return self.project_replace_panel(picker, panel, cx);
         }
         let count = self.picker_count(picker);
-        let list = picker.kind();
+        let list = picker.list();
         let returns = list.returns();
         let mut results = column()
             .id("picker-results")

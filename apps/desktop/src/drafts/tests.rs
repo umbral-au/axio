@@ -988,6 +988,7 @@ pub(super) fn history_row(name: &str) -> crate::saved::Saved {
         turns: 1,
         state: "ready",
         modified: String::new(),
+        agent: None,
     }
 }
 

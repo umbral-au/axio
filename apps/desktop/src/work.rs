@@ -2,28 +2,19 @@ pub mod queue;
 mod review;
 mod turn;
 use super::*;
+#[cfg(all(unix, test))]
+pub use crate::process::ignoring_interrupts;
 pub use crate::process::{default_interrupt, own_session};
 use crate::{
     pictures::Message,
     project::{Buffer, Chat},
 };
+use changes::{Activity, outdates};
 #[cfg(test)]
-pub(super) use review::ready_action;
+pub(super) use review::{foreign_again, ready_action};
 use std::{collections::BTreeMap, time::Duration};
 #[cfg(test)]
 use turn::{access, consent_detail, searching};
-
-// Runs `start` while this process ignores SIGINT, as it does when a script
-// starts the app as a background job. Tests that change it take turns.
-#[cfg(all(unix, test))]
-pub fn ignoring_interrupts<T>(start: impl FnOnce() -> T) -> T {
-    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let previous = unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
-    let result = start();
-    unsafe { libc::signal(libc::SIGINT, previous) };
-    result
-}
 
 pub struct Work {
     pub chats: Vec<Chat>,
@@ -56,6 +47,34 @@ pub(super) fn pending_edit(root: &Path, buffers: &BTreeMap<String, Buffer>, targ
     })
 }
 
+/// Whether an action that waits can change a file that has unsaved edits.
+/// Another agent only has a text for it, so each file that it names counts.
+pub(super) fn meets_edits(
+    root: &Path,
+    buffers: &BTreeMap<String, Buffer>,
+    review: &agent::Review,
+) -> bool {
+    if !review.changes() {
+        return false;
+    }
+    if review.other.is_none() {
+        return pending_edit(root, buffers, &root.join(&review.path));
+    }
+    let flat = |text: &str| text.replace('\\', "/").to_lowercase();
+    let text = flat(&review.preview);
+    // A name like this is not written as it is.
+    let coded = |c: char| agent::review_text::hidden(c) || c.is_whitespace() && c != ' ';
+    // An edit starts with its path, which can lead to the file through a link.
+    let first = review.preview.lines().next().unwrap_or_default();
+    pending_edit(root, buffers, &root.join(first))
+        || buffers.iter().any(|(name, buffer)| {
+            (buffer.dirty() || buffer.conflict.is_some())
+                && (review.missing().is_some()
+                    || name.contains(coded)
+                    || text.contains(&flat(name)))
+        })
+}
+
 impl Project {
     pub fn has_pending_edit(&self, target: &Path) -> bool {
         pending_edit(&self.root, &self.buffers, target)
@@ -85,30 +104,6 @@ impl Work {
     pub fn busy(&self) -> bool {
         self.running() || self.terminals.running()
     }
-}
-
-/// Something that happened in a project after its Changes snapshot.
-pub enum Activity<'a> {
-    Saved,
-    Wrote,
-    Typed(&'a [u8]),
-    TurnEnded,
-}
-
-/// Whether the activity could have changed files, so the snapshot is out of date.
-pub fn outdates(activity: Activity) -> bool {
-    match activity {
-        Activity::Saved | Activity::Wrote | Activity::TurnEnded => true,
-        // Return submits a line to the shell or the program reading it.
-        Activity::Typed(keys) => keys.iter().any(|&b| b == b'\r' || b == b'\n'),
-    }
-}
-
-/// The data folder chosen for this app instead of the usual one.
-#[cfg(unix)]
-pub fn own_data() -> Option<PathBuf> {
-    let data = std::env::var_os("AXIO_DIR").filter(|data| !data.is_empty());
-    data.map(PathBuf::from)
 }
 
 pub fn scripted() -> bool {
@@ -146,13 +141,6 @@ impl Axio {
     pub fn chats_mut(&mut self) -> impl Iterator<Item = &mut Chat> {
         let open = self.projects.iter_mut().flat_map(|p| &mut p.work.chats);
         open.chain(self.returned.iter_mut().map(|r| &mut r.chat))
-    }
-    pub fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page.is_some() {
-            return self.focus_surface(window, cx);
-        }
-        window.focus(&self.editor.view.focus_handle(cx), cx);
-        self.editor.focus_text();
     }
     pub fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
@@ -192,9 +180,9 @@ impl Axio {
                                 refresh |= i == app.index && p.dock == Some(Dock::Changes);
                             }
                             // Before anything counts or announces a review.
-                            let approved = chat.agent.approve_unasked(|path| {
-                                pending_edit(&p.root, &p.buffers, &p.root.join(path))
-                            });
+                            let approved = chat
+                                .agent
+                                .approve_unasked(|review| meets_edits(&p.root, &p.buffers, review));
                             if changed || approved {
                                 if chat.remember_pending && chat.agent.session.is_some() {
                                     assigned.push(n);
@@ -324,76 +312,6 @@ impl Axio {
         })
         .detach();
     }
-    #[cfg(feature = "voice-local")]
-    pub fn agent_draft_ready(&self) -> bool {
-        self.index != 0
-            && self.project().allows_turn(agent::Mode::ReadOnly)
-            && !self.confirming
-            && self.voice.active.is_none()
-            && !self.recording
-            && self.voice.hands_free.is_none()
-            && !self.replies.busy()
-            && !self.project().chat().note.trim().is_empty()
-            && std::env::var_os("AXIO_VOICE_AGENT").as_deref() == Some(std::ffi::OsStr::new("1"))
-    }
-
-    pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let p = self.project();
-        if self.index == 0 || !p.editing() || p.review || self.confirming || self.work().expanded {
-            self.tell("Open a project file to add a selection.");
-            return;
-        }
-        let Some(range) = self.document.selection() else {
-            self.tell("Select the text to include in your draft first.");
-            return;
-        };
-        let path = p.active.as_deref().unwrap();
-        let block = excerpt(path, &p.buffers[path].text, range, p.chat().note.len());
-        self.append_to_draft(block, "Selection added", window, cx);
-    }
-
-    pub fn append_to_draft(
-        &mut self,
-        block: Result<String, &'static str>,
-        message: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let text = match block {
-            Err(message) => {
-                self.fail(message);
-                return false;
-            }
-            Ok(text) => text,
-        };
-        if !self.editor.append_context(&text) {
-            self.fail("Finish editing the draft before adding a selection.");
-            return false;
-        }
-        self.show_draft(window, cx);
-        self.tell(format!("{message} to the draft. Check it before sending."));
-        true
-    }
-
-    pub fn show_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.capture_prompt();
-        self.work_mut().expanded = false;
-        if self.compact(window) {
-            self.project_mut().dock = None;
-        }
-        self.focus_editor(window, cx);
-        #[cfg(axio_appkit)]
-        {
-            let this = cx.weak_entity();
-            window.on_next_frame(move |window, cx| {
-                let _ = this.update(cx, |app, cx| {
-                    if app.editor.focused(window, cx) {
-                        app.editor.focus_text();
-                    }
-                });
-            });
-        }
-    }
 }
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
@@ -412,83 +330,6 @@ const MODES: [(&str, agent::Mode); 3] = [
     ("Work without asking", agent::Mode::Alone),
 ];
 const REMEMBERED: &str = "Axio remembers this for this chat and new chats in this folder until you close the project. It asks again if you change provider.";
-
-pub(super) fn sendable(prompt: &str) -> Result<(), &'static str> {
-    if prompt.trim().is_empty() {
-        Err("Write a prompt first.")
-    } else if prompt.len() > 65536 {
-        Err("This prompt is over 64 KiB. Shorten it, or save the text in a file and name that.")
-    } else if prompt.contains('\0') {
-        Err("This prompt has a character that cannot be sent. Remove it, or type the text again.")
-    } else {
-        Ok(())
-    }
-}
-
-fn excerpt(
-    path: &str,
-    source: &str,
-    range: std::ops::Range<usize>,
-    draft: usize,
-) -> Result<String, &'static str> {
-    let text = source
-        .get(range.clone())
-        .filter(|s| !s.is_empty())
-        .ok_or("Select some text first.")?;
-    let line = source[..range.start]
-        .replace("\r\n", "\n")
-        .matches(['\n', '\r'])
-        .count()
-        + 1;
-    context_block(path, text, &format!(":{line}"), "", draft)
-}
-
-pub(super) fn context_block(
-    path: &str,
-    text: &str,
-    suffix: &str,
-    language: &str,
-    draft: usize,
-) -> Result<String, &'static str> {
-    if text.len() > 65536 {
-        return Err("Select a smaller excerpt to fit the 64 KiB prompt limit.");
-    }
-    let normalized = text.replace('\r', "\n");
-    // A selection can start in the middle of a literal. Never infer Rust
-    // syntax from a fragment or relax prompt screening for a file type.
-    if drafts::sensitive_path(&path.replace('\\', "/"))
-        || drafts::sensitive("prompt", text)
-        || path.chars().any(char::is_control)
-        || markdown::clean(path) != path
-        || markdown::clean(&normalized) != normalized
-    {
-        return Err(
-            "The selection may contain credentials or hidden characters. Review it before copying manually.",
-        );
-    }
-    let ticks = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat((ticks + 1).max(3));
-    let gap = if draft == 0 { "" } else { "\n\n" };
-    let end = if text.ends_with('\n') { "" } else { "\n" };
-    let chunk = format!("{gap}{path}{suffix}\n{fence}{language}\n{text}{end}{fence}\n");
-    if draft + chunk.len() > 65536 {
-        return Err("Select a smaller excerpt to fit the 64 KiB prompt limit.");
-    }
-    Ok(chunk)
-}
-
-#[test]
-fn only_a_save_a_submitted_command_or_a_finished_turn_outdates_changes() {
-    assert!(outdates(Activity::Saved));
-    assert!(outdates(Activity::Wrote));
-    assert!(outdates(Activity::TurnEnded));
-    for line in [&b"\r"[..], b"make\r", b"\n", b"\x1b[200~a\nb\x1b[201~"] {
-        assert!(outdates(Activity::Typed(line)), "{line:?}");
-    }
-    for keys in [&b"l"[..], b"ls -la", &[3], &[4], b"\x1b[A", b"\t", b"\x7f"] {
-        assert!(!outdates(Activity::Typed(keys)), "{keys:?}");
-    }
-}
 
 #[test]
 fn consent_distinguishes_checkouts_and_explains_hidden_file_access() {
@@ -524,79 +365,4 @@ fn the_question_about_web_search_says_what_this_kind_of_model_costs() {
     assert!(plan.contains("only after it has started"), "{plan}");
     let either = searching(None);
     assert!(either.contains(WITH_A_KEY) && either.contains(WITH_A_PLAN));
-}
-
-#[cfg(feature = "voice-local")]
-#[test]
-fn status_counts_only_this_window_and_reports_the_selected_turn() {
-    let mut projects = [Project::default(), Project::default()];
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · idle"
-    );
-    let mut answer = agent::Answer::default();
-    answer.status = "Stopped";
-    projects[1].chat_mut().agent.history.push(answer);
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · Stopped"
-    );
-    for (status, word) in [
-        ("Complete", "Done"),
-        ("Incomplete reply", "Failed"),
-        ("From another version of Axio", "Can’t tell"),
-    ] {
-        projects[1].chat_mut().agent.history[0].status = status;
-        assert_eq!(
-            workspace_status(&projects, 1),
-            format!("Window · 0 running · This chat · {word}")
-        );
-    }
-    projects[1].new_chat();
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · idle"
-    );
-    let data = project::fixture();
-    let (chat, _engine) = state::tests::at_work(&data, None, false);
-    assert!(chat.agent.running());
-    *projects[1].chat_mut() = chat;
-    assert_eq!(
-        workspace_status(&projects, 1),
-        "Window · 0 running · This chat · Can’t tell"
-    );
-}
-
-#[cfg(feature = "voice-local")]
-pub fn workspace_status(projects: &[Project], selected: usize) -> String {
-    let works = |c: &&Chat| state::turn(c).is_some_and(state::State::works);
-    let chats = projects.iter().flat_map(|p| &p.work.chats);
-    let running = chats.filter(works).count();
-    let chat = projects[selected].chat();
-    let state = if chat.agent.running() && chat.agent.target().is_none() {
-        "Stopping".into()
-    } else {
-        state::turn(chat).map_or("idle".into(), state::State::word)
-    };
-    format!("Window · {running} running · This chat · {state}")
-}
-
-#[test]
-fn excerpt_is_literal_bounded_and_only_contains_the_selected_text() {
-    let src = "private\r\n🌊\n~~~\nmore";
-    assert_eq!(
-        excerpt("tide.rs", src, 9..13, 3).unwrap(),
-        "\n\ntide.rs:2\n```\n🌊\n```\n"
-    );
-    assert_eq!(
-        excerpt("a.md", "```", 0..3, 0).unwrap(),
-        "a.md:1\n````\n```\n````\n"
-    );
-    assert!(excerpt("a.txt", src, 10..13, 0).is_err());
-    assert!(excerpt("a.txt", src, 0..0, 0).is_err());
-    assert!(excerpt("a.txt", src, 9..13, 65530).is_err());
-    assert!(excerpt("secrets.json", src, 9..13, 0).is_err());
-    assert!(excerpt("a.txt", "password=private", 0..16, 0).is_err());
-    let suspicious = "let password = private;";
-    assert!(excerpt("a.rs", suspicious, 0..suspicious.len(), 0).is_err());
 }

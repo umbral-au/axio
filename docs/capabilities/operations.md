@@ -106,7 +106,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   temporary directory check. Linux runs formatting once. In
   `.github/ci/`, `test_changes.py` covers Git classification, fallback,
   the summary, the files that both parts read and voice code.
-  `test_sources.py` finds risky code that no list names. `test_gate.py`
+  `test_sources.py` finds risky code that no list names.
+  `test_lengths.py` keeps source files from growing and `test_layers.py`
+  the apps apart. `test_gate.py`
   covers the gate, `test_side_by_side.py` that a script test that failed
   or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
