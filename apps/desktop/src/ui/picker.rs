@@ -33,6 +33,208 @@ fn activity(chat: &project::Chat) -> Row {
 }
 
 impl Axio {
+    /// The keys that work while the field of a list has the keyboard.
+    pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
+        if picker.queue {
+            "Picker FollowUps"
+        } else if picker.project_search {
+            "Picker ProjectFind"
+        } else if picker.inserting_path() || picker.moving_draft {
+            "Picker DraftPicker"
+        } else {
+            "Picker"
+        }
+    }
+
+    pub(crate) fn picker_title(&self, picker: &crate::picker::Picker) -> String {
+        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
+        let set_up_title = set_up.map(|s| s.title());
+        let title = if let Some(title) = &set_up_title {
+            title.as_str()
+        } else if let Some(list) = picker.choosing {
+            list.title()
+        } else if picker.go_to.is_some() {
+            "Go to line and column"
+        } else if picker.symbols.is_some() {
+            "Go to symbol in file"
+        } else if picker.creating.is_some() {
+            "New file"
+        } else if let Some(naming) = &picker.naming {
+            match naming {
+                files::Naming::Folder(_) => "New folder",
+                files::Naming::Move(..) => "Rename or move file",
+            }
+        } else if picker.changed_lines {
+            "Jump to changed line"
+        } else if let Some(purpose) = picker.branches {
+            purpose.title()
+        } else if picker.is_dictionary() {
+            "Dictation words"
+        } else if picker.terminal_name.is_some() {
+            "Rename terminal"
+        } else if picker.commit {
+            "Commit staged changes"
+        } else if picker.task.is_some() {
+            "New branch name"
+        } else if picker.setup.is_some() {
+            "Set up new worktrees"
+        } else if picker.removal {
+            "Remove Git worktree"
+        } else if picker.worktrees {
+            "Switch Git worktree"
+        } else if picker.recent {
+            "Recent projects"
+        } else if picker.moving_draft {
+            "Move draft to another chat"
+        } else if picker.queue {
+            "Queued follow-ups"
+        } else if picker.shortcuts {
+            "Keyboard shortcuts"
+        } else if picker.settings {
+            "Settings"
+        } else if picker.project_search {
+            "Find in project"
+        } else if picker.activity.is_some() {
+            "Agent activity"
+        } else if picker.inserting_path() {
+            "Insert file path"
+        } else if picker.files {
+            "Quick open"
+        } else {
+            "Commands"
+        };
+        title.to_owned()
+    }
+
+    pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
+        match picker.total {
+            _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
+                String::new()
+            }
+            _ if picker.pending_open.is_some() && picker.inserting_path() => {
+                "Inserting when ready…".to_owned()
+            }
+            _ if matches!(
+                picker.pending_open,
+                Some((_, crate::picker::Pending::Replace))
+            ) =>
+            {
+                "Preview when ready…".to_owned()
+            }
+            _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
+            _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
+            _ if picker.project_search && self.field.text().is_empty() => String::new(),
+            _ if picker.branches == Some(crate::picker::branches::Purpose::History)
+                && picker.loading.is_some() =>
+            {
+                "Reading commits…".into()
+            }
+            _ if picker.branches.is_some() && picker.loading.is_some() => {
+                "Reading branches…".into()
+            }
+            _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
+            _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
+            _ if picker.commit => if self.project().git_writing {
+                "Committing…"
+            } else if self.git_check.is_some() {
+                "Checking staged changes…"
+            } else {
+                "Local only"
+            }
+            .into(),
+            _ if picker.task.is_some() => if picker.loading.is_some() {
+                if self.creating_worktree {
+                    "Creating worktree…"
+                } else {
+                    "Checking worktree…"
+                }
+            } else {
+                ""
+            }
+            .into(),
+            _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
+            _ if picker.setup.is_some() && picker.loading.is_some() => "Reading choices…".into(),
+            _ if picker.loading.is_some() => "Looking for files…".to_owned(),
+            n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
+            0 => "No matches".into(),
+            n => format!("{} of {n}", picker.selected + 1),
+        }
+    }
+
+    pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
+        if picker.go_to.is_some() {
+            if crate::picker::line_column(&self.field.text()).is_some() {
+                "That line or column is outside this file."
+            } else {
+                "Enter a line or a line and column, such as 42 or 42:8."
+            }
+        } else if picker.is_dictionary() {
+            "Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze."
+        } else if picker.terminal_name.is_some() {
+            "Use up to 24 visible characters on one line."
+        } else if picker.commit {
+            "Enter a one-line commit message. You’ll review the files before committing."
+        } else if picker.task.is_some() {
+            "Name the new branch. Git will use the same name for a folder beside this project."
+        } else if picker.branches == Some(crate::picker::branches::Purpose::History) {
+            "No match in the most recent 100 commits. Search by title, date or ID."
+        } else if picker.branches.is_some() && picker.entries.is_empty() {
+            "No local branches yet. Make a commit first."
+        } else if picker.setup.is_some() && self.field.text().trim().is_empty() {
+            crate::picker::setup::NOTHING
+        } else if picker.setup.is_some() {
+            "No ignored file with this name. Type its path in the main folder."
+        } else if picker.removal && picker.entries.is_empty() {
+            "No worktree to remove. Axio never removes the main folder."
+        } else if picker.worktrees && picker.entries.is_empty() {
+            "No available worktrees for this repository."
+        } else if picker.symbols.is_some() && picker.entries.is_empty() {
+            "No declarations or headings found in this file."
+        } else if picker.creating.is_some() {
+            "Enter a file name or a project path in an existing folder."
+        } else if let Some(naming) = &picker.naming {
+            match naming {
+                files::Naming::Folder(_) => {
+                    "Enter a folder name or a path inside an existing folder."
+                }
+                files::Naming::Move(..) => {
+                    "Enter a new name, or a project path in an existing folder."
+                }
+            }
+        } else if picker.project_search && self.field.text().is_empty() {
+            "Search visible files and unsaved edits in this project."
+        } else if picker.project_search {
+            "Try another phrase on one line, up to 1 KiB."
+        } else if picker.moving_draft && picker.entries.is_empty() {
+            "Open another idle chat with an empty prompt in this project."
+        } else if picker.queue && picker.entries.is_empty() {
+            "No queued follow-ups in this chat."
+        } else if picker.activity.is_some() && picker.entries.is_empty() {
+            "No agent turns in this window yet."
+        } else if let Some(filter) = picker.activity
+            && self.field.text().trim().is_empty()
+        {
+            use crate::picker::Filter;
+            match filter {
+                Filter::Queued => "No chats with queued follow-ups.",
+                Filter::All => "No agent turns in this window yet.",
+                Filter::Unread => "All replies have been read.",
+                Filter::Failed => "No failed or blocked turns.",
+                Filter::Running => "No agents are running.",
+                Filter::Review => "Nothing needs you.",
+            }
+        } else if picker.files
+            && picker.position.is_some()
+            && self.field.text().trim().starts_with(':')
+        {
+            "Open a file first, or enter a file name before the line number."
+        } else if picker.files && picker.entries.is_empty() {
+            "No visible project files found."
+        } else {
+            "Try a shorter search or clear the field."
+        }
+    }
+
     pub(super) fn picker_panel(
         &self,
         picker: &crate::picker::Picker,
@@ -107,58 +309,7 @@ impl Axio {
         if let Some(panel) = &picker.preview {
             return self.project_replace_panel(picker, panel, cx);
         }
-        let count = match picker.total {
-            _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
-                String::new()
-            }
-            _ if picker.pending_open.is_some() && picker.inserting_path() => {
-                "Inserting when ready…".to_owned()
-            }
-            _ if matches!(
-                picker.pending_open,
-                Some((_, crate::picker::Pending::Replace))
-            ) =>
-            {
-                "Preview when ready…".to_owned()
-            }
-            _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
-            _ if picker.project_search && picker.loading.is_some() => "Searching…".to_owned(),
-            _ if picker.project_search && self.field.text().is_empty() => String::new(),
-            _ if picker.branches == Some(crate::picker::branches::Purpose::History)
-                && picker.loading.is_some() =>
-            {
-                "Reading commits…".into()
-            }
-            _ if picker.branches.is_some() && picker.loading.is_some() => {
-                "Reading branches…".into()
-            }
-            _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
-            _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
-            _ if picker.commit => if self.project().git_writing {
-                "Committing…"
-            } else if self.git_check.is_some() {
-                "Checking staged changes…"
-            } else {
-                "Local only"
-            }
-            .into(),
-            _ if picker.task.is_some() => if picker.loading.is_some() {
-                if self.creating_worktree {
-                    "Creating worktree…"
-                } else {
-                    "Checking worktree…"
-                }
-            } else {
-                ""
-            }
-            .into(),
-            _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
-            _ if picker.setup.is_some() && picker.loading.is_some() => "Reading choices…".into(),
-            _ if picker.loading.is_some() => "Looking for files…".to_owned(),
-            n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
-            0 => "No matches".into(),
-            n => format!("{} of {n}", picker.selected + 1),
-        };
+        let count = self.picker_count(picker);
         let mut results = column()
             .id("picker-results")
             .track_scroll(&picker.scroll)
@@ -167,80 +318,7 @@ impl Axio {
             .px(px(6.))
             .py(px(6.));
         if picker.matches.is_empty() && picker.loading.is_none() {
-            results = results.child(
-                muted(if picker.go_to.is_some() {
-                    if crate::picker::line_column(&self.field.text()).is_some() {
-                        "That line or column is outside this file."
-                    } else {
-                        "Enter a line or a line and column, such as 42 or 42:8."
-                    }
-                } else if picker.is_dictionary() {
-                    "Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze."
-                } else if picker.terminal_name.is_some() {
-                    "Use up to 24 visible characters on one line."
-                } else if picker.commit {
-                    "Enter a one-line commit message. You’ll review the files before committing."
-                } else if picker.task.is_some() {
-                    "Name the new branch. Git will use the same name for a folder beside this project."
-                } else if picker.branches == Some(crate::picker::branches::Purpose::History) {
-                    "No match in the most recent 100 commits. Search by title, date or ID."
-                } else if picker.branches.is_some() && picker.entries.is_empty() {
-                    "No local branches yet. Make a commit first."
-                } else if picker.setup.is_some() && self.field.text().trim().is_empty() {
-                    crate::picker::setup::NOTHING
-                } else if picker.setup.is_some() {
-                    "No ignored file with this name. Type its path in the main folder."
-                } else if picker.removal && picker.entries.is_empty() {
-                    "No worktree to remove. Axio never removes the main folder."
-                } else if picker.worktrees && picker.entries.is_empty() {
-                    "No available worktrees for this repository."
-                } else if picker.symbols.is_some() && picker.entries.is_empty() {
-                    "No declarations or headings found in this file."
-                } else if picker.creating.is_some() {
-                    "Enter a file name or a project path in an existing folder."
-                } else if let Some(naming) = &picker.naming {
-                    match naming {
-                        files::Naming::Folder(_) => {
-                            "Enter a folder name or a path inside an existing folder."
-                        }
-                        files::Naming::Move(..) => {
-                            "Enter a new name, or a project path in an existing folder."
-                        }
-                    }
-                } else if picker.project_search && self.field.text().is_empty() {
-                    "Search visible files and unsaved edits in this project."
-                } else if picker.project_search {
-                    "Try another phrase on one line, up to 1 KiB."
-                } else if picker.moving_draft && picker.entries.is_empty() {
-                    "Open another idle chat with an empty prompt in this project."
-                } else if picker.queue && picker.entries.is_empty() {
-                    "No queued follow-ups in this chat."
-                } else if picker.activity.is_some() && picker.entries.is_empty() {
-                    "No agent turns in this window yet."
-                } else if let Some(filter) = picker.activity
-                    && self.field.text().trim().is_empty()
-                {
-                    use crate::picker::Filter;
-                    match filter {
-                        Filter::Queued => "No chats with queued follow-ups.",
-                        Filter::All => "No agent turns in this window yet.",
-                        Filter::Unread => "All replies have been read.",
-                        Filter::Failed => "No failed or blocked turns.",
-                        Filter::Running => "No agents are running.",
-                        Filter::Review => "Nothing needs you.",
-                    }
-                } else if picker.files
-                    && picker.position.is_some()
-                    && self.field.text().trim().starts_with(':')
-                {
-                    "Open a file first, or enter a file name before the line number."
-                } else if picker.files && picker.entries.is_empty() {
-                    "No visible project files found."
-                } else {
-                    "Try a shorter search or clear the field."
-                })
-                .p(px(12.)),
-            );
+            results = results.child(muted(self.picker_empty(picker)).p(px(12.)));
         }
         let revision = self.field.revision();
         for (n, i) in picker.matches.iter().enumerate() {
@@ -409,61 +487,6 @@ impl Axio {
             );
         }
         let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
-        let set_up_title = set_up.map(|s| s.title());
-        let title = if let Some(title) = &set_up_title {
-            title.as_str()
-        } else if let Some(list) = picker.choosing {
-            list.title()
-        } else if picker.go_to.is_some() {
-            "Go to line and column"
-        } else if picker.symbols.is_some() {
-            "Go to symbol in file"
-        } else if picker.creating.is_some() {
-            "New file"
-        } else if let Some(naming) = &picker.naming {
-            match naming {
-                files::Naming::Folder(_) => "New folder",
-                files::Naming::Move(..) => "Rename or move file",
-            }
-        } else if picker.changed_lines {
-            "Jump to changed line"
-        } else if let Some(purpose) = picker.branches {
-            purpose.title()
-        } else if picker.is_dictionary() {
-            "Dictation words"
-        } else if picker.terminal_name.is_some() {
-            "Rename terminal"
-        } else if picker.commit {
-            "Commit staged changes"
-        } else if picker.task.is_some() {
-            "New branch name"
-        } else if picker.setup.is_some() {
-            "Set up new worktrees"
-        } else if picker.removal {
-            "Remove Git worktree"
-        } else if picker.worktrees {
-            "Switch Git worktree"
-        } else if picker.recent {
-            "Recent projects"
-        } else if picker.moving_draft {
-            "Move draft to another chat"
-        } else if picker.queue {
-            "Queued follow-ups"
-        } else if picker.shortcuts {
-            "Keyboard shortcuts"
-        } else if picker.settings {
-            "Settings"
-        } else if picker.project_search {
-            "Find in project"
-        } else if picker.activity.is_some() {
-            "Agent activity"
-        } else if picker.inserting_path() {
-            "Insert file path"
-        } else if picker.files {
-            "Quick open"
-        } else {
-            "Commands"
-        };
         let (other, shortcut, cmd) = if picker.files {
             (
                 "Commands",
@@ -493,7 +516,7 @@ impl Axio {
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_size(type_size(16.))
-                                    .child(title.to_owned()),
+                                    .child(self.picker_title(picker)),
                             )
                             .child(muted(count))
                             .child(div().flex_1())
@@ -553,15 +576,7 @@ impl Axio {
                                     .flex_1()
                                     .min_w_0()
                                     .h(px(32.))
-                                    .key_context(if picker.queue {
-                                        "Picker FollowUps"
-                                    } else if picker.project_search {
-                                        "Picker ProjectFind"
-                                    } else if picker.inserting_path() || picker.moving_draft {
-                                        "Picker DraftPicker"
-                                    } else {
-                                        "Picker"
-                                    })
+                                    .key_context(Self::picker_keys(picker))
                                     .child(self.field.view.clone()),
                             )
                             .when(picker.project_search, |r| {
