@@ -26,7 +26,7 @@ pub(crate) struct Update {
     pub refresh: bool,
 }
 
-pub(crate) fn terminal_label(text: &str) -> Option<&str> {
+pub(super) fn terminal_label(text: &str) -> Option<&str> {
     use unicode_segmentation::UnicodeSegmentation;
     let name = text.trim();
     (text.len() <= 256
@@ -167,7 +167,7 @@ impl Terminals {
         self.install(0, shell);
     }
 
-    pub(crate) fn submitted(&mut self) {
+    pub(super) fn submitted(&mut self) {
         if let Some(t) = &mut self.slots[self.active] {
             t.submitted = Some(Instant::now());
         }
@@ -325,13 +325,13 @@ impl Axio {
         }
     }
 
-    pub fn select_terminal(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_terminal(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
         self.end_composition();
         self.work_mut().terminals.select(id);
         self.show_terminal(w, cx);
     }
 
-    pub fn split_terminal(
+    pub(super) fn split_terminal(
         &mut self,
         id: u64,
         other: Option<u64>,
@@ -356,12 +356,12 @@ impl Axio {
         self.show_terminal(w, cx);
     }
 
-    pub fn single_terminal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn single_terminal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.work_mut().terminals.pair = None;
         self.show_terminal(w, cx);
     }
 
-    pub fn close_terminal(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_terminal(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
         if self.work().shell().is_some_and(Terminal::running) {
             let number = self.work().terminals.active + 1;
             let answer = w.prompt(

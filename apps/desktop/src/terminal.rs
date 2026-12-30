@@ -19,7 +19,7 @@ pub use panel::doctor;
 use panes::split_width;
 pub use session::*;
 pub use tabs::Terminals;
-pub(crate) use tabs::terminal_label;
+use tabs::terminal_label;
 use view::terminal_line;
 pub(crate) use view::{grid_size, terminal_cell};
 use work::Work;
