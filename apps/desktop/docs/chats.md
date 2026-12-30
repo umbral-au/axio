@@ -417,7 +417,11 @@ while that chat is on screen and you have chosen to
 
 Choose **New chat** to keep a separate draft. If the folder already has
 an untouched chat, Axio brings it to the top below any pins and puts the
-keyboard in its prompt. In an empty prompt, ↑
+keyboard in its prompt. Choosing a model, reasoning level or permissions,
+or switching on web search, keeps that chat separate. A chat that only
+inherited your choices is still untouched.
+
+In an empty prompt, ↑
 recalls the last question in this chat. Keep pressing ↑ for older prompts
 or ↓ to return to a newer one and then the empty draft. Editing exits
 recall. Each step is undoable. Recall uses the last 64 nonempty prompts

@@ -542,12 +542,14 @@ pub async fn run(
             assert!(app.editor.focused(w, cx) && app.editor.text().is_empty());
             // A recording can still be waiting for its words in an empty prompt.
             let mut here = app.target();
+            let recording = app.project().chat().added;
             here.stamp = 1;
             let dictate = crate::voice::Mode::Dictate;
             app.voice.begin(dictate, here, false).unwrap();
             app.voice.release(dictate, here, false).unwrap();
             app.act(Command::Chats(chats::Command::New), w, cx);
             assert_ne!(app.project().selected, here.chat);
+            assert!(app.projects[here.project].work.chats[here.chat].added == recording);
             app.voice.cancel();
         })
         .unwrap();

@@ -514,6 +514,8 @@ impl Chat {
         self.draft_idle()
             && !self.has_draft()
             && !self.has_messages()
+            && !self.agent.configured
+            && self.saved_agent.is_none()
             && self.agent.session.is_none()
             && self.follow_ups.is_empty()
             && self.title.is_empty()

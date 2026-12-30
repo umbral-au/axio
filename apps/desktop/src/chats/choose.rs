@@ -209,6 +209,58 @@ mod tests {
     }
 
     #[test]
+    fn new_chat_preserves_a_saved_agent() {
+        let mut p = Project::default();
+        p.chat_mut().saved_agent = Some("Harbour".into());
+        p.start_chat(Default::default(), None);
+        assert_eq!(p.work.chats[0].saved_agent.as_deref(), Some("Harbour"));
+        assert_eq!(p.selected, 1);
+    }
+
+    #[test]
+    fn new_chat_keeps_web_search_in_the_chat_that_chose_it() {
+        let mut p = Project::default();
+        p.chat_mut().agent.set_web_search(true);
+        p.start_chat(p.chat().agent.next(true), None);
+        assert!(p.work.chats[0].agent.web_search());
+        assert!(!p.chat().agent.web_search());
+        assert_eq!(p.selected, 1);
+        p.work.chats[0].agent.set_web_search(false);
+        assert!(!p.work.chats[0].untouched());
+    }
+
+    #[test]
+    fn new_chat_preserves_a_model_or_level_chosen_in_another_chat() {
+        for model in [true, false] {
+            let mut p = Project::default();
+            let agent = &mut p.chat_mut().agent;
+            let before = agent.choice.clone();
+            if model {
+                agent.choice.model = Some("openai:tide".into());
+            } else {
+                agent.choice.reasoning = Some("low");
+            }
+            assert!(!agent.chose_model(&before));
+            let choice = agent.choice.clone();
+            p.work.chats.push(Chat::default());
+            p.choose_chat(1);
+            p.chat_mut().note = "lamp".into();
+            p.start_chat(p.chat().agent.next(true), None);
+            assert_eq!(p.work.chats[0].agent.choice, choice);
+            p.choose_chat(0);
+            for _ in 0..2 {
+                p.start_chat(p.chat().agent.next(true), None);
+                assert_eq!(p.selected, 2);
+                assert_eq!(p.chat().agent.choice, choice);
+            }
+            // Picking the value it inherited is still an explicit choice.
+            assert!(!p.chat_mut().agent.chose_model(&choice));
+            p.start_chat(p.chat().agent.next(true), None);
+            assert_eq!(p.selected, 3);
+        }
+    }
+
+    #[test]
     fn new_chat_preserves_both_the_previous_draft_and_loaded_file() {
         let root = fixture();
         let mut p = Project::open(&root).unwrap();

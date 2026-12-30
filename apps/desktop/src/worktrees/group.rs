@@ -776,11 +776,10 @@ pub(crate) mod tests {
             projects[4].work.chats[1].title = "lamp".into();
             assert_eq!(listed(&projects), [(4, 1), (2, 1)], "{what}");
             projects[4].work.chats[1].title.clear();
-            // Its unused chat is no way to bring a permission back.
-            let _ = projects[4]
-                .chat_mut()
-                .agent
-                .agree(crate::agent::Mode::Alone);
+            // Its unused chat is no way to bring an inherited permission back.
+            let mut previous = crate::agent::Agent::default();
+            let _ = previous.agree(crate::agent::Mode::Alone);
+            projects[4].chat_mut().agent = previous.next(true);
             drop_rights(&mut projects, (2, 1));
             assert!(projects[4].chat().agent.access.is_none());
             set(&mut projects[4], false);
@@ -830,6 +829,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn new_chat_keeps_chosen_rights_and_reuses_only_the_inherited_ones() {
+        use crate::agent::Mode;
+        let mut projects = projects();
+        let agent = &mut projects[1].chat_mut().agent;
+        let _ = agent.agree(Mode::Review);
+        agent.consent = Some("openai".into());
+        for _ in 0..2 {
+            start_chat(&mut projects, 1, true, None);
+            assert_eq!(projects[1].selected, 1);
+            assert!(projects[1].chat().agent.agreed("openai") == Some(Mode::Review));
+        }
+        // Choosing even the same rights explicitly gives this chat its own row.
+        let _ = projects[1].chat_mut().agent.agree(Mode::Review);
+        projects[4].chat_mut().agent.set_web_search(true);
+        projects[1].work.chats.push(chat("lamp"));
+        projects[1].choose_chat(2);
+        start_chat(&mut projects, 1, true, None);
+        assert_eq!(projects[1].selected, 3);
+        drop_rights(&mut projects, (1, 3));
+        let listed = rows(&projects, 2, "", false, (1, 3));
+        assert!(listed.contains(&(4, 0)) && projects[4].chat().agent.web_search());
+        for n in [0, 1] {
+            assert!(listed.contains(&(1, n)));
+            assert!(projects[1].work.chats[n].agent.agreed("openai") == Some(Mode::Review));
+        }
+    }
+
+    #[test]
     fn a_new_chat_may_do_what_the_one_on_screen_may_and_only_in_that_folder() {
         use crate::agent::Mode;
         let agreed = |chat: &mut crate::project::Chat, mode, provider: &str| {
@@ -839,9 +866,9 @@ pub(crate) mod tests {
         };
         let mut projects = projects();
         for i in [1, 2] {
-            // Unused, and it may do anything. The one after it is on screen.
+            // Unused, with inherited rights. The one after it is on screen.
             agreed(projects[i].chat_mut(), Mode::Alone, "openai");
-            projects[i].chat_mut().agent.set_web_search(true);
+            projects[i].chat_mut().agent = projects[i].chat().agent.next(true);
             projects[i].work.chats.push(chat("lamp"));
             projects[i].choose_chat(1);
             agreed(projects[i].chat_mut(), Mode::ReadOnly, "anthropic");
@@ -865,6 +892,7 @@ pub(crate) mod tests {
         assert!(has(&projects[2]) == (2, None, None, model.clone()));
         // Reusing the current chat also carries over its own permissions.
         agreed(projects[3].chat_mut(), Mode::Review, "anthropic");
+        projects[3].chat_mut().agent = projects[3].chat().agent.next(true);
         assert_eq!(start_chat(&mut projects, 3, false, None), 3);
         assert!(has(&projects[3]) == (0, Some(Mode::Review), own.clone(), model.clone()));
         projects[3].chat_mut().title = "used".into();
@@ -876,13 +904,16 @@ pub(crate) mod tests {
     fn an_unused_chat_that_nobody_sees_keeps_no_rights() {
         use crate::agent::Mode;
         let mut projects = projects();
+        let mut previous = crate::agent::Agent::default();
+        let _ = previous.agree(Mode::Review);
+        previous.consent = Some("openai".into());
+        previous.choice.model = Some("openai/tide".into());
+        previous.set_web_search(true);
         for p in &mut projects[1..] {
             p.new_chat();
             for chat in &mut p.work.chats {
-                let _ = chat.agent.agree(Mode::Review);
-                chat.agent.set_web_search(true);
-                chat.agent.consent = Some("openai".into());
-                chat.agent.choice.model = Some("openai/tide".into());
+                chat.agent = previous.next(true);
+                assert!(!chat.agent.web_search());
             }
         }
         projects[4].work.chats[1].note = "check the lamp".into();
