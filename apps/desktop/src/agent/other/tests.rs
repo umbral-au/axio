@@ -2496,6 +2496,8 @@ fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
             name == "reef",
             "{folder}"
         );
+}
+
     }
     std::fs::remove_dir(root.join("reef.")).unwrap();
 #[test]
@@ -2565,8 +2567,6 @@ fn an_answer_to_the_agent_is_counted_but_no_message_of_the_saved_chat() {
     );
 }
 
-}
-
 /// A turn to which `happens`, up to its end.
 fn over(happens: impl FnOnce(&mut Turn)) -> Turn {
     let mut turn = Turn::new(Mode::Review);
@@ -2579,7 +2579,10 @@ fn over(happens: impl FnOnce(&mut Turn)) -> Turn {
 
 #[test]
 fn a_turn_is_whole_here_once_all_of_it_was_read_and_kept() {
-    let said = |text: &str| json!({"type":"message","text":text});
+    let says = |turn: &mut Turn, id: u64, text: &str| {
+        turn.item("started", id, json!({"type":"message","text":""}));
+        turn.item("completed", id, json!({"type":"message","text":text}));
+    };
     let steer = |turn: &mut Turn, there: bool| {
         if there {
             let folder = run::Run::attach(&turn.dir).unwrap().0;
@@ -2588,8 +2591,9 @@ fn a_turn_is_whole_here_once_all_of_it_was_read_and_kept() {
         turn.says(json!({"type":"agent.delivery","steer":1,"state":"arrived"}));
     };
     let steps = |turn: &mut Turn, last: usize| {
-        for id in 1..=last {
-            turn.step(id as u64, json!({"status":"done"}));
+        for id in 1..=last as u64 {
+            turn.step(id, json!({}));
+            turn.step(id, json!({"status":"done"}));
         }
     };
     let whole = over(|turn| {
@@ -2597,23 +2601,22 @@ fn a_turn_is_whole_here_once_all_of_it_was_read_and_kept() {
         steps(turn, STEPS);
         steer(turn, true);
         turn.says(asks(1, json!({"step":STEPS})));
-        turn.item("completed", 500, said("Low."));
+        says(turn, STEPS as u64 + 1, "Low.");
     });
     assert!(whole.answer().whole());
     let run = whole.dir.file_name().unwrap().to_str().unwrap();
     assert_eq!(whole.answer().run, run);
     // A stop is an end like any other.
     let mut stopped = Turn::new(Mode::Review);
-    stopped.item("completed", 1, said("Lo"));
+    says(&mut stopped, 1, "Lo");
     stopped.end("interrupted", json!({}));
     assert!(stopped.answer().whole());
 
     let short = |what: &str, turn: Turn| assert!(!turn.answer().whole(), "{what}");
     short("a step too many", over(|turn| steps(turn, STEPS + 1)));
-    let long = |id| (id, said(&"a".repeat(LIMIT / 2)));
     let long = over(|turn| {
-        for (id, text) in (1..=3).map(long) {
-            turn.item("completed", id, text);
+        for id in 1..=3 {
+            says(turn, id, &"a".repeat(LIMIT / 2));
         }
     });
     short("more text than fits", long);
@@ -2630,10 +2633,48 @@ fn a_turn_is_whole_here_once_all_of_it_was_read_and_kept() {
     let mut unsure = over(|_| {});
     unsure.answer_mut().status = UNCHECKED;
     assert!(!unsure.answer().whole(), "it may still be at work");
+#[test]
+fn a_turn_whose_record_lacks_a_line_is_not_whole_here() {
+    let message = |text: &str| json!({"type":"message","text":text});
+    let step = json!({"type":"agent_step","kind":"run","title":"Run a command","target":"make","outside":false});
+    let mut done = step.clone();
+    done["status"] = "done".into();
+    let lines = [
+        ("started", 1, message("")),
+        ("completed", 1, message("I look.")),
+        ("started", 2, step),
+        ("completed", 2, done),
+        ("started", 3, message("")),
+        ("completed", 3, message("Low.")),
+    ];
+    let without = |lost: Option<usize>| {
+        over(|turn| {
+            for (at, (kind, id, item)) in lines.iter().enumerate() {
+                if Some(at) != lost {
+                    turn.item(kind, *id, item.clone());
+                }
+            }
+        })
+    };
+    assert!(without(None).answer().whole());
+    for lost in 0..lines.len() {
+        assert!(!without(Some(lost)).answer().whole(), "{:?}", lines[lost]);
+    }
+    // What an agent still does after the turn is in the saved chat alone.
+    let mut late = Turn::new(Mode::Review);
+    late.says(json!({"type":"turn.ended","outcome":"completed","stop":null}));
+    late.item("started", 1, message(""));
+    late.item("completed", 1, message("Low."));
+    late.says(json!({"type":"result","version":1,"session":"bay","turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}));
+    late.gone();
+    assert!(!late.shown().contains("Low.") && !late.answer().whole());
+}
+
 }
 
 #[test]
 fn a_turn_without_its_result_is_not_whole_here() {
+        turn.item("started", 1, json!({"type":"message","text":""}));
     let ends = |last: &str| {
         let mut turn = Turn::new(Mode::Review);
         turn.item("completed", 1, json!({"type":"message","text":"Low."}));

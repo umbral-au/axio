@@ -12,7 +12,7 @@ use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
     borrow::Cow,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     hash::{DefaultHasher, Hash, Hasher},
     io,
     ops::Range,
@@ -167,6 +167,9 @@ pub struct Answer {
     pub tools: Vec<Step>,
     // The item ids of the steps past `STEPS`.
     unlisted: Vec<u64>,
+    // The items of the record by id, and whether each has its start and its
+    // end there.
+    items: BTreeMap<u64, bool>,
     pub review: Option<Review>,
     /// What another agent wants to know. Only one of the two waits at once.
     pub questions: Option<Questions>,

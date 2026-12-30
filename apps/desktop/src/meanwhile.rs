@@ -546,6 +546,7 @@ mod tests {
             1..1,
             [
                 json!({"type":"item.started","id":2,"item":call}),
+                json!({"type":"item.started","id":3,"item":result}),
                 json!({"type":"item.completed","id":2,"item":call}),
                 json!({"type":"item.completed","id":3,"item":result}),
             ],

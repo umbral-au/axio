@@ -155,7 +155,9 @@ impl Turn {
     pub(super) fn end(&mut self) -> Vec<Value> {
         wait_for("the engine to end", || self.child.try_wait().unwrap());
         assert!(!working(&self.dir), "a finished turn still looks alive");
-        self.events()
+        let events = self.events();
+        numbered(&events);
+        events
     }
 
     pub(super) fn errors(&self) -> String {
@@ -168,6 +170,30 @@ impl Drop for Turn {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The items of a turn that has a result count from 1, and each has its start
+/// and its end. By that Desktop knows that its record lacks no line.
+fn numbered(events: &[Value]) {
+    // An action that belongs to no step has a number, and only the log has it.
+    let loose = |it: &Value| it["tool"] == "agent" && it["id"].is_null();
+    if events.last().is_none_or(|it| it["type"] != "result") || events.iter().any(loose) {
+        return;
+    }
+    let of = |kind: &str| -> Vec<u64> {
+        let of = events.iter().filter(|it| it["type"] == kind);
+        let mut ids: Vec<_> = of.map(|it| it["id"].as_u64().unwrap()).collect();
+        ids.sort();
+        ids
+    };
+    let begun = of("item.started");
+    assert_eq!(begun, (1..=begun.len() as u64).collect::<Vec<_>>());
+    let again = events.iter().filter_map(|it| it["discarded"].as_array());
+    let mut over: Vec<_> = again.flatten().map(|id| id.as_u64().unwrap()).collect();
+    over.extend(of("item.completed"));
+    over.sort();
+    over.dedup();
+    assert_eq!(over, begun);
 }
 
 fn write() -> Value {

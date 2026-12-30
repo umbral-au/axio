@@ -135,6 +135,7 @@ pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
     use serde_json::json;
     vec![
         json!({"type":"turn.started","session":session,"version":1}),
+        json!({"type":"item.started","id":1,"item":{"type":"message","text":""}}),
         json!({"type":"item.completed","id":1,"item":{"type":"message","text":reply}}),
         json!({"type":"turn.ended","outcome":"completed"}),
         json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete"}),
@@ -3623,16 +3624,45 @@ fn a_turn_of_axio_is_whole_here_once_all_of_it_was_read_and_kept() {
                 json!({"type":"tool_call","call_id":call,"name":"read_file","arguments":"{}"});
             let done = json!({"type":"tool_result","call_id":call,"status":"done","output":""});
             [
-                json!({"type":"item.started","id":id,"item":item}),
-                json!({"type":"item.completed","id":id,"item":item}),
-                json!({"type":"item.completed","id":id + 1000,"item":done}),
+                json!({"type":"item.started","id":2 * id,"item":item}),
+                json!({"type":"item.completed","id":2 * id,"item":item}),
+                json!({"type":"item.started","id":2 * id + 1,"item":done}),
+                json!({"type":"item.completed","id":2 * id + 1,"item":done}),
             ]
         };
-        events.splice(1..1, (2..last + 2).flat_map(step));
+        events.splice(1..1, (1..=last).flat_map(step));
         events.push(result.clone());
         came_back(Some(Mode::Review), &events)
     };
     assert!(steps(STEPS).whole());
     let long = steps(STEPS + 1);
     assert!(long.complete() && !long.whole());
+
+    // Each line of an item that the record lacks is noticed.
+    let call = json!({"type":"tool_call","call_id":"c","name":"read_file","arguments":"{}"});
+    let done = json!({"type":"tool_result","call_id":"c","status":"done","output":""});
+    let mut all = events.clone();
+    all.push(result.clone());
+    all.splice(
+        1..1,
+        [
+            json!({"type":"item.started","id":2,"item":call}),
+            json!({"type":"item.completed","id":2,"item":call}),
+            json!({"type":"item.started","id":3,"item":done}),
+            json!({"type":"item.completed","id":3,"item":done}),
+        ],
+    );
+    assert!(came_back(Some(Mode::Review), &all).whole());
+    for lost in 1..=6 {
+        let mut some = all.clone();
+        let line = some.remove(lost);
+        assert!(!came_back(Some(Mode::Review), &some).whole(), "{line}");
+    }
+    // A reply that is sent again names the items it gives up.
+    let again = json!({"type":"step.retrying","attempt":1,"discarded":[4],"delay_ms":1});
+    let broke = json!({"type":"item.started","id":4,"item":{"type":"message","text":""}});
+    all.splice(5..5, [broke.clone(), again]);
+    assert!(came_back(Some(Mode::Review), &all).whole());
+    all.remove(6);
+    assert!(!came_back(Some(Mode::Review), &all).whole());
 }
