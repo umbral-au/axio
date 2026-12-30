@@ -18,7 +18,7 @@ on:
         type: boolean
         required: true
       variants:
-        description: On Linux and Windows, also check the variant with local voice and drive the voice controls. The Mac jobs always do
+        description: Also check the variant with local voice. Linux and Windows then drive the voice controls too, which the Mac always does
         type: boolean
         required: true
     outputs:
@@ -246,7 +246,14 @@ jobs:
           ./desktop/fetch.sh
       - name: Build and test the macOS app
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
-        run: ./desktop/check.sh
+        env:
+          VARIANTS: ${{ inputs.variants }}
+        run: |
+          if [[ $VARIANTS == false ]]; then
+            ./desktop/check.sh --shipped
+          else
+            ./desktop/check.sh
+          fi
 
   # Hosted Macs are virtual machines with a paravirtual Metal device and a
   # signed-in desktop session. If either is missing the app cannot open its

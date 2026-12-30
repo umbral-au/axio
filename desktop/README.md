@@ -2448,7 +2448,9 @@ Run `./desktop/check.sh` from the repository root after fetching dependencies.
 It runs formatting, Clippy, builds
 and tests, also with the voice controls. macOS also verifies the
 development signature and the licences of the app's dependencies, and
-runs the portable text and voice tests. The tests use real local shells
+runs the portable text and voice tests in a second round. Linux and
+Windows test that interface themselves, so `--shipped` leaves the round
+out. The tests use real local shells
 and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
