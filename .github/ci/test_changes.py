@@ -215,6 +215,10 @@ class AreaTests(unittest.TestCase):
                 self.assertIn("mac", self.areas(path))
                 self.assertNotIn("variants", self.areas(path))
 
+    def test_the_built_dependencies_are_tried_before_the_merge(self):
+        self.assertEqual(self.areas(".github/ci/dependencies.py"),
+                         {"engine", "desktop", "variants"} | self.areas(".github/ci/verdict.py"))
+
     def test_an_unknown_path_needs_everything(self):
         for path in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "new/file.rs", "src.rs",
                      "desktop/Cargo.lock", "desktop/Info.plist", "desktop/new/file.rs",

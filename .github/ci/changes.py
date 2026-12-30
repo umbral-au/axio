@@ -47,8 +47,8 @@ INSTRUCTIONS = "agents.md"
 # What classify answers, each with true or false.
 ANSWERS = ("engine", "desktop", "variants", "mac")
 # These build, run or judge the Desktop checks.
-DESKTOP = ("desktop/", ".github/workflows/desktop.yml", ".github/ci/linux_packages.sh",
-           ".github/ci/verdict.py")
+DESKTOP = ("desktop/", ".github/workflows/desktop.yml", ".github/ci/dependencies.py",
+           ".github/ci/linux_packages.sh", ".github/ci/verdict.py")
 # Desktop compiles or reads these files of the engine. test_changes.py compares
 # this list with the paths in desktop/. The window trials also run the engine as
 # a program, so what only they would notice shows after the merge.
@@ -59,7 +59,8 @@ SHARED = ("crates/axio-runtime/src/provider/chatgpt/mod.rs", "scripts/notices.py
 # changes wait for the merge to see them. Voice code and what builds or runs
 # the variant do not, and neither do unknown paths such as desktop/check.sh.
 # test_changes.py finds voice code that is missing.
-VARIANTS = (".github/ci/linux_packages.sh", ".github/workflows/desktop.yml",
+VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
+            ".github/workflows/desktop.yml",
             "desktop/dictation/", "desktop/src/Conversation.swift",
             "desktop/src/LocalSpeech.swift", "desktop/src/conversation.rs",
             "desktop/src/dictate.rs", "desktop/src/dictation_key.rs",
