@@ -573,6 +573,71 @@ mod tests {
         assert_eq!(above, [&ask("is it low?")]);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_message_that_did_not_arrive_while_closing_is_labelled_on_restart() {
+        let prompt = format!(
+            "check the tide\n{}\nnear the reef",
+            "both shores ".repeat(512)
+        );
+        for state in ["unknown", "not_arrived"] {
+            let root = project::fixture();
+            let data = root.join("data");
+            let who = harbour();
+            let start = json!({"type":"turn.started","session":"bay","version":1});
+            let receipt = json!({"type":"agent.delivery","message":who.message,"state":state});
+            let cmd = stand_in(
+                &root,
+                &format!("echo held > \"$run/lock\"; printf '%s\\n' '{start}' '{receipt}'; exit 1"),
+            );
+            let mut chat = Chat::default();
+            chat.agent
+                .start_other(cmd, Mode::Review, who, prompt.as_str())
+                .unwrap();
+            chat.agent.ask(true);
+            let end = Instant::now() + Duration::from_secs(10);
+            while chat.agent.running() {
+                chat.agent.catch_up(end);
+                assert!(Instant::now() < end);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(chat.agent.undelivered, state == "not_arrived");
+            chat.agent.leave();
+            drop(chat);
+
+            let (mut found, unreadable) = find(&data).unwrap();
+            assert_eq!((found.len(), unreadable), (1, 0));
+            let mut turn = found.pop().unwrap();
+            while turn.chat.agent.running() {
+                turn.catch_up(end);
+                assert!(Instant::now() < end);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(turn.chat.take_back(), None);
+            assert!(!turn.chat.has_draft());
+            let blocks = crate::transcript::blocks(&turn.chat, true);
+            let text: Vec<_> = blocks.iter().map(|b| b.text()).collect();
+            let at = text.iter().position(|line| line == &prompt).unwrap();
+            assert_eq!(text.iter().filter(|line| **line == prompt).count(), 1);
+            let labels = text[at + 1..].join("\n");
+            if state == "not_arrived" {
+                assert_eq!(text[at + 1], "Didn’t arrive.", "{labels}");
+                assert!(
+                    !labels.contains("Incomplete reply")
+                        && !labels.contains("middle of its work")
+                        && !labels.contains("partly run"),
+                    "{labels}"
+                );
+            } else {
+                assert!(
+                    labels.contains("lost touch") && labels.contains("can’t tell"),
+                    "{labels}"
+                );
+                assert!(!labels.contains("Didn’t arrive."));
+            }
+        }
+    }
+
     #[test]
     fn a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped() {
         use crate::agent::tests::left_by_other;

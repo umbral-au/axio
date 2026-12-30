@@ -728,8 +728,11 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             None => answer.state().into(),
         };
         let message = answer.other.as_ref().and_then(|other| other.message);
-        if message == Some(Delivery::Unknown) && answer.cause.is_empty() {
-            out.push(label(delivery(Delivery::Unknown, ""), markdown::MUTED));
+        if let Some(state) = message
+            && (state == Delivery::NotArrived
+                || state == Delivery::Unknown && answer.cause.is_empty())
+        {
+            out.push(label(delivery(state, ""), markdown::MUTED));
         }
         out.push(head(answer.who(), &status, style, actions));
         let mut codes = 0;

@@ -158,7 +158,14 @@ impl Agent {
                             self.undelivered = f.sent.is_none()
                                 && (other.message == Some(Delivery::NotArrived)
                                     || answer.session.is_none() && other.message.is_none());
-                            other.cause(answer.status, hint).into()
+                            if other.message == Some(Delivery::NotArrived)
+                                && answer.status == "Incomplete reply"
+                            {
+                                answer.status = "Turn failed";
+                                format!("Axio lost touch with {}.", other.name).into()
+                            } else {
+                                other.cause(answer.status, hint).into()
+                            }
                         }
                         None => cause(answer.status, answer.stop, hint).into(),
                     };

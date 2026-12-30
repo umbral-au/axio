@@ -602,6 +602,7 @@ ORC-029 is about coding agents that are not Axio's own.
   and `apps/desktop/src/agent/questions.rs`. A question still waits after a
   restart. See
   `a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped`
+  and `a_message_that_did_not_arrive_while_closing_is_labelled_on_restart`
   in `apps/desktop/src/meanwhile.rs`. Only the window trial offers the
   list from statement 1. See `apps/desktop/tests/window/agent_choice.rs`
   for sign-in with an editable command and using the list during a slow
