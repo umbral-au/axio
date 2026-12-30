@@ -183,9 +183,27 @@ fn early_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 // The keyboard was on a real answer when the window went behind another one. A
-// Return that comes right after it is back may be the end of something else.
+// Return that comes right after it is back may be the end of something else. It
+// doesn't send the draft behind the question either.
 fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     LOOKED.set(false);
+    let draft = |cx: &mut AsyncApp, text: &str| {
+        let set = |app: &mut Axio, _: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            let field = (3, "Agent prompt");
+            app.editor.set(text, field, text.len(), "behind", cx);
+            app.capture();
+            assert!(app.return_sends(), "Return doesn't send here");
+        };
+        handle.update(cx, set).unwrap();
+    };
+    let kept = |cx: &mut AsyncApp, key: &str| {
+        let look = |app: &Axio, _: &gpui::App| {
+            assert!(app.checking.is_none(), "{key} sent the draft");
+            assert_eq!(app.editor.text(), "Not yet", "{key} changed the draft");
+        };
+        handle.read_with(cx, look).unwrap();
+    };
+    draft(cx, "Not yet");
     let read = || std::thread::sleep(crate::question::READ);
     let ask = |cx: &mut AsyncApp| {
         let answers = vec![("Discard and close", 1)];
@@ -211,6 +229,7 @@ fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, "tab");
         list_key(handle, cx, if key == sends { "enter" } else { key });
         assert_eq!(answered(&mut answer), Some(Some(1)), "a later {key}");
+        kept(cx, key);
 
         // The next question takes the place of this one.
         let mut answer = ask(cx);
@@ -220,7 +239,9 @@ fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         away(cx);
         list_key(handle, cx, "escape");
         assert_eq!(answered(&mut answer), Some(None), "Escape had to wait");
+        kept(cx, key);
     }
+    draft(cx, "");
     LOOKED.set(true);
 }
 

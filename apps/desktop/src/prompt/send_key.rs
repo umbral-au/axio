@@ -138,7 +138,7 @@ fn sign(key: &str) -> String {
 impl Axio {
     /// Whether Return sends from the box on screen. The scratchpad has nobody
     /// to send to, and with the local voice controls few drafts may go.
-    fn return_sends(&self) -> bool {
+    pub(crate) fn return_sends(&self) -> bool {
         sends_from(self.index, self.local_composer(), self.send_key.new_line)
     }
 
