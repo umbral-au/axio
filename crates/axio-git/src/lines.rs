@@ -391,7 +391,7 @@ pub fn diff(old: &str, new: &str) -> (usize, usize, String) {
 }
 
 #[cfg(test)]
-mod made;
+pub(crate) mod made;
 #[cfg(test)]
 mod tests {
     use super::made::{Dice, edited, source};

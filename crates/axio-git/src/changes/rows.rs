@@ -15,19 +15,19 @@ pub fn numbered(patch: &str) -> impl Iterator<Item = Row<'_>> {
     resumed(patch, Numbers::default())
 }
 
-pub(super) fn resumed(patch: &str, mut numbers: Numbers) -> impl Iterator<Item = Row<'_>> {
+pub fn resumed(patch: &str, mut numbers: Numbers) -> impl Iterator<Item = Row<'_>> {
     patch.lines().map(move |text| numbers.row(text))
 }
 
 // The next line number on each side, or zero before the first hunk.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Numbers {
+pub struct Numbers {
     old: usize,
     new: usize,
 }
 
 impl Numbers {
-    pub(super) fn row<'a>(&mut self, text: &'a str) -> Row<'a> {
+    pub fn row<'a>(&mut self, text: &'a str) -> Row<'a> {
         let take = |counter: &mut usize| {
             let value = *counter;
             *counter += 1;

@@ -18,7 +18,7 @@ pub struct Pages {
     later: Vec<Start>,
     held: bool,
     wide: bool,
-    pub(super) digest: String,
+    pub digest: String,
 }
 
 impl Pages {
@@ -116,8 +116,8 @@ impl Change {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::changes::tests::{Repo, find};
-    use crate::changes::{Scope, Snapshot, branches, diff, inspect_scope, inspect_since, numbered};
+    use crate::changes::tests::{Repo, find, inspect_scope, inspect_since};
+    use crate::changes::{Scope, Snapshot, branches, diff, numbered};
 
     fn lines(count: usize) -> String {
         (1..=count).map(|n| format!("line {n}\n")).collect()
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn every_view_of_a_long_changed_file_agrees() {
-        use crate::changes::{history, made};
+        use crate::{changes::history, lines::made};
         let repo = Repo::new();
         let mut dice = made::Dice(0x7368_6f72);
         let old = made::source(&mut dice, 3000);

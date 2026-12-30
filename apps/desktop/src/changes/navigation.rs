@@ -1,4 +1,4 @@
-use super::rows::{Location, PREVIEW_LINES, PREVIEW_WIDTH, Row, numbered};
+use axio_git::changes::{Location, PREVIEW_LINES, PREVIEW_WIDTH, Row, numbered};
 
 impl crate::Project {
     pub fn open_change(&mut self, at: &Location) -> std::io::Result<usize> {

@@ -1380,7 +1380,7 @@ permission modes keep working names until the first terminal release.
 - **Verification for 69.** [Snapshot tests](../../apps/desktop/src/changes.rs)
   cover new, deleted and unindexed files, hidden and withheld ones, a
   repository inside the project, full lists and the same screening as in
-  the untracked view. [Page tests](../../apps/desktop/src/changes/pages.rs)
+  the untracked view. [Page tests](../../crates/axio-git/src/changes/pages.rs)
   cover a refresh under an open patch. [Agent tests](../../apps/desktop/src/agent/tests.rs)
   cover which steps count as writes. The
   [window trial](../../apps/desktop/tests/window/changes.rs) runs scripted
@@ -1452,14 +1452,14 @@ permission modes keep working names until the first terminal release.
   apply the shown change of thousands of made-up pairs to the old text,
   compare the counts of files of up to 20,000 lines with Git's and bound
   the steps for texts of 100,000 lines that are hard to compare.
-  [Page tests](../../apps/desktop/src/changes/pages.rs)
+  [Page tests](../../crates/axio-git/src/changes/pages.rs)
   cover line numbers, page limits, late choices, refreshed and moved
   files, credentials in either version and the same counts in every view
   of a long file. The [changes trial](../../apps/desktop/tests/window/changes.rs)
   opens three small edits in a file of 3,000 lines. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   pages from the keyboard, refreshes and checks the rows drawn, scroll
   position and controls at 100% and 150% text size.
-- **Verification for 60.** [History tests](../../apps/desktop/src/changes/history.rs)
+- **Verification for 60.** [History tests](../../crates/axio-git/src/changes/history.rs)
   cover merges, initial commits, missing parents, scoped history,
   executable bits, empty files and sensitive text. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   checks stale choices, focus, patch context and unavailable Git writes.
@@ -1488,7 +1488,7 @@ permission modes keep working names until the first terminal release.
   cancels and confirms each action in a disposable checkout.
 - **Verification for 53 and 54.** [Task tests](../../apps/desktop/src/changes/worktrees/task.rs)
   cover collisions, changed plans, filters and dirty projects.
-  [Branch tests](../../apps/desktop/src/changes/branches.rs) cover divergent
+  [Branch tests](../../crates/axio-git/src/changes/branches.rs) cover divergent
   histories and stale branches. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   checks branch selection, cancellation and opening the confirmed folder.
 - **Verification for 51 and 52.** [Review tests](../../apps/cli/tests/cli/desktop.rs)

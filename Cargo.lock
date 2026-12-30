@@ -67,6 +67,8 @@ dependencies = [
 name = "axio-git"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-files",
+ "axio-protocol",
  "windows-sys 0.61.2",
 ]
 

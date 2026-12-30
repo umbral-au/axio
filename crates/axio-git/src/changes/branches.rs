@@ -100,8 +100,8 @@ fn branch(row: &[u8]) -> Option<Branch> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::changes::tests::{Repo, find, paths};
-    use crate::changes::{Scope, inspect_scope, inspect_since};
+    use crate::changes::Scope;
+    use crate::changes::tests::{Repo, find, inspect_scope, inspect_since, paths};
     use std::fs;
 
     fn pick(repo: &Repo, name: &str) -> Branch {

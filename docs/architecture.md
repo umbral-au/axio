@@ -332,7 +332,7 @@ if its path no longer appears in the listing.
 
 The read-only [change inspector](../apps/desktop/src/changes.rs) compares stored Git blobs
 from HEAD or the index with each other or with files on disk. A
-[branch comparison](../apps/desktop/src/changes/branches.rs) instead reads
+[branch comparison](../crates/axio-git/src/changes/branches.rs) instead reads
 the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
@@ -348,7 +348,7 @@ swaps the snapshot behind the list and moves the scroll offset with the
 file being read. If that file's patch changed, the old snapshot stays,
 marked out of date, and nothing in it can be staged or quoted.
 
-[Commit history](../apps/desktop/src/changes/history.rs) lists up to 100
+[Commit history](../crates/axio-git/src/changes/history.rs) lists up to 100
 commits reachable from HEAD and rechecks the selected full ID. For a
 subfolder, both the log and the diff are scoped to that folder. A raw
 commit header distinguishes an initial commit from a missing parent.
