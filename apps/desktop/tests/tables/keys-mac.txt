@@ -149,6 +149,7 @@ enter                SubmitField
 escape               CancelField
 
 [Axio > AnswerField]
+cmd-enter            -
 enter                NextQuestion
 
 [Axio > Transcript]

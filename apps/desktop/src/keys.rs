@@ -173,7 +173,12 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("alt-up"), TallerTerminal, None),
         bind(shortcut!("alt-down"), ShorterTerminal, None),
         #[cfg(not(feature = "voice-local"))]
-        bind(shortcut!("enter"), AskAgent, Some("!Picker")),
+        // Whoever writes an answer to an agent doesn't mean the message box.
+        bind(
+            shortcut!("enter"),
+            AskAgent,
+            Some("!Picker && !AnswerField"),
+        ),
         #[cfg(feature = "voice-local")]
         bind(shortcut!("enter"), AskAgent, Some("ChatField")),
         #[cfg(feature = "voice-local")]
