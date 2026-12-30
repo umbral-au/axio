@@ -18,7 +18,7 @@ NextResult: list=empty, keyboard=Picker ProjectFind
 PreviousResult: list=empty, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Picker
 Settings: list=31 from “Keyboard shortcuts…”, keyboard=Picker
-Shortcuts: list=106 from “Activate link · Transcript”, keyboard=Picker
+Shortcuts: list=107 from “Activate link · Transcript”, keyboard=Picker
 RecentProjects: list=empty, keyboard=Picker
 SwitchWorktree: list=reading, keyboard=Picker
 RemoveWorktree: list=reading, keyboard=Picker
@@ -161,7 +161,7 @@ NextResult: keeps=menu message dictation
 PreviousResult: keeps=menu message dictation
 Commands: nothing
 Settings: list=31 from “Keyboard shortcuts…”
-Shortcuts: list=106 from “Activate link · Transcript”
+Shortcuts: list=107 from “Activate link · Transcript”
 RecentProjects: list=empty
 SwitchWorktree: keeps=menu message dictation
 RemoveWorktree: list=reading
@@ -304,7 +304,7 @@ NextResult: keeps=menu message dictation
 PreviousResult: keeps=menu message dictation
 Commands: list=80 from “Save All Files”
 Settings: nothing
-Shortcuts: list=106 from “Activate link · Transcript”
+Shortcuts: list=107 from “Activate link · Transcript”
 RecentProjects: list=empty
 SwitchWorktree: keeps=menu message dictation
 RemoveWorktree: list=reading
@@ -353,7 +353,7 @@ ResetTerminal: list=none, keyboard=FileEditor
 Expand: list=none, keyboard=elsewhere
 SelectTerminal: list=none, terminal=open, keyboard=Terminal TerminalGrid
 RenameTerminal: list=1 from “Restore terminal number”
-Ask: list=106 from “Activate link · Transcript”
+Ask: list=107 from “Activate link · Transcript”
 AddSelection: list=none, message=“Select the text to include in your draft first.”, keyboard=FileEditor
 AddOutput: keeps=menu message dictation
 OpenOutput: keeps=menu message dictation
@@ -447,7 +447,7 @@ NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Page > Picker
 Settings: list=33 from “Keyboard shortcuts…”, keyboard=Page > Picker
-Shortcuts: list=106 from “Activate link · Transcript”, keyboard=Page > Picker
+Shortcuts: list=107 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
 SwitchWorktree: list=reading, page=closed, keyboard=Picker
 RemoveWorktree: list=reading, page=closed, keyboard=Picker
@@ -590,7 +590,7 @@ NextResult: keeps=menu message dictation
 PreviousResult: keeps=menu message dictation
 Commands: list=80 from “Save All Files”
 Settings: nothing
-Shortcuts: list=106 from “Activate link · Transcript”
+Shortcuts: list=107 from “Activate link · Transcript”
 RecentProjects: list=empty
 SwitchWorktree: keeps=menu message dictation
 RemoveWorktree: list=reading, page=closed, keyboard=Picker
@@ -639,7 +639,7 @@ ResetTerminal: list=none, page=closed, keyboard=ProjectFiles
 Expand: list=none, page=closed, keyboard=elsewhere
 SelectTerminal: list=none, page=closed, terminal=open, keyboard=Terminal TerminalGrid
 RenameTerminal: list=1 from “Restore terminal number”, page=closed, keyboard=Picker
-Ask: list=106 from “Activate link · Transcript”
+Ask: list=107 from “Activate link · Transcript”
 AddSelection: list=none, page=closed, message=“Open a project file to add a selection.”, keyboard=ProjectFiles
 AddOutput: keeps=menu message dictation
 OpenOutput: keeps=menu message dictation
@@ -733,7 +733,7 @@ NextResult: list=empty, find=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, find=none, keyboard=Picker
 Settings: list=31 from “Keyboard shortcuts…”, find=none, keyboard=Picker
-Shortcuts: list=106 from “Activate link · Transcript”, find=none, keyboard=Picker
+Shortcuts: list=107 from “Activate link · Transcript”, find=none, keyboard=Picker
 RecentProjects: list=empty, find=none, keyboard=Picker
 SwitchWorktree: list=reading, find=none, keyboard=Picker
 RemoveWorktree: list=reading, find=none, keyboard=Picker
@@ -876,7 +876,7 @@ NextResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, find=none, reader=closed, keyboard=Picker
 Settings: list=33 from “Keyboard shortcuts…”, find=none, reader=closed, keyboard=Picker
-Shortcuts: list=106 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
+Shortcuts: list=107 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
 RecentProjects: list=empty, find=none, reader=closed, keyboard=Picker
 SwitchWorktree: list=reading, find=none, reader=closed, keyboard=Picker
 RemoveWorktree: list=reading, find=none, reader=closed, keyboard=Picker
@@ -1019,7 +1019,7 @@ NextResult: list=empty, field=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, field=none, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, field=none, keyboard=Picker
 Settings: list=31 from “Keyboard shortcuts…”, field=none, keyboard=Picker
-Shortcuts: list=106 from “Activate link · Transcript”, field=none, keyboard=Picker
+Shortcuts: list=107 from “Activate link · Transcript”, field=none, keyboard=Picker
 RecentProjects: list=empty, field=none, keyboard=Picker
 SwitchWorktree: list=reading, field=none, keyboard=Picker
 RemoveWorktree: list=reading, field=none, keyboard=Picker
