@@ -431,3 +431,74 @@ fn find_does_not_count_a_turn_that_stands_below_every_page() {
     assert_eq!(count(&[]), Ok(vec![3, 2]));
     assert_eq!(count(&["ours".into()]), Ok(vec![1, 1]));
 }
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn bundled_engine_names_the_turns_that_stand_below_its_page() {
+    use crate::agent::{Mode, tests::*};
+    let (dir, data) = (fixture(), fixture());
+    let script = data.join("script.json");
+    let engine = || {
+        let mut cmd = fixture_command(&dir, &data, &script);
+        cmd.env("AXIO_DEV_AUTH_FIXTURE", "1");
+        cmd
+    };
+    let says = |text: &str| {
+        let replies = serde_json::json!({"replies":[[{"text":text},{"pause_ms":300}]]});
+        std::fs::write(&script, replies.to_string()).unwrap();
+    };
+    let isolated = || {
+        let mut cmd = std::process::Command::new(engine().get_program());
+        cmd.current_dir(&*dir)
+            .env_clear()
+            .env("HOME", &*data)
+            .env("AXIO_DIR", &*data)
+            .env("AXIO_DEV_SCRIPT", &script)
+            .env("AXIO_DEV_AUTH_FIXTURE", "1")
+            .env("PATH", "/usr/bin:/bin");
+        cmd
+    };
+    let mut chat = crate::chats::Chat::default();
+    let turn = |chat: &mut crate::chats::Chat, reply: &str, stop: bool| {
+        says(reply);
+        let agent = &mut chat.agent;
+        agent
+            .start(engine(), Mode::ReadOnly, String::new(), "go on")
+            .unwrap();
+        while stop && agent.history.last().unwrap().text.is_empty() {
+            agent.pump();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if stop {
+            assert!(agent.stop_target(agent.target().unwrap()));
+        }
+        finish(agent);
+    };
+    turn(&mut chat, "First.", false);
+    turn(&mut chat, "Stopped.", true);
+    // The same question from a terminal, and then once more from here.
+    says("From a terminal.");
+    let session = chat.agent.session.clone().unwrap();
+    let terminal = isolated()
+        .args(["ask", "--session", &session, "go on"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(terminal.status.success(), "{terminal:?}");
+    turn(&mut chat, "Last.", false);
+
+    let page = transcript_by(&isolated, &session, None, 0).unwrap();
+    let ran: Vec<_> = chat.agent.history.iter().map(|it| it.run.clone()).collect();
+    let named: std::collections::BTreeSet<_> = page.turns.iter().flatten().cloned().collect();
+    assert_eq!(named, ran.into_iter().collect());
+    assert_eq!(page.turns.iter().filter(|turn| turn.is_none()).count(), 2);
+    chat.show_saved(page);
+    let above: Vec<_> = chat.saved_parts().map(|(_, part)| part).collect();
+    assert_eq!(
+        above,
+        [
+            &Part::Question("go on".into()),
+            &Part::Reply("From a terminal.".into()),
+        ]
+    );
+}

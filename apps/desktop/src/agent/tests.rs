@@ -522,7 +522,7 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     assert!(a.target().is_none());
 }
 
-fn finish(a: &mut Agent) {
+pub(crate) fn finish(a: &mut Agent) {
     let end = Instant::now() + Duration::from_secs(6);
     while a.running() {
         assert!(Instant::now() < end, "turn did not exit");
@@ -601,7 +601,7 @@ fn bundled_engine_streams_resumes_and_stops_without_accessing_an_account() {
     assert_eq!(a.last().status, "Stopped");
 }
 
-fn fixture_command(dir: &Path, data: &Path, script: &Path) -> Command {
+pub(crate) fn fixture_command(dir: &Path, data: &Path, script: &Path) -> Command {
     let mut cmd = command(
         Path::new(&std::env::var_os("AXIO_TEST_ENGINE").expect("test engine")),
         dir,

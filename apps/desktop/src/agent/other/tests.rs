@@ -2541,35 +2541,28 @@ fn a_turn_is_whole_here_once_all_of_it_was_read_and_kept() {
     stopped.end("interrupted", json!({}));
     assert!(stopped.answer().whole());
 
-    let short: [(&str, Box<dyn Fn(&mut Turn)>); 4] = [
-        ("a step too many", Box::new(|turn| steps(turn, STEPS + 1))),
-        (
-            "more text than fits",
-            Box::new(|turn| {
-                for id in 1..=3 {
-                    turn.item("completed", id, said(&"a".repeat(LIMIT / 2)));
-                }
-            }),
-        ),
-        (
-            "a word nobody can read",
-            Box::new(|turn| steer(turn, false)),
-        ),
-        (
-            "an action that is no step",
-            Box::new(|turn| {
-                turn.says(asks(1, json!({})));
-                assert!(allow(turn, false));
-            }),
-        ),
-    ];
-    for (what, happens) in short {
-        assert!(!over(happens).answer().whole(), "{what}");
-    }
+    let short = |what: &str, turn: Turn| assert!(!turn.answer().whole(), "{what}");
+    short("a step too many", over(|turn| steps(turn, STEPS + 1)));
+    let long = |id| (id, said(&"a".repeat(LIMIT / 2)));
+    let long = over(|turn| {
+        for (id, text) in (1..=3).map(long) {
+            turn.item("completed", id, text);
+        }
+    });
+    short("more text than fits", long);
+    short("a word nobody can read", over(|turn| steer(turn, false)));
+    let loose = over(|turn| {
+        turn.says(asks(1, json!({})));
+        assert!(allow(turn, false));
+    });
+    short("an action that is no step", loose);
     let mut unasked = over(|_| {});
     assert!(unasked.answer().whole());
     unasked.answer_mut().prompt = " ".into();
     assert!(!unasked.answer().whole(), "its question is lost");
+    let mut unsure = over(|_| {});
+    unsure.answer_mut().status = UNCHECKED;
+    assert!(!unsure.answer().whole(), "it may still be at work");
 }
 
 #[test]
