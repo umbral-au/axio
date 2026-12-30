@@ -1,11 +1,12 @@
 // Where the keyboard is once a question of an agent is answered or gone. The
 // turn is made up, see `other_agents`.
 use super::agents::ready;
-use super::interaction::{draw, hold, press_approve};
+use super::interaction::{choose, draw, hold, press_approve, wait_for_answer};
 use super::other_agents::{Turn, act, room, until};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::runner::press;
+use crate::runner::{drawn, prepare_viewport, press};
 use crate::turns;
+use gpui::{AnyWindowHandle, ElementId, MouseButton, Pixels, PlatformInput, Point, px};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -38,6 +39,60 @@ fn select(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     draw(handle, cx);
+}
+
+fn named(name: &str, run: u64, number: u64) -> ElementId {
+    ElementId::Name(format!("{name}-{run}-{number}").into())
+}
+
+fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: &ElementId) -> Point<Pixels> {
+    drawn(handle, cx, id).unwrap().center()
+}
+
+// Nothing is drawn after this, so more can come before the next frame does.
+fn sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
+}
+
+fn mouse(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    button: MouseButton,
+    position: Point<Pixels>,
+    down: bool,
+) {
+    let event = if down {
+        PlatformInput::MouseDown(gpui::MouseDownEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    } else {
+        PlatformInput::MouseUp(gpui::MouseUpEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    };
+    sends(handle, cx, event);
+}
+
+fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
+    let keystroke = gpui::Keystroke::parse("enter").unwrap();
+    let event = if down {
+        PlatformInput::KeyDown(gpui::KeyDownEvent {
+            keystroke,
+            is_held: false,
+            prefer_character_input: false,
+        })
+    } else {
+        PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })
+    };
+    sends(handle, cx, event);
 }
 
 // Walks into the row of buttons with Tab, and to the one `after` the first. A
@@ -97,9 +152,12 @@ impl Kept {
                         ("file", app.document.focused(w, cx)),
                         ("terminal", app.terminal_focus.is_focused(w)),
                         ("conversation", app.transcript.focused(w, cx)),
+                        ("window", app.focus.is_focused(w)),
                     ];
                     let place = place.iter().find(|(_, here)| *here).map(|(name, _)| *name);
-                    assert_eq!(place, Some("conversation"), "{after}, {pressed}");
+                    let hidden = app.project().dock.is_some() && app.compact(w);
+                    let safe = if hidden { "window" } else { "conversation" };
+                    assert_eq!(place, Some(safe), "{after}, {pressed}");
                     assert_eq!(&Self::now(app), self, "{after}");
                     assert!(!app.confirming, "{after}");
                 })
@@ -160,6 +218,9 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     number = answers(handle, cx, &mut turn, number).await;
     number = lists(handle, cx, &mut turn, number).await;
     number = presses(handle, cx, &mut turn, number).await;
+    number = quick(handle, cx, &mut turn, number).await;
+    number = used(handle, cx, &mut turn, number).await;
+    number = narrow(handle, target, cx, &mut turn, number).await;
     shell(handle, cx, &mut turn, number).await;
     turn.end(handle, cx);
     handle
@@ -400,6 +461,152 @@ async fn presses(
     number + 1
 }
 
+// Both halves of a click can come before the next frame, as they do from a
+// screen reader. What the button opens then has the keyboard before anything
+// was drawn with the keyboard on the button.
+async fn quick(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
+    let run = run.unwrap().unwrap();
+    for question in [false, true] {
+        select(handle, cx);
+        let mut asks = command(number);
+        if question {
+            asks["action"] = "make low\n".repeat(30).trim_end().into();
+        }
+        turn.says(asks);
+        until(handle, cx, "the command", asked(Some(number))).await;
+        let name = if question {
+            press(handle, cx, "review-action");
+            select(handle, cx);
+            "approve-open"
+        } else {
+            "decline-note"
+        };
+        ready(handle, cx).await;
+        let at = place(handle, cx, &named(name, run, number));
+        for down in [true, false] {
+            mouse(handle, cx, MouseButton::Left, at, down);
+        }
+        let opened = handle.update(cx, |app, w, _| {
+            (app.picker.is_some(), w.has_active_prompt())
+        });
+        assert_eq!(opened.unwrap(), (!question, question));
+        turn.says(withdrawn(number));
+        until(handle, cx, "no command", asked(None)).await;
+        list_key(handle, cx, "escape");
+        wait_for_answer(handle, cx).await;
+        draw(handle, cx);
+        kept.harmless(handle, cx, "behind what a quick click opened")
+            .await;
+        assert_eq!(turn.answer(number), None);
+        number += 1;
+    }
+    number
+}
+
+// Only a whole click on the button that answers leaves the message box with
+// the keyboard, not whatever the mouse does meanwhile.
+async fn used(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
+    let run = run.unwrap().unwrap();
+    for how in ["pulled away", "right click", "key down"] {
+        select(handle, cx);
+        turn.says(command(number));
+        until(handle, cx, "the command", asked(Some(number))).await;
+        let at = place(handle, cx, &named("decline", run, number));
+        match how {
+            "pulled away" => {
+                mouse(handle, cx, MouseButton::Left, at, true);
+                let away = gpui::point(at.x, at.y - px(150.));
+                mouse(handle, cx, MouseButton::Left, away, false);
+                turn.says(withdrawn(number));
+            }
+            "right click" => {
+                walk(handle, cx, 2);
+                enter(handle, cx, true);
+                for down in [true, false] {
+                    mouse(handle, cx, MouseButton::Right, at, down);
+                }
+                enter(handle, cx, false);
+            }
+            _ => {
+                handle
+                    .update(cx, |app, w, cx| w.focus(&app.focus, cx))
+                    .unwrap();
+                draw(handle, cx);
+                enter(handle, cx, true);
+                for down in [true, false] {
+                    mouse(handle, cx, MouseButton::Left, at, down);
+                }
+            }
+        }
+        until(handle, cx, "no command", asked(None)).await;
+        let no = json!({"request":number,"allow":false});
+        assert_eq!(turn.answer(number), (how != "pulled away").then_some(no));
+        kept.harmless(handle, cx, how).await;
+        enter(handle, cx, false);
+        number += 1;
+    }
+    number
+}
+
+// A file beside the chat covers it once the window is narrow, and with it the
+// message box. A note that is sent then cannot leave the keyboard there.
+async fn narrow(
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<Pixels>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    select(handle, cx);
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    write_note(handle, cx, number);
+    let small = gpui::size(px(700.), target.height);
+    prepare_viewport(handle.into(), small, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.project().editing() && app.compact(w));
+            app.choose(w, cx);
+            assert!(app.confirming);
+        })
+        .unwrap();
+    choose(handle, cx, "Decline and send");
+    until(handle, cx, "the note", asked(None)).await;
+    wait_for_answer(handle, cx).await;
+    draw(handle, cx);
+    kept.harmless(handle, cx, "a note from behind a file").await;
+    prepare_viewport(handle.into(), target, cx).await;
+    draw(handle, cx);
+    number + 1
+}
+
+fn write_note(handle: WindowHandle<Axio>, cx: &mut AsyncApp, number: u64) {
+    let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
+    let note = turns::Command::DeclineNote(run.unwrap().unwrap(), number);
+    act(handle, cx, Command::Turns(note));
+    handle
+        .update(cx, |app, _, cx| {
+            let field = (25, "Note for the agent");
+            app.field.set("Wait for the ebb", field, 0, "", cx);
+        })
+        .unwrap();
+}
+
 // Waits until the shell writes nothing more, and gives what is there.
 async fn settled(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Kept {
     let end = Instant::now() + Duration::from_secs(10);
@@ -530,15 +737,9 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, m
     turn.says(command(number));
     until(handle, cx, "the command", asked(Some(number))).await;
     let kept = settled(handle, cx).await;
-    act(
-        handle,
-        cx,
-        Command::Turns(turns::Command::DeclineNote(run, number)),
-    );
+    write_note(handle, cx, number);
     handle
         .update(cx, |app, w, cx| {
-            app.field
-                .set("Wait for the ebb", (25, "Note for the agent"), 0, "", cx);
             app.choose(w, cx);
             assert!(app.confirming);
         })
