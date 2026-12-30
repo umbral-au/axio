@@ -1986,7 +1986,8 @@ const MESSAGES_READ: &[u8] =
     include_bytes!("../../../crates/axio-anthropic/tests/fixtures/read-call.sse");
 const MESSAGES_EDIT: &[u8] =
     include_bytes!("../../../crates/axio-anthropic/tests/fixtures/edit-call.sse");
-const MESSAGES_ANSWER: &[u8] = include_bytes!("../../../crates/axio-anthropic/tests/fixtures/answer.sse");
+const MESSAGES_ANSWER: &[u8] =
+    include_bytes!("../../../crates/axio-anthropic/tests/fixtures/answer.sse");
 
 /// `axio ask` against the loopback server as the Messages development
 /// endpoint, with a synthetic development key. Both cloud keys are set

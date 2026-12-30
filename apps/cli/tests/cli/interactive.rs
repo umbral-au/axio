@@ -1000,7 +1000,8 @@ fn a_running_command_shows_its_latest_lines_and_time_and_its_details_open_later(
     assert!(session.exit().success());
 }
 
-const MESSAGES_TEXT: &[u8] = include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
+const MESSAGES_TEXT: &[u8] =
+    include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
 
 #[test]
 fn ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on() {

@@ -19,7 +19,8 @@ const CHAT_READ: &[u8] =
     include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/read-call.sse");
 const CHAT_ANSWER: &[u8] =
     include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/answer.sse");
-const CHAT_TEXT: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
+const CHAT_TEXT: &[u8] =
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
 
 /// A notes file whose read is about `lines` × 19 bytes of tool output.
 pub(super) fn notes(workspace: &Workspace, lines: usize) {
