@@ -6,7 +6,7 @@ import re
 import unittest
 from urllib.parse import unquote, urlsplit
 
-from references import FILES, FOLDERS, PATHS, ROOT, documents, missing_paths
+from references import FILES, PATHS, ROOT, SAVED, documents, missing_paths
 
 RUST = {p: (ROOT / p).read_text(encoding="utf-8") for p in FILES if p.suffix == ".rs"}
 
@@ -63,8 +63,13 @@ class Documents(unittest.TestCase):
                       "Development", "Licence"):
             if f"## {title}" not in readme:
                 self.fail(f"The website splits README.md at '## {title}'. Restore that exact line.")
-        for anchor in ("verify-a-download", "the-macos-quarantine-flag"):
-            self.check_link("The download guide", Path("docs/alpha.md"), anchor)
+        for name, anchors in {
+            "README.md": ("install-the-alpha", "axio-desktop-on-a-mac", "update-go-back-or-remove",
+                          "sign-in-with-chatgpt"),
+            "docs/alpha.md": ("verify-a-download", "the-macos-quarantine-flag"),
+        }.items():
+            for anchor in anchors:
+                self.check_link("A page outside this repository", Path(name), anchor)
         for path in FILES:
             if path.parts[0] not in ("scripts", "desktop") or path.name.startswith("test_"):
                 continue
@@ -171,12 +176,11 @@ class Programs(unittest.TestCase):
                 for name in re.findall(r"--skip (\S+)", after):
                     self.check_name(path, Path("desktop/dictation/tests/engine.rs"), name, True)
 
-    def test_saved_data_folders(self):
-        found = [name for path, code in RUST.items() if path.parts[0] == "desktop"
-                 for name in re.findall(r'\bLocation\(\s*"([^"]+)"', code)]
-        # Two stores use recent, two use worktrees and a recovery test names queues.
-        expected = [f"desktop/{name}" for name in (*FOLDERS, "recent", "worktrees", "queues")]
-        self.assertCountEqual(found, expected, "Restore the original folders so saved data stays accessible.")
+    def test_saved_data_keeps_its_folders_and_files(self):
+        found = {pair for path, code in RUST.items() if path.parts[0] == "desktop"
+                 for pair in re.findall(r'\bLocation\(\s*"([^"]+)",\s*"([^"]+)"', code)}
+        self.assertEqual(found, {(f"desktop/{folder}", file) for folder, file in SAVED},
+                         "Restore the original names so saved data stays accessible.")
 
     def test_window_options(self):
         window = Path("desktop/tests/window")

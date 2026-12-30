@@ -12,7 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 TRACKED = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True)
 FILES = {Path(p) for p in TRACKED.split("\0") if p and (ROOT / p).is_file()}
 PATHS = FILES | {parent for path in FILES for parent in path.parents}
-FOLDERS = "chats dictionary drafts model notifications preferences queues recent speech worktrees".split()
+# Where Desktop keeps what it saves. Installed versions look for exactly these names.
+SAVED = (("chats", "chats.json"), ("dictionary", "words.json"), ("drafts", "drafts.json"),
+         ("model", "last.json"), ("notifications", "choice.json"), ("preferences", "settings.json"),
+         ("queues", "queues.json"), ("recent", "projects.json"), ("speech", "model"),
+         ("worktrees", "setup.json"), ("worktrees", "unfinished.json"))
 
 
 def documents():
@@ -34,7 +38,7 @@ def missing_paths(path, text, paths):
     for number, line in enumerate(text.splitlines(), 1):
         for name in literal.findall(line):
             target = Path(name)
-            if name.startswith("desktop/") and name.split("/")[1] in (*FOLDERS, "target"):
+            if name.startswith("desktop/") and name.split("/")[1] in {"target", *dict(SAVED)}:
                 continue
             if name.startswith("src/") and path.parts[0] == "desktop":
                 continue
