@@ -488,9 +488,12 @@ fn an_agents_follow_up_stays_first_when_prepare_or_launch_fails() {
 }
 
 #[test]
-fn a_refusal_says_what_changed_before_the_turn_started() {
-    let words = "The folder or its settings changed. Send again to review them.";
-    assert_eq!(not_started(std::io::Error::other(words)), words);
+fn start_errors_name_the_bundled_engine() {
+    let error = std::io::Error::other("The shell ended before it could start the engine.");
+    assert_eq!(
+        not_started(error),
+        "Could not start the bundled Axio engine. The shell ended before it could start the engine."
+    );
     let error = std::io::Error::from_raw_os_error(13);
     assert_eq!(
         not_started(error),

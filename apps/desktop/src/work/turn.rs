@@ -475,20 +475,32 @@ fn changing_access_never_offers_another_agents_permissions() {
     assert!(access_for(&known, &root, &agent).is_none());
 }
 
+#[derive(Debug)]
+pub(super) struct Refusal(String);
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
 fn check_recipient(
     agent: &agent::Agent,
     plan: Option<&choice::Plan>,
     root: &Path,
     mode: agent::Mode,
 ) -> std::io::Result<()> {
+    let refused = |why| std::io::Error::other(Refusal(why));
     match (&agent.choice.agent, plan) {
         (None, Some(choice::Plan::Own(_)) | None) => Ok(()),
         (Some(chosen), Some(choice::Plan::Other(other)))
             if other.id() == chosen.id && agent.agreed(other.recipient()) == Some(mode) =>
         {
-            other.check_in(root, mode).map_err(std::io::Error::other)
+            other.check_in(root, mode).map_err(refused)
         }
-        _ => Err(std::io::Error::other("Review this agent before sending.")),
+        _ => Err(refused("Review this agent before sending.".into())),
     }
 }
 
@@ -501,7 +513,11 @@ fn the_last_check_never_falls_back_to_a_different_agent() {
     assert!(check_recipient(&agent, None, root, Mode::Review).is_ok());
     let codex = agents::tests::found("codex", "Codex", "ready");
     agent.choice.agent = Some(codex.agent);
-    assert!(check_recipient(&agent, None, root, Mode::Review).is_err());
+    let refused = check_recipient(&agent, None, root, Mode::Review).unwrap_err();
+    assert_eq!(
+        queue::not_started(refused),
+        "Review this agent before sending."
+    );
     let plan = choice::Plan::Other(Box::new(agents::tests::running_plan().in_folder(root)));
     let _ = agent.agree(Mode::Review);
     agent.consent = Some(plan.provider().into());
@@ -510,7 +526,11 @@ fn the_last_check_never_falls_back_to_a_different_agent() {
     assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_ok());
     assert!(check_recipient(&agent, Some(&plan), root, Mode::ReadOnly).is_err());
     let other = crate::project::fixture();
-    assert!(check_recipient(&agent, Some(&plan), &other, Mode::Review).is_err());
+    let refused = check_recipient(&agent, Some(&plan), &other, Mode::Review).unwrap_err();
+    assert_eq!(
+        queue::not_started(refused),
+        "The folder or its settings changed. Send again to review them."
+    );
     agent.consent = None;
     assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_err());
 }
