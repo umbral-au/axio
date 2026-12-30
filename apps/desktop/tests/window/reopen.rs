@@ -303,6 +303,17 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(file(cx), "sea!x\nx\nlagoon\n");
     key(cx, undo);
     assert_eq!(file(cx), "sea!\nx\nlagoon\n");
+    assert_eq!(draft(cx), "wave", "file undo changed the draft");
+    // The draft can still redo Add Selection while the file can redo x.
+    key(cx, redo);
+    assert_eq!(
+        file(cx),
+        "sea!x\nx\nlagoon\n",
+        "file redo missed its editor"
+    );
+    assert_eq!(draft(cx), "wave", "file redo changed the draft");
+    key(cx, undo);
+    assert_eq!(file(cx), "sea!\nx\nlagoon\n");
     key(cx, undo);
     assert_eq!(file(cx), "sea\nx\nlagoon\n");
     key(cx, undo);
