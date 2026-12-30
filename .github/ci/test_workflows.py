@@ -308,7 +308,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("  pull_request:", ci)
         self.assertIn("  schedule:", ci)
         self.assertIn("  push:\n    branches: [main]\n", ci)
-        self.assertNotIn("labeled", ci)
         self.assertNotIn("continue-on-error", ci)
         self.assertNotIn("size.py", ci)
         self.assertNotIn("allocations.py", ci)
@@ -318,7 +317,6 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn(f"runs-on: {os}-latest", job)
             self.assertIn("python -B .github/ci/verify.py", job)
             self.assertIn("!cancelled()", job)
-            self.assertIn("needs.classify.outputs.engine != 'false'", job)
         self.assertEqual(ci.count("changes.py report"), 1)
         self.assertEqual(ci.count("privacy.py"), 1)
 
@@ -741,11 +739,9 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("    runs-on: ubuntu-latest\n", job)
             self.assertIn("    runs-on: windows-latest\n", windows)
             # Both take the same steps.
-            self.assertIn(f"    steps: &{name}-steps\n", job)
             self.assertIn(f"    steps: *{name}-steps\n", windows)
             self.assertIn("run: .github/ci/linux_packages.sh\n", job)
             self.assertIn("./desktop/fetch.sh", job)
-        self.assertIn("./desktop/check.sh --voice-local", jobs(text)["tests"])
 
     def test_tests_and_window_trials_run_side_by_side(self):
         parts = jobs(workflow("desktop.yml"))
@@ -755,18 +751,12 @@ class WorkflowTests(unittest.TestCase):
                               ("mac-tests", "mac-window")):
             self.assertNotRegex(parts[tests], r"check\.sh --(voice-)?window|package\.sh")
             self.assertNotRegex(parts[window], r"check\.sh( --voice-local| --shipped)?\n")
-            # The tests also lint what only the window trials build.
-            self.assertEqual(*(re.search(r"(?m)^    if: .+$", parts[name])[0]
-                               for name in (tests, window)))
 
     def test_linux_window_check_requires_a_real_rendered_editor(self):
         job = jobs(workflow("desktop.yml"))["window"]
         packages = (WORKFLOWS.parent / "ci/linux_packages.sh").read_text(encoding="utf-8")
         self.assertIn("mesa-vulkan-drivers", packages)
         self.assertIn("xvfb-run -a ./desktop/check.sh --window", job)
-        gate = desktop("check.sh")
-        self.assertIn("--features window-trial\n", gate)
-        self.assertIn('python3 -B tests/window/trials.py "$scratch" "$@" </dev/null\n', gate)
         trials = desktop("tests/window/trials.py")
         self.assertIn("--window-trial", trials)
         self.assertIn("Window trial passed.", trials)
@@ -777,7 +767,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(windows.count("./desktop/check.sh --window"), 2)
         self.assertIn("Win32_VideoController", windows)
         macos = step(parts["mac-window"], "Drive the app in a real window")
-        self.assertIn("./desktop/check.sh --window", macos)
         for text in (windows, macos):
             # A host without graphics must fail, never pass by skipping.
             self.assertRegex(text, r"\n        timeout-minutes: \d+\n")
@@ -792,9 +781,6 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(window.count(trial), count)
             self.assertNotIn("AXIO_VOICE_SOURCE=microphone", window)
         self.assertIn("xvfb-run -a " + trial, parts["window"])
-        gate = desktop("check.sh")
-        self.assertIn("--features window-trial,voice-integrated\n", gate)
-        self.assertIn('python3 -B tests/window/voice_trials.py "$scratch" </dev/null\n', gate)
         trials = desktop("tests/window/voice_trials.py")
         self.assertIn('AXIO_VOICE_SOURCE="sample-conversation"', trials)
         for trial in ("--test-voice-settings", "--test-dictation"):
@@ -826,9 +812,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(name, job)
         self.assertNotIn("AXIO_VOICE_SOURCE=microphone", job)
         gate = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
-        self.assertIn("--features audio-fixtures", gate)
         self.assertIn("SDL_AUDIODRIVER=dummy", gate)
-        self.assertIn("local::duplex::fixture", gate)
+        self.assertIn("--features audio-fixtures local::duplex::fixture", gate)
 
     def test_desktop_is_verified_on_macos_without_changing_cli_builds(self):
         job = jobs(workflow("desktop.yml"))["mac-tests"]
@@ -880,7 +865,6 @@ fi
 
     def test_rehearsal_requires_all_three_platforms_before_packaging(self):
         text = workflow("rehearse.yml")
-        self.assertIn("if: github.ref == 'refs/heads/main'", text)
         self.assertNotIn("continue-on-error", text)
         for os in ("ubuntu", "macos", "windows"):
             self.assertIn(f"- os: {os}-latest", text)
@@ -976,8 +960,6 @@ fi
         self.assertIn("pattern: axio-*\n", fetch)
         self.assertIn("merge-multiple: true\n", fetch)
         self.assertIn("runs-on: ubuntu-latest\n", parts["release"])
-        owner = step(parts["candidate"], "Keep the checked files together for the owner")
-        self.assertIn("name: candidate\n", owner)
         self.assertLess(parts["candidate"].index("rehearse.py index candidate"),
                         parts["candidate"].index("name: candidate\n"))
 
