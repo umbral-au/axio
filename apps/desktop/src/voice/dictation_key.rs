@@ -93,8 +93,16 @@ enum Change {
 fn change(before: Modifiers, now: Modifiers, holding: bool, control: bool, right: bool) -> Change {
     let own = if control { now.control } else { now.alt };
     let alone = own && now.number_of_modifiers() == 1;
+    let joined = Modifiers {
+        control: now.control && !control,
+        alt: now.alt && control,
+        ..now
+    };
     match (holding, alone) {
         (true, true) => Change::Ignore,
+        // The key that sends can begin before this one is up, and has to wait
+        // for the words. Any other key still makes it a shortcut.
+        (true, false) if own && joined == SENDS => Change::Ignore,
         (true, false) if own => Change::Leave,
         (true, false) => Change::Release,
         (false, true) if right && before.number_of_modifiers() == 0 => Change::Press,
@@ -287,17 +295,28 @@ impl Axio {
         let right = !space && right_key();
         match change(before, now, self.holding_key(), control, right) {
             Change::Ignore => {}
-            Change::Press => self.act(
-                Command::Voice(voice::Command::Input(Input::KeyDown)),
-                window,
-                cx,
-            ),
+            Change::Press => self.key_goes_down(window, cx),
             Change::Release => self.act(
                 Command::Voice(voice::Command::Input(Input::KeyUp)),
                 window,
                 cx,
             ),
             Change::Leave => self.leave_key(cx),
+        }
+    }
+
+    // The key can be the first part of a shortcut that sends. A command drops
+    // the file that is still being looked at, and the message would go without.
+    fn key_goes_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.path_drop.is_some() {
+            self.tell("Still adding the file.");
+            cx.notify();
+        } else {
+            self.act(
+                Command::Voice(voice::Command::Input(Input::KeyDown)),
+                window,
+                cx,
+            );
         }
     }
 
@@ -312,7 +331,8 @@ impl Axio {
         let this = cx.weak_entity();
         cx.intercept_keystrokes(move |event, _, cx| {
             let _ = this.update(cx, |app, cx| {
-                let brief = app.voice.brief();
+                // Once it records, the draft waits for what is said.
+                let brief = app.voice.brief() && !app.recording;
                 if app.holding_key() && another(&event.keystroke, app.uses_space(), brief) {
                     app.leave_key(cx);
                 }
@@ -331,11 +351,7 @@ impl Axio {
             // A held key repeats. Only its first press starts a recording.
             .on_action(cx.listener(|app, _: &HoldDictate, window, cx| {
                 if app.space.press(true, Instant::now()) == Press::First {
-                    app.act(
-                        Command::Voice(voice::Command::Input(Input::KeyDown)),
-                        window,
-                        cx,
-                    );
+                    app.key_goes_down(window, cx);
                 }
             }))
             .on_action(cx.listener(|app, _: &HeldSpace, _, cx| {
@@ -475,6 +491,23 @@ mod tests {
             assert_eq!(change(own, none, false, false), Change::Ignore);
             assert_eq!(change(own, own, true, true), Change::Ignore);
         }
+        let sends = Modifiers {
+            platform: true,
+            ..alt
+        };
+        let joins = change(alt, sends, true, false, true);
+        assert_eq!(joins == Change::Ignore, cfg!(target_os = "macos"));
+        let command = Modifiers {
+            platform: true,
+            ..none
+        };
+        let up = change(sends, command, true, false, true);
+        assert_eq!(up, Change::Release, "what was said is lost");
+        let shift = Modifiers {
+            shift: true,
+            ..sends
+        };
+        assert_eq!(change(alt, shift, true, false, true), Change::Leave);
         assert_eq!(change(none, shifted, false, false, true), Change::Ignore);
         assert_eq!(change(alt, shifted, true, false, true), Change::Leave);
         // Letting go of Shift must not turn a shortcut into a recording.
