@@ -10,7 +10,7 @@ use serde_json::json;
 use super::super::runs::pictures::{png, put, sum};
 use super::super::runs::{Turn, answer, prepare, put_private, wait_for};
 use super::super::{Workspace, axio_in, result, start};
-use super::program::{gone, heard, install};
+use super::program::{again, file, gone, heard, install, keep_the_version, put_script};
 use super::scripts::{claude, codex};
 use super::*;
 
@@ -35,7 +35,7 @@ fn about(w: &Workspace, program: &str, mode: &str) -> Value {
     };
     json!({"format": 2, "mode": mode, "prompt": "Tidy up", "message": MESSAGE,
         "agent": {"id": program, "kind": program, "name": name,
-            "program": w.0.join("bin").join(program)}})
+            "program": file(&w.0.join("bin"), program)}})
 }
 
 /// Starts turn `id`, which finds nothing but the made-up agents.
@@ -47,14 +47,6 @@ fn begin(w: &Workspace, id: &str, about: &Value, more: &[(&str, &str)]) -> Turn 
 fn follow(w: &Workspace, id: &str, dir: PathBuf, more: &[(&str, &str)]) -> Turn {
     let child = start(desktop(w, id, &dir).envs(more.iter().copied()));
     Turn { dir, child }
-}
-
-/// Lets the made-up agent never get to say its version.
-fn keep_the_version(w: &Workspace) {
-    let version = w.0.join("agent/version");
-    let version = std::ffi::CString::new(version.to_str().unwrap()).unwrap();
-    // SAFETY: the path is a string that outlives the call.
-    assert_eq!(unsafe { libc::mkfifo(version.as_ptr(), 0o600) }, 0);
 }
 
 /// A window that follows the turn until it is dropped.
@@ -77,6 +69,7 @@ fn desktop(w: &Workspace, id: &str, dir: &Path) -> Command {
 
 /// Lets no file that the process writes grow over `most` bytes, as on a disk
 /// that is full.
+#[cfg(unix)]
 fn limit_files(command: &mut Command, most: u64) {
     use std::os::unix::process::CommandExt;
     let limit = libc::rlimit {
@@ -95,6 +88,20 @@ fn limit_files(command: &mut Command, most: u64) {
     }
 }
 
+/// What programs need to start on the system at all.
+const SYSTEM: &[&str] = if cfg!(windows) {
+    &[
+        "ComSpec",
+        "SystemDrive",
+        "SystemRoot",
+        "TEMP",
+        "TMP",
+        "windir",
+    ]
+} else {
+    &[]
+};
+
 /// Axio with nothing of the machine that runs the tests, least of all its
 /// agents.
 fn quiet(w: &Workspace, args: &[&str]) -> Command {
@@ -105,6 +112,9 @@ fn quiet(w: &Workspace, args: &[&str]) -> Command {
         .envs(w.home())
         .env("TMPDIR", std::env::temp_dir())
         .env("PATH", w.0.join("bin"));
+    for name in SYSTEM {
+        command.env(name, std::env::var_os(name).unwrap());
+    }
     command
 }
 
@@ -232,10 +242,9 @@ fn a_whole_turn_leaves_exactly_this_record() {
 fn a_whole_turn_of_codex_is_told_in_the_same_words() {
     let w = Workspace::new();
     let mut script = codex::open();
-    let place = w.work().canonicalize().unwrap();
     script.extend([
         codex::command("c", "make tidy", "inProgress"),
-        codex::ask(7, "c", "make tidy", place.to_str().unwrap()),
+        codex::ask(7, "c", "make tidy", "$own/folder"),
         codex::answer(7),
         codex::command("c", "make tidy", "completed"),
         codex::text("m1", "All tidy."),
@@ -244,7 +253,14 @@ fn a_whole_turn_of_codex_is_told_in_the_same_words() {
     let mut turn = launch(&w, "codex", "review", &script);
     let asked = turn.asked(1);
     assert_eq!(asked["action"], "make tidy");
-    assert_eq!(asked["folder"], place.to_str().unwrap());
+    let place = w.work().canonicalize().unwrap();
+    let place = place.to_str().unwrap();
+    // Windows gives it a prefix that no program expects.
+    let place = place.strip_prefix(r"\\?\").unwrap_or(place);
+    assert_eq!(
+        (&asked["folder"], &asked["outside"]),
+        (&json!(place), &json!(false))
+    );
     // Codex says which folder it is and stays in it, so the same command
     // can be allowed again there.
     assert_eq!(
@@ -270,7 +286,10 @@ fn a_whole_turn_of_codex_is_told_in_the_same_words() {
         ]
     );
     assert_eq!(result(&events)["text"], "All tidy.");
-    let answers = heard(&w).into_iter().filter(|it| it["id"] == 7);
+    let heard = heard(&w).into_iter();
+    let mut start = heard.clone().filter(|it| it["method"] == "thread/start");
+    assert_eq!(start.next().unwrap()["params"]["cwd"], place);
+    let answers = heard.filter(|it| it["id"] == 7);
     assert_eq!(
         answers.collect::<Vec<_>>(),
         [json!({"id": 7, "result": {"decision": "accept"}})]
@@ -301,20 +320,30 @@ fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
         turn.errors()
     );
 
-    let folder = w.get("agent/folder");
-    assert_eq!(
-        Path::new(folder.trim_end()),
-        w.work().canonicalize().unwrap()
-    );
+    let folder = PathBuf::from(w.get("agent/folder"));
+    // Windows has a second form of the same path.
+    let folder = if cfg!(windows) {
+        folder.canonicalize().unwrap()
+    } else {
+        folder
+    };
+    assert_eq!(folder, w.work().canonicalize().unwrap());
     let environment = w.get("agent/environment");
     let names = environment.lines().filter_map(|it| it.split_once('='));
     let mut names: Vec<&str> = names.map(|(name, _)| name).collect();
     names.sort_unstable();
-    // The system and the shell script that stands for the program add these.
-    let added = ["OLDPWD", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
+    // The system and the script that stands for the program add these.
+    let added: &[&str] = if cfg!(windows) {
+        // The shell keeps a folder for each drive under a name that begins
+        // with `=`.
+        &["", "PATHEXT", "PROMPT"]
+    } else {
+        &["OLDPWD", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"]
+    };
     names.retain(|name| !added.contains(name));
     let mut given: Vec<&str> = w.home().iter().map(|(name, _)| *name).collect();
     given.extend(["LANG", "MADE_UP_API_KEY", "PATH", "TMPDIR"]);
+    given.extend(SYSTEM);
     given.sort_unstable();
     assert_eq!(names, given);
     assert!(!environment.contains("made-up-key"));

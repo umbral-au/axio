@@ -42,9 +42,7 @@ impl Drop for Window {
 
 /// Starts a window for the turn and waits until it has its place.
 fn window(dir: &Path) -> Window {
-    let mut command = Command::new(std::env::current_exe().unwrap());
-    let name = "agent::turn::alone::a_window";
-    command.args(["--exact", name, "--ignored", "--quiet", "--nocapture"]);
+    let mut command = again("agent::turn::alone::a_window");
     command.env(PLACE, dir).stdout(Stdio::piped());
     let mut window = Window(start(&mut command));
     let mut said = String::new();

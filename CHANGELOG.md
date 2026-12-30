@@ -179,6 +179,11 @@ adds its entry under Unreleased.
   a crash at that moment it can show in Activity as a turn that could not
   start. Axio never sends it again by itself
   ([#249](https://github.com/umbral-au/axio/pull/249)).
+- The prompt box in Desktop stays where it is when a message appears or
+  goes, also in a low window with the terminal open. With an error and a
+  notice at once it moved down a little, and back when one of them went. In
+  a very low window the terminal still gives way
+  ([#276](https://github.com/umbral-au/axio/pull/276)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 

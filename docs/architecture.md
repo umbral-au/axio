@@ -692,12 +692,12 @@ shown, once. Nothing is allowed because time ran out, a window closed or an
 answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
-step asks for the same under a new number or for another reason. In a
-read-only turn the process declines every request itself. Codex gets none,
-as a command that a rule allows runs outside its sandbox. Claude Code has no
-tool then that runs a command or changes a file. That limits what the agent
-is given and is no sandbox, which is why such a turn holds the folder alone
-too.
+step asks for the same under a new number or for another reason. The turn
+goes on after a no, and only a stop ends it. In a read-only turn the process
+declines every request itself. Codex gets none, as a command that a rule
+allows runs outside its sandbox. Claude Code has no tool then that runs a
+command or changes a file. That limits what the agent is given and is no
+sandbox, which is why such a turn holds the folder alone too.
 
 Everything the agent says is cut to a limit, stripped of control characters
 and [filtered](../src/agent/filter.rs) for credentials before it is written.
@@ -730,9 +730,17 @@ that Axio cannot tell. If no program of the agent was started, not even for
 its version, it says so. In the same way a step is told as declined or not
 run only if none of it can have run.
 
+[`axio agents --json`](../src/agents.rs) writes one line for each agent that
+Axio knows: whether it can run, its version, how the user is signed in but
+never as whom, and what to do next. It asks only the programs themselves, in
+the home folder and for at most 10 seconds each, and reads none of their
+files.
+
 The [tests](../tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
-search path that holds nothing else. They run on macOS and Linux.
+search path that holds nothing else. They run on macOS, Linux and Windows,
+except for the few that need something only Unix has, such as a limit for
+the size of a file or a request to stop that a program can ignore.
 
 ## Data flow
 

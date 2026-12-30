@@ -9,12 +9,12 @@ use super::sessions::{chat, here, message, ok, prompt, refused, run, session};
 use super::{Workspace, ask, fixture};
 
 #[cfg(unix)]
+#[path = "agent/list.rs"]
+mod list;
 #[path = "agent/program.rs"]
 mod program;
-#[cfg(unix)]
 #[path = "agent/scripts.rs"]
 mod scripts;
-#[cfg(unix)]
 #[path = "agent/turn.rs"]
 mod turn;
 

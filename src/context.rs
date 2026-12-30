@@ -333,16 +333,20 @@ fn git(snapshot: &Snapshot, workspace: &Path) -> String {
     text
 }
 
-/// A path as people read it: without the prefix Windows adds to a
-/// canonical path, and with control characters escaped.
+/// A path as people read it: in its [`plain`] form, and with control
+/// characters escaped.
 fn shown(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    let text = match text.strip_prefix(r"\\?\") {
+    escaped(&plain(&path.to_string_lossy()))
+}
+
+/// A path as programs write it: without the prefix Windows adds to a
+/// canonical path.
+pub(crate) fn plain(path: &str) -> String {
+    match path.strip_prefix(r"\\?\") {
         Some(rest) if rest.starts_with(r"UNC\") => format!(r"\\{}", &rest[4..]),
         Some(rest) => rest.to_owned(),
-        None => text.into_owned(),
-    };
-    escaped(&text)
+        None => path.to_owned(),
+    }
 }
 
 /// `text` with control characters escaped, so a value stays on its line.
