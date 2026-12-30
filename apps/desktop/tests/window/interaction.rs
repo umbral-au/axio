@@ -126,11 +126,7 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             for _ in 0..3 {
                 down(cx, key, marked);
             }
-            let keystroke = gpui::Keystroke::parse(key).unwrap();
-            let up = PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke });
-            AnyWindowHandle::from(handle)
-                .update(cx, |_, w, cx| w.dispatch_event(up, cx))
-                .unwrap();
+            crate::runner::up(handle, cx, key);
             list_key(handle, cx, "enter");
             let why = format!("a held {key} moved the keyboard, marked {marked}");
             assert_eq!(answered(&mut answer), Some(None), "{why}");
@@ -147,21 +143,35 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         if cx.update(|cx| cx.compositor_name()) != "X11" {
             continue;
         }
-        let answers = vec![("Discard and close", 1)];
-        let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
-        draw(handle, cx);
-        FRONT.set(false);
-        draw(handle, cx);
-        FRONT.set(true);
-        draw(handle, cx);
-        std::thread::sleep(crate::question::READ);
-        for _ in 0..3 {
-            down(cx, key, false);
+        for (split, next) in [(false, false), (true, false), (false, true)] {
+            let answers = vec![("Discard and close", 1)];
+            let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+            draw(handle, cx);
+            FRONT.set(false);
+            draw(handle, cx);
+            FRONT.set(true);
+            draw(handle, cx);
+            std::thread::sleep(crate::question::READ);
+            for _ in 0..3 {
+                // A release can come before each repeat, on its own.
+                if split {
+                    crate::runner::up(handle, cx, key);
+                }
+                down(cx, key, false);
+            }
+            crate::runner::up(handle, cx, key);
+            let why = format!("a {key} held in another window, split {split}, next {next}");
+            if next {
+                // Whoever counted two presses is one ahead of the keyboard.
+                list_key(handle, cx, key);
+                list_key(handle, cx, "enter");
+                assert_eq!(answered(&mut answer), None, "answered at once after {why}");
+                std::thread::sleep(crate::question::READ);
+            }
+            list_key(handle, cx, "enter");
+            let expected = next.then_some(1);
+            assert_eq!(answered(&mut answer), Some(expected), "{why}");
         }
-        crate::runner::up(handle, cx, key);
-        list_key(handle, cx, "enter");
-        let why = format!("a {key} held in another window moved the keyboard");
-        assert_eq!(answered(&mut answer), Some(None), "{why}");
     }
 }
 

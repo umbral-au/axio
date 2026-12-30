@@ -223,6 +223,8 @@ pub struct Shown {
     since: Instant,
     /// The button that approves it takes no press until then.
     pub ready: bool,
+    /// Whether a Tab moved nothing since the keyboard moved last.
+    pub skipped: bool,
 }
 
 impl Shown {
@@ -239,6 +241,7 @@ impl Shown {
                 text,
                 since: at,
                 ready: false,
+                skipped: false,
             });
         }
     }

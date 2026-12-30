@@ -121,6 +121,7 @@ fn prompt(
         cancel,
         pressed: None,
         astray: None,
+        skipped: false,
         scroll: ScrollHandle::new(),
     });
     #[cfg(feature = "navigation-trial")]
@@ -199,6 +200,9 @@ struct Decision {
     pressed: Option<Duration>,
     /// When a key or a press last came in that was not meant for the question.
     astray: Option<Instant>,
+    /// Whether a Tab moved nothing since the keyboard moved last. Somebody who
+    /// counts the presses expects it further on.
+    skipped: bool,
     scroll: ScrollHandle,
 }
 
@@ -464,9 +468,14 @@ impl Render for Decision {
                         e.is_held || question::tab_repeats(cx),
                         view.shown(Instant::now()),
                     ) {
-                        Tab::Moves => view.cycle(key.modifiers.shift, window, cx),
+                        Tab::Moves => {
+                            view.cycle(key.modifiers.shift, window, cx);
+                            if std::mem::take(&mut view.skipped) {
+                                view.astray = Some(Instant::now());
+                            }
+                        }
                         Tab::Astray => view.go_astray(window, cx),
-                        Tab::Nothing => {}
+                        Tab::Nothing => view.skipped = true,
                     }
                     cx.stop_propagation();
                     return;

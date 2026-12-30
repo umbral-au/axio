@@ -3,4 +3,5 @@
   before you left. The keyboard goes back to the button that does nothing.
   An answer takes a key, like a click, once the question has been on screen
   for a moment. On Linux with X11, a Tab that you still hold from another
-  window no longer moves to an answer.
+  window no longer moves to an answer. While a request waits in the chat,
+  a Tab that you hold down moves the keyboard only once.

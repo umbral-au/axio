@@ -680,11 +680,11 @@ impl Render for Axio {
             .on_action(handle!(Reload, Command::Files(files::Command::Reload)))
             .on_action(handle!(FocusChat, Command::Prompt(prompt::Command::Draft)))
             .on_action(handle!(FocusFile, Command::Files(files::Command::Focus)))
-            .on_action(cx.listener(|app, _: &FocusNext, window, cx| {
-                app.act(Command::Step(true), window, cx)
-            }))
+            .on_action(
+                cx.listener(|app, _: &FocusNext, window, cx| app.step_with_tab(true, window, cx)),
+            )
             .on_action(cx.listener(|app, _: &FocusPrevious, window, cx| {
-                app.act(Command::Step(false), window, cx)
+                app.step_with_tab(false, window, cx)
             }))
             .on_action(cx.listener(|app, _: &NextRegion, window, cx| {
                 app.act(Command::Region(true), window, cx)

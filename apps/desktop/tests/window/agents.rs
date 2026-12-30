@@ -490,6 +490,8 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert_eq!(question(handle, cx), first, "a held {key} approved it");
     }
 
+    held_tab(handle, cx).await;
+
     // The next question takes the place of this one during a press.
     press_approve(handle, cx, true, 1);
     let (turn, request) = first.unwrap();
@@ -529,6 +531,44 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ready(handle, cx).await;
     click(cx, 1);
     assert_eq!(question(handle, cx), None, "the click was lost");
+}
+
+// A Tab that is held moves the keyboard once. The step after it could end on
+// another button than the one somebody counted, so the time starts again.
+async fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::runner::{down, up};
+    let focused = |cx: &mut AsyncApp| {
+        draw(handle, cx);
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.focused(cx))
+            .unwrap()
+    };
+    let counts = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.asked.as_ref().is_some_and(|it| it.ready))
+            .unwrap()
+    };
+    ready(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    let before = focused(cx);
+    down(handle, cx, "tab", false);
+    let first = focused(cx);
+    assert_ne!(first, before, "Tab moved nothing");
+    for _ in 0..3 {
+        down(handle, cx, "tab", false);
+    }
+    assert_eq!(focused(cx), first, "a held Tab moved the keyboard");
+    up(handle, cx, "tab");
+    assert!(counts(cx), "the time started again too early");
+    list_key(handle, cx, "tab");
+    assert_ne!(focused(cx), first, "the next Tab was lost");
+    assert!(!counts(cx), "the time did not start again");
+    ready(handle, cx).await;
+    list_key(handle, cx, "tab");
+    draw(handle, cx);
+    assert!(counts(cx), "a Tab alone started the time again");
 }
 
 // A long command and one that runs another open in full, and then ask again.

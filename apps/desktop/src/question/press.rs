@@ -58,6 +58,8 @@ struct Press {
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
+    // When Tab last came up.
+    tab_up: Option<Instant>,
     // Whether the window came back on X11, until it is known that no Tab from
     // before that repeats here.
     tab_back: bool,
@@ -107,7 +109,8 @@ impl Press {
         if name == "tab" {
             let before = self.tab.replace(at);
             let back = std::mem::take(&mut self.tab_back);
-            self.tab_repeats = back || self.still_down(before, at);
+            let soon = self.x11 && just_now(self.tab_up);
+            self.tab_repeats = back || soon || self.still_down(before, at);
         }
         let key = Self::key(name);
         if Self::ends_repeats(name) {
@@ -164,6 +167,7 @@ impl Press {
     fn up(&mut self, name: &str, at: Instant) {
         if name == "tab" {
             self.tab = None;
+            self.tab_up = Some(at);
             self.tab_back = false;
         }
         let Some(key) = Self::key(name) else { return };
@@ -722,6 +726,30 @@ mod tests {
         let mut keys = back(false);
         keys.down("tab", at(100));
         assert!(!keys.tab_repeats, "lost where repeats are marked");
+    }
+
+    /// Quick releases can come between the repeats, and each in a batch of its
+    /// own.
+    #[test]
+    fn a_tab_right_after_its_release_only_repeats() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        for (gap, back) in [(0, true), (20, true), (0, false), (99, false)] {
+            let mut keys = x11();
+            if back {
+                keys.comes_back(at(0));
+            } else {
+                keys.down("tab", at(0));
+            }
+            for ms in [500, 630, 760] {
+                keys.up("tab", at(ms));
+                keys.down("tab", at(ms + gap));
+                assert!(keys.tab_repeats, "it moved after {gap} ms, back: {back}");
+            }
+            keys.up("tab", at(900));
+            keys.down("tab", at(1000));
+            assert!(!keys.tab_repeats, "lost after {gap} ms, back: {back}");
+        }
     }
 
     #[test]
