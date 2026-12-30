@@ -2,9 +2,9 @@
 //! order, so Tab cannot leave a pending decision and reach a control behind it.
 use super::{FocusNext, FocusPrevious, question, theme::*};
 use gpui::{
-    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke, Pixels,
-    PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
-    ScrollHandle, Window, div, prelude::*, px, rgba,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke,
+    MouseButton, MouseDownEvent, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse,
+    Render, RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
 };
 use std::time::{Duration, Instant};
 
@@ -85,7 +85,8 @@ fn prompt(
             .map(|b| (b.label().clone(), cx.focus_handle()))
             .collect(),
         cancel,
-        typed: None,
+        pressed: None,
+        astray: None,
         scroll: ScrollHandle::new(),
     });
     #[cfg(axio_appkit)]
@@ -121,8 +122,11 @@ struct Decision {
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
     cancel: usize,
-    /// When a letter last came in from somebody who still writes elsewhere.
-    typed: Option<Instant>,
+    /// How long the question had been there when the mouse last went down on an
+    /// answer.
+    pressed: Option<Duration>,
+    /// When a key or a press last came in that was not meant for the question.
+    astray: Option<Instant>,
     scroll: ScrollHandle,
 }
 
@@ -135,6 +139,27 @@ impl Focusable for Decision {
 }
 
 impl Decision {
+    // The mouse went down on an answer. That would take the keyboard along, and
+    // the next Return would give the answer that the click did not.
+    fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.prevent_default();
+        let shown = self.since.elapsed();
+        let left = event.button == MouseButton::Left;
+        if left {
+            self.pressed = Some(shown);
+        }
+        if !left || event.click_count > 1 || shown < question::READ {
+            self.go_astray(window, cx);
+        }
+    }
+
+    // The keyboard goes back to the button that does nothing, and keys that come
+    // right after are not meant for the question either.
+    fn go_astray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.astray = Some(Instant::now());
+        window.focus(&self.buttons[self.cancel].1, cx);
+    }
+
     fn cycle(&self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.buttons.len();
         let current = self
@@ -243,15 +268,22 @@ impl Render for Decision {
                     .px(px(12.))
                     .py(px(7.))
                     .child(label.clone())
+                    .when(index != self.cancel, |button| {
+                        button.on_any_mouse_down(cx.listener(|view, event, window, cx| {
+                            view.press(event, window, cx);
+                        }))
+                    })
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
                         // A key held since before the button had the keyboard
                         // was not meant for it.
                         let held = event.is_keyboard() && !question::tapped(cx);
-                        let meant = meant(event, view.since.elapsed());
+                        // A press counts from when it went down.
+                        let shown = view.pressed.take();
+                        let meant = meant(event, shown.unwrap_or_else(|| view.since.elapsed()));
                         // The space between two words is no answer either.
-                        let typing = event.is_keyboard()
-                            && view.typed.is_some_and(|at| at.elapsed() < question::READ);
-                        if !typing && (index == view.cancel || (meant && !held)) {
+                        let astray = event.is_keyboard()
+                            && view.astray.is_some_and(|at| at.elapsed() < question::READ);
+                        if !astray && (index == view.cancel || (meant && !held)) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -325,8 +357,7 @@ impl Render for Decision {
                 if writes(key) {
                     // A question can open after a look at the disk, in the middle
                     // of a word. A Tab from there chose no button.
-                    view.typed = Some(Instant::now());
-                    window.focus(&view.buttons[view.cancel].1, cx);
+                    view.go_astray(window, cx);
                     cx.stop_propagation();
                     return;
                 }

@@ -90,7 +90,56 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
     }
     typing(handle, cx);
+    hasty(handle, cx);
     eprintln!("Keyboard decisions passed.");
+}
+
+// A press that begins too soon, or the second of two, leaves nothing behind: no
+// answer, and the keyboard is on the button that does nothing.
+fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let ask = |cx: &mut AsyncApp| {
+        let detail = "Its edits are lost.";
+        let answers = vec![("Discard and close", 1)];
+        let answer = question(handle, cx, "Keep open", "Close it?", detail, answers);
+        draw(handle, cx);
+        (answer, BUTTONS.take()[1].center())
+    };
+    let read = || std::thread::sleep(crate::question::READ);
+    for (tab, clicks) in [(false, 1), (true, 1), (false, 2)] {
+        let (mut answer, discard) = ask(cx);
+        if tab {
+            list_key(handle, cx, "tab");
+        }
+        if clicks == 2 {
+            read();
+        }
+        click(handle, cx, discard, clicks);
+        assert!(answered(&mut answer).is_none(), "a hasty click answered");
+        // Nor does a key that follows it press what it had refused.
+        for key in ["enter", "space"] {
+            list_key(handle, cx, key);
+            let why = format!("{key} answered after {clicks} clicks, tab {tab}");
+            assert_eq!(answered(&mut answer), None, "{why}");
+        }
+        read();
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(None), "the keyboard moved");
+    }
+    let (mut answer, discard) = ask(cx);
+    mouse(handle, cx, discard, true, 1);
+    read();
+    mouse(handle, cx, discard, false, 1);
+    draw(handle, cx);
+    let early = answered(&mut answer);
+    assert!(early.is_none(), "a press from before its time answered");
+    click(handle, cx, discard, 1);
+    assert_eq!(answered(&mut answer), Some(Some(1)));
+    // The button that does nothing need not wait.
+    let (mut answer, _) = ask(cx);
+    draw(handle, cx);
+    let keep = BUTTONS.take()[0].center();
+    click(handle, cx, keep, 1);
+    assert_eq!(answered(&mut answer), Some(None));
 }
 
 // A question that opens in the middle of a sentence is not answered by it.
@@ -606,6 +655,16 @@ pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
 /// Presses or lets go of the button that approves the question on screen.
 pub fn press_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool, count: usize) {
     let position = REVIEW.with_borrow(|items| items.last().unwrap().center());
+    mouse(handle, cx, position, down, count);
+}
+
+fn mouse(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    position: gpui::Point<Pixels>,
+    down: bool,
+    count: usize,
+) {
     let event = if down {
         gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
             position,
