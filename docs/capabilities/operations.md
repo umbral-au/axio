@@ -55,12 +55,13 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 - **Behaviour.** PRs run on Linux and Windows, which are required. The
   engine's checks and Desktop's each run when it, its checks or a file
   that both read changes. macOS runs for sign-in and keys, processes, the
-  release and changed lines that a Mac builds or runs in its own way.
+  release, manifests and files with code for the Mac, except tests.
   Desktop's second variant and the voice trial run for voice code, and all
   of them for unknown paths and the label `full`. Linux alone checks
-  documentation-only changes, including privacy and public guide tests. One job, `gate`, reports on every PR.
-  Each merge to main and the daily run check everything. Rehearsal and
-  release require the engine and Desktop on all three platforms.
+  documentation-only changes, including privacy and public guide tests.
+  One job, `gate`, reports on every PR. Each merge to main and the daily
+  run check everything. Rehearsal and release require the engine and
+  Desktop on all three platforms.
 - **Scope.** Routine CI. Benchmarks are separate (OPS-019).
 - **Depends on.** —
 - **Acceptance.**
@@ -86,18 +87,16 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
       it names the checks to read before the merge.
   12. The lists of engine files that Desktop reads and of voice code match
       the code.
-  13. A pull request asks for a Mac if a changed line, before or after the
-      change, is built only there, or if the lines cannot be read. A file
-      that deletes, starts or ends something is on a list that says when
-      the Mac checks it.
+  13. A pull request asks for a Mac if a changed file, before or after the
+      change, has code for it. A file that deletes, starts or ends
+      something is on a list that says when the Mac checks it.
 - **Verification.** Workflow tests and hosted runs.
 - **Stage.** 03 · **Status.** Implemented. `.github/ci/verify.py` runs
   locked Clippy and workspace tests, offline script tests and the
   temporary directory check. Linux runs formatting once. In
   `.github/ci/`, `test_changes.py` covers Git classification, fallback,
   the summary, the files that both parts read and voice code.
-  `test_mac.py` covers the lines that need a Mac, and `test_sources.py`
-  finds risky code that no list names. `test_gate.py`
+  `test_sources.py` finds risky code that no list names. `test_gate.py`
   covers the gate, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,

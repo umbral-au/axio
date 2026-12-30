@@ -235,7 +235,7 @@ Linux checks repository privacy and the CI scripts on every PR.
 | The engine: anything outside `desktop/` | The engine's checks on Linux and Windows |
 | Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
 | An engine file that Desktop compiles or reads | Both |
-| Sign-in and keys, starting and stopping processes, the release, or a line of code for the Mac | The same on a Mac too |
+| Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, or a file with code for the Mac | The same on a Mac too |
 | Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
@@ -252,15 +252,13 @@ classification itself failed. Read `gate` first: it names every job at
 fault. It does not wait for a Mac. If the change needs one, a notice names
 the checks to read before the merge.
 
-A change needs a Mac before the merge only if a Mac does something in its
-own way there. Some paths always count: sign-in and keys, processes and the
-release. Elsewhere [`mac.py`](.github/ci/mac.py) reads the changed lines.
-It looks for code that only a Mac builds or that a condition for the Mac
-sets apart, statements that start or end a program, outside packages, and
-parts of scripts and workflows for a Mac. Everything else runs on the Mac
-after the merge, also approvals and deleting. It cannot see shared code
-that behaves differently there, such as timing or the size of a window. If
-you expect that, add the label `full`.
+A change needs a Mac before the merge only where a Mac may do something in
+its own way: sign-in and keys, processes, the release, manifests and
+lockfiles, and files with code for the Mac. Tests do not count. Everything
+else runs on the Mac after the merge, also approvals and deleting, and the
+summary says when to read that run. If you expect a difference in shared
+code, such as timing or the size of a window, or change a workflow's job on
+the Mac, add the label `full`.
 
 Three tests keep the lists complete. [One](.github/ci/test_sources.py) fails
 when code that deletes, overwrites, renames, starts or ends something is
@@ -484,9 +482,10 @@ to authentication, data access, workflow permissions or publishing.
    the merge. Rerun interrupted required jobs manually.
 3. Squash with the reviewed title. Confirm the resulting tree on
    `main` before removing the temporary branch.
-4. Read the run after the merge, also on the Mac, which most changes meet
+4. Read the run after the merge, also on the Mac, which many changes meet
    there for the first time. If it is red, repair `main` or take the
-   change back before the next merge.
+   change back before merging more into that area. A red Mac on `main`
+   stops merges of Desktop changes until it is repaired.
 
 The `main` ruleset requires a pull request, Linux and Windows checks
 and squash merging. `gate` joins them once hosted runs have proven it.

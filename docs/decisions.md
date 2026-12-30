@@ -700,20 +700,21 @@ run and about macOS. Linux and Windows stay the required checks, and
   and does not wait for them. Whoever merges a change that needs a Mac
   reads its engine and app tests first, or the same checks run on another
   Mac at the same commit. A release needs all of them.
-- **The Mac before a merge.** Only where a Mac does something in its own
-  way: sign-in and keys, processes, the release, changed lines that only a
-  Mac builds or that start or end a program, outside packages, and any path
-  on no list. Whole files used to count, and approvals, deleting and all
-  workflows. That asked for a Mac in 52 of the last 60 merges, and the
-  lines ask in 42 of them. Since 20 December this would have let no fault
+- **The Mac before a merge.** Only where a Mac may do something in its own
+  way: sign-in and keys, processes, the release, manifests and lockfiles,
+  files with code for the Mac, and any path on no list. Tests do not count.
+  Approvals, deleting and ordinary workflows wait for the run after the
+  merge. That asks for a Mac in 43 of 60 merges instead of 52, and in 14 of
+  the newest 26 instead of 20. Since 20 December it would have let no fault
   of the app through, only one trial that failed by its own timing. The
   label `full` adds everything. No label removes a check. Someone can also
   run the same checks on a Mac at the same commit and say so in the pull
   request. The window trials on the Mac may come after the merge.
 - **Risk that stays.** A fault that only a Mac shows can reach `main` with
   an ordinary change, such as another timing or text size in shared code.
-  The run after the merge finds it, and repairing `main` comes before the
-  next merge. A release cannot be drafted with it.
+  The run after the merge finds it, and repairing `main` comes before other
+  work. A red Mac there stops merges of Desktop changes until it is
+  repaired. A release cannot be drafted with it.
   The same holds for a fault that only the second variant shows, and for an
   engine change that breaks Desktop's window trials, which run the engine
   as a program.

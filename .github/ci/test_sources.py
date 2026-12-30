@@ -157,9 +157,9 @@ class SourceTests(unittest.TestCase):
     def test_risky_code_is_on_the_risky_list(self):
         files = repository()
         self.assertGreater(len(sources.calls(files)), 30)
-        self.assertEqual(unlisted(files), [], "Add each file to RISKY in changes.py if a Mac does it in "
-                                      "its own way, to LATER if not, or to EXCEPTIONS here with "
-                                      "the reason why it is not risky.")
+        self.assertEqual(unlisted(files), [], "Add each file to RISKY in changes.py if a Mac does "
+                                              "it in its own way, to LATER if not, or to EXCEPTIONS "
+                                              "here with the reason why it is not risky.")
 
     def test_a_risky_file_on_no_list_is_noticed(self):
         for call in ("fs::remove_file(path)", "Command::new(git)", "child.kill()"):
@@ -167,12 +167,6 @@ class SourceTests(unittest.TestCase):
                 text = f"fn f() {{ {call} }}"
                 self.assertEqual(len(unlisted({"src/new_tide.rs": text})), 1)
                 self.assertEqual(unlisted({"src/sessions.rs": text, "src/interrupt.rs": text}), [])
-
-    def test_both_kinds_of_calls_are_found(self):
-        self.assertTrue(sources.STARTS.search("child.kill()"))
-        self.assertFalse(sources.STARTS.search("fs::remove_file(path)"))
-        self.assertTrue(sources.DELETES.search("fs::remove_file(path)"))
-        self.assertFalse(sources.DELETES.search("child.kill()"))
 
     def test_no_exception_is_out_of_date(self):
         found = sources.calls(repository())

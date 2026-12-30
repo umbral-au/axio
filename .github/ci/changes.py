@@ -3,18 +3,16 @@
 `classify` runs before the check jobs. It compares the pull request's
 merge commit with its first parent, the base, in Git. `areas` answers
 whether the added, modified and deleted files need the engine's checks,
-Desktop's and Desktop's second variant. For the rest, Linux checks privacy
-and the CI scripts and confirms in Git that the engine did not change. A
-Mac is asked for only if the changed lines need one, which `mac.py` finds,
-or the file always does. Any doubt and the label `full` run everything. A
-merge to main and the daily run always check everything.
+Desktop's, Desktop's second variant and a Mac. For the rest, Linux checks
+privacy and the CI scripts and confirms in Git that the engine did not
+change. Any doubt and the label `full` run everything. A merge to main and
+the daily run always check everything.
 
 Documentation is regular Markdown that no skipped step reads.
 The public guide checks run in the privacy step even on docs-only PRs.
 `markdown_reads` guards against reads outside that step.
 """
 
-import functools
 import json
 import os
 import re
@@ -22,8 +20,6 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
-
-import mac
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -95,9 +91,9 @@ RISKY = {
     ),
 }
 # A fault here can cost someone their files or say, but a Mac does nothing in
-# its own way unless a changed line shows it. So the Mac checks these after the
-# merge. test_sources.py finds files that belong in one of the two lists and
-# are in none.
+# its own way unless the file has code for it. So the Mac checks these after
+# the merge. test_sources.py finds files that belong in one of the two lists
+# and are in none.
 LATER = {
     "approvals and questions": (
         "crates/axio-core/src/permission.rs", "crates/axio-core/src/step.rs",
@@ -124,9 +120,11 @@ LATER = {
         "desktop/src/work", "src/agent", "src/runs.rs",
     ),
 }
-# Only a Mac reads these.
+# Code that only a Mac builds, or builds differently.
 MAC_SUFFIXES = {".entitlements", ".h", ".m", ".plist", ".swift"}
-# Their lines tell whether a Mac is needed, even where the path is unknown.
+MAC_SOURCE = (r'target_os *= *"macos"|target_vendor *= *"apple"|axio_app(kit|le_voice)'
+              r'|extern "C" \{')
+# These choose what gets built, so they need a Mac too.
 MANIFESTS = {"Cargo.lock", "Cargo.toml"}
 # Everything else, such as a manifest, a lockfile or a new folder, is unknown.
 KNOWN = (".github/", "AGENTS.md", "crates/", "desktop/Nocturne/", "desktop/dictation/src/",
@@ -138,7 +136,6 @@ FULL = "full"
 # Lists longer than this end with a count, to keep the summary small.
 LISTED = 300
 
-HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 MARKDOWN = re.compile(r"\.md\b", re.IGNORECASE)
 INCLUDE = re.compile(r"\b(include(?:_str|_bytes)?)\s*!\s*[(\[{]")
 # The classifier and the tests that give it file names name Markdown files
@@ -206,20 +203,21 @@ def needs_full_ci(changes):
     return None
 
 
-def areas(changes, mac_line, labels):
-    """Why these changes need each of ANSWERS. None is no need.
+def is_test(path):
+    source = PurePosixPath(path)
+    return source.name == "tests.rs" or source.name.startswith("test_") or "tests" in source.parts
 
-    `mac_line` is the reason why a changed line needs a Mac, or None.
-    """
+
+def areas(changes, mac_sources, labels):
+    """Why these changes need each of ANSWERS. None is no need."""
     needed = dict.fromkeys(ANSWERS)
 
     def need(name, reason):
         needed[name] = needed[name] or reason
 
-    def need_all(reason, but=()):
+    def need_all(reason):
         for name in needed:
-            if name not in but:
-                need(name, reason)
+            need(name, reason)
 
     if FULL in labels:
         need_all(f"The label `{FULL}` asks for every check.")
@@ -238,14 +236,15 @@ def areas(changes, mac_line, labels):
         if path.startswith(VARIANTS):
             need("variants", f"`{path}` has or builds voice code.")
         for area, starts in RISKY.items():
-            if path.startswith(starts) and not mac.is_test(path):
+            if path.startswith(starts) and not is_test(path):
                 need("mac", f"`{path}` belongs to {area}.")
-        if PurePosixPath(path).suffix in MAC_SUFFIXES:
-            need("mac", f"`{path}` is for the Mac.")
+        source = PurePosixPath(path)
+        if source.suffix in MAC_SUFFIXES or path in mac_sources and not is_test(path):
+            need("mac", f"`{path}` has code for the Mac.")
+        if source.name in MANIFESTS:
+            need("mac", f"`{path}` chooses what gets built.")
         if not path.startswith(KNOWN):
-            manifest = PurePosixPath(path).name in MANIFESTS
-            need_all(f"`{path}` can affect anything.", but=("mac",) if manifest else ())
-    need("mac", mac_line)
+            need_all(f"`{path}` can affect anything.")
     return needed
 
 
@@ -271,37 +270,25 @@ def changed(base, cwd):
     return parse(git(cwd, "diff-tree", "-r", "-z", "--no-renames", base, "HEAD"))
 
 
-def mac_line(changes, base, cwd):
-    """Why a changed line, before or after the change, needs a Mac. None is no need."""
-    @functools.cache
-    def read(commit, path):
-        run = subprocess.run(["git", "cat-file", "blob", f"{commit}:{path}"], cwd=cwd,
-                             capture_output=True)
-        return None if run.returncode else run.stdout.decode("utf-8", "replace")
-
-    for change in changes:
-        path = change.path
-        if PurePosixPath(path).suffix not in mac.READ:
-            continue
-        # Each file on its own, so that no name in the output needs reading.
-        diff = git(cwd, "diff", "--unified=0", "--text", "--no-renames", "--no-ext-diff",
-                   "--no-textconv", "--no-color", base, "HEAD", "--", f":(literal){path}")
-        hunks = HUNK.findall(diff.decode("utf-8", "replace"))
-        for commit, start, count in ((base, 0, 1), ("HEAD", 2, 3)):
-            lines = {line for hunk in hunks for line in range(
-                int(hunk[start]), int(hunk[start]) + int(hunk[count] or 1))}
-            reason = lines and mac.reason(path, read(commit, path), lines,
-                                          functools.partial(read, commit))
-            if reason:
-                return reason
-    return None
+def mac_sources(base, cwd):
+    """The Rust files and manifests with code for the Mac, before or after the change."""
+    found = set()
+    for commit in (base, "HEAD"):
+        run = subprocess.run(["git", "grep", "-lzE", "-e", MAC_SOURCE, commit, "--",
+                              "*.rs", "*.toml"], cwd=cwd, capture_output=True)
+        # Git reports 1 when no file matches.
+        if run.returncode > 1:
+            run.check_returncode()
+        listed = run.stdout.decode("utf-8", "surrogateescape").split("\0")
+        found |= {name.removeprefix(f"{commit}:") for name in listed if name}
+    return found
 
 
 def later(changes):
     """The first risky file that a Mac checks only after the merge, with its area."""
     for change in changes:
         for area, starts in LATER.items():
-            if change.path.startswith(starts) and not mac.is_test(change.path):
+            if change.path.startswith(starts) and not is_test(change.path):
                 return f"`{change.path}` belongs to {area}, so read that run on the Mac."
     return ""
 
@@ -359,7 +346,7 @@ def classify(env, cwd=ROOT):
         event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         labels = [label["name"] for label in event["pull_request"]["labels"]]
         found = changed(base, cwd)
-        needed = areas(found, mac_line(found, base, cwd), labels)
+        needed = areas(found, mac_sources(base, cwd), labels)
     except Exception as error:
         reason = str(error)
         if not isinstance(error, Unsure):
@@ -418,7 +405,7 @@ def report(env, cwd=ROOT):
     try:
         base = merge_base(env, cwd)
         changes = changed(base, cwd)
-        reason = areas(changes, None, ())["engine"]
+        reason = areas(changes, set(), ())["engine"]
     except Exception as error:
         base, reason = None, f"Could not confirm that the engine did not change: {error}"
     if reason is not None:

@@ -19,33 +19,29 @@ IGNORED = re.compile(
 TEST_ONLY = re.compile(r"#\[cfg\((?:test|all\(test\b[^\]]*)\)\]")
 ATTRIBUTE = re.compile(r"\s*#\[[^\]]*\]")
 MODULE = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
-# A method such as `editor.kill(range)` is not one of these functions, and
-# neither is the line that defines one.
-FUNCTION = r"(?<![.\w])(?<!fn )(?:"
-STARTS = re.compile(
+CALLS = re.compile(
+    # A method such as `editor.kill(range)` is not one of these functions, and
+    # neither is the line that defines one.
+    r"(?<![.\w])(?<!fn )(?:"
     # Rust's own names, then those of Unix and Windows.
-    FUNCTION + r"Command::new|process::run"
-    r"|fork|forkpty|execv\w*|posix_spawnp?|kill|killpg"
-    r"|(?:CreateProcess|ShellExecute)\w*|TerminateProcess|TerminateJobObject"
+    r"remove_file|remove_dir|remove_dir_all|rename|Command::new|process::run"
+    r"|fork|forkpty|execv\w*|posix_spawnp?|kill|killpg|unlink|unlinkat|rmdir"
+    r"|renameat|renameat2|renamex_np|renameatx_np"
+    # These empty a file that exists.
+    r"|fs::write|File::create|ftruncate"
+    r"|(?:DeleteFile|RemoveDirectory|MoveFile|ReplaceFile|CreateProcess|ShellExecute)\w*"
+    r"|TerminateProcess|TerminateJobObject"
     r")\s*\("
+    # Text has a `truncate` too, but takes a length.
+    r"|\.truncate\s*\(\s*true\b|\.set_len\s*\("
     # A child process that another function prepared.
     r"|\.(?:spawn|exec|kill)\s*\(\s*\)"
     # The runtime's own ways to start one.
     r"|\.(?:run_process|run_process_keeping|watch_process|start_process|run_child)\s*\(")
-DELETES = re.compile(
-    FUNCTION + r"remove_file|remove_dir|remove_dir_all|rename|unlink|unlinkat|rmdir"
-    r"|renameat|renameat2|renamex_np|renameatx_np"
-    r"|(?:DeleteFile|RemoveDirectory|MoveFile|ReplaceFile)\w*"
-    # These empty a file that exists.
-    r"|fs::write|File::create|ftruncate"
-    r")\s*\("
-    # Text has a `truncate` too, but takes a length.
-    r"|\.truncate\s*\(\s*true\b|\.set_len\s*\(")
-CALLS = re.compile(f"{STARTS.pattern}|{DELETES.pattern}")
 
 
-def item_end(code, start):
-    """Where the item or statement at `start` ends. In doubt too early, never too late."""
+def test_only_end(code, start):
+    """Where the item behind a test-only attribute ends. In doubt too early, never too late."""
     while attribute := ATTRIBUTE.match(code, start):
         start = attribute.end()
     depth = 0
@@ -76,7 +72,7 @@ def without_tests(path, text):
             start = attribute.end()
         if module := MODULE.match(code, start):
             modules.append(str(home / module[1]))
-        end = item_end(code, found.end())
+        end = test_only_end(code, found.end())
         code = code[:found.start()] + "\n" * code.count("\n", found.start(), end) + code[end:]
     return code, modules
 
