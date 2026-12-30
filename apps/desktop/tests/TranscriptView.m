@@ -160,6 +160,29 @@ int main(void) {
         show(view, "chat 1 3", growing);
         expect(top(view) == reading, "the view moved while the growing block was being read");
 
+        axio_transcript_latest(view);
+        CGFloat held = top(view);
+        NSRange words = [text.string rangeOfString:@"Sentence 119"];
+        text.pressed = YES;
+        [paragraph appendString:[@"" stringByPaddingToLength:200 withString:@" more" startingAtIndex:0]];
+        growing[2] = block(@"p", @[run(paragraph, 0, nil)], nil);
+        show(view, "chat 1 3", growing);
+        expect(top(view) == held && !axio_transcript_following(view), "followed before the drag began");
+        text.selectedRange = words;
+        text.pressed = NO;
+        [paragraph appendString:[@"" stringByPaddingToLength:1500 withString:@" more" startingAtIndex:0]];
+        growing[2] = block(@"p", @[run(paragraph, 0, nil)], nil);
+        show(view, "chat 1 3", growing);
+        expect(top(view) == held && NSEqualRanges(text.selectedRange, words),
+            "streaming moved the view or lost a selection in the growing paragraph");
+        text.selectedRange = NSMakeRange(words.location, 0);
+        [paragraph appendString:@" Following again."];
+        growing[2] = block(@"p", @[run(paragraph, 0, nil)], nil);
+        show(view, "chat 1 3", growing);
+        expect(top(view) > held && [text atEnd], "clearing the selection did not resume following");
+        [text scrollPoint:NSMakePoint(0, top(view)-4)];
+        expect(!axio_transcript_following(view), "even a short scroll up stops following");
+
         text.searching=YES;
         size_t current=0;
         expect(axio_find(view,"Sentence 119",12,0,&current,(AxioMatch){0})==1, "last sentence not found");
