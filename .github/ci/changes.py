@@ -1,12 +1,12 @@
 """Decide what a pull request can break, and so what it runs.
 
 `classify` runs before the check jobs. It compares the pull request's
-merge commit with its first parent, the base, in Git. When every added,
-modified or deleted file is documentation, Linux checks privacy and the
-CI scripts and confirms the diff again. Other changes run the engine's
-checks on Linux and Windows. `areas` adds Desktop and the Mac for what
-needs them. Any doubt and the label `full` run everything. A merge to
-main and the daily run always check everything.
+merge commit with its first parent, the base, in Git. `areas` answers
+whether the added, modified and deleted files need the engine's checks,
+Desktop's, Desktop's second variant and a Mac. For the rest, Linux checks privacy and the CI
+scripts and confirms in Git that the engine did not change. Any doubt and
+the label `full` run everything. A merge to main and the daily run always
+check everything.
 
 Documentation is regular Markdown that no skipped step reads.
 The public guide checks run in the privacy step even on docs-only PRs.
@@ -44,9 +44,30 @@ READ_FOLDERS = {".github", "benches", "crates", "examples", "scripts", "src", "t
 # Axio reads these instruction files from the folder it works in.
 INSTRUCTIONS = "agents.md"
 
+# What classify answers, each with true or false.
+ANSWERS = ("engine", "desktop", "variants", "mac")
 # These build, run or judge the Desktop checks.
-DESKTOP = ("desktop/", ".github/workflows/ci.yml", ".github/workflows/desktop.yml",
-           ".github/workflows/full.yml", ".github/ci/linux_packages.sh", ".github/ci/verdict.py")
+DESKTOP = ("desktop/", ".github/workflows/desktop.yml", ".github/ci/linux_packages.sh",
+           ".github/ci/verdict.py")
+# Desktop compiles or reads these files of the engine. test_changes.py compares
+# this list with the paths in desktop/. The window trials also run the engine as
+# a program, so what only they would notice shows after the merge.
+SHARED = ("crates/axio-runtime/src/provider/chatgpt/mod.rs", "scripts/notices.py",
+          "src/ask/review_text.rs", "src/auth.rs", "src/main.rs", "src/provider.rs",
+          "src/redact/token.rs", "src/speech_model.rs")
+# Desktop has a second variant with local voice, and a voice trial. Ordinary
+# changes wait for the merge to see them. Voice code and what builds or runs
+# the variant do not, and neither do unknown paths such as desktop/check.sh.
+# test_changes.py finds voice code that is missing.
+VARIANTS = (".github/ci/linux_packages.sh", ".github/workflows/desktop.yml",
+            "desktop/dictation/", "desktop/src/Conversation.swift",
+            "desktop/src/LocalSpeech.swift", "desktop/src/conversation.rs",
+            "desktop/src/dictate.rs", "desktop/src/dictation_key.rs",
+            "desktop/src/drafts/speech.rs", "desktop/src/local/", "desktop/src/speech.rs",
+            "desktop/src/speech_model.rs", "desktop/src/ui/conversation.rs",
+            "desktop/src/ui/dictation.rs", "desktop/src/voice.rs", "desktop/src/writing.rs",
+            "desktop/tests/ConversationTrial.swift", "desktop/tests/SpeechTrial.swift",
+            "desktop/tests/window/dictation.rs")
 # A fault here can cost someone their files, keys or say, so it also needs a
 # Mac before the merge. A path covers everything that starts with it.
 # test_sources.py finds files that belong here and are missing.
@@ -171,29 +192,39 @@ def needs_full_ci(changes):
 
 
 def areas(changes, mac_sources, labels):
-    """Why these changes also need Desktop or a Mac, each None when they do not."""
-    needed = dict(desktop=None, mac=None)
+    """Why these changes need each of ANSWERS. None is no need."""
+    needed = dict.fromkeys(ANSWERS)
 
     def need(name, reason):
         needed[name] = needed[name] or reason
 
+    def need_all(reason):
+        for name in needed:
+            need(name, reason)
+
     if FULL in labels:
-        need("desktop", f"The label `{FULL}` asks for every check.")
-        need("mac", f"The label `{FULL}` asks for every check.")
+        need_all(f"The label `{FULL}` asks for every check.")
+    if not changes:
+        need_all("No files changed.")
     for change in changes:
         path = change.path
         if refusal(change) is None:
             continue  # Nothing reads documentation.
+        if not path.startswith("desktop/"):
+            need("engine", f"`{path}` is part of the engine or its checks.")
         if path.startswith(DESKTOP):
             need("desktop", f"`{path}` is part of Desktop or its checks.")
+        if path in SHARED:
+            need("desktop", f"Desktop reads `{path}`.")
+        if path.startswith(VARIANTS):
+            need("variants", f"`{path}` has or builds voice code.")
         for area, starts in RISKY.items():
             if path.startswith(starts):
                 need("mac", f"`{path}` belongs to {area}.")
         if path in mac_sources or PurePosixPath(path).suffix in MAC_SUFFIXES:
             need("mac", f"`{path}` has code for the Mac.")
         if not path.startswith(KNOWN):
-            need("desktop", f"`{path}` is not on any list.")
-            need("mac", f"`{path}` is not on any list.")
+            need_all(f"`{path}` can affect anything.")
     return needed
 
 
@@ -204,7 +235,7 @@ def git(cwd, *args):
 def merge_base(env, cwd):
     """The base: the first parent of the pull request's merge commit."""
     if env.get("GITHUB_EVENT_NAME") != "pull_request":
-        raise Unsure("Only a pull request can take the documentation-only path.")
+        raise Unsure("Only a pull request can leave out checks.")
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     head = event["pull_request"]["head"]["sha"]
     commits = git(cwd, "rev-list", "--parents", "-n", "1", "HEAD").decode().split()
@@ -283,38 +314,33 @@ def classify(env, cwd=ROOT):
     """Tell the check jobs what this pull request needs. Never fails."""
     try:
         base = merge_base(env, cwd)
-        found = changed(base, cwd)
-        reason = needs_full_ci(found)
         event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         labels = [label["name"] for label in event["pull_request"]["labels"]]
-        needed = areas(found, mac_sources(base, cwd), labels)
-        if not found:
-            needed = dict.fromkeys(needed, reason)
-        if FULL in labels:
-            reason = f"The label `{FULL}` asks for every check."
+        needed = areas(changed(base, cwd), mac_sources(base, cwd), labels)
     except Exception as error:
         reason = str(error)
         if not isinstance(error, Unsure):
             reason = f"Could not classify the change: {error}"
             print(f"::warning::{reason}")
-        needed = dict(desktop=reason, mac=reason)
-    if reason is None:
+        needed = dict.fromkeys(ANSWERS, reason)
+    if not any(needed.values()):
         summary = (
             "### Documentation-only change\n\nEvery changed file is documentation, so Linux "
             "will check privacy and the CI scripts.\n"
         )
     else:
         summary = (
-            f"### Full CI\n\n{reason} Linux and Windows check the engine in full.\n\n"
+            "### What this change needs\n\n"
+            f"- **Engine:** {needed['engine'] or 'not needed.'}\n"
             f"- **Desktop:** {needed['desktop'] or 'not needed.'}\n"
+            f"- **Its second variant and voice trial:** {needed['variants'] or 'not needed.'}\n"
             f"- **Mac:** {needed['mac'] or 'not needed.'}\n\n"
             "Everything runs after the merge.\n"
         )
     print(summary)
     append(env, "GITHUB_STEP_SUMMARY", summary)
     append(env, "GITHUB_OUTPUT", "".join(
-        f"{name}={'true' if wanted else 'false'}\n"
-        for name, wanted in (("docs", reason is None), *needed.items())))
+        f"{name}={'true' if wanted else 'false'}\n" for name, wanted in needed.items()))
 
 
 def cell(path):
@@ -325,10 +351,14 @@ def cell(path):
 
 def render(env, base, changes):
     outcome = env.get("PRIVACY") or "not run"
+    if needs_full_ci(changes) is None:
+        kind, reason = "Documentation", "on this documentation change"
+    else:
+        kind, reason = "Desktop", "of the engine, which did not change"
     lines = [
-        "### Documentation-only change · check (ubuntu-latest)", "",
+        f"### {kind}-only change · check (ubuntu-latest)", "",
         f"Privacy and CI script tests ran on Linux ({outcome}). "
-        "Skipped formatting, lint and workspace tests on this documentation change. "
+        f"Skipped formatting, lint and workspace tests {reason}. "
         "Everything runs on all three platforms after the merge.", "",
     ]
     lines += [f"Changed files, compared with the base `{base[:12]}`:", "",
@@ -340,16 +370,16 @@ def render(env, base, changes):
 
 
 def report(env, cwd=ROOT):
-    """Say what a documentation-only check job skipped. Fails on any doubt."""
+    """Say what the check job skipped, since the engine did not change. Fails on any doubt."""
     try:
         base = merge_base(env, cwd)
         changes = changed(base, cwd)
-        reason = needs_full_ci(changes)
+        reason = areas(changes, set(), ())["engine"]
     except Exception as error:
-        base, reason = None, f"Could not confirm the change is documentation-only: {error}"
+        base, reason = None, f"Could not confirm that the engine did not change: {error}"
     if reason is not None:
         append(env, "GITHUB_STEP_SUMMARY", (
-            f"### Not a documentation-only change\n\n{reason} This job skipped the build "
+            f"### The engine needs its checks\n\n{reason} This job skipped the build "
             "and tests, so it fails. Re-run the workflow to run full CI.\n"
         ))
         print(f"::error::{reason}")
@@ -361,7 +391,7 @@ def report(env, cwd=ROOT):
         message = "The privacy check and CI script tests did not pass."
         print(f"::error::{message}")
         raise SystemExit(message)
-    print("::notice title=Documentation-only change::Privacy and CI script tests passed.")
+    print("::notice title=The engine did not change::Privacy and CI script tests passed.")
 
 
 def main(argv=None):

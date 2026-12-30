@@ -22,12 +22,15 @@ def faults(needs, expected):
     return found
 
 
-def main(env):
-    found = faults(json.loads(env["NEEDS"]), env["EXPECTED"].split())
+def stop_if(found):
     if found:
         for fault in found:
             print(f"::error::{fault}")
         raise SystemExit("Not passed. " + ", ".join(found))
+
+
+def main(env):
+    stop_if(faults(json.loads(env["NEEDS"]), env["EXPECTED"].split()))
     with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("verdict=passed\n")
     print("Every expected job passed.")
