@@ -28,8 +28,10 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   cover process loss, retention, queue exclusion and delayed writes after
   a newer save or a change of recovery mode.
   [Editor trials](../../../apps/desktop/tests/window/editor.rs) exercise wrapping,
-  bulk save, reopening and undoing combined edits. [Project tests](../../../apps/desktop/src/project.rs)
-  cover preflight failure, identical external saves and queue bounds.
+  bulk save, reopening and undoing combined edits. [File tests](../../../apps/desktop/src/project/open_files.rs)
+  cover preflight failure, [project tests](../../../apps/desktop/src/project.rs)
+  identical external saves and [chat tests](../../../apps/desktop/src/chats/chat.rs)
+  queue bounds.
   [Combination tests](../../../apps/desktop/src/project/merge.rs) cover moved
   blocks, repeated lines, conflicting insertions and mixed line endings.
   The [navigation trial](../../../apps/desktop/tests/window/navigation.rs) checks
@@ -108,7 +110,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   Run `./apps/desktop/check.sh` on each desktop platform.
   Use `--voice-local` for the optional offline adapter. The
   [scripted agent tests](../../../apps/desktop/src/agent/tests.rs),
-  [editor tests](../../../apps/desktop/src/project.rs) and
+  [editor tests](../../../apps/desktop/src/project/open_files.rs) and
   [PTY tests](../../../apps/desktop/src/terminal/session/tests.rs) cover 1–3.
   [Windows console startup tests](../../../apps/desktop/src/terminal/session/conpty.rs)
   check that the terminal answers a split device query before delivering

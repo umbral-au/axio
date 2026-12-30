@@ -36,7 +36,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   both text renderers, then saves and opens Commands by shortcut. It
   checks that a refresh leaves the keyboard in the prompt, the terminal, a
   picker and a button that stays. The [agent trial](../../../apps/desktop/tests/window/agents.rs)
-  does the same after Stop. A [project test](../../../apps/desktop/src/project.rs)
+  does the same after Stop. A [file test](../../../apps/desktop/src/project/open_files.rs)
   covers which file Save writes. What VoiceOver says when the keyboard
   moves has no automated test.
 
