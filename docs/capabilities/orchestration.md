@@ -613,7 +613,7 @@ ORC-029 is about coding agents that are not Axio's own.
   choice. The trial checks that cancelling the first question or
   changing the plan before answering keeps the draft. See
   `apps/desktop/src/models/agents/tests.rs` for permissions, the program,
-  account and new worktree checks, `apps/desktop/src/work/turn.rs` for
+  account, default model, parent folders and new worktree checks, `apps/desktop/src/work/turn.rs` for
   matching the chosen agent at launch and `apps/desktop/src/agent/start/tests.rs`
   for delivery and recovery. See `apps/desktop/src/closing.rs` for what
   each agent may do when the window closes. The regular window still

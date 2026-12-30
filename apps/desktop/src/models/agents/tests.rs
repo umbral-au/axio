@@ -634,3 +634,72 @@ fn the_question_names_the_default_model_and_says_when_the_account_kind_is_unknow
         );
     }
 }
+
+#[test]
+fn codex_rules_are_named_from_the_open_folder_to_the_nearest_git_root() {
+    let outside = crate::project::fixture();
+    let root = outside.join("harbour");
+    let middle = root.join("module");
+    let opened = middle.join("src");
+    std::fs::create_dir_all(&opened).unwrap();
+    let plan = || {
+        Plan::new(
+            &reef(),
+            &looked(&[("/kind", json!("codex")), ("/program", json!(here()))]),
+        )
+        .unwrap()
+        .in_folder(&opened)
+    };
+    for dir in [&*outside, &root, &middle] {
+        std::fs::create_dir(dir.join(".codex")).unwrap();
+    }
+    let no_git = plan();
+    assert!(!no_git.detail().contains(".codex"));
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let with_git = plan();
+    let words = with_git.detail();
+    for dir in [&root, &middle] {
+        assert!(
+            words.contains(&dir.join(".codex").display().to_string()),
+            "{words}"
+        );
+    }
+    assert!(
+        no_git
+            .detail()
+            .contains("Codex’s own settings can add more folders")
+    );
+    assert!(!words.contains(&outside.join(".codex").display().to_string()));
+    assert!(no_git.check_in(&opened, Mode::Review).is_err());
+    // The dialog must still name everything in the answer it would store
+    // if a folder disappears and returns before the final check.
+    std::fs::remove_dir(root.join(".codex")).unwrap();
+    assert!(
+        with_git
+            .detail_in(&opened)
+            .contains(&root.join(".codex").display().to_string())
+    );
+    std::fs::create_dir(root.join(".codex")).unwrap();
+    std::fs::write(middle.join(".git"), "gitdir: elsewhere").unwrap();
+    let closer = plan();
+    assert!(
+        closer
+            .detail()
+            .contains(&middle.join(".codex").display().to_string())
+    );
+    assert!(
+        !closer
+            .detail()
+            .contains(&root.join(".codex").display().to_string())
+    );
+    assert!(with_git.check_in(&opened, Mode::Review).is_err());
+    std::fs::create_dir(opened.join(".codex")).unwrap();
+    assert!(closer.check_in(&opened, Mode::Review).is_err());
+    assert!(
+        plan()
+            .detail()
+            .contains(&opened.join(".codex").display().to_string())
+    );
+    let other = Plan::new(&reef(), &looked(&[("/kind", json!("claude"))])).unwrap();
+    assert!(!other.detail_in(&opened).contains(".codex"));
+}

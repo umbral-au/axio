@@ -192,12 +192,16 @@ which rules it follows. With Work without asking, Axio can hold back
 a change to a file with unsaved edits only if the agent first asks to
 make it. The question says when the account type is unknown and
 that the agent uses its own default model. Desktop checks again after the
-answer and before each later message. A change in the path to the program, the target
-of a link, the available permissions, the kind of account or its plan
+answer and before each later message. A change in the path to the
+program, the target of a link, the available permissions, the kind of
+account or its plan
 ends that consent. An update in place leaves the path unchanged. Two
 accounts on the same plan can look the same to Axio. A new worktree
-gets its own check after set-up. If Codex finds project rules the
-question did not mention, the draft stays where it was.
+gets its own check after set-up. The question names each `.codex`
+folder from the opened folder through the nearest folder with a
+`.git` file or directory. Without one, Axio checks only the opened
+folder. It reads no settings. Codex’s own settings can extend the search.
+If the list of folders changes before launch, the draft stays in place.
 
 Changing agents after a conversation has begun starts a new chat with
 the draft and its pictures. The transcript and [queued messages](desktop/queues.md)
@@ -210,8 +214,9 @@ agent never started or a matching delivery report saying the message
 did not arrive. A newer draft stays in place. A missing or conflicting
 report after the turn began leaves delivery uncertain, unless the agent
 already confirmed receipt. A later unreadable event still pauses the
-queue but cannot take back that confirmation. Desktop never retries such a message on its own. On restart
-a recorded failure to deliver appears beside the full, selectable
+queue but cannot take back that confirmation. Desktop never retries
+such a message on its own. On restart a recorded failure to deliver
+appears beside the full, selectable
 message in the conversation. It leaves the draft alone.
 
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a

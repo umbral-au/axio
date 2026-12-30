@@ -1,5 +1,12 @@
 //! What another agent asks the person to agree to before a turn.
 use super::*;
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Rules {
+    path: PathBuf,
+    at_open_folder: bool,
+}
 
 /// What the user is asked about before the first message to an agent, and what
 /// the turn's folder then says about it.
@@ -8,8 +15,8 @@ pub struct Plan {
     found: Found,
     program: String,
     recipient: String,
-    resolved: Option<std::path::PathBuf>,
-    warned: bool,
+    resolved: Option<PathBuf>,
+    warned: Vec<Rules>,
 }
 
 impl Plan {
@@ -32,7 +39,7 @@ impl Plan {
                 Ok(Self {
                     recipient: found.recipient(program, resolved.as_deref()),
                     resolved,
-                    warned: false,
+                    warned: Vec::new(),
                     program: program.clone(),
                     found: found.clone(),
                 })
@@ -47,11 +54,15 @@ impl Plan {
     /// the next message, the question must mention them first.
     pub fn in_folder(mut self, root: &Path) -> Self {
         self.warned = self.local_rules(root);
-        self.recipient = self.in_this_folder(root, self.warned);
+        self.recipient = self.in_this_folder(root, &self.warned);
         self
     }
 
-    fn in_this_folder(&self, root: &Path, rules: bool) -> String {
+    fn in_this_folder(&self, root: &Path, rules: &[Rules]) -> String {
+        let rules: Vec<_> = rules
+            .iter()
+            .map(|r| r.path.as_os_str().as_encoded_bytes())
+            .collect();
         let folder = root.canonicalize().unwrap_or_else(|_| root.to_owned());
         json!([
             self.found
@@ -62,12 +73,33 @@ impl Plan {
         .to_string()
     }
 
-    fn local_rules(&self, root: &Path) -> bool {
-        self.found.kind == "codex" && root.join(".codex").symlink_metadata().is_ok()
+    fn local_rules(&self, root: &Path) -> Vec<Rules> {
+        if self.found.kind != "codex" {
+            return Vec::new();
+        }
+        // A linked worktree has a .git file. No need to read it or the settings.
+        let top = root
+            .ancestors()
+            .find(|dir| dir.join(".git").symlink_metadata().is_ok())
+            .unwrap_or(root);
+        let mut rules = Vec::new();
+        for dir in root.ancestors() {
+            let path = dir.join(".codex");
+            if path.symlink_metadata().is_ok() {
+                rules.push(Rules {
+                    path,
+                    at_open_folder: dir == root,
+                });
+            }
+            if dir == top {
+                break;
+            }
+        }
+        rules
     }
 
     pub fn check_in(&self, root: &Path, mode: Mode) -> Result<(), String> {
-        if self.in_this_folder(root, self.local_rules(root)) != self.recipient {
+        if self.in_this_folder(root, &self.local_rules(root)) != self.recipient {
             return Err("The folder or its settings changed. Send again to review them.".into());
         }
         self.check(mode)
@@ -102,7 +134,12 @@ impl Plan {
     /// settings the question described.
     pub fn accepts_worktree(&self, other: &Self) -> bool {
         let recipient = |p: &Self| p.found.recipient(&p.program, p.resolved.as_deref());
-        recipient(self) == recipient(other) && (!other.warned || self.warned)
+        recipient(self) == recipient(other)
+            && other.warned.iter().all(|rules| {
+                self.warned.iter().any(|known| {
+                    known.path == rules.path || known.at_open_folder && rules.at_open_folder
+                })
+            })
     }
 
     pub fn id(&self) -> &str {
@@ -129,10 +166,10 @@ impl Plan {
 
     /// Who gets what, and what Axio cannot hold back.
     pub fn detail(&self) -> String {
-        self.describe(self.warned)
+        self.describe(&self.warned)
     }
 
-    fn describe(&self, rules: bool) -> String {
+    fn describe(&self, rules: &[Rules]) -> String {
         let name = self.name();
         let account = self.found.account.as_deref().unwrap_or(UNKNOWN_ACCOUNT);
         let mut words = format!(
@@ -140,14 +177,30 @@ impl Plan {
             self.program,
             self.found.promise()
         );
-        if rules {
-            words.push_str("\n\nThis project has its own .codex folder. Its rules may apply here.");
+        if self.found.kind == "codex" {
+            words.push_str(
+                "\n\nCodex’s own settings can add more folders to check for project rules.",
+            );
+            if !rules.is_empty() {
+                words.push_str(" Rules in the following folders may apply here.");
+                for rule in rules {
+                    words.push('\n');
+                    words.push_str(&rule.path.to_string_lossy().replace(hidden, "�"));
+                }
+            }
         }
         words
     }
 
     pub fn detail_in(&self, root: &Path) -> String {
-        self.describe(self.warned || self.local_rules(root))
+        let mut rules = self.local_rules(root);
+        // The original list is what the answer covers at the final check.
+        for known in &self.warned {
+            if !rules.contains(known) {
+                rules.push(known.clone());
+            }
+        }
+        self.describe(&rules)
     }
 
     /// The agent as the turn's folder names it, for one more message.
