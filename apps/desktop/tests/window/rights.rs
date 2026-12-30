@@ -31,10 +31,12 @@ pub fn down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is
 pub fn up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
     let keystroke = Keystroke::parse(key).unwrap();
     send(handle, cx, PlatformInput::KeyUp(KeyUpEvent { keystroke }));
+    crate::runner::came_up(key);
 }
 
 // Goes down, repeats for as long as it is held and comes up.
 fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
+    crate::runner::as_a_person(key);
     for n in 0..=repeats {
         down(handle, cx, key, n > 0);
     }

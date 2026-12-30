@@ -15,6 +15,8 @@ pub use navigation::precision::measure_find;
 pub use navigation::project_replace::controls as replace_controls;
 #[cfg(feature = "window-trial")]
 pub use navigation::rights::{down, up};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> bool {
     let app = cx.clone();
@@ -124,12 +126,37 @@ fn a_late_assertion_fails_the_trial_without_unwinding_into_the_event_loop() {
     );
 }
 
+thread_local! {
+    static CAME_UP: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Waits before Space or Return until 0.1 s after the last of the two came up.
+/// Nobody presses faster, so the app takes such a press for a repeat, also with
+/// another key in between.
+pub fn as_a_person(key: &'static str) {
+    if let Some(at) = CAME_UP.get().filter(|_| decides(key)) {
+        std::thread::sleep(Duration::from_millis(100).saturating_sub(at.elapsed()));
+    }
+}
+
+pub fn came_up(key: &'static str) {
+    if decides(key) {
+        CAME_UP.set(Some(Instant::now()));
+    }
+}
+
+fn decides(key: &'static str) -> bool {
+    ["space", "enter"].contains(&Keystroke::parse(key).unwrap().key.as_str())
+}
+
 pub(super) fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str) {
+    as_a_person(name);
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             let keystroke = Keystroke::parse(name).unwrap();
             w.dispatch_keystroke(keystroke.clone(), cx);
             w.dispatch_event(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx);
+            came_up(name);
             w.draw(cx).clear(cx);
         })
         .unwrap();
@@ -142,7 +169,6 @@ pub(super) async fn prepare_viewport(
     target: Size<Pixels>,
     cx: &mut AsyncApp,
 ) {
-    use std::time::{Duration, Instant};
     let fits = |actual: Size<Pixels>| {
         (actual.width - target.width).abs() <= px(1.)
             && (actual.height - target.height).abs() <= px(1.)

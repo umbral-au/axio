@@ -615,11 +615,13 @@ pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
 pub async fn wait_for_answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use std::time::{Duration, Instant};
     let end = Instant::now() + Duration::from_secs(3);
-    while handle
-        .read_with(cx, |app, _| app.confirming || app.closing)
+    while let Some(state) = handle
+        .update(cx, |app, w, cx| {
+            (app.confirming || app.closing).then(|| decision::latest_state(w, cx))
+        })
         .unwrap()
     {
-        assert!(Instant::now() < end, "the decision did not finish");
+        assert!(Instant::now() < end, "the decision did not finish. {state}");
         cx.background_executor()
             .timer(Duration::from_millis(10))
             .await;
@@ -1026,6 +1028,7 @@ fn mouse(
 /// A key goes down, stays down for `repeats` more presses and comes up.
 pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
     let keystroke = gpui::Keystroke::parse(key).unwrap();
+    crate::runner::as_a_person(key);
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             for n in 0..=repeats {
@@ -1042,6 +1045,7 @@ pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, re
             );
         })
         .unwrap();
+    crate::runner::came_up(key);
 }
 
 pub fn measure_question(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
