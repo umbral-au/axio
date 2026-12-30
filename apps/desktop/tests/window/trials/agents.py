@@ -4,7 +4,7 @@ import subprocess
 import sys
 import threading
 import time
-from voice_trials import app
+from voice_trials import app, show
 
 ORDER = 8
 
@@ -39,13 +39,15 @@ def run(ctx):
             trial.wait(timeout=45)
         except subprocess.TimeoutExpired:
             trial.kill()
-        # The output ends with the app, unless an agent it left at work has it too.
-        reader.join(timeout=5)
-        if reader.is_alive():
-            held.append(options)
-        output = b"".join(parts)
-        sys.stdout.buffer.write(output)
-        sys.stdout.flush()
+            trial.wait()
+            raise
+        finally:
+            # The output ends with the app, unless an agent it left at work has it too.
+            reader.join(timeout=5)
+            if reader.is_alive():
+                held.append(options)
+            output = b"".join(parts)
+            show(output)
         # A closed window can end the process before the script does.
         for line in [b"Agents passed.", b"Window script completed."]:
             if line not in output.splitlines() or b"panicked" in output:
