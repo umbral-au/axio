@@ -14,6 +14,7 @@ mod compaction;
 mod config;
 mod context;
 mod doctor;
+mod flags;
 mod help;
 mod interactive;
 mod json;
@@ -96,7 +97,7 @@ fn main() -> ExitCode {
                 ["--continue", "--session", "--new-session", "--model"].contains(&flag)
             })
     }) {
-        let (choice, model) = match session::parse(first.into_iter().chain(args)) {
+        let (choice, model) = match flags::parse(first.into_iter().chain(args)) {
             Ok(parsed) => parsed,
             Err(message) => return report(2, &message).into(),
         };

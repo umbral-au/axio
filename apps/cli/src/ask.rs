@@ -38,7 +38,7 @@ use crate::session::{self, Choice, Found};
 use crate::turn::end::{SHUTDOWN_GRACE, stopped};
 use crate::turn::gate::{gate, refusal};
 use crate::turn::wording::{self, Call};
-use crate::{context, report, stdio};
+use crate::{context, flags, report, stdio};
 
 pub(crate) mod desktop;
 pub(crate) mod json;
@@ -100,7 +100,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                     None => Err(format!("{flag} needs a session id.")),
                 },
             };
-            if session::flag(&mut options.session, flag, value)? {
+            if flags::flag(&mut options.session, flag, value)? {
                 continue;
             }
             let decision = match flag {
