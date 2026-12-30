@@ -3,7 +3,6 @@ pub(crate) mod activity;
 mod browse;
 pub(crate) use browse::Browser;
 mod changes_view;
-mod choice;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod dictation;

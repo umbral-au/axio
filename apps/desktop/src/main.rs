@@ -1,11 +1,9 @@
 mod activity;
 mod agent;
-mod api_key;
 mod areas;
 mod ask;
 mod changes;
 mod chats;
-mod choice;
 mod closing;
 mod commits;
 #[cfg(feature = "voice-local")]
@@ -48,7 +46,6 @@ mod search;
 mod settings;
 #[cfg(unix)]
 mod shell;
-mod sign_in;
 #[cfg(feature = "voice-local")]
 mod speech;
 mod speech_model;
@@ -80,7 +77,9 @@ use gpui::{
     PromptButton, PromptLevel, QuitMode, Window, WindowBounds, WindowOptions, actions, point,
     prelude::*, px, size,
 };
+use models::choice;
 use project::{Dock, Project};
+use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
 use worktrees::group;
 

@@ -1,5 +1,8 @@
 //! Preferences, keys of providers and the ChatGPT sign-in.
 use super::*;
+pub mod api_key;
+pub mod sign_in;
+
 use rules::{OnList, OnPage, Rules};
 
 #[derive(Clone)]

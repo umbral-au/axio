@@ -130,8 +130,8 @@ EVERYTHING = {"engine", "desktop", "variants", "mac", "windows"}
 # These hold some code of the variant with local voice, but far more of both. A
 # change to them waits for the merge to see that variant.
 MOSTLY_BOTH = {f"apps/desktop/{name}.rs" for name in (
-    "src/changes/commands", "src/chats", "src/keys", "src/main", "src/picker",
-    "src/picker/models", "src/picker/paths", "src/project", "src/prompt", "src/rules",
+    "src/changes/commands", "src/chats", "src/keys", "src/main", "src/picker/models",
+    "src/picker/paths", "src/picker/setting_rows", "src/project", "src/prompt", "src/rules",
     "src/storage/preferences", "src/terminal/commands", "src/transcript", "src/turns", "src/ui",
     "src/work", "src/work/queue", "src/workspace", "tests/tables/compare", "tests/tables/keys",
     "tests/tables/labels", "tests/window/trial")}
@@ -276,7 +276,7 @@ class AreaTests(unittest.TestCase):
         for path in (
             "crates/axio-protocol/src/token.rs", "crates/axio-protocol/src/tool.rs",
             "crates/axio-providers/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
-            "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
+            "apps/desktop/src/settings/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",
             ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
             "apps/desktop/build.sh", "apps/desktop/build.rs", "apps/desktop/check.sh",

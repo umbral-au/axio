@@ -5,7 +5,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
 - **Verification.** For 29–32, [queue recovery tests](../../../apps/desktop/src/drafts/queues/tests.rs)
   check restart, conflicts, expiry and deletion. [Preference tests](../../../apps/desktop/src/storage/preferences.rs)
   cover the separate settings file. [File tests](../../../apps/desktop/src/project/manage.rs)
-  check moves, links and changed destinations. [Model tests](../../../apps/desktop/src/choice/tests.rs)
+  check moves, links and changed destinations. [Model tests](../../../apps/desktop/src/models/choice/tests.rs)
   and [agent tests](../../../apps/desktop/src/agent/tests.rs) exercise the offline
   catalogue and result stream. [Terminal tests](../../../apps/desktop/src/terminal/session/tests.rs)
   cover keys and shutdown. The window trial checks quit before a recovery
