@@ -26,6 +26,7 @@ fn main() {
         println!("cargo:rerun-if-changed=tests/window/FileDrag.h");
         compile_view("TextInput", "tests/window/TextInput.m");
         compile_view("Picture", "tests/window/Picture.m");
+        compile_view("Keys", "tests/window/Keys.m");
     }
     println!("cargo:rustc-cfg=axio_appkit");
     println!("cargo:rustc-cfg=axio_apple_voice");

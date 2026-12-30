@@ -1,7 +1,7 @@
 //! Pictures of the app’s main views as macOS shows them. Unlike the other trials this one
 //! needs a window that is really on the screen, because the toolkit places the
 //! native text views only when a frame is shown. `six_views.py` starts it.
-use super::checked;
+use super::{checked, real_return};
 use crate::{Axio, Command, agent, changes, chats, files, terminal, turns};
 use gpui::{
     AnyWindowHandle, AsyncApp, Context, KeyUpEvent, Keystroke, Pixels, PlatformInput, Size, Window,
@@ -73,11 +73,11 @@ A spring tide leaves less water at its lowest point. On those days the office op
 
 Say in `docs/office.md` which months count as summer. A visitor who reads the page in April cannot tell whether seven or eight is right.";
 
-struct Trial {
+pub(super) struct Trial {
     window: WindowHandle<Axio>,
     cx: AsyncApp,
     pictures: PathBuf,
-    script: PathBuf,
+    pub(super) script: PathBuf,
     since: Instant,
     missing: Vec<&'static str>,
 }
@@ -97,6 +97,12 @@ pub async fn run(window: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         since: Instant::now(),
         missing: vec![],
     };
+    // In a start of its own, so that its chats are in no picture.
+    if std::env::args_os().any(|option| option == "--test-real-return") {
+        let good = Cell::new(false);
+        let done = checked(async { good.set(real_return::run(&mut trial, target).await) }).await;
+        return done && good.get();
+    }
     // Each part stands alone. After a fault the next one still takes its pictures.
     let mut good = checked(trial.show(target)).await;
     good &= checked(trial.answers()).await;
@@ -113,30 +119,30 @@ pub async fn run(window: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
 }
 
 impl Trial {
-    fn say(&self, line: &str) {
+    pub(super) fn say(&self, line: &str) {
         eprintln!("[{:5.1} s] {line}", self.since.elapsed().as_secs_f32());
     }
 
-    async fn wait(&self, milliseconds: u64) {
+    pub(super) async fn wait(&self, milliseconds: u64) {
         self.cx
             .background_executor()
             .timer(Duration::from_millis(milliseconds))
             .await;
     }
 
-    fn with<T>(
+    pub(super) fn with<T>(
         &mut self,
         act: impl FnOnce(&mut Axio, &mut Window, &mut Context<Axio>) -> T,
     ) -> Option<T> {
         self.window.update(&mut self.cx, act).ok()
     }
 
-    fn act(&mut self, name: &str, command: Command) {
+    pub(super) fn act(&mut self, name: &str, command: Command) {
         let done = self.with(|app, w, cx| app.act(command, w, cx)).is_some();
         self.say(&format!("{name}: {}", if done { "done" } else { "FAILED" }));
     }
 
-    async fn until(
+    pub(super) async fn until(
         &mut self,
         what: &str,
         seconds: u64,
@@ -173,7 +179,7 @@ impl Trial {
         }
     }
 
-    async fn show(&mut self, target: Size<Pixels>) {
+    pub(super) async fn show(&mut self, target: Size<Pixels>) {
         self.cx.update(|cx| cx.activate(true));
         self.with(|_, w, _| w.activate_window());
         let front = |_: &Axio, w: &Window| w.is_window_active();
@@ -222,7 +228,7 @@ impl Trial {
     }
 
     /// A question that is still open would be in every picture after it.
-    async fn no_question(&mut self) {
+    pub(super) async fn no_question(&mut self) {
         if self.with(|_, w, _| w.has_active_prompt()) == Some(true) {
             self.say("a question is still open");
             self.press("escape");

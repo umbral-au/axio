@@ -2,6 +2,8 @@
 mod dictation;
 mod navigation;
 #[cfg(axio_appkit)]
+mod real_return;
+#[cfg(axio_appkit)]
 mod six_views;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
@@ -85,7 +87,7 @@ async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Async
     #[cfg(axio_appkit)]
     if std::env::args_os()
         .nth(3)
-        .is_some_and(|option| option == "--test-six-views")
+        .is_some_and(|option| option == "--test-six-views" || option == "--test-real-return")
     {
         return six_views::run(handle, target, cx).await;
     }
