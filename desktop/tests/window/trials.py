@@ -358,7 +358,10 @@ def agents_at_work():
             # A running program can be renamed there, but not replaced.
             program.rename(program.with_name("older-" + program.name))
         os.replace(newer, program)
-    wait_until("the agent that works alone", lambda: "reef/late.txt" in made())
+    # Its last file comes before its end, for which a slow computer can need seconds.
+    wait_until("the end of the agent that works alone", lambda: len(subprocess.run(
+        [engine.resolve(), "runs", "--json"], env=found, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, check=True, timeout=15).stdout.splitlines()) == 1)
     if made() != ["reef/early.txt", "reef/late.txt"]:
         sys.exit("An agent acted while its question was open.")
     agents_trial("-", "--next")
