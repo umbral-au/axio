@@ -26,8 +26,6 @@ impl Axio {
         let set_up_title = set_up.map(|s| s.title());
         let title = if let Some(title) = &set_up_title {
             title.as_str()
-        } else if let Some(list) = picker.choosing {
-            list.title()
         } else if picker.go_to.is_some() {
             "Go to line and column"
         } else if picker.symbols.is_some() {
@@ -39,14 +37,8 @@ impl Axio {
                 files::Naming::Folder(_) => "New folder",
                 files::Naming::Move(..) => "Rename or move file",
             }
-        } else if picker.changed_lines {
-            "Jump to changed line"
         } else if let Some(purpose) = picker.branches {
             purpose.title()
-        } else if picker.is_dictionary() {
-            "Dictation words"
-        } else if picker.terminal_name.is_some() {
-            "Rename terminal"
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
@@ -100,8 +92,6 @@ impl Axio {
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
             }
-            _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
-            _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
             } else if self.git_check.is_some() {
@@ -138,10 +128,6 @@ impl Axio {
             } else {
                 "Enter a line or a line and column, such as 42 or 42:8."
             }
-        } else if picker.is_dictionary() {
-            "Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze."
-        } else if picker.terminal_name.is_some() {
-            "Use up to 24 visible characters on one line."
         } else if picker.commit {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
@@ -213,7 +199,7 @@ impl Axio {
             Some("↵  Move draft")
         } else if picker.queue {
             Some("↵  Load draft")
-        } else if picker.choosing.is_some() || picker.setup.is_some() || picker.setting_up {
+        } else if picker.setup.is_some() || picker.setting_up {
             Some("↵  Choose")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
@@ -404,7 +390,6 @@ impl Axio {
                 Command::Worktrees(worktrees::Command::SetUpAct(Act::Again)) => Icon::Reload,
                 Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)) => Icon::Chat,
                 Command::Worktrees(worktrees::Command::SetUpAct(_)) => Icon::Check,
-                Command::Terminal(terminal::Command::Toggle) => Icon::Terminal,
                 Command::Turns(turns::Command::WebSearch) => Icon::Search,
                 Command::Models(models::Command::Choose(_))
                 | Command::Turns(turns::Command::Access) => Icon::Chat,
@@ -424,8 +409,6 @@ impl Axio {
                 Command::Narrower | Command::Wider => Icon::Sidebar,
                 Command::Activity(crate::activity::Command::NextReview)
                 | Command::Changes(changes::Command::CompareScope(_)) => Icon::Diff,
-                Command::Terminal(terminal::Command::Taller)
-                | Command::Terminal(terminal::Command::Shorter) => Icon::Terminal,
                 Command::Sidebar => Icon::Sidebar,
                 Command::Prompt(prompt::Command::Draft) => Icon::Chat,
                 Command::Chats(chats::Command::Latest) => Icon::Down,
@@ -552,8 +535,6 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
-                                    && picker.terminal_name.is_none()
-                                    && !picker.is_dictionary()
                                     && !picker.commit
                                     && picker.task.is_none()
                                     && picker.branches.is_none()
@@ -606,7 +587,6 @@ impl Axio {
                             "Finish or queue the current draft before loading another."
                         }))
                     })
-                    .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
                     .when(picker.setup.is_some(), |s| {
                         s.child(muted(crate::picker::setup::NOTE))
                     })

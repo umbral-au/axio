@@ -3,6 +3,7 @@
 // Reading a repository, staging and committing are in axio-git.
 mod commands;
 mod compare;
+pub(crate) mod lines;
 mod navigation;
 mod own;
 mod place;

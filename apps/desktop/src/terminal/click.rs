@@ -4,14 +4,14 @@ use gpui::{Pixels, Point, TextLayout};
 use std::rc::Rc;
 
 pub(crate) struct Frame {
-    target: work::OutputTarget,
+    target: OutputTarget,
     mark: terminal::composition::Mark,
     grid: terminal::Grid,
     layouts: Vec<TextLayout>,
 }
 
 pub(crate) struct TerminalPress {
-    target: work::OutputTarget,
+    target: OutputTarget,
     position: Point<Pixels>,
     token: String,
 }

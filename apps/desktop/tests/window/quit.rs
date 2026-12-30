@@ -37,6 +37,13 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
                 assert!(app.project().chat().note.is_empty());
                 app.act(Command::Chats(chats::Command::NewHere), w, cx);
                 assert!(app.editor.text().is_empty(), "draft followed the new chat");
+                // In a narrow window a new chat closes the files.
+                app.act(
+                    Command::Files(files::Command::Open("wave.txt".into())),
+                    w,
+                    cx,
+                );
+                assert!(app.project().editing());
                 app.document.raw.borrow_mut().insert("last edit");
                 assert!(app.editor.append_context("last question"));
                 assert!(app.project().chat().note.is_empty());
