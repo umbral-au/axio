@@ -1,8 +1,9 @@
-"""Which packages may name `axio-io`.
+"""Which packages may name `axio-io`, and what the rules for a typed key may use.
 
-It opens, creates and locks private files for every package that names it. The
-runtime does not pass those helpers on, so a manifest is the only way to them.
-A new name on the list is a decision about who may do that.
+`axio-io` opens, creates and locks private files for every package that names it.
+The runtime does not pass those helpers on, so a manifest is the only way to them.
+A new name on the list is a decision about who may do that. `axio-key-entry` holds
+a key while it is typed, so it uses nothing that could write one down.
 """
 import subprocess
 import tomllib
@@ -37,6 +38,11 @@ class PackageTests(unittest.TestCase):
                  if names_it(tomllib.loads(path.read_text(encoding="utf-8")))}
         self.assertEqual(found, MAY_NAME_IT, f"{PACKAGE} opens and locks private files, so only the "
                          "packages in MAY_NAME_IT may name it. A new one needs a review of its own.")
+
+    def test_a_typed_key_reaches_nothing_that_saves_or_sends(self):
+        manifest = tomllib.loads((ROOT / "crates/axio-key-entry/Cargo.toml").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["dependencies"]), {"axio-protocol", "axio-term"})
+        self.assertFalse({*KINDS[1:], "target"} & set(manifest))
 
     def test_no_program_may_name_it(self):
         self.assertEqual([path for path in MAY_NAME_IT if not path.startswith("crates/")], [])
