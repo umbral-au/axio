@@ -376,6 +376,7 @@ fn a_stop_after_the_answer_ends_what_still_runs_and_names_it() {
     // The agent was done, which a later stop does not change.
     assert_eq!(result(&events)["outcome"], "completed");
     assert_eq!(notices(&events), ["Still running, and ended: make watch."]);
+    assert_eq!(of(&events, "agent.notice")[0]["axio"], true);
     gone(&w);
 }
 

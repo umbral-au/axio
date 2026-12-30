@@ -116,12 +116,16 @@ and [filtered](../../apps/cli/src/agent/filter.rs) for credentials before it is 
 A name that would not stay the same, such as that of a model, is left out,
 and a conversation whose id would not ends the turn.
 
-Codex can send a `warning` before it names the conversation. Helpers can
-repeat it. The driver keeps one copy of the first visible line as an
-`agent.notice`, up to 200 characters including the label. After five distinct
+Codex can send a `warning` or `configWarning` before it names the conversation.
+The driver quotes the first visible line of the message or settings
+summary once, even if a helper repeats it. The `agent.notice` has at
+most 200 characters including the label. It drops incomplete words so
+the filter never gets part of a credential. After five distinct
 warnings in a turn, one more line says if Codex sent others. Desktop shows
 each notice as plain text beside the reply. It never becomes a request,
-part of the answer or a message in the chat log.
+part of the answer or a message in the chat log. Axio marks its own
+notices with `axio: true` so a flood of retries cannot hide what it
+declined or stopped.
 
 Stop interrupts the agent. If it is still running after 2 seconds, Axio
 asks its process group to stop and gives it 1 second before using force

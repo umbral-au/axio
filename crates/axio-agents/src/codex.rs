@@ -339,7 +339,7 @@ impl Codex {
                 Call::Interrupt(turn) => {
                     if self.turn == Some(turn) {
                         self.interrupted = false;
-                        out.notice(&format!("Codex did not stop. {why}"));
+                        notices::said("Codex did not stop.", &why, out);
                     }
                 }
                 Call::Initialize | Call::Open => {
@@ -484,8 +484,8 @@ impl Codex {
     }
 
     fn notified(&mut self, method: &str, params: &Value, out: &mut Output) {
-        if method == "warning" {
-            return self.warned(params, out);
+        if matches!(method, "warning" | "configWarning") {
+            return self.warned(method, params, out);
         }
         let thread = text(&params["threadId"]);
         if !self.is_own(&thread) {
@@ -547,7 +547,7 @@ impl Codex {
             "error" => {
                 let why = text(&params["error"]["message"]);
                 if params["willRetry"] == true {
-                    out.notice(&format!("Codex tries again. {why}"));
+                    notices::said("Codex tries again.", &why, out);
                 } else {
                     self.trouble = Some(why);
                 }

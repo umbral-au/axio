@@ -573,13 +573,14 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_failed_version_command_cannot_start_a_dialogue` and
   `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
-  `a_codex_warning_reaches_the_turn_as_a_notice_only` and
+  `a_codex_warning_reaches_the_turn_as_a_notice_only`,
+  `settings_warnings_are_quoted_once_without_configuration_details` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
   `only_read_only_turns_override_the_git_instructions_setting`,
   `a_turn_that_may_only_read_declines_every_request_unseen`,
   `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on` and
   `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
-  4 `turn.rs` and
+  4 `turn.rs`, `a_cut_warning_drops_the_entire_last_word_before_filtering` and
   `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
   `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
   `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
@@ -588,7 +589,9 @@ ORC-029 is about coding agents that are not Axio's own.
   one that it finds when it starts, and keeps the agent's plan above the
   message box while it works: `apps/desktop/src/agent/other/tests.rs`.
   See `a_codex_warning_is_plain_text_beside_the_answer` in
-  `apps/desktop/src/agent/other/tests/notices.rs` for notices.
+  `apps/desktop/src/agent/other/tests/notices.rs` for notices. The same file
+  checks that retries leave room for Axio's notices and that a read-only
+  Claude Code turn names managed hooks.
   It also shows what such an agent asks to do, and hands it a yes, a no or a
   note. The user can also answer questions with choices and their own
   words or decline to answer. See `apps/desktop/tests/window/other_agents.rs`

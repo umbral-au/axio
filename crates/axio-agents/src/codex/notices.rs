@@ -8,18 +8,22 @@ const WARNINGS: usize = 5;
 impl Codex {
     /// Warnings can come before the conversation is known. Helpers often
     /// repeat the same warning, so keep one copy of each line shown.
-    pub(super) fn warned(&mut self, params: &Value, out: &mut Output) {
+    pub(super) fn warned(&mut self, method: &str, params: &Value, out: &mut Output) {
         let Some(shown) = &mut self.warnings else {
             return;
         };
-        let Some(message) = params["message"].as_str() else {
+        // Settings warnings also carry configuration details and a path.
+        let field = if method == "configWarning" {
+            "summary"
+        } else {
+            "message"
+        };
+        let Some(notice) = params[field]
+            .as_str()
+            .and_then(|words| Raw::quoted("Codex warns:", words))
+        else {
             return;
         };
-        let line = Raw::line(message);
-        if line.unfiltered().is_empty() {
-            return;
-        }
-        let notice = Raw::line(&format!("Codex warns: {}", line.unfiltered()));
         if shown.contains(&notice) {
             return;
         }
@@ -30,6 +34,11 @@ impl Codex {
         shown.push(notice.clone());
         out.events.push(Event::Notice(notice));
     }
+}
+
+pub(super) fn said(label: &str, words: &str, out: &mut Output) {
+    let notice = Raw::quoted(label, words).unwrap_or_else(|| Raw::line(label));
+    out.events.push(Event::Notice(notice));
 }
 
 /// The windows of an allowance.
