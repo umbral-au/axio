@@ -783,6 +783,8 @@ mod tests {
         };
         // The title of a pull request and both lists of a set-up.
         assert!([32, 34, 35].into_iter().all(field));
+        // Dictation words is multiline on this surface.
+        assert!(!field(31));
         // A draft, a file, a prompt and the text of a pull request.
         assert!(![0, 1, 3, 33].into_iter().any(field));
     }
