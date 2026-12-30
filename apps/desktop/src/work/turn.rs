@@ -218,7 +218,7 @@ impl Axio {
                 self.watch_work(window, cx);
             }
             Err(e) => {
-                self.fail(format!("Could not start the bundled Axio engine. {e}"));
+                self.fail(queue::not_started(e));
                 cx.notify()
             }
         }

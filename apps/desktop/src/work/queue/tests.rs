@@ -486,3 +486,17 @@ fn an_agents_follow_up_stays_first_when_prepare_or_launch_fails() {
             .all(|f| f.agent.as_deref() == Some("claude"))
     );
 }
+
+#[test]
+fn a_refusal_says_what_changed_before_the_turn_started() {
+    let words = "The folder or its settings changed. Send again to review them.";
+    assert_eq!(not_started(std::io::Error::other(words)), words);
+    let error = std::io::Error::from_raw_os_error(13);
+    assert_eq!(
+        not_started(error),
+        format!(
+            "Could not start the bundled Axio engine. {}",
+            std::io::Error::from_raw_os_error(13)
+        )
+    );
+}

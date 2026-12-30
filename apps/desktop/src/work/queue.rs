@@ -184,7 +184,11 @@ impl Chat {
     }
 }
 
-fn not_started(e: std::io::Error) -> String {
+pub(super) fn not_started(e: std::io::Error) -> String {
+    // A refusal from the check before launch already says what to do.
+    if e.kind() == std::io::ErrorKind::Other {
+        return e.to_string();
+    }
     format!("Could not start the bundled Axio engine. {e}")
 }
 
