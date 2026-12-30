@@ -249,6 +249,9 @@ impl Agent {
             written,
             goes_on: None,
             stopped: None,
+            told: false,
+            unclosed: false,
+            unheard: None,
             grace: if about.agent.is_some() {
                 OTHER_GRACE
             } else {

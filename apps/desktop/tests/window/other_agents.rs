@@ -18,7 +18,7 @@ struct Turn {
 }
 
 impl Turn {
-    fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
+    fn new(handle: WindowHandle<Axio>, mode: &str, cx: &mut AsyncApp) -> Self {
         let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
         let mut folders = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -32,7 +32,7 @@ impl Turn {
             file.write_all(text.as_bytes()).unwrap();
             file
         };
-        let about = json!({"format":2,"mode":"review","prompt":"look at the tide","project":root,
+        let about = json!({"format":2,"mode":mode,"prompt":"look at the tide","project":root,
             "session":null,"used":"","started":1,"message":"0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11",
             "agent":{"id":"harbour-1","kind":"acp","name":"Harbour","program":"/opt/harbour",
                 "command":["harbour"],"model":null,"effort":null}});
@@ -62,6 +62,17 @@ impl Turn {
     fn answer(&self, request: u64) -> Option<Value> {
         let bytes = std::fs::read(self.dir.join(format!("answer-{request}"))).ok()?;
         Some(serde_json::from_slice(&bytes).unwrap())
+    }
+
+    fn leave(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+        handle
+            .update(cx, |app, _, _| {
+                app.project_mut().chat_mut().agent = Default::default();
+            })
+            .unwrap();
+        self.engine.unlock().unwrap();
+        std::fs::remove_dir_all(&self.dir).unwrap();
+        draw(handle, cx);
     }
 }
 
@@ -215,7 +226,8 @@ async fn confirming(
 
 pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
     room(handle, target, cx).await;
-    let mut turn = Turn::new(handle, cx);
+    second_try(handle, cx).await;
+    let mut turn = Turn::new(handle, "review", cx);
     how_full(&mut turn, handle, target, cx).await;
     let plan = |state: &str| json!({"type":"agent.plan","steps":[{"text":"Look","state":"done"},{"text":"Write","state":state},{"text":"Check","state":"pending"}]});
     turn.says(plan("active"));
@@ -353,16 +365,59 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     questions(handle, cx, &mut turn).await;
     keyboard(handle, cx, &mut turn).await;
     stopping(handle, cx, &mut turn).await;
+    turn.leave(handle, cx);
+    eprintln!("Another agent passed.");
+}
 
+// A turn that works without asking allows a first try itself and leaves a
+// second one to the user, who sees why.
+async fn second_try(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let mut turn = Turn::new(handle, "alone", cx);
+    let id = handle
+        .read_with(cx, |app, _| app.project().chat().agent.held().unwrap())
+        .unwrap();
+    act(handle, cx, Command::Turns(turns::Command::GoOn(id)));
+    let ask = |n: u64| json!({"type":"desktop.review","request":n,"tool":"agent","kind":"run","title":"Run a command","action":"make low","outside":false,"repeat":false,"note":false});
+    let yes = |n: u64| Some(json!({"request":n,"allow":true}));
+    turn.says(ask(1));
+    until(handle, cx, "a yes without a question", |_| {
+        turn.answer(1).is_some()
+    })
+    .await;
+    assert_eq!(turn.answer(1), yes(1));
+
+    let mut second = ask(2);
+    second["tried"] = true.into();
+    turn.says(second);
+    asks(handle, cx).await;
+    // Longer than the window takes between two looks at a turn.
+    cx.background_executor()
+        .timer(Duration::from_millis(500))
+        .await;
+    assert_eq!(turn.answer(2), None, "a second try was allowed unasked");
+    assert_eq!(waits(handle, cx), Some(2));
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::ReviewAction(id, 2, true)),
+    );
     handle
-        .update(cx, |app, _, _| {
-            app.project_mut().chat_mut().agent = Default::default();
+        .read_with(cx, |app, _| {
+            let shown = &app.transcript.raw.borrow().text;
+            assert!(shown.contains("This may already have run in part."));
         })
         .unwrap();
-    turn.engine.unlock().unwrap();
-    std::fs::remove_dir_all(&turn.dir).unwrap();
-    draw(handle, cx);
-    eprintln!("Another agent passed.");
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::ReviewAction(id, 2, false)),
+    );
+    ready(handle, cx).await;
+    press_approve(handle, cx, true, 1);
+    press_approve(handle, cx, false, 1);
+    assert_eq!(turn.answer(2), yes(2));
+    turn.leave(handle, cx);
+    eprintln!("A second try passed.");
 }
 
 // The second press of a double click, whose first one was for something else.
@@ -672,4 +727,25 @@ async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
         })
         .unwrap();
     assert!(turn.answer(9).is_none());
+
+    // The turn's process is gone and left no result.
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.engine.unlock().unwrap();
+    until(handle, cx, "the end", |app| {
+        !app.project().chat().agent.running()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            let shown = &app.transcript.raw.borrow().text;
+            let outlives = shown.contains("A command of this agent may still be running.");
+            assert_eq!(outlives, cfg!(unix), "{shown}");
+        })
+        .unwrap();
+    // The app has removed the folder by now. `run` still has to find one, with
+    // a lock that is held: Windows refuses to unlock a file twice.
+    std::fs::create_dir_all(&turn.dir).unwrap();
+    turn.engine = crate::disk::create(&turn.dir.join("held")).unwrap();
+    turn.engine.lock().unwrap();
+    eprintln!("What may still run passed.");
 }

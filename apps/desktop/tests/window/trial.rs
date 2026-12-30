@@ -20,6 +20,8 @@ mod settings_page;
 pub mod sign_in;
 pub mod tables;
 pub mod traces;
+#[cfg(unix)]
+mod unheard;
 mod voice_settings;
 pub mod worktree_removal;
 pub mod worktree_setup;

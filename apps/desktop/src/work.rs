@@ -1,6 +1,7 @@
 pub mod queue;
 mod review;
 mod turn;
+mod unheard;
 use super::*;
 #[cfg(all(unix, test))]
 pub use crate::process::ignoring_interrupts;
@@ -246,6 +247,7 @@ impl Axio {
                         redraw |= turn.pump();
                         signal |= attention::needed(active, before, turn.chat.waiting());
                     }
+                    redraw |= app.heard();
                     redraw |= app
                         .asked
                         .as_mut()

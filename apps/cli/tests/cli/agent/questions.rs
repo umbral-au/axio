@@ -1,7 +1,7 @@
 //! What the agent asks, who answers, and that nothing is ever allowed
 //! because nobody did.
 
-use super::super::super::runs::{A_WHILE, keep};
+use super::super::super::runs::{A_WHILE, keep, working};
 use super::*;
 
 fn run_line(line: &str) -> Value {
@@ -444,6 +444,48 @@ fn only_what_is_asked_after_the_window_left_is_allowed_without_it() {
         let note = fs::read_to_string(turn.dir.join(format!("answer-{number}"))).unwrap();
         assert_eq!(note, format!("{{\"request\":{number},\"allow\":true}}\n"));
     }
+}
+
+/// The sandbox stopped the first try before the agent asked at all.
+#[test]
+fn a_second_try_waits_for_a_person_after_the_window_left() {
+    let w = Workspace::new();
+    let mut second = codex::ask(7, "c", "make tidy", "$own/folder");
+    second["say"]["params"]["approvalId"] = "sandbox-retry:1".into();
+    let mut script = codex::open();
+    script.extend([
+        json!({"mark": "up"}),
+        json!({"await": "left"}),
+        codex::command("c", "make tidy", "inProgress"),
+        second,
+        codex::answer(7),
+        codex::command("d", "make neat", "inProgress"),
+        codex::ask(8, "d", "make neat", "$own/folder"),
+        codex::answer(8),
+        codex::done("completed"),
+    ]);
+    install(&w, "codex", &script);
+    let dir = prepare(&w, "turn-1", &about(&w, "codex", "alone"));
+    let window = open_window(&dir);
+    let mut turn = follow(&w, "turn-1", dir, &[]);
+    marked(&w, "up");
+    keep(&turn.dir, 0);
+    drop(window);
+    go(&w, "left");
+    assert_eq!(turn.asked(1)["tried"], true);
+    std::thread::sleep(3 * A_WHILE);
+    assert!(!turn.dir.join("answer-1").exists(), "nobody allowed this");
+    assert!(working(&turn.dir), "{}", turn.errors());
+    let said = |id: u64| heard(&w).into_iter().find(|it| it["id"] == id);
+    assert_eq!(said(7), None);
+    yes(&turn.dir, 1);
+    // The turn allows the first try of the next command itself.
+    let events = turn.end();
+    assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
+    for id in [7, 8] {
+        assert_eq!(said(id).unwrap()["result"]["decision"], "accept", "{id}");
+    }
+    assert!(turn.dir.join("answer-2").exists());
 }
 
 /// The next window finds question 2, and only its yes counts.

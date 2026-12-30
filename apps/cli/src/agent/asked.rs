@@ -32,7 +32,8 @@ pub(super) struct Question {
     pub(super) wants: Wants,
     /// It was asked while the turn could not decide it, as when a window was
     /// there. From then on it waits for a person, under whatever number it
-    /// is asked again, even after they let the turn work on.
+    /// is asked again, even after they let the turn work on. So does a second
+    /// try, of which some may have happened already.
     pub(super) seen: bool,
 }
 
@@ -198,7 +199,9 @@ impl Asked {
         events.push(event);
         // Now, since the same may have been declined or taken back while this
         // one waited.
-        question.seen |= self.seen.contains(&question.asks()) || !folder.decides(self.last);
+        question.seen |= question.event["tried"] == true
+            || self.seen.contains(&question.asks())
+            || !folder.decides(self.last);
         self.open = Some(question);
         true
     }
@@ -442,6 +445,39 @@ mod tests {
         drop(window);
         turn.add("b", run("make one"));
         assert_eq!(turn.look(), allowed("b"));
+    }
+
+    #[test]
+    fn a_second_try_waits_for_a_person_in_a_turn_that_nobody_follows() {
+        let tried = |action: &str| {
+            let mut event = run(action);
+            event["tried"] = true.into();
+            event
+        };
+        let mut turn = Alone::new();
+        turn.keep(0);
+        turn.add("a", tried("make one"));
+        assert_eq!(turn.look(), None);
+        assert!(!turn.file("answer-1").exists());
+        // The next window lets the turn work on, which is no yes to this.
+        turn.keep(1);
+        assert_eq!(turn.look(), None);
+        put(&turn.file("answer-1"), "{\"request\":1,\"allow\":true}\n");
+        assert_eq!(turn.look(), allowed("a"));
+        // The yes was for that try only, and a first try needs none.
+        turn.add("b", tried("make one"));
+        turn.add("c", run("make one"));
+        assert_eq!(turn.look(), None);
+        put(&turn.file("answer-2"), "{\"request\":2,\"allow\":true}\n");
+        assert_eq!(turn.look(), allowed("b"));
+        assert_eq!(turn.look(), allowed("c"));
+        // What the agent took back is not allowed when it comes as a first try.
+        turn.add("d", tried("make two"));
+        assert_eq!(turn.look(), None);
+        turn.withdraw("d");
+        turn.add("e", run("make two"));
+        assert_eq!(turn.look(), None);
+        assert!(!turn.file("answer-5").exists());
     }
 
     #[test]

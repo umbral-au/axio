@@ -314,8 +314,9 @@ decline work in another chat. If the check finishes after you switch
 chats, edit the prompt or change the model or what the chat may do, Axio
 keeps the draft and explains why it did not send. The same holds while Axio
 asks before a first message. Sending again ends the send that still waits.
-**Outcome unknown** means a tool result never arrived. Check
-the project before retrying an action that may have partly run.
+**Outcome unknown** means a tool result never arrived. That can happen
+when you stop a turn just after you allowed its action in another window.
+Check the project before retrying an action that may have partly run.
 
 A failed turn says why in one line, such as a missing model, sign-in or
 an unreachable provider. **Show details** reveals the engine's error
@@ -364,8 +365,15 @@ Replies render Markdown, including headings, emphasis, lists, quotes,
 tables and code. Select any part of the conversation and copy it with
 **⌘C**. **Copy** beside a reply or a code block copies just that text.
 The link shows **Copied** until your next action or until that reply
-grows. Long code lines wrap. Tables become plain rows of text. HTML in a
-reply is shown as text.
+grows. Long code lines wrap. HTML in a reply is shown as text.
+
+Tables follow the column alignment in the reply. If the spacing would
+push a row past 80 columns or add more than 80 spaces to a longer row,
+Axio leaves just the separators between cells. Rows wrap to fit the chat,
+so you may see more lines in a narrow window or with larger text.
+Links inside cells work like other links.
+Copy a selection to keep the spacing when you paste into a fixed-width
+font. **Copy** beside the reply gives you the original Markdown.
 
 The time beside the agent’s name shows how long the turn has been running.
 If a reply pauses for two seconds, **Thinking** appears below its last
