@@ -2601,6 +2601,56 @@ fn the_seconds_of_a_slow_start_do_not_rebuild_the_conversation() {
 }
 
 #[test]
+fn the_end_of_a_turn_takes_no_row_away_below_its_reply() {
+    let rows = |turn: &Turn| {
+        let blocks = crate::transcript::blocks(&turn.chat, false);
+        let last = |b: &crate::markdown::Block| b.text().contains("The tide");
+        let at = blocks.iter().rposition(last).unwrap();
+        blocks[at + 1..]
+            .iter()
+            .map(|b| b.text())
+            .collect::<Vec<_>>()
+    };
+    let count = json!({"type":"agent.usage","input":1200,"output":80,"cached":0});
+    for (counted, outcome) in [
+        (false, "completed"),
+        (true, "completed"),
+        (false, "interrupted"),
+        (true, "interrupted"),
+        (false, "failed"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.item("started", 1, json!({"type":"message","text":""}));
+        turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+        assert_eq!(rows(&turn), [""]);
+        if counted {
+            turn.says(count.clone());
+        }
+        let running = rows(&turn);
+        assert_eq!(running.len(), 1, "{running:?}");
+        turn.end(outcome, json!({}));
+        let ended = rows(&turn);
+        assert_eq!(
+            ended.len(),
+            1,
+            "{counted} {outcome}: {running:?} -> {ended:?}"
+        );
+        // The next question takes its place.
+        let next = Answer {
+            prompt: "And at noon?".into(),
+            ..Default::default()
+        };
+        turn.chat.agent.history.push(next);
+        let blocks = crate::transcript::blocks(&turn.chat, false);
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.kind == Kind::Label && b.text().is_empty())
+        );
+    }
+}
+
+#[test]
 fn a_copy_link_names_the_turn_and_not_its_place() {
     let mut turn = Turn::new(Mode::Review);
     turn.item("started", 1, json!({"type":"message","text":""}));

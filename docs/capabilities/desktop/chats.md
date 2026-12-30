@@ -55,7 +55,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   [Turn tests](../../../apps/desktop/src/agent/other/tests.rs) distinguish
   a quiet reply from a running step. They check that a pause and a clock
   tick leave the text unchanged, including during a slow start. Stop,
-  failure, disconnection and completion each clear the pause. The native
+  failure, disconnection and completion each clear the pause, and none of
+  them takes a row away below the last words. The native
   view test holds a selection as the clock crosses a minute and checks
   the scroll position during pauses at the end and partway up the reply.
   The portable trial also injects a wheel event before repaint.

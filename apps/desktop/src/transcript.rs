@@ -805,6 +805,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 }
             }
         }
+        let above = out.len();
         if let Some(other) = &answer.other {
             if !working {
                 plan(&mut out, i, other);
@@ -899,24 +900,39 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 out.push(label(line.clone(), markdown::MUTED));
             }
         }
+        if i == last {
+            pause(&mut out, chat, answer, above);
+        }
     }
     #[cfg(feature = "voice-local")]
     local(&mut out, chat.agent.history.len());
-    if chat.agent.running()
-        && chat
-            .agent
-            .history
-            .last()
-            .is_some_and(|a| !a.text.is_empty() || !a.tools.is_empty())
-    {
-        let pause = if chat.agent.thinking_below() {
-            "Thinking"
-        } else {
-            ""
-        };
-        out.push(label(pause, markdown::LIVE));
-    }
     out
+}
+
+/// The row below the newest turn's last words. A pause can show in it, and it
+/// stays when the turn ends without a line of its own, so no line above moves.
+fn pause(out: &mut Vec<Block>, chat: &Chat, answer: &Answer, above: usize) {
+    let running = chat.agent.running();
+    if answer.id == 0 && !running || answer.text.is_empty() && answer.tools.is_empty() {
+        return;
+    }
+    if !running {
+        if out.len() == above {
+            out.push(label("", 0));
+        }
+        return;
+    }
+    let word = if chat.agent.thinking_below() {
+        "Thinking"
+    } else {
+        ""
+    };
+    let word = Run::new(word, markdown::LIVE);
+    // The count stays in its row when the turn ends.
+    match out.last_mut().filter(|_| !answer.usage.is_empty()) {
+        Some(count) => count.runs.extend([Run::new("   ", 0), word]),
+        None => out.push(Block::new(Kind::Label, vec![word])),
+    }
 }
 
 /// The text of the `n`th code block in a reply.

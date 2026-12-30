@@ -311,8 +311,9 @@ reply is shown as text.
 The time beside the agent’s name shows how long the turn has been running.
 If a reply pauses for two seconds, **Thinking** appears below its last
 words or finished step. The line stays the same height, so your place
-doesn’t move. A question or a running step takes priority. The label
-disappears when you stop the turn, the connection drops or the turn ends.
+doesn’t move, also when the turn ends. A question or a running step takes
+priority. The label disappears when you stop the turn, the connection
+drops or the turn ends.
 
 A turn shows its text and tool steps in the order they arrived, while it
 runs and afterwards. Each step has a line that names what it acted on,
